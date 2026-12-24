@@ -1,0 +1,124 @@
+{
+  "slug": "energy_shot",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "能量枪射击",
+      "description": "一声脆响后音调急速下坠，后坐沉一下，线圈嗡鸣着放完余电",
+      "tags": [
+        "科幻",
+        "战斗"
+      ]
+    },
+    "zh-TW": {
+      "name": "能量槍射擊",
+      "description": "一聲脆響後音調急速下墜，後座沉一下，線圈嗡鳴著放完餘電",
+      "tags": [
+        "科幻",
+        "戰鬥"
+      ]
+    },
+    "en": {
+      "name": "Energy shot",
+      "description": "A snap, a tone that dives, a low recoil, and the coil hums as the charge runs out.",
+      "tags": [
+        "sci-fi",
+        "combat"
+      ]
+    },
+    "ja": {
+      "name": "エネルギー弾",
+      "description": "破裂音とともに音が急降下し、低い反動のあと、コイルが唸って放電しきる",
+      "tags": [
+        "SF",
+        "戦闘"
+      ]
+    },
+    "ko": {
+      "name": "에너지 총 발사",
+      "description": "딱 소리와 함께 음이 급강하하고 낮은 반동 뒤 코일이 웅웅거리며 방전된다",
+      "tags": [
+        "SF",
+        "전투"
+      ]
+    },
+    "de": {
+      "name": "Energieschuss",
+      "description": "Ein Knacken, ein abstürzender Ton, ein tiefer Rückstoß, dann summt die Spule leer",
+      "tags": [
+        "Sci-Fi",
+        "Kampf"
+      ]
+    },
+    "fr": {
+      "name": "Tir d'énergie",
+      "description": "Un claquement, un son qui plonge, un recul grave, puis la bobine ronronne en se vidant",
+      "tags": [
+        "science-fiction",
+        "combat"
+      ]
+    },
+    "es": {
+      "name": "Disparo de energía",
+      "description": "Un chasquido, un tono que se desploma, un retroceso grave y la bobina zumba al descargarse",
+      "tags": [
+        "ciencia ficción",
+        "combate"
+      ]
+    },
+    "pt-BR": {
+      "name": "Disparo de energia",
+      "description": "Um estalo, um tom que despenca, um recuo grave e a bobina zumbe ao descarregar",
+      "tags": [
+        "ficção científica",
+        "combate"
+      ]
+    },
+    "ru": {
+      "name": "Энергетический выстрел",
+      "description": "Щелчок, резко падающий тон, низкая отдача, и катушка гудит, отдавая заряд",
+      "tags": [
+        "фантастика",
+        "бой"
+      ]
+    },
+    "it": {
+      "name": "Colpo a energia",
+      "description": "Uno schiocco, un tono che precipita, un rinculo basso e la bobina ronza scaricandosi",
+      "tags": [
+        "fantascienza",
+        "combattimento"
+      ]
+    },
+    "tr": {
+      "name": "Enerji atışı",
+      "description": "Bir şaklama, hızla düşen bir ton, pes bir geri tepme ve boşalan bobinin vızıltısı",
+      "tags": [
+        "bilim kurgu",
+        "savaş"
+      ]
+    },
+    "pl": {
+      "name": "Strzał energetyczny",
+      "description": "Trzask, gwałtownie opadający ton, niski odrzut i cewka bucząca do wyczerpania",
+      "tags": [
+        "sci-fi",
+        "walka"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "科幻",
+      "战斗"
+    ],
+    "loop": false,
+    "seconds": 0.59
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -1,0 +1,331 @@
+{
+ "seconds": 2.3,
+ "loop": false,
+ "loudness": -24,
+ "marks": [
+  {
+   "t": 0.01,
+   "name": "sticks",
+   "shows": "single slow ticks as the hinge gives way",
+   "onset": true
+  },
+  {
+   "t": 0.95,
+   "name": "sings",
+   "shows": "the ticks run together into a groaning tone that rises"
+  },
+  {
+   "t": 1.95,
+   "name": "stops",
+   "shows": "it falls apart into ticks again and stops"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 2,
+  "time": 60
+ },
+ "space": {
+  "seconds": 0.6,
+  "damping": 2800,
+  "early": 8,
+  "amount": 0.2
+ },
+ "layers": [
+  {
+   "name": "hinge",
+   "start": 0.01,
+   "seconds": 2.2,
+   "gain": [
+    [
+     0,
+     -9
+    ],
+    [
+     0.12,
+     -14
+    ],
+    [
+     0.3,
+     -4
+    ],
+    [
+     0.5,
+     0
+    ],
+    [
+     0.7,
+     -3
+    ],
+    [
+     0.85,
+     -9
+    ],
+    [
+     1,
+     -20
+    ]
+   ],
+   "drive": 0.15,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      9
+     ],
+     [
+      0.1,
+      24
+     ],
+     [
+      0.22,
+      70
+     ],
+     [
+      0.36,
+      165
+     ],
+     [
+      0.5,
+      310
+     ],
+     [
+      0.62,
+      265
+     ],
+     [
+      0.74,
+      180
+     ],
+     [
+      0.86,
+      60
+     ],
+     [
+      1,
+      8
+     ]
+    ],
+    "uneven": 0.05,
+    "strike": 0.3,
+    "modes": [
+     {
+      "freq": 610,
+      "gain": 0,
+      "ring": 0.016
+     },
+     {
+      "freq": 1090,
+      "gain": 1,
+      "ring": 0.013
+     },
+     {
+      "freq": 1630,
+      "gain": -1,
+      "ring": 0.011
+     },
+     {
+      "freq": 2480,
+      "gain": -4,
+      "ring": 0.009
+     },
+     {
+      "freq": 3650,
+      "gain": -9,
+      "ring": 0.007
+     }
+    ],
+    "scatter": {
+     "gain": 4,
+     "spot": 3
+    }
+   },
+   "resonances": [
+    {
+     "freq": [
+      [
+       0,
+       620
+      ],
+      [
+       0.5,
+       980
+      ],
+      [
+       1,
+       600
+      ]
+     ],
+     "q": 3,
+     "gain": 3
+    },
+    {
+     "freq": [
+      [
+       0,
+       1500
+      ],
+      [
+       0.5,
+       2150
+      ],
+      [
+       1,
+       1400
+      ]
+     ],
+     "q": 4,
+     "gain": 0
+    },
+    {
+     "freq": 3200,
+     "q": 4,
+     "gain": -6
+    }
+   ],
+   "moves": [
+    {
+     "rate": 5,
+     "shape": "random",
+     "gain": 7,
+     "pitch": 1.6
+    }
+   ]
+  },
+  {
+   "name": "wood of the door",
+   "start": 0.01,
+   "seconds": 2.2,
+   "gain": [
+    [
+     0,
+     -13
+    ],
+    [
+     0.5,
+     -10
+    ],
+    [
+     1,
+     -24
+    ]
+   ],
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      9
+     ],
+     [
+      0.1,
+      24
+     ],
+     [
+      0.22,
+      70
+     ],
+     [
+      0.36,
+      165
+     ],
+     [
+      0.5,
+      310
+     ],
+     [
+      0.62,
+      265
+     ],
+     [
+      0.74,
+      180
+     ],
+     [
+      0.86,
+      60
+     ],
+     [
+      1,
+      8
+     ]
+    ],
+    "uneven": 0.05,
+    "strike": 1.2,
+    "modes": [
+     {
+      "freq": 128,
+      "gain": 0,
+      "ring": 0.07
+     },
+     {
+      "freq": 236,
+      "gain": -2,
+      "ring": 0.05
+     },
+     {
+      "freq": 410,
+      "gain": -6,
+      "ring": 0.035
+     }
+    ],
+    "scatter": {
+     "gain": 6,
+     "spot": 4
+    }
+   }
+  },
+  {
+   "name": "rubbing",
+   "start": 0.15,
+   "seconds": 1.9,
+   "attack": 200,
+   "gain": [
+    [
+     0,
+     -34
+    ],
+    [
+     0.45,
+     -20
+    ],
+    [
+     1,
+     -40
+    ]
+   ],
+   "source": {
+    "type": "noise",
+    "slope": -3
+   },
+   "filters": [
+    {
+     "type": "band",
+     "freq": [
+      [
+       0,
+       900
+      ],
+      [
+       0.5,
+       1900
+      ],
+      [
+       1,
+       900
+      ]
+     ],
+     "q": 1
+    }
+   ],
+   "moves": [
+    {
+     "rate": 14,
+     "shape": "random",
+     "gain": 9
+    }
+   ]
+  }
+ ]
+}

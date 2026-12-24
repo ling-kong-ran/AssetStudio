@@ -1,0 +1,132 @@
+{
+ "seconds": 0.45,
+ "loop": false,
+ "loudness": -22,
+ "marks": [
+  {
+   "t": 0,
+   "name": "first",
+   "shows": "a soft struck note",
+   "onset": true
+  },
+  {
+   "t": 0.085,
+   "name": "second",
+   "shows": "a fifth higher, brighter, it stays longer",
+   "onset": true
+  }
+ ],
+ "space": {
+  "seconds": 0.55,
+  "damping": 6500,
+  "early": 7,
+  "amount": 0.12
+ },
+ "layers": [
+  {
+   "name": "first note",
+   "seconds": 0.12,
+   "gain": -4,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 0.55,
+    "modes": [
+     {
+      "freq": 784,
+      "gain": 0,
+      "ring": 0.24
+     },
+     {
+      "freq": 1568,
+      "gain": -13,
+      "ring": 0.12
+     },
+     {
+      "freq": 3136,
+      "gain": -22,
+      "ring": 0.05
+     },
+     {
+      "freq": 4310,
+      "gain": -24,
+      "ring": 0.03
+     }
+    ]
+   }
+  },
+  {
+   "name": "second note",
+   "start": 0.085,
+   "seconds": 0.3,
+   "gain": 0,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 0.42,
+    "modes": [
+     {
+      "freq": 1174.7,
+      "gain": 0,
+      "ring": 0.5
+     },
+     {
+      "freq": 1177,
+      "gain": -9,
+      "ring": 0.45
+     },
+     {
+      "freq": 2349,
+      "gain": -11,
+      "ring": 0.24
+     },
+     {
+      "freq": 3524,
+      "gain": -19,
+      "ring": 0.12
+     },
+     {
+      "freq": 6460,
+      "gain": -24,
+      "ring": 0.04
+     }
+    ]
+   }
+  },
+  {
+   "name": "breath of air",
+   "start": 0.08,
+   "seconds": 0.22,
+   "attack": 15,
+   "gain": [
+    [
+     0,
+     -30
+    ],
+    [
+     1,
+     -58
+    ]
+   ],
+   "width": 0.5,
+   "source": {
+    "type": "noise",
+    "slope": 0
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 6000
+    }
+   ]
+  }
+ ]
+}

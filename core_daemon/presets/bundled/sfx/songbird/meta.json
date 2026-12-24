@@ -1,0 +1,124 @@
+{
+  "slug": "songbird",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "林间鸟鸣",
+      "description": "两声细长下滑的哨音，一串快速颤音，最后一声先落再扬",
+      "tags": [
+        "生物",
+        "自然"
+      ]
+    },
+    "zh-TW": {
+      "name": "林間鳥鳴",
+      "description": "兩聲細長下滑的哨音，一串快速顫音，最後一聲先落再揚",
+      "tags": [
+        "生物",
+        "自然"
+      ]
+    },
+    "en": {
+      "name": "Songbird",
+      "description": "Two thin falling whistles, a quick trill, and a last note that swoops down and up.",
+      "tags": [
+        "creature",
+        "nature"
+      ]
+    },
+    "ja": {
+      "name": "小鳥のさえずり",
+      "description": "細く下がる笛が二つ、速いトリル、最後に下がって上がる一声",
+      "tags": [
+        "生き物",
+        "自然"
+      ]
+    },
+    "ko": {
+      "name": "숲속 새소리",
+      "description": "가늘게 내려가는 휘파람 두 번, 빠른 떨림, 마지막은 내려갔다 올라간다",
+      "tags": [
+        "생물",
+        "자연"
+      ]
+    },
+    "de": {
+      "name": "Singvogel",
+      "description": "Zwei dünne fallende Pfiffe, ein schneller Triller und ein letzter Ton, der ab- und aufschwingt",
+      "tags": [
+        "Kreatur",
+        "Natur"
+      ]
+    },
+    "fr": {
+      "name": "Oiseau chanteur",
+      "description": "Deux sifflements fins qui descendent, un trille rapide et une dernière note qui plonge et remonte",
+      "tags": [
+        "créature",
+        "nature"
+      ]
+    },
+    "es": {
+      "name": "Pájaro cantor",
+      "description": "Dos silbidos finos que caen, un trino rápido y una última nota que baja y sube",
+      "tags": [
+        "criatura",
+        "naturaleza"
+      ]
+    },
+    "pt-BR": {
+      "name": "Pássaro cantor",
+      "description": "Dois assobios finos que caem, um trinado rápido e uma última nota que desce e sobe",
+      "tags": [
+        "criatura",
+        "natureza"
+      ]
+    },
+    "ru": {
+      "name": "Певчая птица",
+      "description": "Два тонких нисходящих свиста, быстрая трель и последняя нота вниз и вверх",
+      "tags": [
+        "существо",
+        "природа"
+      ]
+    },
+    "it": {
+      "name": "Uccello canoro",
+      "description": "Due fischi sottili che scendono, un trillo veloce e un'ultima nota che cala e risale",
+      "tags": [
+        "creatura",
+        "natura"
+      ]
+    },
+    "tr": {
+      "name": "Ötücü kuş",
+      "description": "İki ince alçalan ıslık, hızlı bir tril ve inip çıkan son bir nota",
+      "tags": [
+        "yaratık",
+        "doğa"
+      ]
+    },
+    "pl": {
+      "name": "Ptak śpiewający",
+      "description": "Dwa cienkie opadające gwizdy, szybki tryl i ostatni dźwięk w dół i w górę",
+      "tags": [
+        "stworzenie",
+        "natura"
+      ]
+    }
+  },
+  "meta": {
+    "category": "voice",
+    "tags": [
+      "生物",
+      "自然"
+    ],
+    "loop": false,
+    "seconds": 2.22
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "slug": "campfire",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "营火",
+      "description": "火苗低低地扑动，柴火噼啪作响，不时炸开一声，余烬塌落",
+      "tags": [
+        "自然",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "營火",
+      "description": "火苗低低地撲動，柴火劈啪作響，不時炸開一聲，餘燼塌落",
+      "tags": [
+        "自然",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Campfire",
+      "description": "Flames flutter low, wood crackles, now and then it snaps and embers settle.",
+      "tags": [
+        "nature",
+        "loop"
+      ]
+    },
+    "ja": {
+      "name": "焚き火",
+      "description": "炎が低く揺れ、薪がぱちぱちと鳴り、ときどき弾け、熾火が崩れる",
+      "tags": [
+        "自然",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "모닥불",
+      "description": "불꽃이 낮게 너울거리고 장작이 타닥거리며 가끔 튀고 잉걸이 내려앉는다",
+      "tags": [
+        "자연",
+        "루프"
+      ]
+    },
+    "de": {
+      "name": "Lagerfeuer",
+      "description": "Flammen flattern tief, Holz knistert, ab und zu knallt es und Glut sackt nach",
+      "tags": [
+        "Natur",
+        "Loop"
+      ]
+    },
+    "fr": {
+      "name": "Feu de camp",
+      "description": "Les flammes battent sourdement, le bois crépite, éclate parfois, les braises s'affaissent",
+      "tags": [
+        "nature",
+        "boucle"
+      ]
+    },
+    "es": {
+      "name": "Hoguera",
+      "description": "Las llamas aletean graves, la leña crepita, a veces estalla y las brasas se asientan",
+      "tags": [
+        "naturaleza",
+        "bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Fogueira",
+      "description": "As chamas tremulam graves, a lenha crepita, às vezes estala, e as brasas se acomodam",
+      "tags": [
+        "natureza",
+        "loop"
+      ]
+    },
+    "ru": {
+      "name": "Костёр",
+      "description": "Низко трепещет пламя, трещат дрова, порой стреляют, и оседают угли",
+      "tags": [
+        "природа",
+        "цикл"
+      ]
+    },
+    "it": {
+      "name": "Falò",
+      "description": "Le fiamme palpitano basse, la legna crepita, ogni tanto scoppietta e la brace si assesta",
+      "tags": [
+        "natura",
+        "loop"
+      ]
+    },
+    "tr": {
+      "name": "Kamp ateşi",
+      "description": "Alevler alçakta çırpınır, odun çıtırdar, ara sıra patlar, közler çöker",
+      "tags": [
+        "doğa",
+        "döngü"
+      ]
+    },
+    "pl": {
+      "name": "Ognisko",
+      "description": "Płomienie nisko trzepoczą, drewno trzaska, czasem strzela, a żar się osuwa",
+      "tags": [
+        "natura",
+        "pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "自然",
+      "循环"
+    ],
+    "loop": true,
+    "seconds": 14.0
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

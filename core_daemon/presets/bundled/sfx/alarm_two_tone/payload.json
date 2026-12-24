@@ -1,0 +1,82 @@
+{
+ "seconds": 2.4,
+ "loop": true,
+ "loudness": -18,
+ "space": {
+  "seconds": 1.4,
+  "damping": 2600,
+  "early": 22,
+  "amount": 0.2
+ },
+ "layers": [
+  {
+   "name": "horn",
+   "gain": 0,
+   "drive": 0.35,
+   "source": {
+    "type": "tone",
+    "pitch": 622,
+    "harmonics": {
+     "slope": -4.5
+    }
+   },
+   "resonances": [
+    {
+     "freq": 780,
+     "q": 2,
+     "gain": 0
+    },
+    {
+     "freq": 1900,
+     "q": 3,
+     "gain": -1
+    },
+    {
+     "freq": 3300,
+     "q": 4,
+     "gain": -7
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.833333,
+     "shape": "square",
+     "pitch": 2.5
+    },
+    {
+     "rate": 7,
+     "shape": "sine",
+     "gain": 1.5
+    }
+   ]
+  },
+  {
+   "name": "membrane buzz",
+   "gain": -17,
+   "source": {
+    "type": "tone",
+    "pitch": 622,
+    "harmonics": {
+     "slope": -1
+    },
+    "fm": {
+     "ratio": 0.5,
+     "index": 0.8
+    }
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 2500
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.833333,
+     "shape": "square",
+     "pitch": 2.5
+    }
+   ]
+  }
+ ]
+}

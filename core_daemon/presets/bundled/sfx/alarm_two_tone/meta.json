@@ -1,0 +1,124 @@
+{
+  "slug": "alarm_two_tone",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "双音警报",
+      "description": "喇叭在两个音高之间来回跳，膜片带着毛刺声，厂房里有回响",
+      "tags": [
+        "机械",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "雙音警報",
+      "description": "喇叭在兩個音高之間來回跳，膜片帶著毛刺聲，廠房裡有迴響",
+      "tags": [
+        "機械",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Two-tone alarm",
+      "description": "A horn jumps between two pitches, its membrane buzzing, in a hall that answers.",
+      "tags": [
+        "machine",
+        "loop"
+      ]
+    },
+    "ja": {
+      "name": "二音警報",
+      "description": "ホーンが二つの高さを行き来し、振動板がびりつき、広い室内に響く",
+      "tags": [
+        "機械",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "두 음 경보",
+      "description": "경적이 두 높이를 오가고 진동판이 지직거리며 넓은 실내에 울린다",
+      "tags": [
+        "기계",
+        "루프"
+      ]
+    },
+    "de": {
+      "name": "Zweiton-Alarm",
+      "description": "Ein Horn springt zwischen zwei Tonhöhen, die Membran schnarrt, eine Halle antwortet",
+      "tags": [
+        "Maschine",
+        "Loop"
+      ]
+    },
+    "fr": {
+      "name": "Alarme à deux tons",
+      "description": "Une corne saute entre deux hauteurs, sa membrane grésille, un hall lui répond",
+      "tags": [
+        "machine",
+        "boucle"
+      ]
+    },
+    "es": {
+      "name": "Alarma de dos tonos",
+      "description": "Una bocina salta entre dos alturas, su membrana zumba y una nave responde",
+      "tags": [
+        "máquina",
+        "bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Alarme de dois tons",
+      "description": "Uma buzina salta entre duas alturas, a membrana zune e um galpão responde",
+      "tags": [
+        "máquina",
+        "loop"
+      ]
+    },
+    "ru": {
+      "name": "Двухтональная тревога",
+      "description": "Рупор скачет между двумя высотами, мембрана дребезжит, отвечает гулкий зал",
+      "tags": [
+        "механизм",
+        "цикл"
+      ]
+    },
+    "it": {
+      "name": "Allarme bitonale",
+      "description": "Una tromba salta tra due altezze, la membrana ronza e un capannone risponde",
+      "tags": [
+        "macchina",
+        "loop"
+      ]
+    },
+    "tr": {
+      "name": "İki tonlu alarm",
+      "description": "Korna iki perde arasında gidip gelir, diyaframı cızırdar, salon yankılanır",
+      "tags": [
+        "makine",
+        "döngü"
+      ]
+    },
+    "pl": {
+      "name": "Alarm dwutonowy",
+      "description": "Syrena skacze między dwiema wysokościami, membrana brzęczy, a hala odpowiada",
+      "tags": [
+        "maszyna",
+        "pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "机械",
+      "循环"
+    ],
+    "loop": true,
+    "seconds": 2.4
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

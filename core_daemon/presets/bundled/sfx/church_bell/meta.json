@@ -1,0 +1,110 @@
+{
+  "slug": "church_bell",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "教堂钟声",
+      "description": "铁舌敲在青铜上，亮声先散去，主音留下，最低的一声带着起伏慢慢消失",
+      "tags": [
+        "金属"
+      ]
+    },
+    "zh-TW": {
+      "name": "教堂鐘聲",
+      "description": "鐵舌敲在青銅上，亮聲先散去，主音留下，最低的一聲帶著起伏慢慢消失",
+      "tags": [
+        "金屬"
+      ]
+    },
+    "en": {
+      "name": "Church bell",
+      "description": "Iron strikes bronze: the bright tones fade first, the strike note stands, the hum beats on slowly.",
+      "tags": [
+        "metal"
+      ]
+    },
+    "ja": {
+      "name": "教会の鐘",
+      "description": "鉄が青銅を打ち、明るい音が先に消え、基音が残り、低い余韻がゆっくりうなる",
+      "tags": [
+        "金属"
+      ]
+    },
+    "ko": {
+      "name": "교회 종",
+      "description": "쇠가 청동을 치고 밝은 음이 먼저 사라진 뒤 주음이 남고 낮은 울림이 천천히 맥놀이한다",
+      "tags": [
+        "금속"
+      ]
+    },
+    "de": {
+      "name": "Kirchenglocke",
+      "description": "Eisen schlägt auf Bronze: Die hellen Töne vergehen zuerst, der Schlagton steht, der Unterton schwebt lange nach",
+      "tags": [
+        "Metall"
+      ]
+    },
+    "fr": {
+      "name": "Cloche d'église",
+      "description": "Le fer frappe le bronze : les sons clairs s'éteignent d'abord, la note reste, le bourdon bat lentement",
+      "tags": [
+        "métal"
+      ]
+    },
+    "es": {
+      "name": "Campana de iglesia",
+      "description": "El hierro golpea el bronce: los tonos claros se apagan antes, queda la nota y el zumbido late despacio",
+      "tags": [
+        "metal"
+      ]
+    },
+    "pt-BR": {
+      "name": "Sino de igreja",
+      "description": "O ferro bate no bronze: os tons claros somem primeiro, a nota fica e o zumbido pulsa devagar",
+      "tags": [
+        "metal"
+      ]
+    },
+    "ru": {
+      "name": "Церковный колокол",
+      "description": "Железо бьёт по бронзе: светлые тона гаснут первыми, остаётся основной, а гул медленно бьётся",
+      "tags": [
+        "металл"
+      ]
+    },
+    "it": {
+      "name": "Campana di chiesa",
+      "description": "Il ferro colpisce il bronzo: i toni chiari svaniscono prima, resta la nota, il ronzio pulsa lento",
+      "tags": [
+        "metallo"
+      ]
+    },
+    "tr": {
+      "name": "Kilise çanı",
+      "description": "Demir tunca vurur: önce parlak tınılar söner, ana ses kalır, alçak uğultu ağır ağır titreşir",
+      "tags": [
+        "metal"
+      ]
+    },
+    "pl": {
+      "name": "Dzwon kościelny",
+      "description": "Żelazo uderza w brąz: jasne tony gasną pierwsze, zostaje dźwięk główny, a pomruk wolno dudni",
+      "tags": [
+        "metal"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "金属"
+    ],
+    "loop": false,
+    "seconds": 8.69
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

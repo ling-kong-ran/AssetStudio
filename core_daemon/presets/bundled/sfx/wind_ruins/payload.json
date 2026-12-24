@@ -1,0 +1,115 @@
+{
+ "seconds": 20,
+ "loop": true,
+ "loudness": -28,
+ "layers": [
+  {
+   "name": "body of the wind",
+   "gain": 0,
+   "width": 0.8,
+   "source": {
+    "type": "noise",
+    "slope": -5
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": 430
+    },
+    {
+     "type": "high",
+     "freq": 40
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.3,
+     "shape": "random",
+     "gain": 13,
+     "filter": 11,
+     "together": "gust"
+    },
+    {
+     "rate": 2.1,
+     "shape": "random",
+     "gain": 5,
+     "filter": 3
+    }
+   ]
+  },
+  {
+   "name": "howl in the gaps",
+   "gain": -7,
+   "width": 0.4,
+   "source": {
+    "type": "noise",
+    "slope": -3
+   },
+   "resonances": [
+    {
+     "freq": 395,
+     "q": 22,
+     "gain": 0
+    },
+    {
+     "freq": 588,
+     "q": 26,
+     "gain": -5
+    },
+    {
+     "freq": 905,
+     "q": 24,
+     "gain": -10
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.3,
+     "shape": "random",
+     "gain": 26,
+     "filter": 5,
+     "together": "gust"
+    },
+    {
+     "rate": 1.7,
+     "shape": "random",
+     "filter": 1.2,
+     "gain": 5
+    }
+   ]
+  },
+  {
+   "name": "grass and dust",
+   "gain": -13,
+   "width": 1,
+   "source": {
+    "type": "noise",
+    "slope": -1
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 2200
+    },
+    {
+     "type": "low",
+     "freq": 7000
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.3,
+     "shape": "random",
+     "gain": 26,
+     "filter": 4,
+     "together": "gust"
+    },
+    {
+     "rate": 11,
+     "shape": "random",
+     "gain": 8
+    }
+   ]
+  }
+ ]
+}

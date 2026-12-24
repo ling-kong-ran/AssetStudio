@@ -1,0 +1,110 @@
+{
+  "slug": "footstep_gravel",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "碎石上的脚步",
+      "description": "鞋跟陷进碎石，重量移到前脚掌时石子互相研磨，最后几颗滚落停下",
+      "tags": [
+        "脚步"
+      ]
+    },
+    "zh-TW": {
+      "name": "碎石上的腳步",
+      "description": "鞋跟陷進碎石，重量移到前腳掌時石子互相研磨，最後幾顆滾落停下",
+      "tags": [
+        "腳步"
+      ]
+    },
+    "en": {
+      "name": "Footstep on gravel",
+      "description": "A heel sinks into gravel, stones grind as the weight rolls onto the ball of the foot, a few loose ones settle.",
+      "tags": [
+        "footstep"
+      ]
+    },
+    "ja": {
+      "name": "砂利の足音",
+      "description": "かかとが砂利に沈み、体重が前へ移るにつれて石が擦れ合い、最後に数個が転がって止まる",
+      "tags": [
+        "足音"
+      ]
+    },
+    "ko": {
+      "name": "자갈 위 발소리",
+      "description": "뒤꿈치가 자갈에 박히고 체중이 앞으로 옮겨지며 돌이 갈리다가 몇 개가 굴러 멈춘다",
+      "tags": [
+        "발소리"
+      ]
+    },
+    "de": {
+      "name": "Schritt auf Kies",
+      "description": "Die Ferse sinkt in den Kies, beim Abrollen mahlen die Steine, zuletzt kommen ein paar lose zur Ruhe",
+      "tags": [
+        "Schritt"
+      ]
+    },
+    "fr": {
+      "name": "Pas sur le gravier",
+      "description": "Le talon s'enfonce dans le gravier, les pierres grincent quand le poids passe sur l'avant du pied, quelques-unes roulent encore",
+      "tags": [
+        "pas"
+      ]
+    },
+    "es": {
+      "name": "Paso sobre grava",
+      "description": "El talón se hunde en la grava, las piedras crujen al pasar el peso a la punta y unas pocas acaban rodando",
+      "tags": [
+        "paso"
+      ]
+    },
+    "pt-BR": {
+      "name": "Passo no cascalho",
+      "description": "O calcanhar afunda no cascalho, as pedras rangem quando o peso passa para a ponta do pé e algumas ainda rolam",
+      "tags": [
+        "passo"
+      ]
+    },
+    "ru": {
+      "name": "Шаг по гравию",
+      "description": "Каблук уходит в гравий, камни скрежещут, когда вес переходит на носок, и несколько ещё скатываются",
+      "tags": [
+        "шаг"
+      ]
+    },
+    "it": {
+      "name": "Passo sulla ghiaia",
+      "description": "Il tallone affonda nella ghiaia, i sassi si sfregano mentre il peso passa sull'avampiede, alcuni rotolano ancora",
+      "tags": [
+        "passo"
+      ]
+    },
+    "tr": {
+      "name": "Çakılda adım",
+      "description": "Topuk çakıla gömülür, ağırlık ayak ucuna geçerken taşlar sürtünür, birkaçı yuvarlanıp durur",
+      "tags": [
+        "adım"
+      ]
+    },
+    "pl": {
+      "name": "Krok na żwirze",
+      "description": "Pięta zapada się w żwir, kamienie trą o siebie, gdy ciężar przechodzi na palce, kilka jeszcze się stacza",
+      "tags": [
+        "krok"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "脚步"
+    ],
+    "loop": false,
+    "seconds": 0.49
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

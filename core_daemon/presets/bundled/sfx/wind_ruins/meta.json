@@ -1,0 +1,124 @@
+{
+  "slug": "wind_ruins",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "废墟里的风",
+      "description": "阵风起落，墙缝里跟着呜咽，草叶和沙尘在高处沙沙作响",
+      "tags": [
+        "自然",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "廢墟裡的風",
+      "description": "陣風起落，牆縫裡跟著嗚咽，草葉和沙塵在高處沙沙作響",
+      "tags": [
+        "自然",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Wind through ruins",
+      "description": "Gusts rise and fall, gaps in the walls howl along, grass and dust hiss above.",
+      "tags": [
+        "nature",
+        "loop"
+      ]
+    },
+    "ja": {
+      "name": "廃墟の風",
+      "description": "風が強まり弱まり、壁の隙間が唸り、草と砂がさらさらと鳴る",
+      "tags": [
+        "自然",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "폐허의 바람",
+      "description": "돌풍이 일었다 잦아들고 벽 틈이 울며 풀과 먼지가 사각거린다",
+      "tags": [
+        "자연",
+        "루프"
+      ]
+    },
+    "de": {
+      "name": "Wind in Ruinen",
+      "description": "Böen kommen und gehen, Mauerspalten heulen mit, Gras und Staub zischeln darüber",
+      "tags": [
+        "Natur",
+        "Loop"
+      ]
+    },
+    "fr": {
+      "name": "Vent dans les ruines",
+      "description": "Les rafales montent et retombent, les fentes des murs hurlent, herbe et poussière sifflent",
+      "tags": [
+        "nature",
+        "boucle"
+      ]
+    },
+    "es": {
+      "name": "Viento entre ruinas",
+      "description": "Las ráfagas suben y bajan, las grietas de los muros aúllan, hierba y polvo susurran",
+      "tags": [
+        "naturaleza",
+        "bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Vento nas ruínas",
+      "description": "As rajadas sobem e descem, as frestas das paredes uivam, capim e poeira sibilam",
+      "tags": [
+        "natureza",
+        "loop"
+      ]
+    },
+    "ru": {
+      "name": "Ветер в руинах",
+      "description": "Порывы нарастают и стихают, щели в стенах подвывают, шелестят трава и пыль",
+      "tags": [
+        "природа",
+        "цикл"
+      ]
+    },
+    "it": {
+      "name": "Vento tra le rovine",
+      "description": "Le raffiche salgono e calano, le fessure dei muri ululano, erba e polvere frusciano",
+      "tags": [
+        "natura",
+        "loop"
+      ]
+    },
+    "tr": {
+      "name": "Harabelerde rüzgâr",
+      "description": "Rüzgâr kabarıp diner, duvar yarıkları ulur, ot ve toz hışırdar",
+      "tags": [
+        "doğa",
+        "döngü"
+      ]
+    },
+    "pl": {
+      "name": "Wiatr w ruinach",
+      "description": "Porywy wzbierają i cichną, szczeliny murów wyją, trawa i pył szeleszczą",
+      "tags": [
+        "natura",
+        "pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "自然",
+      "循环"
+    ],
+    "loop": true,
+    "seconds": 20.0
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

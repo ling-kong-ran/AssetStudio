@@ -1,0 +1,120 @@
+{
+ "seconds": 0.09,
+ "loop": false,
+ "loudness": -32,
+ "marks": [
+  {
+   "t": 0.001,
+   "name": "down",
+   "shows": "the spring snaps over",
+   "onset": true
+  },
+  {
+   "t": 0.046,
+   "name": "stop",
+   "shows": "the lever hits its stop, lower and softer",
+   "onset": true
+  }
+ ],
+ "vary": {
+  "pitch": 1,
+  "gain": 1.5,
+  "time": 4
+ },
+ "layers": [
+  {
+   "name": "contact",
+   "start": 0.001,
+   "seconds": 0.07,
+   "gain": 0,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.0035,
+      "gain": -9,
+      "pitch": 2
+     },
+     {
+      "t": 0.045,
+      "gain": -7,
+      "pitch": -3
+     }
+    ],
+    "strike": 0.08,
+    "modes": [
+     {
+      "freq": 2150,
+      "gain": 0,
+      "ring": 0.014
+     },
+     {
+      "freq": 3680,
+      "gain": -1,
+      "ring": 0.011
+     },
+     {
+      "freq": 5900,
+      "gain": -4,
+      "ring": 0.008
+     },
+     {
+      "freq": 8700,
+      "gain": -9,
+      "ring": 0.005
+     }
+    ],
+    "noise": {
+     "slope": 0,
+     "ring": 0.003,
+     "gain": -4
+    },
+    "scatter": {
+     "spot": 3
+    }
+   }
+  },
+  {
+   "name": "housing",
+   "start": 0.001,
+   "seconds": 0.07,
+   "gain": -6,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.045,
+      "gain": -1
+     }
+    ],
+    "strike": 0.5,
+    "modes": [
+     {
+      "freq": 430,
+      "gain": 0,
+      "ring": 0.022
+     },
+     {
+      "freq": 890,
+      "gain": -3,
+      "ring": 0.018
+     },
+     {
+      "freq": 1340,
+      "gain": -7,
+      "ring": 0.012
+     }
+    ],
+    "scatter": {
+     "spot": 2
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,265 @@
+{
+ "seconds": 1.55,
+ "loop": false,
+ "loudness": -22,
+ "marks": [
+  {
+   "t": 0.01,
+   "name": "tsee",
+   "shows": "a thin falling whistle",
+   "onset": true
+  },
+  {
+   "t": 0.33,
+   "name": "tsee",
+   "shows": "once more, a little higher",
+   "onset": true
+  },
+  {
+   "t": 0.65,
+   "name": "trill",
+   "shows": "a quick trill",
+   "onset": true
+  },
+  {
+   "t": 1.2,
+   "name": "tyoo",
+   "shows": "a last note that swoops down and up",
+   "onset": true
+  }
+ ],
+ "vary": {
+  "pitch": 1.5,
+  "time": 30,
+  "gain": 1
+ },
+ "space": {
+  "seconds": 1.1,
+  "damping": 3800,
+  "early": 24,
+  "amount": 0.16
+ },
+ "layers": [
+  {
+   "name": "first whistle",
+   "start": 0.01,
+   "seconds": 0.2,
+   "attack": 9,
+   "gain": [
+    [
+     0,
+     -10
+    ],
+    [
+     0.3,
+     0
+    ],
+    [
+     0.75,
+     -3
+    ],
+    [
+     1,
+     -34
+    ]
+   ],
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      6100
+     ],
+     [
+      0.15,
+      6700
+     ],
+     [
+      1,
+      4900
+     ]
+    ],
+    "partials": [
+     {
+      "ratio": 1,
+      "gain": 0
+     },
+     {
+      "ratio": 2,
+      "gain": -27
+     }
+    ]
+   }
+  },
+  {
+   "name": "second whistle",
+   "start": 0.33,
+   "seconds": 0.19,
+   "attack": 9,
+   "gain": [
+    [
+     0,
+     -10
+    ],
+    [
+     0.3,
+     -1
+    ],
+    [
+     0.75,
+     -4
+    ],
+    [
+     1,
+     -34
+    ]
+   ],
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      6400
+     ],
+     [
+      0.15,
+      7050
+     ],
+     [
+      1,
+      5200
+     ]
+    ],
+    "partials": [
+     {
+      "ratio": 1,
+      "gain": 0
+     },
+     {
+      "ratio": 2,
+      "gain": -27
+     }
+    ]
+   }
+  },
+  {
+   "name": "trill",
+   "start": 0.65,
+   "seconds": 0.44,
+   "attack": 6,
+   "gain": [
+    [
+     0,
+     -6
+    ],
+    [
+     0.5,
+     0
+    ],
+    [
+     1,
+     -9
+    ]
+   ],
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      4500
+     ],
+     [
+      1,
+      5300
+     ]
+    ],
+    "partials": [
+     {
+      "ratio": 1,
+      "gain": 0
+     },
+     {
+      "ratio": 2,
+      "gain": -24
+     }
+    ]
+   },
+   "moves": [
+    {
+     "rate": [
+      [
+       0,
+       21
+      ],
+      [
+       1,
+       29
+      ]
+     ],
+     "shape": "ramp",
+     "pitch": -4.5,
+     "gain": 17
+    }
+   ]
+  },
+  {
+   "name": "last note",
+   "start": 1.2,
+   "seconds": 0.26,
+   "attack": 10,
+   "gain": [
+    [
+     0,
+     -8
+    ],
+    [
+     0.25,
+     0
+    ],
+    [
+     0.7,
+     -2
+    ],
+    [
+     1,
+     -36
+    ]
+   ],
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      5600
+     ],
+     [
+      0.35,
+      3150
+     ],
+     [
+      0.6,
+      3000
+     ],
+     [
+      1,
+      4400
+     ]
+    ],
+    "partials": [
+     {
+      "ratio": 1,
+      "gain": 0
+     },
+     {
+      "ratio": 2,
+      "gain": -22
+     },
+     {
+      "ratio": 3,
+      "gain": -34
+     }
+    ]
+   }
+  }
+ ]
+}

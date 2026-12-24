@@ -1,0 +1,348 @@
+{
+ "seconds": 1.5,
+ "loop": false,
+ "loudness": -19,
+ "marks": [
+  {
+   "t": 0.003,
+   "name": "blow",
+   "shows": "a hard crack, everything at once",
+   "onset": true
+  },
+  {
+   "t": 0.09,
+   "name": "fall",
+   "shows": "shards hit the ground, dense at first"
+  },
+  {
+   "t": 0.72,
+   "name": "last",
+   "shows": "single pieces ring and come to rest"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 2,
+  "time": 25
+ },
+ "layers": [
+  {
+   "name": "blow",
+   "start": 0.003,
+   "seconds": 0.09,
+   "gain": 0,
+   "drive": 0.35,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.005,
+      "gain": -2
+     },
+     {
+      "t": 0.014,
+      "gain": -4
+     },
+     {
+      "t": 0.027,
+      "gain": -9
+     }
+    ],
+    "strike": 0.09,
+    "noise": {
+     "slope": -2,
+     "ring": 0.05,
+     "gain": 3
+    },
+    "modes": [
+     {
+      "freq": 470,
+      "gain": -2,
+      "ring": 0.04
+     },
+     {
+      "freq": 1300,
+      "gain": -3,
+      "ring": 0.06
+     },
+     {
+      "freq": 2250,
+      "gain": -6,
+      "ring": 0.05
+     }
+    ],
+    "scatter": {
+     "spot": 4,
+     "pitch": 5
+    }
+   }
+  },
+  {
+   "name": "pane rings",
+   "start": 0.003,
+   "seconds": 0.5,
+   "gain": -7,
+   "width": 0.25,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.014,
+      "gain": -6
+     }
+    ],
+    "strike": 0.06,
+    "scatter": {
+     "spot": 4
+    },
+    "modes": [
+     {
+      "freq": 1610,
+      "gain": -3,
+      "ring": 0.2
+     },
+     {
+      "freq": 2380,
+      "gain": 0,
+      "ring": 0.18
+     },
+     {
+      "freq": 3420,
+      "gain": -1,
+      "ring": 0.15
+     },
+     {
+      "freq": 4730,
+      "gain": -2,
+      "ring": 0.13
+     },
+     {
+      "freq": 6210,
+      "gain": -3,
+      "ring": 0.1
+     },
+     {
+      "freq": 7900,
+      "gain": -5,
+      "ring": 0.08
+     },
+     {
+      "freq": 10400,
+      "gain": -9,
+      "ring": 0.05
+     }
+    ]
+   }
+  },
+  {
+   "name": "shards falling",
+   "start": 0.06,
+   "seconds": 0.95,
+   "gain": [
+    [
+     0,
+     -9
+    ],
+    [
+     0.12,
+     0
+    ],
+    [
+     0.45,
+     -8
+    ],
+    [
+     1,
+     -30
+    ]
+   ],
+   "width": 0.6,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      120
+     ],
+     [
+      0.12,
+      330
+     ],
+     [
+      0.5,
+      90
+     ],
+     [
+      1,
+      8
+     ]
+    ],
+    "uneven": 1.3,
+    "strike": 0.06,
+    "modes": [
+     {
+      "freq": 2700,
+      "gain": 0,
+      "ring": 0.085
+     },
+     {
+      "freq": 4560,
+      "gain": -2,
+      "ring": 0.06
+     },
+     {
+      "freq": 7300,
+      "gain": -3,
+      "ring": 0.04
+     },
+     {
+      "freq": 11200,
+      "gain": -8,
+      "ring": 0.022
+     }
+    ],
+    "noise": {
+     "slope": 1,
+     "ring": 0.006,
+     "gain": -3
+    },
+    "scatter": {
+     "gain": 28,
+     "pitch": 14,
+     "spot": 10
+    }
+   }
+  },
+  {
+   "name": "crushed splinters",
+   "start": 0.02,
+   "seconds": 0.6,
+   "gain": [
+    [
+     0,
+     -8
+    ],
+    [
+     0.25,
+     -12
+    ],
+    [
+     1,
+     -46
+    ]
+   ],
+   "width": 0.5,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      1400
+     ],
+     [
+      1,
+      150
+     ]
+    ],
+    "uneven": 1.2,
+    "strike": 0.03,
+    "noise": {
+     "slope": 2,
+     "ring": 0.005,
+     "gain": 0
+    },
+    "scatter": {
+     "gain": 22,
+     "spot": 6
+    }
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 4500
+    }
+   ]
+  },
+  {
+   "name": "last pieces",
+   "start": 0.72,
+   "seconds": 0.75,
+   "gain": -13,
+   "width": 0.5,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0,
+      "gain": 0,
+      "pitch": 0
+     },
+     {
+      "t": 0.085,
+      "gain": -6,
+      "pitch": 3
+     },
+     {
+      "t": 0.15,
+      "gain": -10,
+      "pitch": 4
+     },
+     {
+      "t": 0.2,
+      "gain": -14,
+      "pitch": 4
+     },
+     {
+      "t": 0.36,
+      "gain": -7,
+      "pitch": -5
+     },
+     {
+      "t": 0.43,
+      "gain": -13,
+      "pitch": -4
+     },
+     {
+      "t": 0.62,
+      "gain": -15,
+      "pitch": 2
+     }
+    ],
+    "strike": 0.07,
+    "modes": [
+     {
+      "freq": 2150,
+      "gain": 0,
+      "ring": 0.16
+     },
+     {
+      "freq": 3920,
+      "gain": -3,
+      "ring": 0.11
+     },
+     {
+      "freq": 6480,
+      "gain": -6,
+      "ring": 0.07
+     },
+     {
+      "freq": 9100,
+      "gain": -12,
+      "ring": 0.04
+     }
+    ],
+    "scatter": {
+     "time": 18,
+     "spot": 6,
+     "gain": 3
+    }
+   }
+  }
+ ]
+}

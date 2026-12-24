@@ -1,0 +1,110 @@
+{
+  "slug": "creature_growl",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "怪物低吼",
+      "description": "先吸一口气，喉咙收紧开始颤响，张口时最响，再慢慢沉下去",
+      "tags": [
+        "生物"
+      ]
+    },
+    "zh-TW": {
+      "name": "怪物低吼",
+      "description": "先吸一口氣，喉嚨收緊開始顫響，張口時最響，再慢慢沉下去",
+      "tags": [
+        "生物"
+      ]
+    },
+    "en": {
+      "name": "Creature growl",
+      "description": "A breath is drawn, the throat tightens and rattles, the mouth opens at its loudest and it sinks back.",
+      "tags": [
+        "creature"
+      ]
+    },
+    "ja": {
+      "name": "怪物のうなり",
+      "description": "息を吸い、喉が締まって震え、口を開いて最も大きくなり、沈んでいく",
+      "tags": [
+        "生き物"
+      ]
+    },
+    "ko": {
+      "name": "괴물의 으르렁거림",
+      "description": "숨을 들이쉬고 목이 조여 떨리다가 입을 벌리며 가장 커지고 가라앉는다",
+      "tags": [
+        "생물"
+      ]
+    },
+    "de": {
+      "name": "Knurren einer Kreatur",
+      "description": "Ein Atemzug, die Kehle wird eng und rasselt, das Maul öffnet sich am lautesten, dann sinkt es ab",
+      "tags": [
+        "Kreatur"
+      ]
+    },
+    "fr": {
+      "name": "Grognement de créature",
+      "description": "Une inspiration, la gorge se serre et râle, la gueule s'ouvre au plus fort puis tout retombe",
+      "tags": [
+        "créature"
+      ]
+    },
+    "es": {
+      "name": "Gruñido de criatura",
+      "description": "Toma aire, la garganta se cierra y vibra, abre la boca en lo más fuerte y se apaga",
+      "tags": [
+        "criatura"
+      ]
+    },
+    "pt-BR": {
+      "name": "Rosnado de criatura",
+      "description": "Puxa o ar, a garganta aperta e vibra, a boca se abre no auge e tudo afunda",
+      "tags": [
+        "criatura"
+      ]
+    },
+    "ru": {
+      "name": "Рык чудовища",
+      "description": "Вдох, горло сжимается и рокочет, пасть раскрывается на пике, и рык оседает",
+      "tags": [
+        "существо"
+      ]
+    },
+    "it": {
+      "name": "Ringhio di creatura",
+      "description": "Prende fiato, la gola si stringe e vibra, la bocca si apre al massimo e poi cala",
+      "tags": [
+        "creatura"
+      ]
+    },
+    "tr": {
+      "name": "Yaratık hırlaması",
+      "description": "Nefes çeker, boğaz daralıp titrer, ağız en gür anda açılır, sonra söner",
+      "tags": [
+        "yaratık"
+      ]
+    },
+    "pl": {
+      "name": "Warczenie stwora",
+      "description": "Wdech, gardło się zaciska i rzęzi, paszcza otwiera się najgłośniej, po czym wszystko opada",
+      "tags": [
+        "stworzenie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "voice",
+    "tags": [
+      "生物"
+    ],
+    "loop": false,
+    "seconds": 2.19
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

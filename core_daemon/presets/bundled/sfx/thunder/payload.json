@@ -1,0 +1,313 @@
+{
+ "seconds": 8.5,
+ "loop": false,
+ "loudness": -15,
+ "marks": [
+  {
+   "t": 0.02,
+   "name": "crackle",
+   "shows": "dry tearing crackle runs ahead",
+   "onset": true
+  },
+  {
+   "t": 0.34,
+   "name": "strike",
+   "shows": "the main crack",
+   "onset": true
+  },
+  {
+   "t": 0.75,
+   "name": "body",
+   "shows": "the boom rolls away"
+  },
+  {
+   "t": 2.9,
+   "name": "peal",
+   "shows": "a second peal swells further off"
+  },
+  {
+   "t": 5.2,
+   "name": "last",
+   "shows": "a last one, only depth"
+  }
+ ],
+ "space": {
+  "seconds": 4.5,
+  "damping": 900,
+  "early": 70,
+  "amount": 0.35
+ },
+ "layers": [
+  {
+   "name": "tearing",
+   "start": 0.02,
+   "seconds": 0.5,
+   "gain": [
+    [
+     0,
+     -20
+    ],
+    [
+     0.5,
+     -9
+    ],
+    [
+     0.68,
+     -3
+    ],
+    [
+     1,
+     -30
+    ]
+   ],
+   "width": 0.4,
+   "drive": 0.35,
+   "send": 0.7,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      70
+     ],
+     [
+      0.6,
+      420
+     ],
+     [
+      1,
+      120
+     ]
+    ],
+    "uneven": 1.9,
+    "strike": 0.13,
+    "noise": {
+     "slope": -2.5,
+     "ring": 0.022,
+     "gain": 0
+    },
+    "scatter": {
+     "gain": 26,
+     "pitch": 16,
+     "spot": 6
+    }
+   }
+  },
+  {
+   "name": "crack",
+   "start": 0.34,
+   "seconds": 0.5,
+   "gain": 1,
+   "width": 0.3,
+   "drive": 0.55,
+   "send": 0.8,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.038,
+      "gain": -4
+     },
+     {
+      "t": 0.09,
+      "gain": -2
+     },
+     {
+      "t": 0.17,
+      "gain": -6
+     },
+     {
+      "t": 0.29,
+      "gain": -9
+     }
+    ],
+    "strike": 0.3,
+    "noise": {
+     "slope": -4.5,
+     "ring": 0.3,
+     "gain": 0
+    },
+    "scatter": {
+     "spot": 3,
+     "pitch": 5,
+     "time": 10
+    }
+   }
+  },
+  {
+   "name": "boom",
+   "start": 0.36,
+   "seconds": 2.9,
+   "attack": 60,
+   "gain": [
+    [
+     0,
+     0
+    ],
+    [
+     0.18,
+     -3
+    ],
+    [
+     0.5,
+     -13
+    ],
+    [
+     1,
+     -36
+    ]
+   ],
+   "width": 0.4,
+   "drive": 0.35,
+   "source": {
+    "type": "noise",
+    "slope": -8
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": [
+      [
+       0,
+       420
+      ],
+      [
+       0.3,
+       170
+      ],
+      [
+       1,
+       75
+      ]
+     ]
+    }
+   ],
+   "moves": [
+    {
+     "rate": 5,
+     "shape": "random",
+     "gain": 13,
+     "filter": 5
+    }
+   ]
+  },
+  {
+   "name": "second peal",
+   "start": 2.1,
+   "seconds": 3.4,
+   "attack": 500,
+   "gain": [
+    [
+     0,
+     -24
+    ],
+    [
+     0.25,
+     -6
+    ],
+    [
+     0.4,
+     -10
+    ],
+    [
+     0.55,
+     -7
+    ],
+    [
+     1,
+     -34
+    ]
+   ],
+   "width": 0.8,
+   "source": {
+    "type": "noise",
+    "slope": -8
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": [
+      [
+       0,
+       150
+      ],
+      [
+       0.3,
+       330
+      ],
+      [
+       1,
+       95
+      ]
+     ]
+    }
+   ],
+   "moves": [
+    {
+     "rate": 3.6,
+     "shape": "random",
+     "gain": 15,
+     "filter": 6
+    }
+   ]
+  },
+  {
+   "name": "far rumble",
+   "start": 4.2,
+   "seconds": 4.3,
+   "attack": 700,
+   "gain": [
+    [
+     0,
+     -24
+    ],
+    [
+     0.27,
+     -11
+    ],
+    [
+     0.6,
+     -16
+    ],
+    [
+     1,
+     -42
+    ]
+   ],
+   "width": 0.9,
+   "source": {
+    "type": "noise",
+    "slope": -10
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": [
+      [
+       0,
+       110
+      ],
+      [
+       0.3,
+       170
+      ],
+      [
+       1,
+       65
+      ]
+     ]
+    }
+   ],
+   "moves": [
+    {
+     "rate": 2.4,
+     "shape": "random",
+     "gain": 14
+    }
+   ]
+  }
+ ]
+}

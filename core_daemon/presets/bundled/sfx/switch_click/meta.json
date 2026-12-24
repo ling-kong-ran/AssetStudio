@@ -1,0 +1,124 @@
+{
+  "slug": "switch_click",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "拨动开关",
+      "description": "弹片咔地翻过去，拨杆到底时再轻响一声",
+      "tags": [
+        "机械",
+        "界面"
+      ]
+    },
+    "zh-TW": {
+      "name": "撥動開關",
+      "description": "彈片咔地翻過去，撥桿到底時再輕響一聲",
+      "tags": [
+        "機械",
+        "介面"
+      ]
+    },
+    "en": {
+      "name": "Switch click",
+      "description": "A spring snaps over, then the lever hits its stop with a softer, lower tick.",
+      "tags": [
+        "machine",
+        "interface"
+      ]
+    },
+    "ja": {
+      "name": "スイッチ",
+      "description": "ばねがかちっと返り、レバーが止まりで低く小さく鳴る",
+      "tags": [
+        "機械",
+        "UI"
+      ]
+    },
+    "ko": {
+      "name": "스위치 딸깍",
+      "description": "스프링이 딱 넘어가고 레버가 끝에 닿으며 낮고 작게 울린다",
+      "tags": [
+        "기계",
+        "인터페이스"
+      ]
+    },
+    "de": {
+      "name": "Schalterklick",
+      "description": "Eine Feder schnappt um, dann trifft der Hebel weicher und tiefer auf den Anschlag",
+      "tags": [
+        "Maschine",
+        "Oberfläche"
+      ]
+    },
+    "fr": {
+      "name": "Clic d'interrupteur",
+      "description": "Un ressort bascule, puis le levier touche sa butée, plus doux et plus grave",
+      "tags": [
+        "machine",
+        "interface"
+      ]
+    },
+    "es": {
+      "name": "Clic de interruptor",
+      "description": "Un muelle salta y la palanca llega al tope con un toque más suave y grave",
+      "tags": [
+        "máquina",
+        "interfaz"
+      ]
+    },
+    "pt-BR": {
+      "name": "Clique de interruptor",
+      "description": "Uma mola estala e a alavanca chega ao batente, mais suave e grave",
+      "tags": [
+        "máquina",
+        "interface"
+      ]
+    },
+    "ru": {
+      "name": "Щелчок выключателя",
+      "description": "Пружина перещёлкивает, затем рычажок мягче и ниже стучит об упор",
+      "tags": [
+        "механизм",
+        "интерфейс"
+      ]
+    },
+    "it": {
+      "name": "Clic di interruttore",
+      "description": "Una molla scatta, poi la levetta tocca il fermo, più morbida e più bassa",
+      "tags": [
+        "macchina",
+        "interfaccia"
+      ]
+    },
+    "tr": {
+      "name": "Anahtar tıkı",
+      "description": "Yay atar, ardından kol daha yumuşak ve pes bir sesle dayanır",
+      "tags": [
+        "makine",
+        "arayüz"
+      ]
+    },
+    "pl": {
+      "name": "Kliknięcie przełącznika",
+      "description": "Sprężyna przeskakuje, potem dźwignia miękciej i niżej trafia w ogranicznik",
+      "tags": [
+        "maszyna",
+        "interfejs"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "机械",
+      "界面"
+    ],
+    "loop": false,
+    "seconds": 0.09
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

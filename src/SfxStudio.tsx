@@ -1,1029 +1,592 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle, AudioWaveform, Crosshair, Dices, Download, Edit3, Import, ListMusic, Music, Play, Plus, RefreshCw, Repeat, RotateCcw,
-  Send, Sparkles, Square, Trash2, Volume2,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { AlertTriangle, Copy, Download, Edit3, FileAudio, FolderOpen, Headphones, Import, Library, Music, Play, Plus, RotateCcw, Send, Square, Trash2, Undo2, Volume2 } from "lucide-react";
 import { apiBytes, apiJson, post } from "./coreApi";
-import WorkflowLayer from "./workflow/WorkflowLayer";
-import type { WorkflowRunDetail } from "./workflow/types";
-import { startStudioRun } from "./workflow/start";
-import { chosenWorkflow } from "./workflow/definitions";
-import { openContextMenu } from "./ContextMenu";
-import { projectDraftKey, reportOpenItemProject } from "./projects";
+import { openContextMenu, type ContextMenuEntry } from "./ContextMenu";
+import { formatFixed, formatNumber, tcName, useT } from "./i18n";
+import { fetchPreset, openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, usePresetList } from "./presets";
 import { buildMoveToProjectEntry } from "./projectMenu";
-import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
-import { contentIncludes, formatFixed, tcName, useT } from "./i18n";
-import { runNotice, WorkshopComposer } from "./WorkshopComposer";
+import { projectDraftKey, reportOpenItemProject } from "./projects";
 import Rail, { type RailEntry } from "./shell/Rail";
 import { useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
-import {
-  DEFAULT_PARAMS, classLabel, clipPayload, downloadClipFile, effectiveOverrides, engineName, layerTone, overridesFrom,
-  randomSeed, roleLabel, toApiRoute, toPlayableUrl,
-  type EngineStatus, type LayerOverride, type LayerOverrides, type Mastering, type SfxParams, type SfxRecord, type SfxToSceneClip, type UnreadableSfx,
-  firstMaterial,
-  materialAvailable,
-  type SoundClass,
-} from "./sfx/model";
-import { useSfxPlayer } from "./sfx/useSfxPlayer";
-import SfxStage, { SfxEmpty } from "./sfx/SfxStage";
+import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
+import { chosenWorkflow } from "./workflow/definitions";
+import { startStudioRun } from "./workflow/start";
+import type { WorkflowRunDetail } from "./workflow/types";
+import WorkflowLayer from "./workflow/WorkflowLayer";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
+import { PLAIN, plainLayer, soundField, soundOption } from "./sfx/labels";
 import LayerDesk from "./sfx/LayerDesk";
+import type { Recording } from "./sfx/LayerForm";
+import {
+  clipPayload, fileRoute, freeName, grouped, saveFile,
+  type ClipSource, type Clips, type SfxRecord, type SoundCategory, type SoundDesign, type SoundFormat, type SoundIssue, type SoundLayer, type SoundPreset, type UnreadableSfx,
+} from "./sfx/model";
+import { DeleteDialog, DeliverDialog, RenameDialog, SaveDialog } from "./sfx/SfxDialogs";
+import { ImportDrawer, LibraryDrawer, PresetsDrawer, type Imported } from "./sfx/SfxDrawers";
 import SfxInspector from "./sfx/SfxInspector";
-import { ClassesDrawer, ImportDrawer, LibraryDrawer, SfxRenameDialog } from "./sfx/SfxDrawers";
+import SfxStage, { SfxEmpty, type StageMark } from "./sfx/SfxStage";
+import { useSfxPlayer, type Playable } from "./sfx/useSfxPlayer";
+import { saveBody, useSound } from "./sfx/useSound";
 import "./sfx/sfx.css";
 
-export type { SfxToSceneClip } from "./sfx/model";
+type DrawerId = "presets" | "library" | "import";
+type Shown = { kind: "save"; why?: string; then?: (saved: SfxRecord) => void } | { kind: "rename"; item: SfxRecord } | { kind: "delete"; items: { id: string; name: string }[] } | { kind: "deliver"; id: string };
+/** What the daemon gives to go on from an entry of the library. */
+interface Opened { prompt: string; title: string; category: SoundCategory; design: SoundDesign; clips: Clips; seed: number; take: number }
 
-export interface SfxStudioProps {
-  onSendToScene?: (clip: SfxToSceneClip) => void;
-  onNotice?: (msg: string) => void;
-  onError?: (msg: string) => void;
-}
-
-type DrawerId = "classes" | "library" | "import";
 const DRAWER_KEY = "asset-studio.sfx.drawer";
 const DESK_KEY = "asset-studio.sfx.desk-collapsed";
-const DESK_H = 228;
+const AUTOPLAY_KEY = "asset-studio.sfx.autoplay";
+const DESK_H = 228; // px; more layers get more, up to
+const DESK_MOST = 320;
+const PICKS = 4; // takes the workflow makes to choose from
+const NAME = 40; // characters of a layer's name
 
-interface Request {
-  soundClass: string;
-  material: string;
-  weight: string;
-  params: SfxParams;
-  overrides: LayerOverrides;
-  seed: number;
-  durationSec: number;
-}
-
-/** A stable key of what a render was asked for: dirty means the controls moved since. */
-function requestKey(r: Request): string {
-  return JSON.stringify([r.soundClass, r.material, r.weight, r.params.weight, r.params.brightness, r.params.tightness,
-    r.params.distance, Object.entries(r.overrides).sort(), r.seed, r.durationSec]);
-}
+const readPref = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const writePref = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 /* ============================================================================
-   SFX workshop · Darkroom (docs/design/darkroom/SPEC.md §3): rail and drawer for where sounds come from (sound
-   classes, my sounds, describe, import), the sound on the stage (waveform, spectrum, meter, transport), the sound's
-   layers as lanes on the desk, the request, knobs, mastering and gate in the docked inspector. Primary action: 生成音效.
+   SFX workshop · Darkroom (docs/design/darkroom/SPEC.md §3): rail and drawer for where sounds come from (finished
+   ones, my own, a recording), the sound on the stage, what it is made of as lanes on the desk, its numbers in the
+   inspector. Every change is rendered and heard at once; only saving stores something. Primary action: 存为我的音效.
    ============================================================================ */
-export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) {
+export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: string) => void; onError?: (message: string) => void }) {
   const t = useT();
-  const [classes, setClasses] = useState<SoundClass[]>([]);
+  const desk = useSound();
+  const { sound } = desk;
+  const [format, setFormat] = useState<SoundFormat | null>(null);
+  const [formatError, setFormatError] = useState("");
   const [library, setLibrary] = useState<SfxRecord[]>([]);
   const [unreadable, setUnreadable] = useState<UnreadableSfx[]>([]);
-  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
-
+  const [libraryError, setLibraryError] = useState("");
+  const { presets, error: presetError, reload: reloadPresets } = usePresetList<SoundPreset>("/production/presets?family=sfx", "/production/presets?family=sfx&bundledOnly=1");
+  const [fetching, setFetching] = useState<{ id: string; fraction: number } | null>(null);
   const [drawer, setDrawerState] = useState<DrawerId | null>(() => {
-    try {
-      const saved = localStorage.getItem(DRAWER_KEY);
-      return saved === "none" ? null : saved === "library" || saved === "import" ? saved : "classes";
-    } catch {
-      return "classes";
-    }
+    const saved = readPref(DRAWER_KEY);
+    return saved === "none" ? null : saved === "library" || saved === "import" ? saved : "presets";
   });
   const setDrawer = useCallback((next: DrawerId | null) => {
     setDrawerState(next);
-    try { localStorage.setItem(DRAWER_KEY, next ?? "none"); } catch { /* private mode */ }
+    writePref(DRAWER_KEY, next ?? "none");
   }, []);
-  const [searchText, setSearchText] = useState("");
-
-  const [currentClip, setCurrentClip] = useState<SfxRecord | null>(null);
-  const [variations, setVariations] = useState<SfxRecord[]>([]);
-  const [soundClass, setSoundClass] = useState("footstep");
-  const [material, setMaterial] = useState("stone");
-  const [weight, setWeight] = useState("medium");
-  const [params, setParams] = useState<SfxParams>({ ...DEFAULT_PARAMS });
-  const [overrides, setOverrides] = useState<LayerOverrides>({});
-  const [solo, setSolo] = useState<Record<string, boolean>>({});
-  const [durationSec, setDurationSec] = useState(6);
-  const [loopEnabled, setLoopEnabled] = useState(false);
-  const [seed, setSeed] = useState<number>(42819);
-  const [targetFrame, setTargetFrame] = useState<number>(0);
-  const [lastRequest, setLastRequest] = useState<string>("");
-  const [masterClass, setMasterClass] = useState("impact");
-  const [mastering, setMastering] = useState<Mastering | null>(null);
-
-  const [promptInput, setPromptInput] = useState(() => sessionStorage.getItem(projectDraftKey("sfx:description")) ?? "");
-  const [busy, setBusy] = useState(false);
-  const [renderError, setRenderError] = useState("");
-  const [busyText, setBusyText] = useState(() => t("正在生成音效…"));
-  const [importState, setImportState] = useState<{ busy: boolean; message: string; error: boolean } | null>(null);
-  const [renameDialog, setRenameDialog] = useState<{ id: string; name: string; error: string; busy: boolean } | null>(null);
-  const renderLock = useRef(false);
-  const mounted = useRef(true);
-
-  const canGenerate = (engineStatus?.sources.length ?? 0) > 0 && classes.length > 0;
-  const libraryReady = Boolean(engineStatus?.library?.configured);
-  const classInfo = classes.find((c) => c.id === soundClass) ?? null;
+  const [picked, setSelected] = useState(0);
+  const [chosen, setChosen] = useState<number[]>([sound?.take ?? 0]);
+  const [loop, setLoop] = useState(sound?.design.loop ?? false);
+  const [autoplay, setAutoplay] = useState(() => readPref(AUTOPLAY_KEY) !== "0");
+  const [dialog, setDialog] = useState<Shown | null>(null);
+  const [importing, setImporting] = useState<{ busy: boolean; text: string; bad?: boolean } | null>(null);
+  const [prompt, setPrompt] = useState(() => sessionStorage.getItem(projectDraftKey("sfx:description")) ?? "");
+  const [comparing, setComparing] = useState(false);
+  const player = useSfxPlayer({ loop, onError });
+  const { play, stop, load, playing, envelopes } = player;
 
   useEffect(() => {
+    try { sessionStorage.setItem(projectDraftKey("sfx:description"), prompt); } catch { /* The draft only spares typing it again. */ }
+  }, [prompt]);
+
+  /* ---------- what there is ---------- */
+  const readFormat = useCallback(async () => {
     try {
-      sessionStorage.setItem(projectDraftKey("sfx:description"), promptInput);
-    } catch {
-      // ignore storage failure
+      const got = await apiJson<SoundFormat>("/production/sfx/format");
+      setFormat(got);
+      setFormatError("");
+      return got;
+    } catch (e) {
+      setFormatError(messageOf(e));
+      return null;
     }
-  }, [promptInput]);
-
+  }, []);
+  const readLibrary = useCallback(async () => {
+    try {
+      const got = await apiJson<{ items: SfxRecord[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
+      setLibrary(got.items);
+      setUnreadable(got.unreadable);
+      setLibraryError("");
+      return got.items;
+    } catch (e) {
+      setLibraryError(messageOf(e));
+      return null;
+    }
+  }, []);
   useEffect(() => {
-    reportOpenItemProject(currentClip?.projectId ?? null);
-  }, [currentClip?.id, currentClip?.projectId]);
+    void readFormat();
+    void readLibrary();
+    const again = () => void readLibrary();
+    const events = ["studio-audio-changed", "studio-project-changed", "studio-project-items-changed"];
+    events.forEach((name) => window.addEventListener(name, again));
+    return () => events.forEach((name) => window.removeEventListener(name, again));
+  }, [readFormat, readLibrary]);
+  const entry = library.find((item) => item.id === sound?.entry) ?? null;
+  useEffect(() => reportOpenItemProject(entry?.projectId ?? null), [entry?.projectId]);
 
-  const [draggingLayer, setDraggingLayer] = useState<string | null>(null);
   const [themeRev, setThemeRev] = useState(0);
-
-  const player = useSfxPlayer({ loopEnabled, onError });
-  const { isPlaying, stopPlayback, playClip, loadDecodedBuffer } = player;
-
-  const layers = useMemo(() => currentClip?.layers ?? [], [currentClip]);
-  const effective = useMemo(() => effectiveOverrides(overrides, solo), [overrides, solo]);
-  const activeDurationSec = currentClip?.durationSec ?? (loopEnabled ? durationSec : 1);
-  const totalDurationMs = Math.max(200, Math.round(activeDurationSec * 1000));
-  const layerMarks = useMemo(
-    () => layers.filter((l) => effective[l.role]?.enabled !== false)
-      .map((l, i) => ({ ms: Math.max(0, (l.startMs ?? l.offsetMs ?? 0) + (overrides[l.role]?.offsetMs ?? 0)), tone: layerTone(i) })),
-    [effective, layers, overrides],
-  );
-
-  // Canvases repaint when the theme changes.
   useEffect(() => {
-    const obs = new MutationObserver(() => setThemeRev((v) => v + 1));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => obs.disconnect();
+    const seen = new MutationObserver(() => setThemeRev((n) => n + 1));
+    seen.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => seen.disconnect();
   }, []);
 
-  // Decode the current clip silently so the waveform shows the real PCM envelope.
-  useEffect(() => {
-    if (!currentClip) return;
-    if (player.pcmEnvelopeMapRef.current.has(currentClip.id)) return;
-    void loadDecodedBuffer(currentClip);
-  }, [currentClip, loadDecodedBuffer, player.pcmEnvelopeMapRef]);
+  /* ---------- hearing ---------- */
+  const stored: Playable | null = desk.entry && desk.whole ? { key: `file:${desk.entry}`, route: fileRoute(desk.entry) } : null;
+  const audible: Playable | null = stored ?? (desk.made && desk.active.length ? { key: desk.made.key, data: desk.made.audio } : null);
+  const before: Playable | null = !desk.changed ? null : sound?.entry ? { key: `file:${sound.entry}`, route: fileRoute(sound.entry) }
+    : desk.before ? { key: `before:${desk.before.key}`, data: desk.before.audio } : null;
+  const shown = comparing && before ? before : audible;
+  const latest = useRef({ shown, playing });
+  latest.current = { shown, playing };
+  /** The next sound that comes back is played. */
+  const playNext = useRef(false);
+  const hearNext = () => { playNext.current = autoplay; };
 
-  // Space plays / stops.
+  const shownKey = shown?.key;
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.defaultPrevented || e.repeat) return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
-      if (!currentClip || busy || renameDialog) return;
-      e.preventDefault();
-      if (isPlaying) stopPlayback(true);
-      else void playClip(currentClip, 0);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, currentClip, isPlaying, playClip, renameDialog, stopPlayback]);
-
-  const refreshLibrary = useCallback(async () => {
-    try {
-      const res = await apiJson<{ items: SfxRecord[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
-      setLibrary(res.items);
-      setUnreadable(res.unreadable);
-      return res.items;
-    } catch (err) {
-      setRenderError(err instanceof Error ? err.message : String(err));
-      return [];
+    const what = latest.current.shown;
+    if (!what) return;
+    if (playNext.current && !desk.stale) {
+      playNext.current = false;
+      // A loop that runs goes on from where it is.
+      void play(what, latest.current.playing && loop ? player.playback.get().progress * (sound?.design.seconds ?? 0) : 0);
+    } else {
+      load(what).catch((e) => onError?.(t("播放不了这个声音：{reason}", { reason: messageOf(e) })));
     }
-  }, []);
-
-  useEffect(() => {
-    const onExternalAudio = () => void refreshLibrary();
-    window.addEventListener("studio-audio-changed", onExternalAudio);
-    window.addEventListener("studio-project-changed", onExternalAudio);
-    window.addEventListener("studio-project-items-changed", onExternalAudio);
-    return () => {
-      window.removeEventListener("studio-audio-changed", onExternalAudio);
-      window.removeEventListener("studio-project-changed", onExternalAudio);
-      window.removeEventListener("studio-project-items-changed", onExternalAudio);
-    };
-  }, [refreshLibrary]);
-
-  /** Take a clip's request into the controls, so 生成音效 re-renders it. */
-  const adoptClip = useCallback((clip: SfxRecord) => {
-    if (clip.soundClass) {
-      setSoundClass(clip.soundClass);
-      setMasterClass(clip.soundClass);
-      setMaterial(clip.material ?? "");
-      setWeight(clip.weight || "medium");
-      setParams({ ...DEFAULT_PARAMS, ...(clip.params ?? {}) });
-    }
-    if (typeof clip.seed === "number") setSeed(clip.seed);
-    setLoopEnabled(Boolean(clip.loop));
-    if (clip.loop) setDurationSec(clip.durationSec);
-    setMastering(clip.mastering ?? null);
-  }, []);
-
-  const synthesize = useCallback(
-    async (opts: {
-      request?: Partial<Request>;
-      prompt?: string;
-      name?: string;
-      variationsCount?: number;
-      autoPlay?: boolean;
-      fresh?: boolean;
-    }) => {
-      if (renderLock.current) return null;
-      renderLock.current = true;
-      setRenderError("");
-      setBusy(true);
-      stopPlayback(true);
-      const count = opts.variationsCount ?? 1;
-      setBusyText(count > 1 ? t("正在生成 {n} 个变体…", { n: count }) : t("正在生成音效…"));
-      const req: Request = { soundClass, material, weight, params, overrides, seed, durationSec, ...(opts.request ?? {}) };
-      try {
-        const loop = classes.find((c) => c.id === req.soundClass)?.loop ?? false;
-        const body: Record<string, unknown> = {
-          params: req.params,
-          layers: opts.fresh ? undefined : effectiveOverrides(req.overrides, opts.fresh ? {} : solo),
-          seed: req.seed,
-          variations: count,
-          durationSec: loop ? req.durationSec : undefined,
-        };
-        if (opts.prompt?.trim()) body.prompt = opts.prompt.trim();
-        else Object.assign(body, { soundClass: req.soundClass, material: req.material || undefined, weight: req.weight });
-        if (opts.name?.trim()) body.name = opts.name.trim();
-        const res = await apiJson<{ audio: SfxRecord; variations: SfxRecord[] }>("/production/sfx/synthesize", post(body));
-        if (!mounted.current) return null;
-        const primary = res.audio;
-        setCurrentClip(primary);
-        adoptClip(primary);
-        if (opts.fresh) {
-          setOverrides(overridesFrom(primary.layers));
-          setSolo({});
-        }
-        setLastRequest(requestKey({ ...req, soundClass: primary.soundClass ?? req.soundClass, material: primary.material ?? req.material,
-          weight: primary.weight || req.weight, seed: primary.seed ?? req.seed,
-          overrides: opts.fresh ? overridesFrom(primary.layers) : req.overrides }));
-        if (res.variations.length > 1) setVariations(res.variations);
-        else if (count === 1) setVariations([]);
-        void refreshLibrary();
-        if (opts.autoPlay !== false) void playClip(primary, 0, Boolean(primary.loop));
-        return primary;
-      } catch (err) {
-        if (!mounted.current) return null;
-        const msg = err instanceof Error ? err.message : t("音效生成失败");
-        setRenderError(msg);
-        onError?.(msg);
-        return null;
-      } finally {
-        renderLock.current = false;
-        if (mounted.current) setBusy(false);
-      }
-    },
-    [adoptClip, classes, durationSec, material, onError, overrides, params, playClip, refreshLibrary, seed, solo, soundClass, stopPlayback, t, weight],
-  );
-
-  // Initial load: classes, sources and the user library.
-  useEffect(() => {
-    mounted.current = true;
-    let alive = true;
-    (async () => {
-      try {
-        const [classRes, status, libList] = await Promise.all([
-          apiJson<{ classes?: SoundClass[] }>("/production/sfx/classes"),
-          apiJson<EngineStatus>("/production/sfx/status"),
-          refreshLibrary(),
-        ]);
-        if (!alive) return;
-        setClasses(classRes.classes ?? []);
-        setEngineStatus(status);
-        if (libList.length > 0) {
-          const first = libList[0];
-          setCurrentClip(first);
-          adoptClip(first);
-          setOverrides(overridesFrom(first.layers));
-        }
-      } catch (err) {
-        if (!alive) return;
-        onError?.(err instanceof Error ? err.message : t("加载音效工坊失败"));
-      }
-    })();
-    return () => {
-      alive = false;
-      mounted.current = false;
-      stopPlayback(true);
-      player.cancelDecay();
-    };
+    // Only another sound to hear counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [shownKey, desk.stale]);
+  useEffect(() => { if (!desk.changed) setComparing(false); }, [desk.changed]);
 
-  const filteredLibrary = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return library;
-    return library.filter(
-      (item) =>
-        contentIncludes(item.name, q) ||
-        contentIncludes(tcName(item.name), q) ||
-        contentIncludes(item.prompt, q) ||
-        classLabel(item.soundClass).toLowerCase().includes(q),
-    );
-  }, [library, searchText]);
-
-  const pickClass = (cls: SoundClass, count = 1, mat?: string) => {
-    if (busy || !canGenerate) return;
-    const nextMaterial = mat ?? (cls.id === soundClass && cls.materials.includes(material) && materialAvailable(cls, material) ? material : firstMaterial(cls));
-    setSoundClass(cls.id);
-    setMaterial(nextMaterial);
-    void synthesize({
-      request: { soundClass: cls.id, material: nextMaterial, overrides: {}, seed: randomSeed() },
-      variationsCount: count,
-      fresh: true,
-    });
-  };
-
-  const handleSelectLibraryItem = (item: SfxRecord, keepTakes = false) => {
-    if (busy) return;
-    setRenderError("");
-    setCurrentClip(item);
-    if (!keepTakes) setVariations([]);
-    adoptClip(item);
-    setOverrides(overridesFrom(item.layers));
-    setSolo({});
-    setLastRequest("");
-    void playClip(item, 0, Boolean(item.loop));
-  };
-
-  const forget = (item: SfxRecord) => {
-    player.bufferMapRef.current.delete(item.id);
-    player.pcmEnvelopeMapRef.current.delete(item.id);
-    setLibrary((prev) => prev.filter((x) => x.id !== item.id));
-    if (currentClip?.id === item.id) {
-      stopPlayback(true);
-      setCurrentClip(null);
-      setVariations([]);
-    }
-  };
-
-  const handleDeleteLibraryItem = async (item: SfxRecord, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    try {
-      await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-      forget(item);
-      if (renameDialog?.id === item.id) setRenameDialog(null);
-      window.dispatchEvent(new Event("studio-audio-changed"));
-      onNotice?.(t("已删除音效：{name}", { name: item.name }));
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : t("删除音效失败"));
-    }
-  };
-
-  const handleDeleteUnreadable = async (item: UnreadableSfx) => {
-    try {
-      await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-      window.dispatchEvent(new Event("studio-audio-changed"));
-      onNotice?.(t("已删除音效：{name}", { name: item.name }));
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : t("删除音效失败"));
-    }
-  };
-
-  const openRenameDialog = (item: SfxRecord) => {
-    setRenameDialog({ id: item.id, name: item.name, error: "", busy: false });
-  };
-
-  const handleCommitRename = async () => {
-    if (!renameDialog || renameDialog.busy) return;
-    const { id, name } = renameDialog;
-    setRenameDialog((cur) => (cur && cur.id === id ? { ...cur, busy: true, error: "" } : cur));
-    try {
-      const res = await apiJson<{ ok?: boolean; audio?: SfxRecord }>(
-        `/production/sfx/${encodeURIComponent(id)}/rename`,
-        post({ name }),
-      );
-      if (!mounted.current) return;
-      const updated = res.audio;
-      if (updated) {
-        setLibrary((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
-        setCurrentClip((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated, mastering: updated.mastering ?? prev.mastering } : prev));
-        setVariations((prev) => prev.map((v) => (v.id === updated.id ? { ...v, ...updated } : v)));
-        onNotice?.(t("已重命名为「{name}」", { name: updated.name }));
-      } else {
-        void refreshLibrary();
+  const toggle = useCallback(() => {
+    const now = latest.current;
+    if (now.playing) stop();
+    else if (now.shown) void play(now.shown);
+  }, [play, stop]);
+  const undo = desk.undo && (() => { hearNext(); desk.undo!(); });
+  const redo = desk.redo && (() => { hearNext(); desk.redo!(); });
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || dialog || typing(e.target)) return;
+      if (e.code === "Space" && (e.target as HTMLElement | null)?.tagName !== "BUTTON") {
+        e.preventDefault();
+        toggle();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        const step = e.shiftKey ? redo : undo;
+        if (!step) return;
+        e.preventDefault();
+        step();
       }
-      setRenameDialog(null);
-      window.dispatchEvent(new Event("studio-audio-changed"));
-    } catch (err) {
-      if (!mounted.current) return;
-      const msg = err instanceof Error ? err.message : t("重命名失败");
-      setRenameDialog((cur) => (cur && cur.id === id ? { ...cur, busy: false, error: msg } : cur));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  /* ---------- opening ---------- */
+  const leaves = () => !desk.changed || window.confirm(t("「{name}」的修改还没有存，打开别的声音会丢掉它们。继续吗？", { name: tcName(sound!.name) }));
+  const began = (design: SoundDesign, take: number) => {
+    setSelected(0);
+    setChosen([take]);
+    setLoop(design.loop);
+    setComparing(false);
+  };
+  // What was asked for last is what opens, in whatever order the answers come.
+  const asked = useRef(0);
+  const openEntry = async (item: SfxRecord, quiet = false) => {
+    if (item.id === sound?.entry && !desk.changed) return quiet ? undefined : void play({ key: `file:${item.id}`, route: fileRoute(item.id) });
+    if (!leaves()) return;
+    const mine = ++asked.current;
+    try {
+      const got = await apiJson<Opened>(`/production/sfx/${encodeURIComponent(item.id)}/design`);
+      if (mine !== asked.current) return;
+      playNext.current = !quiet;
+      began(got.design, got.take);
+      desk.open({ name: item.name, category: got.category, prompt: got.prompt, design: got.design, clips: got.clips, seed: got.seed, take: got.take, entry: item.id, preset: null });
+      // The file is there already: nobody waits for it to be rendered again.
+      if (!quiet) {
+        playNext.current = false;
+        void play({ key: `file:${item.id}`, route: fileRoute(item.id) });
+      }
+    } catch (e) {
+      onError?.(t("打不开「{name}」：{reason}", { name: tcName(item.name), reason: messageOf(e) }));
     }
   };
-
-  const handleReset = () => {
-    setSolo({});
-    setParams({ ...DEFAULT_PARAMS });
-    setOverrides(overridesFrom(currentClip?.layers));
-    setDurationSec(6);
-  };
-
-  const handleGenerate4Variations = () => {
-    if (busy || !canGenerate) return;
-    // Four variants to pick from is what the audition stop is for: that goes through the workflow.
-    const loop = classes.find((c) => c.id === soundClass)?.loop ?? false;
-    chosenWorkflow("sfx", "action")
-      .then((workflow) => startStudioRun(workflow, { soundClass, material: material || undefined, weight: weight || undefined, variations: 4, durationSec: loop ? durationSec : undefined }))
-      .catch((err) => onError?.(err instanceof Error ? err.message : t("音效生成失败")));
-  };
-
-  /** The primary action: render the current request again with every parameter as it is set now. */
-  const handleGenerate = () => {
-    if (!canGenerate) return;
-    void synthesize({ name: currentClip?.soundClass === soundClass ? currentClip?.name : undefined });
-  };
-
-  const showFinishedRun = async (run: WorkflowRunDetail) => {
-    const list = await refreshLibrary();
-    const made = list.find((it) => it.id === run.assetId);
-    if (made) handleSelectLibraryItem(made);
-    onNotice?.(runNotice(run, t("音效已生成")));
-  };
-
-  const handleMaster = async () => {
-    if (!currentClip || busy) return;
-    setBusy(true);
-    setBusyText(t("正在做母带处理…"));
-    stopPlayback(true);
+  const openPreset = async (preset: SoundPreset) => {
+    if (preset.id === sound?.preset && !desk.changed) return toggle();
+    if (fetching || !leaves()) return;
+    const mine = ++asked.current;
     try {
-      const res = await apiJson<{ audio: SfxRecord; mastering: Mastering }>(
-        `/production/sfx/${encodeURIComponent(currentClip.id)}/master`, post({ soundClass: masterClass }),
-      );
-      if (!mounted.current) return;
-      setCurrentClip(res.audio);
-      setMastering(res.mastering);
-      setVariations([]);
-      void refreshLibrary();
-      onNotice?.(t("母带处理完成，已存为「{name}」", { name: res.audio.name }));
-      void playClip(res.audio, 0);
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : t("母带处理失败"));
+      if (preset.state === "login") return promptAccountLogin();
+      if (preset.state === "locked") {
+        if (preset.access !== "credits") return openPlansDialog();
+        if (await unlockPreset(preset)) reloadPresets();
+        return;
+      }
+      let known = format;
+      if (preset.state === "download" && preset.assetId) {
+        setFetching({ id: preset.id, fraction: 0 });
+        await fetchPreset(preset.assetId, (fraction) => setFetching({ id: preset.id, fraction }));
+        reloadPresets();
+        known = await readFormat();
+      }
+      const made = known?.presets.find((one) => one.assetId === preset.assetId);
+      if (!made) throw new Error(formatError || t("没有读到这个声音的内容"));
+      if (mine !== asked.current) return;
+      stop();
+      playNext.current = true;
+      began(made.design, 0);
+      desk.open({ name: presetName(preset), category: made.category, prompt: "", design: made.design, clips: {}, seed: 0, take: 0, entry: null, preset: preset.id });
+    } catch (e) {
+      onError?.(t("打不开「{name}」：{reason}", { name: presetName(preset), reason: presetErrorText(e) }));
     } finally {
-      if (mounted.current) setBusy(false);
+      setFetching(null);
     }
   };
+  // The newest sound of one's own is there when nothing was open before; it is not played.
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current || !library.length) return;
+    greeted.current = true;
+    if (!sound) void openEntry(library[0], true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library]);
 
-  const saveBlob = (bytes: ArrayBuffer, type: string, fileName: string) => {
-    const blobUrl = URL.createObjectURL(new Blob([bytes], { type }));
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+  /* ---------- changing ---------- */
+  const design = sound?.design ?? null;
+  // What is undone may have been the layer that was selected.
+  const selected = Math.min(picked, (design?.layers.length ?? 1) - 1);
+  const change = (next: SoundDesign, clips?: Clips) => {
+    hearNext();
+    setComparing(false);
+    desk.edit(next, clips);
   };
-
-  const safeName = (clip: SfxRecord) => (clip.name || clip.id).replace(/[\\/:*?"<>|]/g, "_");
-
-  const handleDownload = async (format: "wav" | "ogg" = "wav") => {
-    if (!currentClip) return;
-    try {
-      const route = `${toApiRoute(currentClip.url, currentClip.id)}${format === "ogg" ? "?format=ogg" : ""}`;
-      saveBlob(await apiBytes(route), format === "ogg" ? "audio/ogg" : "audio/wav", `${safeName(currentClip)}.${format}`);
-      onNotice?.(t("已下载：{file}", { file: `${safeName(currentClip)}.${format}` }));
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : t("下载失败"));
-    }
+  /** A recording that a layer plays from now on becomes one of the design's. */
+  const withClip = (layer: SoundLayer): Clips | undefined => {
+    const name = layer.source.clip;
+    if (!name || name in sound!.clips) return undefined;
+    const source: ClipSource = library.some((item) => item.id === name) ? { audioId: name } : { presetId: name };
+    return { ...sound!.clips, [name]: source };
   };
-
-  const handleExportSet = async () => {
-    if (variations.length === 0) return;
-    const base = `${soundClass}${material ? `_${material}` : ""}`;
-    try {
-      const bytes = await apiBytes("/production/sfx/export-set", post({ ids: variations.map((v) => v.id), name: base, format: "wav" }));
-      saveBlob(bytes, "application/zip", `${base}.zip`);
-      onNotice?.(t("已导出变体组：{file}", { file: `${base}.zip` }));
-    } catch (err) {
-      onError?.(err instanceof Error ? err.message : t("导出变体组失败"));
-    }
+  const putLayer = (index: number, layer: SoundLayer) => change({ ...design!, layers: design!.layers.map((old, i) => (i === index ? layer : old)) }, withClip(layer));
+  const addLayer = (layer: SoundLayer, after = design!.layers.length - 1) => {
+    const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name)) };
+    setSelected(after + 1);
+    sections.set("layer", false);
+    change({ ...design!, layers: [...design!.layers.slice(0, after + 1), named, ...design!.layers.slice(after + 1)] }, withClip(named));
   };
-
-  const handleSendClip = (clip: SfxRecord | null) => {
-    if (!clip) return;
-    const frameVal = Math.max(0, Math.round(Number.isFinite(targetFrame) ? targetFrame : 0));
-    onSendToScene?.({
-      id: clip.id,
-      name: clip.name,
-      url: toPlayableUrl(clip.url, clip.id),
-      durationSec: clip.durationSec,
-      waveform: clip.waveform,
-      targetFrame: frameVal,
+  const addRecording = (id: string, name: string, seconds: number) => {
+    const length = Number(Math.min(seconds, design!.seconds).toFixed(3));
+    addLayer({ name: name.slice(0, NAME), seconds: length, gain: 0, width: 1, source: { type: "clip", clip: id, from: 0, to: length } });
+  };
+  const dropLayer = (index: number) => {
+    setSelected(Math.max(0, Math.min(index, design!.layers.length - 2)));
+    change({ ...design!, layers: design!.layers.filter((_, i) => i !== index) });
+  };
+  const mostLayers = format?.fields.layers.most ?? 0;
+  const canAdd = !!design && design.layers.length < mostLayers;
+  const clips = sound?.clips;
+  const recordings = useMemo<Recording[]>(() => {
+    const own = Object.entries(clips ?? {}).flatMap(([name, source]): Recording[] => {
+      if ("presetId" in source) return [];
+      // A copy that was kept with the sound still has the name it came in under, the id of its entry.
+      const item = library.find((one) => one.id === ("audioId" in source ? source.audioId : name));
+      return [{ value: name, label: item ? tcName(item.name) : t("随声音保存的录音"), seconds: item?.durationSec }];
     });
-    onNotice?.(t("已将「{name}」发送到场景第 F{frame} 帧", { name: clip.name, frame: String(frameVal) }));
-  };
+    const used = new Set(Object.entries(clips ?? {}).map(([name, source]) => ("audioId" in source ? source.audioId : name)));
+    return [
+      ...own,
+      ...library.filter((item) => !used.has(item.id)).map((item) => ({ value: item.id, label: tcName(item.name), seconds: item.durationSec })),
+      ...presets.filter((one) => one.bundled).map((one) => ({ value: one.id, label: presetName(one), seconds: one.seconds })),
+    ];
+  }, [clips, library, presets, t]);
 
-  /** 导入: a WAV from disk goes into 我的音效 through the daemon's audio import, then loads on the stage. */
-  const handleImport = async (file: File) => {
-    if (busy || importState?.busy) return;
-    setImportState({ busy: true, message: t("正在导入 {name}…", { name: file.name }), error: false });
+  /* ---------- keeping ---------- */
+  const save = async (name: string, category: SoundCategory, then?: (saved: SfxRecord) => void) => {
+    const { audio, clips } = await apiJson<{ audio: SfxRecord[]; clips: Clips }>("/production/sfx/save", saveBody(sound!, name, category, chosen));
+    const first = audio[0];
+    desk.stored(first.id, first.name, category, chosen[0], clips);
+    setChosen([chosen[0]]);
+    setDialog(null);
+    await readLibrary();
+    window.dispatchEvent(new Event("studio-audio-changed"));
+    onNotice?.(audio.length > 1 ? t("已存下 {n} 条变体", { n: audio.length }) : t("已存为「{name}」", { name: tcName(first.name) }));
+    then?.(first);
+  };
+  /** Does something with the open sound as an entry of the library; one that is none yet is saved first. */
+  const asEntry = (why: string, then: (item: SfxRecord) => void) => {
+    const item = library.find((one) => one.id === desk.entry);
+    if (item) then(item);
+    else if (sound) setDialog({ kind: "save", why, then });
+  };
+  const sendToScene = (item: SfxRecord) => dispatchSendAssetToScene(clipPayload(item), true);
+  const sendCurrent = () => asEntry(t("先存下来，再放进场景。"), sendToScene);
+  const deliverCurrent = () => asEntry(t("先存下来，再导出。"), (item) => setDialog({ kind: "deliver", id: item.id }));
+  const rename = async (item: SfxRecord, name: string) => {
+    const { audio } = await apiJson<{ audio: SfxRecord }>(`/production/sfx/${encodeURIComponent(item.id)}/rename`, post({ name }));
+    if (sound?.entry === item.id) desk.named(audio.name);
+    setDialog(null);
+    window.dispatchEvent(new Event("studio-audio-changed"));
+  };
+  const remove = async (items: { id: string; name: string }[]) => {
+    for (const item of items) {
+      await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      if (sound?.entry === item.id) {
+        stop();
+        desk.close();
+      }
+    }
+    setDialog(null);
+    window.dispatchEvent(new Event("studio-audio-changed"));
+    onNotice?.(items.length > 1 ? t("已删除 {n} 条声音", { n: items.length }) : t("已删除「{name}」", { name: tcName(items[0].name) }));
+  };
+  const download = async (item: SfxRecord) => {
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
+      saveFile(await apiBytes(fileRoute(item.id)), "audio/wav", `${tcName(item.name)}.wav`);
+    } catch (e) {
+      onError?.(t("下载失败：{reason}", { reason: messageOf(e) }));
+    }
+  };
+  const importFile = async ({ file, name, category }: Imported) => {
+    setImporting({ busy: true, text: t("正在导入 {name}…", { name: file.name }) });
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(reader.error ?? new Error(t("读取文件失败")));
         reader.readAsDataURL(file);
       });
-      const res = await apiJson<{ ok?: boolean; audio?: SfxRecord }>(
-        "/audio/import",
-        post({ wavBase64: dataUrl.slice(dataUrl.indexOf(",") + 1), name: file.name.replace(/\.[^.]+$/, "") }),
-      );
-      const list = await refreshLibrary();
-      const item = list.find((x) => x.id === res.audio?.id) ?? res.audio;
-      if (!mounted.current) return;
-      setImportState({ busy: false, message: t("已导入「{name}」，已放入我的音效", { name: file.name }), error: false });
-      if (item) handleSelectLibraryItem(item);
-    } catch (err) {
-      if (!mounted.current) return;
-      setImportState({ busy: false, message: err instanceof Error ? err.message : t("导入失败"), error: true });
+      const { audio } = await apiJson<{ audio: SfxRecord }>("/production/sfx/import", post({ name, category, audioBase64: data.slice(data.indexOf(",") + 1) }));
+      window.dispatchEvent(new Event("studio-audio-changed"));
+      setImporting({ busy: false, text: t("「{name}」已放进我的音效", { name: audio.name }) });
+      void openEntry(audio);
+      return true;
+    } catch (e) {
+      setImporting({ busy: false, text: messageOf(e), bad: true });
+      return false;
     }
   };
 
-  const updateLayer = (role: string, patch: Partial<LayerOverride>) => {
-    setOverrides((prev) => {
-      const base: LayerOverride = prev[role] ?? { gainDb: 0, offsetMs: 0, enabled: true };
-      return { ...prev, [role]: { ...base, ...patch } };
-    });
+  /* ---------- the workflow ---------- */
+  const foreign = Object.values(desk.request()?.clips ?? {}).some((source) => !("presetId" in source));
+  const pickRun = async () => {
+    try {
+      const workflow = await chosenWorkflow("sfx", "prompt");
+      // Asked for to choose from, so it stops for that even where the approval settings let a run go on by itself.
+      await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: sound!.name.slice(0, 48), category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
+        undefined, true, { mode: "key" });
+    } catch (e) {
+      onError?.(messageOf(e));
+    }
   };
-  const toggleMuteLayer = (role: string) => {
-    const next = overrides[role]?.enabled === false;
-    updateLayer(role, { enabled: next });
-    if (!next) setSolo((s) => ({ ...s, [role]: false }));
-  };
-  const toggleSoloLayer = (role: string) => {
-    setSolo((prev) => ({ ...prev, [role]: !prev[role] }));
-    if (overrides[role]?.enabled === false) updateLayer(role, { enabled: true });
-  };
-
-  // Drag a layer clip to shift its start.
-  const startClipDrag = (role: string, e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const clipEl = e.currentTarget;
-    const laneEl = clipEl.parentElement;
-    if (!laneEl) return;
-    clipEl.focus({ preventScroll: true });
-    const laneW = Math.max(80, laneEl.getBoundingClientRect().width);
-    const startX = e.clientX;
-    const startOffset = overrides[role]?.offsetMs ?? 0;
-    clipEl.setPointerCapture(e.pointerId);
-    setDraggingLayer(role);
-    const onMove = (ev: PointerEvent) => {
-      const deltaMs = ((ev.clientX - startX) / laneW) * totalDurationMs;
-      const step = ev.shiftKey ? 1 : 5;
-      updateLayer(role, { offsetMs: Math.max(-200, Math.min(400, Math.round((startOffset + deltaMs) / step) * step)) });
-    };
-    const onUp = () => {
-      try { clipEl.releasePointerCapture(e.pointerId); } catch { /* released */ }
-      setDraggingLayer(null);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+  const finished = async (run: WorkflowRunDetail) => {
+    const made = (await readLibrary())?.find((item) => item.id === run.assetId);
+    // What is being worked on stays; the new sound waits in the library.
+    if (made && !desk.changed) void openEntry(made);
+    else if (made) setDrawer("library");
+    onNotice?.(runNotice(run, t("音效已做好")));
   };
 
-  /* ---------- context menus ---------- */
-  const openClassMenu = (e: React.MouseEvent, cls: SoundClass) => {
-    openContextMenu(e, [
-      { type: "header", label: classLabel(cls.id) },
-      { label: t("生成并试听"), icon: <Play size={12} />, disabled: !canGenerate, onClick: () => pickClass(cls) },
-      { label: t("生成 4 组轮换变体"), icon: <Dices size={12} />, disabled: !canGenerate, onClick: () => pickClass(cls, 4) },
-    ]);
-  };
-
-  const openLibraryMenu = (e: React.MouseEvent, item: SfxRecord) => {
-    const moveEntry = buildMoveToProjectEntry("audio", [item.id], item.projectId, {
-      onMoved: (projName, count) => {
-        void refreshLibrary();
-        onNotice?.(t("已将 {n} 项移动到「{project}」", { n: count, project: projName }));
-      },
-      onError,
+  /* ---------- menus ---------- */
+  const entryMenu = (e: ReactMouseEvent, item: SfxRecord, takes: SfxRecord[]) => {
+    const move = buildMoveToProjectEntry("audio", takes.map((one) => one.id), item.projectId, {
+      onMoved: (project, n) => { void readLibrary(); onNotice?.(t("已将 {n} 项移动到「{project}」", { n, project })); }, onError,
     });
     openContextMenu(e, [
       { type: "header", label: tcName(item.name) },
-      { label: t("载入并试听"), icon: <Play size={12} />, onClick: () => handleSelectLibraryItem(item) },
-      {
-        label: t("发送到场景合成（F{frame}）", { frame: String(targetFrame).padStart(3, "0") }),
-        icon: <Send size={12} />,
-        onClick: () => handleSendClip(item),
-      },
-      { label: t("加入场景合成（留在本页）"), icon: <Plus size={12} />, onClick: () => dispatchSendAssetToScene(clipPayload(item), false) },
-      { label: t("下载 WAV 音频"), icon: <Download size={12} />, onClick: () => downloadClipFile(item) },
-      { label: t("重命名音效"), icon: <Edit3 size={12} />, onClick: () => openRenameDialog(item) },
-      ...(moveEntry ? [{ type: "divider" as const }, moveEntry] : []),
+      { label: t("打开并播放"), icon: <Play size={12} />, onClick: () => void openEntry(item) },
+      { label: t("发送到场景"), icon: <Send size={12} />, onClick: () => sendToScene(item) },
+      { label: t("放进场景，留在这里"), icon: <Plus size={12} />, onClick: () => dispatchSendAssetToScene(clipPayload(item), false) },
+      { label: t("导出与发送"), icon: <FolderOpen size={12} />, onClick: () => setDialog({ kind: "deliver", id: item.id }) },
+      { label: t("下载 WAV"), icon: <Download size={12} />, onClick: () => void download(item) },
+      { label: t("重命名"), icon: <Edit3 size={12} />, onClick: () => setDialog({ kind: "rename", item }) },
+      ...(move ? [{ type: "divider" as const }, move] : []),
       { type: "divider" },
-      { label: t("删除该音效"), icon: <Trash2 size={12} />, danger: true, onClick: () => void handleDeleteLibraryItem(item) },
+      { label: t("删除"), icon: <Trash2 size={12} />, danger: true, onClick: () => setDialog({ kind: "delete", items: [item] }) },
+      ...(takes.length > 1 ? [{ label: t("删除全部 {n} 条变体", { n: takes.length }), icon: <Trash2 size={12} />, danger: true, onClick: () => setDialog({ kind: "delete", items: takes }) }] : []),
     ]);
   };
-
-  const openTakeMenu = (e: React.MouseEvent, v: SfxRecord, idx: number) => {
+  const addMenu = (e: ReactMouseEvent) => openContextMenu(e, [
+    { type: "header", label: t("加一层") },
+    ...PLAIN.map((source): ContextMenuEntry => ({ label: soundOption(source), icon: <Plus size={12} />, onClick: () => addLayer(plainLayer(source, format!, soundOption(source), design!.loop)) })),
+    { type: "divider" },
+    { label: t("从现成声音里选…"), icon: <Library size={12} />, onClick: () => setDrawer("presets") },
+    { label: t("从我的音效里选…"), icon: <Music size={12} />, onClick: () => setDrawer("library") },
+  ]);
+  const mute = (name: string) => { hearNext(); desk.mute(name); };
+  const alone = (name: string) => { hearNext(); desk.alone(name); };
+  const laneMenu = (e: ReactMouseEvent, index: number) => {
+    const layer = design!.layers[index];
+    setSelected(index);
     openContextMenu(e, [
-      { type: "header", label: `Take #${idx + 1} · ${tcName(v.name)}` },
-      { label: t("试听此变体"), icon: <Play size={12} />, onClick: () => handleSelectLibraryItem(v, true) },
-      {
-        label: t("发送到场景合成（F{frame}）", { frame: String(targetFrame).padStart(3, "0") }),
-        icon: <Send size={12} />,
-        onClick: () => handleSendClip(v),
-      },
-      { label: t("加入场景合成（留在本页）"), icon: <Plus size={12} />, onClick: () => dispatchSendAssetToScene(clipPayload(v), false) },
-      { label: t("下载 WAV 文件"), icon: <Download size={12} />, onClick: () => downloadClipFile(v) },
+      { type: "header", label: layer.name },
+      { label: t("静音"), icon: <Volume2 size={12} />, checked: desk.muted.includes(layer.name), onClick: () => mute(layer.name) },
+      { label: t("只听这一层"), icon: <Headphones size={12} />, checked: desk.solo.includes(layer.name), onClick: () => alone(layer.name) },
+      ...(desk.whole ? [] : [{ label: t("全部打开"), icon: <Volume2 size={12} />, onClick: () => { hearNext(); desk.unmute(); } }]),
+      { type: "divider" },
+      { label: t("从头开始"), icon: <RotateCcw size={12} />, disabled: !layer.start, onClick: () => putLayer(index, { ...layer, start: 0 }) },
+      { label: t("复制这一层"), icon: <Copy size={12} />, disabled: !canAdd, onClick: () => addLayer(structuredClone(layer), index) },
+      { label: t("删除这一层"), icon: <Trash2 size={12} />, danger: true, disabled: design!.layers.length < 2, onClick: () => dropLayer(index) },
     ]);
   };
-
-  const openWaveMenu = (e: React.MouseEvent, ratio: number) => {
-    const dur = currentClip?.durationSec || activeDurationSec;
-    const clickedSec = ratio * dur;
-    openContextMenu(e, [
-      { type: "header", label: t("波形时间轴 · {pos} / {total}", { pos: `${formatFixed(clickedSec, 2)}s`, total: `${formatFixed(dur, 2)}s` }) },
-      {
-        label: t("从 {time} 开始试听", { time: `${formatFixed(clickedSec, 2)}s` }),
-        icon: <Play size={12} />,
-        disabled: !currentClip || busy,
-        onClick: () => { if (currentClip) void playClip(currentClip, clickedSec); },
-      },
-      ...(isPlaying ? [{ label: t("停止播放"), icon: <Square size={12} />, onClick: () => stopPlayback(true) }] : []),
-      {
-        label: loopEnabled ? t("关闭循环播放 ({mode})", { mode: "LOOP" }) : t("开启循环播放 ({mode})", { mode: "LOOP" }),
-        icon: <Repeat size={12} />,
-        onClick: () => setLoopEnabled((v) => !v),
-      },
-      { type: "divider" },
-      { label: t("生成 4 组轮换变体"), icon: <Dices size={12} />, disabled: busy || !canGenerate, onClick: handleGenerate4Variations },
-      ...(currentClip
-        ? [
-            { label: t("发送到场景合成（F{frame}）", { frame: String(targetFrame).padStart(3, "0") }), icon: <Send size={12} />, onClick: () => handleSendClip(currentClip) },
-            { label: t("加入场景合成（留在本页）"), icon: <Plus size={12} />, onClick: () => dispatchSendAssetToScene(clipPayload(currentClip), false) },
-            { label: t("下载 WAV 音频"), icon: <Download size={12} />, onClick: () => void handleDownload("wav") },
-            ...(engineStatus?.oggEncoder ? [{ label: t("下载 OGG 音频"), icon: <Download size={12} />, onClick: () => void handleDownload("ogg") }] : []),
-          ]
-        : []),
-    ]);
-  };
-
-  const openRulerMenu = (e: React.MouseEvent, clickedMs: number) => {
-    openContextMenu(e, [
-      { type: "header", label: t("分层时间标尺 · {ms}ms", { ms: String(clickedMs) }) },
-      {
-        label: t("从 {ms}ms 位置试听", { ms: String(clickedMs) }),
-        icon: <Play size={12} />,
-        disabled: !currentClip || busy,
-        onClick: () => { if (currentClip) void playClip(currentClip, clickedMs / 1000); },
-      },
-      { type: "divider" },
-      {
-        label: t("全部分层取消静音与独奏"),
-        icon: <Volume2 size={12} />,
-        onClick: () => {
-          setSolo({});
-          setOverrides((prev) => Object.fromEntries(Object.entries(prev).map(([k, o]) => [k, { ...o, enabled: true }])));
-        },
-      },
-      {
-        label: t("全部分层偏移归零"),
-        icon: <RotateCcw size={12} />,
-        onClick: () => setOverrides((prev) => Object.fromEntries(Object.entries(prev).map(([k, o]) => [k, { ...o, offsetMs: 0 }]))),
-      },
-      { label: t("立即重新生成试听"), icon: <RefreshCw size={12} />, disabled: busy || !canGenerate, onClick: handleGenerate },
-    ]);
-  };
-
-  const openLaneMenu = (e: React.MouseEvent, role: string, lane: HTMLElement | null) => {
-    const o = overrides[role] ?? { gainDb: 0, offsetMs: 0, enabled: true };
-    const label = roleLabel(role);
-    let clickedMs: number | null = null;
-    if (lane) {
-      const rect = lane.getBoundingClientRect();
-      if (e.clientX >= rect.left && e.clientX <= rect.right && rect.width > 0) {
-        clickedMs = Math.max(-200, Math.min(400, Math.round((((e.clientX - rect.left) / rect.width) * totalDurationMs) / 5) * 5));
-      }
-    }
-    openContextMenu(e, [
-      { type: "header", label: `${label} · ${o.offsetMs} ms · ${o.gainDb} dB` },
-      { label: o.enabled ? t("静音{layer}", { layer: label }) : t("取消静音{layer}", { layer: label }), icon: <Volume2 size={12} />, onClick: () => toggleMuteLayer(role) },
-      { label: solo[role] ? t("取消独奏{layer}", { layer: label }) : t("独奏{layer}", { layer: label }), icon: <Sparkles size={12} />, onClick: () => toggleSoloLayer(role) },
-      { type: "divider" },
-      ...(clickedMs !== null
-        ? [{ label: t("偏移到点击处 ({offset})", { offset: `${clickedMs} ms` }), icon: <Crosshair size={12} />, onClick: () => updateLayer(role, { offsetMs: clickedMs ?? 0 }) }]
-        : []),
-      { label: t("偏移归零"), icon: <RotateCcw size={12} />, disabled: o.offsetMs === 0, onClick: () => updateLayer(role, { offsetMs: 0 }) },
-      { label: t("电平复位"), icon: <Volume2 size={12} />, disabled: o.gainDb === 0, onClick: () => updateLayer(role, { gainDb: 0 }) },
-      { type: "divider" },
-      { label: t("立即重新生成试听"), icon: <Play size={12} />, disabled: busy || !canGenerate, onClick: handleGenerate },
-    ]);
-  };
-
-  /* ---------- derived ---------- */
-  const clipSource = currentClip ? engineName(currentClip.engine) : t("未生成");
-  const editable = Boolean(currentClip && canGenerate && (currentClip.engine === "recipe" || currentClip.engine === "layered"));
-  const dirty = Boolean(lastRequest) && lastRequest !== requestKey({ soundClass, material, weight, params, overrides, seed, durationSec });
-  const sourceDetail = currentClip?.prompt || (currentClip?.soundClass ? classLabel(currentClip.soundClass) : "");
-  const deskHint = !currentClip ? t("生成后可查看每层的波形")
-    : layers.length === 0 ? t("导入和母带处理的音频支持试听、下载和发送到场景")
-    : dirty ? t("参数已调整，重新生成后可试听和导出新版本")
-    : t("拖动音轨调整起点，静音或独奏某一层");
+  const waveMenu = (e: ReactMouseEvent, from: number) => openContextMenu(e, [
+    { type: "header", label: `${formatFixed(from, 2)} s` },
+    { label: t("从这里播放"), icon: <Play size={12} />, onClick: () => shown && void play(shown, from) },
+    ...(playing ? [{ label: t("停止"), icon: <Square size={12} />, onClick: stop }] : []),
+    { type: "divider" },
+    { label: t("发送到场景"), icon: <Send size={12} />, onClick: sendCurrent },
+    { label: t("导出与发送"), icon: <FolderOpen size={12} />, onClick: deliverCurrent },
+  ]);
 
   /* ---------- layout (SPEC §3, §7) ---------- */
   const layout = useWorkshopLayout({ drawerOpen: !!drawer, closeDrawer: () => setDrawer(null) });
-  const sections = useSections("sfx", { source: true });
-  const [deskPref, setDeskPref] = useState(() => {
-    try { return localStorage.getItem(DESK_KEY) === "1"; } catch { return false; }
-  });
-  const setDeskCollapsed = (next: boolean) => {
-    setDeskPref(next);
-    try { localStorage.setItem(DESK_KEY, next ? "1" : "0"); } catch { /* private mode */ }
-  };
-  const deskCollapsed = deskPref || layout.size.h - DESK_H - 12 < 400;
+  const sections = useSections("sfx", { sound: true, source: true, moreTakes: true });
+  const [deskClosed, setDeskClosed] = useState(() => readPref(DESK_KEY) === "1");
+  const deskH = Math.max(DESK_H, Math.min(DESK_MOST, layout.size.h - 460, 62 + 36 * (design?.layers.length ?? 0)));
+  const collapsed = deskClosed || !sound || layout.size.h - DESK_H - 12 < 400;
   const columns = [`${layout.railW}px`, drawer ? "var(--drawer-w)" : null, "minmax(0, 1fr)", layout.inspStrip ? "44px" : "var(--insp-w)"].filter(Boolean);
   const areas = ["stage", "composer", "desk"].map((row) => `"rail ${drawer ? "drawer " : ""}${row} insp"`).join(" ");
-
-  const toggleDrawer = (id: DrawerId) => setDrawer(drawer === id ? null : id);
-  const railItems: RailEntry[] = [
-    { id: "classes", icon: <ListMusic className="i" />, label: t("类别"), tip: t("按声音类别生成"), active: drawer === "classes", drawer: true, onClick: () => toggleDrawer("classes") },
-    {
-      id: "library", icon: <Music className="i" />, label: t("我的音效"), tip: t("已生成、母带处理和导入的声音"), active: drawer === "library", drawer: true,
-      onClick: () => { toggleDrawer("library"); void refreshLibrary(); },
-    },
-    { id: "import", icon: <Import className="i" />, label: t("导入"), tip: t("导入本地 WAV 文件"), active: drawer === "import", separated: true, drawer: true, onClick: () => toggleDrawer("import") },
+  const railItem = (id: DrawerId, icon: RailEntry["icon"], label: string, tip: string, separated = false): RailEntry =>
+    ({ id, icon, label, tip, separated, drawer: true, active: drawer === id, onClick: () => setDrawer(drawer === id ? null : id) });
+  const rail = [
+    railItem("presets", <Library className="i" />, t("现成声音"), t("点一下就能听，也能改成自己的")),
+    railItem("library", <Music className="i" />, t("我的音效"), t("存下的、导入的和 AI 做的声音")),
+    railItem("import", <Import className="i" />, t("导入"), t("导入自己的录音"), true),
   ];
 
-  const samples = ["footstep", "swing", "ui_click"]
-    .map((id) => classes.find((c) => c.id === id))
-    .filter((c): c is SoundClass => !!c)
-    .map((c) => ({ id: c.id, name: classLabel(c.id), onPlay: () => pickClass(c) }));
-
-  const stageMeta = currentClip ? (
-    <>
-      {clipSource}
-      {" · "}<span className="num">{formatFixed((currentClip.sampleRate || 48000) / 1000, 1)}</span> kHz
-      {" · "}<span className="num">{formatFixed(currentClip.durationSec, 2)}</span> s
-    </>
-  ) : t("未生成");
-
-  const errorBanner = renderError ? (
-    <div className="banner error" role="alert">
+  const seconds = (shown?.route ? entry?.durationSec : undefined) ?? desk.made?.seconds ?? design?.seconds ?? 0;
+  const marks = useMemo<StageMark[]>(() => (!design ? [] : design.marks?.length ? design.marks.map((mark) => ({ t: mark.t, label: mark.name }))
+    : design.layers.filter((layer) => layer.start).map((layer) => ({ t: layer.start!, label: layer.name }))), [design]);
+  const title = sound ? tcName(sound.name) : t("还没有打开声音");
+  /** Where in the design something was refused, in the words of the forms. */
+  const placed = (path: string): string => {
+    const [, index, rest] = path.match(/^design\.layers\[(\d+)\]\.?(.*)$/) ?? [], layer = design?.layers[Number(index)];
+    const names = (layer ? rest : path.replace(/^design\.?/, "")).split(".").filter(Boolean).map((one) => one.replace(/\[\d+\]/g, ""));
+    const last = names.at(-1), owner = names.at(-2);
+    const field = last && soundField(owner === "source" ? layer!.source.type : (owner ?? (layer ? "layers" : "design")), last);
+    return [layer?.name, field].filter(Boolean).join(" · ");
+  };
+  const refusals = Object.entries(desk.refused?.places ?? {});
+  const banner = desk.refused ? (
+    <div className="banner error sfx-banner" role="alert">
       <AlertTriangle className="i" />
-      <span>{renderError}</span>
+      <div className="fill">
+        <strong>{desk.made ? t("这次修改没有生效，听到的还是之前的声音") : t("这个声音没有合成出来")}</strong>
+        {refusals.length ? <ul>{refusals.slice(0, 4).map(([path, words]) => <li key={path}>{placed(path) && <b>{placed(path)}</b>} {words}</li>)}</ul> : <p>{desk.refused.text}</p>}
+      </div>
+      {undo && <button type="button" className="btn btn-quiet has-icon" onClick={undo}><Undo2 className="i" />{t("撤销")}</button>}
+      <button type="button" className="btn btn-quiet" onClick={desk.retry}>{t("重试")}</button>
+    </div>
+  ) : formatError ? (
+    <div className="banner error sfx-banner" role="alert">
+      <AlertTriangle className="i" />
+      <div className="fill">{t("读不到声音的格式，不能修改：{reason}", { reason: formatError })}</div>
+      <button type="button" className="btn btn-quiet" onClick={() => void readFormat()}>{t("重试")}</button>
     </div>
   ) : null;
 
+  const samples = presets.filter((one) => one.bundled).slice(0, 4).map((one) => ({ id: one.id, name: presetName(one), onPlay: () => void openPreset(one) }));
+  const hint = !design ? t("打开一个声音，看它由哪些图层组成") : desk.whole ? t("拖动改变开始时间，拖右边改变长度，点一层在右侧修改") : t("静音和只听一层只影响试听，存下的仍是全部图层");
+  const deliverItem = dialog?.kind === "deliver" ? library.find((item) => item.id === dialog.id) : undefined;
+
   return (
     <div className="dr sfx-scope" style={{ display: "flex", flexDirection: "column" }}>
-      <WorkflowLayer domain="sfx" onAsset={() => { void refreshLibrary(); }} onFinished={(run) => void showFinishedRun(run)}>
-      <div
-        ref={layout.ref}
-        className="work sfx-root"
-        style={{
-          flex: "1 1 0",
-          height: "auto",
-          gridTemplateColumns: columns.join(" "),
-          gridTemplateRows: `minmax(0, 1fr) auto ${deskCollapsed ? "auto" : `${DESK_H}px`}`,
-          gridTemplateAreas: areas,
-        }}
-      >
-        <Rail
-          className="sfx-rail"
-          label={t("声音来源")}
-          items={railItems}
-          collapsed={layout.railCollapsed}
-          forced={layout.railForced}
-          onCollapse={layout.setRailPref}
-        />
-
-        {drawer && (
-          <section className="plate drawer sfx-drawer" aria-label={t("左侧面板")}>
-            {drawer === "classes" && (
-              <ClassesDrawer
-                classes={classes}
-                selected={currentClip?.soundClass ?? soundClass}
-                material={material}
-                weight={weight}
-                onMaterial={setMaterial}
-                onWeight={setWeight}
-                canGenerate={canGenerate}
-                libraryReady={libraryReady}
-                busy={busy}
-                onPick={(c) => pickClass(c, 1, c.id === soundClass ? material : undefined)}
-                onMenu={openClassMenu}
-                onImport={() => setDrawer("import")}
-                onClose={() => setDrawer(null)}
-              />
-            )}
-            {drawer === "library" && (
-              <LibraryDrawer
-                items={filteredLibrary}
-                total={library.length}
-                unreadable={unreadable}
-                onDeleteUnreadable={(item) => void handleDeleteUnreadable(item)}
-                search={searchText}
-                onSearch={setSearchText}
-                currentId={currentClip?.id}
-                onPick={(item) => handleSelectLibraryItem(item)}
-                onRename={openRenameDialog}
-                onSend={handleSendClip}
-                onDelete={(item, e) => void handleDeleteLibraryItem(item, e)}
-                onMenu={openLibraryMenu}
-                onDrag={(e, item) => startStudioDrag(e, clipPayload(item))}
-                onDragEnd={clearActiveStudioDrag}
-                onClose={() => setDrawer(null)}
-              />
-            )}
-            {drawer === "import" && (
-              <ImportDrawer
-                busy={busy || !!importState?.busy}
-                onFile={(file) => void handleImport(file)}
-                onClose={() => setDrawer(null)}
-                status={importState && (
-                  <div className={"banner " + (importState.error ? "error" : importState.busy ? "" : "success")} role="status">
-                    {importState.busy ? <span className="spinner sm is-spinning" aria-hidden="true" /> : importState.error ? <AlertTriangle className="i" /> : <AudioWaveform className="i" />}
-                    <span>{importState.message}</span>
+      <WorkflowLayer domain="sfx" onAsset={() => { void readLibrary(); }} onFinished={(run) => void finished(run)}>
+        <div ref={layout.ref} className="work sfx-root" style={{
+          flex: "1 1 0", height: "auto", gridTemplateColumns: columns.join(" "), gridTemplateRows: `minmax(0, 1fr) auto ${collapsed ? "auto" : `${deskH}px`}`, gridTemplateAreas: areas,
+        }}>
+          <Rail className="sfx-rail" label={t("声音来源")} items={rail} collapsed={layout.railCollapsed} forced={layout.railForced} onCollapse={layout.setRailPref} />
+          {drawer && (
+            <section className="plate drawer sfx-drawer" aria-label={t("左侧面板")}>
+              {drawer === "presets" && (
+                <PresetsDrawer presets={presets} error={presetError} current={sound?.preset ?? null} fetching={fetching} canAdd={canAdd} onOpen={(one) => void openPreset(one)}
+                  onAdd={(one) => addRecording(one.id, presetName(one), one.seconds)} onClose={() => setDrawer(null)} />
+              )}
+              {drawer === "library" && (
+                <LibraryDrawer items={library} unreadable={unreadable} error={libraryError} current={sound?.entry ?? null} canAdd={canAdd} onOpen={(item) => void openEntry(item)}
+                  onAdd={(item) => addRecording(item.id, tcName(item.name), item.durationSec)} onRename={(item) => setDialog({ kind: "rename", item })} onSend={sendToScene}
+                  onDelete={(items) => setDialog({ kind: "delete", items })} onMenu={entryMenu} onDrag={(e, item) => startStudioDrag(e, clipPayload(item))} onDragEnd={clearActiveStudioDrag}
+                  onImport={() => setDrawer("import")} onClose={() => setDrawer(null)} />
+              )}
+              {drawer === "import" && (
+                <ImportDrawer busy={!!importing?.busy} onImport={importFile} onClose={() => setDrawer(null)} status={importing && (
+                  <div className={"banner " + (importing.bad ? "error" : importing.busy ? "" : "success")} role={importing.bad ? "alert" : "status"}>
+                    {importing.busy ? <span className="spinner sm is-spinning" aria-hidden="true" /> : importing.bad ? <AlertTriangle className="i" /> : <FileAudio className="i" />}
+                    <span>{importing.text}</span>
                   </div>
-                )}
-              />
-            )}
-          </section>
-        )}
-
-        <SfxStage
-          clip={currentClip}
-          title={tcName(currentClip?.name) || t("新建音效")}
-          meta={stageMeta}
-          loopEnabled={loopEnabled}
-          onToggleLoop={() => setLoopEnabled((v) => !v)}
-          busy={busy}
-          busyText={busyText}
-          isPlaying={isPlaying}
-          playback={player.playback}
-          onPlayToggle={() => {
-            if (isPlaying) stopPlayback(true);
-            else if (currentClip) void playClip(currentClip, 0);
-          }}
-          durationSec={activeDurationSec}
-          layerMarks={layerMarks}
-          totalDurationMs={totalDurationMs}
-          pcm={currentClip ? player.pcmEnvelopeMapRef.current.get(currentClip.id) : undefined}
-          pcmRev={player.pcmRev}
-          themeRev={themeRev}
-          liveFftRef={player.liveFftRef}
-          onSeek={(ratio) => { if (currentClip) void playClip(currentClip, ratio * (currentClip.durationSec || activeDurationSec)); }}
-          onWaveMenu={openWaveMenu}
-          onExportWav={() => void handleDownload("wav")}
-          onSendToScene={() => handleSendClip(currentClip)}
-          empty={<SfxEmpty samples={samples} canGenerate={canGenerate} onImport={() => setDrawer("import")} />}
-        />
-
-        <WorkshopComposer
-          className="sfx-composer"
-          workshop="sfx"
-          ariaLabel={t("音效 AI 指令栏")}
-          placeholder={t("描述新建音效，或说明要修改当前音效哪里（如增强低频、做母带、生成变体）…")}
-          placeholderNew={t("描述要全新合成的声音（如骑士石板重脚步、重剑挥砍），不影响当前音效…")}
-          prompt={promptInput}
-          onPrompt={setPromptInput}
-          disabled={busy}
-          editContext={{
-            assetId: currentClip?.id,
-            assetName: currentClip?.name ? tcName(currentClip.name) : undefined,
-            soundClass,
-            material,
-            weight,
-          }}
-          activeTarget={
-            currentClip
-              ? { key: currentClip.id, label: tcName(currentClip.name), title: tcName(currentClip.name) }
-              : null
-          }
-          menuGroups={[
-            ...(currentClip
-              ? [{
-                  label: t("快捷修改当前音效"),
-                  items: [
-                    { label: t("增强低频与冲击感"), text: t("对当前音效做重冲击方向精修并母带增强，提升低频瞬态厚度和打击感") },
-                    { label: t("更清脆干练"), text: t("收紧当前音效的尾音并提升中高频清脆度，适合游戏高频触发") },
-                    { label: t("生成 4 个变体"), text: t("围绕当前音效风格生成 4 个不重复的随机变体供筛选") },
-                  ],
-                }]
-              : []),
-            {
-              label: t("新建音效示例"),
-              items: [
-                { label: t("重剑破空挥砍"), text: t("厚重双手大剑高速破空挥砍，带金属颤鸣与气流呼啸") },
-                { label: t("石板沉重脚步"), text: t("身穿重甲的骑士踩在潮湿石板上的沉重脚步声") },
-                { label: t("科幻能量充能"), text: t("科幻脉冲炮从低频蓄能爬升到高频满载的充能音效") },
-              ],
-            },
-          ]}
-        />
-
-        <LayerDesk
-          layers={layers}
-          overrides={overrides}
-          solo={solo}
-          effective={effective}
-          totalDurationMs={totalDurationMs}
-          playback={player.playback}
-          isPlaying={isPlaying}
-          draggingLayer={draggingLayer}
-          hint={deskHint}
-          collapsed={deskCollapsed}
-          onCollapse={setDeskCollapsed}
-          onClipPointerDown={startClipDrag}
-          onOffset={(role, ms) => updateLayer(role, { offsetMs: ms })}
-          onToggleMute={toggleMuteLayer}
-          onToggleSolo={toggleSoloLayer}
-          onRulerMenu={openRulerMenu}
-          onLaneMenu={openLaneMenu}
-        />
-
-        <SfxInspector
-          sections={sections}
-          strip={layout.inspStrip}
-          forced={layout.inspForced}
-          onExpand={(id) => {
-            sections.set(id, false);
-            layout.expandInspector();
-          }}
-          onCollapse={layout.collapseInspector}
-          classes={classes}
-          soundClass={soundClass}
-          material={material}
-          weight={weight}
-          onClass={(id) => {
-            setSoundClass(id);
-            const cls = classes.find((c) => c.id === id);
-            setMaterial(cls ? firstMaterial(cls) : "");
-            setLoopEnabled(Boolean(cls?.loop));
-            setOverrides({});
-          }}
-          onMaterial={setMaterial}
-          onWeight={setWeight}
-          params={params}
-          onParam={(key, val) => setParams((prev) => ({ ...prev, [key]: val }))}
-          durationSec={durationSec}
-          onDuration={setDurationSec}
-          layers={layers}
-          overrides={overrides}
-          onLayer={updateLayer}
-          loopEnabled={loopEnabled || Boolean(classInfo?.loop)}
-          onLoop={setLoopEnabled}
-          seed={seed}
-          onSeed={setSeed}
-          onRandomSeed={() => setSeed(randomSeed())}
-          targetFrame={targetFrame}
-          onTargetFrame={setTargetFrame}
-          engineStatus={engineStatus}
-          busy={busy}
-          canGenerate={canGenerate}
-          editable={editable}
-          dirty={dirty}
-          clip={currentClip}
-          variations={variations}
-          onPickTake={(v) => handleSelectLibraryItem(v, true)}
-          onTakeMenu={openTakeMenu}
-          onTakeDrag={(e, v) => startStudioDrag(e, clipPayload(v))}
-          onSendTake={handleSendClip}
-          onVariations={handleGenerate4Variations}
-          onExportSet={() => void handleExportSet()}
-          masterClass={masterClass}
-          onMasterClass={setMasterClass}
-          onMaster={() => void handleMaster()}
-          mastering={mastering}
-          sourceName={clipSource}
-          sourceDetail={sourceDetail}
-          error={errorBanner}
-          onReusePrompt={currentClip?.prompt ? () => setPromptInput(currentClip.prompt) : undefined}
-          onReset={handleReset}
-          onGenerate={handleGenerate}
-        />
-
-        <StatusSlot slot="selection">
-          {currentClip && (
-            <span className="sfx-status">
-              {t("已选 {name}", { name: tcName(currentClip.name) })} · <span className="num">{formatFixed(currentClip.durationSec, 2)} s</span> · <span className="num">#{currentClip.seed ?? 0}</span>
-            </span>
+                )} />
+              )}
+            </section>
           )}
-        </StatusSlot>
-        <StatusSlot slot="counts">
-          <span className="sfx-status">
-            <ListMusic className="i" />
-            {t("{n} 类", { n: classes.length })} · {t("{n} 已保存", { n: library.length })} · {!engineStatus ? t("检测音源…")
-              : libraryReady ? t("音效库已连接") : t("音效库未下发")}
-          </span>
-        </StatusSlot>
-      </div>
+
+          <SfxStage
+            title={title}
+            meta={design && <><span className="num">{formatFixed(seconds, 2)}</span> s{design.loop && ` · ${t("循环")}`}</>}
+            tags={!sound || desk.entry ? undefined : sound.preset && !desk.changed ? <span className="tag">{t("现成声音")}</span> : <span className="tag warn">{t("未保存")}</span>}
+            ready={!!shown} seconds={seconds} envelope={shown ? envelopes[shown.key] : undefined} marks={marks}
+            heard={desk.made?.heard ?? null} picture={desk.made?.picture ?? null} themeRev={themeRev} playback={player.playback} spectrum={player.spectrum} playing={!!playing}
+            loop={loop} onLoop={() => setLoop(!loop)} autoplay={autoplay} onAutoplay={() => { setAutoplay(!autoplay); writePref(AUTOPLAY_KEY, autoplay ? "0" : "1"); }}
+            onPlayToggle={toggle} onSeek={(from) => shown && void play(shown, from)} onMenu={waveMenu}
+            compare={before ? { on: comparing, onToggle: () => { playNext.current = true; setComparing(!comparing); } } : null}
+            onUndo={undo} onRedo={redo} busyText={desk.busy && desk.stale ? t("正在合成…") : ""} onDeliver={deliverCurrent} onSend={sendCurrent} banner={banner}
+            empty={sound ? null : <SfxEmpty samples={samples} onLibrary={() => setDrawer("presets")} onImport={() => setDrawer("import")} />}
+          />
+
+          <WorkshopComposer
+            className="sfx-composer" workshop="sfx" ariaLabel={t("音效 AI 指令栏")}
+            placeholder={t("说说当前声音要怎么改，例如：低频再重一点，尾巴短一半")}
+            placeholderNew={t("写出想听到的声音，例如：木门慢慢打开，吱呀一声后撞上石墙")}
+            prompt={prompt} onPrompt={setPrompt}
+            editContext={{ assetId: sound?.entry ?? undefined, assetName: entry ? tcName(entry.name) : undefined }}
+            activeTarget={entry ? { key: entry.id, label: tcName(entry.name), title: tcName(entry.name) } : null}
+            tags={entry && desk.changed ? [{ key: "unsaved", label: t("未存的修改不会带上"), title: t("AI 从存下的版本改起。要带上现在的修改，请先存下来。") }] : []}
+            menuGroups={[
+              ...(entry ? [{ label: t("修改当前声音"), items: [
+                { label: t("更有冲击力"), text: t("开头更有冲击力，低频更重，其他不变") },
+                { label: t("更短更干脆"), text: t("去掉拖长的尾音，更短更干脆") },
+                { label: t("听起来更远"), text: t("像从很远的地方传来，高频更少，回声更多") },
+              ] }] : []),
+              { label: t("新声音示例"), items: [
+                { label: t("界面提示"), text: t("获得奖励时的提示音，两个上行的清脆音，不到一秒") },
+                { label: t("环境循环"), text: t("夜晚的森林，远处有虫鸣和偶尔的风，可以无缝循环") },
+                { label: t("生物叫声"), text: t("小型飞龙受惊的短促尖叫，带一点沙哑") },
+              ] },
+            ]}
+          />
+
+          <LayerDesk design={design} seconds={Math.max(design?.seconds ?? 0, desk.made?.seconds ?? 0)} heard={desk.made?.heard ?? null} active={desk.active} muted={desk.muted} solo={desk.solo}
+            selected={design?.layers[selected]?.name ?? null} playback={player.playback} playing={!!playing} hint={hint} collapsed={collapsed} most={mostLayers}
+            onCollapse={(next) => { setDeskClosed(next); writePref(DESK_KEY, next ? "1" : "0"); }}
+            onSelect={(name) => { setSelected(design!.layers.findIndex((layer) => layer.name === name)); sections.set("layer", false); }}
+            onLayer={putLayer} onMute={mute} onSolo={alone} onAdd={addMenu} onLaneMenu={laneMenu} />
+
+          <SfxInspector sections={sections} strip={layout.inspStrip} forced={layout.inspForced}
+            onExpand={(id) => { sections.set(id, false); layout.expandInspector(); }} onCollapse={layout.collapseInspector}
+            desk={desk} format={format} entry={entry} selected={selected} recordings={recordings} chosen={chosen} playing={!!playing}
+            picky={foreign ? t("用了自己录音的声音还不能这样做，请在上面逐条试听后勾选") : ""}
+            onLayer={putLayer} onDesign={(next) => { if (next.loop !== design!.loop) setLoop(next.loop); change(next); }} onChoose={setChosen}
+            onListen={(take) => {
+              if (take === sound!.take) return toggle();
+              playNext.current = true;
+              // As long as only the take that is heard was to be kept, that goes along.
+              if (chosen.length === 1 && chosen[0] === sound!.take) setChosen([take]);
+              desk.pick(take);
+            }}
+            onPickRun={() => void pickRun()}
+            onIssue={(issue: SoundIssue) => {
+              const index = design!.layers.findIndex((layer) => layer.name === issue.part);
+              if (index >= 0) setSelected(index);
+              if (issue.at !== null && shown) void play(shown, issue.at);
+            }}
+            onReusePrompt={() => setPrompt(sound!.prompt)} onSave={() => setDialog({ kind: "save" })} onRevert={() => { hearNext(); desk.revert(); }} />
+
+          <StatusSlot slot="selection">{sound && <span className="sfx-status">{t("已打开 {name}", { name: title })} · <span className="num">{formatFixed(seconds, 2)} s</span></span>}</StatusSlot>
+          <StatusSlot slot="counts"><span className="sfx-status">{t("{n} 个现成声音", { n: formatNumber(presets.length) })} · {t("{n} 个自己的", { n: formatNumber(library.length) })}</span></StatusSlot>
+        </div>
       </WorkflowLayer>
-      {renameDialog && (
-        <SfxRenameDialog
-          name={renameDialog.name}
-          error={renameDialog.error}
-          busy={renameDialog.busy}
-          onChange={(next) => setRenameDialog((cur) => (cur ? { ...cur, name: next, error: "" } : cur))}
-          onCancel={() => { if (!renameDialog.busy) setRenameDialog(null); }}
-          onCommit={() => void handleCommitRename()}
-        />
-      )}
+      {dialog?.kind === "save" && sound && <SaveDialog name={tcName(sound.name)} category={sound.category} takes={chosen} why={dialog.why} onSave={(name, category) => save(name, category, dialog.then)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "rename" && <RenameDialog item={dialog.item} onRename={(name) => rename(dialog.item, name)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "delete" && <DeleteDialog items={dialog.items} onDelete={() => remove(dialog.items)} onClose={() => setDialog(null)} />}
+      {deliverItem && <DeliverDialog item={deliverItem} takes={grouped(library).find((takes) => takes.includes(deliverItem))!} onClose={() => setDialog(null)} />}
     </div>
   );
 }
-
-export default SfxStudio;

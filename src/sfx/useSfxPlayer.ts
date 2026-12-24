@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiBytes } from "../coreApi";
-import { sceneAudioEngine } from "../audioEngine";
 import { useT } from "../i18n";
-import { computePcmEnvelope, linearToMeterRatio, toApiRoute, toPlayableUrl, type SfxRecord, type VuTelemetry } from "./model";
+import { envelopeOf, linearToMeterRatio, type Envelope, type VuTelemetry } from "./model";
 
-const IDLE_VU: VuTelemetry = { l: 0, r: 0, peakL: 0, peakR: 0, clipL: false, clipR: false };
+const IDLE: VuTelemetry = { l: 0, r: 0, peakL: 0, peakR: 0, clipL: false, clipR: false };
+export const BANDS = 32;
+export const LOWEST = 40, HIGHEST = 18000; // Hz of the spectrum
+const KEPT = 8; // decoded sounds; one of 30 s takes about 12 MB
 
-export interface PlaybackFrame {
-  progress: number;
-  vu: VuTelemetry;
-}
+/** Something that can be played: a file of the daemon or a WAV that came as data. */
+export interface Playable { key: string; route?: string; data?: string }
 
-/**
- * The values that change every animation frame (play position, meter) live in this small store instead of React
- * state, so only the stage and the desk re-render while a sound plays, not the whole workshop.
- */
+export interface PlaybackFrame { progress: number; vu: VuTelemetry }
+/** What changes with every picture (play position, meter) lives here instead of in React's state, so only the stage and the
+ * desk follow a sound that plays. */
 export class PlaybackStore {
-  private frame: PlaybackFrame = { progress: 0, vu: IDLE_VU };
+  private frame: PlaybackFrame = { progress: 0, vu: IDLE };
   private listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -28,336 +27,155 @@ export class PlaybackStore {
     this.listeners.forEach((fn) => fn());
   }
 }
+export const usePlayback = (store: PlaybackStore) => useSyncExternalStore(store.subscribe, store.get, store.get);
 
-export function usePlayback(store: PlaybackStore): PlaybackFrame {
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+function bytesOf(dataUrl: string): ArrayBuffer {
+  const raw = atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes.buffer;
 }
 
-/**
- * Preview playback of the SFX workshop: decodes clips (cached), plays them through analysers, and reports the
- * play position, the stereo peak/RMS meter and a live 32-band spectrum.
- */
-export function useSfxPlayer({ loopEnabled, onError }: { loopEnabled: boolean; onError?: (msg: string) => void }) {
+interface Voice { source: AudioBufferSourceNode; left: AnalyserNode; right: AnalyserNode; spectrum: AnalyserNode; from: number; at: number; seconds: number }
+
+/** Plays the sounds of the workshop, and measures them while they play: position, both meters and the spectrum. */
+export function useSfxPlayer({ loop, onError }: { loop: boolean; onError?: (message: string) => void }) {
   const t = useT();
-  const [isPlaying, setIsPlaying] = useState(false);
-  const playback = useRef<PlaybackStore | null>(null);
-  if (!playback.current) playback.current = new PlaybackStore();
-  const store = playback.current;
-  const setPlayProgress = useCallback((progress: number) => store.set({ progress }), [store]);
-  const [pcmRev, setPcmRev] = useState(0);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const [envelopes, setEnvelopes] = useState<Record<string, Envelope>>({});
+  const store = useRef<PlaybackStore>(null!);
+  store.current ??= new PlaybackStore();
+  const context = useRef<AudioContext | null>(null);
+  const buffers = useRef(new Map<string, AudioBuffer>());
+  const voice = useRef<Voice | null>(null);
+  const spectrum = useRef<Float32Array | null>(null);
+  const frame = useRef(0), asked = useRef(0), looping = useRef(loop);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const bufferMapRef = useRef<Map<string, AudioBuffer>>(new Map());
-  const pcmEnvelopeMapRef = useRef<Map<string, { max: number[]; rms: number[] }>>(new Map());
-  const activeSourceRef = useRef<AudioBufferSourceNode | null>(null);
-  const analyserLRef = useRef<AnalyserNode | null>(null);
-  const analyserRRef = useRef<AnalyserNode | null>(null);
-  const analyserFftRef = useRef<AnalyserNode | null>(null);
-  const liveFftRef = useRef<Float32Array | null>(null);
-  const vuHoldRef = useRef({ peakL: 0, peakR: 0, holdL: 0, holdR: 0, clipL: 0, clipR: 0 });
-
-  const rafRef = useRef<number>(0);
-  const decayRafRef = useRef<number>(0);
-  const playStartRef = useRef<number>(0);
-  const playOffsetRef = useRef<number>(0);
-  const playDurRef = useRef<number>(1);
-  const playLoopRef = useRef<boolean>(false);
-  const playRequest = useRef(0);
-
-  const stopPlayback = useCallback((resetProgress = true) => {
-    playRequest.current++;
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = 0;
-    }
-    if (activeSourceRef.current) {
-      try {
-        activeSourceRef.current.onended = null;
-        activeSourceRef.current.stop();
-        activeSourceRef.current.disconnect();
-      } catch {
-        // already stopped
-      }
-      activeSourceRef.current = null;
-    }
-    analyserLRef.current = null;
-    analyserRRef.current = null;
-    analyserFftRef.current = null;
-    liveFftRef.current = null;
-    setIsPlaying(false);
-    if (resetProgress) {
-      setPlayProgress(0);
-    }
-
-    // Smooth VU meter decay to zero
-    if (decayRafRef.current) cancelAnimationFrame(decayRafRef.current);
-    const decayStep = () => {
-      const prev = store.get().vu;
-      const nl = prev.l * 0.78;
-      const nr = prev.r * 0.78;
-      const npl = Math.max(nl, prev.peakL - 0.035);
-      const npr = Math.max(nr, prev.peakR - 0.035);
-      if (nl < 0.01 && nr < 0.01 && npl < 0.01 && npr < 0.01) {
-        vuHoldRef.current = { peakL: 0, peakR: 0, holdL: 0, holdR: 0, clipL: 0, clipR: 0 };
-        decayRafRef.current = 0;
-        store.set({ vu: IDLE_VU });
-        return;
-      }
-      decayRafRef.current = requestAnimationFrame(decayStep);
-      store.set({ vu: { l: nl, r: nr, peakL: npl, peakR: npr, clipL: false, clipR: false } });
-    };
-    decayRafRef.current = requestAnimationFrame(decayStep);
-  }, [setPlayProgress, store]);
-
-  const ensureAudioCtx = useCallback((): AudioContext | null => {
-    if (typeof window === "undefined") return null;
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new Ctor();
-    }
-    if (audioCtxRef.current.state === "suspended") {
-      void audioCtxRef.current.resume().catch((err) => {
-        onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"));
-      });
-    }
-    return audioCtxRef.current;
-  }, [onError, t]);
-
-  const loadDecodedBuffer = useCallback(
-    async (clip: SfxRecord, reportError = true): Promise<AudioBuffer | null> => {
-      const key = clip.id;
-      const cached = bufferMapRef.current.get(key);
-      if (cached) return cached;
-      const ctx = ensureAudioCtx();
-      if (!ctx) return null;
-      const playableUrl = toPlayableUrl(clip.url, clip.id);
-      try {
-        const route = toApiRoute(clip.url, clip.id);
-        const raw = await apiBytes(route);
-        const decoded = await ctx.decodeAudioData(raw.slice(0));
-        bufferMapRef.current.set(key, decoded);
-        pcmEnvelopeMapRef.current.set(key, computePcmEnvelope(decoded, 240));
-        setPcmRev((r) => r + 1);
-        return decoded;
-      } catch {
-        try {
-          const fallback = await sceneAudioEngine.loadBuffer(playableUrl);
-          if (fallback) {
-            bufferMapRef.current.set(key, fallback);
-            pcmEnvelopeMapRef.current.set(key, computePcmEnvelope(fallback, 240));
-            setPcmRev((r) => r + 1);
-            return fallback;
-          }
-        } catch (fallbackErr) {
-          if (reportError) {
-            onError?.(fallbackErr instanceof Error ? fallbackErr.message : t("音频解码或加载失败"));
-          }
-          return null;
-        }
-        return null;
-      }
-    },
-    [ensureAudioCtx, onError, t],
-  );
-
-  const playClip = useCallback(
-    async (clip: SfxRecord, startOffsetSec = 0, shouldLoop = loopEnabled) => {
-      if (decayRafRef.current) {
-        cancelAnimationFrame(decayRafRef.current);
-        decayRafRef.current = 0;
-      }
-      stopPlayback(false);
-
-      const ctx = ensureAudioCtx();
-      if (!ctx) return;
-      const request = playRequest.current;
-      const buf = await loadDecodedBuffer(clip, false);
-      if (playRequest.current !== request) return;
-      if (!buf) {
-        onError?.(t("音频解码或加载失败"));
-        return;
-      }
-
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = shouldLoop;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 0.92;
-
-      const anL = ctx.createAnalyser();
-      anL.fftSize = 256;
-      anL.smoothingTimeConstant = 0.65;
-
-      const anR = ctx.createAnalyser();
-      anR.fftSize = 256;
-      anR.smoothingTimeConstant = 0.65;
-
-      const anFft = ctx.createAnalyser();
-      anFft.fftSize = 2048;
-      anFft.smoothingTimeConstant = 0.76;
-
-      src.connect(gain);
-      gain.connect(ctx.destination);
-      gain.connect(anFft);
-
-      if (buf.numberOfChannels >= 2) {
-        const splitter = ctx.createChannelSplitter(2);
-        gain.connect(splitter);
-        splitter.connect(anL, 0);
-        splitter.connect(anR, 1);
-      } else {
-        gain.connect(anL);
-        gain.connect(anR);
-      }
-
-      activeSourceRef.current = src;
-      analyserLRef.current = anL;
-      analyserRRef.current = anR;
-      analyserFftRef.current = anFft;
-      liveFftRef.current = new Float32Array(32);
-
-      const dur = Math.max(0.05, buf.duration);
-      const safeOffset = startOffsetSec >= dur * 0.97 ? 0 : Math.max(0, startOffsetSec);
-
-      playStartRef.current = ctx.currentTime;
-      playOffsetRef.current = safeOffset;
-      playDurRef.current = dur;
-      playLoopRef.current = shouldLoop;
-      vuHoldRef.current = { peakL: 0, peakR: 0, holdL: 0, holdR: 0, clipL: 0, clipR: 0 };
-      setIsPlaying(true);
-      setPlayProgress(safeOffset / dur);
-
-      src.onended = () => {
-        if (activeSourceRef.current === src) {
-          stopPlayback(true);
-        }
-      };
-
-      src.start(0, safeOffset);
-
-      const timeBufL = new Float32Array(anL.fftSize);
-      const timeBufR = new Float32Array(anR.fftSize);
-      const freqBuf = new Uint8Array(anFft.frequencyBinCount);
-      const freqEdges = Array.from({ length: 33 }, (_, i) =>
-        Math.min(freqBuf.length, Math.round(40 * (18000 / 40) ** (i / 32) * anFft.fftSize / ctx.sampleRate)),
-      );
-
-      const tick = () => {
-        if (!activeSourceRef.current || !audioCtxRef.current) return;
-        const elapsed = audioCtxRef.current.currentTime - playStartRef.current + playOffsetRef.current;
-        const pos = playLoopRef.current ? elapsed % playDurRef.current : Math.min(playDurRef.current, elapsed);
-        const pct = Math.max(0, Math.min(1, pos / playDurRef.current));
-        setPlayProgress(pct);
-
-        // Stereo L/R RMS & peak from the analysers
-        let lvlL = 0;
-        let lvlR = 0;
-        let peakSampleL = 0;
-        let peakSampleR = 0;
-
-        if (analyserLRef.current && analyserRRef.current) {
-          analyserLRef.current.getFloatTimeDomainData(timeBufL);
-          analyserRRef.current.getFloatTimeDomainData(timeBufR);
-          let sumL = 0;
-          let sumR = 0;
-          for (let i = 0; i < timeBufL.length; i++) {
-            const aL = Math.abs(timeBufL[i]);
-            const aR = Math.abs(timeBufR[i]);
-            sumL += aL * aL;
-            sumR += aR * aR;
-            if (aL > peakSampleL) peakSampleL = aL;
-            if (aR > peakSampleR) peakSampleR = aR;
-          }
-          const rmsL = Math.sqrt(sumL / timeBufL.length);
-          const rmsR = Math.sqrt(sumR / timeBufR.length);
-          lvlL = linearToMeterRatio(Math.max(rmsL * 1.45, peakSampleL * 0.85));
-          lvlR = linearToMeterRatio(Math.max(rmsR * 1.45, peakSampleR * 0.85));
-        }
-
-        // Peak hold & clip lights
-        const hold = vuHoldRef.current;
-        if (lvlL >= hold.peakL) {
-          hold.peakL = lvlL;
-          hold.holdL = 22;
-        } else if (hold.holdL > 0) {
-          hold.holdL--;
-        } else {
-          hold.peakL = Math.max(lvlL, hold.peakL - 0.018);
-        }
-
-        if (lvlR >= hold.peakR) {
-          hold.peakR = lvlR;
-          hold.holdR = 22;
-        } else if (hold.holdR > 0) {
-          hold.holdR--;
-        } else {
-          hold.peakR = Math.max(lvlR, hold.peakR - 0.018);
-        }
-
-        if (peakSampleL >= 0.999) hold.clipL = 28;
-        else if (hold.clipL > 0) hold.clipL--;
-        if (peakSampleR >= 0.999) hold.clipR = 28;
-        else if (hold.clipR > 0) hold.clipR--;
-
-        store.set({ vu: {
-          l: lvlL,
-          r: lvlR,
-          peakL: hold.peakL,
-          peakR: hold.peakR,
-          clipL: hold.clipL > 0,
-          clipR: hold.clipR > 0,
-        } });
-
-        // Live 32-band FFT
-        if (analyserFftRef.current && liveFftRef.current) {
-          analyserFftRef.current.getByteFrequencyData(freqBuf);
-          for (let b = 0; b < 32; b++) {
-            const start = Math.min(freqBuf.length - 1, freqEdges[b]);
-            const end = Math.max(start + 1, freqEdges[b + 1]);
-            let sum = 0;
-            for (let i = start; i < end; i++) sum += freqBuf[i] ** 2;
-            liveFftRef.current[b] = Math.sqrt(sum / (end - start)) / 255;
-          }
-        }
-
-        if (playLoopRef.current || pct < 1) {
-          rafRef.current = requestAnimationFrame(tick);
-        }
-      };
-
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [ensureAudioCtx, loadDecodedBuffer, loopEnabled, onError, setPlayProgress, stopPlayback, store, t],
-  );
-
-  // Toggling the loop during playback updates the running source.
-  useEffect(() => {
-    playLoopRef.current = loopEnabled;
-    if (activeSourceRef.current) {
-      activeSourceRef.current.loop = loopEnabled;
-    }
-  }, [loopEnabled]);
-
-  const cancelDecay = useCallback(() => {
-    if (decayRafRef.current) cancelAnimationFrame(decayRafRef.current);
+  const load = useCallback(async (what: Playable): Promise<AudioBuffer> => {
+    const known = buffers.current.get(what.key);
+    if (known) return known;
+    context.current ??= new AudioContext();
+    const bytes = what.data ? bytesOf(what.data) : await apiBytes(what.route!);
+    const buffer = await context.current.decodeAudioData(bytes);
+    buffers.current.set(what.key, buffer);
+    const old = [...buffers.current.keys()].slice(0, -KEPT);
+    old.forEach((key) => buffers.current.delete(key));
+    setEnvelopes((all) => ({ ...Object.fromEntries(Object.entries(all).filter(([key]) => !old.includes(key))), [what.key]: envelopeOf(buffer, 480) }));
+    return buffer;
   }, []);
 
-  return {
-    isPlaying,
-    playback: store,
-    pcmRev,
-    liveFftRef,
-    bufferMapRef,
-    pcmEnvelopeMapRef,
-    stopPlayback,
-    playClip,
-    loadDecodedBuffer,
-    cancelDecay,
-  };
-}
+  /** Lets the meters sink to the bottom. */
+  const sink = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    const step = () => {
+      const { l, r, peakL, peakR } = store.current.get().vu;
+      const next = { l: l * 0.78, r: r * 0.78, peakL: Math.max(l * 0.78, peakL - 0.035), peakR: Math.max(r * 0.78, peakR - 0.035), clipL: false, clipR: false };
+      const still = next.peakL < 0.01 && next.peakR < 0.01;
+      store.current.set({ vu: still ? IDLE : next });
+      if (!still) frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+  }, []);
 
-export type SfxPlayer = ReturnType<typeof useSfxPlayer>;
+  const silence = useCallback(() => {
+    const now = voice.current;
+    voice.current = null;
+    spectrum.current = null;
+    if (!now) return;
+    now.source.onended = null;
+    now.source.stop();
+    now.source.disconnect();
+  }, []);
+  const stop = useCallback(() => {
+    asked.current++;
+    silence();
+    setPlaying(null);
+    store.current.set({ progress: 0 });
+    sink();
+  }, [silence, sink]);
+
+  const follow = useCallback(() => {
+    const time = [new Float32Array(256), new Float32Array(256)], tones = new Uint8Array(1024), hold = [0, 0], clip = [0, 0], peak = [0, 0];
+    const rate = context.current!.sampleRate;
+    const edges = Array.from({ length: BANDS + 1 }, (_, i) => Math.min(1023, Math.round((LOWEST * (HIGHEST / LOWEST) ** (i / BANDS) * 2048) / rate)));
+    const step = () => {
+      const now = voice.current;
+      if (!now) return;
+      const passed = context.current!.currentTime - now.at + now.from;
+      const progress = Math.min(1, (now.source.loop ? passed % now.seconds : passed) / now.seconds);
+      const level = [now.left, now.right].map((side, i) => {
+        side.getFloatTimeDomainData(time[i]);
+        let most = 0, sum = 0;
+        for (const sample of time[i]) {
+          most = Math.max(most, Math.abs(sample));
+          sum += sample * sample;
+        }
+        const shown = linearToMeterRatio(Math.max(Math.sqrt(sum / 256) * 1.45, most * 0.85));
+        if (shown >= peak[i]) { peak[i] = shown; hold[i] = 22; } else if (hold[i] > 0) hold[i]--; else peak[i] = Math.max(shown, peak[i] - 0.018);
+        clip[i] = most >= 0.999 ? 28 : Math.max(0, clip[i] - 1);
+        return shown;
+      });
+      now.spectrum.getByteFrequencyData(tones);
+      spectrum.current = Float32Array.from({ length: BANDS }, (_, b) => {
+        const from = edges[b], to = Math.max(from + 1, edges[b + 1]);
+        let sum = 0;
+        for (let i = from; i < to; i++) sum += tones[i] ** 2;
+        return Math.sqrt(sum / (to - from)) / 255;
+      });
+      store.current.set({ progress, vu: { l: level[0], r: level[1], peakL: peak[0], peakR: peak[1], clipL: clip[0] > 0, clipR: clip[1] > 0 } });
+      frame.current = requestAnimationFrame(step);
+    };
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(step);
+  }, []);
+
+  /** `from`: seconds to begin at. A sound that is asked for later wins. */
+  const play = useCallback(async (what: Playable, from = 0) => {
+    const mine = ++asked.current;
+    try {
+      const buffer = await load(what);
+      if (asked.current !== mine) return;
+      const audio = context.current!;
+      // Before anything on the page was clicked, the browser holds sound back; it goes on with the next click.
+      if (audio.state === "suspended") await audio.resume();
+      if (asked.current !== mine) return;
+      silence();
+      const source = audio.createBufferSource(), split = audio.createChannelSplitter(2);
+      source.buffer = buffer;
+      source.loop = looping.current;
+      const [left, right, whole] = [256, 256, 2048].map((size) => {
+        const analyser = audio.createAnalyser();
+        analyser.fftSize = size;
+        analyser.smoothingTimeConstant = size > 256 ? 0.76 : 0.65;
+        return analyser;
+      });
+      source.connect(audio.destination);
+      source.connect(whole);
+      source.connect(split);
+      split.connect(left, 0);
+      split.connect(right, buffer.numberOfChannels > 1 ? 1 : 0);
+      const start = from < buffer.duration * 0.97 ? Math.max(0, from) : 0;
+      voice.current = { source, left, right, spectrum: whole, from: start, at: audio.currentTime, seconds: buffer.duration };
+      source.onended = stop;
+      source.start(0, start);
+      setPlaying(what.key);
+      follow();
+    } catch (e) {
+      if (asked.current === mine) stop();
+      onError?.(t("播放不了这个声音：{reason}", { reason: e instanceof Error ? e.message : String(e) }));
+    }
+  }, [follow, load, onError, silence, stop, t]);
+
+  useEffect(() => {
+    looping.current = loop;
+    if (voice.current) voice.current.source.loop = loop;
+  }, [loop]);
+  useEffect(() => () => {
+    asked.current++;
+    cancelAnimationFrame(frame.current);
+    silence();
+    void context.current?.close();
+    context.current = null;
+  }, [silence]);
+
+  return { playing, play, stop, load, envelopes, spectrum, playback: store.current };
+}

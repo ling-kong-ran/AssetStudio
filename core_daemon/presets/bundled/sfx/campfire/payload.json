@@ -1,0 +1,175 @@
+{
+ "seconds": 14,
+ "loop": true,
+ "loudness": -31,
+ "layers": [
+  {
+   "name": "flames",
+   "gain": 0,
+   "width": 0.4,
+   "source": {
+    "type": "noise",
+    "slope": -6
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": 380
+    },
+    {
+     "type": "high",
+     "freq": 55
+    }
+   ],
+   "moves": [
+    {
+     "rate": 9,
+     "shape": "random",
+     "gain": 11,
+     "filter": 7
+    },
+    {
+     "rate": 0.5,
+     "shape": "random",
+     "gain": 5,
+     "filter": 3,
+     "together": "draught"
+    }
+   ]
+  },
+  {
+   "name": "burning gas",
+   "gain": -16,
+   "width": 0.6,
+   "source": {
+    "type": "noise",
+    "slope": -1
+   },
+   "filters": [
+    {
+     "type": "band",
+     "freq": 2600,
+     "q": 0.5
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.5,
+     "shape": "random",
+     "gain": 9,
+     "filter": 4,
+     "together": "draught"
+    },
+    {
+     "rate": 17,
+     "shape": "random",
+     "gain": 5
+    }
+   ]
+  },
+  {
+   "name": "crackle",
+   "gain": 1,
+   "width": 0.6,
+   "source": {
+    "type": "hits",
+    "rate": 11,
+    "uneven": 2.2,
+    "strike": 0.05,
+    "noise": {
+     "slope": -1,
+     "ring": 0.004,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 2900,
+      "gain": -3,
+      "ring": 0.007
+     },
+     {
+      "freq": 1350,
+      "gain": -6,
+      "ring": 0.01
+     }
+    ],
+    "scatter": {
+     "gain": 36,
+     "pitch": 14,
+     "spot": 9
+    }
+   }
+  },
+  {
+   "name": "snaps",
+   "gain": 3,
+   "width": 0.5,
+   "source": {
+    "type": "hits",
+    "rate": 0.9,
+    "uneven": 1.2,
+    "strike": 0.08,
+    "noise": {
+     "slope": -2,
+     "ring": 0.015,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 620,
+      "gain": -2,
+      "ring": 0.03
+     },
+     {
+      "freq": 1480,
+      "gain": -3,
+      "ring": 0.02
+     },
+     {
+      "freq": 3100,
+      "gain": -6,
+      "ring": 0.012
+     }
+    ],
+    "scatter": {
+     "gain": 16,
+     "pitch": 8,
+     "spot": 7
+    }
+   }
+  },
+  {
+   "name": "embers settle",
+   "gain": -10,
+   "width": 0.3,
+   "source": {
+    "type": "hits",
+    "rate": 0.35,
+    "uneven": 1,
+    "strike": 1.5,
+    "noise": {
+     "slope": -6,
+     "ring": 0.09,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 210,
+      "gain": -2,
+      "ring": 0.05
+     },
+     {
+      "freq": 370,
+      "gain": -5,
+      "ring": 0.04
+     }
+    ],
+    "scatter": {
+     "gain": 12,
+     "pitch": 6,
+     "spot": 5
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,138 @@
+{
+  "slug": "rain_roof",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "屋檐下听雨",
+      "description": "四周是均匀的雨声，雨点敲在屋顶上，左边有水沿檐沟滴落",
+      "tags": [
+        "自然",
+        "水",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "屋簷下聽雨",
+      "description": "四周是均勻的雨聲，雨點敲在屋頂上，左邊有水沿簷溝滴落",
+      "tags": [
+        "自然",
+        "水",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Rain on a roof",
+      "description": "Steady rain all around, drops drumming on the roof, water trickling through a gutter to the left.",
+      "tags": [
+        "nature",
+        "water",
+        "loop"
+      ]
+    },
+    "ja": {
+      "name": "屋根を打つ雨",
+      "description": "一面の雨音、屋根を叩く粒、左では雨どいを水が伝う",
+      "tags": [
+        "自然",
+        "水",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "지붕 위의 비",
+      "description": "사방에 고른 빗소리, 지붕을 두드리는 빗방울, 왼쪽 홈통으로 흐르는 물",
+      "tags": [
+        "자연",
+        "물",
+        "루프"
+      ]
+    },
+    "de": {
+      "name": "Regen auf dem Dach",
+      "description": "Gleichmäßiger Regen ringsum, Tropfen trommeln aufs Dach, links rinnt Wasser durch die Rinne",
+      "tags": [
+        "Natur",
+        "Wasser",
+        "Loop"
+      ]
+    },
+    "fr": {
+      "name": "Pluie sur un toit",
+      "description": "Une pluie régulière tout autour, des gouttes sur le toit, l'eau qui coule à gauche dans la gouttière",
+      "tags": [
+        "nature",
+        "eau",
+        "boucle"
+      ]
+    },
+    "es": {
+      "name": "Lluvia en el tejado",
+      "description": "Lluvia constante alrededor, gotas que golpean el tejado y agua por el canalón a la izquierda",
+      "tags": [
+        "naturaleza",
+        "agua",
+        "bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Chuva no telhado",
+      "description": "Chuva constante ao redor, gotas batendo no telhado, água escorrendo pela calha à esquerda",
+      "tags": [
+        "natureza",
+        "água",
+        "loop"
+      ]
+    },
+    "ru": {
+      "name": "Дождь по крыше",
+      "description": "Ровный дождь вокруг, капли стучат по крыше, слева вода бежит по жёлобу",
+      "tags": [
+        "природа",
+        "вода",
+        "цикл"
+      ]
+    },
+    "it": {
+      "name": "Pioggia sul tetto",
+      "description": "Pioggia costante tutt'intorno, gocce che battono sul tetto, acqua nella grondaia a sinistra",
+      "tags": [
+        "natura",
+        "acqua",
+        "loop"
+      ]
+    },
+    "tr": {
+      "name": "Çatıda yağmur",
+      "description": "Her yanda düzenli yağmur, çatıya vuran damlalar, solda oluktan akan su",
+      "tags": [
+        "doğa",
+        "su",
+        "döngü"
+      ]
+    },
+    "pl": {
+      "name": "Deszcz na dachu",
+      "description": "Równy deszcz dookoła, krople bębnią o dach, po lewej woda spływa rynną",
+      "tags": [
+        "natura",
+        "woda",
+        "pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "自然",
+      "水",
+      "循环"
+    ],
+    "loop": true,
+    "seconds": 14.0
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

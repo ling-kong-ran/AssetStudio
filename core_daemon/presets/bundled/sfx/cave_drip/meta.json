@@ -1,0 +1,124 @@
+{
+  "slug": "cave_drip",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "山洞滴水",
+      "description": "水滴落进水潭，气泡的音高向上一挑，回声在石壁间久久不散",
+      "tags": [
+        "水",
+        "自然"
+      ]
+    },
+    "zh-TW": {
+      "name": "山洞滴水",
+      "description": "水滴落進水潭，氣泡的音高向上一挑，回聲在石壁間久久不散",
+      "tags": [
+        "水",
+        "自然"
+      ]
+    },
+    "en": {
+      "name": "Drip in a cave",
+      "description": "A drop hits a pool, its bubble sings upwards and the echo lingers between stone walls.",
+      "tags": [
+        "water",
+        "nature"
+      ]
+    },
+    "ja": {
+      "name": "洞窟のしずく",
+      "description": "しずくが水面を打ち、泡の音が跳ね上がり、岩壁に長く響く",
+      "tags": [
+        "水",
+        "自然"
+      ]
+    },
+    "ko": {
+      "name": "동굴의 물방울",
+      "description": "물방울이 웅덩이에 떨어지고 거품 소리가 위로 튀며 돌벽 사이에 오래 울린다",
+      "tags": [
+        "물",
+        "자연"
+      ]
+    },
+    "de": {
+      "name": "Tropfen in der Höhle",
+      "description": "Ein Tropfen trifft das Wasser, seine Blase singt nach oben, lange hallt es zwischen den Felsen",
+      "tags": [
+        "Wasser",
+        "Natur"
+      ]
+    },
+    "fr": {
+      "name": "Goutte dans une grotte",
+      "description": "Une goutte frappe l'eau, sa bulle monte en chantant et l'écho traîne entre les parois",
+      "tags": [
+        "eau",
+        "nature"
+      ]
+    },
+    "es": {
+      "name": "Gota en una cueva",
+      "description": "Una gota cae en el agua, su burbuja canta hacia arriba y el eco perdura entre la piedra",
+      "tags": [
+        "agua",
+        "naturaleza"
+      ]
+    },
+    "pt-BR": {
+      "name": "Gota na caverna",
+      "description": "Uma gota atinge a água, a bolha canta para cima e o eco permanece entre as pedras",
+      "tags": [
+        "água",
+        "natureza"
+      ]
+    },
+    "ru": {
+      "name": "Капля в пещере",
+      "description": "Капля падает в воду, пузырёк звенит вверх, и эхо долго держится между камнями",
+      "tags": [
+        "вода",
+        "природа"
+      ]
+    },
+    "it": {
+      "name": "Goccia in una grotta",
+      "description": "Una goccia colpisce l'acqua, la bolla canta verso l'alto e l'eco resta tra le pareti",
+      "tags": [
+        "acqua",
+        "natura"
+      ]
+    },
+    "tr": {
+      "name": "Mağarada damla",
+      "description": "Bir damla suya düşer, kabarcığı yukarı doğru öter, yankı taş duvarlarda uzar",
+      "tags": [
+        "su",
+        "doğa"
+      ]
+    },
+    "pl": {
+      "name": "Kropla w jaskini",
+      "description": "Kropla uderza w wodę, jej pęcherzyk śpiewa w górę, a echo długo trwa między skałami",
+      "tags": [
+        "woda",
+        "natura"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "水",
+      "自然"
+    ],
+    "loop": false,
+    "seconds": 2.68
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "slug": "engine_idle",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "发动机怠速",
+      "description": "四缸机低速空转：一下一下的燃烧、排气共鸣、气门轻响和皮带声",
+      "tags": [
+        "机械",
+        "循环"
+      ]
+    },
+    "zh-TW": {
+      "name": "引擎怠速",
+      "description": "四缸機低速空轉：一下一下的燃燒、排氣共鳴、氣門輕響和皮帶聲",
+      "tags": [
+        "機械",
+        "循環"
+      ]
+    },
+    "en": {
+      "name": "Engine idling",
+      "description": "A four-cylinder engine at idle: single combustions, the exhaust pipe, ticking valves and a belt.",
+      "tags": [
+        "machine",
+        "loop"
+      ]
+    },
+    "ja": {
+      "name": "エンジンのアイドリング",
+      "description": "四気筒の空転。一発ごとの燃焼、排気管の響き、バルブの音とベルト",
+      "tags": [
+        "機械",
+        "ループ"
+      ]
+    },
+    "ko": {
+      "name": "엔진 공회전",
+      "description": "4기통 엔진의 공회전: 하나하나의 폭발, 배기관 울림, 밸브 소리와 벨트",
+      "tags": [
+        "기계",
+        "루프"
+      ]
+    },
+    "de": {
+      "name": "Motor im Leerlauf",
+      "description": "Ein Vierzylinder im Leerlauf: einzelne Zündungen, Auspuff, tickende Ventile und ein Riemen",
+      "tags": [
+        "Maschine",
+        "Loop"
+      ]
+    },
+    "fr": {
+      "name": "Moteur au ralenti",
+      "description": "Un quatre-cylindres au ralenti : chaque combustion, l'échappement, les soupapes et la courroie",
+      "tags": [
+        "machine",
+        "boucle"
+      ]
+    },
+    "es": {
+      "name": "Motor al ralentí",
+      "description": "Un cuatro cilindros al ralentí: cada combustión, el escape, las válvulas y la correa",
+      "tags": [
+        "máquina",
+        "bucle"
+      ]
+    },
+    "pt-BR": {
+      "name": "Motor em marcha lenta",
+      "description": "Um quatro-cilindros em marcha lenta: cada combustão, o escape, as válvulas e a correia",
+      "tags": [
+        "máquina",
+        "loop"
+      ]
+    },
+    "ru": {
+      "name": "Двигатель на холостом ходу",
+      "description": "Четыре цилиндра на холостом ходу: вспышки, выхлоп, стук клапанов и ремень",
+      "tags": [
+        "механизм",
+        "цикл"
+      ]
+    },
+    "it": {
+      "name": "Motore al minimo",
+      "description": "Un quattro cilindri al minimo: ogni scoppio, lo scarico, le valvole e la cinghia",
+      "tags": [
+        "macchina",
+        "loop"
+      ]
+    },
+    "tr": {
+      "name": "Rölantide motor",
+      "description": "Rölantide dört silindirli motor: tek tek yanmalar, egzoz, supap tıkırtısı ve kayış",
+      "tags": [
+        "makine",
+        "döngü"
+      ]
+    },
+    "pl": {
+      "name": "Silnik na jałowym biegu",
+      "description": "Czterocylindrowy silnik na jałowym biegu: pojedyncze zapłony, wydech, zawory i pasek",
+      "tags": [
+        "maszyna",
+        "pętla"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "机械",
+      "循环"
+    ],
+    "loop": true,
+    "seconds": 6.0
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

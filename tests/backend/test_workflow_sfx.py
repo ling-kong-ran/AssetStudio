@@ -1,0 +1,260 @@
+"""The sound workshop's input box on the real runtime and checkpoints: renderer, measurements, pictures and library are
+real; only the model that designs is a fake."""
+from __future__ import annotations
+
+import copy
+import json
+import time
+
+import numpy as np
+import pytest
+from sound_designs import PIPE, PLATE, STREAM, changed, one
+
+from core_daemon import vfx_model
+from core_daemon.sound_design import clips, library, make
+from core_daemon.sound_design import design as planning
+from core_daemon.sound_design.files import RATE, encode_wav, read_wav
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import gates, registry
+from core_daemon.workflow.graphs import sfx as graph
+from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.sfx_steps import steps
+
+# Its second layer is far below the first in the same frequencies: a finding that fails.
+BURIED = {**PIPE, "layers": [*PIPE["layers"], {"name": "nobody hears it", "gain": -50, "source": {"type": "noise", "slope": -3}}]}
+
+
+class Model:
+    def __init__(self):
+        self.answers, self.questions, self.sheets = [], [], []
+
+    def __call__(self, config, instruction, **options):
+        self.questions.append(instruction)
+        self.sheets.append(options["study_png"])
+        given = self.answers.pop(0) if self.answers else planning.KEEP
+        return copy.deepcopy(given if given == planning.KEEP or "design" in given else {"title": "A title", "category": "voice", "design": given})
+
+    def task(self, i):
+        return json.loads(self.questions[i].splitlines()[-1])
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "studio")
+
+
+@pytest.fixture
+def model(monkeypatch):
+    fake = Model()
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    monkeypatch.setattr(vfx_model, "request", fake)
+    return fake
+
+
+@pytest.fixture
+def runtime(store, model):
+    registry.load_builtin()
+    runtime = WorkflowRuntime.for_store(store)
+    yield runtime
+    runtime.close()
+
+
+def drive(runtime, workflow, given, decide=None, mode="auto", timeout=90):
+    """Runs to the end; `decide` answers every question (approve without it)."""
+    run_id = runtime.start(workflow, given, policy={"mode": mode})["run_id"]
+    asked, end = [], time.monotonic() + timeout
+    while time.monotonic() < end:
+        run = runtime.records.run(run_id)
+        if run["status"] in ("completed", "failed", "cancelled"):
+            return run, asked
+        for item in runtime.records.pending_interrupts(run_id):
+            asked.append(item["payload"])
+            answer = decide(item["payload"]) if decide else {"action": "approve"}
+            runtime.resume(run_id, {"interruptId": item["interrupt_id"], **answer}, "in_app")
+        time.sleep(0.03)
+    raise AssertionError(f"still {runtime.records.run(run_id)['status']}")
+
+
+def delivered(store, run):
+    assert run["status"] == "completed", run["error"]
+    return [library.get(store, ident) for ident in run["output"]["digest"]["audioIds"]]
+
+
+def state_of(runtime, run):
+    return runtime._graph(run).get_state(runtime._config(run["run_id"])).values
+
+
+def staged(store, name, data, kind):
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(data)
+    return {"path": str(folder / name), "name": name, "kind": kind}
+
+
+def recording(seconds=0.6, freq=700):
+    t = np.arange(int(seconds * 44100)) / 44100
+    return encode_wav((0.3 * np.sin(2 * np.pi * freq * t) * np.exp(-6 * t))[:, None], 44100)
+
+
+def imported(store):
+    return library.add_file(store, data=recording(), name="old", category="sfx")
+
+
+# ------------------------------------------------------------------------------------------------------- structure
+def test_the_input_box_makes_and_changes_sounds():
+    registry.load_builtin()
+    assert [(d.id, d.default) for d in registry.of("sfx")] == [("sfx.make", True), ("sfx.edit", True)]
+    for ident in ("sfx.make", "sfx.edit"):
+        defn = registry.get(ident)
+        main = defn.graphs["main"]
+        gates.build(main, defn).compile()
+        ids = [spec.id for spec in main.nodes]
+        assert all(t is None or t in ids for spec in main.nodes for t in (*spec.routes, spec.next))
+        assert [spec.id for spec in main.nodes if spec.by == "ai"] == ["design"] and defn.key_stops == {"confirm"}
+
+
+def test_bad_input_is_refused_before_anything_starts(store, model):
+    good = {"prompt": "x"}
+    for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "soundClass": "impact"}), (False, {**good, "context": {"assetId": "a"}}),
+                      (False, {**good, "takes": 9}), (False, {**good, "seed": -1}), (False, {**good, "category": "sfx"}),
+                      (False, {**good, "design": PLATE}), (False, {**good, "design": PLATE, "name": "n", "category": "music"}),
+                      (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}),
+                      (False, {**good, "attachments": [{"path": "gone.wav", "name": "gone.wav", "kind": "audio"}]}),
+                      (True, good), (True, {**good, "context": {"assetId": ""}}), (True, {**good, "context": {"assetId": "a", "material": "wood"}})):
+        with pytest.raises(Problem) as err:
+            graph.prepare(edit, store, bad)
+        assert err.value.status == 422 and err.value.code == ("ATTACHMENTS" if "attachments" in bad else "WORKFLOW_BAD_INPUT"), bad
+    with pytest.raises(Problem) as err:
+        graph.prepare(True, store, {**good, "context": {"assetId": "feedfeedfeedfeed"}})
+    assert err.value.status == 404 and not model.questions
+
+
+# ------------------------------------------------------------------------------------------------------- something new
+def test_a_new_sound_is_designed_looked_at_once_and_its_takes_kept(runtime, store, model):
+    quieter = changed(PLATE, "loudness", -25)
+    model.answers = [PLATE, quieter]
+    run, asked = drive(runtime, "sfx.make", {"prompt": "a tray is put down", "takes": 3, "seed": 4})
+    rows = delivered(store, run)
+    assert not asked and len(model.questions) == 2 and len(rows) == 3 and len({row["group"] for row in rows}) == 1
+    first, second = model.task(0), model.task(1)
+    assert "currentDesign" not in first and not model.sheets[0] and set(first["clips"]) == set(clips.shipped())
+    assert second["currentDesign"] == PLATE and second["change"] == steps.LOOK and second["pictures"] == ["CURRENT"] and model.sheets[1]
+    assert second["measurements"]["CURRENT"]["onsets"] and second["request"] == "a tray is put down"
+    kept = make.of_asset(store, rows[2]["id"])
+    assert (kept["design"], kept["seed"], kept["take"], kept["prompt"]) == (quieter, 4, 2, "a tray is put down")
+    assert {row["category"] for row in rows} == {"voice"} and rows[0]["name"].startswith("A title") and rows[0]["designed"]
+    assert run["output"]["digest"]["passed"] and run["output"]["digest"]["assetId"] == rows[0]["id"]
+
+
+def test_a_person_keeps_some_asks_for_a_change_or_for_another_chance(runtime, store, model):
+    model.answers = [PLATE, planning.KEEP, PIPE]
+    answers = iter([{"action": "replan"}, {"action": "revise", "note": "blown, not struck"},
+                    {"action": "approve", "itemDecisions": {"2": {"accept": True}, "3": {"accept": True}, "1": {"accept": False}}}])
+    model.answers[2] = changed(PIPE, "vary", {"pitch": 2})
+    run, asked = drive(runtime, "sfx.make", {"prompt": "a tray"}, lambda request: next(answers), mode="key")
+    rows = delivered(store, run)
+    assert [make.of_asset(store, row["id"])["take"] for row in rows] == [1, 2]
+    first, chance, after = asked
+    assert [item["id"] for item in first["items"]] == ["1", "2", "3", "4"] and first["data"]["before"] is None
+    folder = store.root / "workflow_runs" / run["run_id"]
+    heard = [read_wav((folder / request["items"][0]["meta"]["audioPath"]).read_bytes())[0] for request in asked]
+    # Another seed keeps the design: the first take is the same blow with other dust.
+    assert not np.array_equal(heard[0], heard[1]) and chance["data"]["before"]["audioPath"] == first["items"][0]["meta"]["audioPath"]
+    assert after["data"]["before"]["audioPath"] == chance["items"][0]["meta"]["audioPath"]
+    # What a person asked for is not looked at again when nothing is measured as wrong.
+    assert len(model.questions) == 3 and model.task(2)["change"] == "blown, not struck" and model.task(2)["currentDesign"] == PLATE
+    assert run["output"]["digest"]["issues"] == []
+
+
+def test_a_decision_that_keeps_nothing_or_names_another_take_is_refused(runtime, store, model):
+    seen = []
+
+    def decide(request):
+        pending, = runtime.records.pending_interrupts(request["runId"])
+        for items in ({"1": {"accept": False}, "2": {"accept": False}}, {"9": {"accept": True}}):
+            with pytest.raises(Problem) as err:
+                runtime.resume(request["runId"], {"interruptId": pending["interrupt_id"], "action": "approve", "itemDecisions": items}, "in_app")
+            seen.append(err.value.code)
+        return {"action": "abort"}
+
+    run, _ = drive(runtime, "sfx.make", {"prompt": "x", "design": PLATE, "name": "n", "category": "sfx", "takes": 2}, decide, mode="key")
+    assert seen == ["WORKFLOW_BAD_DECISION"] * 2 and run["status"] == "cancelled" and not library.read(store)[0]
+
+
+def test_without_a_person_what_stays_wrong_is_kept_as_a_doubt(runtime, store, model):
+    model.answers = [BURIED] * 5
+    run, _ = drive(runtime, "sfx.make", {"prompt": "a pipe", "takes": 2})
+    assert len(delivered(store, run)) == 1  # of takes that are all wrong the one with the least is kept
+    assert len(model.questions) == 3  # designed, looked at, and once more because a layer still cannot be heard
+    assert any("nobody hears it" in what for what in model.task(1)["measuredProblems"])
+    doubts = runtime.detail(run["run_id"])["doubts"]
+    assert [doubt["componentId"] for doubt in doubts] == ["nobody hears it"] and run["output"]["digest"]["issues"]
+
+
+def test_a_design_that_never_fits_the_format_fails_the_run(runtime, store, model):
+    model.answers = [{"seconds": n} for n in range(1, 10)]
+    run, _ = drive(runtime, "sfx.make", {"prompt": "x"})
+    assert run["status"] == "failed" and "不符合格式" in run["error"] and len(model.questions) == 3
+    assert not library.read(store)[0]
+
+
+def test_a_given_design_needs_no_model_and_equal_takes_become_one(runtime, store, model):
+    still = one({"type": "tone", "pitch": 500, "partials": [{"ratio": 1, "gain": 0, "fade": 0.4}]})
+    run, _ = drive(runtime, "sfx.make", {"prompt": "", "name": "Mine", "category": "sfx", "design": still} | {"prompt": "x"})
+    row, = delivered(store, run)
+    assert row["name"] == "Mine" and not model.questions and run["output"]["digest"]["notices"]
+
+
+# ------------------------------------------------------------------------------------------------------- a change
+def test_a_designed_sound_is_changed_in_its_design(runtime, store, model):
+    first = make.save(store, STREAM, {}, name="Grains", category="ambient", prompt="grains fall", seed=9)[0]
+    denser = changed(STREAM, "layers.0.source.rate", 90)
+    model.answers = [{"title": "Other", "category": "ambient", "design": denser}]
+    run, _ = drive(runtime, "sfx.edit", {"prompt": "more of them", "takes": 1, "context": {"assetId": first["id"], "assetName": "Grains"}})
+    row, = delivered(store, run)
+    task, kept = model.task(0), make.of_asset(store, row["id"])
+    assert task["currentDesign"] == STREAM and task["request"] == "grains fall" and task["change"] == "more of them" and task["pictures"] == ["CURRENT"]
+    assert kept["design"] == denser and kept["seed"] == 9 and kept["prompt"] == "grains fall"
+    assert row["name"] == "Grains" and row["loop"] and library.get(store, first["id"])  # the old one stays
+
+
+def test_a_recording_is_changed_as_a_layer(runtime, store, model):
+    old = imported(store)
+    fuller = one({"type": "clip", "clip": "current", "from": 0, "to": 0.6}, seconds=0.6)
+    fuller["layers"].append({"name": "air", "gain": -12, "source": {"type": "noise", "slope": 0}})
+    model.answers = [fuller]
+    run, _ = drive(runtime, "sfx.edit", {"prompt": "with some air", "takes": 1, "context": {"assetId": old["id"]}})
+    row, = delivered(store, run)
+    task = model.task(0)
+    assert "current" in task["clips"] and task["measurements"]["current"]["tones"] and "RECORDING current" in task["pictures"]
+    library.delete(store, old["id"])
+    again = make.to_change(store, row["id"])
+    assert again["design"] == fuller and make.checked(again["design"], again["clips"], store)["current"].shape[0] == round(0.6 * RATE)
+
+
+# ------------------------------------------------------------------------------------------------------- what came along
+def test_a_recording_alone_says_what_is_wanted_and_can_be_used(runtime, store, model):
+    used = one({"type": "clip", "clip": "recording1", "from": 0, "to": 0.5}, seconds=0.5)
+    model.answers = [used]
+    run, _ = drive(runtime, "sfx.make", {"prompt": "", "takes": 1, "attachments": [staged(store, "knock.wav", recording(), "audio")]})
+    row, = delivered(store, run)
+    task = model.task(0)
+    assert task["clips"]["recording1"]["seconds"] == 0.6 and abs(task["measurements"]["recording1"]["tones"][0]["Hz"] - 700) < 8
+    assert list(make.of_asset(store, row["id"])["clips"]["recording1"]) == ["recording"]
+    assert set(state_of(runtime, run)) <= set(steps.SoundState.__annotations__)
+
+
+def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, store, model, tmp_path):
+    run, _ = drive(runtime, "sfx.make", {"prompt": "x", "attachments": [staged(store, "x.wav", b"no sound at all", "audio")]})
+    assert run["status"] == "failed" and "x.wav" in run["error"] and not model.questions
+    import cv2
+
+    video = cv2.VideoWriter(str(tmp_path / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+    for i in range(20):
+        video.write(np.full((48, 64, 3), i * 6, np.uint8))
+    video.release()
+    model.answers = [PIPE]
+    run, _ = drive(runtime, "sfx.make", {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", (tmp_path / "clip.mp4").read_bytes(), "video")]})
+    delivered(store, run)
+    assert "REFERENCE at 0 s" in model.task(0)["pictures"] and "recording1" not in model.task(0)["clips"]
+    assert any("clip.mp4" in note for note in run["output"]["digest"]["notices"])

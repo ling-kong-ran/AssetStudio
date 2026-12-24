@@ -1,0 +1,171 @@
+{
+ "seconds": 0.38,
+ "loop": false,
+ "loudness": -18,
+ "marks": [
+  {
+   "t": 0.002,
+   "name": "contact",
+   "shows": "slap of the fist and the weight behind it at once",
+   "onset": true
+  },
+  {
+   "t": 0.09,
+   "name": "cloth",
+   "shows": "clothes follow"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 2,
+  "tilt": 0.6,
+  "time": 8
+ },
+ "layers": [
+  {
+   "name": "slap",
+   "start": 0.002,
+   "seconds": 0.05,
+   "gain": -2,
+   "drive": 0.3,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.007,
+      "gain": -7
+     }
+    ],
+    "strike": 0.35,
+    "noise": {
+     "slope": -3.5,
+     "ring": 0.045,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 1150,
+      "gain": -6,
+      "ring": 0.02
+     },
+     {
+      "freq": 2100,
+      "gain": -9,
+      "ring": 0.014
+     }
+    ],
+    "scatter": {
+     "spot": 4,
+     "pitch": 3
+    }
+   }
+  },
+  {
+   "name": "flesh",
+   "start": 0.003,
+   "seconds": 0.1,
+   "gain": -1,
+   "drive": 0.25,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 1.8,
+    "noise": {
+     "slope": -6,
+     "ring": 0.09,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 310,
+      "gain": -3,
+      "ring": 0.05
+     },
+     {
+      "freq": 540,
+      "gain": -7,
+      "ring": 0.035
+     }
+    ],
+    "scatter": {
+     "spot": 3
+    }
+   }
+  },
+  {
+   "name": "weight",
+   "start": 0.003,
+   "seconds": 0.2,
+   "gain": 0,
+   "drive": 0.35,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 3.5,
+    "modes": [
+     {
+      "freq": 124,
+      "gain": 0,
+      "ring": 0.2
+     },
+     {
+      "freq": 203,
+      "gain": -7,
+      "ring": 0.1
+     }
+    ],
+    "bend": -12
+   }
+  },
+  {
+   "name": "cloth",
+   "start": 0.05,
+   "seconds": 0.3,
+   "attack": 25,
+   "gain": [
+    [
+     0,
+     -22
+    ],
+    [
+     0.2,
+     -18
+    ],
+    [
+     1,
+     -48
+    ]
+   ],
+   "width": 0.2,
+   "source": {
+    "type": "noise",
+    "slope": -3
+   },
+   "filters": [
+    {
+     "type": "band",
+     "freq": 1900,
+     "q": 0.7
+    }
+   ],
+   "moves": [
+    {
+     "rate": 45,
+     "shape": "random",
+     "gain": 16
+    }
+   ]
+  }
+ ]
+}

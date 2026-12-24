@@ -1,0 +1,181 @@
+{
+ "seconds": 9,
+ "loop": false,
+ "loudness": -20,
+ "marks": [
+  {
+   "t": 0,
+   "name": "clapper",
+   "shows": "iron on bronze, bright for a moment",
+   "onset": true
+  },
+  {
+   "t": 0.6,
+   "name": "strike note",
+   "shows": "the bright tones are gone, the note stands"
+  },
+  {
+   "t": 4,
+   "name": "hum",
+   "shows": "only the lowest tone beats on"
+  }
+ ],
+ "space": {
+  "seconds": 3,
+  "damping": 2200,
+  "early": 60,
+  "amount": 0.15
+ },
+ "layers": [
+  {
+   "name": "bronze",
+   "gain": 0,
+   "width": 0.2,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 0.16,
+    "modes": [
+     {
+      "freq": 131,
+      "gain": -7,
+      "ring": 14
+     },
+     {
+      "freq": 131.5,
+      "gain": -10,
+      "ring": 13
+     },
+     {
+      "freq": 262,
+      "gain": -3,
+      "ring": 8
+     },
+     {
+      "freq": 262.8,
+      "gain": -8,
+      "ring": 7.5
+     },
+     {
+      "freq": 312,
+      "gain": -1,
+      "ring": 6.5
+     },
+     {
+      "freq": 312.9,
+      "gain": -6,
+      "ring": 6
+     },
+     {
+      "freq": 394,
+      "gain": -9,
+      "ring": 4
+     },
+     {
+      "freq": 525,
+      "gain": 0,
+      "ring": 4.2
+     },
+     {
+      "freq": 527,
+      "gain": -6,
+      "ring": 4
+     },
+     {
+      "freq": 660,
+      "gain": -9,
+      "ring": 2
+     },
+     {
+      "freq": 702,
+      "gain": -9,
+      "ring": 1.9
+     },
+     {
+      "freq": 789,
+      "gain": -6,
+      "ring": 1.7
+     },
+     {
+      "freq": 1093,
+      "gain": -5,
+      "ring": 1.2
+     },
+     {
+      "freq": 1425,
+      "gain": -7,
+      "ring": 0.8
+     },
+     {
+      "freq": 1782,
+      "gain": -8,
+      "ring": 0.55
+     },
+     {
+      "freq": 2160,
+      "gain": -10,
+      "ring": 0.4
+     },
+     {
+      "freq": 2550,
+      "gain": -11,
+      "ring": 0.3
+     },
+     {
+      "freq": 2960,
+      "gain": -13,
+      "ring": 0.24
+     },
+     {
+      "freq": 3820,
+      "gain": -15,
+      "ring": 0.16
+     },
+     {
+      "freq": 4700,
+      "gain": -17,
+      "ring": 0.11
+     }
+    ],
+    "scatter": {
+     "spot": 1.5
+    }
+   }
+  },
+  {
+   "name": "clapper",
+   "gain": -9,
+   "seconds": 0.1,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 0.1,
+    "noise": {
+     "slope": -2,
+     "ring": 0.02,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 880,
+      "gain": -3,
+      "ring": 0.03
+     },
+     {
+      "freq": 2100,
+      "gain": -5,
+      "ring": 0.02
+     }
+    ]
+   }
+  }
+ ]
+}

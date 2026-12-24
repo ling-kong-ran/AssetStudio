@@ -1,0 +1,300 @@
+{
+ "seconds": 3.2,
+ "loop": false,
+ "loudness": -12,
+ "marks": [
+  {
+   "t": 0.004,
+   "name": "blast",
+   "shows": "a crack and the pressure wave together",
+   "onset": true
+  },
+  {
+   "t": 0.16,
+   "name": "fireball",
+   "shows": "a tearing roar that grows darker"
+  },
+  {
+   "t": 0.7,
+   "name": "debris",
+   "shows": "earth and splinters rain down"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 2,
+  "time": 40,
+  "tilt": 0.4
+ },
+ "space": {
+  "seconds": 2.6,
+  "damping": 1400,
+  "early": 45,
+  "amount": 0.3
+ },
+ "layers": [
+  {
+   "name": "crack",
+   "start": 0.004,
+   "seconds": 0.2,
+   "gain": 3,
+   "drive": 0.6,
+   "send": 1,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.009,
+      "gain": -2
+     },
+     {
+      "t": 0.024,
+      "gain": -4
+     },
+     {
+      "t": 0.052,
+      "gain": -7
+     }
+    ],
+    "strike": 0.12,
+    "noise": {
+     "slope": -3.5,
+     "ring": 0.16,
+     "gain": 0
+    },
+    "scatter": {
+     "spot": 3
+    }
+   }
+  },
+  {
+   "name": "pressure wave",
+   "start": 0.004,
+   "seconds": 0.9,
+   "gain": 2,
+   "drive": 0.5,
+   "send": 0.5,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 3,
+    "modes": [
+     {
+      "freq": 118,
+      "gain": 0,
+      "ring": 0.45
+     },
+     {
+      "freq": 76,
+      "gain": -1,
+      "ring": 0.7
+     },
+     {
+      "freq": 190,
+      "gain": -7,
+      "ring": 0.2
+     }
+    ],
+    "bend": -14
+   }
+  },
+  {
+   "name": "roar",
+   "start": 0.02,
+   "seconds": 2.6,
+   "attack": 12,
+   "gain": [
+    [
+     0,
+     -6
+    ],
+    [
+     0.05,
+     -3
+    ],
+    [
+     0.15,
+     -7
+    ],
+    [
+     0.4,
+     -19
+    ],
+    [
+     1,
+     -52
+    ]
+   ],
+   "width": 0.5,
+   "drive": 0.45,
+   "source": {
+    "type": "noise",
+    "slope": -4.5
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": [
+      [
+       0,
+       6500
+      ],
+      [
+       0.15,
+       2300
+      ],
+      [
+       0.5,
+       650
+      ],
+      [
+       1,
+       200
+      ]
+     ]
+    },
+    {
+     "type": "high",
+     "freq": 70
+    }
+   ],
+   "moves": [
+    {
+     "rate": 11,
+     "shape": "random",
+     "gain": 9,
+     "filter": 4
+    },
+    {
+     "rate": 47,
+     "shape": "random",
+     "gain": 6
+    }
+   ]
+  },
+  {
+   "name": "rumble",
+   "start": 0.05,
+   "seconds": 3.1,
+   "attack": 90,
+   "gain": [
+    [
+     0,
+     -14
+    ],
+    [
+     0.12,
+     -11
+    ],
+    [
+     0.35,
+     -17
+    ],
+    [
+     1,
+     -48
+    ]
+   ],
+   "width": 0.6,
+   "source": {
+    "type": "noise",
+    "slope": -8
+   },
+   "filters": [
+    {
+     "type": "low",
+     "freq": 150
+    },
+    {
+     "type": "high",
+     "freq": 38
+    }
+   ],
+   "moves": [
+    {
+     "rate": 4,
+     "shape": "random",
+     "gain": 9
+    }
+   ]
+  },
+  {
+   "name": "debris",
+   "start": 0.55,
+   "seconds": 2.3,
+   "gain": [
+    [
+     0,
+     -26
+    ],
+    [
+     0.2,
+     -11
+    ],
+    [
+     0.45,
+     -13
+    ],
+    [
+     1,
+     -34
+    ]
+   ],
+   "width": 0.8,
+   "send": 0.6,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      25
+     ],
+     [
+      0.25,
+      75
+     ],
+     [
+      1,
+      7
+     ]
+    ],
+    "uneven": 1.4,
+    "strike": 0.5,
+    "noise": {
+     "slope": -4,
+     "ring": 0.03,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 380,
+      "gain": -3,
+      "ring": 0.03
+     },
+     {
+      "freq": 950,
+      "gain": -5,
+      "ring": 0.025
+     },
+     {
+      "freq": 2100,
+      "gain": -9,
+      "ring": 0.015
+     }
+    ],
+    "scatter": {
+     "gain": 24,
+     "pitch": 16,
+     "spot": 7
+    }
+   }
+  }
+ ]
+}

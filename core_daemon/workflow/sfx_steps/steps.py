@@ -1,1291 +1,276 @@
-"""Workflow nodes for the SFX studio: design, synthesize, audition, master and export.
+"""Steps of the workflows that design a sound: open what it starts from, design it, render its takes, let a person listen
+and choose, put the chosen ones into the library.
 
-Every node wraps existing functions in `sfx_classes`, `sfx_layering`, `sfx_procedural`, `sfx_sources`,
-`sfx_quality`, `sfx_judge`, `sfx_master` and `sfx_engine` without re-implementing DSP or mastering logic.
-Judges are pure functions of state (no context, no IO); rework loops are capped in `apply_audition` via
-`ctx.policy()["maxRework"]`.
+Whatever a decision may be refused for is refused in `validate_confirm`, before it is recorded; `apply_confirm` only
+turns it into state and names the next step, and `route` only reads that name.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-import math
 import operator
-import shutil
 from pathlib import Path
-from typing import Annotated, Any, Literal, Mapping, TypedDict
+from typing import Annotated, Any, TypedDict
 
-from ... import sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality
+from ... import designing
 from ...i18n import tr
+from ...sound_design import clips as library, design as planning, look, make, measure
+from ...sound_design.files import RATE
 from ...store import Problem
 from .. import gates
-from ..types import InterruptRequest, ResumeDecision, State
+from ..types import InterruptRequest, ResumeDecision
+
+LOOK = planning.LOOK
+ALONE = 1  # further looks without a person while the measurements still find something
 
 
-DEFAULT_VARIATIONS = 3
-MIN_VARIATIONS = 1
-MAX_VARIATIONS = 4
-DEFAULT_MAX_REWORK = 2
-EXPORT_FORMATS: tuple[str, ...] = ("wav", "ogg")
-
-# The listening judge's own scale: "5 is a passable stock sound" (sfx_judge.PROMPT); a test keeps them in step.
-JUDGE_PASS_USABLE = 5
-
-def _failure_label(code: str) -> str:
-    labels = {
-        "silent": lambda: tr("静音"),
-        "dc": lambda: tr("直流偏移"),
-        "truePeak": lambda: tr("真峰值超限"),
-        "clipped": lambda: tr("削波失真"),
-        "tail": lambda: tr("尾音未衰减干净"),
-        "leadSilence": lambda: tr("开头静音过长"),
-        "monoLoss": lambda: tr("单声道折叠损耗过大"),
-        "events": lambda: tr("触发事件数不符"),
-        "length": lambda: tr("时长超出类别范围"),
-        "loudness": lambda: tr("响度偏离目标"),
-        "loopSeam": lambda: tr("循环接缝不平滑"),
-    }
-    return labels[code]() if code in labels else code
-
-
-class SfxVariant(TypedDict, total=False):
-    id: str
-    variation: int
-    name: str
-    soundClass: str
-    material: str
-    weight: str
-    engine: str
-    source: str
-    seed: int
-    durationSec: float
-    sampleRate: int
-    audioPath: str
-    audioUrl: str
-    gate: dict[str, Any]
-    judge: dict[str, Any] | None
-    scores: dict[str, Any]
-    layers: list[dict[str, Any]]
-
-
-class SfxState(TypedDict, total=False):
-    # Input
+class SoundState(TypedDict, total=False):
+    # Input (completed by `prepare`)
     prompt: str
-    soundClass: str
-    material: str
-    weight: str
-    name: str
-    category: str
-    variations: int
-    durationSec: float | None
-    seed: int | None
-    params: dict[str, float]
-    layers: dict[str, Any] | None
-    source: str | None
-    format: Literal["wav", "ogg"]
-    exportAll: bool
-
-    # Design
+    name: str | None
+    pictures: list[dict[str, Any]]    # {"path", "seconds"}: references; None for a still
+    recordings: list[dict[str, str]]  # {"path", "name", "kind"}: recordings, and videos for their sound
+    referencesPath: str | None
+    assetId: str | None               # the sound to change
+    takes: int
+    seed: int
+    # Progress
+    design: dict[str, Any] | None
+    sources: dict[str, dict[str, str]]  # clips the design may take besides those that ship with the app
+    facts: dict[str, dict[str, Any]]    # what a designer has to know of them
+    heard: dict[str, dict[str, Any]]    # what was measured of them
+    drawn: list[dict[str, str]]         # {"label", "path"}: their pictures
+    given: dict[str, Any] | None        # the sound to change, as a take
+    sound: dict[str, Any]               # {"name", "category"}
     plan: dict[str, Any]
-
-    # Synthesis & Audition
-    round: int
-    reworkCount: int
-    feedback: str | None
-    variants: list[SfxVariant]
-    recommendedId: str | None
-    bestVariant: SfxVariant | None
-    pickedId: str | None
-    pickedVariant: SfxVariant | None
-
-    # Mastering & Export
-    mastered: dict[str, Any]
-    exported: dict[str, Any]
-
-    # Outcome & Audit
+    request: str                        # what was asked for first; `change` is what is asked for now
+    change: str
+    looked: bool                        # the model has seen the current design
+    preview: list[dict[str, Any]]       # the takes
+    previous: dict[str, Any] | None     # the first take before the last change
+    rounds: int
+    goto: str
+    kept: list[int]                     # numbers of the takes to deliver
     passed: bool
+    delivered: dict[str, Any]
+    notices: Annotated[list[str], operator.add]
     history: Annotated[list[dict[str, Any]], operator.add]
 
 
-# ---------------------------------------------------------------------------
-# Pure scoring, ranking & validation helpers
-# ---------------------------------------------------------------------------
+def _relative(path: Path) -> str:
+    """Below the folder of the run tree, which the run's file route serves."""
+    return path.relative_to(path.parents[3]).as_posix()
 
 
-def _safe_stem(name: str) -> str:
-    return sfx_master.round_robin_names(name or "sfx", 1)[0].removesuffix("_01") or "sfx"
+def _take(design_: dict[str, Any], clips: dict[str, Any], seed: int, number: int, folder: Path) -> tuple[dict[str, Any], Any]:
+    """One take as files and measurements, and its samples."""
+    sound, found = make.take(design_, clips, seed=seed, number=number)
+    picture, audio = folder / f"take_{number + 1}.png", folder / f"take_{number + 1}.wav"
+    picture.write_bytes(make.picture(design_, sound))
+    audio.write_bytes(make.file(sound))
+    return {"number": number, "seconds": round(len(sound.audio) / RATE, 2), "picturePath": str(picture), "audioPath": _relative(audio),
+            "heard": make.heard(sound), "issues": [one.out() for one in found]}, sound
 
 
-def _resolve_class_spec(state: Mapping[str, Any]) -> tuple[str, str, str]:
-    try:
-        return sfx_classes.normalize(state["soundClass"], state.get("material"), state.get("weight"))
-    except sfx_classes.InvalidSoundSpecError as exc:
-        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
-
-
-def _extract_judge_score(rec: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The score of the candidate `sfx_sources.select` kept, when the judge had to choose between sources."""
-    info = rec["selection"]
-    used = info["selection"]["source"]
-    return next(sfx_judge.valid_score(c["judge"]) for c in info["candidates"] if c["source"] == used)
-
-
-def _build_scores(gate: Mapping[str, Any] | None, judge: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Combine `sfx_quality` gate results and optional `sfx_judge` listening scores."""
-    g = dict(gate or {})
-    failures = list(g.get("failures") or [])
-    gate_pass = bool(g.get("pass"))
-    j = sfx_judge.valid_score(judge)
-    usable = float(j["usable"]) if j is not None else None
-    meets_bar = gate_pass and (usable is None or usable >= JUDGE_PASS_USABLE)
-    return {
-        "gatePass": gate_pass,
-        "failureCount": len(failures),
-        "failures": [str(f.get("code")) if isinstance(f, Mapping) else str(f) for f in failures],
-        "measures": dict(g.get("measures") or {}),
-        "judge": j,
-        "usable": usable,
-        "meetsBar": meets_bar,
-    }
-
-
-def _variant_meets_bar(variant: Mapping[str, Any]) -> bool:
-    scores = variant.get("scores")
-    if isinstance(scores, Mapping) and "meetsBar" in scores:
-        return bool(scores["meetsBar"])
-    gate = variant.get("gate") if isinstance(variant.get("gate"), Mapping) else {}
-    judge = (
-        scores.get("judge")
-        if isinstance(scores, Mapping) and isinstance(scores.get("judge"), Mapping)
-        else variant.get("judge")
-    )
-    return bool(_build_scores(gate, judge if isinstance(judge, Mapping) else None)["meetsBar"])
-
-
-def _variant_sort_key(variant: Mapping[str, Any], index: int) -> tuple[Any, ...]:
-    """Lower tuple = better variant: meets bar, technical gate pass, fewest failures, highest judge score."""
-    scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    gate = variant.get("gate") if isinstance(variant.get("gate"), Mapping) else {}
-    gate_pass = bool(scores["gatePass"] if "gatePass" in scores else gate.get("pass"))
-    failures = scores.get("failures") if "failures" in scores else (gate.get("failures") or [])
-    failure_count = len(failures) if isinstance(failures, list) else int(scores.get("failureCount") or 0)
-    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
-    if judge is not None:
-        usable = float(judge["usable"])
-        avg = sum(float(judge[k]) for k in sfx_judge.SCORES) / len(sfx_judge.SCORES)
-    else:
-        usable = -1.0
-        avg = -1.0
-    meets = _variant_meets_bar(variant)
-    return (not meets, not gate_pass, failure_count, -usable, -avg, index)
-
-
-def _best_variant(variants: list[dict[str, Any]]) -> dict[str, Any] | None:
-    if not variants:
-        return None
-    best_idx = min(range(len(variants)), key=lambda i: _variant_sort_key(variants[i], i))
-    return variants[best_idx]
-
-
-def _failure_codes(variant: Mapping[str, Any] | None) -> list[str]:
-    if not variant:
-        return []
-    scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    if isinstance(scores.get("failures"), list):
-        return [str(c) for c in scores["failures"]]
-    gate = variant.get("gate") if isinstance(variant.get("gate"), Mapping) else {}
-    return [str(f.get("code")) if isinstance(f, Mapping) else str(f) for f in (gate.get("failures") or [])]
-
-
-def _failure_note(variant: Mapping[str, Any] | None) -> str:
-    """Concise English description of why a variant missed the quality bar (for logs/revise notes)."""
-    if not variant:
-        return "no variants produced"
-    parts: list[str] = []
-    codes = _failure_codes(variant)
-    if codes:
-        parts.append("gate failures: " + ", ".join(codes))
-    scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
-    if judge is not None and float(judge["usable"]) < JUDGE_PASS_USABLE:
-        parts.append(f"listening usable {judge['usable']}/10 < {JUDGE_PASS_USABLE}")
-        if judge.get("defects"):
-            parts.append("; ".join(judge["defects"]))
-    return "; ".join(parts) or "quality bar not met"
-
-
-def _failure_detail_zh(variant: Mapping[str, Any] | None) -> str:
-    if not variant:
-        return tr("没有生成可用变体")
-    parts: list[str] = []
-    codes = _failure_codes(variant)
-    if codes:
-        names = [_failure_label(code) for code in codes]
-        parts.append(tr("技术检查未过：{names}", names="、".join(names)))
-    scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
-    if judge is not None and float(judge["usable"]) < JUDGE_PASS_USABLE:
-        parts.append(tr("听感可用度 {score} 分（需不低于 {bar} 分）", score=judge["usable"], bar=JUDGE_PASS_USABLE))
-    return "；".join(parts) if parts else tr("未达到质量门槛")
-
-
-def _build_plan(
-    cid: str,
-    mat: str,
-    wt: str,
-    params: dict[str, float],
-    variations: int,
-    fmt: str,
-) -> dict[str, Any]:
-    cls_info = sfx_classes.SOUND_CLASSES[cid]
-    layering_spec = sfx_layering.recipe(cid, mat, wt)
-    try:
-        procedural_recipe: str | None = sfx_procedural.recipe_for(cid, mat, wt)
-    except sfx_procedural.UnsupportedRecipeError:
-        procedural_recipe = None
-    return {
-        "soundClass": cid,
-        "classLabel": sfx_classes.label(cid),
-        "material": mat,
-        "weight": wt,
-        "loop": bool(cls_info.get("loop")),
-        "mono": bool(cls_info.get("mono")),
-        "reverb": bool(cls_info.get("reverb")),
-        "targetLoudnessLufs": cls_info["loudness"],
-        "lengthRangeSec": list(cls_info["length"]),
-        "expectedEvents": cls_info["events"],
-        "availableMaterials": list(cls_info["materials"]),
-        "proceduralRecipe": procedural_recipe,
-        "proceduralLayers": list(sfx_procedural.LAYER_NAMES),
-        "layerPlan": [
-            {
-                "role": str(layer["role"]),
-                "gainDb": float(layer["gainDb"]),
-                "offsetMs": float(layer["offsetMs"]),
-            }
-            for layer in layering_spec["layers"]
-        ],
-        "enabledSources": list(sfx_engine.enabled_sources()),
-        "variations": variations,
-        "params": dict(params),
-        "format": fmt,
-    }
-
-
-def _knob_range(knob: str) -> dict[str, float]:
-    low, high = sfx_layering.PARAM_LIMITS[knob]
-    return {"min": low, "max": high}
-
-
-def _apply_form_tweaks(state: Mapping[str, Any], form_values: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Validate and apply optional user form overrides to sound class, knobs, duration, variations and format."""
-    if not isinstance(form_values, Mapping) or not form_values:
-        return {}
-    update: dict[str, Any] = {}
-    raw_wt = form_values.get("weight")
-    wt_is_category = isinstance(raw_wt, str) and raw_wt in sfx_classes.WEIGHTS
-    cid = str(form_values.get("soundClass") or state.get("soundClass") or "").strip()
-    mat = form_values.get("material") if "material" in form_values else state.get("material")
-    wt = raw_wt if wt_is_category else state.get("weight")
-    if "soundClass" in form_values or "material" in form_values or wt_is_category:
-        try:
-            cid, norm_mat, norm_wt = sfx_classes.normalize(cid, mat, wt)
-        except sfx_classes.InvalidSoundSpecError as exc:
-            raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
-        update.update(soundClass=cid, material=norm_mat, weight=norm_wt)
-        if state.get("category") != "voice":
-            update["category"] = "ambient" if sfx_classes.is_loop(cid) else "sfx"
-
-    try:
-        base_params = dict(sfx_layering.clamp_params(state.get("params")))
-    except ValueError as exc:
-        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
-    if isinstance(form_values.get("params"), Mapping):
-        base_params.update(form_values["params"])
-    knob_changed = isinstance(form_values.get("params"), Mapping)
-    for knob in sfx_layering.DEFAULT_PARAMS:
-        if knob in form_values and form_values[knob] is not None:
-            if knob == "weight" and wt_is_category:
-                continue
-            base_params[knob] = form_values[knob]
-            knob_changed = True
-    if knob_changed:
-        try:
-            update["params"] = sfx_layering.clamp_params(base_params)
-        except ValueError as exc:
-            raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
-
-    if "variations" in form_values and form_values["variations"] is not None:
-        raw_v = form_values["variations"]
-        if (
-            isinstance(raw_v, bool)
-            or not isinstance(raw_v, (int, float))
-            or not (MIN_VARIATIONS <= int(raw_v) <= MAX_VARIATIONS)
-        ):
-            raise Problem(
-                422,
-                tr("变体数量必须为 {low} 到 {high} 的整数", low=MIN_VARIATIONS, high=MAX_VARIATIONS),
-                code="WORKFLOW_BAD_INPUT",
-            )
-        update["variations"] = int(raw_v)
-
-    if "durationSec" in form_values:
-        raw_d = form_values["durationSec"]
-        if raw_d is None or raw_d == "":
-            update["durationSec"] = None
-        else:
-            if isinstance(raw_d, bool) or not isinstance(raw_d, (int, float)) or not math.isfinite(float(raw_d)):
-                raise Problem(
-                    422,
-                    tr(
-                        "音效时长须在 {low} 至 {high} 秒之间",
-                        low=sfx_engine.MIN_DURATION_SEC,
-                        high=sfx_engine.MAX_DURATION_SEC,
-                    ),
-                    code="WORKFLOW_BAD_INPUT",
-                )
-            dur = float(raw_d)
-            if not (sfx_engine.MIN_DURATION_SEC <= dur <= sfx_engine.MAX_DURATION_SEC):
-                raise Problem(
-                    422,
-                    tr(
-                        "音效时长须在 {low} 至 {high} 秒之间",
-                        low=sfx_engine.MIN_DURATION_SEC,
-                        high=sfx_engine.MAX_DURATION_SEC,
-                    ),
-                    code="WORKFLOW_BAD_INPUT",
-                )
-            update["durationSec"] = dur
-
-    if "format" in form_values and form_values["format"] is not None:
-        fmt = str(form_values["format"]).strip().lower()
-        if fmt not in EXPORT_FORMATS:
-            raise Problem(422, tr("导出格式只能是 wav 或 ogg"), code="WORKFLOW_BAD_INPUT")
-        update["format"] = fmt
-
-    if "name" in form_values and isinstance(form_values["name"], str) and form_values["name"].strip():
-        update["name"] = form_values["name"].strip()[:64]
-
-    if "layers" in form_values and isinstance(form_values["layers"], Mapping):
-        update["layers"] = dict(form_values["layers"])
-
-    return update
-
-
-def _resolve_picked_variant(
-    variants: list[dict[str, Any]],
-    decision: ResumeDecision,
-    recommended_id: str | None,
-) -> dict[str, Any]:
-    """Select the chosen variant from `itemDecisions[id].pick`, `formValues.pickedId`, `accept`, or best score."""
-    by_id = {str(v["id"]): v for v in variants}
-    item_decisions = decision.get("itemDecisions") or {}
-    if isinstance(item_decisions, Mapping):
-        picked_ids = [
-            str(vid)
-            for vid, info in item_decisions.items()
-            if isinstance(info, Mapping) and info.get("pick") is True
-        ]
-        if picked_ids:
-            unknown = [vid for vid in picked_ids if vid not in by_id]
-            if unknown:
-                raise Problem(422, tr("找不到所选的音效变体"), code="WORKFLOW_BAD_SELECTION")
-            return by_id[picked_ids[0]]
-
-    form_pick = (decision.get("formValues") or {}).get("pickedId")
-    if form_pick is not None:
-        key = str(form_pick)
-        if key not in by_id:
-            raise Problem(422, tr("找不到所选的音效变体"), code="WORKFLOW_BAD_SELECTION")
-        return by_id[key]
-
-    if isinstance(item_decisions, Mapping) and item_decisions:
-        accepted = [
-            v
-            for v in variants
-            if isinstance(item_decisions.get(str(v["id"])), Mapping)
-            and item_decisions[str(v["id"])].get("accept") is True
-        ]
-        rejected = [
-            v
-            for v in variants
-            if isinstance(item_decisions.get(str(v["id"])), Mapping)
-            and item_decisions[str(v["id"])].get("accept") is False
-        ]
-        if accepted and rejected:
-            chosen = _best_variant(accepted)
-            if chosen is not None:
-                return chosen
-
-    if recommended_id and str(recommended_id) in by_id:
-        return by_id[str(recommended_id)]
-    best = _best_variant(variants)
-    if best is None:
-        raise Problem(422, tr("没有可供选用的音效变体"), code="WORKFLOW_NO_VARIANTS")
-    return best
-
-
-def _collect_revise_note(decision: ResumeDecision) -> str:
-    notes: list[str] = []
-    if decision.get("note") and str(decision["note"]).strip():
-        notes.append(str(decision["note"]).strip())
-    for vid, info in (decision.get("itemDecisions") or {}).items():
-        if isinstance(info, Mapping) and info.get("note") and str(info["note"]).strip():
-            notes.append(f"{vid}: {str(info['note']).strip()}")
-    return "；".join(notes)
-
-
-# ---------------------------------------------------------------------------
-# Node 1: design — sound class & layering plan
-# ---------------------------------------------------------------------------
-
-
-def design(state: State) -> dict[str, Any]:
+# ------------------------------------------------------------------------------------------------------------ open
+def open_sources(state: SoundState) -> dict[str, Any]:
+    """The sound to change with its design, and the recordings that came along, measured and drawn."""
     ctx: Any = gates.context()
-    ctx.check_cancelled()
-    cid, mat, wt = _resolve_class_spec(state)
-    params = sfx_layering.clamp_params(state.get("params"))
-    variations = max(MIN_VARIATIONS, min(MAX_VARIATIONS, int(state.get("variations") or DEFAULT_VARIATIONS)))
-    raw_fmt = state.get("format")
-    fmt = "wav" if raw_fmt is None or raw_fmt == "" else str(raw_fmt).strip().lower()
-    if fmt not in EXPORT_FORMATS:
-        raise Problem(422, tr("导出格式只能是 wav 或 ogg"), code="WORKFLOW_BAD_INPUT")
-    loop = sfx_classes.is_loop(cid)
-    category = state.get("category") if state.get("category") in sfx_engine.CATEGORIES else ("ambient" if loop else "sfx")
-    name = str(state.get("name") or "").strip()[:64] or sfx_classes.label(cid)
-    plan = _build_plan(cid, mat, wt, params, variations, fmt)
+    store, folder = ctx.store, ctx.new_dir()
+    out: dict[str, Any] = {"sources": {}, "facts": {}, "heard": {}, "drawn": [], "notices": []}
 
-    out_dir = ctx.new_dir()
-    (out_dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
-    ctx.log(
-        f"design: class={cid} material={mat or '-'} weight={wt} variations={variations} "
-        f"sources={plan['enabledSources']} format={fmt}"
-    )
-    return {
-        "soundClass": cid,
-        "material": mat,
-        "weight": wt,
-        "name": name,
-        "category": category,
-        "variations": variations,
-        "params": params,
-        "format": fmt,
-        "plan": plan,
-        "round": int(state.get("round") or 0),
-        "reworkCount": int(state.get("reworkCount") or 0),
-        "history": [{"node": "design", "soundClass": cid, "material": mat, "weight": wt, "variations": variations}],
-    }
+    def take(name: str, source: library.Source, shows: str) -> None:
+        samples = library.opened(store, source)
+        path = folder / f"{name}.png"
+        path.write_bytes(look.picture(samples, onsets=measure.onsets(samples)))
+        out["sources"][name] = source
+        out["facts"][name] = {"seconds": round(len(samples) / RATE, 2), "loop": False, "shows": shows}
+        out["heard"][name] = measure.facts(samples)
+        out["drawn"].append({"label": f"RECORDING {name}", "path": str(path)})
 
-
-def review_design(state: State) -> InterruptRequest:
-    plan = state.get("plan") or {}
-    cid = str(state.get("soundClass") or plan.get("soundClass") or "").strip()
-    mat = str(state.get("material") or plan.get("material") or "")
-    wt = str(state.get("weight") or plan.get("weight") or "")
-    params = sfx_layering.clamp_params(state.get("params"))
-    variations = int(state.get("variations") or DEFAULT_VARIATIONS)
-    fmt = str(state.get("format") or "wav")
-    class_label = sfx_classes.label(cid) if cid in sfx_classes.SOUND_CLASSES else cid
-    available_materials = list(sfx_classes.SOUND_CLASSES[cid]["materials"]) if cid in sfx_classes.SOUND_CLASSES else []
-
-    items = [
-        {
-            "id": f"layer_{i}_{layer['role']}",
-            "label": str(layer["role"]),
-            "status": "pending",
-            "meta": {"tag": tr("{gain} dB · 偏移 {offset} ms", gain=layer["gainDb"], offset=layer["offsetMs"])},
-        }
-        for i, layer in enumerate(plan.get("layerPlan") or [])
-    ]
-    fields = [
-        {
-            "id": "soundClass",
-            "label": tr("声音类别"),
-            "type": "select",
-            "value": cid,
-            "options": [{"id": c["id"], "label": c["label"]} for c in sfx_classes.list_classes()],
-        },
-        {
-            "id": "material",
-            "label": tr("材质"),
-            "type": "select",
-            "value": mat,
-            "options": [{"id": m, "label": m} for m in available_materials],
-        },
-        {
-            "id": "weight",
-            "label": tr("轻重体量"),
-            "type": "select",
-            "value": wt,
-            "options": [
-                {"id": "light", "label": tr("轻")},
-                {"id": "medium", "label": tr("中")},
-                {"id": "heavy", "label": tr("重")},
-            ],
-        },
-        {"id": "variations", "label": tr("变体数量"), "type": "number", "value": variations,
-         "min": MIN_VARIATIONS, "max": MAX_VARIATIONS, "step": 1},
-        {"id": "brightness", "label": tr("明亮度"), "type": "number", "value": params["brightness"],
-         **_knob_range("brightness")},
-        {"id": "tightness", "label": tr("紧凑度"), "type": "number", "value": params["tightness"],
-         **_knob_range("tightness")},
-        {"id": "distance", "label": tr("空间距离"), "type": "number", "value": params["distance"],
-         **_knob_range("distance")},
-        {
-            "id": "format",
-            "label": tr("导出格式"),
-            "type": "segment",
-            "value": fmt,
-            "options": [{"id": "wav", "label": "WAV"}, {"id": "ogg", "label": "OGG"}],
-        },
-    ]
-    return {
-        "kind": "form_confirm",
-        "title": tr("确认声类分层设计方案"),
-        "summary": tr(
-            "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）",
-            cls=class_label,
-            mat=mat or tr("默认"),
-            n=variations,
-            lufs=plan.get("targetLoudnessLufs", -18.0),
-        ),
-        "items": items,
-        "assetId": None,
-        "expiresAt": None,
-        "options": [
-            {"action": "approve", "label": tr("按此方案合成"), "style": "primary"},
-            {"action": "abort", "label": tr("放弃"), "style": "danger"},
-        ],
-        "data": {"fields": fields, "itemsLabel": tr("分层结构"), "plan": plan},
-    }
-
-
-def _makeable(state: Mapping[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
-    """The sound to make. One that no source can make is refused: checked before a question is closed (`validate_*`), so
-    that it stays open for another answer."""
-    cid, mat, wt = _resolve_class_spec(state)
-    params = sfx_layering.clamp_params(state.get("params"))
-    sfx_engine.check_sources(state.get("source"), cid, mat, wt, layers=state.get("layers"), params=params)
-    return cid, mat, wt, params
-
-
-def _changes(state: Mapping[str, Any], decision: ResumeDecision) -> dict[str, Any]:
-    """What an answer changes, with the plan it leads to."""
-    tweaks = _apply_form_tweaks(state, decision.get("formValues"))
-    if not tweaks:
-        return {}
-    merged = {**state, **tweaks}
-    cid, mat, wt, params = _makeable(merged)
-    return {**tweaks, "plan": _build_plan(cid, mat, wt, params, int(merged.get("variations") or DEFAULT_VARIATIONS),
-                                          str(merged.get("format") or "wav"))}
-
-
-def validate_design(decision: ResumeDecision, state: State) -> None:
-    if not _changes(state, decision):
-        _makeable(state)
-
-
-def judge_design(state: State) -> ResumeDecision:
-    return {"action": "approve"}
-
-
-def apply_design(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
-    tweaks = _changes(state, decision)
-    return {**tweaks, "history": [{"node": "design", "decision": "approve", **({"edited": sorted(tweaks)} if tweaks else {})}]}
-
-
-# ---------------------------------------------------------------------------
-# Node 2: synthesize — generate N round-robin candidate variants
-# ---------------------------------------------------------------------------
-
-
-def _compact_layers(layers: Any) -> list[dict[str, Any]]:
-    if not isinstance(layers, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for layer in layers:
-        if not isinstance(layer, Mapping):
+    if state.get("assetId"):
+        made = make.to_change(store, state["assetId"])
+        for name, source in made["clips"].items():
+            if "presetId" not in source:
+                take(name, source, "the recording the current design is made of")
+        entry, _ = _take(made["design"], make.checked(made["design"], made["clips"], store), made["seed"], made["take"], folder)
+        out.update(design=made["design"], given=entry, seed=made["seed"], request=made["prompt"],
+                   sound={"name": made["title"], "category": made["category"]})
+    for i, row in enumerate(state.get("recordings") or [], 1):
+        ctx.check_cancelled()
+        try:
+            source, cut = library.keep(store, Path(row["path"]))
+        except Problem as exc:
+            if row["kind"] != "video":
+                raise
+            out["notices"].append(tr("没能读出视频「{name}」里的声音，只按画面参考：{reason}", name=row["name"], reason=str(exc)))
             continue
-        out.append({
-            "role": str(layer.get("role") or ""),
-            "gainDb": layer.get("gainDb"),
-            "offsetMs": layer.get("offsetMs"),
-            "source": str(layer.get("source") or ""),
-        })
+        if cut:
+            out["notices"].append(tr("「{name}」只用了前 {n} 秒", name=row["name"], n=round(library.LONGEST)))
+        name = next(name for name in (f"recording{n}" for n in range(i, 99)) if name not in out["sources"])
+        take(name, source, f"the sound of the attached {row['kind']} {row['name']}")
+    for said in out["notices"]:
+        ctx.log(said)
     return out
 
 
-def synthesize(state: State) -> dict[str, Any]:
+# ---------------------------------------------------------------------------------------------------------- design
+def _current(state: SoundState) -> dict[str, Any] | None:
+    """The take the model sees as the current state."""
+    return state["preview"][0] if state.get("preview") else state.get("given")
+
+
+def _pictures(state: SoundState) -> list[designing.Picture]:
+    rows = [(f"REFERENCE {i}" if row["seconds"] is None else f"REFERENCE at {row['seconds']:g} s", row["path"])
+            for i, row in enumerate(state.get("pictures") or [], 1)]
+    rows += [(row["label"], row["path"]) for row in state.get("drawn") or []]
+    current = _current(state)
+    if current:
+        rows.append(("CURRENT", current["picturePath"]))
+    return [designing.Picture(label, Path(path).read_bytes()) for label, path in rows]
+
+
+def design(state: SoundState) -> dict[str, Any]:
     ctx: Any = gates.context()
-    ctx.check_cancelled()
+    current, change = state.get("design"), (state.get("change") or "").strip()
+    request = state.get("request") or state["prompt"]
+    if not state.get("preview") and current:
+        if not state.get("assetId"):  # a design that was handed over
+            return {"plan": {"planner": "given"}, "looked": True}
+        change = state["prompt"]
+    looking, shown = change == LOOK, _current(state)
 
-    sound_class, material, weight = _resolve_class_spec(state)
-    prompt = str(state.get("prompt") or "").strip()
-    feedback = str(state.get("feedback") or "").strip()
-    description = f"{prompt} ({feedback})" if prompt and feedback else (prompt or feedback)
-    variations = max(MIN_VARIATIONS, min(MAX_VARIATIONS, int(state.get("variations") or DEFAULT_VARIATIONS)))
-    params = sfx_layering.clamp_params(state.get("params"))
-    layers = state.get("layers")
-    duration_sec = state.get("durationSec")
-    category = state.get("category") if state.get("category") in sfx_engine.CATEGORIES else None
-    name = str(state.get("name") or "").strip() or None
-    source = state.get("source")
-    round_no = int(state.get("round") or 0)
-    base_seed = state.get("seed")
-    effective_seed = ((int(base_seed) + round_no * 101) & 0x7FFFFFFF) if base_seed is not None else None
-
-    # Switched on but unable to listen, the judge stops the run here, before anything is rendered.
-    judge_enabled = sfx_judge.available(ctx.store) is not None
-    synth_kwargs: dict[str, Any] = {
-        "params": params,
-        "layers": layers,
-        "seed": effective_seed,
-        "variations": variations,
-        "name": name,
-        "duration_sec": duration_sec,
-        "category": category,
-        "source": source,
-        "judge_single": False,  # `audition` lets the judge hear the takes: they are kept when it gives no answer
-    }
-    ctx.tool("sfx_synthesize", f"{sound_class} x{variations} (round {round_no + 1})")
-
-    def _run_synthesize() -> dict[str, Any]:
-        return sfx_engine.synthesize(
-            ctx.store,
-            sound_class=sound_class,
-            material=material,
-            weight=weight,
-            description=description,
-            **synth_kwargs,
-        )
-
-    if judge_enabled:
-        once_payload = json.dumps(
-            {
-                "round": round_no,
-                "soundClass": sound_class,
-                "material": material,
-                "weight": weight,
-                "description": description,
-                "variations": variations,
-                "seed": effective_seed,
-                "params": params,
-                "durationSec": duration_sec,
-                "source": source,
-            },
-            sort_keys=True,
-            ensure_ascii=False,
-        )
-        once_key = f"sfx_synth:{hashlib.sha256(once_payload.encode('utf-8')).hexdigest()[:20]}"
-        res = ctx.kept(once_key, _run_synthesize)
-    else:
-        res = _run_synthesize()
-
-    ctx.check_cancelled()
-    out_dir = ctx.new_dir()
-    raw_takes = list(res.get("variations") or ([res["audio"]] if res.get("audio") else []))
-    variants: list[SfxVariant] = []
-    for idx, rec in enumerate(raw_takes):
+    def asked(attempt: int) -> None:
         ctx.check_cancelled()
-        aid = str(rec["id"])
-        src_wav = sfx_engine.audio_path(ctx.store, aid)
-        dst_wav = out_dir / f"variant_{idx + 1:02d}_{aid}.wav"
-        shutil.copyfile(src_wav, dst_wav)
-        gate = rec.get("gate") if isinstance(rec.get("gate"), dict) else {}
-        judge_score = _extract_judge_score(rec)
-        scores = _build_scores(gate, judge_score)
-        variants.append({
-            "id": aid,
-            "variation": idx,
-            "name": str(rec.get("name") or f"#{idx + 1}"),
-            "soundClass": str(rec.get("soundClass") or sound_class),
-            "material": str(rec.get("material") if rec.get("material") is not None else material),
-            "weight": str(rec.get("weight") or weight),
-            "engine": str(rec.get("engine") or ""),
-            "source": str(rec.get("source") or ""),
-            "seed": int(rec.get("seed") or 0),
-            "durationSec": float(rec.get("durationSec") or 0.0),
-            "sampleRate": int(rec.get("sampleRate") or sfx_engine.SAMPLE_RATE),
-            "audioPath": str(dst_wav),
-            "audioUrl": str(rec.get("fileRoute") or f"/production/sfx/file/{aid}"),
-            "gate": gate,
-            "judge": judge_score,
-            "scores": scores,
-            "layers": _compact_layers(rec.get("layers")),
-        })
+        ctx.log(tr("方案有不符合格式的地方，退回模型修改（第 {n} 次）", n=attempt) if attempt else
+                tr("模型正在对照频谱和测量检查自己的声音") if looking else tr("正在按意见修改声音") if current else tr("正在设计声音"))
 
-    resolved_class = variants[0]["soundClass"] if variants else sound_class
-    resolved_mat = variants[0]["material"] if variants else material
-    resolved_wt = variants[0]["weight"] if variants else weight
-    ctx.log(f"synthesize: round={round_no + 1} produced {len(variants)} variants ({[v['id'] for v in variants]})")
-    return {
-        "soundClass": resolved_class,
-        "material": resolved_mat,
-        "weight": resolved_wt,
-        "variants": variants,
-        "round": round_no + 1,
-        "history": [
-            {
-                "node": "synthesize",
-                "round": round_no + 1,
-                "count": len(variants),
-                "ids": [v["id"] for v in variants],
-            }
-        ],
-    }
+    result = planning.plan(
+        ctx.store, request, previous=current, change=change, looking=looking, clips=state.get("facts") or {}, pictures=_pictures(state),
+        heard={**(state.get("heard") or {}), **({"CURRENT": shown["heard"]} if shown else {})},
+        found=list(dict.fromkeys(issue["what"] for take in state.get("preview") or filter(None, [shown]) for issue in take["issues"])), on_call=asked)
+    plan = {key: result[key] for key in ("planner", "model", "skill", "calls")}
+    if result["kept"]:
+        ctx.log(tr("模型看过画面，没有需要改的"))
+        return {"plan": plan, "looked": True, "change": "", "notices": result["notices"]}
+    ctx.log(tr("方案来自 {planner}", planner=result["model"]))
+    known = state.get("sound") or {}
+    return {"design": result["design"], "request": request, "sound": {"name": state.get("name") or known.get("name") or result["name"], "category": result["category"]},
+            "plan": plan, "looked": looking, "change": "", "passed": False, "delivered": {}, "notices": result["notices"]}
 
 
-def review_synthesize(state: State) -> InterruptRequest:
-    variants = list(state.get("variants") or [])
-    items = [
-        {
-            "id": str(v["id"]),
-            "label": str(v.get("name") or v["id"]),
-            "status": "pending" if _variant_meets_bar(v) else "warning",
-            "meta": {
-                "audioPath": v.get("audioPath") or "",
-                "audioUrl": v.get("audioUrl") or "",
-                "scores": v.get("scores") or _build_scores(v.get("gate"), v.get("judge")),
-            },
-        }
-        for v in variants
-    ]
-    return {
-        "kind": "audio_review",
-        "title": tr("已合成音效变体"),
-        "summary": tr("第 {round} 轮共合成 {n} 个变体", round=int(state.get("round") or 1), n=len(items)),
-        "items": items,
-        "assetId": items[0]["id"] if items else None,
-        "expiresAt": None,
-        "options": [
-            {"action": "approve", "label": tr("进入试听挑版"), "style": "primary"},
-            {"action": "abort", "label": tr("放弃"), "style": "danger"},
-        ],
-        "data": {"round": int(state.get("round") or 1)},
-    }
-
-
-def judge_synthesize(state: State) -> ResumeDecision:
-    return {"action": "approve"}
-
-
-# ---------------------------------------------------------------------------
-# Node 3: audition — quality/listening evaluation & audio_review key stop
-# ---------------------------------------------------------------------------
-
-
-def _run_judge_once(ctx: Any, judge: Any, variants: list[dict[str, Any]], want: str, round_no: int) -> list[dict[str, Any]]:
-    """One score per variant. Without an answer the step ends with an error; the retry asks again."""
-    key_basis = f"{round_no}|{want}|" + ",".join(str(v["id"]) for v in variants)
-    once_key = f"sfx_judge:{hashlib.sha256(key_basis.encode('utf-8')).hexdigest()[:20]}"
-
-    def _invoke() -> list[dict[str, Any]]:
-        cands: list[dict[str, Any]] = []
-        for v in variants:
-            x, sr = sfx_master.read_wav(v["audioPath"])
-            cands.append({
-                "wav": sfx_master.encode_wav(x, sr, 16),
-                "source": str(v.get("source") or ""),
-                "soundClass": str(v.get("soundClass") or ""),
-            })
-        return sfx_judge.listen(judge, cands, want)
-
-    ctx.tool("sfx_judge", f"{len(variants)} variants (round {round_no})")
-    return ctx.kept(once_key, _invoke)
-
-
-def audition(state: State) -> dict[str, Any]:
+# ---------------------------------------------------------------------------------------------------------- render
+def render(state: SoundState) -> dict[str, Any]:
+    """The takes, measured and drawn. Before a person hears them, the model looks once at the first one it designed; at
+    what a person asked for it looks again only if that measures wrong."""
     ctx: Any = gates.context()
-    ctx.check_cancelled()
-
-    raw_variants = [dict(v) for v in (state.get("variants") or [])]
-    if not raw_variants:
-        raise Problem(422, tr("没有可供试听的音效变体"), code="WORKFLOW_NO_VARIANTS")
-
-    raw_class = str(state.get("soundClass") or raw_variants[0].get("soundClass") or "").strip()
-    try:
-        sound_class = sfx_classes.validate_class(raw_class)
-    except sfx_classes.InvalidSoundSpecError as exc:
-        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
-    prompt = str(state.get("prompt") or "").strip()
-    feedback = str(state.get("feedback") or "").strip()
-    fallback_want = f"{sound_class} {state.get('material') or ''} {state.get('weight') or ''}".strip()
-    want = f"{prompt} ({feedback})" if prompt and feedback else (prompt or fallback_want)
-    round_no = int(state.get("round") or 1)
-
-    # Refresh technical gate via `sfx_quality.check` only if missing from a variant.
-    for v in raw_variants:
+    clips, folder = make.checked(state["design"], state.get("sources") or {}, ctx.store), ctx.new_dir()
+    first, sound = _take(state["design"], clips, state["seed"], 0, folder)
+    for issue in first["issues"]:
+        ctx.log(issue["what"])
+    if not state["looked"] and (not state.get("rounds") or _failing(first)):
+        return {"preview": [first], "change": LOOK, "goto": "design", "passed": False}
+    takes, sounds, notices = [first], [sound], []
+    for number in range(1, state["takes"]):
         ctx.check_cancelled()
-        gate = v.get("gate")
-        if not isinstance(gate, Mapping) or "pass" not in gate or "measures" not in gate:
-            path = Path(str(v.get("audioPath") or ""))
-            if not path.is_file():
-                path = sfx_engine.audio_path(ctx.store, str(v["id"]))
-                v["audioPath"] = str(path)
-            x, sr = sfx_master.read_wav(path)
-            v_class = str(v.get("soundClass") or sound_class)
-            checked = sfx_quality.check(x, sr, v_class)
-            v["gate"] = sfx_engine._gate_summary(checked)
+        one, sound = _take(state["design"], clips, state["seed"], number, folder)
+        if one["heard"] == first["heard"] and make.file(sound) == make.file(sounds[0]):
+            notices.append(tr("方案里没有会变化的地方，每一条都一样，所以只留一条"))
+            ctx.log(notices[-1])
+            break
+        takes.append(one)
+        sounds.append(sound)
+    if not state["design"]["loop"]:
+        first["issues"] += [one.out() for one in measure.alike(sounds)]
+    return {"preview": takes, "goto": "", "passed": False, "notices": notices}
 
-    judge = sfx_judge.available(ctx.store)
-    if judge is not None and any(v.get("judge") is None for v in raw_variants):
-        for v, score in zip(raw_variants, _run_judge_once(ctx, judge, raw_variants, want, round_no)):
-            v["judge"] = score
 
-    scored_variants: list[SfxVariant] = []
-    for v in raw_variants:
-        scores = _build_scores(v.get("gate"), v.get("judge"))
-        scored_variants.append({**v, "scores": scores})  # type: ignore[misc]
+def _failing(take: dict[str, Any]) -> list[dict[str, Any]]:
+    return [issue for issue in take["issues"] if issue["fails"]]
 
-    recommended = _best_variant(scored_variants)
-    assert recommended is not None
-    candidates_for_best = [recommended]
-    prev_best = state.get("bestVariant")
-    if isinstance(prev_best, Mapping) and prev_best.get("id"):
-        candidates_for_best.append(dict(prev_best))
-    best_overall = _best_variant(candidates_for_best) or recommended
 
-    report = {
-        "round": round_no,
-        "recommendedId": recommended["id"],
-        "bestOverallId": best_overall["id"],
-        "variants": [{"id": v["id"], "name": v.get("name"), "scores": v["scores"]} for v in scored_variants],
-    }
-    out_dir = ctx.new_dir()
-    (out_dir / "audition_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    passed_count = sum(1 for v in scored_variants if v["scores"]["meetsBar"])
-    ctx.log(
-        f"audition: round={round_no} passed={passed_count}/{len(scored_variants)} "
-        f"recommended={recommended['id']} meetsBar={recommended['scores']['meetsBar']}"
-    )
+# --------------------------------------------------------------------------------------------------------- confirm
+def confirm(state: SoundState) -> dict[str, Any]:
+    return {}
+
+
+def review_confirm(state: SoundState) -> InterruptRequest:
+    takes, design_ = state["preview"], state["design"]
+    bad = sum(bool(_failing(take)) for take in takes)
+    before = state.get("previous") or state.get("given")
+    summary = " · ".join([tr("{seconds} 秒", seconds=f"{design_['seconds']:g}"), tr("循环") if design_["loop"] else tr("播放一次"),
+                          tr("检查通过") if not bad else tr("{n} 条检查没通过", n=bad)])
     return {
-        "variants": scored_variants,
-        "recommendedId": str(recommended["id"]),
-        "bestVariant": dict(best_overall),  # type: ignore[typeddict-item]
-        "history": [
-            {
-                "node": "audition",
-                "round": round_no,
-                "recommendedId": str(recommended["id"]),
-                "meetsBar": bool(recommended["scores"]["meetsBar"]),
-                "passedCount": passed_count,
-            }
-        ],
-    }
-
-
-def _audit_line_zh(variant: Mapping[str, Any]) -> str:
-    scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    measures = scores.get("measures") if isinstance(scores.get("measures"), Mapping) else {}
-    parts: list[str] = []
-    if scores.get("usable") is not None:
-        parts.append(tr("听感 {score}/10", score=scores["usable"]))
-    is_loop = sfx_classes.is_loop(str(variant.get("soundClass") or ""))
-    lufs = measures.get("lufsI") if is_loop else measures.get("lufsMMax")
-    if lufs is not None:
-        parts.append(tr("响度 {lufs} LUFS", lufs=lufs))
-    if measures.get("truePeakDb") is not None:
-        parts.append(tr("真峰值 {tp} dBTP", tp=measures["truePeakDb"]))
-    if not scores.get("meetsBar"):
-        parts.append(_failure_detail_zh(variant))
-    return " · ".join(parts) if parts else tr("通过质量检查")
-
-
-def review_audition(state: State) -> InterruptRequest:
-    variants = list(state.get("variants") or [])
-    recommended_id = state.get("recommendedId")
-    if not recommended_id and variants:
-        best = _best_variant(variants)
-        recommended_id = str(best["id"]) if best else None
-    sound_class = str(state.get("soundClass") or "")
-    class_label = sfx_classes.label(sound_class) if sound_class in sfx_classes.SOUND_CLASSES else tr("音效")
-    passed_count = sum(1 for v in variants if _variant_meets_bar(v))
-
-    items = []
-    for idx, v in enumerate(variants):
-        vid = str(v["id"])
-        raw_scores = v.get("scores")
-        scores = raw_scores if isinstance(raw_scores, Mapping) else _build_scores(v.get("gate"), v.get("judge"))
-        item_warnings = [] if scores.get("meetsBar") else [_failure_detail_zh(v)]
-        items.append({
-            "id": vid,
-            "label": str(v.get("name") or tr("变体 #{n}", n=idx + 1)),
-            "status": "pending" if scores.get("meetsBar") else "warning",
-            "meta": {
-                "audioPath": str(v.get("audioPath") or ""),
-                "audioUrl": str(v.get("audioUrl") or ""),
-                "scores": dict(scores),
-                "durationSec": v.get("durationSec"),
-                "sampleRate": v.get("sampleRate"),
-                "engine": v.get("engine"),
-                "seed": v.get("seed"),
-                "recommended": vid == recommended_id,
-                "warnings": item_warnings,
-                "audit": _audit_line_zh(v),
-            },
-            "editableFields": {"pick": vid == recommended_id},
-        })
-
-    return {
-        "kind": "audio_review",
-        "title": tr("试听并挑选音效变体"),
-        "summary": tr(
-            "{cls}：共 {total} 个变体，{ok} 个达到质量标准",
-            cls=class_label,
-            total=len(items),
-            ok=passed_count,
-        ),
-        "items": items,
-        "assetId": str(recommended_id) if recommended_id else None,
-        "expiresAt": None,
+        "kind": "audio_review", "title": tr("试听确认"), "summary": summary, "assetId": None,
+        "items": [{"id": str(take["number"] + 1), "label": tr("第 {n} 条", n=take["number"] + 1), "imagePath": take["picturePath"],
+                   "status": "warning" if _failing(take) else "pending",
+                   "meta": {"audioPath": take["audioPath"], "durationSec": take["seconds"], "loudness": take["heard"].get("loudness"),
+                            "issues": [issue["what"] for issue in take["issues"]]}} for take in takes],
         "options": [
-            {"action": "approve", "label": tr("选用变体并母带导出"), "style": "primary"},
-            {"action": "revise", "label": tr("按意见重新合成"), "style": "secondary", "requiresNote": False},
-            {"action": "abort", "label": tr("放弃"), "style": "danger"},
-        ],
-        "data": {
-            "soundClass": sound_class,
-            "material": state.get("material") or "",
-            "weight": state.get("weight") or "",
-            "params": state.get("params") or {},
-            "recommendedId": recommended_id,
-            "reworkCount": int(state.get("reworkCount") or 0),
-            "round": int(state.get("round") or 1),
-            "format": state.get("format") or "wav",
-        },
+            {"action": "approve", "label": tr("保留选中的，入库"), "style": "primary"},
+            {"action": "review", "label": tr("让模型对照画面再改一轮"), "style": "secondary"},
+            {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
+            {"action": "replan", "label": tr("同一方案换一组随机"), "style": "secondary"},
+            {"action": "abort", "label": tr("放弃"), "style": "danger"}],
+        "data": {"issues": [{**issue, "from": f"take {take['number'] + 1}"} for take in takes for issue in take["issues"]],
+                 "marks": design_.get("marks") or [], "sound": state["sound"], "notes": state.get("notices") or [],
+                 "before": {"audioPath": before["audioPath"], "seconds": before["seconds"]} if before else None},
     }
 
 
-def validate_audition(decision: ResumeDecision, state: State) -> None:
-    if decision.get("action") in ("revise", "replan"):
-        _changes(state, decision)
+def _kept(state: SoundState, decision: ResumeDecision) -> list[int]:
+    """The takes a decision keeps: the accepted ones, all of them when it says nothing about single takes."""
+    said = decision.get("itemDecisions") or {}
+    return [take["number"] for take in state["preview"] if not said or (said.get(str(take["number"] + 1)) or {}).get("accept") is True]
 
 
-def judge_audition(state: State) -> ResumeDecision:
-    """Pure unattended judge (no context, no IO): pick the best variant reaching the bar, else request revise."""
-    variants = list(state.get("variants") or [])
-    best = _best_variant(variants)
-    if best is None:
-        return {"action": "revise", "note": "no synthesized variants"}
-    if _variant_meets_bar(best):
-        vid = str(best["id"])
-        return {
-            "action": "approve",
-            "itemDecisions": {vid: {"pick": True, "accept": True}},
-        }
-    return {"action": "revise", "note": _failure_note(best)}
+def validate_confirm(decision: ResumeDecision, state: SoundState) -> None:
+    action = decision.get("action")
+    if action == "approve":
+        if set(decision.get("itemDecisions") or {}) - {str(take["number"] + 1) for take in state["preview"]}:
+            raise Problem(422, tr("请从列出的结果里选一个"), code="WORKFLOW_BAD_DECISION")
+        if not _kept(state, decision):
+            raise Problem(422, tr("请至少选一条要保留的"), code="WORKFLOW_BAD_DECISION")
+    if action not in ("revise", "review", "replan"):
+        return
+    if action == "revise" and not (decision.get("note") or "").strip():
+        raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
+    limit = int(gates.context().policy()["maxRework"])
+    if state.get("rounds", 0) >= limit:
+        raise Problem(422, tr("这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本", n=limit), code="WORKFLOW_REWORK_LIMIT")
 
 
-def apply_audition(state: State, decision: ResumeDecision) -> dict[str, Any]:
-    ctx: Any = gates.context()
-    variants = [dict(v) for v in (state.get("variants") or [])]
-    round_no = int(state.get("round") or 1)
-    rework_count = int(state.get("reworkCount") or 0)
-    max_rework = int(ctx.policy().get("maxRework", DEFAULT_MAX_REWORK))
-    raw_action = decision.get("action")
-    action = "approve" if raw_action is None or str(raw_action).strip() == "" else str(raw_action).strip()
-    if action not in ("approve", "revise", "replan"):
-        raise Problem(422, tr("无效的审核操作：{action}", action=action), code="WORKFLOW_BAD_INPUT")
-
-    if action in ("revise", "replan"):
-        note = _collect_revise_note(decision)
-        if rework_count < max_rework:
-            return {
-                **_changes(state, decision),
-                "reworkCount": rework_count + 1,
-                "feedback": note or state.get("feedback") or "",
-                "history": [
-                    {
-                        "node": "audition",
-                        "decision": "revise",
-                        "round": round_no,
-                        "reworkCount": rework_count + 1,
-                        "note": note,
-                    }
-                ],
-            }
-
-        # Rework cap reached: deliver the best variant seen across all rounds with passed=False and a doubt.
-        pool = list(variants)
-        prev_best = state.get("bestVariant")
-        if isinstance(prev_best, Mapping) and prev_best.get("id"):
-            pool.append(dict(prev_best))
-        fallback = _best_variant(pool)
-        if fallback is None:
-            raise Problem(422, tr("没有可供选用的音效变体"), code="WORKFLOW_NO_VARIANTS")
-        detail = (
-            _failure_detail_zh(fallback)
-            if not _variant_meets_bar(fallback)
-            else (note or tr("多次重合成仍未满足修改要求"))
-        )
-        ctx.doubt({
-            "componentId": str(fallback["id"]),
-            "anchor": None,
-            "what": tr(
-                "已达到最大返工次数（{max_rework} 次），按当前最佳变体继续导出：{detail}",
-                max_rework=max_rework,
-                detail=detail,
-            ),
-            "tried": rework_count,
-            "tool": "",
-            "nodeId": "audition",
-        })
-        return {
-            "pickedId": str(fallback["id"]),
-            "pickedVariant": fallback,
-            "passed": False,
-            "history": [
-                {
-                    "node": "audition",
-                    "decision": "cap_reached",
-                    "round": round_no,
-                    "reworkCount": rework_count,
-                    "pickedId": str(fallback["id"]),
-                    "passed": False,
-                }
-            ],
-        }
-
-    picked = _resolve_picked_variant(variants, decision, state.get("recommendedId"))
-    meets_bar = _variant_meets_bar(picked)
-    if not meets_bar:
-        ctx.doubt({
-            "componentId": str(picked["id"]),
-            "anchor": None,
-            "what": tr("选用的音效变体未达到质量标准（{detail}），请复核", detail=_failure_detail_zh(picked)),
-            "tried": rework_count,
-            "tool": "",
-            "nodeId": "audition",
-        })
-    return {
-        "pickedId": str(picked["id"]),
-        "pickedVariant": picked,
-        "passed": bool(meets_bar),
-        "history": [
-            {
-                "node": "audition",
-                "decision": "approve",
-                "round": round_no,
-                "pickedId": str(picked["id"]),
-                "passed": bool(meets_bar),
-            }
-        ],
-    }
+def judge_confirm(state: SoundState) -> ResumeDecision:
+    """Without a person the model gets one more look while the measurements still find something. Then the takes nothing is
+    wrong with are kept, or the one with the least; what is left is kept for the person as doubts."""
+    takes = state["preview"]
+    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
+    if any(map(_failing, takes)) and state["plan"]["planner"] != "given" and state.get("rounds", 0) < limit:
+        return {"action": "review"}
+    good = [take for take in takes if not _failing(take)] or [min(takes, key=lambda take: len(_failing(take)))]
+    return {"action": "approve", "itemDecisions": {str(take["number"] + 1): {"accept": take in good} for take in takes}}
 
 
-def route_audition(state: State) -> str | None:
-    """Pure router reading the latest audition decision from `state["history"]`."""
-    for entry in reversed(state.get("history") or []):
-        if entry.get("node") == "audition" and "decision" in entry:
-            return "synthesize" if entry["decision"] == "revise" else None
-    return None
+def apply_confirm(state: SoundState, decision: ResumeDecision) -> dict[str, Any]:
+    action = decision["action"]
+    history = [{"node": "confirm", "decision": action}]
+    if action in ("revise", "review", "replan"):
+        again = {"seed": state["seed"] + 1, "goto": "render"} if action == "replan" else \
+            {"change": LOOK if action == "review" else decision["note"].strip(), "goto": "design"}
+        return {**again, "rounds": state.get("rounds", 0) + 1, "previous": state["preview"][0], "history": history}
+    kept = _kept(state, decision)
+    for issue in {issue["what"]: issue for take in state["preview"] if take["number"] in kept for issue in _failing(take)}.values():
+        gates.context().doubt({"componentId": issue["part"], "what": issue["what"], "tried": state.get("rounds", 0), "nodeId": "confirm"})
+    return {"kept": kept, "passed": True, "goto": "", "history": history}
 
 
-# ---------------------------------------------------------------------------
-# Node 4: master — loudness & true-peak mastering of the picked variant
-# ---------------------------------------------------------------------------
+# --------------------------------------------------------------------------------------------------------- deliver
+def deliver(state: SoundState) -> dict[str, Any]:
+    records = make.save(
+        gates.context().store, state["design"], state.get("sources") or {}, name=state["sound"]["name"], category=state["sound"]["category"],
+        prompt=state.get("request") or state["prompt"], seed=state["seed"], takes=state["kept"],
+        made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)})
+    return {"delivered": {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": records[0]["group"]}}
 
 
-def master(state: State) -> dict[str, Any]:
-    ctx: Any = gates.context()
-    ctx.check_cancelled()
-
-    picked_id = state.get("pickedId") or state.get("recommendedId")
-    if not picked_id:
-        best = _best_variant(list(state.get("variants") or []))
-        picked_id = str(best["id"]) if best else None
-    if not picked_id:
-        raise Problem(422, tr("没有选定可进行母带处理的音效"), code="WORKFLOW_NO_VARIANTS")
-
-    picked_variant = state.get("pickedVariant") or {}
-    sound_class = str(state.get("soundClass") or picked_variant.get("soundClass") or "") or None
-
-    ctx.tool("sfx_master", f"{picked_id} ({sound_class or 'auto'})")
-    res = sfx_engine.master_audio(ctx.store, str(picked_id), sound_class)
-    ctx.check_cancelled()
-
-    rec = res["audio"]
-    mastering = res["mastering"]
-    gate = res["gate"]
-    master_id = str(rec["id"])
-
-    out_dir = ctx.new_dir()
-    src_wav = sfx_engine.audio_path(ctx.store, master_id)
-    dst_wav = out_dir / f"mastered_{master_id}.wav"
-    shutil.copyfile(src_wav, dst_wav)
-
-    gate_pass = bool(gate.get("pass"))
-    if not gate_pass:
-        codes = [_failure_label(str(f.get("code"))) for f in (gate.get("failures") or [])]
-        ctx.doubt({
-            "componentId": master_id,
-            "anchor": None,
-            "what": tr("母带标准化后的音效未通过技术质量检查（{codes}）", codes="、".join(codes) or tr("技术检查失败")),
-            "tried": int(state.get("reworkCount") or 0),
-            "tool": "",
-            "nodeId": "master",
-        })
-
-    overall_passed = False if state.get("passed") is False else gate_pass
-    mastered_info = {
-        "audioId": master_id,
-        "sourceAudioId": str(picked_id),
-        "name": str(rec.get("name") or ""),
-        "soundClass": str(rec.get("soundClass") or sound_class or ""),
-        "durationSec": float(rec.get("durationSec") or 0.0),
-        "sampleRate": int(rec.get("sampleRate") or sfx_engine.SAMPLE_RATE),
-        "audioPath": str(dst_wav),
-        "audioUrl": str(rec.get("fileRoute") or f"/production/sfx/file/{master_id}"),
-        "mastering": mastering,
-        "gate": gate,
-    }
-    ctx.log(
-        f"master: source={picked_id} -> mastered={master_id} gainDb={mastering.get('gainDb')} "
-        f"limiterDb={mastering.get('limiterDb')} gatePass={gate_pass}"
-    )
-    return {
-        "mastered": mastered_info,
-        "passed": overall_passed,
-        "history": [
-            {
-                "node": "master",
-                "audioId": master_id,
-                "sourceAudioId": str(picked_id),
-                "gatePass": gate_pass,
-            }
-        ],
-    }
-
-
-def review_master(state: State) -> InterruptRequest:
-    mastered = state.get("mastered") or {}
-    gate = mastered.get("gate") or {}
-    mastering = mastered.get("mastering") or {}
-    scores = _build_scores(gate, None)
-    aid = str(mastered.get("audioId") or "")
-    item = {
-        "id": aid or "mastered",
-        "label": str(mastered.get("name") or tr("母带成品")),
-        "status": "pending" if scores["gatePass"] else "warning",
-        "meta": {
-            "audioPath": str(mastered.get("audioPath") or ""),
-            "audioUrl": str(mastered.get("audioUrl") or ""),
-            "scores": scores,
-            "mastering": mastering,
-            "durationSec": mastered.get("durationSec"),
-            "sampleRate": mastered.get("sampleRate"),
-            "audit": tr(
-                "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP",
-                gain=mastering.get("gainDb", 0),
-                lim=mastering.get("limiterDb", 0),
-                tp=(mastering.get("after") or {}).get("truePeakDb", "-"),
-            ),
-        },
-    }
-    return {
-        "kind": "audio_review",
-        "title": tr("确认母带标准化结果"),
-        "summary": tr("已完成 48 kHz 响度与真峰值母带处理，确认后导出音效包"),
-        "items": [item],
-        "assetId": aid or None,
-        "expiresAt": None,
-        "options": [
-            {"action": "approve", "label": tr("确认并导出"), "style": "primary"},
-            {"action": "abort", "label": tr("放弃"), "style": "danger"},
-        ],
-        "data": {"mastered": mastered},
-    }
-
-
-def judge_master(state: State) -> ResumeDecision:
-    return {"action": "approve"}
-
-
-# ---------------------------------------------------------------------------
-# Node 5: export — package WAV / OGG set and single deliverable audio file
-# ---------------------------------------------------------------------------
-
-
-def export(state: State) -> dict[str, Any]:
-    ctx: Any = gates.context()
-    ctx.check_cancelled()
-
-    mastered = state.get("mastered") or {}
-    master_id = str(mastered.get("audioId") or state.get("pickedId") or "")
-    if not master_id:
-        raise Problem(422, tr("缺少可导出的母带音效"), code="WORKFLOW_NO_VARIANTS")
-
-    fmt = str(state.get("format") or "wav").strip().lower()
-    if fmt not in EXPORT_FORMATS:
-        raise Problem(422, tr("导出格式只能是 wav 或 ogg"), code="WORKFLOW_BAD_INPUT")
-
-    base_name = str(state.get("name") or mastered.get("name") or state.get("soundClass") or "sfx").strip()[:64] or "sfx"
-    export_ids: list[str] = [master_id]
-    if state.get("exportAll"):
-        picked_source = str(mastered.get("sourceAudioId") or state.get("pickedId") or "")
-        for v in state.get("variants") or []:
-            vid = str(v.get("id") or "")
-            if vid and vid not in export_ids and vid != picked_source:
-                export_ids.append(vid)
-        export_ids = export_ids[:16]
-
-    ctx.tool("sfx_export_set", f"{len(export_ids)} clip(s) as {fmt}")
-    zip_bytes = sfx_engine.export_set(ctx.store, export_ids, base_name, fmt)
-    audio_bytes, media_type, ext = sfx_engine.export_audio(ctx.store, master_id, fmt)
-    ctx.check_cancelled()
-
-    out_dir = ctx.new_dir()
-    stem = _safe_stem(base_name)
-    zip_path = out_dir / f"{stem}_{fmt}_set.zip"
-    file_path = out_dir / f"{stem}.{ext}"
-    zip_path.write_bytes(zip_bytes)
-    file_path.write_bytes(audio_bytes)
-    rr_names = sfx_master.round_robin_names(base_name, len(export_ids))
-
-    exported_info = {
-        "assetId": master_id,
-        "ids": export_ids,
-        "format": ext,
-        "mediaType": media_type,
-        "zipPath": str(zip_path),
-        "filePath": str(file_path),
-        "sizeBytes": len(zip_bytes),
-        "fileSizeBytes": len(audio_bytes),
-        "roundRobin": rr_names,
-    }
-    ctx.log(f"export: assetId={master_id} format={ext} zip={zip_path.name} ({len(zip_bytes)} bytes)")
-    return {
-        "exported": exported_info,
-        "history": [
-            {
-                "node": "export",
-                "assetId": master_id,
-                "format": ext,
-                "zipPath": str(zip_path),
-                "filePath": str(file_path),
-            }
-        ],
-    }
-
-
-def review_export(state: State) -> InterruptRequest:
-    exported = state.get("exported") or {}
-    return {
-        "kind": "form_confirm",
-        "title": tr("音效包已导出"),
-        "summary": tr(
-            "已导出 {fmt} 格式（共 {n} 个文件）",
-            fmt=str(exported.get("format") or "wav").upper(),
-            n=len(exported.get("ids") or []),
-        ),
-        "items": [],
-        "assetId": exported.get("assetId"),
-        "expiresAt": None,
-        "options": [{"action": "approve", "label": tr("完成"), "style": "primary"}],
-        "data": {"exported": exported},
-    }
-
-
-def judge_export(state: State) -> ResumeDecision:
-    return {"action": "approve"}
+def route(state: SoundState) -> str | None:
+    return state.get("goto") or None

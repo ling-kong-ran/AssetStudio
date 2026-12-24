@@ -1,0 +1,230 @@
+{
+ "seconds": 0.55,
+ "loop": false,
+ "loudness": -17,
+ "marks": [
+  {
+   "t": 0,
+   "name": "discharge",
+   "shows": "a snap and a tone that dives",
+   "onset": true
+  },
+  {
+   "t": 0.12,
+   "name": "trail",
+   "shows": "the charge rings out"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 1.5,
+  "tilt": 0.4
+ },
+ "space": {
+  "seconds": 0.7,
+  "damping": 5000,
+  "early": 12,
+  "amount": 0.14
+ },
+ "layers": [
+  {
+   "name": "diving tone",
+   "seconds": 0.3,
+   "gain": [
+    [
+     0,
+     0
+    ],
+    [
+     0.3,
+     -7
+    ],
+    [
+     1,
+     -48
+    ]
+   ],
+   "drive": 0.3,
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      3900
+     ],
+     [
+      0.08,
+      2100
+     ],
+     [
+      0.35,
+      620
+     ],
+     [
+      1,
+      150
+     ]
+    ],
+    "harmonics": {
+     "slope": -7
+    },
+    "spread": {
+     "voices": 3,
+     "cents": 14
+    }
+   }
+  },
+  {
+   "name": "snap",
+   "seconds": 0.05,
+   "gain": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     -50
+    ]
+   ],
+   "source": {
+    "type": "noise",
+    "slope": 1
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 1500
+    }
+   ]
+  },
+  {
+   "name": "recoil",
+   "seconds": 0.2,
+   "gain": [
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -50
+    ]
+   ],
+   "drive": 0.3,
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      340
+     ],
+     [
+      0.2,
+      120
+     ],
+     [
+      1,
+      52
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hum of the coil",
+   "start": 0.02,
+   "seconds": 0.5,
+   "attack": 15,
+   "gain": [
+    [
+     0,
+     -13
+    ],
+    [
+     1,
+     -56
+    ]
+   ],
+   "source": {
+    "type": "tone",
+    "pitch": [
+     [
+      0,
+      980
+     ],
+     [
+      1,
+      760
+     ]
+    ],
+    "fm": {
+     "ratio": 2.76,
+     "index": [
+      [
+       0,
+       4.5
+      ],
+      [
+       1,
+       0.4
+      ]
+     ]
+    }
+   },
+   "moves": [
+    {
+     "rate": 31,
+     "shape": "sine",
+     "gain": 8
+    }
+   ]
+  },
+  {
+   "name": "sparks",
+   "start": 0.05,
+   "seconds": 0.4,
+   "gain": [
+    [
+     0,
+     -18
+    ],
+    [
+     1,
+     -40
+    ]
+   ],
+   "width": 0.5,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      110
+     ],
+     [
+      1,
+      18
+     ]
+    ],
+    "uneven": 1.6,
+    "strike": 0.04,
+    "noise": {
+     "slope": 1,
+     "ring": 0.003,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 5200,
+      "gain": -4,
+      "ring": 0.006
+     }
+    ],
+    "scatter": {
+     "gain": 22,
+     "pitch": 9
+    }
+   }
+  }
+ ]
+}

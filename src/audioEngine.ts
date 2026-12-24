@@ -1,5 +1,4 @@
 /** Synchronized Web Audio timeline playback and instant SFX audition engine. */
-import { FPS } from "./sceneLimits";
 import type { SceneAudioClip } from "./types";
 
 class SceneAudioEngine {
@@ -91,19 +90,19 @@ class SceneAudioEngine {
     src.start(0);
   }
 
-  scheduleFromFrame(frame: number, clips: SceneAudioClip[], onError?: (err: Error) => void): void {
+  scheduleFromFrame(frame: number, fps: number, clips: SceneAudioClip[], onError?: (err: Error) => void): void {
     this.stopTimeline();
     const ctx = this.ensureContext();
     if (!ctx || !clips.length) return;
     if (ctx.state === "suspended") {
       void ctx.resume().catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
     }
-    const playheadSec = frame / FPS;
+    const playheadSec = frame / fps;
     const anchorTime = ctx.currentTime + 0.015;
 
     for (const clip of clips) {
       if (clip.muted || clip.volume <= 0.001) continue;
-      const startSec = clip.startFrame / FPS;
+      const startSec = clip.startFrame / fps;
       const endSec = startSec + Math.max(0.1, clip.durationSec);
       if (endSec <= playheadSec) continue;
 

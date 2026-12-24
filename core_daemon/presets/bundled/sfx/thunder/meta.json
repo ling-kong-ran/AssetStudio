@@ -1,0 +1,110 @@
+{
+  "slug": "thunder",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "近处惊雷",
+      "description": "先是撕裂般的噼啪，随后一声巨响，雷声在远处又滚了两回",
+      "tags": [
+        "自然"
+      ]
+    },
+    "zh-TW": {
+      "name": "近處驚雷",
+      "description": "先是撕裂般的劈啪，隨後一聲巨響，雷聲在遠處又滾了兩回",
+      "tags": [
+        "自然"
+      ]
+    },
+    "en": {
+      "name": "Thunder nearby",
+      "description": "A tearing crackle runs ahead, the main crack follows, and the thunder rolls away in two more peals.",
+      "tags": [
+        "nature"
+      ]
+    },
+    "ja": {
+      "name": "近い雷",
+      "description": "裂けるような音が先に走り、大きな一撃が続き、遠くで二度転がって消える",
+      "tags": [
+        "自然"
+      ]
+    },
+    "ko": {
+      "name": "가까운 천둥",
+      "description": "찢어지는 소리가 먼저 달리고 큰 벼락이 이어진 뒤 멀리서 두 번 더 구르며 사라진다",
+      "tags": [
+        "자연"
+      ]
+    },
+    "de": {
+      "name": "Naher Donner",
+      "description": "Ein reißendes Knistern läuft voraus, der Hauptschlag folgt, dann rollt der Donner in zwei Wellen davon",
+      "tags": [
+        "Natur"
+      ]
+    },
+    "fr": {
+      "name": "Tonnerre proche",
+      "description": "Un crépitement déchirant précède le coup principal, puis le tonnerre roule au loin en deux vagues",
+      "tags": [
+        "nature"
+      ]
+    },
+    "es": {
+      "name": "Trueno cercano",
+      "description": "Un crepitar desgarrado se adelanta, sigue el estallido y el trueno se aleja rodando en dos oleadas",
+      "tags": [
+        "naturaleza"
+      ]
+    },
+    "pt-BR": {
+      "name": "Trovão próximo",
+      "description": "Um crepitar rasgado vem antes, segue o estrondo e o trovão se afasta em mais duas ondas",
+      "tags": [
+        "natureza"
+      ]
+    },
+    "ru": {
+      "name": "Близкий гром",
+      "description": "Впереди бежит рвущийся треск, за ним главный удар, и гром уходит ещё двумя раскатами",
+      "tags": [
+        "природа"
+      ]
+    },
+    "it": {
+      "name": "Tuono vicino",
+      "description": "Un crepitio lacerante precede lo schianto, poi il tuono rotola lontano in altre due ondate",
+      "tags": [
+        "natura"
+      ]
+    },
+    "tr": {
+      "name": "Yakın gök gürültüsü",
+      "description": "Önce yırtılan bir çatırtı, ardından büyük patlama, sonra gürültü iki dalga hâlinde uzaklaşır",
+      "tags": [
+        "doğa"
+      ]
+    },
+    "pl": {
+      "name": "Bliski grzmot",
+      "description": "Najpierw rozdzierający trzask, potem główne uderzenie, a grzmot odtacza się jeszcze dwiema falami",
+      "tags": [
+        "natura"
+      ]
+    }
+  },
+  "meta": {
+    "category": "ambient",
+    "tags": [
+      "自然"
+    ],
+    "loop": false,
+    "seconds": 9.91
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

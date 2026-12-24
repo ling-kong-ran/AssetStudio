@@ -1,0 +1,200 @@
+{
+ "seconds": 6,
+ "loop": true,
+ "loudness": -22,
+ "layers": [
+  {
+   "name": "combustion",
+   "gain": 0,
+   "drive": 0.35,
+   "source": {
+    "type": "hits",
+    "rate": 26.5,
+    "uneven": 0.035,
+    "strike": 3.2,
+    "modes": [
+     {
+      "freq": 58,
+      "gain": 0,
+      "ring": 0.06
+     },
+     {
+      "freq": 112,
+      "gain": -1,
+      "ring": 0.05
+     },
+     {
+      "freq": 205,
+      "gain": -6,
+      "ring": 0.035
+     }
+    ],
+    "noise": {
+     "slope": -5,
+     "ring": 0.035,
+     "gain": -3
+    },
+    "scatter": {
+     "gain": 5,
+     "spot": 3
+    }
+   },
+   "moves": [
+    {
+     "rate": 6.625,
+     "shape": "sine",
+     "gain": 3
+    },
+    {
+     "rate": 1.3,
+     "shape": "random",
+     "gain": 2.5,
+     "pitch": 0.4
+    }
+   ]
+  },
+  {
+   "name": "exhaust",
+   "gain": -3,
+   "drive": 0.2,
+   "source": {
+    "type": "hits",
+    "rate": 26.5,
+    "uneven": 0.035,
+    "strike": 1.1,
+    "noise": {
+     "slope": -4,
+     "ring": 0.03,
+     "gain": 0
+    },
+    "scatter": {
+     "gain": 6,
+     "spot": 4
+    }
+   },
+   "resonances": [
+    {
+     "freq": 138,
+     "q": 4,
+     "gain": 0
+    },
+    {
+     "freq": 275,
+     "q": 5,
+     "gain": -2
+    },
+    {
+     "freq": 430,
+     "q": 6,
+     "gain": -6
+    },
+    {
+     "freq": 690,
+     "q": 6,
+     "gain": -11
+    }
+   ],
+   "moves": [
+    {
+     "rate": 6.625,
+     "shape": "sine",
+     "gain": 4
+    }
+   ]
+  },
+  {
+   "name": "valves",
+   "gain": -16,
+   "source": {
+    "type": "hits",
+    "rate": 106,
+    "uneven": 0.09,
+    "strike": 0.18,
+    "modes": [
+     {
+      "freq": 1750,
+      "gain": 0,
+      "ring": 0.014
+     },
+     {
+      "freq": 3150,
+      "gain": -2,
+      "ring": 0.01
+     },
+     {
+      "freq": 4900,
+      "gain": -6,
+      "ring": 0.007
+     }
+    ],
+    "noise": {
+     "slope": -1,
+     "ring": 0.004,
+     "gain": -4
+    },
+    "scatter": {
+     "gain": 11,
+     "spot": 7
+    }
+   }
+  },
+  {
+   "name": "fan and belt",
+   "gain": -19,
+   "width": 0.2,
+   "source": {
+    "type": "noise",
+    "slope": -3
+   },
+   "filters": [
+    {
+     "type": "band",
+     "freq": 950,
+     "q": 0.7
+    }
+   ],
+   "moves": [
+    {
+     "rate": 13.25,
+     "shape": "sine",
+     "gain": 5
+    }
+   ]
+  },
+  {
+   "name": "alternator",
+   "gain": -29,
+   "source": {
+    "type": "tone",
+    "pitch": 1130,
+    "partials": [
+     {
+      "ratio": 1,
+      "gain": 0
+     },
+     {
+      "ratio": 2.01,
+      "gain": -6
+     },
+     {
+      "ratio": 3.02,
+      "gain": -12
+     }
+    ]
+   },
+   "moves": [
+    {
+     "rate": 6.625,
+     "shape": "sine",
+     "pitch": 0.2,
+     "gain": 4
+    },
+    {
+     "rate": 1.3,
+     "shape": "random",
+     "pitch": 0.3
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,124 @@
+{
+  "slug": "door_creak",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "旧门吱呀",
+      "description": "铰链先一下一下地涩响，越转越快连成上扬的呻吟，再散开停住",
+      "tags": [
+        "木头",
+        "金属"
+      ]
+    },
+    "zh-TW": {
+      "name": "舊門吱呀",
+      "description": "鉸鏈先一下一下地澀響，越轉越快連成上揚的呻吟，再散開停住",
+      "tags": [
+        "木頭",
+        "金屬"
+      ]
+    },
+    "en": {
+      "name": "Creaking door",
+      "description": "A dry hinge ticks, the ticks run together into a rising groan, then fall apart and stop.",
+      "tags": [
+        "wood",
+        "metal"
+      ]
+    },
+    "ja": {
+      "name": "軋む扉",
+      "description": "乾いた蝶番がこつこつ鳴り、つながって上がるうめきになり、またほどけて止まる",
+      "tags": [
+        "木",
+        "金属"
+      ]
+    },
+    "ko": {
+      "name": "삐걱대는 문",
+      "description": "마른 경첩이 똑똑 걸리다가 이어져 올라가는 신음이 되고 다시 흩어져 멈춘다",
+      "tags": [
+        "나무",
+        "금속"
+      ]
+    },
+    "de": {
+      "name": "Knarrende Tür",
+      "description": "Ein trockenes Scharnier tickt, die Ticks verschmelzen zu einem steigenden Ächzen, zerfallen wieder und verstummen",
+      "tags": [
+        "Holz",
+        "Metall"
+      ]
+    },
+    "fr": {
+      "name": "Porte qui grince",
+      "description": "Un gond sec accroche par à-coups, qui se fondent en un gémissement montant, puis se défont et s'arrêtent",
+      "tags": [
+        "bois",
+        "métal"
+      ]
+    },
+    "es": {
+      "name": "Puerta que chirría",
+      "description": "Una bisagra seca da golpecitos que se funden en un gemido ascendente, luego se deshacen y cesan",
+      "tags": [
+        "madera",
+        "metal"
+      ]
+    },
+    "pt-BR": {
+      "name": "Porta rangendo",
+      "description": "Uma dobradiça seca estala, os estalos viram um gemido que sobe, depois se desfazem e param",
+      "tags": [
+        "madeira",
+        "metal"
+      ]
+    },
+    "ru": {
+      "name": "Скрип двери",
+      "description": "Сухая петля щёлкает, щелчки сливаются в нарастающий стон, потом распадаются и стихают",
+      "tags": [
+        "дерево",
+        "металл"
+      ]
+    },
+    "it": {
+      "name": "Porta che cigola",
+      "description": "Un cardine secco scatta, gli scatti si fondono in un lamento che sale, poi si disfano e cessano",
+      "tags": [
+        "legno",
+        "metallo"
+      ]
+    },
+    "tr": {
+      "name": "Gıcırdayan kapı",
+      "description": "Kuru menteşe tık tık takılır, sesler yükselen bir iniltiye karışır, sonra dağılıp durur",
+      "tags": [
+        "ahşap",
+        "metal"
+      ]
+    },
+    "pl": {
+      "name": "Skrzypiące drzwi",
+      "description": "Suchy zawias cyka, cyknięcia zlewają się w narastający jęk, po czym rozpadają się i milkną",
+      "tags": [
+        "drewno",
+        "metal"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "木头",
+      "金属"
+    ],
+    "loop": false,
+    "seconds": 2.45
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

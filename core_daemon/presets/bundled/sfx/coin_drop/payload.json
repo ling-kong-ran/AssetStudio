@@ -1,0 +1,312 @@
+{
+ "seconds": 1.75,
+ "loop": false,
+ "loudness": -23,
+ "marks": [
+  {
+   "t": 0.002,
+   "name": "lands",
+   "shows": "the coin hits the table and rings",
+   "onset": true
+  },
+  {
+   "t": 0.23,
+   "name": "bounces",
+   "shows": "second landing, softer",
+   "onset": true
+  },
+  {
+   "t": 0.75,
+   "name": "spins",
+   "shows": "it wobbles on its edge, faster and faster"
+  },
+  {
+   "t": 1.62,
+   "name": "lies",
+   "shows": "it stops at once"
+  }
+ ],
+ "vary": {
+  "pitch": 1.5,
+  "gain": 1.5,
+  "time": 12
+ },
+ "space": {
+  "seconds": 0.4,
+  "damping": 4000,
+  "early": 6,
+  "amount": 0.1
+ },
+ "layers": [
+  {
+   "name": "bounces",
+   "start": 0.002,
+   "seconds": 0.75,
+   "gain": 0,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.23,
+      "gain": -5
+     },
+     {
+      "t": 0.41,
+      "gain": -9
+     },
+     {
+      "t": 0.545,
+      "gain": -12
+     },
+     {
+      "t": 0.645,
+      "gain": -15
+     },
+     {
+      "t": 0.715,
+      "gain": -17
+     }
+    ],
+    "strike": 0.06,
+    "modes": [
+     {
+      "freq": 4850,
+      "gain": -4,
+      "ring": 0.42
+     },
+     {
+      "freq": 4905,
+      "gain": -7,
+      "ring": 0.38
+     },
+     {
+      "freq": 7560,
+      "gain": 0,
+      "ring": 0.3
+     },
+     {
+      "freq": 10900,
+      "gain": -3,
+      "ring": 0.2
+     },
+     {
+      "freq": 13400,
+      "gain": -9,
+      "ring": 0.12
+     }
+    ],
+    "noise": {
+     "slope": 0,
+     "ring": 0.004,
+     "gain": -6
+    },
+    "scatter": {
+     "spot": 5,
+     "gain": 1
+    }
+   }
+  },
+  {
+   "name": "table",
+   "start": 0.002,
+   "seconds": 0.75,
+   "gain": -8,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.23,
+      "gain": -6
+     },
+     {
+      "t": 0.41,
+      "gain": -11
+     },
+     {
+      "t": 0.545,
+      "gain": -15
+     },
+     {
+      "t": 0.645,
+      "gain": -19
+     }
+    ],
+    "strike": 0.6,
+    "modes": [
+     {
+      "freq": 210,
+      "gain": 0,
+      "ring": 0.05
+     },
+     {
+      "freq": 385,
+      "gain": -3,
+      "ring": 0.04
+     },
+     {
+      "freq": 720,
+      "gain": -7,
+      "ring": 0.025
+     }
+    ],
+    "noise": {
+     "slope": -5,
+     "ring": 0.02,
+     "gain": -4
+    },
+    "scatter": {
+     "spot": 3
+    }
+   }
+  },
+  {
+   "name": "wobble",
+   "start": 0.74,
+   "seconds": 0.9,
+   "gain": [
+    [
+     0,
+     -11
+    ],
+    [
+     0.5,
+     -9
+    ],
+    [
+     0.85,
+     -12
+    ],
+    [
+     1,
+     -17
+    ]
+   ],
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      11
+     ],
+     [
+      0.4,
+      19
+     ],
+     [
+      0.75,
+      38
+     ],
+     [
+      0.92,
+      75
+     ],
+     [
+      1,
+      130
+     ]
+    ],
+    "uneven": 0.05,
+    "strike": 0.12,
+    "modes": [
+     {
+      "freq": 4850,
+      "gain": -3,
+      "ring": 0.09
+     },
+     {
+      "freq": 7560,
+      "gain": 0,
+      "ring": 0.07
+     },
+     {
+      "freq": 10900,
+      "gain": -4,
+      "ring": 0.05
+     }
+    ],
+    "noise": {
+     "slope": -1,
+     "ring": 0.004,
+     "gain": -5
+    },
+    "scatter": {
+     "gain": 3,
+     "spot": 5
+    }
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 700
+    }
+   ]
+  },
+  {
+   "name": "wobble in the table",
+   "start": 0.74,
+   "seconds": 0.9,
+   "gain": [
+    [
+     0,
+     -20
+    ],
+    [
+     0.85,
+     -19
+    ],
+    [
+     1,
+     -25
+    ]
+   ],
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      11
+     ],
+     [
+      0.4,
+      19
+     ],
+     [
+      0.75,
+      38
+     ],
+     [
+      0.92,
+      75
+     ],
+     [
+      1,
+      130
+     ]
+    ],
+    "uneven": 0.05,
+    "strike": 0.5,
+    "modes": [
+     {
+      "freq": 230,
+      "gain": 0,
+      "ring": 0.03
+     },
+     {
+      "freq": 520,
+      "gain": -4,
+      "ring": 0.02
+     }
+    ],
+    "scatter": {
+     "gain": 3
+    }
+   }
+  }
+ ]
+}

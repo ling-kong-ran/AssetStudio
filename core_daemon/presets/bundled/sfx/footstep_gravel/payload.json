@@ -1,0 +1,247 @@
+{
+ "seconds": 0.5,
+ "loop": false,
+ "loudness": -25,
+ "marks": [
+  {
+   "t": 0.005,
+   "name": "heel",
+   "shows": "the heel sinks into the stones with a short crunch and a dull thud",
+   "onset": true
+  },
+  {
+   "t": 0.17,
+   "name": "ball",
+   "shows": "stones grind while the weight rolls onto the ball of the foot"
+  },
+  {
+   "t": 0.33,
+   "name": "settle",
+   "shows": "a few loosened stones click and come to rest"
+  }
+ ],
+ "vary": {
+  "pitch": 2,
+  "gain": 3,
+  "time": 18,
+  "tilt": 0.8
+ },
+ "layers": [
+  {
+   "name": "weight of the body",
+   "start": 0.005,
+   "seconds": 0.12,
+   "gain": -5,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     }
+    ],
+    "strike": 7,
+    "modes": [
+     {
+      "freq": 88,
+      "gain": 0,
+      "ring": 0.1
+     },
+     {
+      "freq": 165,
+      "gain": -5,
+      "ring": 0.07
+     }
+    ],
+    "noise": {
+     "slope": -7,
+     "ring": 0.06,
+     "gain": 2
+    }
+   }
+  },
+  {
+   "name": "heel crunch",
+   "start": 0.005,
+   "seconds": 0.12,
+   "gain": [
+    [
+     0,
+     0
+    ],
+    [
+     0.25,
+     -2
+    ],
+    [
+     1,
+     -26
+    ]
+   ],
+   "width": 0.15,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      900
+     ],
+     [
+      0.4,
+      500
+     ],
+     [
+      1,
+      120
+     ]
+    ],
+    "uneven": 1.3,
+    "strike": 0.1,
+    "noise": {
+     "slope": -2,
+     "ring": 0.014,
+     "gain": 3
+    },
+    "modes": [
+     {
+      "freq": 1700,
+      "gain": 0,
+      "ring": 0.012
+     },
+     {
+      "freq": 3300,
+      "gain": -4,
+      "ring": 0.008
+     }
+    ],
+    "scatter": {
+     "gain": 24,
+     "pitch": 15,
+     "spot": 8
+    }
+   }
+  },
+  {
+   "name": "grinding stones",
+   "start": 0.11,
+   "seconds": 0.26,
+   "gain": [
+    [
+     0,
+     -30
+    ],
+    [
+     0.28,
+     -3
+    ],
+    [
+     0.45,
+     -6
+    ],
+    [
+     1,
+     -34
+    ]
+   ],
+   "width": 0.15,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      200
+     ],
+     [
+      0.3,
+      750
+     ],
+     [
+      1,
+      90
+     ]
+    ],
+    "uneven": 1.5,
+    "strike": 0.16,
+    "noise": {
+     "slope": -3,
+     "ring": 0.02,
+     "gain": 3
+    },
+    "modes": [
+     {
+      "freq": 1250,
+      "gain": 0,
+      "ring": 0.015
+     },
+     {
+      "freq": 2600,
+      "gain": -5,
+      "ring": 0.01
+     }
+    ],
+    "scatter": {
+     "gain": 26,
+     "pitch": 16,
+     "spot": 8
+    }
+   }
+  },
+  {
+   "name": "loose stones",
+   "start": 0.3,
+   "seconds": 0.18,
+   "gain": [
+    [
+     0,
+     -15
+    ],
+    [
+     1,
+     -28
+    ]
+   ],
+   "width": 0.2,
+   "source": {
+    "type": "hits",
+    "rate": [
+     [
+      0,
+      55
+     ],
+     [
+      1,
+      15
+     ]
+    ],
+    "uneven": 1.1,
+    "strike": 0.12,
+    "modes": [
+     {
+      "freq": 2300,
+      "gain": 0,
+      "ring": 0.02
+     },
+     {
+      "freq": 4200,
+      "gain": -4,
+      "ring": 0.013
+     },
+     {
+      "freq": 6100,
+      "gain": -9,
+      "ring": 0.008
+     }
+    ],
+    "noise": {
+     "slope": -1,
+     "ring": 0.01,
+     "gain": -2
+    },
+    "scatter": {
+     "gain": 18,
+     "pitch": 11,
+     "spot": 8
+    }
+   }
+  }
+ ]
+}

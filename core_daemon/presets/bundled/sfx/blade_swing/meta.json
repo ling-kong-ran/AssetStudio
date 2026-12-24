@@ -1,0 +1,124 @@
+{
+  "slug": "blade_swing",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "挥剑破空",
+      "description": "刀刃从耳边掠过，风声先变亮再变暗，后面跟着一股推开的空气",
+      "tags": [
+        "战斗",
+        "金属"
+      ]
+    },
+    "zh-TW": {
+      "name": "揮劍破空",
+      "description": "刀刃從耳邊掠過，風聲先變亮再變暗，後面跟著一股推開的空氣",
+      "tags": [
+        "戰鬥",
+        "金屬"
+      ]
+    },
+    "en": {
+      "name": "Blade swing",
+      "description": "A blade passes the ear: the rush of air brightens, then darkens, with a push of air behind it.",
+      "tags": [
+        "combat",
+        "metal"
+      ]
+    },
+    "ja": {
+      "name": "剣の風切り",
+      "description": "刃が耳元を過ぎ、風切り音が明るくなってから暗くなり、押された空気が後に続く",
+      "tags": [
+        "戦闘",
+        "金属"
+      ]
+    },
+    "ko": {
+      "name": "검 휘두르기",
+      "description": "칼날이 귀 옆을 스치며 바람 소리가 밝아졌다가 어두워지고 밀려난 공기가 뒤따른다",
+      "tags": [
+        "전투",
+        "금속"
+      ]
+    },
+    "de": {
+      "name": "Klingenschwung",
+      "description": "Eine Klinge streicht am Ohr vorbei: Das Rauschen wird hell, dann dunkel, dahinter ein Schub Luft",
+      "tags": [
+        "Kampf",
+        "Metall"
+      ]
+    },
+    "fr": {
+      "name": "Coup de lame dans l'air",
+      "description": "Une lame passe près de l'oreille : le souffle s'éclaircit puis s'assombrit, suivi d'une poussée d'air",
+      "tags": [
+        "combat",
+        "métal"
+      ]
+    },
+    "es": {
+      "name": "Tajo al aire",
+      "description": "Una hoja pasa junto al oído: el silbido se aclara y luego se oscurece, con un empuje de aire detrás",
+      "tags": [
+        "combate",
+        "metal"
+      ]
+    },
+    "pt-BR": {
+      "name": "Golpe de lâmina no ar",
+      "description": "Uma lâmina passa pelo ouvido: o sopro clareia e depois escurece, com um empurrão de ar atrás",
+      "tags": [
+        "combate",
+        "metal"
+      ]
+    },
+    "ru": {
+      "name": "Взмах клинка",
+      "description": "Клинок проходит у самого уха: свист светлеет, затем темнеет, за ним идёт волна воздуха",
+      "tags": [
+        "бой",
+        "металл"
+      ]
+    },
+    "it": {
+      "name": "Fendente a vuoto",
+      "description": "Una lama passa accanto all'orecchio: il fruscio si schiarisce e poi si scurisce, con una spinta d'aria dietro",
+      "tags": [
+        "combattimento",
+        "metallo"
+      ]
+    },
+    "tr": {
+      "name": "Kılıç savurma",
+      "description": "Bir kılıç kulağın yanından geçer: rüzgâr sesi parlar, sonra koyulaşır, ardından itilen hava gelir",
+      "tags": [
+        "savaş",
+        "metal"
+      ]
+    },
+    "pl": {
+      "name": "Świst ostrza",
+      "description": "Ostrze mija ucho: szum jaśnieje, potem ciemnieje, a za nim idzie podmuch powietrza",
+      "tags": [
+        "walka",
+        "metal"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "战斗",
+      "金属"
+    ],
+    "loop": false,
+    "seconds": 0.42
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

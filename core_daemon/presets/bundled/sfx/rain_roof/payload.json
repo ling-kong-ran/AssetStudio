@@ -1,0 +1,181 @@
+{
+ "seconds": 14,
+ "loop": true,
+ "loudness": -27,
+ "layers": [
+  {
+   "name": "rain all around",
+   "gain": -5,
+   "width": 0.9,
+   "source": {
+    "type": "noise",
+    "slope": -1
+   },
+   "filters": [
+    {
+     "type": "high",
+     "freq": 900
+    },
+    {
+     "type": "low",
+     "freq": 7500
+    }
+   ],
+   "moves": [
+    {
+     "rate": 0.25,
+     "shape": "random",
+     "gain": 4,
+     "filter": 2,
+     "together": "squall"
+    }
+   ]
+  },
+  {
+   "name": "drops on the roof",
+   "gain": 0,
+   "width": 0.7,
+   "source": {
+    "type": "hits",
+    "rate": 330,
+    "uneven": 1,
+    "strike": 0.35,
+    "modes": [
+     {
+      "freq": 640,
+      "gain": 0,
+      "ring": 0.022
+     },
+     {
+      "freq": 1420,
+      "gain": -3,
+      "ring": 0.015
+     },
+     {
+      "freq": 2700,
+      "gain": -7,
+      "ring": 0.01
+     }
+    ],
+    "noise": {
+     "slope": -3,
+     "ring": 0.01,
+     "gain": 0
+    },
+    "scatter": {
+     "gain": 26,
+     "pitch": 12,
+     "spot": 8
+    }
+   },
+   "moves": [
+    {
+     "rate": 0.25,
+     "shape": "random",
+     "gain": 5,
+     "together": "squall"
+    }
+   ]
+  },
+  {
+   "name": "heavy drops nearby",
+   "gain": -3,
+   "width": 0.8,
+   "source": {
+    "type": "hits",
+    "rate": 7,
+    "uneven": 1.1,
+    "strike": 0.5,
+    "modes": [
+     {
+      "freq": 390,
+      "gain": 0,
+      "ring": 0.05
+     },
+     {
+      "freq": 870,
+      "gain": -4,
+      "ring": 0.03
+     },
+     {
+      "freq": 1900,
+      "gain": -9,
+      "ring": 0.02
+     }
+    ],
+    "noise": {
+     "slope": -3,
+     "ring": 0.02,
+     "gain": -2
+    },
+    "scatter": {
+     "gain": 14,
+     "pitch": 7,
+     "spot": 6
+    }
+   }
+  },
+  {
+   "name": "roof hums along",
+   "gain": -15,
+   "width": 0.5,
+   "source": {
+    "type": "noise",
+    "slope": -5
+   },
+   "resonances": [
+    {
+     "freq": 165,
+     "q": 4,
+     "gain": 0
+    },
+    {
+     "freq": 310,
+     "q": 5,
+     "gain": -4
+    },
+    {
+     "freq": 520,
+     "q": 5,
+     "gain": -9
+    }
+   ],
+   "moves": [
+    {
+     "rate": 1.2,
+     "shape": "random",
+     "gain": 5
+    }
+   ]
+  },
+  {
+   "name": "gutter",
+   "gain": -14,
+   "width": 0,
+   "pan": -0.55,
+   "source": {
+    "type": "hits",
+    "rate": 26,
+    "uneven": 1.4,
+    "strike": 0.7,
+    "modes": [
+     {
+      "freq": 720,
+      "gain": 0,
+      "ring": 0.045
+     },
+     {
+      "freq": 1530,
+      "gain": -10,
+      "ring": 0.03
+     }
+    ],
+    "bend": 7,
+    "scatter": {
+     "gain": 20,
+     "pitch": 11
+    }
+   }
+  }
+ ]
+}

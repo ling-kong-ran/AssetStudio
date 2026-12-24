@@ -1,0 +1,110 @@
+{
+  "slug": "ui_confirm",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "确认提示音",
+      "description": "两个轻敲的音，第二个高五度、更亮，停留更久",
+      "tags": [
+        "界面"
+      ]
+    },
+    "zh-TW": {
+      "name": "確認提示音",
+      "description": "兩個輕敲的音，第二個高五度、更亮，停留更久",
+      "tags": [
+        "介面"
+      ]
+    },
+    "en": {
+      "name": "Confirm",
+      "description": "Two softly struck notes, the second a fifth higher, brighter and longer.",
+      "tags": [
+        "interface"
+      ]
+    },
+    "ja": {
+      "name": "決定音",
+      "description": "軽く打つ二つの音、二つ目は五度高く、明るく長い",
+      "tags": [
+        "UI"
+      ]
+    },
+    "ko": {
+      "name": "확인 알림음",
+      "description": "부드럽게 두드린 두 음, 두 번째는 5도 높고 더 밝고 길다",
+      "tags": [
+        "인터페이스"
+      ]
+    },
+    "de": {
+      "name": "Bestätigung",
+      "description": "Zwei sanft angeschlagene Töne, der zweite eine Quinte höher, heller und länger",
+      "tags": [
+        "Oberfläche"
+      ]
+    },
+    "fr": {
+      "name": "Confirmation",
+      "description": "Deux notes doucement frappées, la seconde une quinte plus haut, plus claire et plus longue",
+      "tags": [
+        "interface"
+      ]
+    },
+    "es": {
+      "name": "Confirmación",
+      "description": "Dos notas suaves, la segunda una quinta más alta, más clara y más larga",
+      "tags": [
+        "interfaz"
+      ]
+    },
+    "pt-BR": {
+      "name": "Confirmação",
+      "description": "Duas notas suaves, a segunda uma quinta acima, mais clara e mais longa",
+      "tags": [
+        "interface"
+      ]
+    },
+    "ru": {
+      "name": "Подтверждение",
+      "description": "Два мягких тона, второй на квинту выше, светлее и дольше",
+      "tags": [
+        "интерфейс"
+      ]
+    },
+    "it": {
+      "name": "Conferma",
+      "description": "Due note leggere, la seconda una quinta più alta, più chiara e più lunga",
+      "tags": [
+        "interfaccia"
+      ]
+    },
+    "tr": {
+      "name": "Onay",
+      "description": "Yumuşakça vurulan iki nota, ikincisi beşli yukarıda, daha parlak ve uzun",
+      "tags": [
+        "arayüz"
+      ]
+    },
+    "pl": {
+      "name": "Potwierdzenie",
+      "description": "Dwa miękko uderzone tony, drugi o kwintę wyższy, jaśniejszy i dłuższy",
+      "tags": [
+        "interfejs"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "界面"
+    ],
+    "loop": false,
+    "seconds": 0.52
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

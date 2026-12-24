@@ -1,0 +1,6 @@
+{
+    "name": "AssetStudio.Sfx",
+    "rootNamespace": "AssetStudio.Sfx",
+    "references": [],
+    "autoReferenced": true
+}

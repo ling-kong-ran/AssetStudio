@@ -1,0 +1,124 @@
+{
+  "slug": "explosion",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "爆炸",
+      "description": "炸裂声与冲击波同时到来，火球的轰鸣渐渐变暗，碎土和木屑落下",
+      "tags": [
+        "战斗",
+        "撞击"
+      ]
+    },
+    "zh-TW": {
+      "name": "爆炸",
+      "description": "炸裂聲與衝擊波同時到來，火球的轟鳴漸漸變暗，碎土和木屑落下",
+      "tags": [
+        "戰鬥",
+        "撞擊"
+      ]
+    },
+    "en": {
+      "name": "Explosion",
+      "description": "The crack and the pressure wave come together, the roar of the fireball darkens, earth and splinters rain down.",
+      "tags": [
+        "combat",
+        "impact"
+      ]
+    },
+    "ja": {
+      "name": "爆発",
+      "description": "破裂音と衝撃波が同時に来て、火球の轟きが暗くなり、土と破片が降る",
+      "tags": [
+        "戦闘",
+        "衝撃"
+      ]
+    },
+    "ko": {
+      "name": "폭발",
+      "description": "파열음과 충격파가 함께 오고 화염의 굉음이 어두워지며 흙과 파편이 쏟아진다",
+      "tags": [
+        "전투",
+        "타격"
+      ]
+    },
+    "de": {
+      "name": "Explosion",
+      "description": "Knall und Druckwelle kommen zugleich, das Tosen des Feuerballs wird dunkler, Erde und Splitter prasseln herab",
+      "tags": [
+        "Kampf",
+        "Aufprall"
+      ]
+    },
+    "fr": {
+      "name": "Explosion",
+      "description": "La détonation et l'onde de choc arrivent ensemble, le grondement s'assombrit, terre et éclats retombent",
+      "tags": [
+        "combat",
+        "impact"
+      ]
+    },
+    "es": {
+      "name": "Explosión",
+      "description": "El estallido y la onda expansiva llegan juntos, el rugido se oscurece y caen tierra y astillas",
+      "tags": [
+        "combate",
+        "impacto"
+      ]
+    },
+    "pt-BR": {
+      "name": "Explosão",
+      "description": "O estouro e a onda de choque chegam juntos, o rugido escurece, terra e estilhaços caem",
+      "tags": [
+        "combate",
+        "impacto"
+      ]
+    },
+    "ru": {
+      "name": "Взрыв",
+      "description": "Треск и ударная волна приходят вместе, рёв огненного шара темнеет, сыплются земля и щепки",
+      "tags": [
+        "бой",
+        "удар"
+      ]
+    },
+    "it": {
+      "name": "Esplosione",
+      "description": "Lo schianto e l'onda d'urto arrivano insieme, il rombo si scurisce, terra e schegge ricadono",
+      "tags": [
+        "combattimento",
+        "impatto"
+      ]
+    },
+    "tr": {
+      "name": "Patlama",
+      "description": "Çatırtı ile basınç dalgası birlikte gelir, ateş topunun gürültüsü koyulaşır, toprak ve kıymıklar yağar",
+      "tags": [
+        "savaş",
+        "darbe"
+      ]
+    },
+    "pl": {
+      "name": "Eksplozja",
+      "description": "Trzask i fala uderzeniowa przychodzą razem, ryk kuli ognia ciemnieje, sypią się ziemia i drzazgi",
+      "tags": [
+        "walka",
+        "uderzenie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "战斗",
+      "撞击"
+    ],
+    "loop": false,
+    "seconds": 3.33
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

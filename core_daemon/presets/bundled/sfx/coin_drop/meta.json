@@ -1,0 +1,124 @@
+{
+  "slug": "coin_drop",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "硬币落桌",
+      "description": "硬币落在桌面弹跳几下，立着越转越快，最后突然停住",
+      "tags": [
+        "金属",
+        "撞击"
+      ]
+    },
+    "zh-TW": {
+      "name": "硬幣落桌",
+      "description": "硬幣落在桌面彈跳幾下，立著越轉越快，最後突然停住",
+      "tags": [
+        "金屬",
+        "撞擊"
+      ]
+    },
+    "en": {
+      "name": "Coin drop",
+      "description": "A coin lands on a table, bounces, wobbles faster and faster on its edge and stops at once.",
+      "tags": [
+        "metal",
+        "impact"
+      ]
+    },
+    "ja": {
+      "name": "コインが落ちる",
+      "description": "硬貨が机に落ちて弾み、縁でどんどん速く揺れ、ぴたりと止まる",
+      "tags": [
+        "金属",
+        "衝撃"
+      ]
+    },
+    "ko": {
+      "name": "동전 떨어짐",
+      "description": "동전이 탁자에 떨어져 튀고, 모서리로 점점 빨리 흔들리다 뚝 멈춘다",
+      "tags": [
+        "금속",
+        "타격"
+      ]
+    },
+    "de": {
+      "name": "Fallende Münze",
+      "description": "Eine Münze landet auf dem Tisch, springt, trudelt immer schneller auf der Kante und liegt plötzlich still",
+      "tags": [
+        "Metall",
+        "Aufprall"
+      ]
+    },
+    "fr": {
+      "name": "Pièce qui tombe",
+      "description": "Une pièce tombe sur la table, rebondit, vacille de plus en plus vite sur la tranche et s'arrête net",
+      "tags": [
+        "métal",
+        "impact"
+      ]
+    },
+    "es": {
+      "name": "Moneda que cae",
+      "description": "Una moneda cae en la mesa, rebota, tambalea cada vez más rápido sobre el canto y se detiene de golpe",
+      "tags": [
+        "metal",
+        "impacto"
+      ]
+    },
+    "pt-BR": {
+      "name": "Moeda caindo",
+      "description": "Uma moeda cai na mesa, quica, balança cada vez mais rápido na borda e para de repente",
+      "tags": [
+        "metal",
+        "impacto"
+      ]
+    },
+    "ru": {
+      "name": "Упавшая монета",
+      "description": "Монета падает на стол, подпрыгивает, всё быстрее качается на ребре и разом замирает",
+      "tags": [
+        "металл",
+        "удар"
+      ]
+    },
+    "it": {
+      "name": "Moneta che cade",
+      "description": "Una moneta cade sul tavolo, rimbalza, oscilla sempre più veloce sul bordo e si ferma di colpo",
+      "tags": [
+        "metallo",
+        "impatto"
+      ]
+    },
+    "tr": {
+      "name": "Düşen madeni para",
+      "description": "Para masaya düşer, seker, kenarında giderek hızlanarak sallanır ve birden durur",
+      "tags": [
+        "metal",
+        "darbe"
+      ]
+    },
+    "pl": {
+      "name": "Spadająca moneta",
+      "description": "Moneta spada na stół, odbija się, coraz szybciej chybocze na krawędzi i nagle zamiera",
+      "tags": [
+        "metal",
+        "uderzenie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "金属",
+      "撞击"
+    ],
+    "loop": false,
+    "seconds": 1.78
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "slug": "glass_break",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "玻璃碎裂",
+      "description": "一记硬响后整块玻璃崩开，碎片密集落地，最后几片叮当作响后停下",
+      "tags": [
+        "玻璃",
+        "撞击"
+      ]
+    },
+    "zh-TW": {
+      "name": "玻璃碎裂",
+      "description": "一記硬響後整塊玻璃崩開，碎片密集落地，最後幾片叮噹作響後停下",
+      "tags": [
+        "玻璃",
+        "撞擊"
+      ]
+    },
+    "en": {
+      "name": "Glass breaking",
+      "description": "A hard crack, the pane bursts, shards rain onto the floor and the last pieces ring out one by one.",
+      "tags": [
+        "glass",
+        "impact"
+      ]
+    },
+    "ja": {
+      "name": "ガラスが割れる",
+      "description": "硬い一撃で板ガラスが弾け、破片が床に降り、最後の数片が鳴って止まる",
+      "tags": [
+        "ガラス",
+        "衝撃"
+      ]
+    },
+    "ko": {
+      "name": "유리 깨짐",
+      "description": "단단한 충격과 함께 유리가 터지고 파편이 쏟아진 뒤 마지막 몇 조각이 울리다 멈춘다",
+      "tags": [
+        "유리",
+        "타격"
+      ]
+    },
+    "de": {
+      "name": "Zerbrechendes Glas",
+      "description": "Ein harter Schlag, die Scheibe birst, Scherben regnen auf den Boden, die letzten klingen einzeln aus",
+      "tags": [
+        "Glas",
+        "Aufprall"
+      ]
+    },
+    "fr": {
+      "name": "Verre brisé",
+      "description": "Un choc sec, la vitre éclate, les éclats pleuvent au sol et les derniers tintent un à un",
+      "tags": [
+        "verre",
+        "impact"
+      ]
+    },
+    "es": {
+      "name": "Cristal que se rompe",
+      "description": "Un golpe seco, el cristal estalla, los trozos llueven al suelo y los últimos tintinean uno a uno",
+      "tags": [
+        "cristal",
+        "impacto"
+      ]
+    },
+    "pt-BR": {
+      "name": "Vidro quebrando",
+      "description": "Um golpe seco, a vidraça estoura, os cacos chovem no chão e os últimos tilintam um a um",
+      "tags": [
+        "vidro",
+        "impacto"
+      ]
+    },
+    "ru": {
+      "name": "Бьётся стекло",
+      "description": "Жёсткий удар, стекло лопается, осколки сыплются на пол, последние звенят по одному",
+      "tags": [
+        "стекло",
+        "удар"
+      ]
+    },
+    "it": {
+      "name": "Vetro infranto",
+      "description": "Un colpo secco, la lastra esplode, le schegge piovono a terra e le ultime tintinnano una a una",
+      "tags": [
+        "vetro",
+        "impatto"
+      ]
+    },
+    "tr": {
+      "name": "Cam kırılması",
+      "description": "Sert bir darbe, cam patlar, parçalar yere yağar ve sonuncular tek tek çınlar",
+      "tags": [
+        "cam",
+        "darbe"
+      ]
+    },
+    "pl": {
+      "name": "Tłuczone szkło",
+      "description": "Twardy trzask, szyba pęka, odłamki sypią się na podłogę, a ostatnie dźwięczą po jednym",
+      "tags": [
+        "szkło",
+        "uderzenie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "玻璃",
+      "撞击"
+    ],
+    "loop": false,
+    "seconds": 1.39
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

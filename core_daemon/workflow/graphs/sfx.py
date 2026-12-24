@@ -1,331 +1,125 @@
-"""The SFX studio as a workflow: sound-class layering design, variant synthesis, audition, mastering and export."""
+"""The sound workshop's input box: a sound from words, pictures and recordings, or a change of the one that is open.
+
+The model decides what is heard when; a program renders it and measures the result; the model looks at its picture once
+and corrects it; a person listens to the takes and keeps the ones that are good."""
 
 from __future__ import annotations
 
-import math
-from types import ModuleType
-from typing import Any, Callable, Mapping
+import functools
+from typing import Any
 
-from ... import planner, sfx_classes, sfx_engine, sfx_layering, sfx_sources
+from ... import agent_files, planner
 from ...i18n import tr
+from ...sound_design import clips, design as planning, library, make, schema
 from ...store import Problem
-from .. import registry
+from .. import inputs, registry
 from ..sfx_steps import steps
-from ..sfx_steps.steps import (
-    DEFAULT_VARIATIONS,
-    EXPORT_FORMATS,
-    JUDGE_PASS_USABLE,
-    MAX_VARIATIONS,
-    MIN_VARIATIONS,
-    SfxState,
-)
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
-DOMAIN = "sfx"
+STAGES = (StageSpec("design", tr("方案")), StageSpec("listen", tr("试听与确认")), StageSpec("deliver", tr("入库")))
+INPUT = frozenset({"prompt", "attachments", "context", "name", "category", "design", "takes", "seed"})
+WORKED_OUT = frozenset({"pictures", "recordings", "referencesPath", "assetId", "sound"})
+OF_THE_OPEN_ONE = frozenset({"assetId", "assetName"})
+TAKES = 4  # when the input does not say how many
 
-STAGES = (
-    StageSpec("design", tr("声类分层")),
-    StageSpec("synthesize", tr("合成变体")),
-    StageSpec("audition", tr("试听挑版")),
-    StageSpec("deliver", tr("母带导出")),
+NODES = (
+    NodeSpec(id="open_sources", label=tr("读取已有声音"), stage="design", fn=steps.open_sources, next="design",
+             saves=tr("当前声音和附带的录音"), redo=tr("重新读取"), writes=("sources", "facts", "heard", "drawn")),
+    NodeSpec(id="design", label=tr("设计声音"), stage="design", by="ai", fn=steps.design, next="render",
+             saves=tr("分层、分时刻的声音方案"), redo=tr("重新设计"), guided=True, skills=(planning.GUIDE,), writes=("design", "sound", "plan")),
+    NodeSpec(id="render", label=tr("合成与检查"), stage="listen", fn=steps.render, next="confirm", route=steps.route, routes=("design",),
+             saves=tr("每一条的声音、画面和检查结果"), redo=tr("重新合成"), reads=("design",), writes=("preview",)),
+    NodeSpec(id="confirm", label=tr("试听确认"), stage="listen", fn=steps.confirm, next="deliver", review=steps.review_confirm, judge=steps.judge_confirm,
+             apply=steps.apply_confirm, route=steps.route, routes=("design", "render"), validate_decision=steps.validate_confirm,
+             saves=tr("保留的几条"), redo=tr("按意见修改方案并重新合成"), reads=("design", "preview", "sound", "plan"), writes=("kept", "passed")),
+    NodeSpec(id="deliver", label=tr("入库"), stage="deliver", fn=steps.deliver, saves=tr("音效库里的一组声音，带着方案"), redo=tr("重新入库"),
+             reads=("design", "sound", "plan", "kept"), writes=("delivered",)),
 )
-KEY_STOPS = frozenset({"audition"})
-EVERY_STOPS = frozenset({"design", "audition", "master"})
-
-
-def _node(
-    module: ModuleType,
-    node_id: str,
-    label: str,
-    stage: str,
-    *,
-    by: str = "program",
-    saves: str = "",
-    redo: str = "",
-    next: str | None = None,
-    routes: tuple[str, ...] = (),
-    hidden: bool = False,
-    fn: Callable | None = None,
-    route: Callable | None = None,
-    reads: tuple[str, ...] = (),
-    writes: tuple[str, ...] = (),
-) -> NodeSpec:
-    return NodeSpec(
-        id=node_id,
-        label=label,
-        stage=stage,
-        by=by,  # type: ignore[arg-type]
-        saves=saves,
-        redo=redo,
-        next=next,
-        routes=routes,
-        hidden=hidden,
-        fn=fn or getattr(module, node_id),
-        review=getattr(module, f"review_{node_id}", None),
-        judge=getattr(module, f"judge_{node_id}", None),
-        apply=getattr(module, f"apply_{node_id}", None),
-        route=route or getattr(module, f"route_{node_id}", None),
-        validate_decision=getattr(module, f"validate_{node_id}", None),
-        reads=reads,
-        writes=writes,
-    )
-
-
-MAIN_NODES = (
-    _node(
-        steps,
-        "design",
-        tr("声类分层设计"),
-        "design",
-        next="synthesize",
-        saves=tr("声音类别、材质、轻重与分层方案"),
-        redo=tr("这一步"),
-        writes=("plan", "soundClass"),
-    ),
-    _node(
-        steps,
-        "synthesize",
-        tr("合成变体"),
-        "synthesize",
-        next="audition",
-        saves=tr("候选变体音频与技术检测结果"),
-        redo=tr("重新合成这一轮变体"),
-        reads=("soundClass",), writes=("variants",),
-    ),
-    _node(
-        steps,
-        "audition",
-        tr("试听挑版"),
-        "audition",
-        next="master",
-        routes=("synthesize",),
-        saves=tr("各变体评分与最终挑版结果"),
-        redo=tr("重新评估当前变体"),
-        reads=("variants",), writes=("pickedId",),
-    ),
-    _node(
-        steps,
-        "master",
-        tr("母带标准化"),
-        "deliver",
-        next="export",
-        saves=tr("48 kHz 标准化母带音频与前后读数"),
-        redo=tr("重新处理母带"),
-        reads=("variants", "pickedId"), writes=("mastered",),
-    ),
-    _node(
-        steps,
-        "export",
-        tr("导出 WAV/OGG"),
-        "deliver",
-        next=None,
-        saves=tr("导出音频文件与轮换变体压缩包"),
-        redo=tr("重新打包导出"),
-        reads=("mastered",), writes=("exported",),
-    ),
-)
-
-
-# ---------------------------------------------------------------------------
-# Input validation & digest
-# ---------------------------------------------------------------------------
 
 
 def _fail(text: str) -> Problem:
     return Problem(422, text, code="WORKFLOW_BAD_INPUT")
 
 
-def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
-    """Validate and normalize the input of `POST /workflow/runs` for domain `sfx`."""
-    if not isinstance(raw, Mapping):
-        raise _fail(tr("工作流输入必须是对象"))
-    data = dict(raw)
+def _context(store, raw: Any, edit: bool) -> str | None:
+    """The sound to change."""
+    allowed = OF_THE_OPEN_ONE if edit else frozenset()
+    if raw is not None and (not isinstance(raw, dict) or set(raw) - allowed):
+        raise _fail(tr("输入框附带的信息无效，可以有：{names}", names=", ".join(sorted(allowed)) or "-"))
+    if not edit:
+        return None
+    ident = (raw or {}).get("assetId")
+    if not ident:
+        raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key="assetId"))
+    return library.get(store, str(ident))["id"]
 
-    prompt = str(data.get("prompt") or "").strip()
-    raw_class = str(data.get("soundClass") or "").strip()
-    material = data.get("material")
-    weight = data.get("weight")
 
-    raw_source = data.get("source")
+def _count(raw: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
+    value = raw.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise _fail(tr("{field} 必须是 {low} 到 {high} 的整数", field=key, low=low, high=high))
+    return value
+
+
+def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
+    """Validate the input of POST /workflow/runs and complete it."""
+    from ...references import workshop_pictures
+
+    completed = inputs.is_completed(raw, INPUT, WORKED_OUT)
+    # A video says two things: what is seen, and what is heard.
+    files = agent_files.attachment_files(store, raw.get("recordings") if completed else raw.get("attachments"))
+    heard = [{"path": str(path), "name": name, "kind": kind} for name, kind, path in files if kind in ("audio", "video")]
+    pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(
+        store, [{"path": str(path)} for _, kind, path in files if kind != "audio"])
     try:
-        sfx_sources.normalize_source_choice(raw_source)
-    except ValueError as exc:
-        raise _fail(str(exc)) from exc
-    source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
-    sfx_engine.ready(store, source)
-
-    if raw_class:
-        try:
-            cid, norm_mat, norm_wt = sfx_classes.normalize(raw_class, material, weight)
-        except sfx_classes.InvalidSoundSpecError as exc:
-            raise _fail(str(exc)) from exc
-    else:
-        if not prompt:
-            raise _fail(tr("请选择声音类别或描述要生成的声音"))
-        try:
-            planned = planner.plan_sound(prompt, store=store)
-        except planner.PlannerValidationError as exc:
-            raise _fail(exc.user_message) from exc
-        try:
-            cid, norm_mat, norm_wt = sfx_classes.normalize(
-                planned["soundClass"],
-                material if material is not None else planned["material"],
-                weight if weight is not None else planned["weight"],
-            )
-        except sfx_classes.InvalidSoundSpecError as exc:
-            raise _fail(str(exc)) from exc
-
-    raw_variations = data.get("variations")
-    if raw_variations is None:
-        variations = DEFAULT_VARIATIONS
-    else:
-        if isinstance(raw_variations, bool) or not isinstance(raw_variations, int) or not (
-            MIN_VARIATIONS <= raw_variations <= MAX_VARIATIONS
-        ):
-            raise _fail(tr("变体数量必须为 {low} 到 {high} 的整数", low=MIN_VARIATIONS, high=MAX_VARIATIONS))
-        variations = raw_variations
-
-    raw_dur = data.get("durationSec")
-    duration_sec: float | None = None
-    if raw_dur is not None:
-        if isinstance(raw_dur, bool) or not isinstance(raw_dur, (int, float)) or not math.isfinite(float(raw_dur)):
-            raise _fail(
-                tr(
-                    "音效时长须在 {low} 至 {high} 秒之间",
-                    low=sfx_engine.MIN_DURATION_SEC,
-                    high=sfx_engine.MAX_DURATION_SEC,
-                )
-            )
-        duration_sec = float(raw_dur)
-        if not (sfx_engine.MIN_DURATION_SEC <= duration_sec <= sfx_engine.MAX_DURATION_SEC):
-            raise _fail(
-                tr(
-                    "音效时长须在 {low} 至 {high} 秒之间",
-                    low=sfx_engine.MIN_DURATION_SEC,
-                    high=sfx_engine.MAX_DURATION_SEC,
-                )
-            )
-
-    raw_seed = data.get("seed")
-    seed: int | None = None
-    if raw_seed is not None:
-        if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
-            raise _fail(tr("随机种子必须是整数"))
-        seed = raw_seed
-
-    raw_category = data.get("category")
-    if raw_category is None or raw_category == "":
-        category = "ambient" if sfx_classes.is_loop(cid) else "sfx"
-    else:
-        category = str(raw_category)
-        if category not in sfx_engine.CATEGORIES:
-            raise _fail(tr("无效的音效分类：{category}", category=category[:32]))
-
-    raw_format = data.get("format")
-    fmt = "wav" if raw_format is None or raw_format == "" else str(raw_format).strip().lower()
-    if fmt not in EXPORT_FORMATS:
-        raise _fail(tr("导出格式只能是 wav 或 ogg"))
-
-    raw_params = data.get("params")
-    if raw_params is not None and not isinstance(raw_params, Mapping):
-        raise _fail(tr("音效参数必须是对象"))
-    try:
-        params = sfx_layering.clamp_params(dict(raw_params) if isinstance(raw_params, Mapping) else None)
-    except ValueError as exc:
-        raise _fail(str(exc)) from exc
-
-    raw_layers = data.get("layers")
-    if raw_layers is not None and not isinstance(raw_layers, Mapping):
-        raise _fail(tr("分层覆写配置必须是对象"))
-    layers = dict(raw_layers) if isinstance(raw_layers, Mapping) else None
-    if source or raw_class:  # what a model planned can still be changed at the plan
-        sfx_engine.check_sources(source, cid, norm_mat, norm_wt, layers=layers, params=params)
-
-    name = str(data.get("name") or "").strip()[:64] or sfx_classes.label(cid)
-    data.update(
-        prompt=prompt,
-        soundClass=cid,
-        material=norm_mat,
-        weight=norm_wt,
-        name=name,
-        category=category,
-        variations=variations,
-        durationSec=duration_sec,
-        seed=seed,
-        params=params,
-        layers=layers,
-        format=fmt,
-        source=source,
-        exportAll=bool(data.get("exportAll", False)),
-    )
+        # A recording or a picture says what is wanted as well as words do.
+        prompt = "" if not str(raw.get("prompt") or "").strip() and (files or pictures) and not edit else planner.validate_prompt(raw.get("prompt"))
+    except planner.PlannerValidationError as exc:
+        raise _fail(exc.user_message) from exc
+    name, category, design = raw.get("name"), raw.get("category"), raw.get("design")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise _fail(tr("{field} 必须是非空字符串。", field="name"))
+    data: dict[str, Any] = {
+        "prompt": prompt, "name": name.strip()[:48] if name else None, "pictures": pictures, "recordings": heard,
+        "referencesPath": inputs.overview(store, pictures), "context": raw.get("context"), "assetId": _context(store, raw.get("context"), edit),
+        "takes": _count(raw, "takes", TAKES, 1, make.TAKES), "seed": _count(raw, "seed", 0, 0, make.SEED - 1)}
+    if design is None and category is not None:
+        raise _fail(tr("category 只和自带的声音方案一起写，否则由模型决定"))
+    if design is not None:
+        if edit or name is None or category not in planning.CATEGORIES:
+            raise _fail(tr("自带声音方案时需要写明 name 和 category（{allowed}），并且不能同时修改已有声音", allowed=", ".join(planning.CATEGORIES)))
+        found = schema.problems(design, clips.catalogue())
+        if found:
+            raise _fail(tr("声音方案不符合格式：{problem}", problem="；".join(map(str, found[:20]))))
+        data.update(design=design, category=category, sound={"name": data["name"], "category": category})
     return data
 
 
-def unmet_reasons(state: State) -> list[str]:
-    reasons: list[str] = []
-    history = state.get("history") or []
-    if any(h.get("node") == "audition" and h.get("decision") == "cap_reached" for h in history):
-        reasons.append(tr("已达到最大返工次数，按最佳变体交付"))
-    picked = state.get("pickedVariant") or {}
-    scores = picked.get("scores") or {}
-    if scores and scores.get("gatePass") is False:
-        codes = [steps._failure_label(str(c)) for c in (scores.get("failures") or [])]
-        reasons.append(tr("候选变体未通过技术检查（{codes}）", codes="、".join(codes) or tr("技术缺陷")))
-    usable = scores.get("usable")
-    if usable is not None and float(usable) < JUDGE_PASS_USABLE:
-        reasons.append(tr("听感可用度 {score} 分，低于 {bar} 分门槛", score=usable, bar=JUDGE_PASS_USABLE))
-    master_gate = (state.get("mastered") or {}).get("gate") or {}
-    if master_gate and master_gate.get("pass") is False:
-        reasons.append(tr("母带标准化结果未通过技术检查"))
-    return reasons or [tr("没有达到质量门槛，详情见没把握清单")]
-
-
 def digest(state: State) -> dict[str, Any]:
-    mastered = state.get("mastered") or {}
-    exported = state.get("exported") or {}
-    asset_id = exported.get("assetId") or mastered.get("audioId") or state.get("pickedId")
-    passed = bool(state.get("passed", True))
-    sound_class = str(state.get("soundClass") or mastered.get("soundClass") or "")
-    class_label = (
-        sfx_classes.label(sound_class) if sound_class in sfx_classes.SOUND_CLASSES else (sound_class or tr("音效"))
-    )
-    name = str(state.get("name") or mastered.get("name") or "").strip() or class_label
-    fmt = str(exported.get("format") or state.get("format") or "wav").upper()
-    summary = tr("{name}（{cls}，{fmt}）", name=name, cls=class_label, fmt=fmt)
-    if not passed:
-        summary += tr("（未达标）")
-    out: dict[str, Any] = {
-        "assetId": asset_id,
-        "summary": summary,
-        "passed": passed,
-        "soundClass": sound_class,
-        "format": fmt.lower(),
-        "zipPath": exported.get("zipPath"),
-        "filePath": exported.get("filePath"),
-        "mastered": mastered or None,
-    }
-    if not passed:
-        out["reasons"] = unmet_reasons(state)
-    return out
+    made, sound = state.get("delivered") or {}, state.get("sound") or {}
+    kept = state.get("kept") or []
+    issues = list(dict.fromkeys(issue["what"] for take in state.get("preview") or [] if take["number"] in kept or not made for issue in take["issues"]))
+    passed = bool(made)
+    summary = tr("{name}已完成并入库，共 {n} 条", name=sound["name"], n=len(made["audioIds"])) if passed else tr("声音没有入库")
+    return {"assetId": made.get("assetId"), "resultId": made.get("assetId"), "audioIds": made.get("audioIds") or [], "passed": passed, "summary": summary,
+            "issues": issues, "notices": state.get("notices") or [], **({} if passed else {"reasons": [summary, *issues[:2]]})}
 
 
-# ---------------------------------------------------------------------------
-# Workflow definition & registration
-# ---------------------------------------------------------------------------
+def _define(ident: str, label: str, summary: str, *, edit: bool) -> WorkflowDefinition:
+    return WorkflowDefinition(
+        id=ident, domain="sfx", starts="edit" if edit else "prompt", target="assetId" if edit else None, default=True, label=label, summary=summary,
+        version=2, input_since=2,  # an agent worked with the tools before, on another input
+        graphs={"main": GraphSpec(name="main", state=steps.SoundState, entry="design", nodes=NODES, enters=("open_sources",),
+                                  enter=lambda state: "open_sources" if state.get("assetId") or state.get("recordings") else None)},
+        stages=STAGES, key_stops=frozenset({"confirm"}), every_stops=frozenset({"confirm"}), needs=(("agentCli", "dialogueModel"),),
+        prepare=functools.partial(prepare, edit), digest=digest,
+        options={"takes": f"How many variations of the sound to make, 1 to {make.TAKES}; {TAKES} when left out", "name": "Name of the sound in the library"})
 
 
-DEFINITION = WorkflowDefinition(
-    id="sfx.standard",
-    domain=DOMAIN,
-    starts="action",
-    default=True,
-    label=tr("音效挑选与母带"),
-    graphs={"main": GraphSpec(name="main", state=SfxState, entry="design", nodes=MAIN_NODES)},
-    stages=STAGES,
-    key_stops=KEY_STOPS,
-    every_stops=EVERY_STOPS,
-    prepare=prepare,
-    digest=digest,
-)
-
-registry.register(DEFINITION)
+for _definition in (
+    _define("sfx.make", tr("设计声音"), tr("按文字、图片、录音或视频设计一段新声音，程序合成并测量，再给出几条供挑选"), edit=False),
+    _define("sfx.edit", tr("修改声音"), tr("在选中的声音上修改，没提到的部分保持原样"), edit=True),
+):
+    registry.register(_definition)

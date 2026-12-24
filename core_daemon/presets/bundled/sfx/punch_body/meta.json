@@ -1,0 +1,124 @@
+{
+  "slug": "punch_body",
+  "family": "sfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "重拳击中身体",
+      "description": "拳头拍上去的脆响与身体的闷响同时到来，衣料随后抖动",
+      "tags": [
+        "战斗",
+        "撞击"
+      ]
+    },
+    "zh-TW": {
+      "name": "重拳擊中身體",
+      "description": "拳頭拍上去的脆響與身體的悶響同時到來，衣料隨後抖動",
+      "tags": [
+        "戰鬥",
+        "撞擊"
+      ]
+    },
+    "en": {
+      "name": "Body punch",
+      "description": "The slap of a fist and the dull thud of a body arrive together, clothes follow.",
+      "tags": [
+        "combat",
+        "impact"
+      ]
+    },
+    "ja": {
+      "name": "ボディへの打撃",
+      "description": "拳の乾いた音と体の鈍い響きが同時に来て、服の揺れが続く",
+      "tags": [
+        "戦闘",
+        "衝撃"
+      ]
+    },
+    "ko": {
+      "name": "몸통 타격",
+      "description": "주먹의 찰진 소리와 몸의 둔탁한 울림이 함께 오고 옷자락이 뒤따른다",
+      "tags": [
+        "전투",
+        "타격"
+      ]
+    },
+    "de": {
+      "name": "Körpertreffer",
+      "description": "Das Klatschen der Faust und der dumpfe Körper kommen zugleich, danach die Kleidung",
+      "tags": [
+        "Kampf",
+        "Aufprall"
+      ]
+    },
+    "fr": {
+      "name": "Coup de poing au corps",
+      "description": "Le claquement du poing et le choc sourd du corps arrivent ensemble, puis le tissu suit",
+      "tags": [
+        "combat",
+        "impact"
+      ]
+    },
+    "es": {
+      "name": "Puñetazo al cuerpo",
+      "description": "El chasquido del puño y el golpe sordo del cuerpo llegan juntos, luego la ropa",
+      "tags": [
+        "combate",
+        "impacto"
+      ]
+    },
+    "pt-BR": {
+      "name": "Soco no corpo",
+      "description": "O estalo do punho e o baque surdo do corpo chegam juntos, depois a roupa",
+      "tags": [
+        "combate",
+        "impacto"
+      ]
+    },
+    "ru": {
+      "name": "Удар в корпус",
+      "description": "Хлопок кулака и глухой удар тела звучат вместе, следом шуршит одежда",
+      "tags": [
+        "бой",
+        "удар"
+      ]
+    },
+    "it": {
+      "name": "Pugno al corpo",
+      "description": "Lo schiocco del pugno e il tonfo sordo del corpo arrivano insieme, poi il tessuto",
+      "tags": [
+        "combattimento",
+        "impatto"
+      ]
+    },
+    "tr": {
+      "name": "Gövdeye yumruk",
+      "description": "Yumruğun şaklaması ile gövdenin tok sesi aynı anda gelir, ardından kumaş kıpırdar",
+      "tags": [
+        "savaş",
+        "darbe"
+      ]
+    },
+    "pl": {
+      "name": "Cios w tułów",
+      "description": "Klaśnięcie pięści i głuchy odgłos ciała przychodzą razem, po nich ubranie",
+      "tags": [
+        "walka",
+        "uderzenie"
+      ]
+    }
+  },
+  "meta": {
+    "category": "sfx",
+    "tags": [
+      "战斗",
+      "撞击"
+    ],
+    "loop": false,
+    "seconds": 0.33
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

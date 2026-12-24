@@ -1,0 +1,96 @@
+{
+ "seconds": 1.6,
+ "loop": false,
+ "loudness": -26,
+ "marks": [
+  {
+   "t": 0.002,
+   "name": "drop",
+   "shows": "a drop hits the pool: a tick, then the bubble sings upwards",
+   "onset": true
+  },
+  {
+   "t": 0.38,
+   "name": "after",
+   "shows": "a small drop thrown up falls back",
+   "onset": true
+  }
+ ],
+ "vary": {
+  "pitch": 4,
+  "time": 60,
+  "gain": 2
+ },
+ "space": {
+  "seconds": 3.4,
+  "damping": 3200,
+  "early": 28,
+  "amount": 0.28
+ },
+ "layers": [
+  {
+   "name": "tick of the surface",
+   "start": 0.002,
+   "seconds": 0.5,
+   "gain": -13,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.378,
+      "gain": -9
+     }
+    ],
+    "strike": 0.12,
+    "noise": {
+     "slope": -1,
+     "ring": 0.006,
+     "gain": 0
+    },
+    "modes": [
+     {
+      "freq": 3400,
+      "gain": -6,
+      "ring": 0.006
+     }
+    ]
+   }
+  },
+  {
+   "name": "bubble",
+   "start": 0.009,
+   "seconds": 0.5,
+   "gain": 0,
+   "source": {
+    "type": "hits",
+    "events": [
+     {
+      "t": 0
+     },
+     {
+      "t": 0.379,
+      "gain": -11,
+      "pitch": 7
+     }
+    ],
+    "strike": 0.5,
+    "modes": [
+     {
+      "freq": 690,
+      "gain": 0,
+      "ring": 0.13
+     },
+     {
+      "freq": 1420,
+      "gain": -15,
+      "ring": 0.06
+     }
+    ],
+    "bend": 8
+   }
+  }
+ ]
+}
