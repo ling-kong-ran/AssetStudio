@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TypedDict
 
-from langgraph.errors import GraphBubbleUp
-
 from .. import (
     agent_cli, agent_files, agent_model_jobs, agent_skills, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter,
     turn_work,
@@ -307,6 +305,10 @@ def make(state: State) -> dict[str, Any]:
             "on_event": _sink(ctx),
         }
 
+        if known and (done := turn_work.all_of(store, turn_id)):
+            session["guidance"] += "\n- This session already made or changed the following (kind: id). Go on from there, do not make it again: " + (
+                ", ".join(f"{kind}: {ident}" for kind, ident in done))
+
         def work() -> dict[str, Any]:
             if ctx.domain == "model_3d":
                 done = agent_model_jobs.model_turn(
@@ -345,11 +347,11 @@ def check(state: State) -> dict[str, Any]:
         old = state.get("before") or []
         if report["problems"] and report["checked"] and shop.library and target and target not in made["ids"]:
             old = shop.check(ctx, [target], {**state, "budget": None})["problems"]
-    except GraphBubbleUp:
-        raise
-    except Exception as exc:  # no result is not a pass; the work itself stays
+    except Problem as exc:
+        if exc.status != 422:  # nothing is known about the work: the step fails, and going on repeats the check alone
+            raise
         return {"report": {"checked": False, "known": [], "items": [], "problems": [
-            _finding("not_checked", tr("没能检查结果：{reason}", reason=str(exc) or type(exc).__name__))]}}
+            _finding("not_checked", tr("没能检查结果：{reason}", reason=str(exc)))]}}
     before = {f["code"] for f in old}
     out: dict[str, Any] = {"report": {
         "checked": report["checked"], "items": report.get("items") or [],

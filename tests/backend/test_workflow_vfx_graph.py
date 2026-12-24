@@ -215,6 +215,30 @@ def test_unattended_run_delivers_the_effect_and_its_packages(runtime, store, wor
         assert any(n.endswith("/effect.tscn") for n in files.namelist())
 
 
+def test_an_engine_whose_package_failed_does_not_cost_the_finished_ones(runtime, store, world, monkeypatch):
+    from core_daemon.vfx import native
+
+    package, asked = native.package, []
+
+    def pack(item, target, **about):
+        asked.append(target)
+        if asked == ["godot", "unity"]:
+            raise Problem(500, "no room for unity")
+        return package(item, target, **about)
+
+    monkeypatch.setattr(native, "package", pack)
+    run, _ = drive(runtime, start(runtime, engines=["godot", "unity"]))
+    assert run["status"] == "failed" and "no room for unity" in run["error"]
+    runtime.recover(run["run_id"])
+    run, _ = drive(runtime, run["run_id"])
+    assert run["status"] == "completed" and asked == ["godot", "unity", "unity"], run["error"]
+    # Where the page looks for them: next to the effect itself.
+    (row,) = library.finished(store, runtime.records, None)["items"]
+    folder = (store.root / "workflow_runs" / row["runId"] / row["file"]).parent
+    assert run["output"]["digest"]["native"] == ["godot", "unity"]
+    assert all(zipfile.is_zipfile(folder / name) for name in run["output"]["digest"]["packages"])
+
+
 @pytest.fixture
 def swap():
     """Replaces functions of a step. The graph is built when a run starts, so they have to be in the definition."""

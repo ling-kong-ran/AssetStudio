@@ -12,6 +12,7 @@ from . import blender, motion_doc, motion_edit
 from .i18n import tr
 from .presets import library, store as preset_store
 from .store import Problem, Store
+from .workflow import procs
 
 
 
@@ -505,6 +506,7 @@ def pack_clips_into_glb(
     origins: set[str] = set(store.origin_presets(rig_asset_id))
     with store.open_asset_path(rig_asset_id) as rig_path:
         for idx, spec in enumerate(clip_specs):
+            procs.check_stop()
             clip_name, role = spec["name"], spec.get("role")
             raw_left = spec.get("leftHandPose")
             raw_right = spec.get("rightHandPose")

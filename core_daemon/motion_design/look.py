@@ -8,6 +8,7 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..workflow import procs
 from .limbs import FINGERS
 from .rig import FPS, Motion, X, Y, Z, rot, unit
 
@@ -58,6 +59,7 @@ def balls(motion: Motion, frame: int, rods=()) -> tuple[np.ndarray, np.ndarray, 
 
 def picture(motion: Motion, frame: int, view: str, *, size=(340, 340), box, rods=(), fine=2) -> Image.Image:
     """`box`: (left, bottom, width, height) in metres along the view's right and up axis."""
+    procs.check_stop()
     right, up, near = VIEWS[view]
     wide, high = size[0] * fine, size[1] * fine
     left, bottom, across, _ = box

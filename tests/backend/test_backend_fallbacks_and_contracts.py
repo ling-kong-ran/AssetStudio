@@ -255,7 +255,8 @@ def test_a_benchmark_with_a_failed_model_ends_with_an_error(tmp_path: Path, monk
 def step(tmp_path: Path):
     """The context of a running step; `step.logs` is what the user reads."""
     logs: list[str] = []
-    context = SimpleNamespace(new_dir=lambda: tmp_path, log=logs.append, logs=logs, check_cancelled=lambda: None, store=Store(tmp_path / "data"))
+    context = SimpleNamespace(new_dir=lambda: tmp_path, log=logs.append, logs=logs, check_cancelled=lambda: None, store=Store(tmp_path / "data"),
+                              kept=lambda key, action: action())
     token = gates.set_context(context)
     yield context
     gates.reset_context(token)
@@ -301,8 +302,9 @@ def test_a_motion_check_without_its_video_says_so_in_the_result_and_the_review(s
     monkeypatch.setattr(motion_steps, "_frame_items", lambda *_a, **_k: [])
     monkeypatch.setattr(motion_steps.motion_tools, "render_motion_audit", lambda *_a, **_k: {
         "frontSheetPath": str(sheet), "sideSheetPath": str(sheet), "handSheetPath": None, "videoPath": None, "videoError": error,
-        "warnings": [f"Audit MP4 unavailable: {error}"], "startFrame": 1, "endFrame": 10,
-        "linter": {"pass": True, "healthScore": 95, "issues": []}})
+        "warnings": [f"Audit MP4 unavailable: {error}"], "startFrame": 1, "endFrame": 10})
+    monkeypatch.setattr(motion_steps.rig_linter, "diagnose_asset", lambda *_a, **_k: {"pass": True, "healthScore": 95, "issues": []})
+    monkeypatch.setattr(motion_steps.gates, "task_id", lambda: "task")
     made = motion_steps.audit({"rigged": {"assetId": "ast_m1"}})["audit"]
     shown = motion_steps.review_audit({"rigged": {"assetId": "ast_m1"}, "audit": made})["data"]
     for result in (made, shown):

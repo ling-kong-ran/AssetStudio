@@ -84,19 +84,20 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
     monkeypatch.setattr(motion_mocap.MediaPipePoseBackend, "extract", lambda *a, **k: pytest.fail("captured"))
     monkeypatch.setattr(media, "video", lambda *a, **k: pytest.fail("paid"))
     video = saved(tmp_path, "run.mp4", b"x")
-    store = Store(tmp_path / "store")
+    store, shown = Store(tmp_path / "store"), {"mannequin": "female"}
+    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))
     for backend in ("auto", light, "gvhmr"):
         with pytest.raises(motion_mocap.MocapBackendError, match="ASSET_STUDIO_GVHMR_DIR") as refused:
             motion_engine.video_motion_glb(video, backend=backend, root_motion_mode="world")
         assert refused.value.status_code == 503
-        for source in ({"videoPath": str(video)}, {"videoPrompt": "a run"}):
+        for source in ({"videoPath": str(video), **shown}, {"videoPrompt": "a run", **shown}):
             with pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_CMD") as stopped:
                 motion_graph.prepare(store, {**source, "mocapBackend": backend, "rootMotionMode": "world"})
             assert stopped.value.status == 503
     # The other modes do not ask for the path, and with GVHMR set up it is what an open choice means.
     for mode in ("auto", "in_place", "relative_hips"):
         assert motion_mocap.resolve_backend("auto", mode).id == light
-        assert motion_graph.prepare(store, {"videoPath": str(video), "rootMotionMode": mode})["rootMotionMode"] == mode
+        assert motion_graph.prepare(store, {"videoPath": str(video), "rootMotionMode": mode, **shown})["rootMotionMode"] == mode
     monkeypatch.setenv("ASSET_STUDIO_GVHMR_CMD", "gvhmr --run")
     assert motion_mocap.resolve_backend("auto", "world").id == "gvhmr" and motion_mocap.resolve_backend("auto").id == light
 
@@ -108,7 +109,7 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
     assert empty.value.status_code == 502 and "rootMotionMode" in str(empty.value)
 
     # Set up when the run began and gone when it reaches the step that makes the video.
-    started = motion_graph.prepare(store, {"videoPrompt": "a run", "rootMotionMode": "world"})
+    started = motion_graph.prepare(store, {"videoPrompt": "a run", "rootMotionMode": "world", **shown})
     monkeypatch.delenv("ASSET_STUDIO_GVHMR_CMD")
     with run_context(store), pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_DIR") as stopped:
         motion_steps.source(started)

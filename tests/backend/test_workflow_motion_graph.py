@@ -14,9 +14,10 @@ from engine_clips import STANDARD, engine_character, engine_clip
 from motion_fixtures import track
 from PIL import Image
 
+from core_daemon import blender as blender_module
 from core_daemon import media, motion_edit, motion_engine, motion_export, motion_t2m, motion_tools, rig_linter
 from core_daemon.presets import store as preset_store
-from core_daemon.store import Problem, Store
+from core_daemon.store import Problem, ProductionError, Store
 from core_daemon.workflow.graphs import motion as motion_graph
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -143,7 +144,7 @@ def animations(store: Store, asset_id: str):
 # ---------------------------------------------------------------- input
 
 
-def test_the_input_is_completed(store, assets, tmp_path):
+def test_the_input_is_completed(store, assets, tmp_path, blender):
     ready = DEFN.prepare(store, {**assets, "name": " hi "})
     assert (ready["source"], ready["modelId"], ready["name"]) == ("motion", assets["modelId"], "hi")
     assert (ready["retarget"], ready["clips"], ready["export"]) == ({}, [], None)
@@ -151,7 +152,7 @@ def test_the_input_is_completed(store, assets, tmp_path):
     video.write_bytes(b"x")
     for given, source in (({"prompt": " wave and then bow "}, "text"), ({"presetId": "walk"}, "preset"),
                           ({"videoPath": str(video)}, "video"), ({"videoPrompt": "a bow"}, "generated_video")):
-        ready = DEFN.prepare(store, given)
+        ready = DEFN.prepare(store, {**given, "mannequin": "male"})
         assert ready["source"] == source and ready["modelId"] is None
 
 
@@ -169,11 +170,34 @@ def test_the_input_is_completed(store, assets, tmp_path):
     {"clips": [{"presetId": "walk_cycle"}]},
     {"clips": [{"presetId": "walk_cycle", "role": "sprint"}]},
     {"export": {"format": "mp3"}},
+    {"export": {"format": "glb", "rootMotionMode": "sideways"}},
+    {"export": {"format": "glb", "fps": "fast"}},
+    {"export": {"format": "glb", "modelId": "nope"}},
 ], ids=str)
-def test_input_that_cannot_be_used_is_refused_before_the_run(store, assets, bad):
+def test_input_that_cannot_be_used_is_refused_before_the_run(store, assets, bad, blender):
     with pytest.raises(Problem) as err:
         DEFN.prepare(store, {**assets, **bad})
     assert (err.value.status, err.value.code) == (422, "WORKFLOW_BAD_INPUT")
+
+
+def test_what_the_audit_needs_is_asked_for_before_a_clip_is_made(store, assets, tmp_path, blender, monkeypatch):
+    video = tmp_path / "ref.mp4"
+    video.write_bytes(b"x")
+    alone = [{"motionId": assets["motionId"]}, {"prompt": "wave"}, {"presetId": "walk_cycle"}, {"videoPath": str(video)}, {"videoPrompt": "a bow"}]
+    for given in alone:
+        with pytest.raises(Problem) as err:
+            DEFN.prepare(store, given)
+        assert (err.value.status, err.value.code) == (422, "MANNEQUIN_REQUIRED")
+        assert DEFN.prepare(store, {**given, "mannequin": "female"})
+    # A clip that brings its own body is shown on that one.
+    assert DEFN.prepare(store, {"motionId": assets["modelId"]})["mannequin"] is None
+
+    def missing(store=None):
+        raise blender_module.NotInstalled("no Blender here")
+
+    monkeypatch.setattr("core_daemon.blender.executable", missing)
+    with pytest.raises(Problem, match="no Blender here"):
+        DEFN.prepare(store, assets)
 
 
 # ---------------------------------------------------------------- what is done about a fault
@@ -207,6 +231,8 @@ def test_rework_without_anything_to_do_is_refused_and_the_run_keeps_waiting(stor
     assert (err.value.status, err.value.code) == (422, "WORKFLOW_BAD_DECISION")
     runtime = WorkflowRuntime.for_store(store)
     run, = runtime.records.runs()
+    while (run := runtime.records.run(run["run_id"]))["status"] == "running":  # the question is there a moment before the status
+        time.sleep(0.02)
     assert run["status"] == "waiting_human" and len(runtime.records.pending_interrupts(run["run_id"])) == 1
 
 
@@ -302,11 +328,27 @@ def test_an_edit_that_lacks_something_is_asked_for_again_and_says_what(store, as
 
 
 def test_without_a_character_the_clip_is_shown_on_the_body_that_was_named_and_delivered_as_it_is(store, assets, blender):
-    alone = {"motionId": assets["motionId"]}
-    missing, _ = drive(store, alone)
-    assert missing["status"] == "failed" and "mannequin" in missing["error"]
-    assert done(drive(store, {**alone, "mannequin": "female"}))["assetId"] == assets["motionId"]
+    alone = {"motionId": assets["motionId"], "mannequin": "female"}
+    assert done(drive(store, alone))["assetId"] == assets["motionId"]
     assert operations(store, "motion_retarget") == []
+
+
+def test_a_health_check_that_broke_down_is_no_verdict_and_the_pictures_are_kept(store, assets, blender, monkeypatch):
+    check, broken = rig_linter.diagnose_asset, [ProductionError("Blender broke down")]
+
+    def diagnose(*args, **options):
+        if broken:
+            raise broken.pop()
+        return check(*args, **options)
+
+    monkeypatch.setattr(rig_linter, "diagnose_asset", diagnose)
+    run, _ = drive(store, assets)
+    assert run["status"] == "failed" and "Blender broke down" in run["error"] and blender.calls == ["audit"]
+    runtime = WorkflowRuntime.for_store(store)
+    runtime.recover(run["run_id"])
+    while (run := runtime.records.run(run["run_id"]))["status"] not in ("completed", "failed"):
+        time.sleep(0.05)
+    assert done((run, []))["passed"] is True and blender.calls == ["audit", "diagnose"]
 
 
 def test_more_clips_are_packed_with_the_first_one(store, assets, blender):

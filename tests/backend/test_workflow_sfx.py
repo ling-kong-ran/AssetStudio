@@ -11,7 +11,7 @@ import pytest
 from sound_designs import PIPE, PLATE, STREAM, changed, one
 
 from core_daemon import vfx_model
-from core_daemon.sound_design import clips, library, make
+from core_daemon.sound_design import clips, files, library, make
 from core_daemon.sound_design import design as planning
 from core_daemon.sound_design.files import RATE, encode_wav, read_wav
 from core_daemon.store import Problem, Store
@@ -244,17 +244,37 @@ def test_a_recording_alone_says_what_is_wanted_and_can_be_used(runtime, store, m
     assert set(state_of(runtime, run)) <= set(steps.SoundState.__annotations__)
 
 
-def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, store, model, tmp_path):
-    run, _ = drive(runtime, "sfx.make", {"prompt": "x", "attachments": [staged(store, "x.wav", b"no sound at all", "audio")]})
-    assert run["status"] == "failed" and "x.wav" in run["error"] and not model.questions
+def film(tmp_path):
     import cv2
 
     video = cv2.VideoWriter(str(tmp_path / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
     for i in range(20):
         video.write(np.full((48, 64, 3), i * 6, np.uint8))
     video.release()
+    return (tmp_path / "clip.mp4").read_bytes()
+
+
+def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, store, model, tmp_path):
+    run, _ = drive(runtime, "sfx.make", {"prompt": "x", "attachments": [staged(store, "x.wav", b"no sound at all", "audio")]})
+    assert run["status"] == "failed" and "x.wav" in run["error"] and not model.questions
     model.answers = [PIPE]
-    run, _ = drive(runtime, "sfx.make", {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", (tmp_path / "clip.mp4").read_bytes(), "video")]})
+    run, _ = drive(runtime, "sfx.make", {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", film(tmp_path), "video")]})
     delivered(store, run)
     assert "REFERENCE at 0 s" in model.task(0)["pictures"] and "recording1" not in model.task(0)["clips"]
     assert any("clip.mp4" in note for note in run["output"]["digest"]["notices"])
+
+
+def test_a_decoder_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "ffmpeg_path", lambda: "ffmpeg")
+    ends = [(-11, b"", b"", False), (0, b"", b"", True), (1, b"", b"Output file does not contain any stream", False)]
+    monkeypatch.setattr(files.run_program, "run", lambda *a, **k: ends.pop(0))
+    model.answers = [PIPE]
+    given = {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", film(tmp_path), "video")]}
+    run, _ = drive(runtime, "sfx.make", given)
+    for left in (1, 0):
+        assert run["status"] == "failed" and "ffmpeg" in run["error"] and not model.questions and len(ends) == left + 1
+        runtime.recover(run["run_id"])
+        while (run := runtime.records.run(run["run_id"]))["status"] not in ("completed", "failed"):
+            time.sleep(0.05)
+    delivered(store, run)
+    assert any("does not contain any stream" in note for note in run["output"]["digest"]["notices"])

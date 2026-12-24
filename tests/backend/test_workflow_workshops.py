@@ -168,13 +168,30 @@ def test_an_agent_that_only_answers_is_not_sent_back(rt, agent) -> None:
     assert done["passed"] is False and done["assetId"] is None and done["reply"] == "你想要哪种材质？" and done["reasons"]
 
 
-def test_a_check_without_a_result_is_not_a_pass_and_costs_no_second_session(rt, agent, save, monkeypatch) -> None:
-    def broken(*_):
-        raise Problem(500, "体检工具坏了")
+def test_a_check_that_broke_down_says_nothing_and_is_repeated_alone(rt, agent, save, monkeypatch) -> None:
+    whole, broken = workshop_steps.WORKSHOPS["motion"], [Problem(409, "窗口没有打开"), RuntimeError("体检工具坏了")]
+
+    def check(*given):
+        if broken:
+            raise broken.pop()
+        return whole.check(*given)
+
+    agent.sessions = [lambda store, _kw: save(store, "bell") and "好了"]
+    monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion", dataclasses.replace(whole, check=check))
+    run = rt.start("motion.tools", {"prompt": "x"})
+    for reason in ("体检工具坏了", "窗口没有打开"):
+        assert reason in finish(rt, run["run_id"], "failed")["error"]
+        rt.recover(run["run_id"])
+    assert _digest(finish(rt, run["run_id"]))["passed"] is True and len(agent.calls) == 1
+
+
+def test_a_result_that_cannot_be_checked_is_not_a_pass_and_costs_no_second_session(rt, agent, save, monkeypatch) -> None:
+    def refuses(*_):
+        raise Problem(422, "这种骨架量不了")
 
     agent.sessions = [lambda store, _kw: save(store, "bell") and "好了"]
     monkeypatch.setitem(workshop_steps.WORKSHOPS, "motion",
-                        dataclasses.replace(workshop_steps.WORKSHOPS["motion"], check=broken))
+                        dataclasses.replace(workshop_steps.WORKSHOPS["motion"], check=refuses))
     done = _digest(finish(rt, rt.start("motion.tools", {"prompt": "x"})["run_id"]))
     assert len(agent.calls) == 1 and done["passed"] is False and done["assetId"]
     assert "没能检查结果" in done["reasons"][0]
@@ -211,6 +228,24 @@ def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     third = agent.calls[2]
     assert third["turn_id"] != first["turn_id"] and third["resume_id_override"] is None
+
+
+def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) -> None:
+    half = []
+
+    def breaks(store, _kw):
+        half.append(save(store, "half a bell"))
+        raise Problem(503, "断线了")
+
+    agent.sessions = [breaks, lambda *_: "好了", lambda store, _kw: save(store, "another bell") and "好了"]
+    run = rt.start("motion.tools", {"prompt": "x"})
+    finish(rt, run["run_id"], "failed")
+    rt.recover(run["run_id"])
+    assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
+    rt.rollback(run["run_id"], node_id="make")
+    wait_for(lambda: len(agent.calls) == 3)
+    finish(rt, run["run_id"])
+    assert [f"asset: {half[0]}" in call["instruction"] for call in agent.calls] == [False, True, False]
 
 
 def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_run_starts(rt, agent, save) -> None:
@@ -439,6 +474,7 @@ def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_on
     from core_daemon.store import Store
 
     monkeypatch.setattr(website_steps, "hindrance", lambda _store: "")  # the desktop app and a signed-in agent
+    monkeypatch.setattr("core_daemon.blender.executable", lambda _store=None: Path("blender"))
 
     def stored(name: str) -> tuple[World, dict[str, Any]]:
         world = World(Store(tmp_path / name))

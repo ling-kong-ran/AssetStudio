@@ -23,6 +23,7 @@ from .scene_design import camera, schema
 from .sound_design import deal, engines, library
 from .sound_design.cues import Moment, cues
 from .store import Problem, Store, inspect_glb_bytes_meta
+from .workflow import procs
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -522,6 +523,7 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, exp
     for gas_name in dict.fromkeys(gas_name for effect in effects for gas_name in design.to_simulate(effect["graph"])):
         gas.png(gas_name)  # simulated now, so that a computer that cannot do it says so in time
 
+    procs.check_stop()  # the last moment before the export counts
     export_auth = paid_export.authorize_export(
         store,
         target=f"scene_{target}",
@@ -558,6 +560,7 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, exp
         clip["bundlePath"] = waves[clip["audioId"]]
 
     for item, effect in zip(items, effects, strict=True):
+        procs.check_stop()
         packed = export_auth.apply_export_bytes(native.package(
             effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
         with zipfile.ZipFile(io.BytesIO(packed)) as files:

@@ -12,7 +12,6 @@ inside of components are named as in tree.expand: instance/node, repeat/0/node.
 from __future__ import annotations
 
 import base64
-import subprocess
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Sequence
@@ -173,7 +172,7 @@ def _do(operation):
 
     try:
         return _browser.call(operation)
-    except (BrowserError, installed_browser.BrowserMissing, subprocess.SubprocessError, OSError) as exc:
+    except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         raise Problem(503, tr("界面没有渲染出来：{reason}", reason=str(exc).splitlines()[0][:180]), code="UI_RENDER") from exc
 
 
@@ -197,23 +196,16 @@ def view(store: Store, document: dict[str, Any], *, check_cancelled: Callable[[]
             return route.fulfill(status=404, body="")
         return route.fulfill(content_type=MIMES[place.suffix], body=place.read_bytes())
 
-    def connect():
-        context = _browser.context()
-        context.route("**/*", answer)
-        page = context.new_page()
-        page.goto(headless.ORIGIN + "/")
-        page.add_script_tag(path=str(headless.script("ui")))
-        return context, page
-
     while not _browser.turn.acquire(timeout=0.5):
         check_cancelled()
     try:
-        context, page = _do(connect)
+        built = headless.script("ui")
+        page = _do(lambda: _browser.page(answer, built))
         try:
             yield View(store, document, page, check_cancelled)
         finally:
             with suppress(Exception):
-                _browser.call(context.close)
+                _browser.call(page.context.close)
     finally:
         _browser.turn.release()
 

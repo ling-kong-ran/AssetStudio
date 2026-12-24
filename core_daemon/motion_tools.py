@@ -197,6 +197,18 @@ def _stitch_contact_sheet(frame_paths: Sequence[Path], labels: Sequence[str], ou
     return out_path
 
 
+def no_mannequin(**about: Any) -> Problem:
+    return Problem(422, tr("该资产不含可见网格，审片需要显式指定 mannequin（female 或 male）"), code="MANNEQUIN_REQUIRED",
+                   extra={**about, "allowed": ["female", "male"]})
+
+
+def lacks_body(meta: dict[str, Any], glb: Path | bytes) -> bool:
+    """Whether an asset is bones alone, which can only be looked at on a mannequin."""
+    from . import motion_edit
+
+    return str(meta.get("category") or "").lower() == "motion_clip" or not motion_edit._load_glb(glb).gltf.get("meshes")
+
+
 def resolve_audit_glb_with_rig(
     store: Store,
     asset_id: str,
@@ -220,17 +232,9 @@ def resolve_audit_glb_with_rig(
         glb_path = store.asset_path(asset_id)
 
     meta = store.asset(asset_id)
-    is_motion_clip = str(meta.get("category") or "").lower() == "motion_clip"
-    doc = motion_edit._load_glb(glb_path)
-    has_meshes = bool(doc.gltf.get("meshes"))
-    if is_motion_clip or not has_meshes:
+    if lacks_body(meta, glb_path):
         if not mannequin:
-            raise Problem(
-                422,
-                tr("该资产不含可见网格，审片需要显式指定 mannequin（female 或 male）"),
-                code="MANNEQUIN_REQUIRED",
-                extra={"assetId": asset_id, "allowed": ["female", "male"]},
-            )
+            raise no_mannequin(assetId=asset_id)
         mannequin_path = production.find_mannequin_glb(mannequin)
         retargeted = motion_edit.retarget_motion(
             glb_path,

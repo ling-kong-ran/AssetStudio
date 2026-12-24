@@ -19,7 +19,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import subprocess
 import sys
 import tempfile
 from typing import Any, Literal, Protocol
@@ -27,6 +26,7 @@ from typing import Any, Literal, Protocol
 import httpx
 import numpy as np
 
+from . import run_program
 from .i18n import tr
 from .store import Problem, Store
 
@@ -287,19 +287,7 @@ class LocalNeuralT2MAdapter:
             req_path.write_text(json.dumps(req_payload, ensure_ascii=False), encoding="utf-8")
             full_cmd = [*cmd, "--request", str(req_path), "--output", str(out_path)]
             try:
-                proc = subprocess.run(
-                    full_cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_s,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise T2MProviderError(
-                    f"Local neural T2M timed out after {timeout_s:.0f}s",
-                    provider=self.id,
-                    status_code=504,
-                ) from exc
+                code, out, err, late = run_program.run(full_cmd, cwd=Path.cwd(), timeout=timeout_s)
             except OSError as exc:
                 raise T2MProviderError(
                     f"Failed to launch local neural T2M process: {exc}",
@@ -307,10 +295,12 @@ class LocalNeuralT2MAdapter:
                     status_code=503,
                 ) from exc
 
-            if proc.returncode != 0:
-                tail = (proc.stderr or proc.stdout or "")[-600:]
+            if late:
+                raise T2MProviderError(f"Local neural T2M timed out after {timeout_s:.0f}s", provider=self.id, status_code=504)
+            if code != 0:
+                tail = (err or out).decode("utf-8", errors="replace")[-600:]
                 raise T2MProviderError(
-                    f"Local neural T2M exited with code {proc.returncode}: {tail}",
+                    f"Local neural T2M exited with code {code}: {tail}",
                     provider=self.id,
                     status_code=502,
                 )

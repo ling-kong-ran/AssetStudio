@@ -1735,6 +1735,15 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "ffmpeg 没有运行完：{reason}": {
+    "text": "ffmpeg 没有运行完：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/sound_design/files.py"
+    ]
+  },
   "fit 为 slice 时要写 slice，其他方式不写": {
     "text": "fit 为 slice 时要写 slice，其他方式不写",
     "files": [
@@ -4490,7 +4499,8 @@
       "mode"
     ],
     "files": [
-      "core_daemon/motion_export.py"
+      "core_daemon/motion_export.py",
+      "core_daemon/workflow/graphs/motion.py"
     ]
   },
   "不支持的棱角样式：{style}": {
@@ -15182,6 +15192,15 @@
       "core_daemon/vfx/stage.py"
     ]
   },
+  "画面渲染组件没有构建成功：{reason}": {
+    "text": "画面渲染组件没有构建成功：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/headless.py"
+    ]
+  },
   "画面里什么都没有": {
     "text": "画面里什么都没有",
     "files": [
@@ -18772,6 +18791,15 @@
     "text": "起点和终点不能相同",
     "files": [
       "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "超过 {seconds} 秒没有完成": {
+    "text": "超过 {seconds} 秒没有完成",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/headless.py"
     ]
   },
   "超过 {seconds} 秒没有画完": {

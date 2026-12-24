@@ -860,6 +860,10 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
     return _submit_or_http(manager, "refine", _run)
 
 
+class NoMovement(ProductionError):
+    """A video gives no movement: it shows no person that can be followed, or this computer has nothing to read it with."""
+
+
 def import_video_motion(
     store: Any, video: Path, *, name: str, foot_lock: bool, source: str = "motion",
     original_filename: str | None = None, digest: str | None = None,
@@ -890,7 +894,9 @@ def import_video_motion(
             data = motion_engine.video_motion_glb(
                 video, foot_lock=foot_lock, backend=backend, root_motion_mode=root_motion_mode
             )
-    except (motion_engine.InsufficientPoseError, motion_mocap.MocapBackendError) as exc:
+    except (motion_engine.InsufficientPoseError, motion_mocap.NotSetUp) as exc:
+        raise NoMovement(str(exc)) from exc
+    except motion_mocap.MocapBackendError as exc:
         raise ProductionError(str(exc)) from exc
     except Exception as exc:
         raise ProductionError(tr("视频动作提取失败，请检查视频清晰度与人物可见性"), str(exc)) from exc

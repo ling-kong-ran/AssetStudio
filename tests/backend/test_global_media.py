@@ -175,13 +175,15 @@ def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypat
         return {"path":"reference.mp4", "media":{"credits":5}}
     monkeypatch.setattr(media, "video", clip)
     monkeypatch.setattr(steps, "_from_video", lambda ctx,s:{"motion":{"source":s["videoPath"]}})
-    state = motion.prepare(store, {"videoPrompt":"vault over a box", "seconds":4})
+    monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: "blender")
+    shown = {"mannequin":"female"}
+    state = motion.prepare(store, {"videoPrompt":"vault over a box", "seconds":4, **shown})
     result = steps.source(state)
     assert result["motion"]["source"] == "reference.mp4" and result["videoMedia"]["credits"] == 5
     assert calls == [{"seconds":4,"task":"motion-reference"}]
     for extra in ({"seconds":7}, {"prompt":"walk"}, {"videoPath":"manual.mp4"}):
         with pytest.raises(Problem):
-            motion.prepare(store, {"videoPrompt":"vault", **extra})
+            motion.prepare(store, {"videoPrompt":"vault", **shown, **extra})
 
 
 def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):

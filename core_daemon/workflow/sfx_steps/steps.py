@@ -100,7 +100,7 @@ def open_sources(state: SoundState) -> dict[str, Any]:
         try:
             source, cut = library.keep(store, Path(row["path"]))
         except Problem as exc:
-            if row["kind"] != "video":
+            if row["kind"] != "video" or exc.status != 422:
                 raise
             out["notices"].append(tr("没能读出视频「{name}」里的声音，只按画面参考：{reason}", name=row["name"], reason=str(exc)))
             continue

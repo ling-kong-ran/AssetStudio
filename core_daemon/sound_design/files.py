@@ -6,7 +6,6 @@ import io
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 from fractions import Fraction
@@ -15,7 +14,12 @@ from pathlib import Path
 import numpy as np
 from scipy import signal
 
+from .. import run_program
+from ..i18n import tr
+from ..store import Problem
+
 RATE = 48000
+FFMPEG_SECONDS = 120
 
 
 def as_frames(audio: np.ndarray) -> np.ndarray:
@@ -126,11 +130,16 @@ def ffmpeg_path() -> str | None:
     return explicit if explicit and Path(explicit).is_file() else shutil.which("ffmpeg")
 
 
-def _ffmpeg(*args: str) -> None:
-    res = subprocess.run([str(ffmpeg_path()), "-hide_banner", "-loglevel", "error", "-y", *args], capture_output=True, timeout=120,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if res.returncode != 0:
-        raise RuntimeError(f"ffmpeg failed (exit {res.returncode}): {res.stderr.decode('utf-8', errors='replace').strip() or 'no message'}")
+def _ffmpeg(folder: Path, *args: str) -> None:
+    """RuntimeError: ffmpeg refused what it was given. Problem: it did not come to an end of its own, which says nothing about that."""
+    try:
+        code, _, err, late = run_program.run([str(ffmpeg_path()), "-hide_banner", "-loglevel", "error", "-y", *args], cwd=folder, timeout=FFMPEG_SECONDS)
+    except OSError as exc:
+        raise Problem(503, tr("ffmpeg 没有运行完：{reason}", reason=exc), code="SOUND_FFMPEG") from exc
+    if late or code < 0 or code >= 0xC0000000:  # a signal, or the status of a crash on Windows
+        raise Problem(502, tr("ffmpeg 没有运行完：{reason}", reason=f"{FFMPEG_SECONDS} s" if late else f"exit {code}"), code="SOUND_FFMPEG")
+    if code != 0:
+        raise RuntimeError(f"ffmpeg failed (exit {code}): {err.decode('utf-8', errors='replace').strip() or 'no message'}")
 
 
 def read_ogg(data: bytes | str | Path) -> tuple[np.ndarray, int]:
@@ -158,7 +167,7 @@ def encode_ogg(audio: np.ndarray, sr: int, quality: int = 6) -> bytes | None:
     with tempfile.TemporaryDirectory(prefix="sfx_ogg_") as tmp:
         src, dst = Path(tmp) / "in.wav", Path(tmp) / "out.ogg"
         src.write_bytes(encode_wav(x, sr, 24))
-        _ffmpeg("-i", str(src), "-c:a", "libvorbis", "-q:a", str(quality), str(dst))
+        _ffmpeg(Path(tmp), "-i", str(src), "-c:a", "libvorbis", "-q:a", str(quality), str(dst))
         return dst.read_bytes()
 
 
@@ -191,6 +200,8 @@ def read(path: Path) -> tuple[np.ndarray, int]:
     for way in (read_ogg, *((_media_foundation,) if sys.platform == "win32" else ()), *((_through_ffmpeg,) if ffmpeg_path() else ())):
         try:
             return way(path)
+        except Problem:
+            raise
         except Exception as exc:  # every decoder has errors of its own; all of them are said when none reads the file
             reasons.append(str(exc))
     raise ValueError("; ".join(reasons))
@@ -199,5 +210,5 @@ def read(path: Path) -> tuple[np.ndarray, int]:
 def _through_ffmpeg(path: Path) -> tuple[np.ndarray, int]:
     with tempfile.TemporaryDirectory(prefix="sound_") as tmp:
         out = Path(tmp) / "out.wav"
-        _ffmpeg("-i", str(path), "-vn", "-c:a", "pcm_s24le", str(out))
+        _ffmpeg(Path(tmp), "-i", str(path.resolve()), "-vn", "-c:a", "pcm_s24le", str(out))
         return read_wav(out)

@@ -21,6 +21,7 @@ import numpy as np
 from .. import shared_files
 from ..i18n import tr
 from ..store import Problem, Store
+from ..workflow import procs
 from . import backdrop, below, clouds, grain, schema, skins, sky, spread, terrain
 from .color import LUMINANCE, of_luminance_one, temperature, written
 from .cover import Cover
@@ -79,7 +80,7 @@ def build(store: Store, set_: dict[str, Any]) -> Built:
     """The files of a set. What was built before is not built again."""
     schema.refuse(schema.set_problems(set_))
     name = digest(set_)
-    with _building:
+    with procs.turn(_building):
         if done := find(store, name):
             return done
         home = folder(store)
@@ -110,6 +111,7 @@ def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
         air = pool.submit(copy_context().run, _sky, store, _said(set_["sky"]), tuple(skins.mean_of(store, set_["ground"]["material"]).tolist()))
         glb, nodes, bounds, notes, rough = _model(store, _said({k: set_.get(k) for k in ("ground", "back", "spread")}))
         raw = air.result()
+    procs.check_stop()
     notes = [*notes, *([name, {}] for name in raw.notes)]
     lights = [_light(row) for row in set_["lights"]]
     if raw.sun:
@@ -171,12 +173,14 @@ def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[l
             notes.append(["no-room", {}])
         elif reach < ends:
             notes.append(["too-small", dict(size=round(2 * half), scale=f"{relief['scale']:g}", far=round(reach))])
+    procs.check_stop()
     nodes, boxes = [dict(name="ground", shadow=True)], [terrain.put(glb, "ground", cover, half, terrain.FADES * half, far)]
     if back:
         nodes.append(dict(name="back", shadow=False))
         boxes.append(backdrop.put(glb, "back", behind.result(), back))
     triangles = 0
     for i, row in enumerate(set_["spread"] or ()):
+        procs.check_stop()
         names, low, high, count = spread.put(glb, f"spread-{i}", store, row, cover.land)
         nodes += [dict(name=name, shadow=True) for name in names]
         boxes.append((low, high))

@@ -11,17 +11,14 @@ import operator
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
-from langgraph.errors import GraphBubbleUp
-
-from ... import designing
+from ... import designing, production
 from ...i18n import tr
 from ...motion_design import clips as library, design as planning, make
 from ...motion_design.rig import STANDARD
 from ...motion_design.schema import LONGEST
-from ...production import ProductionError
 from ...store import Problem
 from .. import gates
-from ..types import Cancelled, InterruptRequest, ResumeDecision
+from ..types import InterruptRequest, ResumeDecision
 
 LOOK = planning.LOOK
 CURRENT = "current"  # the clip of a recorded motion that is to be changed
@@ -109,11 +106,8 @@ def open_sources(state: DesignState) -> dict[str, Any]:
             asset = ctx.kept(f"video:{video['path']}", lambda video=video: make.filmed(store, Path(video["path"]), Path(video["name"]).stem))
             recorded(_free("video", sources), {"assetId": asset["id"]},
                      f"the movement of the person in the attached video {video['name']}, read from its pictures", video["name"])
-        except (Cancelled, GraphBubbleUp):
-            raise
-        except (ProductionError, Problem) as exc:
-            said = exc.user_message if isinstance(exc, ProductionError) else str(exc)
-            notice(tr("没能从「{name}」里读出人的动作，只按画面参考：{reason}", name=video["name"], reason=said))
+        except production.NoMovement as exc:  # any other failure says nothing about the video
+            notice(tr("没能从「{name}」里读出人的动作，只按画面参考：{reason}", name=video["name"], reason=exc.user_message))
     return {**out, "sources": sources, "facts": facts, "notices": notices}
 
 

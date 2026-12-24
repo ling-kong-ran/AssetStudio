@@ -18,14 +18,15 @@ import math
 import os
 from pathlib import Path
 import shlex
-import subprocess
 import sys
 import tempfile
 from typing import Any, Literal, Protocol
 
 import numpy as np
 
+from . import run_program
 from .i18n import tr
+from .workflow import procs
 
 
 class MocapBackendError(RuntimeError):
@@ -35,6 +36,10 @@ class MocapBackendError(RuntimeError):
         super().__init__(message)
         self.backend = backend
         self.status_code = status_code
+
+
+class NotSetUp(MocapBackendError):
+    """This computer has nothing that could read the video. Trying again changes nothing."""
 
 
 @dataclass
@@ -323,11 +328,9 @@ class MediaPipePoseBackend:
             import cv2
             import mediapipe as mp
         except ImportError as exc:
-            raise RuntimeError(
-                tr("缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21")
-            ) from exc
+            raise NotSetUp(tr("缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21"), backend=self.id) from exc
         if not hasattr(mp, "solutions") or not hasattr(mp.solutions, "pose"):
-            raise RuntimeError(tr("当前 mediapipe 缺少 solutions.pose 接口，请确认版本为 0.10.21"))
+            raise NotSetUp(tr("当前 mediapipe 缺少 solutions.pose 接口，请确认版本为 0.10.21"), backend=self.id)
 
         vp = os.fspath(video_path)
         cap = cv2.VideoCapture(vp)
@@ -358,6 +361,7 @@ class MediaPipePoseBackend:
             )
             src_i = 0
             while src_i < max_src and len(raw_frames) < max_frames:
+                procs.check_stop()
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     break
@@ -507,7 +511,7 @@ class GVHMRBackend:
         _ = (max_frames, max_dim, foot_lock)
         cmd, reason = self._resolve_command()
         if cmd is None:
-            raise MocapBackendError(reason, backend=self.id, status_code=503)
+            raise NotSetUp(reason, backend=self.id)
 
         timeout_s = float(os.environ.get("ASSET_STUDIO_GVHMR_TIMEOUT") or "300")
         with tempfile.TemporaryDirectory(prefix="as_gvhmr_") as tmp_str:
@@ -525,19 +529,7 @@ class GVHMRBackend:
                 str(float(max_fps)),
             ]
             try:
-                proc = subprocess.run(
-                    full_cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_s,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise MocapBackendError(
-                    f"GVHMR mocap timed out after {timeout_s:.0f}s",
-                    backend=self.id,
-                    status_code=504,
-                ) from exc
+                code, out, err, late = run_program.run(full_cmd, cwd=Path.cwd(), timeout=timeout_s)
             except OSError as exc:
                 raise MocapBackendError(
                     f"Failed to launch GVHMR backend: {exc}",
@@ -545,10 +537,12 @@ class GVHMRBackend:
                     status_code=503,
                 ) from exc
 
-            if proc.returncode != 0:
-                tail = (proc.stderr or proc.stdout or "")[-600:]
+            if late:
+                raise MocapBackendError(f"GVHMR mocap timed out after {timeout_s:.0f}s", backend=self.id, status_code=504)
+            if code != 0:
+                tail = (err or out).decode("utf-8", errors="replace")[-600:]
                 raise MocapBackendError(
-                    f"GVHMR backend exited with code {proc.returncode}: {tail}",
+                    f"GVHMR backend exited with code {code}: {tail}",
                     backend=self.id,
                     status_code=502,
                 )
@@ -724,15 +718,15 @@ def resolve_backend(backend: str = "auto", root_motion_mode: str = "auto") -> Vi
             status_code=422,
         )
     if world and choice == MediaPipePoseBackend.id:
-        raise MocapBackendError(tr(
+        raise NotSetUp(tr(
             "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，"
             "并用环境变量 {folder} 或 {command} 指定它的位置。", folder="ASSET_STUDIO_GVHMR_DIR", command="ASSET_STUDIO_GVHMR_CMD",
-        ), backend=choice, status_code=503)
+        ), backend=choice)
     if choice != MediaPipePoseBackend.id:
         ok, reason = impl.is_available()
         if not ok:
             if world:
                 reason = tr("保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。",
                             reason=reason, folder="ASSET_STUDIO_GVHMR_DIR", command="ASSET_STUDIO_GVHMR_CMD")
-            raise MocapBackendError(reason, backend=choice, status_code=503)
+            raise NotSetUp(reason, backend=choice)
     return impl

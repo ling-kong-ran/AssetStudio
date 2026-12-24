@@ -204,8 +204,6 @@ def test_a_failure_reaches_the_user_and_leaves_no_recording(monkeypatch, tmp_pat
 
 
 def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monkeypatch):
-    from contextlib import contextmanager
-
     from core_daemon.installed_browser import BrowserMissing
     from core_daemon.vfx import stage
 
@@ -218,11 +216,7 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
                 raise answer
             return answer
 
-    @contextmanager
-    def computing(patience):
-        yield Page()
-
-    monkeypatch.setattr(stage, "computing", computing)
+    monkeypatch.setattr(stage, "computing", lambda work, seconds: work(Page()))
     monkeypatch.setattr(gas, "_card", [])
     first, missing, card, kept = (gas.obstacle() for _ in range(4))
     assert first.code == missing.code == "VFX_GAS" and "closed" in str(first) and "log" not in str(first) and "Chrome" in str(missing)
