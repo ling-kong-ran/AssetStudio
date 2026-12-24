@@ -1,5 +1,7 @@
-"""Blender for the backend tests: whether there is one, and a small program that takes its place."""
+"""Blender for the backend tests: whether there is one, and what takes its place."""
+import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -45,3 +47,22 @@ def install_stand_in(folder: Path, monkeypatch) -> Path:
         program.chmod(0o755)
     monkeypatch.setenv("ASSET_STUDIO_BLENDER", str(program))
     return program
+
+
+def install_session_stand_in(monkeypatch, captures: dict[str, str], preview: Path) -> list[dict]:
+    """Answer the steps of `model_3d` Blender sessions with these pictures and this GLB; returns the requests, as they come."""
+    requests: list[dict] = []
+
+    def run(script, args, **_options) -> str:
+        assert Path(script).name == "blender_session_runner.py"
+        _blend, request, meta = args
+        requests.append(json.loads(Path(request).read_text(encoding="utf-8")))
+        shutil.copyfile(preview, requests[-1]["preview_glb_path"])
+        Path(meta).write_text(json.dumps({
+            "captures": captures, "scene": {}, "baseGlbImport": {"imported": True, "triangles": 1200},
+            "isoCameraFit": {"ok": True, "isoAzimuthDeg": 35.0, "isoElevationDeg": 20.0},
+        }), encoding="utf-8")
+        return ""
+
+    monkeypatch.setattr(blender, "run", run)
+    return requests

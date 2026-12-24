@@ -57,17 +57,17 @@ def test_compact_upload_and_generate_web_are_confined(store: Store, tmp_path: Pa
     secret, job, export = _files(store, tmp_path)
     mcp = create_compact_mcp(store)
     for kwargs in (
-        {"action": "act", "browser_action": "upload", "file_path": str(secret), "params": {"waitSeconds": 0}},
-        {"action": "act", "browser_action": "upload", "params": {"filePath": str(secret), "waitSeconds": 0}},
-        {"action": "generate_web", "file_path": str(secret), "params": {"waitSeconds": 0}},
+        {"action": "act", "provider": "tripo", "browser_action": "upload", "file_path": str(secret), "params": {"waitSeconds": 0}},
+        {"action": "act", "provider": "meshy", "browser_action": "upload", "params": {"filePath": str(secret), "waitSeconds": 0}},
+        {"action": "generate_web", "provider": "tripo", "file_path": str(secret), "params": {"waitSeconds": 0}},
         {"action": "generate_web", "provider": "meshy", "file_path": str(secret), "params": {"waitSeconds": 0}},
     ):
         out = _call(mcp, **kwargs)
         assert not out["ok"], out
         assert "PATH_OUTSIDE_JOB_DIR" in json.dumps(out) or "job directory" in json.dumps(out)
     for path in (job, export):
-        out = _call(mcp, action="act", browser_action="upload", file_path=str(path), params={"waitSeconds": 0})
-        assert out["ok"], out
         for provider in ("tripo", "meshy"):
+            out = _call(mcp, action="act", provider=provider, browser_action="upload", file_path=str(path), params={"waitSeconds": 0})
+            assert out["ok"], out
             out = _call(mcp, action="generate_web", provider=provider, file_path=str(path), params={"waitSeconds": 0})
             assert out["ok"], out

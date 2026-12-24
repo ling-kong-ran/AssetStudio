@@ -364,9 +364,10 @@ def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
             raise RuntimeError(made["error"])
         scored = asyncio.run(_call_mcp_tool(create_compact_mcp(store), "reference_to_3d", {
             "session_id": f"bench_B_{case['id']}",
-            "ref_image_path": case["refSheet"],
+            "ref_4view_path": case["refSheet"],
             "base_glb_path": str(store.asset_path(made["asset"]["id"])),
             "base_source": SITE,
+            "target_length": 1.0,  # a sheet names no size, and the scores do not depend on it
             "construction_views": ["iso"],
             "bake_export": False,
         }))

@@ -9,15 +9,18 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_model_jobs
+from core_daemon import agent_model_jobs, blender
+from core_daemon.fidelity import load_construction_views
 from core_daemon.store import Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import agent_benchmark  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blender_env import install_session_stand_in  # noqa: E402
+from glb_fixture import sample_glb  # noqa: E402
 from joint_fixtures import chest  # noqa: E402
-from test_fidelity import _shape, _sheet, _views  # noqa: E402
+from test_fidelity import _renders, _shape, _sheet, _views  # noqa: E402
 
 
 class Desktop:
@@ -83,29 +86,34 @@ def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, mo
     sheet = _sheet(_views(_shape()), tmp_path / "s.png")
     made = store.import_path(chest(tmp_path / "model.glb"), source="tripo")
     answers = {"provider.login": {"ok": True, "loggedIn": True}, "provider.automate": {"ok": True, "asset": {"id": made["id"]}}}
-    seen: dict = {}
-
-    async def tool(mcp, action, params):
-        seen.update(params, action=action)
-        return seen["answer"]
-
-    monkeypatch.setattr(agent_benchmark, "_call_mcp_tool", tool)
-    seen["answer"] = {"ok": True, "data": {"baseImport": {"triangles": 1200}, "fidelity": {
-        "perView": {"iso": {"overall": 93.0}}, "orthoGeometryScore": 91.0, "reference": {"geometryCeiling": 98.0}}}}
+    renders = _renders(_views(_shape()), tmp_path / "r")
+    captures = {**renders, "iso": renders["side"]}  # what _sheet draws in the iso panel
+    aligned = tmp_path / "aligned.glb"
+    aligned.write_bytes(sample_glb())
+    requests = install_session_stand_in(monkeypatch, captures, aligned)
     case = {"id": "demo", "refSheet": str(sheet)}
     with Desktop(store, answers) as desktop:
         row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-        assert row["status"] == "ok" and row["passed"] and (row["isoOverall"], row["orthoGeometry"], row["ceiling"]) == (93.0, 91.0, 98.0)
+        assert row["status"] == "ok" and row["passed"], row
+        assert row["isoOverall"] >= 90.0 and row["orthoGeometry"] >= 95.0 and row["ceiling"] >= 95.0
         assert row["lod0Triangles"] == 1200
-        assert seen["action"] == "reference_to_3d" and seen["construction_views"] == ["iso"]
-        assert Path(seen["base_glb_path"]) == store.asset_path(made["id"]) and seen["base_source"] == "tripo"
+        assert [Path(r["base_glb_spec"]["baseGlbPath"]) for r in requests] == [store.asset_path(made["id"])]
+        assert load_construction_views(store.root / "blender_sessions" / "bench_B_demo") == ["iso"]
+        assert sum(a["source"] == "tripo" for a in store.list_assets()) == 2, "the download and the aligned model"
         # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
         command = desktop.commands[-1]
         assert (command["type"], command["provider"]) == ("provider.automate", "tripo")
         panel = np.asarray(Image.open(command["imagePath"]).convert("RGB")).astype(int)
         assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
         assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
-        seen["answer"] = {"ok": False, "error": {"message": "Blender is missing"}}
+        captures.update(_renders(_views(_shape(stretch_l=1.3)), tmp_path / "long"))
+        other = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+        assert other["status"] == "ok" and not other["passed"] and other["orthoGeometry"] < row["orthoGeometry"]
+
+        def missing(*_args, **_options):
+            raise blender.NotInstalled("Blender is missing")
+
+        monkeypatch.setattr(blender, "run", missing)
         broken = agent_benchmark.run_row_b(store, case, tmp_path / "out")
         assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
         answers["provider.automate"] = {"ok": False, "code": "GENERATION_FAILED", "error": "the website refused", "submitted": True}

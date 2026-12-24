@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp.server.fastmcp.exceptions import ToolError
 
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -59,6 +60,22 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
             "id": job_id, "status": "succeeded", "result": result,
         }
         assert client.post(status + "/renew", json=owner).status_code == 409
+
+
+@pytest.mark.parametrize("arguments", [
+    {"action": "generate_web", "prompt": "a crate"}, {"action": "act", "browser_action": "click", "params": {"index": 1}},
+    {"action": "open"}, {"action": "snapshot"}, {},
+])
+def test_an_agent_has_to_name_the_website(tmp_path, arguments):
+    """A generation spends the user's credits there, so nothing picks a website for the agent."""
+    store = Store(tmp_path / "store")
+    mcp = create_compact_mcp(store)
+    schema = next(t for t in asyncio.run(mcp.list_tools()) if t.name == "provider_browser").inputSchema
+    assert schema["required"] == ["provider"]
+    for wrong in ({}, {"provider": None}, {"provider": "tripo_web"}):
+        with pytest.raises(ToolError, match=r"(?s)\bprovider\n.*(Field required|'tripo' or 'meshy')"):
+            asyncio.run(mcp.call_tool("provider_browser", {**arguments, **wrong}))
+    assert store.claim("desktop", consumer="provider") is None
 
 
 def test_agents_see_the_websites_they_can_generate_on(tmp_path):

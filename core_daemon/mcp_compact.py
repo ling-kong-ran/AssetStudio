@@ -29,7 +29,10 @@ from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
-from . import agent_skills, blender, frame_notes, mcp_workflows, scenes, sfx_engine, turn_work, ui_vector, vfx_library, vfx_textures
+from . import (
+    agent_skills, blender, frame_notes, mcp_workflows, provider_login, scenes, sfx_engine, turn_work, ui_vector, vfx_library,
+    vfx_textures,
+)
 from .i18n import use_locale
 from .presets import library
 from .publish import bridge_scripts
@@ -1778,7 +1781,6 @@ def create_compact_mcp(
                 saved = agent_skills.record_lesson_from_mcp(store, params, client_name=cname, activity_log=telemetry)
                 return _ok("studio_info", action, {"lesson": saved})
             if action == "providers":
-                from . import provider_login
                 return _ok("studio_info", action, {"providers": provider_login.overview(store)},
                            next_hint="Generate with provider_browser(action='generate_web', provider=id). Needs desktopOnline; "
                                      "loggedIn null means not known yet.")
@@ -3637,7 +3639,7 @@ def create_compact_mcp(
                                     "isoCameraFit": iso_fit_b,
                                 }
                                 if preview_b.is_file():
-                                    rec_b = _import_asset(store, preview_b, source="tripo" if base_source_b.startswith("tripo") else "mcp", parent_id=None,
+                                    rec_b = _import_asset(store, preview_b, source=base_source_b if base_source_b in provider_login.SITES else "mcp", parent_id=None,
                                                           operation={"kind": "reference_to_3d", "method": "base_glb", "baseSource": base_source_b,
                                                                      "sessionId": sid, "overallScore": fid_b.get("overallScore")},
                                                           name=out_name)
@@ -6825,8 +6827,8 @@ def create_compact_mcp(
 
     @server.tool()
     async def provider_browser(
+        provider: Literal["tripo", "meshy"],
         action: Literal["open", "snapshot", "act", "generate_web"] = "snapshot",
-        provider: Literal["tripo", "meshy"] = "tripo",
         browser_action: Literal[
             "click", "double_click", "hover", "type", "fill",
             "upload", "press_key", "scroll", "navigate", "wait", "wait_download",
@@ -6839,6 +6841,7 @@ def create_compact_mcp(
         """Automate authenticated Tripo or Meshy web sessions inside AssetStudio's embedded browser panel.
         Use when the user wants web-UI generation on Tripo or Meshy, or during hybrid component assembly to generate sculpted/organic/irregular 3D component base meshes (GLB) that are then bound via build_game_asset(component_assets=...). Do not use for local Blender/turnaround modeling (use model_3d) or general web browsing.
         Actions: open (open the Tripo or Meshy web panel at an optional URL), snapshot (capture DOM elements and save a local screenshotPath), act (execute browser_action such as click, fill, upload, press_key, scroll, navigate, wait, or wait_download), generate_web (queue automated web prompt/image generation on the selected provider).
+        Generating spends the user's credits on that website: use the provider they named; studio_info(action='providers') tells where they are signed in.
         Skill: provider-browser-3d."""
         async def _run():
             p = dict(params or {})
