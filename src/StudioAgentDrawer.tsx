@@ -331,8 +331,7 @@ export default function StudioAgentDrawer({
       content: text || t("处理已附加的文件"),
       display: displayText,
     };
-    const nextHist = [...messages, userMsg];
-    setMessages(nextHist);
+    setMessages([...messages, userMsg]);
     setBusy(true);
 
     try {
@@ -340,7 +339,7 @@ export default function StudioAgentDrawer({
       const payload = {
         message: text,
         sessionId: sessionIdRef.current,
-        history: nextHist
+        history: messages
           .filter((m) => m.id !== "welcome")
           .slice(-10)
           .map((m) => ({ role: m.role, content: m.content })),

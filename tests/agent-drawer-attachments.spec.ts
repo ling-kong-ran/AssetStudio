@@ -38,3 +38,29 @@ test("附件被拒绝后回到输入框，移除打不开的文件后重试会�
   expect(sent[1].message).toBe("照着做");
   await expect(tray).toHaveCount(0);
 });
+
+test("历史里只有之前说过的话，不会把这一次的要求再带一遍", async ({ page }) => {
+  const sent: { message: string; history: { role: string; content: string }[] }[] = [];
+  await page.route("**/__studio/api/production/ai/agent/turn", (r) => {
+    const body = r.request().postDataJSON() as (typeof sent)[number];
+    sent.push(body);
+    return r.fulfill({ json: { ok: true, turn: {
+      id: `t${sent.length}`, prompt: body.message, status: "completed", events: [], toolLogs: [], result: { reply: "好的", toolLogs: [], workspaceCommands: [] },
+    } } });
+  });
+  await page.goto("/");
+  await expect(async () => {
+    if (!(await page.locator(".as-agent-input-row").isVisible())) await page.keyboard.press("Control+k");
+    await expect(page.locator(".as-agent-input-row")).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  const drawer = page.locator("aside").filter({ has: page.locator(".as-agent-input-row") });
+  for (const [index, text] of ["放一个箱子", "再放一盏灯"].entries()) {
+    await drawer.locator("textarea").fill(text);
+    await drawer.locator(".as-send-btn").click();
+    await expect.poll(() => sent.length).toBe(index + 1);
+    await expect(drawer.getByText("好的", { exact: true })).toHaveCount(index + 1);
+  }
+  expect(sent.map((s) => s.message)).toEqual(["放一个箱子", "再放一盏灯"]);
+  expect(sent[0].history).toEqual([]);
+  expect(sent[1].history).toEqual([{ role: "user", content: "放一个箱子" }, { role: "assistant", content: "好的" }]);
+});
