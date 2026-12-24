@@ -443,10 +443,6 @@
     "one": "{n} kredi",
     "other": "{n} kredi"
   },
-  "{n} 点 / {unit}": {
-    "one": "{n} kredi / {unit}",
-    "other": "{n} kredi / {unit}"
-  },
   "{n} 点 / 月": {
     "one": "{n} kredi / ay",
     "other": "{n} kredi / ay"
@@ -657,7 +653,6 @@
     "other": "Bulut mağazası bakiyesi: {n} kredi"
   },
   "云端余额扣点": "Bulut bakiyesinden düşülür",
-  "云端托管服务价格": "Barındırılan hizmet fiyatları",
   "互动": "Etkileşim",
   "五大资产生产工坊": "Varlık stüdyoları",
   "交互": "Etkileşim",
@@ -1980,7 +1975,6 @@
   "已选这个": "Seçildi",
   "已选项目": "Seçili öğe",
   "已选：{name}": "Seçili: {name}",
-  "已通过自有生图渠道（{channel}，免费）生成，请确认后再开始建模": "Kendi görsel kanalınızla ({channel}, ücretsiz) üretildi, modellemeye başlamadan önce kontrol edin",
   "已配置 ({key})": "Yapılandırıldı ({key})",
   "已采纳": "Kabul edildi",
   "已重做 UI 修改": "UI değişikliği yinelendi",
@@ -2018,7 +2012,6 @@
   "帧批注与 AI 修改轨": "Kare notları ve AI düzenleme kanalı",
   "帧批注轨 · F{frame}": "Kare notları · F{frame}",
   "帧率": "Kare hızı",
-  "帮我画一张四视图（自有 Key 免费）": "Benim için dörtlü görünüm çiz (kendi anahtarınla, ücretsiz)",
   "常用导演指令": "Sık yönetmen komutları",
   "幅度": "Genlik",
   "平滑抖动并防止脚底打滑": "Titremeyi yumuşat ve ayak kaymasını önle",
@@ -2348,7 +2341,6 @@
   "按月": "Aylık",
   "按月 / 按年": "Aylık / Yıllık",
   "按月订阅": "Aylık abonelik",
-  "按次扣减点数；商业授权享点数折扣": "İşlem başına kredi düşülür; Ticari lisans kredi indirimi sağlar",
   "按类别": "Sınıfa göre",
   "按类别生成：": "Sınıfa göre oluştur:",
   "按视口红圈标注修改模型": "Görünümdeki kırmızı daire işaretlerine göre modeli düzenle",
@@ -2367,7 +2359,6 @@
   "排列方向": "Yerleşim yönü",
   "排队中": "Sırada",
   "排队中…": "Sırada…",
-  "接入自有 API Key 不额外扣平台点数。": "Kendi API Key'inizi kullanmak platform kredisi harcamaz.",
   "接入自有 API Key、本机模型或 MCP 扩展将直连对应服务，本地密钥经系统级加密保存。": "Kendi API Key'leriniz, yerel modelleriniz ve MCP uzantılarınız doğrudan bağlanır; anahtarlar yerelde sistem düzeyinde şifrelenerek saklanır.",
   "接入配置": "İstemci kurulumu",
   "接口协议规范": "API protokolü",
@@ -2689,7 +2680,6 @@
   "有直流偏移": "DC ofseti var",
   "有重复指令，请先修改": "Önce yinelenen komutları düzeltin",
   "服务状态": "Hizmet durumu",
-  "服务能力": "Hizmet özelliği",
   "服装试穿": "Kıyafet deneme",
   "朝向 Y ({deg}°)": "Y yönü ({deg}°)",
   "朝向角度 ({unit})": "Yön açısı ({unit})",
@@ -2846,7 +2836,6 @@
   "标准": "Standart",
   "标准矢量": "standart vektör",
   "标准自然行走循环": "Standart doğal yürüme döngüsü",
-  "标准计费": "Standart fiyat",
   "标注特写预览": "Etiketli yakın çekim önizlemesi",
   "标注笔刷": "İşaretleme fırçası",
   "标签": "Etiket",

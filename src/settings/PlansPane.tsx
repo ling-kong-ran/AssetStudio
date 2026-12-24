@@ -6,7 +6,6 @@ import {
   accountErrorText,
   creditPackTag,
   getWebsiteUrl,
-  hostedPriceText,
   isCommercialStatus,
   openLicenceTerms,
   planPrice,
@@ -65,7 +64,6 @@ export default function PlansPane({
   const isCommercial = isCommercialStatus(status);
   const plans = (status.plans ?? []).filter((p) => p.enabled !== false);
   const hasYearly = plans.some((p) => Boolean(p.priceYearly || p.priceGlobalYearly || p.priceYearlyUsd));
-  const hostedPrices = (status.hostedPrices ?? []).filter((h) => h.enabled !== false);
   const creditPacks = (status.creditPacks ?? []).filter((pk) => pk.enabled !== false);
 
   function pickProduct(prod: PendingProduct) {
@@ -461,39 +459,6 @@ export default function PlansPane({
                   </div>
                 );
               })}
-            </div>
-          </SettingsSection>
-        )}
-
-        {hostedPrices.length > 0 && (
-          <SettingsSection
-            title={t("云端托管服务价格")}
-            meta={t("按次扣减点数；商业授权享点数折扣")}
-          >
-            <div className="sw-table-wrap">
-              <table className="sw-table sw-table-compact">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("服务能力")}</th>
-                    <th scope="col">{t("标准计费")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {hostedPrices.map((hp) => (
-                    <tr key={hp.capability}>
-                      <th scope="row">{hostedPriceText(hp, "name")}</th>
-                      <td>
-                        <span className="num">
-                          {t("{n} 点 / {unit}", {
-                            n: formatNumber(hp.credits),
-                            unit: hostedPriceText(hp, "unit"),
-                          })}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           </SettingsSection>
         )}

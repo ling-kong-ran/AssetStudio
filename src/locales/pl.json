@@ -541,12 +541,6 @@
     "many": "{n} kredytów",
     "other": "{n} kredytu"
   },
-  "{n} 点 / {unit}": {
-    "one": "{n} kredyt / {unit}",
-    "few": "{n} kredyty / {unit}",
-    "many": "{n} kredytów / {unit}",
-    "other": "{n} kredytu / {unit}"
-  },
   "{n} 点 / 月": {
     "one": "{n} kredyt / mies.",
     "few": "{n} kredyty / mies.",
@@ -801,7 +795,6 @@
     "other": "Saldo sklepu w chmurze: {n} kredytu"
   },
   "云端余额扣点": "Pobiera z salda w chmurze",
-  "云端托管服务价格": "Ceny usług w chmurze",
   "互动": "Interakcja",
   "五大资产生产工坊": "Studia zasobów",
   "交互": "Interakcja",
@@ -2186,7 +2179,6 @@
   "已选这个": "Wybrano",
   "已选项目": "Wybrany element",
   "已选：{name}": "Wybrano: {name}",
-  "已通过自有生图渠道（{channel}，免费）生成，请确认后再开始建模": "Wygenerowano przez własny kanał obrazów ({channel}, bezpłatnie). Sprawdź wynik przed modelowaniem",
   "已配置 ({key})": "Skonfigurowano ({key})",
   "已采纳": "Zaakceptowano",
   "已重做 UI 修改": "Ponowiono zmianę UI",
@@ -2230,7 +2222,6 @@
   "帧批注与 AI 修改轨": "Notatki klatek i zmiany AI",
   "帧批注轨 · F{frame}": "Notatki klatek · F{frame}",
   "帧率": "Klatki na sekundę",
-  "帮我画一张四视图（自有 Key 免费）": "Narysuj arkusz rzutów (własny klucz, bezpłatnie)",
   "常用导演指令": "Popularne polecenia reżyserskie",
   "幅度": "Amplituda",
   "平滑抖动并防止脚底打滑": "Wygładź drgania i zapobiegaj ślizganiu stóp",
@@ -2572,7 +2563,6 @@
   "按月": "Miesięcznie",
   "按月 / 按年": "Miesięcznie / Rocznie",
   "按月订阅": "Subskrypcja miesięczna",
-  "按次扣减点数；商业授权享点数折扣": "Kredyty pobierane za każde wywołanie; licencja komercyjna daje zniżkę na kredyty",
   "按类别": "Klasa",
   "按类别生成：": "Generuj według klasy:",
   "按视口红圈标注修改模型": "Edytuj model na podstawie zaznaczeń w widoku",
@@ -2591,7 +2581,6 @@
   "排列方向": "Kierunek",
   "排队中": "W kolejce",
   "排队中…": "W kolejce…",
-  "接入自有 API Key 不额外扣平台点数。": "Korzystanie z własnego API Key nie zużywa kredytów platformy.",
   "接入自有 API Key、本机模型或 MCP 扩展将直连对应服务，本地密钥经系统级加密保存。": "Twoje klucze API, modele lokalne i rozszerzenia MCP łączą się bezpośrednio; klucze są szyfrowane lokalnie przez system.",
   "接入配置": "Konfiguracja klienta",
   "接口协议规范": "Protokół API",
@@ -2919,7 +2908,6 @@
   "有直流偏移": "Przesunięcie DC",
   "有重复指令，请先修改": "Popraw powtarzające się polecenia",
   "服务状态": "Stan usługi",
-  "服务能力": "Funkcja",
   "服装试穿": "Przymierzanie ubioru",
   "朝向 Y ({deg}°)": "Kierunek Y ({deg}°)",
   "朝向角度 ({unit})": "Kąt skierowania ({unit})",
@@ -3080,7 +3068,6 @@
   "标准": "Standardowy",
   "标准矢量": "standardowy wektor",
   "标准自然行走循环": "Standardowy cykl chodu",
-  "标准计费": "Cena standardowa",
   "标注特写预览": "Podgląd zbliżenia z opisami",
   "标注笔刷": "Pędzel adnotacji",
   "标签": "Etykieta",

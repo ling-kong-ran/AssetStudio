@@ -28,7 +28,6 @@ function baseStatus(signedIn: boolean, plan = "free", credits = 0) {
     ledger: [],
     plans: [],
     creditPacks: [],
-    hostedPrices: [],
     cloud: { configured: true, offline: false, licence: { valid: signedIn, commercial: isPaid, problem: null } },
   };
 }

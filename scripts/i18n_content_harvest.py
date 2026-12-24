@@ -69,10 +69,9 @@ def harvest() -> None:
     fields("ui_vector.UI_TEMPLATES", ui_vector.UI_TEMPLATES, "name", "category", "desc")
     fields("ui_vector.UI_THEMES", ui_vector.UI_THEMES, "name", "desc")
 
-    # Pricing, credit packs and hosted prices (official drops are cloud presets with their own translations)
+    # Pricing and credit packs (official drops are cloud presets with their own translations)
     fields("commercial.PRICING_PLANS", commercial.PRICING_PLANS, "name", "badge", "description", "billing", "ctaLabel", "highlights")
     fields("commercial.CREDIT_PACKS", commercial.CREDIT_PACKS, "tag")
-    fields("commercial.HOSTED_PRICES", commercial.HOSTED_PRICES, "name", "unit")
 
     # AI channels
     fields("ai/channels.CAPABILITY_GROUPS", channels.CAPABILITY_GROUPS, "label", "desc")

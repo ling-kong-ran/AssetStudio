@@ -611,15 +611,6 @@
   padding-top: var(--sp-4);
 }
 
-.sw-table-compact th,
-.sw-table-compact td {
-  padding: var(--sp-3) var(--sp-4);
-}
-
-.sw-table-compact tbody th {
-  width: 50%;
-}
-
 .sw-pack-pts {
   min-width: 120px;
   white-space: nowrap;

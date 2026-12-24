@@ -176,7 +176,6 @@ test("高风险操作使用行内确认且不弹出浏览器确认框（MCP 令�
     ledger: [],
     plans: [],
     creditPacks: [],
-    hostedPrices: [],
     cloud: { configured: true, offline: false, licence: { valid: true, commercial: true, problem: null } },
   };
 

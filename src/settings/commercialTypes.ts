@@ -3,17 +3,6 @@ import type { VfxGraph } from "../vfx";
 import { getLocale, t, tc } from "../i18n";
 import { BUILD_SITE_CONFIG } from "../siteConfig";
 
-export interface HostedPriceEntry {
-  capability: string;
-  name: string;
-  nameEn?: string;
-  credits: number;
-  unit: string;
-  unitEn?: string;
-  enabled?: boolean;
-  sortOrder?: number;
-}
-
 export interface CommercialStatus {
   account: {
     signedIn: boolean;
@@ -108,7 +97,6 @@ export interface CommercialStatus {
     enabled?: boolean;
     sortOrder?: number;
   }>;
-  hostedPrices?: HostedPriceEntry[];
 }
 
 export type DropKind = "model" | "motion" | "vfx";
@@ -171,11 +159,6 @@ export function planPrice(local?: string | null, global?: string | null): string
 
 export function creditPackTag(pk: CommercialStatus["creditPacks"][number]): string {
   return localizeBilingual(pk.tag, pk.tagEn);
-}
-
-export function hostedPriceText(h: HostedPriceEntry, field: "name" | "unit"): string {
-  const raw = h[field] ?? "";
-  return localizeBilingual(raw, field === "name" ? h.nameEn : h.unitEn);
 }
 
 export function isCommercialStatus(status: CommercialStatus | null | undefined): boolean {

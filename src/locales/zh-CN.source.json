@@ -2063,17 +2063,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "{n} 点 / {unit}": {
-    "text": "{n} 点 / {unit}",
-    "params": [
-      "n",
-      "unit"
-    ],
-    "plural": true,
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "{n} 点 / 月": {
     "text": "{n} 点 / 月",
     "params": [
@@ -3067,12 +3056,6 @@
     "text": "事件",
     "files": [
       "src/director/DirectorInspector.tsx"
-    ]
-  },
-  "云端托管服务价格": {
-    "text": "云端托管服务价格",
-    "files": [
-      "src/settings/PlansPane.tsx"
     ]
   },
   "云絮": {
@@ -13944,12 +13927,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "按次扣减点数；商业授权享点数折扣": {
-    "text": "按次扣减点数；商业授权享点数折扣",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "按类别": {
     "text": "按类别",
     "files": [
@@ -16306,12 +16283,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "服务能力": {
-    "text": "服务能力",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "朝向": {
     "text": "朝向",
     "files": [
@@ -17189,12 +17160,6 @@
     "text": "标准矢量",
     "files": [
       "src/uivector/UiStage.tsx"
-    ]
-  },
-  "标准计费": {
-    "text": "标准计费",
-    "files": [
-      "src/settings/PlansPane.tsx"
     ]
   },
   "标注特写预览": {

@@ -6,7 +6,7 @@ Pricing model:
 - Commercial (monthly or yearly, one plan, no seats): monthly credit allowance, plan-tier presets, and a discount on
   credit prices. Paid cloud assets are only usable online while Commercial is active.
 - Credits (for Commercial subscribers): unlock additional credit-priced paid cloud assets (remembered
-  on the account across renewal, usable only while Commercial is active) and hosted services (/cloud/ai/*).
+  on the account across renewal, usable only while Commercial is active) and pay for exports beyond the monthly allowance.
 """
 from __future__ import annotations
 
@@ -117,16 +117,6 @@ CREDIT_PACKS: tuple[dict[str, Any], ...] = (
     {"id": "pack_350", "credits": 350, "priceUsd": 4.9, "price": "$4.9", "priceGlobal": "$4.9", "tag": "常用加购", "tagEn": "Standard top-up", "enabled": True, "sortOrder": 20},
     {"id": "pack_1000", "credits": 1000, "priceUsd": 11.9, "price": "$11.9", "priceGlobal": "$11.9", "tag": "大额加购", "tagEn": "Bulk top-up", "enabled": True, "sortOrder": 30},
 )
-
-HOSTED_PRICES: tuple[dict[str, Any], ...] = (
-    {"capability": "dialogue", "name": "对话", "nameEn": "Dialogue", "credits": 1, "unit": "次", "unitEn": "call", "enabled": True, "sortOrder": 10},
-    {"capability": "multimodal", "name": "多模态", "nameEn": "Multimodal", "credits": 2, "unit": "次", "unitEn": "call", "enabled": True, "sortOrder": 20},
-    {"capability": "image", "name": "生图", "nameEn": "Image generation", "credits": 4, "unit": "张", "unitEn": "image", "enabled": True, "sortOrder": 30},
-)
-
-# Hosted capabilities this client can call through the cloud today. Its price list shows only these: a price for
-# a service the client cannot reach would sell credits for nothing. The cloud keeps and serves the whole table.
-CLIENT_HOSTED_CAPABILITIES: frozenset[str] = frozenset()
 
 
 def _state_file(store: Store | None) -> Path:
@@ -362,7 +352,6 @@ def cache_cloud_plans(
     plans: list[dict[str, Any]],
     channels: list[dict[str, Any]],
     credit_packs: list[dict[str, Any]] | None = None,
-    hosted_prices: list[dict[str, Any]] | None = None,
     *,
     subscription_open: bool,
 ) -> None:
@@ -372,8 +361,6 @@ def cache_cloud_plans(
     state["cloudPaymentChannels"] = [c for c in channels if isinstance(c, dict)][:10]
     if isinstance(credit_packs, list):
         state["cloudCreditPacks"] = [p for p in credit_packs if isinstance(p, dict)][:20]
-    if isinstance(hosted_prices, list):
-        state["cloudHostedPrices"] = [p for p in hosted_prices if isinstance(p, dict)][:20]
     _write_state(store, state)
 
 
@@ -404,8 +391,6 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
     dynamic_plans: list[dict[str, Any]] = list(configured_plans) if configured_plans else [dict(p) for p in PRICING_PLANS]
     configured_packs = state.get("cloudCreditPacks") or metrics.get("creditPacks") or []
     dynamic_packs: list[dict[str, Any]] = list(configured_packs) if configured_packs else [dict(p) for p in CREDIT_PACKS]
-    configured_hosted = state.get("cloudHostedPrices") or metrics.get("hostedPrices") or []
-    dynamic_hosted: list[dict[str, Any]] = list(configured_hosted) if configured_hosted else [dict(p) for p in HOSTED_PRICES]
     payload = view["licence"]["payload"] or {}
     sync = state.get("cloudSync") or {}
     account = dict(state["account"]) if view["signedIn"] else _default_account()
@@ -449,7 +434,6 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
         "subscriptionOpen": bool(state.get("cloudSubscriptionOpen")),
         "plans": dynamic_plans,
         "creditPacks": dynamic_packs,
-        "hostedPrices": [p for p in dynamic_hosted if p.get("capability") in CLIENT_HOSTED_CAPABILITIES],
         "cloud": {
             "configured": bool(cloud_client.cloud_url()),
             "offline": bool(sync.get("offline")),
@@ -527,7 +511,6 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
         promo_pub = {
             'plans': PRICING_PLANS,
             'creditPacks': CREDIT_PACKS,
-            'hostedPrices': HOSTED_PRICES,
             'activePaymentChannels': [],
             'subscriptionOpen': False,
         }
@@ -544,7 +527,6 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
         "downloads": downloads,
         "plans": promo_pub["plans"],
         "creditPacks": promo_pub["creditPacks"],
-        "hostedPrices": promo_pub["hostedPrices"],
         "activePaymentChannels": promo_pub["activePaymentChannels"],
         "subscriptionOpen": promo_pub["subscriptionOpen"],
         "brand": brand_pub,

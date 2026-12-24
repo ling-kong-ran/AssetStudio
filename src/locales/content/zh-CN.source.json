@@ -254,11 +254,6 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
-  "多模态": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.name"
-    ]
-  },
   "多模态识图接口（OpenAI 兼容）": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
@@ -287,11 +282,6 @@
   "宽厚比例": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
-    ]
-  },
-  "对话": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.name"
     ]
   },
   "导出的作品可永久用于商业项目": {
@@ -362,11 +352,6 @@
   "开通商业授权": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.ctaLabel"
-    ]
-  },
-  "张": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.unit"
     ]
   },
   "成长系统": {
@@ -495,11 +480,6 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
-  "次": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.unit"
-    ]
-  },
   "武器": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -543,11 +523,6 @@
   "环境特效": {
     "sources": [
       "src/library.ts"
-    ]
-  },
-  "生图": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.name"
     ]
   },
   "生图 MCP": {
