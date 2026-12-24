@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ... import planner, vfx_textures
+from ... import planner, vfx_library, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
@@ -19,8 +19,8 @@ DOMAIN = "vfx"
 STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气体")), StageSpec("look", tr("预览与确认")), StageSpec("deliver", tr("交付")))
 KEY_STOPS = frozenset({"confirm"})
 EVERY_STOPS = frozenset({"design", "textures", "confirm"})
-INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments"})
-WORKED_OUT = frozenset({"pictures", "referencesPath", "textures", "effect",
+INPUT = frozenset({"prompt", "graph", "originPreset", "change", "color", "name", "category", "engines", "attachments"})
+WORKED_OUT = frozenset({"pictures", "referencesPath", "textures", "effect", "sealed",
                         "mediaChannel"})  # runs that began before every step looked for its channel itself still have it
 
 
@@ -28,21 +28,21 @@ NODES = (
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
-             writes=("effect", "graph", "plan"), guided=True, skills=(steps.planning.GUIDE,)),
+             writes=("effect", "graph", "sealed", "plan"), guided=True, skills=(steps.planning.GUIDE,)),
     NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="art", by="ai", fn=steps.assets, next="preview", routes=("textures",),
              saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
              apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures,
-             reads=("graph",), writes=("textures",)),
+             reads=("graph", "sealed"), writes=("textures",)),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
              saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览"),
-             reads=("effect", "graph", "plan", "textures"), writes=("preview",)),
+             reads=("effect", "graph", "sealed", "plan", "textures"), writes=("preview",)),
     NodeSpec(id="confirm", label=tr("效果确认"), stage="look", fn=steps.confirm, next="deliver", routes=("design", "deliver", "__end__"),
              saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), review=steps.review_confirm, judge=steps.judge_confirm,
              apply=steps.apply_confirm, route=steps.route, validate_decision=steps.validate_confirm,
-             reads=("effect", "graph", "plan", "preview"), writes=("approved",)),
+             reads=("effect", "graph", "sealed", "plan", "preview"), writes=("approved",)),
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
              redo=tr("重新写出文件"),
-             reads=("effect", "graph", "textures", "approved"), writes=("delivered",)),
+             reads=("effect", "graph", "sealed", "textures", "approved"), writes=("delivered",)),
 )
 
 
@@ -56,6 +56,11 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     from ...vfx import native, schema
 
     completed = inputs.is_completed(raw, INPUT, WORKED_OUT)
+    if raw.get("sealed") is not None:
+        raw = {**raw, **steps.reopened_input(store, raw["sealed"])}
+    origin = raw.get("originPreset")
+    if origin is not None and (not isinstance(origin, str) or not origin.strip() or raw.get("graph") is None):
+        raise _fail(tr("originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供"))
     pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, raw.get("attachments"))
     references = {"pictures": pictures, "referencesPath": inputs.overview(store, pictures)}
     try:
@@ -91,9 +96,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     found = schema.problems(steps.planning.with_blanks(graph)) if isinstance(graph, dict) else [tr("需要对象")]
     if found:
         raise _fail(tr("特效方案不符合格式：{problem}", problem=str(found[0])))
-    data["graph"], data["textures"] = steps.pack(store, graph)
     data["effect"] = {"name": data["name"], "category": category, "color": color or graph["design"]["color"], "description": prompt}
-    return data
+    paid = None if origin is None else vfx_library.paid_origin(origin.strip())
+    if paid is None:
+        return {**data, **dict(zip(("graph", "textures"), steps.pack(store, graph)))}
+    # It stays a paid effect all the way: neither the input nor any step keeps a clear copy of the design.
+    data["effect"]["originPreset"] = paid
+    return {**data, "sealed": steps.sealed_input(store, data["effect"], graph), "textures": {}}
 
 
 def digest(state: State) -> dict[str, Any]:
@@ -108,7 +117,8 @@ def digest(state: State) -> dict[str, Any]:
         "assetId": None, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,
         "notices": (state.get("plan") or {}).get("notices") or [],
-        **({"name": state["effect"]["name"], "category": state["effect"]["category"], "file": delivered["file"],
+        **({"name": state["effect"]["name"], "category": state["effect"]["category"],
+            "originPreset": state["effect"].get("originPreset"), "file": delivered["file"],
             "preview": preview["folder"], "native": [p["target"] for p in delivered["packages"]],
             "packages": [Path(p["path"]).name for p in delivered["packages"]]} if passed else {"native": []}),
     }

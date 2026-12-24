@@ -237,7 +237,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if raw_scene is not None:
         if not raw_scene["actors"] and not raw_scene["items"] and not raw_scene["audioClips"]:
             raise _fail(tr("场景数据至少需要包含一个模型、特效或音频"))
-        return {**base, "sourceMode": "raw", "name": raw_scene["name"], "sceneId": None, "scene": raw_scene}
+        return {**base, "sourceMode": "raw", "name": raw_scene["name"], "sceneId": None, "scene": scenes._protect_scene_for_storage(raw_scene)}
 
     if saved_existing is not None:
         return {**base, "sourceMode": "existing", "name": name or saved_existing["name"], "sceneId": scene_id,
@@ -249,7 +249,8 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("请提供已有场景编号、场景数据，或至少一个模型、特效或音频"))
     _check_named(store, data)
 
-    compose_params = {key: data[key] for key in (*_COMPOSE_LIST_KEYS, *scene_compose.GIVEN) if data.get(key) is not None}
+    compose_params = scenes._protect_scene_for_storage(
+        {key: data[key] for key in (*_COMPOSE_LIST_KEYS, *scene_compose.GIVEN) if data.get(key) is not None})
     if description:
         compose_params["description"] = description
     return {

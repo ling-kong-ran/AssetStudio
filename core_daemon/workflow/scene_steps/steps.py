@@ -175,6 +175,7 @@ def compose(state: State) -> dict[str, Any]:
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     elif mode == "raw":
         raw_scene = copy.deepcopy(state["scene"])
+        scenes.unseal_items(raw_scene["items"])
         saved = scenes.save_scene(
             ctx.store,
             name=name,
@@ -190,6 +191,7 @@ def compose(state: State) -> dict[str, Any]:
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     else:
         params = copy.deepcopy(state.get("composeParams") or {})
+        scenes.unseal_items(params.get("items"))
         # Export happens in the dedicated `export` node after keyframe review, not during compose.
         params.pop("target", None)
         # The effects that an earlier try of this very step made. After a rollback it is another one: that asks for new effects.
@@ -219,7 +221,7 @@ def compose(state: State) -> dict[str, Any]:
     return {
         "sceneId": scene_id,
         "name": name,
-        "scene": scene_data,
+        "scene": scenes._protect_scene_for_storage(scene_data),  # every checkpoint keeps it
         "scenePath": scene_path,
         "counts": counts,
         "composeWarnings": compose_warnings,
@@ -461,7 +463,7 @@ def sample(state: State) -> dict[str, Any]:
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {
-        "scene": scene,
+        "scene": scenes._protect_scene_for_storage(scene),
         "frames": sampled,
         "frameChecks": frame_checks,
         "history": [{
@@ -858,7 +860,7 @@ def edit_frames(state: State) -> dict[str, Any]:
     failed = sum(1 for r in results if not r.get("ok"))
     ctx.log(f"edit_frames: applied={applied} failed={failed}")
     return {
-        "scene": scene,
+        "scene": scenes._protect_scene_for_storage(scene),
         "scenePath": scene_path,
         "counts": counts,
         "pendingEdits": [],

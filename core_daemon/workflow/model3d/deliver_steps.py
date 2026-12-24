@@ -1387,8 +1387,7 @@ def _resolve_arc_source(state: Model3DState, store: Any, out_dir: Path) -> tuple
     asset_id = best.get("assetId") or asm.get("assetId") or state.get("sourceAssetId")
     if asset_id and store is not None:
         staged = out_dir / "source_input.glb"
-        with store.open_asset_path(str(asset_id)) as p:
-            shutil.copyfile(p, staged)
+        shutil.copyfile(store.asset_path(str(asset_id)), staged)  # refuses a paid model: the run works on files in clear
         return staged, str(asset_id),None
 
     raise Problem(422, tr("缺少可供归档的高模 GLB 文件"))

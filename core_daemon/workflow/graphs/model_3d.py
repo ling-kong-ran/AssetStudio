@@ -216,6 +216,11 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("请写一句话描述要做什么，或者给一张概念图"))
     if kind in ("edit", "model") and not data.get("sourceAssetId"):
         raise _fail(tr("局部修改和导入模型需要给出原模型"))
+    if data.get("sourceAssetId") and store.is_protected(str(data["sourceAssetId"])):
+        # Every step works on files of the run, and the packages at its end are such files too: none of them is sealed.
+        raise Problem(409, tr("「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，"
+                              "所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。",
+                              name=store.asset(str(data["sourceAssetId"]))["name"]), code="PROTECTED_ASSET")
     if data.get("sourceAssetId"):
         store.check_asset_access(str(data["sourceAssetId"]))
     if kind == "edit" and not data.get("parts"):
