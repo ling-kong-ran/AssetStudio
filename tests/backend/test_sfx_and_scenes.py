@@ -1,10 +1,14 @@
 import asyncio
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import planner, sfx_master
+from core_daemon import planner, sfx_engine, sfx_judge, sfx_layering, sfx_master
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
+from core_daemon.workflow.graphs import sfx as sfx_graph
 
 
 TOKEN = "t" * 32
@@ -62,6 +66,95 @@ def test_audio_generate_explicit_and_planner_backed(tmp_path, monkeypatch):
         planned = client.post("/audio/generate", json={"prompt": "anything at all", "category": "sfx"})
         assert planned.status_code == 200 and planned.json()["audio"]["soundClass"] == "pickup"
         assert len(client.get("/audio").json()["audio"]) == 5
+
+
+@pytest.mark.parametrize("source, env, code, says", [
+    ("library", {}, "SFX_NO_SOURCE", sfx_layering.LIBRARY_ENV),
+    (None, {sfx_engine.SOURCES_ENV: ""}, "SFX_NO_SOURCE", "WAV"),
+    (None, {sfx_engine.SOURCES_ENV: "recipe, recipes"}, "SFX_SOURCES_CONFIG", "recipes"),
+    (None, {sfx_judge.MODE_ENV: "model"}, "SFX_JUDGE_FAILED", "Gemini"),
+])
+def test_a_sound_is_planned_only_when_it_can_be_made_and_heard_here(tmp_path, monkeypatch, source, env, code, says):
+    """The model is paid for the plan, so everything that would stop the sound afterwards is asked before."""
+    for name in (sfx_engine.SOURCES_ENV, sfx_judge.MODE_ENV, sfx_layering.LIBRARY_ENV):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: {"protocol": "openai"})
+    monkeypatch.setattr(planner, "plan_sound", lambda *a, **k: pytest.fail("planned"))
+    store = Store(tmp_path)
+    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        for route in ("/production/sfx/synthesize", *(() if source else ("/audio/generate",))):
+            res = client.post(route, json={"prompt": "a step", **({"source": source} if source else {})})
+            assert res.status_code == 503 and res.json()["code"] == code and says in res.json()["detail"], (route, res.text)
+    said = asyncio.run(create_compact_mcp(store).call_tool("sfx", {"action": "synthesize", "prompt": "a step", **({"source": source} if source else {})}))
+    error = json.loads((said[0] if isinstance(said, tuple) else said)[0].text)["error"]
+    assert error["details"]["code"] == code and says in error["message"]
+    with pytest.raises(Problem) as refused:
+        sfx_graph.prepare(store, {"prompt": "a step", "source": source})
+    assert refused.value.code == code and says in str(refused.value)
+
+
+def test_an_unknown_name_in_the_list_of_sources_is_said_where_they_are_listed(tmp_path, monkeypatch):
+    monkeypatch.setenv(sfx_engine.SOURCES_ENV, "recipe,procedural")
+    with TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as client:  # the daemon starts all the same
+        for route in ("/production/sfx/classes", "/production/sfx/status"):
+            res = client.get(route)
+            assert res.status_code == 503 and res.json()["code"] == "SFX_SOURCES_CONFIG"
+            assert all(name in res.json()["detail"] for name in (sfx_engine.SOURCES_ENV, "procedural", "recipe, layered"))
+        assert client.get("/production/sfx/library").status_code == 200
+        monkeypatch.setenv(sfx_engine.SOURCES_ENV, "")
+        assert client.get("/production/sfx/status").json()["sources"] == []
+
+
+@pytest.mark.parametrize("name, value, says", [(sfx_judge.MODE_ENV, "model", "Gemini"), (sfx_engine.SOURCES_ENV, "recipes", "recipes")])
+def test_a_scene_edit_is_not_planned_while_its_sounds_could_not_be_made(tmp_path, monkeypatch, name, value, says):
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: {"protocol": "openai"})
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: pytest.fail("planned"))
+    with TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as client:
+        res = client.post("/production/scene/ai-frame-edit", json={"instruction": "a blade passes", "frame": 3, "durationFrames": 60, "items": []})
+        assert res.status_code == 503 and says in res.json()["detail"]
+
+
+@pytest.mark.parametrize("cause", [Problem(503, "the judge gave no answer", code="SFX_JUDGE_FAILED"), OSError("disk full")])
+def test_a_planned_scene_edit_comes_back_when_its_sound_fails(tmp_path, monkeypatch, cause):
+    """Sent again with the plan, the edit is not paid for twice."""
+    planned = []
+    monkeypatch.delenv(sfx_judge.MODE_ENV, raising=False)
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: planned.append(1) or [
+        {"targetId": "hero", "field": "speed", "op": "set", "value": 2},
+        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 3}}])
+    synthesize = sfx_engine.synthesize
+    broken = lambda *a, **k: (_ for _ in ()).throw(cause)  # noqa: E731
+    scene = {"instruction": "faster, and a blade passes", "frame": 3, "durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}
+    store = Store(tmp_path)
+
+    def right(edit):
+        return edit["actorPatches"] == [{"id": "hero", "speed": 2.0}] and [row["name"] for row in edit["audioToAdd"]] == ["Whoosh"]
+
+    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        monkeypatch.setattr(sfx_engine, "synthesize", broken)
+        refused = client.post("/production/scene/ai-frame-edit", json=scene)
+        assert refused.status_code == (503 if isinstance(cause, Problem) else 500) and str(cause) in refused.json()["detail"]
+        assert refused.json().get("code") == getattr(cause, "code", None)
+        again = client.post("/production/scene/ai-frame-edit", json={**scene, "patches": refused.json()["patches"]})
+        assert again.json()["patches"] == refused.json()["patches"]  # it failed once more
+        monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
+        done = client.post("/production/scene/ai-frame-edit", json={**scene, "patches": again.json()["patches"]})
+        assert done.status_code == 200 and right(done.json()) and len(planned) == 1
+
+    server = create_compact_mcp(store)
+
+    def call(action, params):
+        answer = asyncio.run(server.call_tool("scene", {"action": action, "params": params}))
+        return answer[1] if isinstance(answer, tuple) else json.loads(answer[0].text)
+
+    monkeypatch.setattr(sfx_engine, "synthesize", broken)
+    refused = call("ai_frame_edit", scene)
+    monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
+    done = call("apply_patches", {**scene, "patches": refused["error"]["details"]["patches"]})
+    assert right(done["data"]) and len(planned) == 2
 
 
 def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):

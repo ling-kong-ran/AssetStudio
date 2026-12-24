@@ -186,6 +186,9 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
 
   await openDirector(page);
 
+  // An empty marker says what helps now.
+  await expect(page.getByLabel(/^骑士·脚步 #2 .*没有能生成它的音源，可以导入 WAV 文件$/)).toHaveCount(1);
+
   // Filled clips and unfilled cues pack without overlapping.
   const boxes = await page.locator(".dr.sd .tl-lane .clip.sfx").evaluateAll((els) =>
     els.map((e) => {

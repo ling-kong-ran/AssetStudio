@@ -42,8 +42,7 @@ export function filledCueKeys(raw: unknown): Array<{ startFrame: number; soundCl
 export function unfilledLabel(reason: string): string {
   switch (reason) {
     case "gate_failed": return t("生成的声音没有通过技术检查");
-    case "no_sources": return t("音源库里没有这一类的素材");
-    case "no_source": return t("还没有可用的音源，音效库将由服务器下发");
+    case "no_source": return t("现在没有能生成它的音源，可以导入 WAV 文件");
     default: return t("生成失败");
   }
 }

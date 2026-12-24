@@ -672,7 +672,8 @@ def video_motion_glb(
     )
     if mode_norm == "world" and not has_world_roots:
         raise motion_mocap.MocapBackendError(
-            tr("动捕结果里没有人物走过的路线，无法保留真实位移（world）"), backend=mocap_backend.id, status_code=502)
+            tr("动捕结果里没有人物走过的路线，无法保留真实位移（world）。请检查 GVHMR 输出的 transl，或者换一种根位移模式（rootMotionMode）重新开始。"),
+            backend=mocap_backend.id, status_code=502)
     default_corr = "world-metric" if has_world_roots else "relative-hips"
     lo, hi, report = motion_quality.assess(
         raw_times,

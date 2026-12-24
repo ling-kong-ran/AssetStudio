@@ -17,6 +17,11 @@ from .store import Problem, Store, inspect_glb_meta
 
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
 COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target", "leaveOut"})
+# Nothing here works on these. They go into the scene as they were sent, as when it is saved.
+_AS_SENT = ("defaultName", "audioCues", "customAssets", "selectedId", "bindingModes", "audioLinks")
+# Of a row: for the request alone, or written with the design by whoever opens or stores it.
+_NOT_SENT = frozenset({"prompt", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
+_PREVIEW = ("previewOnly", "previewWatermarked")
 
 
 def _text(value, field: str) -> str:
@@ -57,7 +62,8 @@ def _rows(params, key, ids, ref, prefix, length, single=None):
 
 
 def _base(row, default_name):
-    return {"id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
+    return {**{key: value for key, value in row.items() if value is not None and key not in _NOT_SENT},
+            "id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
             "startFrame": row["startFrame"]}
 
 
@@ -184,6 +190,14 @@ def _handing_back(rows, kept):
 
 def _in_words(row) -> bool:
     return row.get("vfx") is None and row.get("assetId") is None
+
+
+def _behind_preview(row):
+    """The account may open by now what was placed as a preview: such a row names the preset it came from, like any other
+    row that names one. Its own design is that of the preview."""
+    if not row.get("originPreset") or not any(row.get(key) for key in _PREVIEW):
+        return row
+    return {**{key: value for key, value in row.items() if key not in (*_PREVIEW, "vfx", scenes.WITHHELD)}, "assetId": row["originPreset"]}
 
 
 def _undrawn(row) -> dict[str, str]:
@@ -366,8 +380,9 @@ def _check_words(row) -> None:
         raise Problem(422, tr("一个特效最多 {limit} 个外部点，这里绑定了 {count} 个", limit=schema.MAX_POINTS, count=len(points)), code="VFX_INPUT")
 
 
-def _effects(store, rows, actors, fps, target, keep):
-    """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`)."""
+def _effects(store, rows, shown, actors, fps, target, keep):
+    """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`).
+    `shown`: the designs of what was placed as a preview, by the id of the row; None for one an agent was not shown."""
     from . import vfx_library
     from .vfx import api as vfx_api, design, gas, item as vfx_item, schema
 
@@ -412,6 +427,8 @@ def _effects(store, rows, actors, fps, target, keep):
         notes.extend(said)
         if item.get("unavailable"):
             continue
+        if item["id"] in shown and shown[item["id"]] != item["vfx"]:
+            notes.append({"assetId": item["assetId"], "status": "replaced", "code": "VFX_PREVIEW", "message": scenes.replaced_previews([item["name"]])})
         if loose := loose_points(item):
             notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
                           "message": scene_director.loose_points(item["name"], loose)})
@@ -461,13 +478,20 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     except (TypeError, ValueError, OverflowError) as exc:
         raise Problem(422, tr("相机参数无效。")) from exc
     look = {"fps": fps, "durationFrames": length, "camera": camera, "environment": scene_director._environment(params)}
-    rows = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
-    own = rows[:len(params.get("items", []))]  # without those `vfxIds` names
+    sent = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
+    for row in sent:
+        if row.get("vfx") is None and not row.get("originPreset"):
+            for key in _PREVIEW:  # says something about a design that is not in the row
+                row.pop(key, None)
+    own = sent[:len(params.get("items", []))]  # without those `vfxIds` names
+    rows = [_behind_preview(row) for row in sent]
+    shown = {row["id"]: row.get("vfx") for row, named in zip(sent, rows) if named is not row}
+    scenes.refuse_withheld(rows)
     if target:
-        scene_director.check_complete({"items": rows}, target, params.get("leaveOut"))
+        scene_director.check_complete({"items": rows, "audioClips": audio, "audioCues": params.get("audioCues")}, target, params.get("leaveOut"))
     kept: dict[str, Any] = {}
     with _handing_back(own, kept):
-        items, notes = _effects(store, rows, actors, fps, target, lambda: keep(own) if keep else None)
+        items, notes = _effects(store, rows, shown, actors, fps, target, lambda: keep(own) if keep else None)
         return _saved(store, params, title, actors, radii, items, notes, audio, look, kept)
 
 
@@ -489,8 +513,8 @@ def _saved(store, params, title, actors, radii, items, effect_notes, audio, look
         distance = max(2.8, extent[0] * 1.9, extent[1] * 3.1) + extent[2]
         camera.update(position=[x, y + distance * .25, z + distance], target=[x, y, z])
     scene = {
-        "name": title, "actors": actors, "items": items, "audioClips": audio,
-        "selectedId": items[0]["id"] if items else None, "customAssets": [], **look,
+        "selectedId": items[0]["id"] if items else None, "customAssets": [], **{key: params[key] for key in _AS_SENT if key in params},
+        "name": title, "actors": actors, "items": items, "audioClips": audio, **look,
     }
     try:
         encoded = json.dumps(scene, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

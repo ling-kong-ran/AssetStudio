@@ -65,6 +65,7 @@ def _node(
         judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None),
         route=route or getattr(module, f"route_{node_id}", None),
+        validate_decision=getattr(module, f"validate_{node_id}", None),
         reads=reads,
         writes=writes,
     )
@@ -151,7 +152,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise _fail(str(exc)) from exc
     source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
-    sfx_engine.usable_sources(source)
+    sfx_engine.ready(store, source)
 
     if raw_class:
         try:
@@ -237,7 +238,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if raw_layers is not None and not isinstance(raw_layers, Mapping):
         raise _fail(tr("分层覆写配置必须是对象"))
     layers = dict(raw_layers) if isinstance(raw_layers, Mapping) else None
-    if source:
+    if source or raw_class:  # what a model planned can still be changed at the plan
         sfx_engine.check_sources(source, cid, norm_mat, norm_wt, layers=layers, params=params)
 
     name = str(data.get("name") or "").strip()[:64] or sfx_classes.label(cid)

@@ -506,7 +506,7 @@ def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_acco
     assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.plan_rain"]
 
 
-def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_exported(subscriber, designs, monkeypatch):
+def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_from_the_store(subscriber, designs, monkeypatch):
     """The scene's own copy of a paid design may have been changed; it is never replaced by the design of the shop."""
     from core_daemon import scenes
 
@@ -524,9 +524,9 @@ def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_exported(
         assert err.value.code == "ONLINE_REQUIRED" and "Rain" in str(err.value)
     scenes.open_effects(items)
     assert items[0]["vfx"]["layers"][0]["name"] == "changed by the user" and "unavailable" not in items[0]
-    with pytest.raises(Problem) as err:
-        scenes.open_effects([{**item, "previewOnly": True}])
-    assert err.value.status == 402 and err.value.code == "NOT_ENTITLED" and "Rain" in str(err.value)
+    preview = {**item, "previewOnly": True}
+    notes = scenes.open_effects([preview])
+    assert preview["vfx"] == designs["plan_rain"]["graph"] and "previewOnly" not in preview and "Rain" in notes[0]
 
 
 def test_compose_signed_out_or_offline_keeps_the_references_and_still_succeeds(client, stranger, monkeypatch):

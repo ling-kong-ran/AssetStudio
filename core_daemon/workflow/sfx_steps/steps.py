@@ -16,7 +16,7 @@ import shutil
 from pathlib import Path
 from typing import Annotated, Any, Literal, Mapping, TypedDict
 
-from ... import planner, sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality
+from ... import sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
@@ -117,23 +117,9 @@ def _safe_stem(name: str) -> str:
     return sfx_master.round_robin_names(name or "sfx", 1)[0].removesuffix("_01") or "sfx"
 
 
-def _resolve_class_spec(state: Mapping[str, Any], *, store: Any = None) -> tuple[str, str, str]:
-    raw_class = str(state.get("soundClass") or "").strip()
-    prompt = str(state.get("prompt") or "").strip()
-    material = state.get("material")
-    weight = state.get("weight")
-    if not raw_class:
-        if not prompt:
-            raise Problem(422, tr("请选择声音类别或描述要生成的声音"), code="WORKFLOW_BAD_INPUT")
-        try:
-            planned = planner.plan_sound(prompt, store=store)
-        except planner.PlannerValidationError as exc:
-            raise Problem(422, exc.user_message, code="WORKFLOW_BAD_INPUT") from exc
-        raw_class = planned["soundClass"]
-        material = material if material is not None else planned["material"]
-        weight = weight if weight is not None else planned["weight"]
+def _resolve_class_spec(state: Mapping[str, Any]) -> tuple[str, str, str]:
     try:
-        return sfx_classes.normalize(raw_class, material, weight)
+        return sfx_classes.normalize(state["soundClass"], state.get("material"), state.get("weight"))
     except sfx_classes.InvalidSoundSpecError as exc:
         raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
 
@@ -458,7 +444,7 @@ def _collect_revise_note(decision: ResumeDecision) -> str:
 def design(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
-    cid, mat, wt = _resolve_class_spec(state, store=ctx.store)
+    cid, mat, wt = _resolve_class_spec(state)
     params = sfx_layering.clamp_params(state.get("params"))
     variations = max(MIN_VARIATIONS, min(MAX_VARIATIONS, int(state.get("variations") or DEFAULT_VARIATIONS)))
     raw_fmt = state.get("format")
@@ -575,23 +561,38 @@ def review_design(state: State) -> InterruptRequest:
     }
 
 
+def _makeable(state: Mapping[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
+    """The sound to make. One that no source can make is refused: checked before a question is closed (`validate_*`), so
+    that it stays open for another answer."""
+    cid, mat, wt = _resolve_class_spec(state)
+    params = sfx_layering.clamp_params(state.get("params"))
+    sfx_engine.check_sources(state.get("source"), cid, mat, wt, layers=state.get("layers"), params=params)
+    return cid, mat, wt, params
+
+
+def _changes(state: Mapping[str, Any], decision: ResumeDecision) -> dict[str, Any]:
+    """What an answer changes, with the plan it leads to."""
+    tweaks = _apply_form_tweaks(state, decision.get("formValues"))
+    if not tweaks:
+        return {}
+    merged = {**state, **tweaks}
+    cid, mat, wt, params = _makeable(merged)
+    return {**tweaks, "plan": _build_plan(cid, mat, wt, params, int(merged.get("variations") or DEFAULT_VARIATIONS),
+                                          str(merged.get("format") or "wav"))}
+
+
+def validate_design(decision: ResumeDecision, state: State) -> None:
+    if not _changes(state, decision):
+        _makeable(state)
+
+
 def judge_design(state: State) -> ResumeDecision:
     return {"action": "approve"}
 
 
 def apply_design(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
-    tweaks = _apply_form_tweaks(state, decision.get("formValues"))
-    if not tweaks:
-        return {"history": [{"node": "design", "decision": "approve"}]}
-    merged = {**state, **tweaks}
-    cid, mat, wt = _resolve_class_spec(merged)
-    params = sfx_layering.clamp_params(merged.get("params"))
-    variations = int(merged.get("variations") or DEFAULT_VARIATIONS)
-    fmt = str(merged.get("format") or "wav")
-    sfx_engine.check_sources(merged.get("source"), cid, mat, wt, layers=merged.get("layers"), params=params)
-    tweaks["plan"] = _build_plan(cid, mat, wt, params, variations, fmt)
-    tweaks["history"] = [{"node": "design", "decision": "approve", "edited": sorted(tweaks.keys())}]
-    return tweaks
+    tweaks = _changes(state, decision)
+    return {**tweaks, "history": [{"node": "design", "decision": "approve", **({"edited": sorted(tweaks)} if tweaks else {})}]}
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +620,7 @@ def synthesize(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
 
-    sound_class, material, weight = _resolve_class_spec(state, store=ctx.store)
+    sound_class, material, weight = _resolve_class_spec(state)
     prompt = str(state.get("prompt") or "").strip()
     feedback = str(state.get("feedback") or "").strip()
     description = f"{prompt} ({feedback})" if prompt and feedback else (prompt or feedback)
@@ -965,6 +966,11 @@ def review_audition(state: State) -> InterruptRequest:
     }
 
 
+def validate_audition(decision: ResumeDecision, state: State) -> None:
+    if decision.get("action") in ("revise", "replan"):
+        _changes(state, decision)
+
+
 def judge_audition(state: State) -> ResumeDecision:
     """Pure unattended judge (no context, no IO): pick the best variant reaching the bar, else request revise."""
     variants = list(state.get("variants") or [])
@@ -993,10 +999,9 @@ def apply_audition(state: State, decision: ResumeDecision) -> dict[str, Any]:
 
     if action in ("revise", "replan"):
         note = _collect_revise_note(decision)
-        tweaks = _apply_form_tweaks(state, decision.get("formValues"))
         if rework_count < max_rework:
-            update: dict[str, Any] = {
-                **tweaks,
+            return {
+                **_changes(state, decision),
                 "reworkCount": rework_count + 1,
                 "feedback": note or state.get("feedback") or "",
                 "history": [
@@ -1009,18 +1014,6 @@ def apply_audition(state: State, decision: ResumeDecision) -> dict[str, Any]:
                     }
                 ],
             }
-            if tweaks:
-                merged = {**state, **tweaks}
-                cid, mat, wt = _resolve_class_spec(merged)
-                update["plan"] = _build_plan(
-                    cid,
-                    mat,
-                    wt,
-                    sfx_layering.clamp_params(merged.get("params")),
-                    int(merged.get("variations") or DEFAULT_VARIATIONS),
-                    str(merged.get("format") or "wav"),
-                )
-            return update
 
         # Rework cap reached: deliver the best variant seen across all rounds with passed=False and a doubt.
         pool = list(variants)

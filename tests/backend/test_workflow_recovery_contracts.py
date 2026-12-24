@@ -102,7 +102,7 @@ def test_a_failure_after_the_picture_arrived_stays_unresolved(ctx, channel):
 def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeypatch):
     asked = []
 
-    def edit(store, payload):
+    def edit(store, payload, **_):
         asked.append(payload["instruction"])
         if payload["instruction"] == "broken":
             raise Problem(500, "x")
@@ -124,6 +124,40 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
         with pytest.raises(Problem):
             review("broken")
     assert asked[2:] == ["broken", "broken"]
+
+
+def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monkeypatch):
+    """The model is paid once, however often what follows it has to be tried."""
+    from core_daemon import planner, sfx_engine
+
+    asked, made = [], []
+    monkeypatch.delenv("ASSET_STUDIO_SFX_JUDGE", raising=False)
+
+    def plan(instruction, *a, **k):
+        asked.append(instruction)
+        if len(asked) == 1:
+            raise planner.PlannerTimeoutError("no answer")
+        return [{"targetId": "hero", "field": "speed", "op": "set", "value": 2},
+                {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30}}]
+
+    def synthesize(store, **spec):
+        made.append(spec["name"])
+        if len(made) == 1:
+            raise Problem(503, "the judge gave no answer", code="SFX_JUDGE_FAILED")
+        return {"audio": {"id": "tone", "name": "Whoosh", "url": "/audio/tone/file", "durationSec": 1, "category": "sfx", "gate": {"pass": True}}}
+
+    monkeypatch.setattr(planner, "plan_scene_edit", plan)
+    monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
+    state = {"scene": {"durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}, "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
+    monkeypatch.setattr(scene_steps.scenes, "save_scene", lambda *a, **k: None)
+    with pytest.raises(planner.PlannerTimeoutError):
+        scene_steps.edit_frames(state)
+    with pytest.raises(Problem, match="no answer"):
+        scene_steps.edit_frames(state)
+    for _ in range(2):  # and a restart after the edit makes nothing twice
+        done = scene_steps.edit_frames(state)["scene"]
+        assert done["actors"][0]["speed"] == 2 and [clip["audioId"] for clip in done["audioClips"]] == ["tone"]
+    assert asked == ["faster"] * 2 and made == ["Whoosh"] * 2
 
 
 def test_motion_step_keys_follow_their_inputs():

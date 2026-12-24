@@ -289,7 +289,7 @@ def unity(tmp_path, clips, monkeypatch):
         output.write_bytes(b"fbx of " + ident.encode())
         return {}
 
-    monkeypatch.setattr(publish, "editor_path", lambda kind, store=None: str(tmp_path / "6000.0.1f1" / "Editor" / "Unity"))
+    monkeypatch.setattr(publish, "editor_path", lambda kind, store: str(tmp_path / "6000.0.1f1" / "Editor" / "Unity"))
     monkeypatch.setattr(publish, "blender_worker", convert)
     monkeypatch.setattr(publish, "run", game.run)
     game.hero = _set(game.library, game.library.specs(idle="idle"))

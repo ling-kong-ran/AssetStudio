@@ -325,8 +325,18 @@ def preflight_export(
     it will cost overage credits (returns cost=0 silently when inside quota or non-paid). `items` are scene items."""
     from .. import scenes
 
+    def leaves(item: dict[str, Any]) -> dict[str, Any]:
+        # The export fetches the design behind a preview, or one that could not be opened before (scenes.open_effects), so
+        # this asks about that one. A free one has no origin then.
+        baked, origin = scenes.bake_item(item), item.get("originPreset")
+        preview = item.get("previewOnly") or item.get("previewWatermarked")
+        if not origin or not (preview or baked["graph"] is None and not item.get("vfxProtected")):
+            return baked
+        return {**{key: baked[key] for key in ("id", "assetId") if key in baked},
+                **({"originPreset": origin} if preset_store.is_paid_preset(origin) else {})}
+
     all_assets = list(asset_ids)
-    all_vfx = [scenes.bake_item(item) for item in items]
+    all_vfx = [leaves(item) for item in items]
     if scene_id:
         saved = scenes.get_scene(store, scene_id, reveal=True)
         sc = saved.get("scene") or {}
@@ -335,7 +345,7 @@ def preflight_export(
                 all_assets.append(str(actor["assetId"]))
         for item in sc.get("items") or []:
             if isinstance(item, dict):
-                all_vfx.append(scenes.bake_item(item))
+                all_vfx.append(leaves(item))
     auth = authorize_export(
         store,
         target=target,

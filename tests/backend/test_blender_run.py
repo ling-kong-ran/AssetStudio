@@ -427,7 +427,7 @@ def test_import_and_publishing_keep_the_reason_and_the_kind(tmp_path, monkeypatc
         model_import.convert_model_to_glb(source, tmp_path / "out.glb")
     assert caught.value.status == imported[0] and imported[1] in str(caught.value)
     with pytest.raises(Problem) as caught:
-        publish.blender_worker(source, tmp_path / "out.blend", tmp_path / "report.json", "ident")
+        publish.blender_worker(source, tmp_path / "out.blend", tmp_path / "report.json", "ident", store=None)
     assert caught.value.status == published[0] and published[1] in str(caught.value)
     assert caught.value.code == error.code
 
