@@ -7,7 +7,7 @@ import textwrap
 from pathlib import Path
 
 
-from core_daemon import agent_model_jobs, blender
+from core_daemon import blender
 from core_daemon.fidelity import load_construction_views
 from core_daemon.store import Store
 
@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from blender_env import install_session_stand_in  # noqa: E402
 from glb_fixture import sample_glb  # noqa: E402
 from joint_fixtures import chest  # noqa: E402
+from other_programs import started_instead  # noqa: E402
 from test_fidelity import _renders, _shape, _sheet, _views  # noqa: E402
 
 
@@ -115,16 +116,11 @@ def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, mon
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(fake_script), instruction], {}, None),
-    )
+    started_instead(monkeypatch, "claude", fake_script)
 
     case = {"id": "demo_studio", "refSheet": str(sheet), "gtMeshNpz": None}
-    rc = agent_benchmark.run_row_agent(store, case, "C", tmp_path / "out", mcp_port=4178, timeout_s=60.0)
-    rd = agent_benchmark.run_row_agent(store, case, "D", tmp_path / "out", mcp_port=4178, timeout_s=60.0)
+    rc = agent_benchmark.run_row_agent(store, case, "C", tmp_path / "out", timeout_s=60.0)
+    rd = agent_benchmark.run_row_agent(store, case, "D", tmp_path / "out", timeout_s=60.0)
 
     assert rc["status"] == "ok" and rd["status"] == "ok"
     assert (tmp_path / f"seen_{rc['taskId']}.txt").read_text(encoding="utf-8") == "0"

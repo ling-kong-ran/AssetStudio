@@ -115,7 +115,6 @@ export interface AgentModelJob {
   message: string;
   agent?: {
     cli?: string;
-    pid?: number;
     log?: string;
     startedAt?: number;
   };

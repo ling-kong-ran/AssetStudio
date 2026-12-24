@@ -742,6 +742,7 @@ def _parse_vision_reply(reply: Any, code: str) -> dict[str, Any] | None:
 
 def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from . import planner, vfx_model
+    from .workflow.types import Cancelled
 
     start = time.monotonic()
     if store is None or not planner._should_use_agy():
@@ -763,12 +764,14 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
     try:
         png = _vision_sheet(pil_image, code)
         reply = vfx_model.request(config, _VISION_PROMPT, timeout=VISION_TIMEOUT, study_png=png, store=store)
+    except Cancelled:
+        raise
     except Exception as exc:
         return [], {
             "used": False,
             "model": config.get("model"),
             "reason": "request_failed",
-            "error": str(getattr(exc, "user_message", None) or exc) or type(exc).__name__,
+            "error": str(exc) or type(exc).__name__,
             "seconds": round(time.monotonic() - start, 1),
         }
     parsed = _parse_vision_reply(reply, code)

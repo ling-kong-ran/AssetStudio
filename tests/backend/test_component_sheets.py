@@ -17,6 +17,7 @@ from PIL import Image
 from core_daemon import component_sheets
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
+from image_channel import painter
 
 
 @pytest.fixture
@@ -248,7 +249,7 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
 def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_path, monkeypatch):
     """Component sheets generated via user-configured API Key or custom Image MCP are server-signed."""
     import io
-    from core_daemon.ai import channels, image_channels
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "catalog")
 
@@ -270,11 +271,11 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
 
     called = []
 
-    def fake_conditioned(st, prompt, refs, *, size, task_id=None):
+    def draw(prompt, refs):
         called.append({"refs": len(refs), "prompt": prompt})
-        return {"source": "byok", "imageBytes": fake_png, "model": "mcp:draw_component", "channelName": "生图 MCP"}
+        return fake_png
 
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
+    painter(monkeypatch, draw)
     source = _sheet(tmp_path / "whole.png")
     job = component_sheets.component_views(
         store, ref_4view_path=source, target_length=2.0, components=[_spec("mcp_part")]
@@ -300,8 +301,11 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
     assert getattr(exc_info.value, "status", None) == 409
 
 
-@pytest.mark.parametrize("failure", [TimeoutError("read timed out"), TimeoutError()], ids=["with words", "without words"])
+@pytest.mark.parametrize("failure", [RuntimeError("the server gave up"), RuntimeError()], ids=["with words", "without words"])
 def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
+    import base64
+    from types import SimpleNamespace
+
     from core_daemon.ai import channels, image_channels
     from core_daemon.store import Store
 
@@ -314,12 +318,13 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
 
     asked = []
 
-    def conditioned(st, prompt, refs, *, size, task_id=None):
-        asked.append(len(refs))
+    def server(ctx, address, key, work, seconds):
+        asked.append(address)
         if len(asked) == 1:
             raise failure
         chosen("second_tool")  # the person picks another one while the close-up is drawn
-        return {"source": "byok", "imageBytes": closeup if len(asked) == 2 else sheet, "model": "m", "channelName": "x"}
+        data = base64.b64encode(closeup if len(asked) == 2 else sheet).decode()
+        return SimpleNamespace(isError=False, structuredContent=None, content=[SimpleNamespace(type="image", data=data)])
 
     def settled(job):
         until = time.monotonic() + 60
@@ -329,11 +334,11 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
         return job
 
     chosen("first_tool")
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+    monkeypatch.setattr(image_channels, "_with_server", server)
     spec = _spec("part", isolate_first=True)
     job = settled(component_sheets.component_views(store, ref_4view_path=_sheet(tmp_path / "whole.png"), target_length=2.0, components=[spec]))
     assert job["stage"] == "incomplete" and len(asked) == 1
-    assert job["errors"][0]["message"] == f"生图渠道出错（{str(failure) or 'TimeoutError'}）"
+    assert job["errors"][0]["message"] == f"生图渠道出错（{str(failure) or 'RuntimeError'}）"
     job = settled(component_sheets.component_views(store, job_id=job["id"], components=[spec]))
     row = _rows(job)["part"]
     assert len(asked) == 3 and "second_tool" in row["generation"]["model"] and "first_tool" not in row["generation"]["model"]

@@ -15,10 +15,10 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, install_cli, run_context
+from other_programs import MCP_URL, command
 from stage_quality_helpers import make_box_mesh, make_checker_png, write_glb_parts
 
 from core_daemon import (
-    agent_cli,
     finish_layers,
     game_bundle,
     rig_linter,
@@ -27,6 +27,7 @@ from core_daemon import (
     solid_surfaces,
     stage_quality,
 )
+from core_daemon.ai import Repair, commands
 from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
@@ -496,7 +497,7 @@ def test_c1_full_pbr_material_metadata_deliver_and_game_bundle(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# C2.1: Structured output_schema wiring in agent_cli, agent_step, plan, module_build, assemble
+# C2.1: Structured output_schema wiring in ai.commands, agent_step, plan, module_build, assemble
 # ---------------------------------------------------------------------------
 
 def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -508,56 +509,37 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
         "additionalProperties": False,
     }
     work = tmp_path / "codex_split"
-    cmd, env, _ = agent_cli.build_mcp_command(
-        store, "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
-        workflow_stage="split", output_schema=schema,
-    )
+    cmd, env, _ = command("codex", work, store=store, question=True, schema=schema)
     assert "--output-schema" in cmd and "schema.json" in cmd
     assert "--output-last-message" in cmd and "result.json" in cmd
     assert (work / "schema.json").is_file()
     assert json.loads((work / "schema.json").read_text(encoding="utf-8")) == schema
     assert env["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work / "schema.json")
 
-    # When workflow_stage == "shape" (MCP active), Codex must NOT override with --output-schema.
+    # A session that builds something has our tools, and then Codex can not be held to a form.
     work_shape = tmp_path / "codex_shape"
-    cmd_shape, env_shape, _ = agent_cli.build_mcp_command(
-        store, "codex", "/bin/codex", "build mesh", work_shape, "http://127.0.0.1:4178/mcp", "tok",
-        workflow_stage="shape", output_schema=schema,
-    )
+    cmd_shape, env_shape, _ = command("codex", work_shape, store=store, schema=schema)
     assert "--output-schema" not in cmd_shape
     assert env_shape["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work_shape / "schema.json")
 
     # Non-Codex provider keeps fallback cleanly without invalid flags.
     work_claude = tmp_path / "claude_split"
-    cmd_claude, env_claude, _ = agent_cli.build_mcp_command(
-        store, "claude", "/bin/claude", "plan it", work_claude, "http://127.0.0.1:4178/mcp", "tok",
-        workflow_stage="split", output_schema=schema,
-    )
+    cmd_claude, env_claude, _ = command("claude", work_claude, store=store, question=True, schema=schema)
     assert "--output-schema" not in cmd_claude
     assert env_claude["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work_claude / "schema.json")
 
-    # ask_json passes output_schema to run_cli, reads result.json if present, and clears schema on RepairAnswer.
-    seen_schemas: list[Any] = []
-
-    def fake_run_cli(instruction, work_dir, *, cli, scope, timeout, cancel, on_event, syntax_only=False, output_schema=None):
-        seen_schemas.append(output_schema)
-        if len(seen_schemas) == 1:
-            return '{"bad": 1}'
-        (work_dir / "result.json").write_text('{"buildFrom": "mat"}', encoding="utf-8")
-        return "ignored prose"
-
-    monkeypatch.setattr(agent_step, "run_cli", fake_run_cli)
+    # ask_json passes the schema on, but not with the question for a part of the answer.
+    cli = install_cli(monkeypatch, ['{"bad": 1}', '{"buildFrom": "mat"}'])
 
     def check_with_repair(raw):
         if raw.get("bad"):
-            raise agent_step.RepairAnswer("fix", "repair now", lambda d: plan._check_build_from(d))
+            raise Repair("fix", "repair now", lambda d: plan._check_build_from(d))
         return plan._check_build_from(raw)
 
     with run_context(FakeStore(tmp_path)):
         ans = agent_step.ask_json("build_from", "pick", check=check_with_repair, output_schema=schema)
     assert ans == {"buildFrom": "mat"}
-    assert seen_schemas[0] == schema
-    assert seen_schemas[1] is None  # cleared on RepairAnswer retry!
+    assert [call["schema"] for call in cli.calls] == [schema, None]
 
 
 def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):
@@ -566,7 +548,7 @@ def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):
         "b": {"anyOf": [{"type": "null"}, {"type": "object", "required": [], "properties": {},
                                             "additionalProperties": False}]},
     }}
-    assert agent_cli.codex_strict_schema(closed)
+    assert commands.codex_strict_schema(closed)
     for path, value in (
         (("properties", "b", "anyOf", 1, "additionalProperties"), True),  # open map below the root
         (("properties", "a", "items"), None),  # array without item type
@@ -580,19 +562,18 @@ def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):
             del node[path[-1]]
         else:
             node[path[-1]] = value
-        assert not agent_cli.codex_strict_schema(broken), path
+        assert not commands.codex_strict_schema(broken), path
 
     # The module split carries dynamic finish and module maps, so it must not reach --output-schema.
     store = FakeStore(tmp_path)
     for schema in (plan.MODULE_SPLIT_SCHEMA, plan.MODULE_SECOND_LOOK_SCHEMA, plan.PLACEMENT_CORRECTION_SCHEMA):
         work = tmp_path / str(len(list(tmp_path.iterdir())))
-        cmd, env, _ = agent_cli.build_mcp_command(
-            store, "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
-            workflow_stage="split", output_schema=schema,
-        )
+        work.mkdir()
+        made = commands.build(store, "codex", "/bin/codex", "plan it", work, tools=(MCP_URL, "tok"), question=True, schema=schema)
+        cmd, env = made.argv, made.env
         assert "--output-schema" not in cmd
         assert cmd[cmd.index("--output-last-message") + 1] == "result.json"
-        assert json.dumps(schema, ensure_ascii=False, separators=(",", ":")) in cmd[-1]
+        assert json.dumps(schema, ensure_ascii=False, separators=(",", ":")) in made.stdin.decode()
         assert env["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work / "schema.json")
 
 

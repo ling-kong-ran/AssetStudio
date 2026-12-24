@@ -238,6 +238,19 @@ def test_the_sheet_shows_every_picture():
     assert design.sheet([]) is None
 
 
+def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
+    """A model behind a channel has no tool to look with, and each agent program calls its own differently."""
+    drawn = io.BytesIO()
+    Image.new("RGB", (64, 64), (255, 0, 0)).save(drawn, "PNG")
+    asked = Model(answer(fixture("shield")))
+    for pictures in ([], [design.Picture("REFERENCE 1", drawn.getvalue())]):
+        design.plan(None, "x", pictures=pictures, invoke=asked)
+    without, shown = asked.questions
+    assert "Look at the picture that belongs to this request first." in shown and "Look at the picture" not in without
+    assert "no tools, files or commands" in without and "no tools, files or commands" in shown
+    assert "view_file" not in shown and "study.png" not in shown and "Read tool" not in shown
+
+
 def test_the_chapter_is_about_craft_and_not_about_one_effect():
     text, trace = design.guide(None)
     assert trace["chapters"] and "Time first" in text

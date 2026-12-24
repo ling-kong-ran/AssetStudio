@@ -1,0 +1,59 @@
+{
+ "method": "POST",
+ "address": "/own/v1beta/models/model-a:generateContent",
+ "headers": {
+  "content-type": "application/json",
+  "x-goog-api-key": "<key>"
+ },
+ "body": {
+  "contents": [
+   {
+    "parts": [
+     {
+      "text": [
+       "You are a senior game audio designer reviewing sound effects by ear.",
+       "",
+       "Attached, in order, are 2 audio files: clip_a.wav, clip_b.wav. Each is a candidate for the same sound in a game:",
+       "\"a knock on wood\". They come from different makers; you do not know which is which.",
+       "",
+       "Listen to every file fully (open the audio files themselves). Do not run code to analyse them and do not judge",
+       "from file size or name: this is a listening review. If you cannot actually hear a file, say so in its `heard`",
+       "field instead of guessing.",
+       "",
+       "Answer with ONE JSON object and nothing else, mapping each file name to:",
+       "{\"heard\": \"what you actually hear, concretely, in one or two sentences\",",
+       "  \"events\": <how many separate sound events you hear, an integer>,",
+       "  \"realism\": <1-10>, \"fit\": <1-10, does it match the requested sound>,",
+       "  \"production\": <1-10, clean start and end, dynamics, tone, no artefacts>,",
+       "  \"usable\": <1-10, could a game ship with this file as it is>,",
+       "  \"defects\": [\"up to three concrete problems, most serious first\"]}",
+       "5 is a passable stock sound, 8 is professional library quality, 2 is clearly synthetic or wrong. Be strict."
+      ]
+     },
+     {
+      "text": "clip_a.wav"
+     },
+     {
+      "inline_data": {
+       "mime_type": "audio/wav",
+       "data": "<160 bytes>"
+      }
+     },
+     {
+      "text": "clip_b.wav"
+     },
+     {
+      "inline_data": {
+       "mime_type": "audio/wav",
+       "data": "<200 bytes>"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "limit": {
+  "connect": 240,
+  "read": 240
+ }
+}

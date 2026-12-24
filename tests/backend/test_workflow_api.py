@@ -490,21 +490,21 @@ def test_asset_edit_routes(env, fake_edits):
 
 
 def test_library_agent_proposes_without_changing_the_asset_or_saved_edits(env, monkeypatch):
-    from core_daemon.workflow import gates
-    from core_daemon.workflow.model3d import agent_step
+    from core_daemon.ai import agent
+    from core_daemon.ai.work import Helper
 
     asset_id = env.store.import_bytes(sample_glb(), "model.glb")["id"]
     url = f"/assets/{asset_id}/edits"
     folders = []
 
-    def reply(instruction, work_dir, **kwargs):
+    def reply(ctx, instruction, work_dir, **kwargs):
         assert "Signal" in instruction and "Jade" in instruction and "move up" in instruction
-        assert gates.context().store is env.store
+        assert ctx.store is env.store
         folders.append(work_dir)
-        return json.dumps({"ops": [{"tool": "part", "label": "move up", "target": {"part": "Signal"},
-                                   "params": {"translate": [0, 0.2, 0]}}]})
+        return agent.Said(json.dumps({"ops": [{"tool": "part", "label": "move up", "target": {"part": "Signal"},
+                                               "params": {"translate": [0, 0.2, 0]}}]}), Helper("program", "claude", "Claude Code"))
 
-    monkeypatch.setattr(agent_step, "run_cli", reply)
+    monkeypatch.setattr(agent, "run_session", reply)
     assert env.client.post(url + "/agent", headers=H, json={"text": " "}).status_code == 422
     response = env.client.post(url + "/agent", headers=H, json={"text": "move up", "selection": ["Signal"]})
     assert response.status_code == 200, response.text

@@ -3,7 +3,7 @@ person sees of the runs it starts.
 
 The workshops' own tools (modelling steps, effect layers, Blender scripts, review gates) are for the agents the
 app starts itself behind those input boxes. They are recognised by `run=app` plus this process's `runKey` in
-their MCP url (`agent_cli.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
+their MCP url (`ai.programs.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
 only the `workflow` tool below.
 """
 
@@ -92,9 +92,12 @@ def environment(store) -> dict[str, dict[str, Any]]:
         checks["agentCli"] = {"ok": False, "detail": str(exc)}
     in_the_way = website_steps.hindrance(store)
     checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
-    model = vfx_model.active(store)
-    checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
-                               else "No dialogue model is set up in AssetStudio's AI settings."}
+    try:
+        model = vfx_model.active(store)
+        checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
+                                   else "No dialogue model is set up in AssetStudio's AI settings."}
+    except Problem as exc:
+        checks["dialogueModel"] = {"ok": False, "detail": str(exc)}
     try:
         backend = resolve_image_backend(store)
         checks["imageChannel"] = {"ok": backend is not None, "detail": backend["model"] if backend

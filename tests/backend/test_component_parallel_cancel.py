@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import threading
 import time
 from pathlib import Path
@@ -16,13 +15,13 @@ from core_daemon.store import Store
 from _component_parallel_helpers import (
     make_box_glb,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import started_instead
 
 
-def test_cancel_stops_all_active_runs_and_prevents_queued_from_starting(tmp_path: Path) -> None:
+def test_cancel_stops_all_active_runs_and_prevents_queued_from_starting(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_cc0011223344"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -36,6 +35,7 @@ def test_cancel_stops_all_active_runs_and_prevents_queued_from_starting(tmp_path
         tmp_path,
         [{"id": f"comp_{i}", "centerYUp": [i * 0.6, 0.5, 0.0]} for i in range(4)],
     )
+    started_instead(monkeypatch, "claude", fake)
     decision = component_contracts.decide_parallel_mode(manifest, setting_mode="auto")
     state = component_parallel.init_parallel_state(job_dir, manifest, decision=decision, concurrency=2)
     (job_dir / "job.json").write_text(
@@ -62,11 +62,9 @@ def test_cancel_stops_all_active_runs_and_prevents_queued_from_starting(tmp_path
             "manifest": manifest,
             "state": state,
             "cli_name": "claude",
-            "cli_exe": sys.executable,
             "concurrency": 2,
             "component_timeout_s": 30.0,
             "run_post_steps": False,
-            "build_cmd_fn": patched_builder(fake),
         },
         daemon=True,
     )

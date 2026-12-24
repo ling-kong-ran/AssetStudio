@@ -322,11 +322,8 @@ def _run_fresh_step(
     master_path: Path,
     prior_results: dict[str, Any],
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None,
     timeout_s: float,
     cancel_event: threading.Event,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
 ) -> dict[str, Any]:
     """Run one post-modeling step in a fresh isolated scratch dir (obeying Binding Constraints #1-#3)."""
     cid = str(contract["id"])
@@ -365,17 +362,12 @@ def _run_fresh_step(
         log_path = out_dir / f"step_{sid}.log"
         failure, output_text, timed_out = _run_isolated_cli_process(
             store,
-            job_id=job_id,
-            proc_key=f"step:{cid}:{sid}",
             work_dir=work_dir,
             instruction=instruction,
             cli_name=cli_name,
-            cli_exe=cli_exe,
-            mcp_port=mcp_port,
             timeout_s=min(float(timeout_s), 300.0),
             cancel_event=cancel_event,
             log_path=log_path,
-            build_cmd_fn=build_cmd_fn,
         )
         if cancel_event.is_set():
             return {"ok": False, "cancelled": True, "issues": [tr("已取消")]}
@@ -437,11 +429,8 @@ def run_post_modeling_steps(
     asset_id: str,
     master_path: Path,
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None,
     timeout_s: float,
     cancel_event: threading.Event,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
     steps: list[dict[str, Any]] | None = None,
     steps_path: Path | None = None,
 ) -> dict[str, Any]:
@@ -493,11 +482,8 @@ def run_post_modeling_steps(
                     master_path=Path(shared_ctx["master_path"]),
                     prior_results=step_results,
                     cli_name=cli_name,
-                    cli_exe=cli_exe,
-                    mcp_port=mcp_port,
                     timeout_s=timeout_s,
                     cancel_event=cancel_event,
-                    build_cmd_fn=build_cmd_fn,
                 )
                 if res.get("assetId") and res.get("masterPath"):
                     shared_ctx["asset_id"] = res["assetId"]

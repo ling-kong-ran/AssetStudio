@@ -26,7 +26,7 @@ from core_daemon import (
     skill_store,
     ui_vector,
 )
-from core_daemon.ai import channels
+from core_daemon.ai import channels, programs
 from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
@@ -158,7 +158,7 @@ def _aside(path):
 
 
 SETTINGS = {
-    "agent": (lambda s: agent_cli._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
+    "agent": (lambda s: programs._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
               lambda s: agent_cli.save_cli_settings(s, timeout_minutes=30)["timeoutMinutes"] == 30),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),

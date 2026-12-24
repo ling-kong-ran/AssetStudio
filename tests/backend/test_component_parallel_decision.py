@@ -18,10 +18,10 @@ from _component_parallel_helpers import (
     make_box_glb,
     make_dummy_sheet,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import installed, started_instead
 
 
 def test_settings_roundtrip_and_auto_decision_from_budgets_data(tmp_path: Path) -> None:
@@ -143,8 +143,7 @@ def test_launch_auto_handoff_to_parallel_pipeline(
     fake_worker = write_fake_parallel_cli(tmp_path / "fake_worker.py", trace_file=trace_file, glb_source=box_glb)
 
     monkeypatch.setattr(component_sheets, "resolve_image_backend", lambda _s: ("fake", {}))
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
 
     # Create job via task_start (agent-driven) with component_workflow=True and explicit parallel_mode="auto"
     started = agent_model_jobs.task_start(
@@ -206,24 +205,16 @@ def test_launch_auto_handoff_to_parallel_pipeline(
         encoding="utf-8",
     )
 
-    orig_build_cli = agent_model_jobs._build_cli_command
-
-    def _fake_planner_cmd(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs):
-        _c, extra_env, cfg = orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs)
-        return [sys.executable, str(planner_script)], extra_env, cfg
-
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", _fake_planner_cmd)
-
+    started_instead(monkeypatch, "claude", lambda text, folder: [sys.executable, str(planner_script if folder == job_dir else fake_worker), text])
     orig_run_parallel = agent_model_jobs.run_component_parallel_job
 
     def _patched_run_parallel(*args, **kwargs):
         kwargs["run_post_steps"] = False
-        kwargs["build_cmd_fn"] = patched_builder(fake_worker)
         return orig_run_parallel(*args, **kwargs)
 
     monkeypatch.setattr(agent_model_jobs, "run_component_parallel_job", _patched_run_parallel)
 
-    final_job = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30.0)
+    final_job = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30.0)
     assert final_job["stage"] == "completed", f"Unexpected error: {final_job.get('error')}"
     assert final_job["assetId"]
     assert final_job["parallelDecision"]["mode"] == "parallel"
@@ -243,8 +234,7 @@ def test_off_switch_does_not_trigger_parallel_handoff(
     agent_cli.save_cli_settings(store, component_parallel_mode="off")
     ref_img = make_dummy_sheet(tmp_path / "fortress.png")
 
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
 
     started = agent_model_jobs.task_start(
         store,
@@ -293,18 +283,9 @@ def test_off_switch_does_not_trigger_parallel_handoff(
         encoding="utf-8",
     )
 
-    orig_build_cli = agent_model_jobs._build_cli_command
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw: (
-            [sys.executable, str(planner_script)],
-            orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[1],
-            orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[2],
-        ),
-    )
+    started_instead(monkeypatch, "claude", planner_script)
 
-    res = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30.0)
+    res = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30.0)
     assert not parallel_called
     assert res["parallelDecision"]["mode"] == "serial"
     assert res["parallelDecision"]["source"] == "setting"

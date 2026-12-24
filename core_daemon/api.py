@@ -355,7 +355,7 @@ def create_app(
                 from .workflow import api as workflow_api
                 await asyncio.to_thread(website_task.withdraw_leftovers, store)
                 await asyncio.to_thread(workflow_api.start, store)
-                from .flow_media import config as flow_config
+                from .ai.flow import config as flow_config
                 await asyncio.to_thread(flow_config.resume_login, store)
                 # Agent working directories moved from the system temp directory into the data directory.
                 asyncio.get_running_loop().run_in_executor(None, _tidy_agent_scratch, store)
@@ -364,8 +364,10 @@ def create_app(
             finally:
                 if not cloud_mode:
                     from .workflow import api as workflow_api
-                    from .flow_media import config as flow_config
+                    from .ai import close as close_ai
+                    from .ai.flow import config as flow_config
                     flow_config.close(store)
+                    await asyncio.to_thread(close_ai, store)
                     await asyncio.to_thread(workflow_api.stop, store)
                 if remote_mcp is not None:
                     await remote_mcp.stop()
@@ -436,7 +438,7 @@ def create_app(
     from .storage import router as storage_router
     app.include_router(storage_router, dependencies=auth)
     if not cloud_mode:
-        from .flow_media.config import router_for as media_settings
+        from .ai.flow.config import router_for as media_settings
         app.include_router(media_settings(store), dependencies=auth)
 
     @app.exception_handler(Problem)

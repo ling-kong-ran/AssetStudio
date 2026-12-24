@@ -3,7 +3,8 @@
 import os
 
 from . import planner
-from .ai import channels, chat, net
+from .ai import answer, channels
+from .ai.work import here
 from .i18n import tr
 from .store import Problem
 
@@ -32,67 +33,16 @@ def active(store):
     return channels.get_active_llm_config(store)
 
 
-def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):  # thinking counts too
-    if not config:
-        if study_png is None:
-            return planner._invoke_agy_json(
-                instruction, timeout=timeout, model=model or plan_model(), store=store
-            )
-        return planner._invoke_agy_json(
-            instruction, timeout=timeout, study_png=study_png, model=model, store=store
-        )
-
-    protocol = config["protocol"]
-    url = config["baseUrl"].rstrip("/")
-    model = config["model"]
-    key = config.get("apiKey") or ""
-    pictures = [("image/png", study_png)] if study_png else []
-    if pictures:
-        instruction = instruction.replace(
-            "Use view_file to inspect the supplied ./study.png in the current directory.",
-            "Inspect the attached image.",
-        )
-    if protocol in ("openai", "ollama"):
-        url += "/chat/completions"
-        headers = {"Authorization": "Bearer " + key} if key else {}
-        body = {"model": model, "messages": [{"role": "user", "content": chat.user_content(protocol, instruction, pictures)}]}
-    elif protocol == "anthropic":
-        url += "/v1/messages"
-        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-        body = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": chat.user_content(protocol, instruction, pictures)}],
-        }
-    elif protocol == "gemini":
-        url += f"/v1beta/models/{model}:generateContent"
-        headers = {"x-goog-api-key": key}
-        body = {"contents": [{"parts": chat.user_content(protocol, instruction, pictures)}]}
+def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):
+    """The old name of `ai.ask` for a question whose caller checks the answer: `config` is the channel, None for the agent program,
+    and `model` the one Antigravity takes."""
+    ctx = here(store)
+    if config:
+        asked = answer.Channel(ctx, config, [("", study_png)] if study_png else [], timeout, room=max_tokens)
     else:
-        raise Problem(503, "当前模型不支持特效规划", code="CHANNEL_UNUSABLE")
-
-    def unusable(status, said):
-        if key:
-            said = said.replace(key, "***")  # some providers repeat the key they refuse
-        return Problem(503, tr("LLM 接口返回 HTTP {code}：{body}", code=status, body=said[:260]), code="CHANNEL_UNUSABLE")
-
+        model = model or (plan_model() if study_png is None else None)
+        asked = answer.Program(ctx, {"study.png": study_png} if study_png else {}, timeout, models={"antigravity": model} if model else None)
     try:
-        status, response, said = net.post_json(url, body, headers, timeout=timeout)
-    except Exception as exc:
-        raise Problem(503, tr("无法连接接口：{exc}", exc=str(exc) or type(exc).__name__), code="CHANNEL_UNUSABLE") from exc
-    if not 200 <= status < 300:
-        raise unusable(status, said)
-    try:
-        if protocol == "anthropic":
-            answer = "".join(p.get("text", "") for p in response["content"])
-        elif protocol == "gemini":
-            answer = "".join(
-                p.get("text", "") for p in response["candidates"][0]["content"]["parts"]
-            )
-        else:
-            answer = response["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError, AttributeError) as exc:
-        raise unusable(status, said) from exc
-    if not answer:
-        raise unusable(status, said)
-    return planner._strip_fences_and_parse_json(answer)
+        return answer.settle(ctx, asked, instruction, dict)[0]
+    finally:
+        asked.close()

@@ -8,12 +8,13 @@ import pytest
 
 from core_daemon import agent_cli, media, component_sheets, run_program, live_turns
 from core_daemon.ai import channels
-from core_daemon.flow_media import config, provider
+from core_daemon.ai.flow import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.records import Records
+from other_programs import installed
 
 
 @pytest.fixture
@@ -59,17 +60,17 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
 
 
 def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
-    from core_daemon.flow_media import editor
+    from core_daemon.ai.flow import editor
 
     monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
     events, calls = [], []
     monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
 
-    def fetch(store, prompt, *, seconds, task):
-        receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite",
-                                                             "16:9", "720p", seconds=seconds), task)
+    def fetch(ctx, prompt, *, seconds, task):
+        receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite",
+                                                           "16:9", "720p", seconds=seconds), task)
         calls.append((task, prompt, seconds))
-        receipt.log("probe")
+        ctx.log("probe")
         if not receipt.read():
             receipt.set(status="intent", intent=12)
             raise InterruptedError("download interrupted")
@@ -81,11 +82,10 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
     caller = {"turnId":"motion-a", "scope":"motion"}
     with pytest.raises(InterruptedError):
         media.workshop(store, caller, "video", "original", seconds=4)
-    assert media.active_turn.get() is None
     output = media.workshop(store, caller, "video", "original", seconds=4)
     assert calls == [(calls[0][0], "original", 4)] * 2, "Flow is asked for what it has of the same request"
     assert media.workshop(store, caller, "video", "original", seconds=4) == output and len(calls) == 2
-    assert [e[-1] for e in events] == ["probe","probe"] and media.active_turn.get() is None
+    assert [e[-1] for e in events] == ["probe","probe"]
     # Other words, another length and another turn each ask for another video, and nothing is refused.
     for turn, prompt, seconds in (("motion-a", "other words", 4), ("motion-a", "original", 8), ("motion-b", "original", 4)):
         with pytest.raises(InterruptedError):
@@ -95,12 +95,12 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
 
 def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
     """The session of a retry is a new one. In its own words it would order both videos again."""
-    from core_daemon.flow_media import editor
+    from core_daemon.ai.flow import editor
 
     submitted, found = [], []
 
-    def render(store, prompt, *, seconds, task):
-        receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
+    def render(ctx, prompt, *, seconds, task):
+        receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
         if receipt.read():
             found.append(prompt)
         else:
@@ -111,8 +111,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
         return SimpleNamespace(path=tmp_path / f"{len(submitted)}{len(found)}.mp4", details={"provider": "google_flow", "model": "veo-3.1-lite"})
 
     monkeypatch.setattr(provider, "video", render)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
-    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
+    installed(monkeypatch, "codex")
     told = []
     monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
@@ -169,7 +168,7 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
 def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(store,monkeypatch):
     providers = [{"id":k, "configured":True, "enabled":True, "shortName":k, "protocol":"mcp_image",
                   "capability":"image", "model":"test","baseUrl":"local", "imageSize":""} for k in ("one","two")]
-    monkeypatch.setattr(channels, "list_ai_providers", lambda store:{"providers":providers})
+    monkeypatch.setattr(channels, "list_ai_providers", lambda store:{"activeLlm":None, "providers":providers})
     monkeypatch.setattr(channels, "get_decrypted_key", lambda *args:"test-private")
     rec = Records(store)
     rec.put_setting(config.KEY, config.Preferences(imageSource="two").model_dump())
@@ -228,7 +227,7 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
         "protocol": "openai_image", "capability": "image", "model": "gpt-image-1",
         "baseUrl": "https://api.example.invalid/v1", "imageSize": "",
     }]
-    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"providers": list(providers)})
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"activeLlm": None, "providers": list(providers)})
     monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)
 

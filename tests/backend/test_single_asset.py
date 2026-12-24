@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from image_channel import channel, flow, flow_model
+from other_programs import installed, started_instead
 from PIL import Image, ImageDraw
 from playwright.sync_api import Error as BrowserError
 from test_engine_lods import _box
 
-from core_daemon import agent_cli, single_asset
+from core_daemon import single_asset
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, file_digest
@@ -23,7 +24,7 @@ from scripts.blind_asset_benchmark import evaluate, prepare
 @pytest.fixture
 def studio(tmp_path, monkeypatch):
     # A machine with no dialogue model and no agent command line, whatever the developer has installed.
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+    installed(monkeypatch)
     image = Image.new("RGB", (128, 128), "white")
     ImageDraw.Draw(image).rectangle((12, 48, 116, 80), fill="#4f80a3")
     src = tmp_path / "input.png"
@@ -290,16 +291,13 @@ def test_cli_single_image_uses_new_job(studio, monkeypatch):
     from core_daemon import agent_model_jobs as jobs
 
     store, config = studio
-    monkeypatch.setattr(
-        jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None
-    )
     captured = []
 
-    def command(store, cli_name, cli_exe, instruction, directory, url, token):
+    def command(instruction, _folder):
         captured.append(instruction)
-        return [sys.executable, "-c", "pass"], {}, None
+        return [sys.executable, "-c", "pass"]
 
-    monkeypatch.setattr(jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     job = jobs.start_job(
         store,
         ref_image_path=config["reference"],
@@ -1258,18 +1256,14 @@ def _agent(monkeypatch, acts=()):
     """An agent program that does what `acts` say, one per start. Returns the instructions it was given."""
     import sys
 
-    from core_daemon import agent_model_jobs as jobs
-
-    monkeypatch.setattr(jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: sys.executable if name == "claude" else None)
     told, acts = [], iter(acts)
 
-    def command(store, cli_name, cli_exe, instruction, directory, url, token):
+    def command(instruction, _folder):
         told.append(instruction)
         next(acts, lambda: None)()
-        return [sys.executable, "-c", "pass"], {}, None
+        return [sys.executable, "-c", "pass"]
 
-    monkeypatch.setattr(jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     return told
 
 
@@ -1348,7 +1342,7 @@ def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypa
     def draw_and_stop():
         draw()
         if cancelled:
-            [running] = [job for job in jobs.list_jobs(store) if job["stage"] == "queued"]
+            [running] = [job for job in jobs.list_jobs(store) if job["stage"] == "launching"]
             jobs.cancel_job(store, running["id"])
 
     _agent(monkeypatch, (draw_and_stop, draw))
@@ -1441,9 +1435,8 @@ def test_an_agent_that_failed_itself_is_named_before_the_missing_channel(studio,
     from core_daemon import agent_model_jobs as jobs
 
     store, config = studio
-    _agent(monkeypatch)
-    monkeypatch.setattr(jobs, "_build_cli_command", lambda *a: (
-        [sys.executable, "-c", f"print('Invalid API key. Please run /login'); raise SystemExit({code})"], {}, None))
+    started_instead(monkeypatch, "claude", lambda *_: [
+        sys.executable, "-c", f"print('Invalid API key. Please run /login'); raise SystemExit({code})"])
     error = jobs.start_job(store, ref_image_path=config["reference"], single_quality="quick", run_async=False)["error"]
     assert "没有可用的生图渠道" in error
     # One that ended normally stopped for the missing channel, and that is all there is to say.

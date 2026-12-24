@@ -3287,7 +3287,6 @@
   "点数不足": "Crediti insufficienti",
   "点数与云端资产折扣": "Crediti e sconto sugli asset cloud",
   "点数供商业授权订阅者解锁付费内容": "I crediti consentono agli abbonati Commerciale di sbloccare contenuti a pagamento",
-  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": "I crediti consentono agli abbonati Commerciale di sbloccare contenuti a pagamento o di pagare le esportazioni a pagamento oltre la quota mensile; non concedono una licenza commerciale.",
   "点数包": "Pacchetti crediti",
   "点数和 token": "Crediti e token",
   "点数折扣": "Sconto crediti",
@@ -4973,5 +4972,6 @@
   "已清除 {provider} 的登录，下次使用要重新登录": "Accesso a {provider} cancellato. La prossima volta dovrai accedere di nuovo",
   "打开 {name}": "Apri {name}",
   "正在开始…": "Avvio…",
-  "请先安装或配置本地 Agent 命令行。": "Installa o configura prima una CLI Agent locale."
+  "请先安装或配置本地 Agent 命令行。": "Installa o configura prima una CLI Agent locale.",
+  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": "I crediti consentono agli abbonati Commerciale di sbloccare contenuti a pagamento o di pagare le esportazioni a pagamento oltre la quota mensile; non concedono una licenza commerciale."
 }

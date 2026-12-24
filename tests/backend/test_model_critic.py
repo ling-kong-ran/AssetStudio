@@ -4,8 +4,9 @@ import pytest
 from PIL import Image
 from test_engine_lods import _box
 
-from core_daemon import agent_cli, model_critic, vfx_model
+from core_daemon import model_critic, vfx_model
 from core_daemon.store import Problem
+from other_programs import installed
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_unavailable_without_a_model_offline_or_a_render(model, monkeypatch, tmp
     seen = _reply(monkeypatch, {})
     monkeypatch.setattr(vfx_model, "active", lambda store: None)
     # No agent command line either, whatever the developer has installed.
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+    installed(monkeypatch)
     missing = model_critic.review(None, *model)["reason"]
     assert "没有可用的评审模型" in missing and "「AI 渠道」" in missing and model_critic.localize_reason(missing) == missing
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")

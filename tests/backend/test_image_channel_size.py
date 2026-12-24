@@ -14,15 +14,17 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, ai_keys, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw,
-    vfx_textures,
+    agent_cli, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw, vfx_textures,
 )
-from core_daemon.ai import channels, image_channels, net
+from core_daemon.ai import agent as sessions, channels, image_channels, net, pictures, programs
+from core_daemon.ai.agent import Said
+from core_daemon.ai.work import Helper
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 
 from _workflow_model3d_helpers import fake_sheet_png
+from image_channel import step
 from test_workflow_model3d_graph import _parts, _settled, _wait, concept, flow  # noqa: F401  (concept, flow: fixtures)
 
 
@@ -46,45 +48,23 @@ def provider(monkeypatch):
     def answer(size, made):
         seen.sizes.append(size)
         if size in seen.refuses:
-            return seen.status, {}, "Invalid value: size is not supported by this model"
-        return 200, made(seen.makes(*(seen.draws or map(int, size.split("x"))))), ""
+            return net.Reply(seen.status, b"Invalid value: size is not supported by this model")
+        return net.Reply(200, json.dumps(made(seen.makes(*(seen.draws or map(int, size.split("x")))))).encode())
 
-    def post(url, body, headers, timeout=0):
-        if "generationConfig" in body:
+    def send(ctx, method, address, *, body=None, form=None, **_):
+        if "generationConfig" in (body or ()):
             tier = body["generationConfig"].get("imageConfig", {}).get("imageSize", "1K")
             side = {"1K": 1024, "2K": 2048, "4K": 4096}[tier]
             return answer(f"{side}x{side}", lambda data: {"candidates": [{"content": {"parts": [{"inlineData": {"data": data}}]}}]})
-        return answer(body["size"], lambda data: {"data": [{"b64_json": data}]})
+        return answer((form or body)["size"], lambda data: {"data": [{"b64_json": data}]})
 
-    class Client:
-        def __init__(self, **_):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def post(self, url, headers, data, files):
-            status, parsed, text = answer(data["size"], lambda made: {"data": [{"b64_json": made}]})
-            return SimpleNamespace(status_code=status, text=text, json=lambda: parsed)
-
-    monkeypatch.setattr(net, "post_json", post)
-    monkeypatch.setattr(image_channels.httpx, "Client", Client)
+    monkeypatch.setattr(net, "send", send)
     return seen
 
 
 def channel(store, protocol="openai_image", **settings):
     channels.configure_ai_provider(store, "own", enabled=True, api_key="sk-test", capability="image", protocol=protocol,
                                   base_url="https://images.example.invalid/v1", model="painter", name="Own", **settings)
-
-
-def turn(store, monkeypatch):
-    said = []
-    ctx = media._Turn(store, "turn", "digest")
-    monkeypatch.setattr(ctx, "log", said.append)
-    return ctx, said
 
 
 def test_the_setting_is_kept_with_the_channel_and_only_known_sizes_are_taken(store):
@@ -102,9 +82,9 @@ def test_the_setting_is_kept_with_the_channel_and_only_known_sizes_are_taken(sto
             return next(p for p in listed["providers"] if p["id"] == "own")["imageSize"]
 
         assert save().status_code == 200 and saved() == ""
-        assert media.preferred_image_size(channels.get_active_image_config(store)) == "2048x2048", "the default of such a channel"
+        assert (channels.get_active_image_config(store)["imageSize"], pictures.SIZE) == ("", "2048x2048"), "the default of such a channel"
         assert save(imageSize="1024x1024").status_code == 200 and saved() == "1024x1024"
-        assert media.preferred_image_size(channels.get_active_image_config(store)) == "1024x1024"
+        assert channels.get_active_image_config(store)["imageSize"] == "1024x1024"
         refused = save(imageSize="1000x1000", model="another")
         assert refused.status_code == 422
         assert all(size in refused.text for size in ("1000x1000", "1024x1024", "2048x2048", "4096x4096"))
@@ -121,7 +101,7 @@ def test_every_picture_is_asked_for_at_the_size_of_the_channel(store, provider, 
     source = tmp_path / "concept.png"
     Image.new("RGB", (300, 300), "white").save(source)
     monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
-    ctx, _ = turn(store, monkeypatch)
+    ctx = step(store)
 
     media.image(ctx, "a crate", (), "plain")
     media.image(ctx, "a crate", (source,), "with a reference")
@@ -139,7 +119,8 @@ def test_every_picture_is_asked_for_at_the_size_of_the_channel(store, provider, 
 def test_a_size_the_provider_refuses_is_asked_for_once_and_the_retry_uses_the_new_setting(store, provider, monkeypatch, protocol):
     provider.refuses = ("2048x2048",)
     channel(store, protocol)
-    ctx, said = turn(store, monkeypatch)
+    said = []
+    ctx = step(store, said.append)
     with pytest.raises(Problem) as stopped:
         media.image(ctx, "a crate", (), "one")
     assert provider.sizes == ["2048x2048"], "no second request at another size"
@@ -185,7 +166,7 @@ def test_a_smaller_picture_than_asked_for_is_kept_and_said_once(store, provider,
     channel(store)
     source = tmp_path / "concept.png"
     Image.new("RGB", (300, 300), "white").save(source)
-    ctx, _ = turn(store, monkeypatch)
+    ctx = step(store)
     notes = []
     page = SimpleNamespace(root_run_id="run", records=SimpleNamespace(doubts=lambda run: notes), doubt=notes.append)
     for _ in range(2):
@@ -216,11 +197,12 @@ def test_another_aspect_ratio_at_the_asked_resolution_is_no_smaller_picture(stor
 
 
 def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(store, monkeypatch, tmp_path):
-    from core_daemon.flow_media import provider as flow
+    from core_daemon.ai.flow import provider as flow
 
     made = tmp_path / "made.png"
     made.write_bytes(base64.b64decode(picture(1024, 1024)))
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"id": "google_flow", "protocol": "google_flow"})
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
+        "id": "google_flow", "name": "Google Flow", "protocol": "google_flow", "model": "auto"})
     monkeypatch.setattr(flow, "image", lambda *a, **k: SimpleNamespace(path=made, details={"model": "m", "provider": "google_flow"}))
     said = media.configured_image(store, "a crate")["warning"]
     assert "Google Flow" in said and "1024 × 1024" in said and "2048 × 2048" in said and "模型" in said
@@ -257,9 +239,9 @@ def workshop(store, monkeypatch, tmp_path):
                     answers.append(json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text))
             finally:
                 MCP_CLIENT_INFO.reset(token)
-            return {"cli": "codex", "label": "Codex", "reply": "", "toolLogs": []}
+            return Said("", Helper("program", "codex", "Codex"), [], None, "")
 
-        monkeypatch.setattr(agent_cli, "run_mcp_turn", agent)
+        monkeypatch.setattr(sessions, "run_session", agent)
         try:
             agent_cli.workshop_turn(store, prompt="draw", turn_id=turn["id"], scope="vfx", context={}, attachments=None,
                                     cancel_event=threading.Event(), work_dir=tmp_path)
@@ -304,16 +286,19 @@ def painter(monkeypatch):
     """The picture tool of another MCP server. Notes what it is asked for; `fails`: how it ends without a picture."""
     seen = SimpleNamespace(prompts=[], fails="cut off after drawing")
 
-    async def tool(endpoint, key, action, *, prompt, size, **_):
-        seen.prompts.append(prompt)
+    async def list_tools():
+        text = {"type": "string"}
+        return SimpleNamespace(tools=[SimpleNamespace(name="painter", inputSchema={"properties": {"prompt": text, "size": text}, "required": ["prompt"]})])
+
+    async def call_tool(_name, arguments):
+        seen.prompts.append(arguments["prompt"])
         if isinstance(seen.fails, BaseException):
             raise seen.fails
-        if seen.fails:
-            ai_keys._extract_mcp_image(SimpleNamespace(isError=True, content=[SimpleNamespace(
-                type="text", text=seen.fails)]))
-        return "draw", {"imageBase64": picture(2048, 2048)}
+        block = SimpleNamespace(type="text", text=seen.fails) if seen.fails else SimpleNamespace(type="image", data=picture(2048, 2048))
+        return SimpleNamespace(isError=bool(seen.fails), content=[block], structuredContent=None)
 
-    monkeypatch.setattr(ai_keys, "_mcp_image_session_call", tool)
+    session = SimpleNamespace(list_tools=list_tools, call_tool=call_tool)
+    monkeypatch.setattr(image_channels, "_with_server", lambda ctx, address, key, work, seconds: asyncio.run(work(session)))
     return seen
 
 
@@ -331,17 +316,18 @@ def test_after_a_picture_without_an_answer_the_same_turn_may_ask_again(store, pa
 
 
 def test_after_a_change_of_channel_the_same_turn_draws_with_the_new_one(store, painter, workshop, monkeypatch, tmp_path):
-    from core_daemon.flow_media import codex, config
+    from core_daemon.ai import codex_picture as codex
+    from core_daemon.ai.flow import config
     from core_daemon.workflow.records import Records
 
     made = tmp_path / "made.png"
     made.write_bytes(base64.b64decode(picture(64, 64)))
-    monkeypatch.setattr(codex, "picture", lambda ctx, prompt, refs: made)
+    monkeypatch.setattr(codex, "picture", lambda ctx, prompt, refs, seconds: made.read_bytes())
     channel(store, "mcp_image")
     turn = workshop.turn()
     workshop.run(turn, "a crate")
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_, **__: ("codex", "codex"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda *_, **__: ("codex", "codex"))
     assert media.image_route(store, cli="codex") == "codex_image"
     (answer,), failed = workshop.run(turn, "a crate")
     assert failed is None and answer["data"]["provider"] == "codex_image" and len(painter.prompts) == 1
@@ -362,11 +348,12 @@ def test_a_picture_cut_off_with_the_app_is_asked_for_again(store, painter, works
     assert answer["ok"] and failed is None and len(painter.prompts) == 2
 
 
-def test_a_connection_that_ends_without_a_reason_is_told_in_words(store, painter, workshop):
-    painter.fails = TimeoutError()
+@pytest.mark.parametrize("ended, told", [(ConnectionResetError(), "ConnectionResetError"), (TimeoutError(), "300 秒")])
+def test_a_connection_that_ends_without_a_reason_is_told_in_words(store, painter, workshop, ended, told):
+    painter.fails = ended
     channel(store, "mcp_image")
     (answer,), failed = workshop.run(workshop.turn(), "a crate")
-    assert "TimeoutError" in answer["error"]["message"] and "TimeoutError" in failed
+    assert told in answer["error"]["message"] and told in failed
 
 
 def test_a_turn_may_ask_for_many_pictures(store, provider, workshop):
@@ -382,7 +369,7 @@ def test_a_turn_may_ask_for_many_pictures(store, provider, workshop):
 
 @pytest.mark.parametrize("submitted", [True, False])
 def test_with_google_flow_the_turn_stays_open_as_well(store, monkeypatch, workshop, submitted):
-    from core_daemon.flow_media import config, provider as flow
+    from core_daemon.ai.flow import config, provider as flow
     from core_daemon.workflow.records import Records
 
     Records(store).put_setting(config.KEY, config.Preferences().model_dump())

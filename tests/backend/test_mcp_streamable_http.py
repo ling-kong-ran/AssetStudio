@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli
+from core_daemon.ai import programs
 
 from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
@@ -329,7 +329,7 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
         assert rpc("/mcp", public, {"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})["result"]["resources"] == []
 
         # 6. An agent the app started: the workshops' own tools over Streamable HTTP.
-        app_url = agent_cli.resolve_mcp_connection(store, mcp_port=4178)[0].replace("http://127.0.0.1:4178", "")
+        app_url = programs.resolve_mcp_connection(store, 4178, scope="all")[0].replace("http://127.0.0.1:4178", "")
         internal, init = session(app_url)
         assert "10 tools" in init["instructions"]
         listed = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})

@@ -1,0 +1,12 @@
+{
+ "method": "GET",
+ "address": "/own/v1/models",
+ "headers": {
+  "anthropic-version": "2023-06-01",
+  "x-api-key": "<key>"
+ },
+ "limit": {
+  "connect": 15.0,
+  "read": 15.0
+ }
+}

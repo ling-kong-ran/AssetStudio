@@ -220,7 +220,7 @@ def test_a_channel_that_needs_no_key_goes_on_without_it(tmp_path: Path, channel,
 
 
 def test_ai_keys_rejects_invalid_image_size_format(monkeypatch) -> None:
-    monkeypatch.setattr(net, "post_json", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
+    monkeypatch.setattr(net, "send", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
     for bad in ("bad_size", "abcxdef", "0x1024"):
         with pytest.raises(Problem) as err:
             image_channels.generate_image_direct(

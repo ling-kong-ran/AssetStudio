@@ -1,0 +1,176 @@
+"""One picture or one video, whoever makes it: the channel the person set up, Codex with a tool of its own, or Google Flow."""
+from __future__ import annotations
+
+import io
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+from typing import Any, Callable, Generic, Sequence, TypeVar
+
+from PIL import Image
+
+from . import channels, codex_picture, image_channels, net
+from .flow import provider as flow
+from .work import Helper, by_channel, who
+from .. import references as reference_pictures
+from ..i18n import tr
+from ..store import Problem
+
+T = TypeVar("T")
+SIZE = "2048x2048"  # what the current models of every provider draw, for a channel the person has set no size for
+
+
+@dataclass(frozen=True)
+class Picture(Generic[T]):
+    """`checked`: what the check made of it. `warning`: it came out smaller than asked for. `details`: what else is known of how it
+    was made, at least `provider` and `model`."""
+
+    path: Path
+    checked: T
+    by: Helper
+    warning: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Film:
+    path: Path
+    by: Helper
+    details: dict[str, Any]
+
+
+def draw(
+    ctx: Any, prompt: str, *, task: str, references: Sequence[Path] = (), check: Callable[[bytes], T] | None = None
+) -> Picture[T | None]:
+    """One picture, at the size set for the channel.
+
+    In a run the finished picture `task` is returned again. A picture `check` refuses (ValueError or Problem) is remembered, and the
+    next call draws a new one. Outside a run nothing is kept: every call draws; `task` only lets Google Flow find a request that was
+    sent and never fetched. The file lies in the scratch folder: copy what you keep.
+    """
+    name = task_for(ctx, task)
+    made = kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name)
+    if check is None:
+        return made
+    try:
+        return replace(made, checked=check(made.path.read_bytes()))
+    except (ValueError, Problem) as exc:
+        refuse(ctx, name)
+        if isinstance(exc, Problem):
+            raise
+        raise Problem(502, str(exc), code="ANSWER_REFUSED") from exc
+
+
+def film(ctx: Any, prompt: str, *, task: str, seconds: int) -> Film:
+    """One video of 4, 6 or 8 seconds, from Google Flow. In a run the finished video `task` of the same prompt is returned again."""
+    made = flow.video(ctx, prompt, seconds=seconds, task=task)
+    return Film(made.path, Helper("channel", "google_flow", "Google Flow", made.details["model"]), made.details)
+
+
+def task_for(ctx: Any, task: str) -> str:
+    """The name the picture `task` is kept under: a new one after each picture that came back and could not be used."""
+    number = 0
+    while ctx.marked(f"refused:{task}:{number}"):
+        number += 1
+    return f"{task}:{number}"
+
+
+def refuse(ctx: Any, name: str) -> None:
+    """The picture cannot be used. The next call asks for a new one instead of opening it once more."""
+    ctx.mark("refused:" + name)
+
+
+def kept(ctx: Any, name: str) -> Picture[None] | None:
+    """The finished picture `name` of this run, whoever drew it."""
+    found = ctx.records.once_get(ctx.run_id, "picture:" + name) if ctx.run_id else None
+    if not found or found["state"] != "done":
+        return None
+    about = found["value"]
+    if not Path(about["path"]).is_file():
+        return None
+    return Picture(**{**about, "path": Path(about["path"]), "by": Helper(**about["by"])})
+
+
+def drawn_by(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], name: str) -> Picture[None]:
+    """A new picture, from `by`. A run keeps it as `name`."""
+    if by.kind == "program":
+        data = net.patiently(ctx, by.label, codex_picture.SECONDS,
+                             lambda seconds: codex_picture.picture(ctx, prompt, references, seconds))
+        made = Raw(data, replace(by, model="GPT Image"), {"provider": "codex_image", "model": "GPT Image"})
+    else:
+        made = from_channel(ctx, channels.get_active_image_config(ctx.store, by.id), prompt, references, name)
+    path = ctx.new_dir() / "original.png"
+    path.write_bytes(made.data)
+    path.write_bytes(_clean(ctx.store, path))
+    picture = Picture(path, None, made.by, made.warning, made.details)
+    if ctx.run_id:
+        ctx.records.once_done(ctx.run_id, "picture:" + name, {**asdict(picture), "path": str(path)})
+    return picture
+
+
+@dataclass(frozen=True)
+class Raw:
+    """A picture as it came."""
+
+    data: bytes = field(repr=False)
+    by: Helper
+    details: dict[str, Any]
+    warning: str | None = None
+
+
+def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str) -> Raw:
+    """One picture from an image channel (`channels.get_active_image_config`)."""
+    size = channel.get("imageSize") or SIZE
+    by = by_channel(channel)
+    if channel["protocol"] == "google_flow":
+        made = net.patiently(ctx, by.label, image_channels.SECONDS,
+                             lambda _: flow.image(ctx, prompt, size=size, task=task, references=references))
+        data = made.path.read_bytes()
+        return Raw(data, replace(by, model=made.details["model"]), made.details, _smaller(data, size, True))
+    given = [_as_png(path) for path in references]
+    try:
+        drawn = net.patiently(ctx, by.label, image_channels.SECONDS, lambda seconds: image_channels.request(
+            ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
+            seconds=seconds))
+    except Problem as exc:
+        if exc.code == "CHANNEL_UNUSABLE":  # says which of the channels it is
+            raise Problem(exc.status, tr("生图渠道出错（{reason}）", reason=str(exc)), code=exc.code) from exc
+        if exc.code != "IMAGE_REFUSED":
+            raise
+        raise Problem(exc.status, tr(
+            "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}",
+            size=_shown(size), reason=str(exc)), code=exc.code, extra=exc.extra) from exc
+    return Raw(drawn.data, replace(by, model=drawn.model), {"provider": by.label, "model": drawn.model}, _smaller(drawn.data, size, False))
+
+
+def _as_png(path: Path) -> bytes:
+    data = io.BytesIO()
+    with Image.open(path) as picture:
+        picture.convert("RGBA" if picture.mode in ("RGBA", "LA", "P") else "RGB").save(data, format="PNG")
+    return data.getvalue()
+
+
+def _clean(store: Any, path: Path) -> bytes:
+    """The picture as a PNG without anything else in it, at the size it was drawn at."""
+    try:
+        return reference_pictures.clean_image(store, path, **reference_pictures.GENERATED).read_bytes()
+    except Problem as exc:  # its own words are for a picture the person has chosen
+        raise Problem(502, tr("图像模型返回的图片不能用"), code="ANSWER_REFUSED") from exc
+
+
+def _shown(size: str) -> str:
+    return size.replace("x", " × ")
+
+
+def _smaller(data: bytes, size: str, flow_drew: bool) -> str | None:
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            width, height = picture.size
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None  # not a picture that can be read: whoever uses it says so
+    # Another aspect ratio at the same resolution has fewer pixels, not less detail.
+    if max(width, height) >= max(int(side) for side in size.split("x")):
+        return None
+    found = {"got": f"{width} × {height}", "size": _shown(size)}
+    if flow_drew:  # it has no setting for the size
+        return tr("Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。", **found)
+    return tr("生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。", **found)

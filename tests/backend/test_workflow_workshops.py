@@ -25,6 +25,7 @@ from core_daemon.workflow.graphs import workshops as _workshops  # noqa: F401  (
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
+from other_programs import installed
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 GOOD = {"pass": True, "failures": [], "measures": {}}
@@ -53,7 +54,7 @@ class Agent:
         act = self.sessions[min(len(self.calls), len(self.sessions)) - 1]
         with turn_work.use(kw["turn_id"]):  # as mcp_compact does around every tool call of the turn
             reply = act(store, kw)
-        return {"cli": kw["cli"], "label": "Agent", "reply": reply, "toolLogs": [], "resumed": False}
+        return {"cli": kw["cli"], "label": "Agent", "reply": reply, "toolLogs": [], "media": 0}
 
 
 @pytest.fixture
@@ -159,9 +160,8 @@ def test_a_check_without_a_result_is_not_a_pass_and_costs_no_second_session(rt, 
     assert "没能检查结果" in done["reasons"][0]
 
 
-def test_continuing_goes_on_with_the_same_session(rt, agent) -> None:
+def test_continuing_goes_on_in_the_same_turn_and_folder(rt, agent) -> None:
     def breaks(_store, kw):
-        live_turns.set_resume_id(kw["turn_id"], "conv-7")
         (kw["work_dir_override"] / "half.txt").write_text("half")
         raise Problem(503, "断线了")
 
@@ -178,7 +178,7 @@ def test_continuing_goes_on_with_the_same_session(rt, agent) -> None:
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     first, second = agent.calls
-    assert second["turn_id"] == first["turn_id"] and second["resume_id_override"] == "conv-7"
+    assert second["turn_id"] == first["turn_id"] and second["work_dir_override"] == first["work_dir_override"]
     assert "Retry notice" in second["instruction"]
 
 
@@ -195,7 +195,7 @@ def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_session_starts(rt,
             return 1, b'{"type":"result","is_error":true,"result":"half-way"}', b"", False
         return 0, b'{"type":"result","is_error":false,"result":"done"}', b"", False
 
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "codex", sys.executable))
+    installed(monkeypatch, "codex")
     monkeypatch.setattr(run_program, "run", session)
     skill_store.save_override(rt.store, sound, "layering-and-foley", "# My layers\n")
     run = rt.start("sfx.make", {"prompt": "x"})
@@ -217,7 +217,7 @@ def test_going_back_to_the_step_opens_a_new_session(rt, agent) -> None:
     rt.rollback(run["run_id"], node_id="make")
     wait_for(lambda: len(agent.calls) == 2)
     finish(rt, run["run_id"])
-    assert agent.calls[0]["turn_id"] != agent.calls[1]["turn_id"] and agent.calls[1]["resume_id_override"] is None
+    assert agent.calls[0]["turn_id"] != agent.calls[1]["turn_id"]
 
 
 def test_stopping_the_run_stops_the_session(rt, agent) -> None:

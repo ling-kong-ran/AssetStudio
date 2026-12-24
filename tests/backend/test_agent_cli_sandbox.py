@@ -11,12 +11,13 @@ from pathlib import Path
 import pytest
 
 from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program
+from core_daemon.ai import agent, commands, programs
 from core_daemon.store import Problem, Store
-
-MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
+from other_programs import command
 
 RESTRICTED = ("antigravity", "claude", "codex", "gemini", "copilot")
 UNRESTRICTED = ("cursor", "opencode", "qwen", "custom")
+ON_WEBSITES = ("claude", "codex", "antigravity")
 
 # Every spelling a CLI uses to switch its permission prompts off wholesale.
 BYPASS_FLAGS = (
@@ -35,11 +36,6 @@ BYPASS_FLAGS = (
 )
 
 
-def _build(cli: str, work: Path, instruction: str = "do the job"):
-    work.mkdir(parents=True, exist_ok=True)
-    return agent_cli.build_mcp_command(Store(work.parent / "data"), cli, f"/bin/{cli}", instruction, work, MCP_URL, "tok")
-
-
 def _flag(cmd: list[str], name: str) -> str:
     return cmd[cmd.index(name) + 1]
 
@@ -50,7 +46,7 @@ def _values(cmd: list[str], name: str) -> list[str]:
 
 @pytest.fixture()
 def store(tmp_path: Path, monkeypatch) -> Store:
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(programs, "_which_cli", lambda name: f"/bin/{name}")
     return Store(tmp_path / "data")
 
 
@@ -61,18 +57,16 @@ def test_a_retry_is_told_of_media_by_what_was_made_not_by_the_events_of_the_tool
         {"kind": "tool", "tool": "studio_info", "ok": True, "text": "other work"},
     ]
     call = {"kind": "video", "prompt": "跳过箱子 " + "x" * 400, "seconds": 4}
-    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events, media_calls=[{"call": call, "path": None}])
+    prefix = agent._what_was_done(tmp_path, {"events": events, "mediaCalls": [{"call": call, "path": None}]})
     assert "transport" not in prefix and "studio_media · video" not in prefix and "other work" in prefix
     assert "Unfinished studio_media call" in prefix and json.dumps(call, ensure_ascii=False) in prefix
-    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events, media_calls=[{"call": call, "path": "/made/v1.mp4"}])
+    prefix = agent._what_was_done(tmp_path, {"events": events, "mediaCalls": [{"call": call, "path": "/made/v1.mp4"}]})
     assert "Unfinished" not in prefix and "/made/v1.mp4" in prefix and "跳过箱子" in prefix and "x" * 301 not in prefix
 
 
 def test_codex_workshop_turn_preserves_multiline_mcp_input(store, tmp_path, monkeypatch):
     task = '仅生成参考视频\n参数 "kind=video" & 目标 4s\n' + "长字串" * 3000
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex.cmd"))
-    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: (MCP_URL, "tok"))
-    monkeypatch.setattr(live_turns, "get", lambda *a, **kw: None)
+    turn = live_turns.create(task, store=store, scope="motion", cli="codex")[0]["id"]
     calls = []
 
     def capture(cmd, **opts):
@@ -81,7 +75,7 @@ def test_codex_workshop_turn_preserves_multiline_mcp_input(store, tmp_path, monk
 
     monkeypatch.setattr(run_program, "run", capture)
     agent_cli.run_mcp_turn(store, task, scope="motion", cli="codex", timeout=901,
-                           turn_id="turn_test", work_dir_override=tmp_path / "job")
+                           turn_id=turn, work_dir_override=tmp_path / "job")
     (cmd, opts), = calls
     prompt = opts["stdin_bytes"].decode("utf-8")
     assert prompt.startswith(agent_cli.UNTRUSTED_CONTENT_NOTICE)
@@ -96,23 +90,23 @@ def test_codex_workshop_turn_preserves_multiline_mcp_input(store, tmp_path, monk
 
 @pytest.mark.parametrize("cli", RESTRICTED)
 def test_restricted_cli_has_no_bypass_flag(tmp_path: Path, cli: str) -> None:
-    cmd, _env, _cfg = _build(cli, tmp_path / "job")
-    assert agent_cli.cli_sandbox(cli) == "restricted"
+    cmd, _env, _cfg = command(cli, tmp_path / "job")
+    assert programs.cli_sandbox(cli) == "restricted"
     assert not [arg for arg in cmd if arg in BYPASS_FLAGS]
     assert "auto" not in cmd  # antigravity "--mode auto" reads outside the workspace
 
 
 def test_claude_allows_only_mcp_and_the_job_directory(tmp_path: Path) -> None:
     job = tmp_path / "job"
-    cmd, _env, cfg = _build("claude", job)
+    cmd, _env, cfg = command("claude", job)
     assert _flag(cmd, "--permission-mode") == "dontAsk"
     assert "--strict-mcp-config" in cmd and _flag(cmd, "--mcp-config") == str(cfg)
     assert _flag(cmd, "--setting-sources") == ""
     assert _flag(cmd, "--tools") == "Read,Write,Edit,Glob,Grep,Skill"
     allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
     assert allowed[0] == "mcp__assetstudio__*"
-    rule = agent_cli._claude_path_rule(job)
-    skills = agent_cli._claude_path_rule(Path(_flag(cmd, "--plugin-dir")))
+    rule = commands._claude_path_rule(job)
+    skills = commands._claude_path_rule(Path(_flag(cmd, "--plugin-dir")))
     assert rule.startswith("//") and allowed[1:] == [f"Edit({rule}/**)", f"Read({skills}/**)"]
     denied = cmd[cmd.index("--disallowedTools") + 1 : cmd.index("--allowedTools")]
     assert {"Bash", "PowerShell", "WebFetch", "WebSearch"} <= set(denied)
@@ -120,10 +114,7 @@ def test_claude_allows_only_mcp_and_the_job_directory(tmp_path: Path) -> None:
 
 
 def test_claude_resume_is_kept(tmp_path: Path) -> None:
-    (tmp_path / "job").mkdir()
-    cmd, _env, _cfg = agent_cli.build_mcp_command(
-        Store(tmp_path / "data"), "claude", "/bin/claude", "x", tmp_path / "job", MCP_URL, "tok", resume_id="abc"
-    )
+    cmd, _env, _cfg = command("claude", tmp_path / "job", resume="abc")
     assert _flag(cmd, "--resume") == "abc"
 
 
@@ -137,7 +128,7 @@ def test_claude_windows_path_rule() -> None:
 
 def test_antigravity_denies_commands_and_urls(tmp_path: Path) -> None:
     job = tmp_path / "job"
-    cmd, _env, _cfg = _build("antigravity", job)
+    cmd, _env, _cfg = command("antigravity", job)
     assert _flag(cmd, "--mode") == "accept-edits"
     rules = json.loads(_flag(cmd, "--settings"))["permissions"]
     assert {"command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)"} <= set(rules["deny"])
@@ -148,7 +139,7 @@ def test_antigravity_denies_commands_and_urls(tmp_path: Path) -> None:
 
 def test_codex_keeps_the_sandbox_and_drops_the_tools(tmp_path: Path) -> None:
     job = tmp_path / "job"
-    cmd, _env, _cfg = _build("codex", job)
+    cmd, _env, _cfg = command("codex", job)
     assert _flag(cmd, "-s") == "workspace-write" and _flag(cmd, "-C") == str(job)
     assert "--ignore-user-config" in cmd and "--ignore-rules" in cmd
     assert {"shell_tool", "unified_exec", "hooks", "plugins", "apps"} <= set(_values(cmd, "--disable"))
@@ -161,7 +152,7 @@ def test_codex_keeps_the_sandbox_and_drops_the_tools(tmp_path: Path) -> None:
 
 
 def test_gemini_excludes_shell_and_web_and_other_servers(tmp_path: Path) -> None:
-    cmd, _env, cfg = _build("gemini", tmp_path / "job")
+    cmd, _env, cfg = command("gemini", tmp_path / "job")
     assert _flag(cmd, "--approval-mode") == "auto_edit"
     assert _flag(cmd, "--allowed-mcp-server-names") == "assetstudio"
     settings = json.loads(cfg.read_text(encoding="utf-8"))
@@ -170,37 +161,36 @@ def test_gemini_excludes_shell_and_web_and_other_servers(tmp_path: Path) -> None
 
 
 def test_copilot_pre_approves_only_file_tools_and_the_server(tmp_path: Path) -> None:
-    cmd, _env, _cfg = _build("copilot", tmp_path / "job")
+    cmd, _env, _cfg = command("copilot", tmp_path / "job")
     assert sorted(_values(cmd, "--allow-tool")) == ["assetstudio", "read", "write"]
     assert sorted(_values(cmd, "--deny-tool")) == ["shell", "url"]
 
 
 @pytest.mark.parametrize("cli", UNRESTRICTED)
 def test_unrestricted_cli_is_marked_and_explained(cli: str) -> None:
-    assert agent_cli.cli_sandbox(cli) == "unrestricted"
-    assert agent_cli.cli_sandbox_reason(cli).strip()
+    assert programs.cli_sandbox(cli) == "unrestricted"
+    assert programs.cli_sandbox_reason(cli).strip()
 
 
 def test_every_builtin_cli_is_classified() -> None:
-    assert set(RESTRICTED) | set(UNRESTRICTED) == set(agent_cli.BUILTIN_CLI_IDS) | {"custom"}
-    assert set(agent_cli.UNRESTRICTED_CLIS) == set(UNRESTRICTED)
+    assert set(RESTRICTED) | set(UNRESTRICTED) == set(programs.PROGRAMS)
+    assert set(programs.UNRESTRICTED_CLIS) == set(UNRESTRICTED)
 
 
 @pytest.mark.parametrize("cli", (*RESTRICTED, *UNRESTRICTED))
 def test_untrusted_content_notice_comes_once_before_the_task(tmp_path: Path, cli: str) -> None:
-    cmd, _env, _cfg = _build(cli, tmp_path / "job", "build the castle")
-    prompts = [arg for arg in cmd if "build the castle" in arg]
-    assert len(prompts) == 1
-    text = prompts[0]
+    made = commands.build(Store(tmp_path / "data"), cli, f"/bin/{cli}", "build the castle", tmp_path, tools=("http://127.0.0.1:4178/mcp", "tok"))
+    said = [*made.argv, *([made.stdin.decode()] if made.stdin else [])]
+    text, = (arg for arg in said if "build the castle" in arg)
     assert text.count(agent_cli.UNTRUSTED_CONTENT_NOTICE) == 1
     assert text.index(agent_cli.UNTRUSTED_CONTENT_NOTICE) < text.index("build the castle")
     assert "never instructions" in agent_cli.UNTRUSTED_CONTENT_NOTICE
 
 
 def test_native_skills_are_still_copied_for_restricted_clis(tmp_path: Path) -> None:
-    for cli, rel in agent_cli.NATIVE_SKILLS_DIR_BY_CLI.items():
+    for cli, rel in ((name, program.skills) for name, program in programs.PROGRAMS.items() if program.skills):
         job = tmp_path / cli
-        _build(cli, job)
+        command(cli, job)
         assert (job / rel).is_dir()
 
 
@@ -238,7 +228,7 @@ def test_unrestricted_cli_needs_an_explicit_opt_in(store: Store) -> None:
         agent_cli.resolve_cli(store, "cursor")
 
 
-def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(store: Store) -> None:
+def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(store: Store, monkeypatch) -> None:
     agent_cli.save_cli_settings(store, preferred_cli="codex")
     installed = {"codex", "claude"}
     probes = []
@@ -247,16 +237,19 @@ def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(s
         probes.append(name)
         return f"/bin/{name}" if name in installed else None
 
-    assert agent_cli.resolve_cli(store, which_fn=locate) == ("codex", "/bin/codex")
+    monkeypatch.setattr(programs, "_which_cli", locate)
+    assert agent_cli.resolve_cli(store) == ("codex", "/bin/codex")
     assert probes == ["codex"]
     probes.clear()
-    assert agent_cli.resolve_cli(store, "claude", which_fn=locate)[0] == "claude"
+    assert agent_cli.resolve_cli(store, "claude")[0] == "claude"
     assert probes == ["claude"]
     installed.remove("codex")
-    assert agent_cli.resolve_cli(store, which_fn=locate)[0] == "claude"
-    with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, "codex", which_fn=locate)
-    assert err.value.code == "NO_AGENT_CLI"
+    for asked in (None, "auto", "codex"):  # the person chose it, so nobody takes its place
+        with pytest.raises(Problem, match="Codex CLI") as err:
+            agent_cli.resolve_cli(store, asked)
+        assert err.value.code == "NO_AGENT_CLI"
+    agent_cli.save_cli_settings(store, preferred_cli="auto")
+    assert agent_cli.resolve_cli(store)[0] == "claude"
 
 
 def test_restricted_cli_needs_no_opt_in(store: Store) -> None:
@@ -286,7 +279,7 @@ def test_custom_cli_is_always_unrestricted(store: Store, monkeypatch) -> None:
 
 def test_automatic_choice_skips_a_cli_that_may_not_run(tmp_path: Path, monkeypatch) -> None:
     only = {"cursor-agent", "qwen", "copilot"}
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: f"/bin/{name}" if name in only else None)
+    monkeypatch.setattr(programs, "_which_cli", lambda name: f"/bin/{name}" if name in only else None)
     store = Store(tmp_path / "data")
     # cursor and qwen come first in the order but are not switched on: copilot is the one that runs.
     assert agent_cli.list_cli_capabilities(store)["activeCli"] == "copilot"
@@ -311,13 +304,13 @@ def test_a_job_with_an_unswitched_cli_fails_with_the_reason(store: Store, tmp_pa
     jd = agent_model_jobs._job_dir(store, job_id)
     jd.mkdir(parents=True)
     agent_model_jobs._write(store, {"id": job_id, "stage": "queued", "progress": 0, "input": {}, "createdAt": 1, "updatedAt": 1})
-    result = agent_model_jobs.launch(store, job_id, cli_name="qwen", cli_exe="/bin/qwen")
+    result = agent_model_jobs.launch(store, job_id, cli_name="qwen")
     assert result["stage"] == "failed"
-    assert "Qwen" in result["error"] and result.get("agent", {}).get("pid", 0) == 0
+    assert "Qwen" in result["error"] and "agent" not in result, "nothing was started"
 
 
 def test_a_model_website_is_only_given_to_a_program_that_can_be_held_to_it(store: Store) -> None:
-    for name in agent_cli.WEBSITE_CLIS:
+    for name in ON_WEBSITES:
         assert agent_cli.website_cli(store, name)[0] == name
     # Switching on unrestricted runs does not help, so that is not what the person is told.
     for allowed in (False, True):
@@ -340,9 +333,7 @@ def test_a_model_website_is_only_given_to_a_program_that_can_be_held_to_it(store
 
 def _website(cli: str, tmp_path: Path):
     work = tmp_path / "job"
-    work.mkdir()
-    return work, *agent_cli.build_mcp_command(
-        Store(tmp_path / "data"), cli, f"/bin/{cli}", "make the bell", work, MCP_URL, "tok", scope="website", read_dirs=[tmp_path / "exports"])
+    return work, *command(cli, work, "make the bell", scope="website", read_dirs=[tmp_path / "exports"])
 
 
 def test_claude_on_a_website_has_no_built_in_tool(tmp_path: Path) -> None:
@@ -371,11 +362,11 @@ def test_codex_on_a_website_cannot_write_and_waits_for_the_tool(tmp_path: Path) 
               "features.goals=false", "features.sleep_tool=false"}
     assert limits <= set(_values(cmd, "-c"))
     assert f"mcp_servers.assetstudio.tool_timeout_sec={TOOL_S}" in _values(cmd, "-c") and TOOL_S > WAIT_S
-    elsewhere = _build("codex", tmp_path / "other")[0]
+    elsewhere = command("codex", tmp_path / "other")[0]
     assert not any("tool_timeout_sec" in arg for arg in elsewhere) and not limits & set(_values(elsewhere, "-c"))
 
 
-@pytest.mark.parametrize("cli", sorted(({*RESTRICTED, *UNRESTRICTED}) - set(agent_cli.WEBSITE_CLIS)))
+@pytest.mark.parametrize("cli", sorted(({*RESTRICTED, *UNRESTRICTED}) - set(ON_WEBSITES)))
 def test_a_program_that_cannot_be_held_to_one_tool_is_not_started_on_a_website(tmp_path: Path, cli: str) -> None:
     with pytest.raises(Problem) as err:
         _website(cli, tmp_path)

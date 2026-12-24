@@ -1,0 +1,124 @@
+{
+ "antigravity": {
+  "command": [
+   "--mode",
+   "plan",
+   "--settings",
+   {
+    "permissions": {
+     "allow": [
+      "read_file(<folder>)"
+     ],
+     "deny": [
+      "command(*)",
+      "unsandboxed(*)",
+      "read_url(*)",
+      "execute_url(*)",
+      "write_file(*)",
+      "mcp(*)"
+     ]
+    }
+   },
+   "--model",
+   "gemini-4-neon-low",
+   "--input-format",
+   "stream-json",
+   "--output-format",
+   "stream-json",
+   "--print-timeout",
+   "0s",
+   "--sandbox"
+  ],
+  "input": {
+   "event": "user",
+   "message": {
+    "content": "<text>"
+   }
+  },
+  "files": {},
+  "limit": 120
+ },
+ "claude": {
+  "command": [
+   "-p",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--permission-mode",
+   "dontAsk",
+   "--setting-sources",
+   "",
+   "--strict-mcp-config",
+   "--tools",
+   "",
+   "--disallowedTools",
+   "Bash",
+   "PowerShell",
+   "WebFetch",
+   "WebSearch",
+   "Write",
+   "Edit"
+  ],
+  "input": "<text>",
+  "files": {},
+  "limit": 120
+ },
+ "codex": {
+  "command": [
+   "exec",
+   "--skip-git-repo-check",
+   "--json",
+   "--ephemeral",
+   "--ignore-user-config",
+   "--ignore-rules",
+   "-s",
+   "read-only",
+   "--disable",
+   "shell_tool",
+   "--disable",
+   "unified_exec",
+   "--disable",
+   "hooks",
+   "--disable",
+   "plugins",
+   "--disable",
+   "apps",
+   "--disable",
+   "computer_use",
+   "--disable",
+   "browser_use",
+   "-c",
+   "web_search=\"disabled\"",
+   "-C",
+   "<folder>",
+   "--",
+   "-"
+  ],
+  "input": "<text>",
+  "files": {},
+  "limit": 120
+ },
+ "codex, and a dialogue channel": {
+  "method": "POST",
+  "address": "/own/v1/messages",
+  "body": {
+   "model": "model-a",
+   "max_tokens": 16000,
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<text>"
+      }
+     ]
+    }
+   ]
+  },
+  "limit": {
+   "connect": 120.0,
+   "read": 120.0
+  }
+ }
+}

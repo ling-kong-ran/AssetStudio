@@ -170,9 +170,13 @@ def kill_run(run_ids: set[str]) -> int:
 
 
 def kill_leftovers(records: Any) -> int:
-    """At startup: end processes recorded by a backend that is gone, then forget all records."""
+    """At startup: end processes recorded by a backend that is gone, then forget them. What this one has started already goes on."""
     killed = 0
+    with _live_lock:
+        own = set(_live)
     for row in records.procs():
+        if (int(row["pid"]), float(row["started"])) in own:
+            continue
         if kill_tree(int(row["pid"]), float(row["started"])):
             killed += 1
             logger.info("ended leftover workflow process %s (%s)", row["pid"], row.get("name"))

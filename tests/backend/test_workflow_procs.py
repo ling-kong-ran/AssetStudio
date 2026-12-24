@@ -67,6 +67,16 @@ def test_cancel_kills_the_process_tree_and_recover_finishes(rt, monkeypatch, cou
     assert counts["grind"] == 2 and counts["deliver"] == 1 and counts["collect"] == 1
 
 
+def test_startup_leaves_what_this_backend_has_started_already(rt, sleepers):
+    proc = subprocess.Popen(SLEEPER)
+    sleepers.append(proc)
+    wait_for(lambda: procs.creation_time(proc.pid))
+    with procs.bind(rt.records, "r", lambda: "grind"), procs.track(proc, "blender"):
+        rt.startup()
+        assert proc.poll() is None and [row["pid"] for row in rt.records.procs()] == [proc.pid]
+    assert rt.records.procs() == []
+
+
 def test_startup_ends_a_leftover_process_but_not_a_reused_pid(rt, sleepers):
     leftover, reused = (subprocess.Popen(SLEEPER) for _ in range(2))
     sleepers.extend([leftover, reused])

@@ -10,8 +10,9 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+from core_daemon.ai import agent
+from core_daemon.ai.work import Helper
 from core_daemon.workflow import gates, registry
-from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
 
@@ -33,6 +34,7 @@ class FakeCtx:
         self.project_id = None
         self.component_id = None
         self.node_id = "node"
+        self.program = None
         self.cancel = threading.Event()
         self.mode = mode
         self.max_rework = max_rework
@@ -42,8 +44,8 @@ class FakeCtx:
         self.spent_tokens = 0
         self._counter = 0
         self.receipts = receipts
+        self.records = Records(store)
         if receipts:
-            self.records = Records(store)
             self.once, self.kept, self.mark, self.marked = (
                 functools.partial(method, self) for method in (RunCtx.once, RunCtx.kept, RunCtx.mark, RunCtx.marked))
 
@@ -86,7 +88,7 @@ class FakeCtx:
 
     def new_dir(self) -> Path:
         self._counter += 1
-        path = Path(self.store.root) / "runs" / self.node_id / str(self._counter)
+        path = Path(self.store.root) / "workflow_runs" / self.run_id / self.node_id / "_" / str(self._counter)
         path.mkdir(parents=True, exist_ok=True)
         return path
 
@@ -106,28 +108,34 @@ def run_context(store: Any, **kwargs: Any):
         gates.reset_context(token)
 
 
+def said(work_dir: Path, text: str | None) -> agent.Said:
+    """What a session came to that ends with `text` or leaves its answer as result.json."""
+    result = Path(work_dir) / "result.json"
+    return agent.Said(result.read_text(encoding="utf-8") if result.is_file() else text or "", Helper("program", "claude", "Claude Code"))
+
+
 class FakeCli:
-    """Stands in for `agent_step.run_cli`. `replies` are texts or functions of (instruction, work_dir)."""
+    """Stands in for `ai.agent.run_session`. `replies` are texts or functions of (instruction, work_dir)."""
 
     def __init__(self, replies: list[Any]):
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
 
-    def __call__(self, instruction: str, work_dir: Path, *, cli, scope, timeout, cancel, on_event, syntax_only=False) -> str:
+    def __call__(self, ctx: Any, instruction: str, work_dir: Path, *, program=None, scope, schema=None, **_options) -> agent.Said:
+        (work_dir / "result.json").unlink(missing_ok=True)
         self.calls.append({
-            "instruction": instruction, "dir": work_dir, "cli": cli, "scope": scope,
-            **({"syntaxOnly": True} if syntax_only else {}),
+            "instruction": instruction, "dir": work_dir, "cli": program, "scope": scope, "schema": schema,
             "files": sorted(p.name for p in Path(work_dir).iterdir()),
         })
         if not self.replies:
             raise AssertionError("the node asked the CLI more often than the test expected")
         reply = self.replies.pop(0)
-        return reply(instruction, work_dir) if callable(reply) else reply
+        return said(work_dir, reply(instruction, work_dir) if callable(reply) else reply)
 
 
 def install_cli(monkeypatch: Any, replies: list[Any]) -> FakeCli:
     fake = FakeCli(replies)
-    monkeypatch.setattr(agent_step, "run_cli", fake)
+    monkeypatch.setattr(agent, "run_session", fake)
     return fake
 
 

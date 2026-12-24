@@ -13,13 +13,14 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
-from core_daemon.ai import channels, image_channels
+from core_daemon import concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon.ai import channels
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
-from image_channel import channel, flow
+from image_channel import channel, flow, painter
+from other_programs import installed
 
 
 def _png_bytes(im: Image.Image) -> bytes:
@@ -267,7 +268,7 @@ def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
 
 def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+    installed(monkeypatch)
     store = Store(tmp_path)
     picture = tmp_path / "crate.png"
     Image.new("RGB", (1024, 1024), "white").save(picture)
@@ -388,7 +389,6 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path)
     calls = {"direct": 0, "conditioned": 0}
-    clean_uri = _data_uri(_clean_image(1024))
     clean_bytes = _png_bytes(_clean_image(1024))
 
     monkeypatch.setattr(
@@ -404,16 +404,11 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
         },
     )
 
-    def fake_direct(**kwargs):
-        calls["direct"] += 1
-        return {"imageBase64": clean_uri, "model": "img-1", "protocol": "openai_image"}
+    def draw(prompt, refs):
+        calls["conditioned" if refs else "direct"] += 1
+        return clean_bytes
 
-    def fake_conditioned(st, prompt, refs, **kwargs):
-        calls["conditioned"] += 1
-        return {"source": "byok", "imageBytes": clean_bytes, "model": "img-1", "channelName": "TestImg"}
-
-    monkeypatch.setattr(image_channels, "generate_image_direct", fake_direct)
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
+    painter(monkeypatch, draw)
 
     # Cap > 4 rejected on propose
     with pytest.raises(Problem) as exc_info:

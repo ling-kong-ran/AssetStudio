@@ -1,0 +1,419 @@
+"""One question with JSON as its answer: who is asked, what they see, what goes back to them, and how it ends (ai/answer.py, ai/reading.py)."""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+
+import httpx
+import pytest
+
+from ai_stand_ins import in_place_of_the_network, png
+from core_daemon import agent_files
+from core_daemon.ai import Outside, agent, answer, channels, chat, net, programs, reading
+from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
+from core_daemon.ai.work import Helper
+from core_daemon.store import Problem, Store
+from other_programs import installed
+
+WAVE = b"RIFF\x24\0\0\0WAVEfmt "
+PROTOCOLS = ("openai", "ollama", "anthropic", "gemini")
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    return Store(tmp_path / "library")
+
+
+def channel(store, name="own", *, protocol="openai", capability="dialogue"):
+    channels.configure_ai_provider(store, name, name=name, protocol=protocol, capability=capability, base_url=f"https://{name}.example.invalid",
+                                   model=f"model-{name}", api_key="sk-test", enabled=True, set_active=True)
+
+
+def whole(text, end=None):
+    """An answer for whichever protocol asked, with what each writes for a finished one."""
+    return {"choices": [{"finish_reason": end or "stop", "message": {"content": text}}],
+            "stop_reason": end or "end_turn", "content": [{"type": "text", "text": text}],
+            "candidates": [{"finishReason": end or "STOP", "content": {"parts": [{"text": text}]}}]}
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    """`provider(*answers)`: what the service says, one after the other. Gives the requests, with their body as `sent`."""
+    requests, answers = [], []
+
+    def handle(request):
+        request.sent = json.loads(request.content)
+        requests.append(request)
+        said = answers.pop(0)
+        return said if isinstance(said, httpx.Response) else httpx.Response(200, json=whole(said) if isinstance(said, str) else said)
+
+    in_place_of_the_network(monkeypatch, handle)
+    monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
+
+    def says(*given):
+        answers.extend(given)
+        return requests
+
+    return says
+
+
+@pytest.fixture
+def program(monkeypatch):
+    """`program(*answers)`: what the agent program says. Gives its sessions, with the files that lay in the folder."""
+    sessions, answers = [], []
+
+    def session(ctx, text, folder, **options):
+        sessions.append({"text": text, "folder": folder, "files": {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}, **options})
+        return agent.Said(answers.pop(0), Helper("program", options["program"] or "claude", "Claude Code"))
+
+    monkeypatch.setattr(agent, "run_session", session)
+
+    def says(*given):
+        answers.extend(given)
+        return sessions
+
+    return says
+
+
+def words(request):
+    """Everything the model reads, in its order; a picture or a sound as its type."""
+    said = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            data = value.get("inline_data") or value.get("source")
+            if data:
+                said.append(data.get("mime_type") or data["media_type"])
+            elif "image_url" in value:
+                said.append(value["image_url"]["url"].split(";")[0].removeprefix("data:"))
+            elif "text" in value:
+                said.append(value["text"])
+            else:
+                walk(value.get("content") or value.get("parts"))
+        elif isinstance(value, list):
+            for one in value:
+                walk(one)
+        elif isinstance(value, str):
+            said.append(value)
+
+    walk(request.sent.get("messages") or request.sent["contents"])
+    return said
+
+
+def number(data):
+    if not isinstance(data.get("n"), int):
+        raise ValueError("n must be a whole number")
+    return data["n"]
+
+
+# ------------------------------------------------------------------------------------------------ who answers
+
+
+def test_the_channel_that_was_chosen_answers_and_without_one_the_program(store, provider, program):
+    asked, sessions = provider('{"n": 1}', '{"n": 3}'), program('{"n": 2}', '{"n": 4}')
+    ctx = Outside(store)
+    assert answer.ask(ctx, "how many?", number).by.id == "claude"
+    channel(store)
+    found = answer.ask(ctx, "how many?", number)
+    assert (found.value, found.refused, found.by) == (1, 0, Helper("channel", "own", "own", "model-own"))
+    channel(store, "eyes", protocol="gemini", capability="multimodal")
+    assert answer.ask(ctx, "is it good?", number, review=True).by.id == "eyes"
+    assert answer.ask(ctx, "how many?", number, agent=True).value == 4, "with the tools of the workshop, whatever channel there is"
+    assert [str(r.url.host) for r in asked] == ["own.example.invalid", "eyes.example.invalid"]
+    assert [s["scope"] for s in sessions] == [None, "model_3d"]
+    channels.configure_ai_provider(store, "own", enabled=False)
+    with pytest.raises(Problem) as off:
+        answer.ask(ctx, "how many?", number)
+    assert off.value.code == "CHANNEL_UNUSABLE" and len(asked) == len(sessions) == 2, "nobody else takes its place"
+
+
+def test_nobody_is_asked_when_models_are_switched_off(store, provider, program, monkeypatch):
+    channel(store)
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
+    for options in ({}, {"agent": True}, {"review": True}):
+        with pytest.raises(Problem) as off:
+            answer.ask(Outside(store), "how many?", number, **options)
+        assert off.value.code == "AI_OFFLINE"
+
+
+@pytest.mark.parametrize("chosen, named, asked", [
+    ("claude", None, "codex"),  # nobody reviews their own work
+    ("codex", None, "claude"),
+    ("claude", "claude", "claude"),  # but the person has the last word
+])
+def test_a_review_is_made_by_another_program_than_the_builder(store, program, monkeypatch, chosen, named, asked):
+    installed(monkeypatch, "claude", "codex")
+    programs.save_cli_settings(store, preferred_cli=chosen)
+    sessions = program('{"n": 1}', '{"n": 1}')
+    step = Outside(store, program=named)
+    step.run_id = "run1"
+    answer.ask(step, "is it good?", number, review=True)
+    answer.ask(Outside(store, program=named), "is it good?", number, review=True)  # nobody has built anything here
+    assert [s["program"] for s in sessions] == [asked, chosen]
+
+
+# ------------------------------------------------------------------------------------------------ what they see
+
+
+@pytest.mark.parametrize("protocol", PROTOCOLS)
+def test_a_channel_reads_the_name_of_every_picture_before_it(store, provider, tmp_path, protocol):
+    channel(store, protocol=protocol)
+    asked = provider('{"n": 1}')
+    (tmp_path / "x").write_bytes(b"\xff\xd8\xff\xe0")
+    answer.ask(Outside(store), "compare", number, files={"concept.png": png(), "render.jpg": tmp_path / "x"}, background="Know this.")
+    said = words(asked[0])
+    text = next(part for part in said if "compare" in part)
+    assert text.startswith(UNTRUSTED_CONTENT_NOTICE) and text.index("Know this.") < text.index("compare")
+    said.remove(text)
+    assert said == ["concept.png", "image/png", "render.jpg", "image/jpeg"]
+
+
+def test_a_program_finds_the_files_in_a_folder_of_its_own(store, program):
+    sessions = program('{"n": 1}', '{"n": 1}')
+    answer.ask(Outside(store), "compare", number, files={"concept.png": png(), "views/top.png": png()}, background="Know this.")
+    [asked] = sessions
+    assert asked["files"] == {"concept.png": png()} and "concept.png, views/top.png" in asked["text"]
+    assert asked["text"].startswith(UNTRUSTED_CONTENT_NOTICE) and asked["skills"] == ()
+    assert not asked["folder"].exists(), "nobody keeps it"
+    answer.ask(Outside(store), "compare", number, agent=True)
+    assert UNTRUSTED_CONTENT_NOTICE not in sessions[1]["text"], "a session with tools gets it anyway"
+    assert sessions[1]["skills"] == "all"
+
+
+def test_only_a_model_that_hears_gets_a_sound(store, provider, program):
+    asked = provider('{"n": 1}')
+    for who in ("program", "openai", "anthropic"):
+        if who != "program":
+            channel(store, protocol=who)
+        with pytest.raises(Problem, match="听不了声音") as deaf:
+            answer.ask(Outside(store), "is it loud?", number, files={"a.wav": WAVE})
+        assert deaf.value.code == "CHANNEL_UNUSABLE"
+    assert not asked
+    channel(store, protocol="gemini")
+    answer.ask(Outside(store), "is it loud?", number, files={"a.wav": WAVE})
+    assert words(asked[0])[-2:] == ["a.wav", "audio/wav"]
+
+
+def test_what_is_neither_picture_nor_sound_is_refused_whatever_its_name_says(store, provider):
+    channel(store)
+    with pytest.raises(Problem, match="notes.png") as refused:
+        answer.ask(Outside(store), "read", number, files={"notes.png": b"some words"})
+    assert refused.value.status == 422
+    assert chat.media_type("wrong.png", b"\xff\xd8\xff\xe0") == "image/jpeg"
+
+
+def test_a_channel_is_told_the_form_of_the_answer_and_a_program_is_held_to_it(store, provider, program):
+    form = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    sessions = program('{"n": 1}')
+    answer.ask(Outside(store), "how many?", number, schema=form)
+    assert sessions[0]["schema"] == form
+    channel(store)
+    asked = provider('{"n": 1}')
+    answer.ask(Outside(store), "how many?", number, schema=form)
+    assert json.dumps(form, separators=(",", ":")) in words(asked[0])[0]
+
+
+# ------------------------------------------------------------------------------------------------ what goes back
+
+
+def test_the_reason_goes_back_twice_and_then_it_is_the_end(store, provider):
+    channel(store)
+    asked = provider('{"n": "few"}', "about seven", '{"n": 7}')
+    log = []
+    found = answer.ask(Outside(store, say=log.append), "how many?", number, files={"a.png": png()})
+    assert (found.value, found.refused) == (7, 2) and len(log) == 2
+    second, third = words(asked[1])[0], words(asked[2])[0]
+    assert "refused: n must be a whole number" in second and '{"n": "few"}' in second and "about seven" in third
+    assert "image/png" in words(asked[2]), "it sees the pictures again"
+    asked = provider(*['{"n": "few"}'] * 3)
+    with pytest.raises(Problem, match="n must be a whole number") as end:
+        answer.ask(Outside(store), "how many?", number)
+    assert (end.value.status, end.value.code) == (502, "ANSWER_REFUSED") and len(asked) == 6
+
+
+def test_a_repair_asks_only_for_the_part_and_keeps_the_background(store, provider):
+    channel(store)
+    asked = provider('{"walls": 4, "roof": "?"}', '{"roof": 3}', '{"roof": 1}')
+
+    def check(data):
+        def put_in(change):
+            if change.get("roof") != 1:
+                raise ValueError("there is one roof")
+            return {**data, **change}
+
+        raise answer.Repair("the roof is missing", "Give the roof alone.", put_in)
+
+    found = answer.ask(Outside(store), "count the parts", check, background="Know this.", schema={"type": "object", "title": "Parts"})
+    assert found.value == {"walls": 4, "roof": 1} and found.refused == 2
+    first, second, third = (words(r)[0] for r in asked)
+    assert "Parts" in first and "count the parts" not in second and "Parts" not in second
+    assert "Know this." in second and "Give the roof alone." in second and "refused" not in second
+    assert "Give the roof alone." in third and "there is one roof" in third
+
+
+def test_a_slip_in_a_long_answer_is_a_small_question_without_the_pictures(store, provider):
+    channel(store)
+    broken = '{"notes":"' + "z" * 1200 + '","n":[11,15 19]}'
+    asked = provider(broken, '{"gaps": {"5": ","}}')
+    found = answer.ask(Outside(store), "how many?", lambda data: data["n"], files={"a.png": png()})
+    assert found.value == [11, 15, 19]
+    assert "image/png" not in words(asked[1]) and len(words(asked[1])[0]) < len(broken) and "how many?" not in words(asked[1])[0]
+
+
+# ------------------------------------------------------------------------------------------------ how it ends
+
+
+@pytest.mark.parametrize("protocol, end", [
+    ("openai", "length"), ("openai", "content_filter"), ("ollama", "length"), ("anthropic", "max_tokens"), ("anthropic", "refusal"),
+    ("gemini", "MAX_TOKENS"), ("gemini", "SAFETY")])
+def test_an_answer_that_was_cut_off_is_never_used(store, provider, protocol, end):
+    """Not even when what is there reads like a whole one."""
+    channel(store, protocol=protocol)
+    asked = provider(whole('{"n": 1}', end))
+    with pytest.raises(Problem, match=end) as cut:
+        answer.ask(Outside(store), "how many?", number)
+    assert (cut.value.status, cut.value.code) == (502, "ANSWER_CUT_OFF") and len(asked) == 1
+
+
+@pytest.mark.parametrize("bad, code", [(httpx.Response(429, text="slow down"), "CHANNEL_UNUSABLE"), (httpx.Response(503, text="busy"), "CHANNEL_UNUSABLE")])
+def test_a_service_that_is_busy_is_asked_again(store, provider, bad, code):
+    channel(store)
+    asked = provider(bad, '{"n": 1}')
+    assert answer.ask(Outside(store), "how many?", number).value == 1 and len(asked) == 2
+    asked = provider(bad, bad, bad)
+    with pytest.raises(Problem) as end:
+        answer.ask(Outside(store), "how many?", number)
+    assert end.value.code == code and len(asked) == 5
+
+
+@pytest.mark.parametrize("bad", [httpx.Response(401, text="bad key sk-test"), httpx.Response(400, text="no pictures here, sk-test")])
+def test_a_refusal_is_told_at_once_and_without_the_key(store, provider, bad):
+    channel(store)
+    asked = provider(bad)
+    with pytest.raises(Problem) as refused:
+        answer.ask(Outside(store), "how many?", number)
+    assert bad.text.split(" sk-")[0].rstrip(",") in str(refused.value) and "sk-test" not in str(refused.value) and len(asked) == 1
+
+
+def test_outside_a_run_the_seconds_are_for_all_answers_together(store, provider, monkeypatch):
+    channel(store)
+    now = [100.0]
+    monkeypatch.setattr(answer.time, "monotonic", lambda: now[0])
+
+    def number_after_a_while(data):
+        now[0] += 25
+        return number(data)
+
+    asked = provider('{"n": "?"}', '{"n": "?"}', '{"n": 1}')
+    answer.ask(Outside(store), "how many?", number_after_a_while, seconds=60)
+    assert [r.extensions["timeout"]["read"] for r in asked] == [60, 35, 10]
+
+
+@pytest.mark.parametrize("takes", [25, 45])
+def test_an_answer_that_was_refused_is_what_a_question_ends_with_when_its_time_is_up(store, program, monkeypatch, takes):
+    """The next one could not be waited for, or not even asked for: what was wrong with the last one is the reason."""
+    now, session = [100.0], agent.run_session
+    monkeypatch.setattr(answer.time, "monotonic", lambda: now[0])
+
+    def slow(*given, **options):
+        if options["seconds"] < takes:
+            raise net.TimeUp(504, "too slow", code="AGENT_TIMEOUT")
+        now[0] += takes
+        return session(*given, **options)
+
+    monkeypatch.setattr(agent, "run_session", slow)
+    program(*['{"n": "few"}'] * 3)
+    with pytest.raises(Problem, match="n must be a whole number") as end:
+        answer.ask(Outside(store), "how many?", number, seconds=45)
+    assert end.value.code == "ANSWER_REFUSED" and "连续 1 次" in str(end.value)
+    with pytest.raises(net.TimeUp):
+        answer.ask(Outside(store), "how many?", number, seconds=20)
+
+
+def test_nothing_is_asked_once_it_is_stopped(store, provider):
+    channel(store)
+    stop = threading.Event()
+
+    def check(data):
+        stop.set()
+        raise ValueError("no")
+
+    asked = provider('{"n": 1}', '{"n": 1}')
+    with pytest.raises(Problem) as stopped:
+        answer.ask(Outside(store, stopped=stop.is_set), "how many?", check)
+    assert stopped.value.code == "TURN_CANCELLED" and len(asked) == 1
+
+
+# ------------------------------------------------------------------------------------------------ the reader
+
+
+@pytest.mark.parametrize("text", [
+    '{"a": [1, 2]}', '\ufeff{"a": [1, 2]}', '```json\n{"a": [1, 2]}\n```', '```\n{"a": [1, 2]}```', 'Here it is:\n{"a": [1, 2]}\nAnything else?',
+    'Done.\n```json\n{"a": [1, 2]}\n```\nI hope {this} helps.', '{"a": [1, 2],}', '{"a": [1, 2]]}'])
+def test_the_object_is_found_in_what_a_model_says(text):
+    assert reading.read(text) == {"a": [1, 2]}
+
+
+@pytest.mark.parametrize("text", ["", "I cannot help with that.", "[1, 2]", '{"a": [1, 2', '{"a": 1}{"b": 2}', '{"a": 1, "a": 2}', '{"a": NaN}',
+                                  '{"a": [1, 2}', '{"a": "x'])
+def test_what_has_no_single_reading_is_not_made_up(text):
+    with pytest.raises(reading.Unreadable):
+        reading.read(text)
+
+
+def test_a_bracket_lost_before_the_next_field_is_put_back_where_only_one_place_is_left():
+    row = [["box", "steel", 0, 0], ["box", "steel", 1, 0]]
+    document = json.dumps({"rows": {"wall": {"poses": row, "joint": None}, "roof": {"poses": row, "joint": None}}}, separators=(",", ":"))
+    lost = document.replace(']],"joint":null},"roof"', '],"joint":null},"roof"')
+    assert lost != document and reading.read(lost) == json.loads(document)
+    # Between two plain values nobody can tell where a row ended.
+    with pytest.raises(reading.Unreadable):
+        reading.read('{"rows":[[1,2,3,4,"a":1}')
+
+
+@pytest.mark.parametrize("lost", [
+    '{"patches": [{"id": "crate", "position": {"x": 1, "y": 0, "z": 2, "scale": 3}, {"id": "lamp", "position": {"x": 0, "y": 1, "z": 0}, "scale": 1}]}',
+    '{"layers": [{"id": "spark", "size": {"from": 1, "to": 2, "delay": 5}, {"id": "smoke", "size": {"from": 1, "to": 3}, "delay": 9}]}',
+])
+def test_an_object_that_was_not_closed_is_not_ended_by_guess(lost):
+    """Whether `scale` belongs to the position or to the patch, only the model knows."""
+    with pytest.raises(reading.Unreadable):
+        reading.read(lost)
+
+
+def test_the_folder_of_a_question_is_gone_when_it_fails(store, program, monkeypatch):
+    def fails(ctx, text, folder, **options):
+        raise Problem(502, "the wheel came off", code="AGENT_FAILED")
+
+    monkeypatch.setattr(agent, "run_session", fails)
+    with pytest.raises(Problem, match="the wheel came off"):
+        answer.ask(Outside(store), "how many?", number, files={"a.png": png()})
+    assert not [p for p in agent_files.scratch_root(store).iterdir() if p.name.startswith("outside_")]
+
+
+def test_no_other_function_of_an_answer_runs_once_it_is_stopped(store, provider):
+    channel(store)
+    calls = [{"id": f"c{n}", "type": "function", "function": {"name": "carve", "arguments": json.dumps({"n": n})}} for n in range(3)]
+    asked, carved = provider({"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": calls}}]}), []
+
+    def carve(given):
+        carved.append(given["n"])
+        return {"ok": True}
+
+    with pytest.raises(Problem) as stopped:
+        chat.converse(Outside(store, stopped=lambda: bool(carved)), "You help.", [chat.Message("user", "carve three")],
+                      [chat.Tool("carve", "Carves.", {"type": "object"}, carve)])
+    assert stopped.value.code == "TURN_CANCELLED" and carved == [0] and len(asked) == 1
+
+
+def test_a_conversation_with_pictures_shows_them_with_the_last_message(store, provider):
+    channel(store)
+    asked = provider("a crate")
+    found = chat.converse(Outside(store), "You help.", [chat.Message("user", "hello"), chat.Message("assistant", "welcome"),
+                                                         chat.Message("user", "what is this?", (png(),))], [])
+    assert (found.text, found.tools, found.by.id) == ("a crate", [], "own")
+    text, shown = asked[0].sent["messages"][-1]["content"]
+    assert "User: hello" in text["text"] and "Assistant: welcome" in text["text"] and text["text"].endswith("what is this?")
+    assert shown["image_url"]["url"] == "data:image/png;base64," + base64.b64encode(png()).decode()

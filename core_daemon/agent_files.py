@@ -166,7 +166,7 @@ def hand_to_workflow(store: Store, asset_id: str, *, script: bytes | None = None
 def current_work_roots(store: Store) -> list[Path]:
     """The job directory of the run making this MCP call; every job directory when the caller is not an app-started run.
 
-    An app-started CLI carries its own directory in the MCP url (`workdir=`, added by `build_mcp_command`), so a
+    An app-started CLI carries its own directory in the MCP url (`workdir=`, added by `ai.commands.build`), so a
     run can name files in its own job directory but not in another job's.
     """
     from .mcp_compact import MCP_CLIENT_INFO

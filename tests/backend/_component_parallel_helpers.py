@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, component_contracts
+from core_daemon import component_contracts
 from core_daemon.store import file_digest
 
 
@@ -310,17 +309,6 @@ def write_fake_parallel_cli(
     )
     script_path.write_text(code, encoding="utf-8")
     return script_path
-
-
-def patched_builder(fake_script: Path):
-    """Run real `agent_cli.build_mcp_command` (workdir=, native skills, env) but swap the subprocess to fake_script."""
-    orig = agent_cli.build_mcp_command
-
-    def _build(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs):
-        _cmd, extra_env, cfg = orig(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs)
-        return [sys.executable, str(fake_script), instruction], extra_env, cfg
-
-    return _build
 
 
 def read_trace(trace_file: Path) -> list[dict[str, Any]]:

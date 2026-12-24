@@ -8,8 +8,9 @@ import pytest
 from _workflow_model3d_helpers import FakeStore, install_cli, run_context
 from PIL import Image
 
+from core_daemon.ai import Repair, programs
 from core_daemon.motion_edit import _load_glb, _read_accessor
-from core_daemon.workflow.model3d import agent_step, module_plan, plan, sheets
+from core_daemon.workflow.model3d import module_plan, plan, sheets
 from core_daemon.workflow.model3d import module_build as worker
 from core_daemon.workflow.model3d.deliver_steps import _measure_glb_mesh_stats
 
@@ -165,8 +166,8 @@ def test_split_partial_correction_is_id_bound_and_validates_the_combination():
         {"replacements": {"cover": rows[1]}},
     ):
         with pytest.raises(ValueError):
-            retry.validate(reply)
-    assert retry.validate({"replacements": {"cover": fixed}}) == verify(_plan())
+            retry.check(reply)
+    assert retry.check({"replacements": {"cover": fixed}}) == verify(_plan())
     assert rows[1][5][0][0] == 900
     rows[1][0] = "Case"
     assert module_plan.repair_rows(raw, verify, "duplicate") is None
@@ -312,7 +313,7 @@ def test_legacy_closed_assembly_moving_pivot_and_local_repair(tmp_path, monkeypa
             json.dumps({"members": {"cover": ok}}),
         ],
     )
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda store, cli: cli)
+    monkeypatch.setattr(programs, "another", lambda store, cli: cli)
     with run_context(FakeStore(tmp_path)) as ctx:
         for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
             ctx.node_id = step.__name__
@@ -462,7 +463,7 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
         "grades": dict.fromkeys(assembly_review.AXES, 7.3),
     }
     agent = install_cli(monkeypatch, [json.dumps({"members": members}), json.dumps(result)])
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda store, cli: cli)
+    monkeypatch.setattr(programs, "another", lambda store, cli: cli)
     with run_context(FakeStore(tmp_path)) as ctx:
         for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
             ctx.node_id = step.__name__
@@ -573,11 +574,11 @@ def test_multiple_bad_operations_use_one_local_repair():
     }
     box = ["box", "skin", 0, 0, 0, 10, 10, 10]
     bad = [[*box, {"cut": 99}], box, [*box, {"n": 700}]]
-    with pytest.raises(agent_step.RepairAnswer) as got:
+    with pytest.raises(Repair) as got:
         worker._validate_answer({"members": {"cover": bad}}, state, ["cover"], {})
     with pytest.raises(ValueError):
-        got.value.validate({"repair": {"cover": {"0": box}}})
+        got.value.check({"repair": {"cover": {"0": box}}})
     fixed = {"0": [*box[:2], -20, *box[3:]], "2": [*box[:2], 20, *box[3:]]}
-    result = got.value.validate({"repair": {"cover": fixed}})
+    result = got.value.check({"repair": {"cover": fixed}})
     assert result["cover"]["solids"] == [fixed["0"], box, fixed["2"]]
     assert bad[0][-1] == {"cut": 99}

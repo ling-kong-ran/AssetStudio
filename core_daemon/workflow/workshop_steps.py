@@ -310,13 +310,13 @@ def make(state: State) -> dict[str, Any]:
                 label=agent_cli.active_cli_label(store, cli), meta={**context, "runId": ctx.root_run_id},
                 retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": cli}, allocate_work_dir=True,
                 turn_id=turn_id, cancel_event=ctx.cancel)
-            raw = {"cli": cli, "resumeId": None}
+            raw = {"cli": cli}
         work_dir = agent_files.turn_folder(store, turn_id) / "work"
         work_dir.mkdir(parents=True, exist_ok=True)
         session = {
             "prompt": state.get("prompt") or "", "turn_id": turn_id, "attachments": state.get("attachments") or [],
             "cancel_event": ctx.cancel, "work_dir": work_dir, "cli": raw["cli"], "skills": ctx.skills()[0],
-            "corrections": state.get("corrections") or "", "resume_id": raw["resumeId"], "is_retry": bool(known),
+            "corrections": state.get("corrections") or "", "is_retry": bool(known),
             "on_event": _sink(ctx),
         }
 

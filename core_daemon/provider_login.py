@@ -128,7 +128,7 @@ class _NoAnswer(Exception):
 
 
 def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
-    from . import agent_cli, planner, website_task
+    from . import agent_cli, website_task
 
     def page(action: Any) -> dict[str, Any]:
         reply = website_task.ask(store, site, action, cancel)
@@ -152,7 +152,7 @@ def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
     )
     try:
         said = agent_cli.invoke_json(prompt, store=store, timeout=JUDGE_S, output_schema=_ANSWER)
-    except (Problem, planner.PlannerValidationError) as exc:
+    except Problem as exc:
         raise _NoAnswer(str(exc)) from exc
     if set(said) != {"signedIn"} or said["signedIn"] not in (True, False, None):
         raise _NoAnswer(f"unusable reply: {said}")

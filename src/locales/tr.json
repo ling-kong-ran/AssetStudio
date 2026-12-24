@@ -3165,7 +3165,6 @@
   "点数不足": "Yetersiz kredi",
   "点数与云端资产折扣": "Kredi ve bulut varlık indirimi",
   "点数供商业授权订阅者解锁付费内容": "Krediler, Ticari lisans abonelerinin ücretli içerikleri açması içindir",
-  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": "Krediler, Ticari lisans abonelerinin ücretli içerikleri açması veya aylık kotayı aşan ücretli dışa aktarmaları ödemesi içindir; ticari lisans sağlamaz.",
   "点数包": "Kredi paketleri",
   "点数和 token": "Krediler ve token'lar",
   "点数折扣": "Kredi indirimi",
@@ -4832,5 +4831,6 @@
   "已清除 {provider} 的登录，下次使用要重新登录": "{provider} oturumu silindi. Bir sonraki kullanımda yeniden oturum açın",
   "打开 {name}": "{name} sitesini aç",
   "正在开始…": "Başlatılıyor…",
-  "请先安装或配置本地 Agent 命令行。": "Önce yerel bir Agent CLI kurun veya yapılandırın."
+  "请先安装或配置本地 Agent 命令行。": "Önce yerel bir Agent CLI kurun veya yapılandırın.",
+  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": "Krediler, Ticari lisans abonelerinin ücretli içerikleri açması veya aylık kotayı aşan ücretli dışa aktarmaları ödemesi içindir; ticari lisans sağlamaz."
 }

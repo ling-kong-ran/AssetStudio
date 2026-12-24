@@ -193,8 +193,7 @@ def test_critic_audit_works_without_gpt_or_cloud_and_enforces_dual_gate(tmp_path
     # 2. Nobody answers: the error says what each of them replied.
     monkeypatch.setattr(bv, "_call_byok_vlm_critic", lambda *a, **k: (None, "no_byok"))
     monkeypatch.setattr(bv, "_call_ollama_vlm_critic", lambda *a, **k: (None, "ollama_down"))
-    monkeypatch.setattr(bv, "_call_claude_cli_critic", lambda *a, **k: (None, "claude_down"))
-    monkeypatch.setattr(bv, "_call_codex_cli_critic", lambda *a, **k: (None, "codex_expired_401"))
+    monkeypatch.setattr(bv, "_call_program_critic", lambda images, program, *a, **k: (None, {"claude": "claude_down", "codex": "codex_expired_401"}[program]))
     for asked, tiers in (("auto", ["byok", "ollama", "claude", "codex"]), ("codex", ["codex"])):
         with pytest.raises(Problem, match="codex_expired_401") as refused:
             bv.run_adversarial_critic_audit(

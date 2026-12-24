@@ -136,8 +136,8 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
     if view:
         job["view"] = view
     return "\n".join([
-        "Design a real-time game effect. Answer with one JSON object and nothing else. Use no tools, files or commands.",
-        "Use view_file to inspect the supplied ./study.png in the current directory." if labels else "",
+        "Design a real-time game effect. Answer with one JSON object and nothing else. "
+        + ("Look at the picture that belongs to this request first. Beyond that, use" if labels else "Use") + " no tools, files or commands.",
         guidance,
         "# Format",
         contract(),

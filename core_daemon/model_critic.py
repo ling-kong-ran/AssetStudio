@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from . import planner, vfx_model
 from .i18n import tr
 from .quality_render import load_scene, orbit_frame
+from .workflow.types import Cancelled
 
 CELL, PAD, TOP = 512, 16, 56
 BG = (200, 200, 204)
@@ -115,8 +116,10 @@ def review(store, glb, concept):
         return unavailable(tr("评审图渲染失败"))
     try:
         reply = vfx_model.request(config, PROMPT, timeout=TIMEOUT, study_png=png.getvalue(), store=store)
+    except Cancelled:
+        raise
     except Exception as exc:
-        return unavailable(tr("对话模型没有给出评审：{error}", error=getattr(exc, "user_message", None) or exc))
+        return unavailable(tr("对话模型没有给出评审：{error}", error=exc))
     scores = _parse(reply, code)
     if scores is None:
         return unavailable(tr("对话模型没有读对校验码或回复格式不对，未采用"))

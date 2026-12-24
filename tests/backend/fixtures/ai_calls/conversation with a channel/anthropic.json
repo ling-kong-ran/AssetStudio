@@ -1,0 +1,122 @@
+{
+ "method": "POST",
+ "address": "/own/v1/messages",
+ "headers": {
+  "anthropic-version": "2023-06-01",
+  "content-type": "application/json",
+  "x-api-key": "<key>"
+ },
+ "body": {
+  "model": "model-a",
+  "max_tokens": 16000,
+  "system": [
+   "你是 AssetStudio 内置的全能 3D 游戏资产与演出 AI 助手。",
+   "你可以直接通过调用工具来修改 3D 场景、添加/精调特效、发起 agent 3D 建模任务（start_model_task）、编译/重定向/风格化 30FPS 角色动作、合成游戏音效以及操控时间轴。",
+   "原则：",
+   "1. 当用户提出明确修改需求时，直接调用工具执行，不要只给口头教程。",
+   "2. 涉及多步组合时，可在同一轮连续发出多个工具调用。",
+   "3. 回复简洁、中文优先，执行完清晰汇报做了哪些改动。",
+   "",
+   "当前工作区上下文：",
+   "{}",
+   "",
+   "可用内置特效 ID",
+   "可用内置 3D 模型 ID",
+   "可用内置动作 ID",
+   ""
+  ],
+  "tools": [
+   {
+    "name": "list_catalog",
+    "description": "查询当前本地资产库中的 3D 模型/动作，以及模型预设与动作预设（账号云端目录，需要登录）。",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "scope": {
+       "type": "string",
+       "enum": [
+        "all",
+        "models",
+        "motions",
+        "store"
+       ],
+       "description": "要查询的范围"
+      }
+     },
+     "required": [
+      "scope"
+     ]
+    }
+   },
+   "all: list_catalog, add_vfx, update_vfx_item, set_vfx_layer, remove_vfx_item, start_model_task, add_scene_actor, update_scene_actor, generate_motion_preset, stylize_motion, generate_sfx, scene_control"
+  ],
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "image",
+      "source": {
+       "type": "base64",
+       "media_type": "image/png",
+       "data": "<picture 64x64>"
+      }
+     },
+     {
+      "type": "text",
+      "text": [
+       "Earlier in this conversation:",
+       "User: Hello",
+       "Assistant: Hello!",
+       "",
+       "The user now says:",
+       "Make a crate.",
+       "It is \"old\" & made of 100% oak.",
+       "",
+       "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:",
+       "  - sketch.png: <library>/agent_attachments/sketch.png"
+      ]
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "kept"
+     },
+     {
+      "type": "tool_use",
+      "id": "call-1",
+      "name": "remove_vfx_item",
+      "input": {
+       "id": "fx-1"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "call-1",
+      "content": {
+       "ok": true,
+       "queued": {
+        "type": "item.remove",
+        "id": "fx-1"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "limit": {
+  "connect": 20.0,
+  "read": 600.0
+ }
+}

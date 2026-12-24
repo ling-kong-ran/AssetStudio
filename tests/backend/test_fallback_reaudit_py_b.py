@@ -524,7 +524,6 @@ def test_scripts_sync_write_config_and_agent_benchmark_propagate_errors(
         "C",
         tmp_path / "out",
         cli="claude",
-        mcp_port=8765,
         timeout_s=5.0,
     )
     assert row["status"] == "failed"

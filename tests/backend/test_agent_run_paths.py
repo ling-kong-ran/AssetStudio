@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, agent_files
+from core_daemon import agent_files
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
@@ -42,7 +43,7 @@ def _as_app_run():
 
 
 def test_the_mcp_url_the_app_hands_to_its_clis_carries_the_marker(store: Store) -> None:
-    url, _token = agent_cli.resolve_mcp_connection(store, 4178, scope="model_3d")
+    url, _token = programs.resolve_mcp_connection(store, 4178, scope="model_3d")
     assert "run=app" in url and "scope=model_3d" in url
 
 
