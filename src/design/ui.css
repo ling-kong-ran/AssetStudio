@@ -610,14 +610,6 @@ button.ver:hover { background: var(--bg-hover); }
 .wa-composer-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: calc(var(--h-control) + 16px); }
 .wa-composer-row > .input.fill { flex: 1; min-width: 0; }
 .wa-composer-row > .btn { flex: none; }
-.wa-batch-text {
-  width: 100%; min-height: 4lh; max-height: 23vh; resize: vertical; margin-bottom: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-control); background: var(--bg-raised);
-  color: var(--text-1); font: inherit; line-height: 1.6; box-shadow: inset 0 0 0 1px var(--line);
-}
-.wa-batch-text:focus { outline: 2px solid var(--focus); }
-.wa-batch-hint { min-width: 0; flex: 1; color: var(--text-2); font-size: var(--fs-sm); }
-.wa-batch-hint.warn { color: var(--warning); }
 .wa-composer-quick { position: relative; flex: none; }
 .wa-composer-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; min-width: 220px; }
 .wa-composer-tag { flex: none; max-width: 168px; gap: var(--sp-1); }

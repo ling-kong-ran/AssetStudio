@@ -176,7 +176,7 @@ def test_the_definition_loads_and_every_target_exists():
     gates.build(graph, defn).compile()
     for spec in graph.nodes:
         assert spec.stage in {s.id for s in defn.stages}
-        assert all(t is None or t in ids or t in ("__end__", "batch_next") for t in (*spec.routes, spec.next))
+        assert all(t is None or t in ids or t == "__end__" for t in (*spec.routes, spec.next))
         if spec.review:
             assert spec.judge and spec.apply and spec.validate_decision, spec.id
     assert {spec.id for spec in graph.nodes if spec.by == "ai"} == {"design", "textures"}
@@ -186,8 +186,7 @@ def test_bad_input_is_refused_before_anything_starts(store, world):
     good = {"prompt": "x"}
     for bad in ({}, {**good, "kind": "flame"}, {**good, "engines": ["quake"]}, {**good, "color": "blue"}, {**good, "category": "fire"},
                 {**good, "change": "bigger"}, {**good, "graph": "no", "name": "n", "category": CATEGORY}, {**good, "graph": fixture()},
-                {**good, "graph": {"version": 1, "layers": []}, "name": "n", "category": CATEGORY}, {**good, "batch": ["one"]},
-                {"batch": ["Same line", "same  LINE"]}):
+                {**good, "graph": {"version": 1, "layers": []}, "name": "n", "category": CATEGORY}, {**good, "batch": ["one", "two"]}):
         with pytest.raises(Problem) as err:
             vfx.prepare(store, bad)
         assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT", bad
@@ -922,131 +921,3 @@ def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch
     bad, good = (runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("broken brief", "good brief"))
     assert wait(runtime, bad)["status"] == "failed"
     assert wait(runtime, good)["output"]["digest"]["passed"]
-
-
-def test_the_rest_of_a_batch_is_made_side_by_side(runtime, world, monkeypatch):
-    model, alone, meet = world.model, [], threading.Barrier(2)
-
-    def request(config, instruction, **options):
-        if "first brief" in instruction:
-            alone.append(len(world.questions))
-        else:
-            meet.wait(20)
-        return model(config, instruction, **options)
-
-    monkeypatch.setattr(vfx_model, "request", request)
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
-    run, _ = drive(runtime, run_id)
-    assert run["output"]["digest"]["passed"] and [r["name"] for r in run["output"]["digest"]["batchResults"]] == ["first brief", "second brief", "third brief"]
-    assert alone == [0]
-
-
-def test_a_batch_that_stopped_for_a_missing_channel_goes_on_from_there(runtime, world, monkeypatch):
-    routes, world.graph = ["default"], textured()
-    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
-    assert wait(runtime, run_id)["status"] == "failed" and len(world.questions) == 1 and not world.drawn
-    routes[0] = "image_channel"
-    runtime.recover(run_id)
-    run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True], run["error"]
-    assert len(world.questions) == 2 and len(world.drawn) == 2, "the first design was not asked for again"
-
-
-def test_a_batch_whose_picture_got_no_answer_goes_on_with_the_channel_chosen_since(runtime, world, monkeypatch):
-    world.graph, routes, sent = textured(), ["google_flow"], []
-    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
-
-    def image(ctx, prompt, refs, task, *, channel):
-        sent.append((ctx.run_id, task, channel))
-        if len(sent) == 1:
-            raise Problem(504, "no answer yet")
-        return world.image(ctx, prompt, refs, task, channel=channel)
-
-    monkeypatch.setattr(media, "image", image)
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
-    assert wait(runtime, run_id)["status"] == "failed"
-    assert ["no answer yet"] == [r["error"] for r in runtime.records.children(run_id) if r["status"] == "failed"]
-    routes[0] = "image_channel"
-    runtime.recover(run_id)
-    run, questions = drive(runtime, run_id)
-    assert run["status"] == "completed" and [q["title"] for q in questions] == ["效果确认"], run["error"]
-    assert [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True] * 3
-    assert sent[1][:2] == sent[0][:2] and [channel for *_, channel in sent] == ["google_flow"] + ["image_channel"] * 3
-    assert len(world.questions) == 3, "no piece was designed again"
-
-
-def test_a_piece_that_a_person_gives_up_ends_the_batch_with_what_is_finished(runtime, world):
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
-    run, _ = drive(runtime, run_id, lambda request: {"action": "abort"})
-    assert run["status"] == "completed", run["error"]
-    digest = run["output"]["digest"]
-    assert not digest["passed"] and [r["status"] for r in digest["batchResults"]] == ["cancelled"] and len(world.questions) == 1
-
-
-def test_a_piece_that_was_given_up_stays_so_when_the_one_beside_it_is_tried_again(runtime, world, monkeypatch):
-    model, broken = world.model, [True]
-
-    def request(config, instruction, **options):
-        if "third brief" in instruction and broken[0]:
-            raise Problem(503, "gone")
-        return model(config, instruction, **options)
-
-    monkeypatch.setattr(vfx_model, "request", request)
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "key"})["run_id"]
-    pieces = lambda: {r["title"]: r for r in runtime.records.children(run_id)}
-    answers = lambda request: {"action": "abort" if pieces().get("second brief", {}).get("run_id") == request["runId"] else "approve"}
-    run, _ = drive(runtime, run_id, answers)
-    assert run["status"] == "failed" and {k: v["status"] for k, v in pieces().items()} == {
-        "first brief": "completed", "second brief": "cancelled", "third brief": "failed"}
-    broken[0] = False
-    runtime.recover(run_id)
-    run, _ = drive(runtime, run_id, answers)
-    assert run["status"] == "completed" and [r["status"] for r in run["output"]["digest"]["batchResults"]] == ["completed", "cancelled", "completed"]
-
-
-def test_a_piece_that_was_given_up_and_taken_back_belongs_to_the_batch_again(runtime, world, monkeypatch):
-    model, again, began, hold = world.model, [], threading.Event(), threading.Event()
-
-    def request(config, instruction, **options):
-        if "second brief" in instruction and again:
-            began.set()
-            hold.wait(20)
-        return model(config, instruction, **options)
-
-    monkeypatch.setattr(vfx_model, "request", request)
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "key"})["run_id"]
-    pieces = lambda: {r["title"]: r for r in runtime.records.children(run_id)}
-    end = time.monotonic() + 40
-    while time.monotonic() < end and pieces().get("second brief", {}).get("status") != "cancelled":
-        for item in runtime.records.pending_interrupts(run_id):
-            title = runtime.records.run(item["run_id"])["title"]
-            if title != "third brief":
-                runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "abort" if title == "second brief" else "approve"}, "in_app")
-        time.sleep(0.03)
-    again.append(True)
-    given_up = pieces()["second brief"]["run_id"]
-    while time.monotonic() < end and given_up in runtime._active:
-        time.sleep(0.03)  # the run is marked as cancelled a moment before its thread is done
-    runtime.rollback(given_up, node_id="design")
-    assert began.wait(20)
-    runtime.cancel(run_id)
-    hold.set()
-    wait(runtime, run_id, "cancelled")
-    wait(runtime, given_up, "cancelled")
-    runtime.recover(run_id)
-    run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and [r["status"] for r in run["output"]["digest"]["batchResults"]] == ["completed"] * 3, run["error"]
-
-
-def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):
-    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
-    item = None
-    end = time.monotonic() + 20
-    while time.monotonic() < end and not item:
-        item = next(iter(runtime.records.pending_interrupts(run_id)), None)
-        time.sleep(0.02)
-    assert item["payload"]["personOnly"] and len(world.questions) == 1
-    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
-    run = wait(runtime, run_id)
-    assert run["output"]["digest"]["passed"] and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True]

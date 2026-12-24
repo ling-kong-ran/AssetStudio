@@ -7851,16 +7851,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "已完成 {n} 件特效": {
-    "text": "已完成 {n} 件特效",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "已完成操作。": {
     "text": "已完成操作。",
     "files": [
@@ -8040,18 +8030,6 @@
     "text": "已提交组件四视图生成任务",
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动": {
-    "text": "已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动",
-    "params": [
-      "left",
-      "n",
-      "total"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "已有未经当前回执验证的同名 .blend 文件": {
@@ -8813,12 +8791,6 @@
     ],
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
-    ]
-  },
-  "批量制作需要 2 到 100 条新建指令": {
-    "text": "批量制作需要 2 到 100 条新建指令",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "找不到 {kind} 编辑器": {
@@ -10872,12 +10844,6 @@
     "text": "有候选未通过生成或交付检查，详见逐轮记录。",
     "files": [
       "core_daemon/game_asset.py"
-    ]
-  },
-  "有重复指令，请先修改": {
-    "text": "有重复指令，请先修改",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "服务重启中断了建模，已保留视图。请核对后重新确认。": {
@@ -14232,12 +14198,6 @@
     "text": "等待四视图",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "等待本件完成": {
-    "text": "等待本件完成",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "等待网页变化": {
@@ -18542,22 +18502,6 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
-    ]
-  },
-  "首件满意，继续批量制作": {
-    "text": "首件满意，继续批量制作",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "首件确认后才会制作余下 {n} 件": {
-    "text": "首件确认后才会制作余下 {n} 件",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "骨架体检未运行（{reason}），请在动作工坊导入前复核绑定状态": {

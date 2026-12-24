@@ -1077,11 +1077,6 @@
     "one": "Modelagem paralela isolada e montagem concluídas para {n} componente",
     "other": "Modelagem paralela isolada e montagem concluídas para {n} componentes"
   },
-  "已完成 {n} 件特效": {
-    "one": "{n} efeito concluído",
-    "many": "{n} efeitos concluídos",
-    "other": "{n} efeitos concluídos"
-  },
   "已完成操作。": "Concluído.",
   "已完成目标引擎打包（{engines}）。": "Empacotamento para as engines de destino concluído ({engines}).",
   "已完成重拓扑，当前低模 {tris} 个三角面。": "Retopologia concluída; o modelo low-poly atual tem {tris} triângulos.",
@@ -1130,11 +1125,6 @@
   "已排队，等待启动 {cli_name} 命令行…": "Na fila. Aguardando iniciar a linha de comando {cli_name}…",
   "已提交组件四视图生成任务": "Tarefa de geração da folha de vistas da peça enviada",
   "已新建空白场景": "Cena em branco criada",
-  "已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动": {
-    "one": "Envios pausados · {n}/{total} concluído · não iniciados: {left}",
-    "many": "Envios pausados · {n}/{total} concluídos · não iniciados: {left}",
-    "other": "Envios pausados · {n}/{total} concluídos · não iniciados: {left}"
-  },
   "已有未经当前回执验证的同名 .blend 文件": "Já existe um arquivo .blend com o mesmo nome não verificado pelo recibo atual.",
   "已核对单份输出与尺寸": "Saída única e dimensões conferidas",
   "已添加特效「{vname}」": "Efeito \"{vname}\" adicionado",
@@ -1276,7 +1266,6 @@
   "批注内容须为 1 至 1000 个字符": "A anotação deve ter de 1 a 1000 caracteres",
   "批注指向了不存在的帧：{frame}": "A anotação aponta para um quadro inexistente: {frame}",
   "批注没能改掉：{note}": "A anotação não pôde ser aplicada: {note}",
-  "批量制作需要 2 到 100 条新建指令": "Um lote exige de 2 a 100 novos pedidos de criação",
   "批量导出": "Exportação em lote",
   "找不到 {kind} 编辑器": "O editor {kind} não foi encontrado.",
   "找不到{what}：{id}": "Item não encontrado ({what}): {id}",
@@ -1561,7 +1550,6 @@
   },
   "有人尝试把这个邮箱绑定到另一个 AssetStudio 账号。它已绑定在你的账号上，无需任何操作。": "Alguém tentou vincular este e-mail a outra conta AssetStudio. Ele continua vinculado à sua conta; você não precisa fazer nada.",
   "有候选未通过生成或交付检查，详见逐轮记录。": "Alguns candidatos falharam na geração ou na verificação de entrega. Consulte os registros de cada rodada.",
-  "有重复指令，请先修改": "Edite primeiro as instruções duplicadas",
   "服务端鉴权拒绝：「{name}」为加密付费资产（需 {cost} 点或商业授权），请先解锁后再获取完整生产版。": "Autorização do servidor negada: \"{name}\" é um ativo pago criptografado (requer {cost} créditos ou licença Comercial). Desbloqueie-o antes de obter a versão completa de produção.",
   "服务端鉴权拒绝：「{name}」为加密付费资产（需 {cost} 点或对应会员权益），请先解锁后再获取完整生产版。": "Autorização recusada pelo servidor: \"{name}\" é um ativo pago criptografado (requer {cost} créditos ou benefício de assinatura correspondente). Desbloqueie-o primeiro para obter a versão completa de produção.",
   "服务端防白嫖拦截：场景包含未解锁的加密付费素材 {unique}，客户端不可绕过导出，请先解锁后再烘焙导出。": "Bloqueado pelo servidor: a cena contém ativos pagos criptografados não desbloqueados {unique}. O cliente não pode ignorar esta restrição para exportar. Desbloqueie-os antes de fazer bake e exportar.",
@@ -1997,7 +1985,6 @@
   "第{attempt}次（目标 {targetFaces} 面）：{error}": "Tentativa {attempt} (meta de {targetFaces} faces): {error}",
   "等待各零件建成": "Aguardar conclusão das peças",
   "等待四视图": "Aguardar folha de vistas",
-  "等待本件完成": "Aguardando a conclusão deste item",
   "简化丢失了材质图元": "A simplificação perdeu uma primitiva de material",
   "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）": {
     "many": "Categoria \"{cls}\" · material {mat} · planejadas {n} variantes (loudness-alvo {lufs} LUFS)",
@@ -2784,7 +2771,6 @@
   "需要对象": "Deve ser um objeto",
   "预览与确认": "Pré-visualização e revisão",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "Nada está visível na pré-visualização, portanto não é possível concluir. Descreva o que alterar ou mantenha o rascunho.",
-  "首件满意，继续批量制作": "Primeiro item aprovado, continuar o lote",
   "与参考对照": "Comparação com a referência",
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": "Unity 2022.3 ou posterior, pipeline de renderização integrado ou URP · extraia o arquivo na raiz do projeto e arraste {scene} para uma cena.",
   "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": "Unity 2022.3 ou posterior: instale com.unity.cloud.gltfast, coloque os arquivos do pacote de cena na raiz do projeto e escolha Tools ▸ AssetStudio ▸ Assemble Scene Bundle no menu.",
@@ -2846,11 +2832,6 @@
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulando gás ({number} de {total})",
   "气体模拟没有完成：{reason}": "A simulação de gás não terminou: {reason}",
   "附件超过 {limit} MiB 限制": "O anexo excede o limite de {limit} MiB",
-  "首件确认后才会制作余下 {n} 件": {
-    "one": "O {n} item restante será feito após aprovar o primeiro",
-    "many": "Os {n} itens restantes serão feitos após aprovar o primeiro",
-    "other": "Os {n} itens restantes serão feitos após aprovar o primeiro"
-  },
   "Godot 没能生成角色的状态机": "O Godot não conseguiu criar a máquina de estados do personagem",
   "Unity 工程关闭了角色需要的内置模块：{names}。请在 Package Manager 的 Built-in 里启用后再交付": "O projeto Unity tem desativados módulos internos de que o personagem precisa: {names}. Ative-os em Built-in no Package Manager e entregue novamente",
   "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次": "O Unity ainda executa o script de recebimento antigo e a máquina de estados não foi criada. Vá para a janela do Unity, aguarde a compilação dos scripts e entregue novamente",

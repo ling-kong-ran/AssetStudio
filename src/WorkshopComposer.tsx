@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ListPlus, Loader2, Paperclip, Plus, Send, Sparkles, X } from "lucide-react";
+import { Loader2, Paperclip, Plus, Send, Sparkles, X } from "lucide-react";
 import { AttachmentChip } from "./AttachmentChip";
 import { extractFilesFromTransfer, hasDraggedFiles, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
 import { useT } from "./i18n";
@@ -56,11 +56,9 @@ export function WorkshopComposer({
   disabled = false,
   context,
   editContext,
-  onStarted,
   activeTarget = null,
   tags = [],
   menuGroups = [],
-  allowBatch = false,
   associationKey,
   menuTitle,
 }: {
@@ -75,9 +73,6 @@ export function WorkshopComposer({
   /** What the run is told besides the text, and what only a change of the attached item is told (the item first of all). */
   context?: Record<string, unknown>;
   editContext?: Record<string, unknown>;
-  /** A run began, for `count` requests. */
-  onStarted?: (count: number) => void;
-  allowBatch?: boolean;
   associationKey?: string;
   activeTarget?: WorkshopComposerActiveTarget | null;
   tags?: WorkshopComposerTag[];
@@ -94,7 +89,6 @@ export function WorkshopComposer({
   const detached = !!target && detachedFor === target;
   const setDetached = (value:boolean) => setDetachedFor(value && target ? target : "");
   const priorTarget = useRef(target);
-  const [batch, setBatch] = useState(false);
   const [drag, setDrag] = useState(false);
   const menuHostRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -107,23 +101,12 @@ export function WorkshopComposer({
   const starts = effectiveDetached ? "prompt" : "edit";
   const workflow = useWorkflowChoice(workshop, starts);
   const effectivePlaceholder = effectiveDetached && placeholderNew ? placeholderNew : placeholder;
-  const multiple = allowBatch && batch && effectiveDetached;
-  const lines = multiple ? prompt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean) : [];
-  const batchError = lines.length > 100 ? t("每批最多 100 条")
-    : lines.some(s=>s.length>2000) ? t("每条最多 2000 字")
-    : new Set(lines.map(s=>s.normalize("NFKC").replace(/\s+/gu,"").toLowerCase())).size < lines.length
-      ? t("有重复指令，请先修改") : "";
-  const canSubmit = !disabled && !starting && !files.uploading && (multiple
-    ? lines.length > 0 && !batchError
-    : Boolean(prompt.trim()) || files.attachments.length > 0);
+  const canSubmit = !disabled && !starting && !files.uploading && (Boolean(prompt.trim()) || files.attachments.length > 0);
 
   useEffect(() => {
     // A reload hydrates the scene asynchronously. Only clear an explicit
     // "new" choice after leaving its actual target for a different asset.
-    if (target && priorTarget.current && priorTarget.current !== target) {
-      if (priorTarget.current === detachedFor) setDetachedFor("");
-      setBatch(false);
-    }
+    if (target && priorTarget.current && priorTarget.current !== target && priorTarget.current === detachedFor) setDetachedFor("");
     if (target) priorTarget.current = target;
   }, [target, detachedFor, setDetachedFor]);
 
@@ -155,19 +138,17 @@ export function WorkshopComposer({
     const attachments = toAttachmentPayloads(files.attachments);
     const about = Object.fromEntries(Object.entries({ ...context, ...(effectiveDetached ? {} : editContext) })
       .filter(([, value]) => value !== undefined && value !== null && value !== ""));
-    const requests = multiple && lines.length > 1 ? lines : null;
     setStarting(true);
     setStartError("");
     try {
       await startStudioRun(await chosenWorkflow(workshop, starts), {
-        ...(requests ? { batch: requests } : { prompt: multiple ? lines[0] : text }),
+        prompt: text,
         attachments,
         ...(Object.keys(about).length > 0 ? { context: about } : {}),
-      }, requests ? t("批量特效 · {n} 件", { n: requests.length }) : (text || attachments[0].name).slice(0, 40));
+      }, (text || attachments[0].name).slice(0, 40));
       // What was typed in the meantime stays.
       if (typed.current.trim() === text) onPrompt("");
       files.clear();
-      onStarted?.(requests?.length ?? 1);
     } catch (err) {
       setStartError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -242,12 +223,6 @@ export function WorkshopComposer({
           e.target.value = "";
         }}
       />
-      {multiple && (
-        <textarea className="wa-batch-text" value={prompt} rows={4}
-          disabled={disabled || starting} aria-label={ariaLabel}
-          placeholder={t("每行一个特效。确认首件后，其余同时制作。")}
-          onChange={e=>onPrompt(e.target.value)}/>
-      )}
       <form
         className="wa-composer-row"
         onSubmit={(e) => {
@@ -360,17 +335,7 @@ export function WorkshopComposer({
           </span>
         ))}
 
-        {effectiveDetached && allowBatch && (
-          <button type="button" className="ibtn" title={t("批量新建")} aria-label={t("批量新建")}
-            aria-pressed={multiple} disabled={disabled || starting}
-            onClick={()=>setBatch(v=>!v)}>
-            <ListPlus className="i"/>
-          </button>
-        )}
-        {multiple ?
-          <span className={"wa-batch-hint trunc"+(batchError?" warn":"")} role="status">
-            {batchError || (hasAttachments ? t("共用附件，确认首件后其余同时制作") : t("每行一个特效，确认首件后其余同时制作"))}
-          </span> : <label className="input fill">
+        <label className="input fill">
           <input
             ref={inputRef}
             type="text"
@@ -386,13 +351,13 @@ export function WorkshopComposer({
               }
             }}
           />
-        </label>}
+        </label>
 
         <WorkflowSelect choice={workflow} disabled={disabled || starting} />
         <button type="submit" className="btn btn-primary has-icon" disabled={!canSubmit}>
           {starting ? <Loader2 className="i spin" aria-hidden="true"/> : <Send className="i" />}
           {starting ? <span role="status">{t("提交中")}</span>
-            : multiple ? t("交给 Agent · {n} 条", {n:lines.length}) : t("交给 Agent")}
+            : t("交给 Agent")}
         </button>
       </form>
     </section>

@@ -8,10 +8,6 @@ from typing import Annotated, Any, TypedDict
 
 
 class VfxState(TypedDict, total=False):
-    # A batch: its items, the results so far, and for the first item how many there are.
-    batchItems: list[dict[str, Any]]
-    batchResults: list[dict[str, Any]]
-    batchFirst: int
     # What was asked for. `category`, `color` and `name` are fixed by the user when they are there.
     prompt: str
     category: str | None

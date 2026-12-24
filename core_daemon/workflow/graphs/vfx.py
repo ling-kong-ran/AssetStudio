@@ -4,7 +4,6 @@ workshop's own player, let a person confirm or change it, then deliver it as a f
 from __future__ import annotations
 
 import tempfile
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -12,43 +11,19 @@ from ... import planner, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
-from .. import gates, registry
+from .. import registry
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
 
 DOMAIN = "vfx"
 STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气体")), StageSpec("look", tr("预览与确认")), StageSpec("deliver", tr("交付")))
-BESIDE = 3  # pieces of a batch under way at once, and so the most that is spent after one of them fails
 KEY_STOPS = frozenset({"confirm"})
 EVERY_STOPS = frozenset({"design", "textures", "confirm"})
-INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments", "batch"})
-
-
-def _batch_next(state: State) -> dict[str, Any]:
-    """The first piece alone, the others a few at a time. Only running items exist: their interrupts and the unsent briefs
-    live in the checkpointer."""
-    done = state.get("batchResults") or []
-    items = state["batchItems"][len(done):len(done) + (BESIDE if done else 1)]
-    results = gates.wait_children([
-        # `required`: a piece that failed stops the batch as failed, so that it goes on from there once the cause is put right.
-        # One that a person gave up ends the batch with what is finished.
-        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40], "required": True, "abandonable": True,
-         "input": {**item, "batchFirst": 0 if done else len(state["batchItems"])}} for number, item in enumerate(items, len(done) + 1)])
-    return {"batchResults": [*done, *({
-        "id": result["runId"], "passed": result.get("status") == "completed" and (result.get("output") or {}).get("passed") is True,
-        "status": result["status"], "name": item["prompt"][:40],
-    } for item, result in zip(items, results))]}
-
-
-def _continue_batch(state: State) -> str:
-    done = state["batchResults"]
-    return "batch_next" if all(r["passed"] for r in done) and len(done) < len(state["batchItems"]) else "__end__"
+INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments"})
 
 
 NODES = (
-    NodeSpec(id="batch_next", label=tr("等待本件完成"), stage="design", hidden=True,
-             fn=_batch_next, route=_continue_batch, routes=("batch_next", "__end__")),
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
@@ -97,24 +72,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(raw) - INPUT)
     if unknown:
         raise _fail(tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="input", fields=", ".join(unknown), allowed=", ".join(sorted(INPUT))))
-    prompts = raw.get("batch")
-    if prompts is not None:
-        if (not isinstance(prompts, list) or not 2 <= len(prompts) <= 100 or raw.get("graph") is not None
-                or not all(isinstance(p, str) for p in prompts)):
-            raise _fail(tr("批量制作需要 2 到 100 条新建指令"))
-        # Validate all lines before launching even the first. Resolve identical attachments only once.
-        shared = workshop_pictures(store, raw.get("attachments"))
-        overview = _overview(store, shared)
-        items, seen = [], set()
-        for line in prompts:
-            item = prepare(store, {**{k: raw[k] for k in ("engines", "category", "color") if k in raw}, "prompt": line})
-            normalized = "".join(unicodedata.normalize("NFKC", item["prompt"]).casefold().split())
-            if normalized in seen:
-                raise _fail(tr("有重复指令，请先修改"))
-            seen.add(normalized)
-            items.append({**item, "pictures": shared, "referencesPath": overview})
-        return {"batchItems": items, "batchResults": []}
-
     pictures = workshop_pictures(store, raw.get("attachments"))
     try:
         # A reference says what is wanted as well as words do.
@@ -155,14 +112,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def digest(state: State) -> dict[str, Any]:
-    if state.get("batchItems"):
-        results = state.get("batchResults") or []
-        total = len(state["batchItems"])
-        count = sum(1 for item in results if item["passed"])
-        text = (tr("已完成 {n} 件特效", n=count) if count == total else
-                tr("已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动", n=count, total=total, left=total - len(results)))
-        return {"passed": count == total, "summary": text, "reasons": [] if count == total else [text],
-                "batchResults": results, "remaining": total - len(results)}
     delivered, preview = state.get("delivered") or {}, state.get("preview") or {}
     passed = bool(state.get("passed") and delivered)
     if passed:
@@ -185,12 +134,12 @@ DEFINITION = WorkflowDefinition(
     domain=DOMAIN,
     starts="prompt",
     default=True,
+    version=2,
     options={"engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
                         "always delivered."},
     needs=(("agentCli", "dialogueModel"),),
     label=tr("制作特效"),
-    graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES, enters=("batch_next",),
-                              enter=lambda state: "batch_next" if state.get("batchItems") else None,
+    graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES,
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},
     stages=STAGES,
     key_stops=KEY_STOPS,

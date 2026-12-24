@@ -153,8 +153,6 @@ def test_a_shorter_workflow_drops_steps_and_their_graphs_together():
     registry.load_builtin()
     doc = packs.outline("vfx.standard")
     main = doc["graphs"]["main"]
-    with pytest.raises(Problem, match="can start at \\['batch_next'\\]"):
-        packs.parse(raw({**doc, "graphs": {"main": {**main, "nodes": main["nodes"][1:]}}}))
     # The person's decision itself says it goes on to the delivery.
     nodes = [dict(n, next=None) if n["id"] == "confirm" else n for n in main["nodes"]]
     with pytest.raises(Problem, match="goes to 'deliver' by itself"):
@@ -163,6 +161,14 @@ def test_a_shorter_workflow_drops_steps_and_their_graphs_together():
     del doc["graphs"]["module"]
     with pytest.raises(Problem, match="graphs.module belongs to the step 'wait_parts'"):
         packs.parse(raw(doc))
+
+
+def test_a_step_that_a_run_can_begin_with_has_to_be_there(rt, cloud):
+    demo = steps_of_demo()
+    part = dataclasses.replace(demo.graphs["part"], enters=("check",))
+    registry.register(dataclasses.replace(demo, graphs={**demo.graphs, "part": part}))
+    with pytest.raises(Problem, match="can start at \\['check'\\], which this workflow does not have"):
+        packs.parse(raw(glow()))
 
 
 def test_what_is_wrong_with_a_package_is_named(paid):

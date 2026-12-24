@@ -3176,16 +3176,6 @@
       "src/WorkshopComposer.tsx"
     ]
   },
-  "交给 Agent · {n} 条": {
-    "text": "交给 Agent · {n} 条",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "产出": {
     "text": "产出",
     "files": [
@@ -4257,12 +4247,6 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "先制作首件，确认后其余同时制作": {
-    "text": "先制作首件，确认后其余同时制作",
-    "files": [
-      "src/App.tsx"
-    ]
-  },
   "先听一段声音": {
     "text": "先听一段声音",
     "files": [
@@ -4567,12 +4551,6 @@
     "plural": true,
     "files": [
       "src/settings/AgentHistoryPane.tsx"
-    ]
-  },
-  "共用附件，确认首件后其余同时制作": {
-    "text": "共用附件，确认首件后其余同时制作",
-    "files": [
-      "src/WorkshopComposer.tsx"
     ]
   },
   "关": {
@@ -13357,22 +13335,6 @@
       "src/FrameNotesDrawer.tsx"
     ]
   },
-  "批量新建": {
-    "text": "批量新建",
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
-  "批量特效 · {n} 件": {
-    "text": "批量特效 · {n} 件",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "批量管理": {
     "text": "批量管理",
     "files": [
@@ -16265,12 +16227,6 @@
       "src/sfx/model.ts"
     ]
   },
-  "有重复指令，请先修改": {
-    "text": "有重复指令，请先修改",
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "服务状态": {
     "text": "服务状态",
     "files": [
@@ -18173,12 +18129,6 @@
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
-  "每批最多 100 条": {
-    "text": "每批最多 100 条",
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
   "每月点数": {
     "text": "每月点数",
     "files": [
@@ -18189,12 +18139,6 @@
     "text": "每条分叉",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "每条最多 2000 字": {
-    "text": "每条最多 2000 字",
-    "files": [
-      "src/WorkshopComposer.tsx"
     ]
   },
   "每次仅转动一个部件，每隔 {step}° 取样。轴向按 glTF 世界坐标。采样间隙仍可能穿插。": {
@@ -18229,18 +18173,6 @@
     "text": "每段占比",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "每行一个特效。确认首件后，其余同时制作。": {
-    "text": "每行一个特效。确认首件后，其余同时制作。",
-    "files": [
-      "src/WorkshopComposer.tsx"
-    ]
-  },
-  "每行一个特效，确认首件后其余同时制作": {
-    "text": "每行一个特效，确认首件后其余同时制作",
-    "files": [
-      "src/WorkshopComposer.tsx"
     ]
   },
   "每轮评分趋势": {

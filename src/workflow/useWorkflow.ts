@@ -1,6 +1,5 @@
 import { STUDIO_RUN_EVENT } from "./start";
 import { loadDefinitions } from "./definitions";
-import { batchIds, nextInBatch, stopFollowingBatch } from "./batch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
@@ -166,12 +165,8 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   // A run opened from a notification, before or after this workshop was mounted.
   useEffect(() => {
     const pending = consumePendingOpen(domain);
-    const pin = (id: string) => {
-      stopFollowingBatch(domain);
-      setFollowId(id);
-    };
-    if (pending) pin(pending.runId);
-    return onWorkflowOpenRequest((detail) => { if (detail.domain === domain) pin(detail.runId); });
+    if (pending) setFollowId(pending.runId);
+    return onWorkflowOpenRequest((detail) => { if (detail.domain === domain) setFollowId(detail.runId); });
   }, [domain]);
 
   // Without a followed run: look for one now and again while the workshop is open (it may be started elsewhere).
@@ -182,14 +177,12 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     (async () => {
       while (!ctl.signal.aborted) {
         try {
-          // A reload must not jump to whichever sibling updated last. Resolve
-          // the saved id against this project's list, never across projects.
+          // A reload must not jump to whichever run updated last. Resolve the
+          // saved id against this project's list, never across projects.
           let preferred: string | null = null;
           try { preferred = sessionStorage.getItem("asset-studio.run." + domain); } catch { /* optional */ }
-          const group = batchIds(domain);
-          const runs = await workflowApi.runs(domain, preferred || group.length ? 150 : 12);
-          const found = runs.find(r => r.id === preferred && isActiveStatus(r.status))
-            ?? nextInBatch(group, runs) ?? pickRun(runs);
+          const runs = await workflowApi.runs(domain, preferred ? 150 : 12);
+          const found = runs.find(r => r.id === preferred && isActiveStatus(r.status)) ?? pickRun(runs);
           if (ctl.signal.aborted) return;
           setOffline(false);
           if (found) { setFollowId(found.id); return; }
@@ -209,37 +202,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
       else if (sessionStorage.getItem(key) === run.id) sessionStorage.removeItem(key);
     } catch { /* private mode */ }
   }, [domain, run?.id, run?.domain, run?.status]);
-
-  const status = run?.status;
-  const shownId = run?.id;
-  useEffect(() => {
-    if (!shownId || shownId !== followId || isActiveStatus(status) || busy || !batchIds(domain).includes(shownId)) return;
-    const ctl = new AbortController();
-    // Leave a brief completion beat. If the user opens any result or a
-    // different batch meanwhile, the new selection always wins.
-    void (async () => {
-      await sleep(1050, ctl.signal);
-      while (!ctl.signal.aborted) {
-        try {
-          const runs = await workflowApi.runs(domain, 150);
-          const ids = batchIds(domain);
-          if (ctl.signal.aborted || !ids.includes(shownId) || runRef.current?.id !== shownId) return;
-          const next = nextInBatch(ids, runs, shownId);
-          if (!next) {
-            stopFollowingBatch(domain);
-          } else {
-            setRun(null);
-            setFollowId(next.id);
-          }
-          return;
-        } catch {
-          if (!ctl.signal.aborted) setOffline(true);
-          await sleep(5000, ctl.signal);
-        }
-      }
-    })();
-    return () => ctl.abort();
-  }, [domain, followId, shownId, status, busy]);
 
   // Follow one run: detail first, then events by long poll; the detail is re-read, at most twice a second, when events arrive.
   useEffect(() => {
@@ -358,7 +320,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     const created = await attempt(() => workflowApi.start(workflow, input, title ? { title } : {}));
     if (!created || !mounted.current) return false;
     setEvents([]);
-    stopFollowingBatch(domain);
     setRun(created);
     setLoading(false);
     setFollowId(created.id);
@@ -423,7 +384,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   const dismiss = useCallback(() => {
     const current = runRef.current;
     if (!current) return;
-    stopFollowingBatch(domain);
     writeDismissed([...readDismissed(), current.id]);
     setRun(null);
     setEvents([]);
@@ -431,7 +391,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   }, [domain]);
 
   const follow = useCallback((runId: string) => {
-    stopFollowingBatch(domain);
     if (runId !== runRef.current?.id) { setRun(null); setFollowId(runId); }
   }, [domain]);
 

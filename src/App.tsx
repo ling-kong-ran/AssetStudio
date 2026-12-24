@@ -2198,7 +2198,6 @@ export default function App() {
                   frame,
                   layerId: activeLayerId,
                 }}
-                onStarted={(count) => { if (count > 1) notify(t("先制作首件，确认后其余同时制作")); }}
                 activeTarget={
                   selected
                     ? {
@@ -2214,7 +2213,6 @@ export default function App() {
                     ? [{ key: "layer", label: activeLayerMeta.name, onClear: () => setActiveLayer(null), clearLabel: t("取消选中图层") }]
                     : []
                 }
-                allowBatch
                 workshop="vfx"
                 associationKey={composerKey && composerKey + ".detached"}
               />

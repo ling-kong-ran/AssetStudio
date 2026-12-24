@@ -329,7 +329,7 @@ def confirm(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def review_confirm(state: dict[str, Any]) -> InterruptRequest:
-    shown, first = state["preview"], state.get("batchFirst", 0)
+    shown = state["preview"]
     blocked, issues = shown["blocked"], shown["issues"]
     views = (("motion", tr("动态预览"), shown["motionPath"]), ("before", tr("修改前"), state.get("previousMotionPath")),
              ("compare", tr("与参考对照"), shown["comparePath"]),
@@ -339,13 +339,11 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     summary += " · " + review.spending(shown["cost"]["milliseconds"])
     options = []
     if not blocked:
-        options.append({"action": "approve", "label": tr("首件满意，继续批量制作") if first else tr("效果满意，完成"), "style": "primary"})
+        options.append({"action": "approve", "label": tr("效果满意，完成"), "style": "primary"})
     if shown["pairs"]:
         options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
-    if first:
-        summary += " · " + tr("首件确认后才会制作余下 {n} 件", n=first - 1)
     return {
-        "kind": "viewport_review", "personOnly": bool(first), "title": tr("效果确认"), "summary": summary, "assetId": None,
+        "kind": "viewport_review", "title": tr("效果确认"), "summary": summary, "assetId": None,
         "items": [{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
         "options": [*options, {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
                     {"action": "retain", "label": tr("保留草稿，结束本次制作"), "style": "secondary"}, _stop()],

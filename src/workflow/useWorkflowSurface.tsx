@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
-import { sameBatch } from "./batch";
 import DoubtList from "./DoubtList";
 import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
@@ -58,12 +57,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     try { return sessionStorage.getItem("asset-studio.diagram." + opts.domain); }
     catch { return null; }
   });
-  const graph = !!run && (diagram === run.id || sameBatch(opts.domain, diagram, run.id));
-  useEffect(() => {
-    if (!graph || !run || diagram === run.id) return;
-    setDiagram(run.id);
-    try { sessionStorage.setItem("asset-studio.diagram." + opts.domain, run.id); } catch { /* private mode */ }
-  }, [graph, diagram, run?.id, opts.domain]);
+  const graph = !!run && diagram === run.id;
   function setGraph(open: boolean) {
     const key = "asset-studio.diagram." + opts.domain;
     const id = open && run ? run.id : null;
