@@ -21,7 +21,7 @@ from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli, blender, material_process, provider_login, website_task
+from core_daemon import agent_cli, agent_files, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, image_channels
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
@@ -348,6 +348,59 @@ def test_a_crashed_session_is_resumed_from_the_newest_folder_that_has_a_script(h
         assert "previous/build.py" in call["instruction"] and "previous/notes.md" in call["instruction"]
         assert (call["dir"] / "previous" / "build.py").read_text(encoding="utf-8") == script
     assert Path(update["shape"]["glbPath"]).parent == third["dir"]
+
+
+BROKE_OFF = Problem(502, "the program ended: connection reset")
+TOO_LONG = Problem(504, "not done after 1500 seconds", code="AGENT_TIMEOUT")
+
+
+def session(harness, monkeypatch, *heights: float, then: Problem | None = None):
+    """An agent that builds a part of each height, one after the other, and then ends like this."""
+    def run(call: dict) -> str:
+        monkeypatch.setattr(agent_files, "workflow_work_dir", lambda store: call["dir"])
+        for height in heights:
+            made = harness.store.import_path(box_glb(harness.tmp / f"{height}.glb", size=(1, height, 1)), operation={"workflowIntermediate": True})
+            agent_files.hand_to_workflow(harness.store, made["id"], script=f"# {height}".encode())
+        if then:
+            raise then
+        return "done"
+
+    return run
+
+
+@pytest.mark.parametrize("ended", [BROKE_OFF, TOO_LONG], ids=["broke-off", "time-limit"])
+def test_what_a_session_built_before_it_broke_off_is_used(harness, agent, monkeypatch, tmp_path, ended):
+    agent.when("Build the 3D part", session(harness, monkeypatch, 1.5, 2.0, then=ended))
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    with harness.node("shape", ctx):
+        made = build.shape(state)["shape"]
+    glb, script = Path(made["glbPath"]), Path(made["scriptPath"])
+    assert "error" not in made and script.read_text() == "# 2.0" and glb.read_bytes() == (tmp_path / "2.0.glb").read_bytes()
+    with harness.node("shape", restart(harness, ctx)):
+        assert build.shape(state)["shape"]["glbPath"] == made["glbPath"] and len(agent.calls) == 1
+
+
+@pytest.mark.parametrize("ended", [BROKE_OFF, TOO_LONG], ids=["broke-off", "time-limit"])
+def test_a_session_that_broke_off_without_a_model_costs_no_attempt(harness, agent, monkeypatch, tmp_path, ended):
+    agent.when("Build the 3D part", session(harness, monkeypatch, then=ended), builder)
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    with harness.node("shape", ctx), pytest.raises(Problem) as err:
+        build.shape(state)
+    assert err.value is ended
+    with harness.node("shape", restart(harness, ctx)):
+        update = build.shape(state)
+    assert Path(update["shape"]["glbPath"]).is_file() and update["attempt"] == 1 and len(agent.calls) == 2
+
+
+def test_builds_that_can_no_longer_be_read_are_built_again_by_the_next_try(harness, agent, monkeypatch, tmp_path):
+    agent.when("Build the 3D part", session(harness, monkeypatch, 1.5, then=BROKE_OFF), builder)
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    monkeypatch.setattr(Store, "asset_path", lambda self, ident: (_ for _ in ()).throw(Problem(404, "deleted from the library")))
+    with harness.node("shape", ctx), pytest.raises(Problem) as err:
+        build.shape(state)
+    assert err.value.code == "INVALID_BUILD_RECEIPT"
+    with harness.node("shape", restart(harness, ctx)):
+        assert Path(build.shape(state)["shape"]["glbPath"]).is_file() and len(agent.calls) == 2
 
 
 def test_a_finished_session_is_not_run_again_after_a_restart(harness, agent, tmp_path):

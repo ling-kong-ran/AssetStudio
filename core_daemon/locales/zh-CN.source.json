@@ -3367,6 +3367,16 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "{part}：会话中断了（{reason}），用已经建好的最后一版": {
+    "text": "{part}：会话中断了（{reason}），用已经建好的最后一版",
+    "params": [
+      "part",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
   "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹": {
     "text": "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹",
     "params": [

@@ -3370,5 +3370,6 @@
   "接下来由 {label} 来做": "A partir daqui, {label} assume",
   "有附件已经不在了，请重新添加": "Um anexo não está mais disponível. Adicione-o novamente",
   "由 {label} 来画图": "{label} desenha a imagem",
-  "超过 {seconds} 秒没有画完": "não terminou em {seconds} segundos"
+  "超过 {seconds} 秒没有画完": "não terminou em {seconds} segundos",
+  "{part}：会话中断了（{reason}），用已经建好的最后一版": "{part}: a sessão foi interrompida ({reason}); será usada a última versão pronta"
 }
