@@ -3079,6 +3079,7 @@
   "生图 MCP 地址须以 http:// 或 https:// 开头": "Görsel MCP adresi http:// veya https:// ile başlamalıdır",
   "对话模型没有给出评审：{error}": "Sohbet modeli inceleme yapmadı: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "Modele bir seferde en çok {n} görsel gösterilebilir. Önceki mesajlardaki {names} bu kez gönderilmedi. Gerekirse yeniden ekleyin.",
-  "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "Önceki mesajlardaki {names} artık açılamıyor ve bu kez gönderilmedi. Gerekirse yeniden ekleyin.",
+  "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "Önceki mesajlardaki {names} açılamıyor ve bu kez gönderilmedi. Gerekirse yeniden ekleyin.",
+  "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。": "Önceki mesajlardan yanıtsız kalan görseller yeniden gönderildi: {names}. Bu model görselleri okuyamıyorsa okuyabilen birini seçin ya da sohbeti temizleyip mesajınızı yeniden gönderin.",
   "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "Önceki mesajlardaki {names} başka bir modele gösterilmişti ve bu kez gönderilmedi. “{model}” modelinin görmesi için yeniden ekleyin."
 }

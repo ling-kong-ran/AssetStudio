@@ -3169,6 +3169,7 @@
   "生图 MCP 地址须以 http:// 或 https:// 开头": "L'indirizzo dell'MCP immagini deve iniziare con http:// o https://",
   "对话模型没有给出评审：{error}": "Il modello di chat non ha dato una valutazione: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "Al modello si possono mostrare al massimo {n} immagini alla volta. {names}, da messaggi precedenti, questa volta non sono state inviate. Aggiungile di nuovo se servono.",
-  "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "{names}, da messaggi precedenti, non si possono più aprire e questa volta non sono stati inviati. Aggiungili di nuovo se servono.",
+  "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "{names}, da messaggi precedenti, non si possono aprire e questa volta non sono stati inviati. Aggiungili di nuovo se servono.",
+  "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。": "Sono state inviate di nuovo immagini di messaggi precedenti rimasti senza risposta: {names}. Se questo modello non legge le immagini, scegline uno che le legga, oppure cancella la chat e invia di nuovo il messaggio.",
   "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names}, da messaggi precedenti, sono stati mostrati a un altro modello e questa volta non sono stati inviati. Aggiungili di nuovo perché «{model}» li veda."
 }

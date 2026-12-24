@@ -43,7 +43,7 @@ export interface AgentChatMessage {
   /** The turn that a message of the user started, and its files. */
   turnId?: string;
   attachments?: AgentAttachmentPayload[];
-  /** Who answered. The files then go along with the history: a model behind an API key keeps nothing it has seen. */
+  /** Who answered, if anybody did. The files go along with the history: a model behind an API key keeps nothing it has seen. */
   shownTo?: { id: string; model: string };
   mode?: "byok_llm" | "local_cli";
   providerName?: string;
@@ -349,7 +349,7 @@ export default function StudioAgentDrawer({
         history: messages
           .filter((m) => m.id !== "welcome")
           .slice(-10)
-          .map((m) => ({ role: m.role, content: m.content, ...(m.shownTo && { attachments: m.attachments, shownTo: m.shownTo }) })),
+          .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments, shownTo: m.shownTo })),
         context: attPayloads.length > 0 ? { ...ctx, attachments: attPayloads } : ctx,
       };
       const started = await apiJson<{ ok: boolean; turn: AgentLiveTurn }>("/production/ai/agent/turn", post(payload));

@@ -63,7 +63,7 @@ test("超过一次能附加的数量时说出没有加入的文件，先加入�
   await expect(chips).toHaveCount(6);
 });
 
-test("对话模型回答过的图片随之前的消息一起再发，没答成的不再带", async ({ page }) => {
+test("之前的图片随历史一起再发，没答成的和停下的也带，只有回答过的写明是谁", async ({ page }) => {
   type Said = { content: string; attachments?: { name: string }[]; shownTo?: unknown };
   const sent: { message: string; history: Said[] }[] = [];
   await page.route("**/__studio/api/production/agent-attachments?*", (r) => {
@@ -74,6 +74,7 @@ test("对话模型回答过的图片随之前的消息一起再发，没答成�
     const body = r.request().postDataJSON() as (typeof sent)[number];
     sent.push(body);
     const turn = { id: `t${sent.length}`, prompt: body.message, events: [], toolLogs: [] };
+    if (body.message === "停下") return r.fulfill({ json: { ok: true, turn: { ...turn, status: "cancelled", reply: "" } } });
     if (body.message === "坏的") return r.fulfill({ json: { ok: true, turn: { ...turn, status: "failed", error: "没有连上", reply: "" } } });
     const result = { ok: true, mode: "byok_llm", provider: { id: "own", name: "Own", model: "talker" }, reply: "好的", workspaceCommands: [], toolLogs: [] };
     return r.fulfill({ json: { ok: true, turn: { ...turn, status: "completed", reply: "好的", result } } });
@@ -92,12 +93,15 @@ test("对话模型回答过的图片随之前的消息一起再发，没答成�
   };
   await say("第一张", "sketch.png");
   await say("坏的", "bad.png");
+  await say("停下", "stopped.png");
   await say("改成蓝色");
   expect(sent[0].history).toEqual([]);
-  expect(sent[2].history.map((m) => [m.content, m.attachments?.map((a) => a.name), m.shownTo])).toEqual([
+  expect(sent[3].history.map((m) => [m.content, m.attachments?.map((a) => a.name), m.shownTo])).toEqual([
     ["第一张", ["sketch.png"], { id: "own", model: "talker" }],
     ["好的", undefined, undefined],
-    ["坏的", undefined, undefined],
+    ["坏的", ["bad.png"], undefined],
     [expect.stringContaining("没有连上"), undefined, undefined],
+    ["停下", ["stopped.png"], undefined],
+    [expect.stringContaining("已手动停止"), undefined, undefined],
   ]);
 });

@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -198,7 +199,7 @@ def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model,
         left, words = ["p11.png"], "一次最多给模型看 12 张图片"
     elif why == "gone":
         (store.exports / "agent_attachments" / "p3.png").unlink()
-        left, words = ["p3.png"], "已经打不开"
+        left, words = ["p3.png"], "打不开，这一轮没有发送"
     else:
         history += before(store, "seen_by_another.png", shown={"id": "own", "model": "older"})
         left, words = ["seen_by_another.png"], "是给别的模型看的"
@@ -217,3 +218,66 @@ def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model,
     text, pictures = everything("openai", sent[0])
     assert len(pictures) == agent_cli.MAX_ATTACHMENTS - (why == "gone")
     assert "not shown now: " + ", ".join(left) in text, "the model knows as well that it does not see them"
+
+
+@pytest.mark.parametrize("protocol", DONE)
+def test_a_picture_of_a_message_that_got_no_answer_is_shown_with_the_next_one(store, model, protocol):
+    """The provider was too busy, or the person pressed Stop, and then asks again in other words."""
+    sent = model(protocol, DONE[protocol])
+    history = before(store, "box.png", content="build what this shows", shown=None)
+    answer = studio_agent.run_studio_agent(store, message="try again, but in blue", history=history)
+    text, pictures = everything(protocol, sent[0])
+    assert pictures == [(20, 10)] and "box.png: " in text and answer["toolLogs"] == []
+
+
+def test_a_file_the_model_cannot_open_from_a_stopped_message_of_a_local_agent_is_named(store, model):
+    sent = model("openai", DONE["openai"])
+    history = [{"role": "user", "content": "x", "attachments": [staged(store, "notes.txt", b"3 m"), staged(store, "box.png")]}]
+    [note] = studio_agent.run_studio_agent(store, message="again", history=history)["toolLogs"]
+    assert "notes.txt 打不开" in note["summary"] and "box.png" not in note["summary"]
+    text, pictures = everything("openai", sent[0])
+    assert pictures == [(64, 48)] and "not shown now: notes.txt" in text
+
+
+@pytest.mark.parametrize("status, shown, told", [(400, None, True), (404, None, True), (429, None, False), (400, SHOWN, False)])
+def test_a_model_that_refuses_an_earlier_picture_leaves_a_way_on(store, model, monkeypatch, status, shown, told):
+    """A model that reads no pictures refuses every later message as well, and nobody sees that the picture goes along."""
+    post = studio_agent._http_post_json
+    model("openai")
+    monkeypatch.setattr(studio_agent, "_http_post_json", post)
+
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def post(self, *_, **__):
+            return SimpleNamespace(status_code=status, text="no image input")
+
+    monkeypatch.setattr(studio_agent.httpx, "Client", Client)
+    with pytest.raises(Problem) as refused:
+        studio_agent.run_studio_agent(store, message="it is red", history=before(store, "box.png", shown=shown))
+    said = str(refused.value)
+    assert f"HTTP {status}：no image input" in said and ("box.png" in said and "清空对话" in said) == told
+
+
+def test_a_local_agent_is_given_the_files_of_earlier_messages_and_the_lost_ones_are_named(store, monkeypatch):
+    asked = []
+    monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *_, **__: {"available": True, "activeCli": "codex"})
+    monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda **_: True)
+    monkeypatch.setattr(agent_cli, "run_mcp_turn", lambda store, instruction, **_: (
+        asked.append(instruction), {"cli": "codex", "label": "Codex", "reply": "ok", "toolLogs": [{"tool": "x", "ok": True, "summary": ""}]})[1])
+    stopped = before(store, "hull.glb", "lost.png", content="import these", shown=None)
+    (store.exports / "agent_attachments" / "lost.png").unlink()
+    new = staged(store, "new.png")
+    answer = studio_agent.run_studio_agent(store, message="try again", history=stopped, context={"attachments": [new]}, mcp_port=1)
+    hull = stopped[0]["attachments"][0]["path"]
+    assert asked[0].count(hull) == 1 and asked[0].count(new["path"]) == 1 and "import these" in asked[0]
+    assert "not shown now: lost.png" in asked[0]
+    note, tool = answer["toolLogs"]
+    assert "lost.png 打不开" in note["summary"] and "hull.glb" not in note["summary"] and not note["ok"] and tool["tool"] == "x"

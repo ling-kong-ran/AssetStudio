@@ -3056,6 +3056,7 @@
   "生图 MCP 地址须以 http:// 或 https:// 开头": "Image MCP URL must start with http:// or https://",
   "对话模型没有给出评审：{error}": "The chat model gave no review: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "The model can be shown at most {n} pictures at a time. {names} from earlier messages were not sent this time. Add them again if you need them.",
-  "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "{names} from earlier messages can no longer be opened and were not sent this time. Add them again if you need them.",
+  "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "{names} from earlier messages could not be opened and were not sent this time. Add them again if you need them.",
+  "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。": "Pictures from earlier messages that never got an answer were sent along again: {names}. If this model cannot read pictures, choose one that can, or clear the chat and send your message again.",
   "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names} from earlier messages were shown to another model and were not sent this time. Add them again for “{model}” to see them."
 }
