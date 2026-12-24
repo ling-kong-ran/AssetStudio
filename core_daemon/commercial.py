@@ -1,12 +1,11 @@
 """Desktop-First Commercialization Shell: the licence cache, entitlements and catalogue metrics.
 
-Pricing model:
 - Exports may be used commercially on every plan, for good. Only content from the paid cloud library is tied to a subscription.
-- Free: every local feature, BYOK API keys, own agent, MCP access, and free cloud presets when signed in.
-- Commercial (monthly or yearly, one plan, no seats): monthly credit allowance, plan-tier presets, and a discount on
-  credit prices. Paid cloud assets are only usable online while Commercial is active.
-- Credits (for Commercial subscribers): unlock additional credit-priced paid cloud assets (remembered
-  on the account across renewal, usable only while Commercial is active) and pay for exports beyond the monthly allowance.
+- Without a subscription: every local feature, the user's own API keys and agent, MCP access, and free cloud presets when signed in.
+- Paid cloud assets are only usable online while the subscription is active. Credits unlock single assets; an unlock is
+  remembered on the account across renewal and counts only while the subscription is active.
+- What a subscription or a credit pack costs and includes is the operator's: the cloud sends it, and this app holds no
+  figure of its own. Without an answer of the cloud there are no plans and no packs to show.
 """
 from __future__ import annotations
 
@@ -22,101 +21,24 @@ from .i18n import tr
 from .store import Problem, Store, default_root
 
 
-PRICING_PLANS: tuple[dict[str, Any], ...] = (
-    {
-        "id": "free",
-        "name": "免费版",
-        "nameEn": "Free",
-        "badge": "",
-        "badgeEn": "",
-        "description": "全部本地功能，导出的作品可商用",
-        "descriptionEn": "Every local feature, exports may be used commercially",
-        "commercial": False,
-        "priceUsd": 0.0,
-        "priceYearlyUsd": None,
-        "price": "$0",
-        "priceGlobal": "$0",
-        "priceYearly": None,
-        "priceGlobalYearly": None,
-        "billingCycle": "free",
-        "billing": "永久免费",
-        "monthlyCredits": 0,
-        "creditsGranted": 0,
-        "planPresets": False,
-        "creditDiscount": 1.0,
-        "perpetualAfterMonths": 0,
-        "paidExportsPerMonth": 0,
-        "paidExportOverageCredits": 0,
-        "enabled": True,
-        "featured": False,
-        "ctaLabel": "免费使用",
-        "ctaLabelEn": "Use Free",
-        "features": [
-            "全部本地功能、自有 Agent 与 API Key",
-            "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）",
-            "导出的作品可永久用于商业项目",
-        ],
-        "featuresEn": [
-            "Every local feature, your own agent & API keys",
-            "Free cloud presets when signed in (50 bonus credits on email bind, usable with Commercial)",
-            "Exports may be used in commercial projects, for good",
-        ],
-        "highlights": [
-            "全部本地功能、自有 Agent 与 API Key",
-            "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）",
-            "导出的作品可永久用于商业项目",
-        ],
-        "sortOrder": 10,
-    },
-    {
-        "id": "commercial",
-        "name": "商业授权",
-        "nameEn": "Commercial",
-        "badge": "",
-        "badgeEn": "",
-        "description": "付费云端内容与每月点数",
-        "descriptionEn": "Paid cloud content & monthly credits",
-        "commercial": True,
-        "priceUsd": 7.9,
-        "priceYearlyUsd": 69.0,
-        "price": "$7.9 / 月",
-        "priceGlobal": "$7.9 / mo",
-        "priceYearly": "$69 / 年",
-        "priceGlobalYearly": "$69 / yr",
-        "billingCycle": "monthly",
-        "billing": "按月 / 按年",
-        "monthlyCredits": 150,
-        "creditsGranted": 150,
-        "planPresets": True,
-        "creditDiscount": 0.8,
-        "perpetualAfterMonths": 12,
-        "paidExportsPerMonth": 20,
-        "paidExportOverageCredits": 5,
-        "enabled": True,
-        "featured": True,
-        "ctaLabel": "开通商业授权",
-        "ctaLabelEn": "Get Commercial",
-        "features": [
-            "每月 150 点数额度，点数消费享 8 折",
-            "联网使用方案专属云端预设与点数解锁内容",
-        ],
-        "featuresEn": [
-            "150 monthly credits & 20% off credit prices",
-            "Online access to plan-tier presets and credit-unlocked paid content",
-        ],
-        "highlights": [
-            "每月 150 点数额度，点数消费享 8 折",
-            "联网使用方案专属云端预设与点数解锁内容",
-        ],
-        "sortOrder": 20,
-    },
-)
-
-CREDIT_PACKS: tuple[dict[str, Any], ...] = (
-    {"id": "pack_100", "credits": 100, "priceUsd": 1.9, "price": "$1.9", "priceGlobal": "$1.9", "tag": "轻量按需加购", "tagEn": "Light top-up", "enabled": True, "sortOrder": 10},
-    {"id": "pack_350", "credits": 350, "priceUsd": 4.9, "price": "$4.9", "priceGlobal": "$4.9", "tag": "常用加购", "tagEn": "Standard top-up", "enabled": True, "sortOrder": 20},
-    {"id": "pack_1000", "credits": 1000, "priceUsd": 11.9, "price": "$11.9", "priceGlobal": "$11.9", "tag": "大额加购", "tagEn": "Bulk top-up", "enabled": True, "sortOrder": 30},
-)
+# What an account has without a subscription. The cloud lists it beside the plans its operator enters; it is here because
+# its texts are translated with the texts of the app (scripts/i18n_content_harvest.py).
+FREE_PLAN: dict[str, Any] = {
+    "id": "free",
+    "name": "免费版",
+    "nameEn": "Free",
+    "description": "全部本地功能，导出的作品可商用",
+    "descriptionEn": "Every local feature, exports may be used commercially",
+    "commercial": False,
+    "billingCycle": "free",
+    "enabled": True,
+    "ctaLabel": "免费使用",
+    "ctaLabelEn": "Use Free",
+    "features": ["全部本地功能、自有 Agent 与 API Key", "登录后使用免费云端预设", "导出的作品可永久用于商业项目"],
+    "featuresEn": ["Every local feature, your own agent & API keys", "Free cloud presets when signed in",
+                   "Exports may be used in commercial projects, for good"],
+    "sortOrder": 10,
+}
 
 
 def _state_file(store: Store | None) -> Path:
@@ -181,14 +103,11 @@ def _write_state(store: Store, state: dict[str, Any]) -> None:
         Path(tmp_name).unlink(missing_ok=True)
 
 
-def compute_entitlements(plan: str, *, credit_discount: float | None = None) -> dict[str, Any]:
-    """What a plan changes: commercial use licence, plan-tier presets, and credit price discount.
-    No local feature is locked by plan."""
+def compute_entitlements(plan: str, *, credit_discount: float = 1.0) -> dict[str, Any]:
+    """What a plan changes: commercial use licence, plan-tier presets, and the factor on credit prices the operator set
+    for it (1.0: the listed price). No local feature is locked by plan."""
     is_commercial = bool(plan and str(plan).strip().lower() != "free")
-    if credit_discount is not None:
-        discount = max(0.1, min(1.0, float(credit_discount))) if is_commercial else 1.0
-    else:
-        discount = 0.8 if is_commercial else 1.0
+    discount = max(0.1, min(1.0, float(credit_discount))) if is_commercial else 1.0
     return {
         "commercial": is_commercial,
         "planPresets": is_commercial,
@@ -347,7 +266,7 @@ def cache_cloud_plans(
     store: Store,
     plans: list[dict[str, Any]],
     channels: list[dict[str, Any]],
-    credit_packs: list[dict[str, Any]] | None = None,
+    credit_packs: list[dict[str, Any]],
     *,
     subscription_open: bool,
 ) -> None:
@@ -355,9 +274,18 @@ def cache_cloud_plans(
     state["cloudSubscriptionOpen"] = subscription_open
     state["cloudPlans"] = [p for p in plans if isinstance(p, dict)][:20]
     state["cloudPaymentChannels"] = [c for c in channels if isinstance(c, dict)][:10]
-    if isinstance(credit_packs, list):
-        state["cloudCreditPacks"] = [p for p in credit_packs if isinstance(p, dict)][:20]
+    state["cloudCreditPacks"] = [p for p in credit_packs if isinstance(p, dict)][:20]
     _write_state(store, state)
+
+
+def _cloud_offer(state: dict[str, Any]) -> dict[str, Any]:
+    """What the cloud last said it offers. Nothing before its first answer."""
+    return {
+        "plans": list(state.get("cloudPlans") or []),
+        "creditPacks": list(state.get("cloudCreditPacks") or []),
+        "activePaymentChannels": list(state.get("cloudPaymentChannels") or []),
+        "subscriptionOpen": bool(state.get("cloudSubscriptionOpen")),
+    }
 
 
 def mark_offline(store: Store, reason: str) -> None:
@@ -383,10 +311,6 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
     state = _state_for_saving(store)
     view = entitlement_view(store)
     metrics = get_catalog_metrics(store)
-    configured_plans = state.get("cloudPlans") or metrics.get("plans") or []
-    dynamic_plans: list[dict[str, Any]] = list(configured_plans) if configured_plans else [dict(p) for p in PRICING_PLANS]
-    configured_packs = state.get("cloudCreditPacks") or metrics.get("creditPacks") or []
-    dynamic_packs: list[dict[str, Any]] = list(configured_packs) if configured_packs else [dict(p) for p in CREDIT_PACKS]
     payload = view["licence"]["payload"] or {}
     sync = state.get("cloudSync") or {}
     account = dict(state["account"]) if view["signedIn"] else _default_account()
@@ -427,9 +351,9 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
         "entitlements": view["entitlements"],
         "metrics": metrics,
         "ledger": list(state.get("ledger") or [])[:20] if view["signedIn"] else [],
-        "subscriptionOpen": bool(state.get("cloudSubscriptionOpen")),
-        "plans": dynamic_plans,
-        "creditPacks": dynamic_packs,
+        "subscriptionOpen": metrics["subscriptionOpen"],
+        "plans": metrics["plans"],
+        "creditPacks": metrics["creditPacks"],
         "cloud": {
             "configured": bool(cloud_client.cloud_url()),
             "offline": bool(sync.get("offline")),
@@ -450,8 +374,8 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
 
 
 class CatalogueSource:
-    """What the cloud server attaches to its store (`store.catalogue_source`): the operator's prices and brand instead
-    of the built-in plan data, and its published catalogue as (published per family, paid per family)."""
+    """What the cloud server attaches to its store (`store.catalogue_source`): the operator's prices and brand, and its
+    published catalogue as (published per family, paid per family)."""
 
     def __init__(self, offer: Callable[[Store], tuple[dict[str, Any], dict[str, Any]]],
                  counts: Callable[[Store], tuple[dict[str, int], dict[str, int]]]):
@@ -473,7 +397,9 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
     else:
         from .presets import library
 
-        motion_presets, model_presets, vfx_rows = (library.rows(family) for family in ("motion", "model", "vfx"))
+        # What is offered: not what only this account still has because it was taken off sale.
+        motion_presets, model_presets, vfx_rows = ([row for row in library.rows(family) if not row["delisted"]]
+                                                   for family in ("motion", "model", "vfx"))
         catalogue_vfx = len(vfx_rows), sum(1 for r in vfx_rows if r["tier"] != "free")
     # Counts of the catalogue (cloud presets, drops included), overridable by the operator.
     base_vfx_free = catalogue_vfx[0] - catalogue_vfx[1]
@@ -504,12 +430,7 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
     if source is not None:
         promo_pub, brand_pub = source.offer(store)
     else:
-        promo_pub = {
-            'plans': PRICING_PLANS,
-            'creditPacks': CREDIT_PACKS,
-            'activePaymentChannels': [],
-            'subscriptionOpen': False,
-        }
+        promo_pub = _cloud_offer(state)
         brand_pub = {'productName': 'AssetStudio'}
     source = "admin_override" if admin_overrides else "live_catalog"
     return {

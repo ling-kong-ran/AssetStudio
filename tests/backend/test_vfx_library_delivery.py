@@ -43,6 +43,7 @@ def vfx_cloud(tmp_path_factory, designs):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("vfx_cloud"), patch)
     stop = _serve(made)
+    made.offer_subscription()
     plans = {"free_shield": dict(), "plan_rain": dict(tier="plan"), "credits_vortex": dict(tier="credits", price=15),
              "credits_beam": dict(tier="credits", price=10, plan_free=True), "torch_camp": dict()}
     for slug, item in designs.items():

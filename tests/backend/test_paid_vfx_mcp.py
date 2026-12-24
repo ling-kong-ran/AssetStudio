@@ -37,6 +37,7 @@ def cloud_with_drop(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("paid_vfx_mcp_cloud"), patch)
     stop = _serve(made)
+    made.offer_subscription()
     seed_vfx_preset(made, "bought_drop", _marked(PAID), tags=("火焰",), tier="credits",
                     price=10, drop=DROP)
     seed_vfx_preset(made, "free_flame", _marked(FREE), tags=("火焰",), tier="free")

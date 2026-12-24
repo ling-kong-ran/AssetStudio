@@ -69,9 +69,8 @@ def harvest() -> None:
     fields("ui_vector.UI_TEMPLATES", ui_vector.UI_TEMPLATES, "name", "category", "desc")
     fields("ui_vector.UI_THEMES", ui_vector.UI_THEMES, "name", "desc")
 
-    # Pricing and credit packs (official drops are cloud presets with their own translations)
-    fields("commercial.PRICING_PLANS", commercial.PRICING_PLANS, "name", "badge", "description", "billing", "ctaLabel", "highlights")
-    fields("commercial.CREDIT_PACKS", commercial.CREDIT_PACKS, "tag")
+    # The plan of everybody without a subscription; the operator's own plans carry their texts
+    fields("commercial.FREE_PLAN", [commercial.FREE_PLAN], "name", "description", "ctaLabel", "features")
 
     # AI channels
     fields("ai/channels.CAPABILITY_GROUPS", channels.CAPABILITY_GROUPS, "label", "desc")

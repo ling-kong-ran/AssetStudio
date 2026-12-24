@@ -2099,11 +2099,6 @@
   "经验内容超过 {max} 字上限": "La lezione supera il limite di {max} caratteri.",
   "经验被安全规则拒绝（{reason}）：{detail}": "Lezione rifiutata dalla regola di sicurezza ({reason}): {detail}",
   "绑定任务时自动读取原图，无需另传路径": "Quando associato a un'attività, l'immagine di origine viene letta automaticamente; non serve passare un altro percorso.",
-  "绑定邮箱赠送 {n} 点": {
-    "many": "Email associata: {n} crediti aggiunti",
-    "one": "Email associata: {n} credito aggiunto",
-    "other": "Email associata: {n} crediti aggiunti"
-  },
   "绑骨与重定向": "Rigging e retargeting",
   "结构定义与部件网格": "Definizione della struttura e mesh delle parti",
   "绘制图纸的分辨率为每米 {source} 像素，低于目标预算的每米 {target} 像素；对于这个尺寸的物体，图纸偏小，近看贴图会发糊。": "La risoluzione dei disegni è di {source} pixel per metro, inferiore al budget obiettivo di {target} pixel per metro; per un oggetto di queste dimensioni i disegni sono troppo piccoli e da vicino le texture risulteranno sfocate.",
