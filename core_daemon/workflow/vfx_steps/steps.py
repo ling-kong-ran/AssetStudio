@@ -20,6 +20,7 @@ from PIL import Image
 
 from ... import media, vfx_textures
 from ...i18n import tr
+from ...references import archive_once
 from ...store import Problem
 from ...vfx import api, design as planning, gas, item as effects, measure, review
 from ...vfx.compile import compile_design
@@ -60,6 +61,47 @@ def _digest(*parts: Any) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _text(effect: dict[str, Any]) -> str:
+    return json.dumps(effects.to_file(effect), ensure_ascii=False, allow_nan=False)
+
+
+def sealed_input(store, effect: dict[str, Any], graph: dict[str, Any]) -> str:
+    """The design of a paid effect as the input of a run names it: a file in the inputs archive, sealed."""
+    data = _text({**effect, "graph": graph}).encode("utf-8")
+    folder = Path(store.root) / "workflow_inputs"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (hashlib.sha256(data).hexdigest() + ".json")
+    archive_once(path, data)
+    return str(path)
+
+
+def _design(state: dict[str, Any]) -> dict[str, Any] | None:
+    """The current design, None before the first one. That of a paid effect is opened for this step alone, which takes the
+    account's leave: without it the run stops here."""
+    if state.get("sealed"):
+        return effects.from_file(json.loads(Path(state["sealed"]).read_text(encoding="utf-8")))["graph"]
+    return state.get("graph")
+
+
+def _hold(ctx, effect: dict[str, Any], graph: dict[str, Any], made: dict[str, Any]) -> dict[str, Any]:
+    """How the state keeps a design: as it is, or for a paid effect sealed in a file of the run, together with the pictures
+    drawn for it (`made`), so that the file can be opened by itself."""
+    if effect.get("originPreset") is None:
+        return {"graph": graph}
+    path = ctx.new_dir() / "design.json"
+    path.write_text(_text({**effect, "graph": _with_drawn(graph, made)}), encoding="utf-8")
+    return {"sealed": str(path)}
+
+
+def _shown(state: dict[str, Any]) -> dict[str, Any]:
+    """The effect a review asks about: its design, or for a paid one the file in the folder of the run that the stage opens
+    (POST /production/vfx/source)."""
+    if not state.get("sealed"):
+        return {"effect": state["effect"], "graph": state["graph"]}
+    path = Path(state["sealed"])  # <run>/<node>/<component>/<n>/design.json
+    return {"effect": state["effect"], "file": path.relative_to(path.parents[3]).as_posix()}
+
+
 def pack(store, graph: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """A checked design without the bytes of its textures, and where these lie."""
     graph, textures = copy.deepcopy(graph), {}
@@ -71,21 +113,31 @@ def pack(store, graph: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     return graph, textures
 
 
+def _with_drawn(graph: dict[str, Any], made: dict[str, Any]) -> dict[str, Any]:
+    graph = copy.deepcopy(graph)
+    for name, entry in (graph.get("textures") or {}).items():
+        if name in made:
+            entry.update(textureId=made[name]["textureId"], url=vfx_textures.data_url(Path(made[name]["path"]).read_bytes()))
+    return graph
+
+
+def _undrawn(graph: dict[str, Any], made: dict[str, Any]) -> list[str]:
+    """The textures still to be drawn: neither made here nor in the design already."""
+    return [name for name in planning.missing_textures(graph) if name not in made]
+
+
 def whole(state: dict[str, Any], *, undrawn: bool = False) -> dict[str, Any]:
     """The design with its textures, as it is compiled and delivered. `undrawn`: some may still have to be drawn."""
-    graph = copy.deepcopy(state["graph"])
-    for name, entry in (graph.get("textures") or {}).items():
-        made = (state.get("textures") or {}).get(name)
-        if made is None:
-            if undrawn:
-                continue
-            raise Problem(422, tr("贴图 {name} 还没有画好，请回到贴图步骤", name=name), code="VFX_TEXTURE")
-        entry.update(textureId=made["textureId"], url=vfx_textures.data_url(Path(made["path"]).read_bytes()))
-    return api.checked(planning.with_blanks(graph) if undrawn else graph)
+    graph = _with_drawn(_design(state), state.get("textures") or {})
+    if undrawn:
+        return api.checked(planning.with_blanks(graph))
+    for name in planning.missing_textures(graph):
+        raise Problem(422, tr("贴图 {name} 还没有画好，请回到贴图步骤", name=name), code="VFX_TEXTURE")
+    return api.checked(graph)
 
 
 def version(state: dict[str, Any]) -> str:
-    return _digest(state["effect"], state["graph"], {k: v["textureId"] for k, v in (state.get("textures") or {}).items()})
+    return _digest(state["effect"], _design(state), {k: v["textureId"] for k, v in (state.get("textures") or {}).items()})
 
 
 def _visible(graph: dict[str, Any]) -> list[dict[str, Any]]:
@@ -110,7 +162,7 @@ def _note(decision: ResumeDecision) -> str:
 def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
     """What the model sees: the references and, once there is one, the current state, next to the same moment of the
     reference where a video gives one."""
-    seen = (state.get("preview") or {}) if state.get("graph") else {}
+    seen = state.get("preview") or {}
     pairs, out = seen.get("pairs") or [], []
     for i, row in enumerate(state.get("pictures") or [], 1):
         if row["seconds"] is None:
@@ -125,26 +177,27 @@ def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
 
 def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
     """The moments of a reference video in numbers and, once there is a current state, the same moments of that."""
-    pairs = (state.get("preview") or {}).get("pairs") if state.get("graph") else None
+    pairs = (state.get("preview") or {}).get("pairs")
     if pairs:
         return [{"seconds": row["seconds"], **row["measured"]} for row in pairs]
     return [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
             for row in state.get("pictures") or [] if row["seconds"] is not None]
 
 
-def _lacking(state: dict[str, Any]) -> list[str]:
+def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
     """What the next step will stop for as things are now, in words."""
-    undrawn = len((state["graph"].get("textures") or {}).keys() - (state.get("textures") or {}).keys())
+    undrawn = len(_undrawn(graph, state.get("textures") or {}))
     return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and media.image_route(gates.context().store) == pictures.NOBODY else []),
-            *planning.unsimulated(state["graph"])]
+            *planning.unsimulated(graph)]
 
 
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
-    current, change = state.get("graph"), (state.get("change") or "").strip()
+    current, change = _design(state), (state.get("change") or "").strip()
     if current and not change:
         whole(state, undrawn=True)
-        return {"plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
+        return {**_hold(ctx, state["effect"], current, state.get("textures") or {}),
+                "plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
@@ -168,34 +221,37 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
                          revision=change, previous=current, pictures=references,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
                          measured=_measured(state), view=view, filmed=filmed, on_call=asked)
-    graph, drawn = pack(ctx.store, result["graph"])
+    origin = (state.get("effect") or {}).get("originPreset")  # what is made from a paid effect stays one
+    graph, drawn = pack(ctx.store, result["graph"]) if origin is None else (result["graph"], {})
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
             if name in names and names[name].get("textureId") == made["textureId"]}
     textures = {**kept, **drawn}
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
+    effect = {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
+              "description": state["prompt"], **({} if origin is None else {"originPreset": origin})}
     return {
-        "graph": graph, "textures": textures,
-        "effect": {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
-                   "description": state["prompt"]},
+        **_hold(ctx, effect, graph, textures), "textures": textures, "effect": effect,
         "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")}, "view": view or result["view"]},
         "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
 
 def review_design(state: dict[str, Any]) -> InterruptRequest:
-    graph, plan = state["graph"], state["plan"]
+    graph, plan = _design(state), state["plan"]
     phases = graph["design"]["phases"]
     seconds = sum(p["frames"] * p["repeats"] for p in phases) / 30
     return {
         "kind": "form_confirm", "title": tr("特效方案"),
         "summary": " · ".join([tr("{name}：{layers} 层，{phases} 个阶段，{seconds} 秒", name=state["effect"]["name"], layers=len(_visible(graph)),
-                                  phases=len(phases), seconds=f"{seconds:.1f}"), *_lacking(state)]),
-        "items": [{"id": layer["id"], "label": layer["name"], "status": "pending", "meta": {"tag": layer["kind"]}} for layer in _visible(graph)],
+                                  phases=len(phases), seconds=f"{seconds:.1f}"), *_lacking(state, graph)]),
+        # The request is kept as it is written: the layers of a paid effect are in its file.
+        "items": [] if state.get("sealed") else
+                 [{"id": layer["id"], "label": layer["name"], "status": "pending", "meta": {"tag": layer["kind"]}} for layer in _visible(graph)],
         "assetId": None,
         "options": [{"action": "approve", "label": tr("就这样做"), "style": "primary"},
                     {"action": "revise", "label": tr("按意见重新设计"), "style": "secondary", "requiresNote": True}, _stop()],
-        "data": {"notices": plan["notices"], "planner": plan["planner"], "beats": plan["beats"], "effect": state["effect"], "graph": graph},
+        "data": {"notices": plan["notices"], "planner": plan["planner"], "beats": plan["beats"], **_shown(state)},
     }
 
 
@@ -222,12 +278,13 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     """Draws the textures and simulates the gas of a design. The two wait for different things, a provider and the graphics
     card of this computer, so they run at the same time."""
     ctx = gates.context()
-    graph, made = copy.deepcopy(state["graph"]), dict(state.get("textures") or {})
+    graph, made = copy.deepcopy(_design(state)), dict(state.get("textures") or {})
+    missing = _undrawn(graph, made)
     entries, redraw, todo = graph.get("textures") or {}, state.get("redraw") or {}, []
     for name, entry in entries.items():
         if name in redraw:
             entry["prompt"] = f"{entry['prompt']} {redraw[name]}"[:600]
-        elif name in made:
+        elif name not in missing:
             continue
         prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
         key = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0))
@@ -261,7 +318,8 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
-    return {"graph": graph, "textures": {name: made[name] for name in entries}, "redraw": {}, "goto": ""}
+    made = {name: made[name] for name in entries if name in made}
+    return {**_hold(ctx, state["effect"], graph, made), "textures": made, "redraw": {}, "goto": ""}
 
 
 def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
@@ -292,8 +350,9 @@ def validate_textures(decision: ResumeDecision, state: dict[str, Any]) -> None:
     unknown = sorted(set(rejected) - set(state["textures"]))
     if unknown:
         raise Problem(422, tr("没有名为 {name} 的贴图，可用 {names}", name="、".join(unknown), names="、".join(state["textures"])), code="WORKFLOW_BAD_INPUT")
+    graph = _design(state)
     for name in rejected:
-        vfx_textures.grid_of(state["graph"], name)  # a picture that no layer uses, or in two ways, cannot be drawn again
+        vfx_textures.grid_of(graph, name)  # a picture that no layer uses, or in two ways, cannot be drawn again
     _check_rounds(state, "textures")
 
 
@@ -350,7 +409,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
         "options": [*options, {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
                     {"action": "retain", "label": tr("保留草稿，结束本次制作"), "style": "secondary"}, _stop()],
         "data": {"issues": [{**issue, "from": "preview"} for issue in issues], "previewPath": shown["sheetPath"],
-                 "frames": shown["keyFrames"], "cost": shown["cost"], "notes": shown["notes"], "effect": state["effect"], "graph": state["graph"]},
+                 "frames": shown["keyFrames"], "cost": shown["cost"], "notes": shown["notes"], **_shown(state)},
     }
 
 
@@ -393,7 +452,8 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
 
 # ---------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: dict[str, Any]) -> dict[str, Any]:
-    """The effect as a file the workshop and the scenes open, and the packages for the engines that were asked for."""
+    """The effect as a file the workshop and the scenes open, and the packages for the engines that were asked for. What
+    came from a paid effect lies in the library as one: sealed, and given out only through the export gate."""
     from ...presets import paid_export
     from ...vfx import native
 
@@ -403,7 +463,7 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     folder = ctx.new_dir()
     item = effects.source({**state["effect"], "graph": whole(state)})
     path = folder / "effect.json"
-    path.write_text(json.dumps(item, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    path.write_text(_text(item), encoding="utf-8")
     stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_") or "Effect", []
     for target in state.get("engines") or []:
         ctx.check_cancelled()

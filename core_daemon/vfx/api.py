@@ -187,10 +187,11 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
 
 @router.post("/production/vfx/source")
 async def open_source(body: dict[str, Any]) -> dict[str, Any]:
-    """An effect file the user opens: its portable fields, checked."""
-    from .item import source
+    """An effect file the user opens: its portable fields, checked. The design of a paid effect lies in it sealed and is
+    opened with the account's own leave; `originPreset` says that it is one, and has to stay with it."""
+    from .item import from_file, source
 
-    return await run_in_threadpool(source, body)
+    return await run_in_threadpool(lambda: source(from_file(body)))
 
 
 @router.post("/production/vfx/native/{target}")

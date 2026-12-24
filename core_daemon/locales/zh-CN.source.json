@@ -1755,6 +1755,12 @@
       "core_daemon/component_build.py"
     ]
   },
+  "originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供": {
+    "text": "originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "palette 必须为色板列表": {
     "text": "palette 必须为色板列表",
     "files": [
@@ -3568,6 +3574,15 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
+    ]
+  },
+  "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": {
+    "text": "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "「{name}」的 sound 字段必须是对象。": {
@@ -13009,6 +13024,12 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "特效文件已损坏或被改动，无法打开": {
+    "text": "特效文件已损坏或被改动，无法打开",
+    "files": [
+      "core_daemon/vfx/item.py"
+    ]
+  },
   "特效方案": {
     "text": "特效方案",
     "files": [
@@ -13039,6 +13060,15 @@
     "text": "特效源文件和收据不一致，请重新下载或联系发布者。",
     "files": [
       "core_daemon/vfx_delivery.py"
+    ]
+  },
+  "特效的来源不能修改：{fields}": {
+    "text": "特效的来源不能修改：{fields}",
+    "params": [
+      "fields"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
     ]
   },
   "特效绑定模式无效。": {

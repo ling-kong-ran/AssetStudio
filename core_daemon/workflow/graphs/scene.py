@@ -231,7 +231,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             "description": description,
             "target": target,
             "sceneId": scene_id,
-            "scene": dict(raw_scene),
+            "scene": scenes._protect_scene_for_storage(raw_scene),
             "fps": fps,
             "durationFrames": duration,
             "environment": resolved_env,
@@ -270,6 +270,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         )
         if key in data and data[key] is not None
     }
+    compose_params = scenes._protect_scene_for_storage(compose_params)
     compose_params["fps"] = fps
     compose_params["durationFrames"] = duration
     compose_params["environment"] = resolved_env

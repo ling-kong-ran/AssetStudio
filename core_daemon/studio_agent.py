@@ -22,7 +22,7 @@ except ImportError:
 
 from PIL import Image
 
-from . import agent_files, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
+from . import agent_files, live_turns, motion_edit, motion_library, scenes, sfx_classes, sfx_engine
 from .ai import channels, chat
 from .i18n import tr
 from .presets import library
@@ -315,6 +315,7 @@ def _exec_tool(
             if not target_id:
                 return {"ok": False, "error": "缺少目标特效 id，且当前没有选中特效实例。"}
             patch = {k: v for k, v in args.items() if k != "id" and v is not None}
+            scenes.refuse_origin(patch)
             cmd = {"type": "item.update", "id": target_id, "patch": patch}
             workspace_commands.append(cmd)
             tool_logs.append({"tool": name, "ok": True, "summary": tr("更新特效 {target_id} 属性", target_id=target_id[:8])})

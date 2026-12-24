@@ -7,6 +7,7 @@ from typing import Any
 
 from .. import planner, scenes
 from ..i18n import tr
+from ..presets import crypto as preset_crypto
 from ..store import Problem
 from .api import checked
 from .schema import HEX, phase_of
@@ -14,10 +15,41 @@ from .schema import HEX, phase_of
 SOURCE = ("name", "category", "color", "tags", "description", "graph")
 # Where it came from, which decides whether it may leave the app.
 ORIGIN = ("id", "assetId", "originPreset", "previewOnly", "previewWatermarked", "vfxProtected")
+_FILE = "vfx-effect"  # what the envelope of an effect file belongs to
+
+
+def to_file(effect: dict[str, Any]) -> dict[str, Any]:
+    """An effect as this app writes it to disk. One that came from a paid preset (`originPreset`) keeps its design in an
+    envelope that opens only while the account may use that preset."""
+    origin = effect.get("originPreset")
+    if origin is None:
+        return effect
+    return {**{key: value for key, value in effect.items() if key != "graph"},
+            "vfxProtected": scenes.seal_design(effect["graph"], origin, _FILE)}
+
+
+def from_file(raw: Any) -> Any:
+    """What such a file holds, its design opened again. Raises what the preset store raises when the account may not."""
+    if not isinstance(raw, dict) or "vfxProtected" not in raw:
+        return raw
+    damaged = Problem(422, tr("特效文件已损坏或被改动，无法打开"), code="VFX_FORMAT")
+    origin, envelope = raw.get("originPreset"), raw["vfxProtected"]
+    if not isinstance(origin, str) or not isinstance(envelope, dict) or not isinstance(envelope.get("blob"), str):
+        raise damaged
+    try:
+        graph = scenes.open_design(envelope, origin, _FILE)
+    except preset_crypto.IntegrityError as exc:
+        raise damaged from exc
+    except Problem as exc:
+        if exc.code == "INTEGRITY_FAILED":
+            raise damaged from exc
+        raise
+    return {**{key: value for key, value in raw.items() if key != "vfxProtected"}, "graph": graph}
 
 
 def source(raw: Any, where: str = "") -> dict[str, Any]:
-    """The portable fields of an effect, each checked. Nothing is filled in: what is missing is named."""
+    """The portable fields of an effect, each checked, and the paid preset it came from (`originPreset`), if any. Nothing
+    is filled in: what is missing is named."""
     at = where + "." if where else ""
     if not isinstance(raw, dict):
         raise Problem(422, tr("{where} 需要是对象。", where=where or tr("特效")), code="VFX_FORMAT")
@@ -32,7 +64,11 @@ def source(raw: Any, where: str = "") -> dict[str, Any]:
     if raw.get("previewOnly") or raw.get("previewWatermarked"):
         raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
     out = {"name": planner.sanitize_name(name, "VFX", max_len=60), "category": category, "color": color, "graph": checked(raw.get("graph"))}
-    tags, description = raw.get("tags"), raw.get("description")
+    tags, description, origin = raw.get("tags"), raw.get("description"), raw.get("originPreset")
+    if origin is not None:
+        if not isinstance(origin, str) or not origin.strip():
+            raise Problem(422, tr("{where} 需要文字。", where=at + "originPreset"), code="VFX_FORMAT")
+        out["originPreset"] = origin.strip()
     if tags is not None:
         if not isinstance(tags, list) or any(not isinstance(t, str) for t in tags):
             raise Problem(422, tr("{where} 需要是列表。", where=at + "tags"), code="VFX_FORMAT")

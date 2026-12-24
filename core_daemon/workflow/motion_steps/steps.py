@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import math
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,15 @@ def _max_rework() -> int:
 def _inputs(*parts: Any) -> str:
     """What a step works on, for its key: a rollback resets the counters, so they alone would match an old result."""
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _saved(store: Any, data: bytes, **about: Any) -> dict[str, Any]:
+    """What a step made, in the library and nowhere else: made from a paid motion or model it is sealed there, and a copy in
+    the folder of the run would lie open beside it."""
+    with tempfile.TemporaryDirectory(prefix="motion_step_", dir=store.stage) as folder:
+        out = Path(folder) / "motion.glb"
+        out.write_bytes(data)
+        return production._import_asset(store, out, source="motion", category=production.motion_asset_category(out), **about)
 
 
 def _asset(record: dict[str, Any], how: str) -> dict[str, Any]:
@@ -203,16 +213,13 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
                 store=store,
                 asset_id=motion["assetId"],
             )
-        out = ctx.new_dir() / "cleaned_motion.glb"
-        out.write_bytes(cleaned_bytes)
         stem = Path(str(src_meta.get("name") or "motion")).stem
-        record = production._import_asset(
+        record = _saved(
             store,
-            out,
-            source="motion",
+            cleaned_bytes,
             parent_id=motion["assetId"],
             name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
-            category=production.motion_asset_category(out), operation={
+            operation={
                 "kind": "motion_clean",
                 "parentId": motion["assetId"],
                 "inputSha256": digest,
@@ -270,14 +277,12 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
                 raise
             except Exception as exc:
                 raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
-        out = ctx.new_dir() / "retargeted_motion.glb"
-        out.write_bytes(data)
         model_stem = Path(str(model_meta.get("name") or "model")).stem
         motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
-        record = production._import_asset(
-            store, out, source="motion", parent_id=model_id, name=planner.sanitize_name(
+        record = _saved(
+            store, data, parent_id=model_id, name=planner.sanitize_name(
                 f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60),
-            category=production.motion_asset_category(out), operation={
+            operation={
                 "kind": "motion_retarget", "parentId": model_id, "motionId": motion["assetId"], "modelId": model_id,
                 "motionSha256": motion_sha, "modelSha256": model_sha, "alignRestPose": options["alignRestPose"],
                 "groundFeet": options["groundFeet"], "loopBlendFrames": max(0, int(options["loopBlendFrames"])),
@@ -547,13 +552,11 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
                     store=store,
                     asset_id=motion["assetId"],
                 )
-            out = ctx.new_dir() / "cleaned_fix_motion.glb"
-            out.write_bytes(cleaned_bytes)
             stem = Path(str(src_meta.get("name") or "motion")).stem
-            rec = production._import_asset(
-                store, out, source="motion", parent_id=motion["assetId"],
+            rec = _saved(
+                store, cleaned_bytes, parent_id=motion["assetId"],
                 name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
-                category=production.motion_asset_category(out), operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
+                operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
                            "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"],
                            **motion_doc.inherited_loop(store, motion["assetId"])},
                 skeleton_standard=src_meta.get("skeletonStandard"),
@@ -581,12 +584,10 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
                 except Exception as exc:
                     raise ProductionError(tr("动作编辑处理失败，请检查骨骼与帧参数"), str(exc)) from exc
                 digest = file_digest(path)
-            out = ctx.new_dir() / "edited_motion.glb"
-            out.write_bytes(data)
             stem = Path(str(src_meta.get("name") or "motion")).stem
-            rec = production._import_asset(store, out, source="motion", parent_id=motion["assetId"], name=planner.sanitize_name(
+            rec = _saved(store, data, parent_id=motion["assetId"], name=planner.sanitize_name(
                 f"{stem}_edit", "edited_motion", max_len=60),
-                category=production.motion_asset_category(out), operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
+                operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
                            "params": params, **motion_doc.inherited_loop(store, motion["assetId"])},
                 skeleton_standard=src_meta.get("skeletonStandard"),
                 motion_category=src_meta.get("motionCategory"),
