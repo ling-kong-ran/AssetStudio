@@ -863,7 +863,7 @@ def inspect_surfaces(path):
     with np.errstate(over="raise",divide="raise",invalid="raise"):
         report=_audit(path,{},None,"y_horiz",(False,False),None,False,surfaces_only=True)
     if file_digest(path)!=digest:
-        raise ValueError("delivery file changed during surface inspection")
+        raise RuntimeError("delivery file changed during surface inspection")
     return SurfaceAudit(digest,report)
 
 

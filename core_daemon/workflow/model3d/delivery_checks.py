@@ -11,11 +11,17 @@ from contextlib import contextmanager
 from contextvars import copy_context
 from copy import deepcopy
 
-from ... import stage_quality
-from ...store import file_digest
+from ... import blender, stage_quality
+from ...store import Problem, file_digest
 
 _reports = OrderedDict()
 _lock = threading.Lock()
+
+
+def refused(exc):
+    """Whether a check says itself that it is not possible with this model or on this computer. Whatever else ends a check is a
+    failure of a program and tells nothing about the model."""
+    return isinstance(exc, (ValueError, blender.NotInstalled)) or (isinstance(exc, Problem) and exc.status == 422)
 
 
 def once(job):
@@ -53,19 +59,22 @@ def inspection_jobs(ctx, model, *, analytic):
     # Cycles scene has independent decoded images and acceleration data.
     workers = 2 if cores >= 8 and headroom >= 6.5 + 42 * size else 1
     digest = file_digest(model)
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="asset-qa") as pool:
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="asset-qa")
 
-        def submit(job):
-            def run():
-                ctx.check_cancelled()
-                return job()
+    def submit(job):
+        def run():
+            ctx.check_cancelled()
+            return job()
 
-            if not parallel:
-                return run
-            # The run's locale and process tracking bindings use ContextVars.
-            return pool.submit(copy_context().run, run).result
+        if not parallel:
+            return run
+        # The run's locale and process tracking bindings use ContextVars.
+        return pool.submit(copy_context().run, run).result
 
+    try:
         yield digest, submit
+    finally:
+        pool.shutdown(cancel_futures=True)  # after a failure nobody waits for what has not begun
     ctx.check_cancelled()
     if digest != file_digest(model):
         raise ValueError("model changed during delivery checks")
@@ -98,7 +107,7 @@ def measured(ctx, kind, files, settings, compute):
     report = compute()
     ctx.check_cancelled()
     if key != fingerprint():
-        raise ValueError("model or settings changed during inspection")
+        raise RuntimeError("model or settings changed during inspection")
     if report.get("passed"):
         with _lock:
             _reports[key] = deepcopy(report)

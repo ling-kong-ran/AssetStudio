@@ -1932,7 +1932,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "Ansichtskalibrierungsparameter fehlen, daher wurden die Texturen an der Umriss-Bounding-Box ausgerichtet.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Abhängigkeiten für die Videoposen-Extraktion fehlen. opencv-python und mediapipe==0.10.21 installieren",
   "缺少账号 ID": "Konto-ID fehlt.",
-  "缺少资产库上下文，跳过骨架体检": "Asset-Store-Kontext fehlt; Rig-Prüfung übersprungen",
   "缺少资产预算类别 category": "Asset-Budgetkategorie (category) fehlt",
   "缺少运行或资产标识": "Lauf- oder Asset-Kennung fehlt",
   "缺少面数预算配置文件：{p}": "Konfigurationsdatei für das Dreiecksbudget fehlt: {p}",

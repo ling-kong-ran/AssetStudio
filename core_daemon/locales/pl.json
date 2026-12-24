@@ -2041,7 +2041,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "Brak parametrów kalibracji widoku — tekstury wyrównano do ramki ograniczającej konturu.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Brak zależności do ekstrakcji pozy z wideo. Zainstaluj opencv-python i mediapipe==0.10.21",
   "缺少账号 ID": "Brak ID konta.",
-  "缺少资产库上下文，跳过骨架体检": "Brak kontekstu magazynu zasobów; pominięto kontrolę szkieletu",
   "缺少资产预算类别 category": "Brak kategorii budżetu zasobu (category)",
   "缺少运行或资产标识": "Brak ID uruchomienia lub zasobu",
   "缺少面数预算配置文件：{p}": "Brak pliku konfiguracji budżetu liczby trójkątów: {p}",

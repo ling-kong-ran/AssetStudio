@@ -17,6 +17,7 @@ from _workflow_model3d_helpers import FakeStore, even_light, install_cli, run_co
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
 
 from core_daemon import agent_cli, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+from core_daemon.blender import NotInstalled, TimedOut
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
@@ -473,6 +474,13 @@ def inspected(tmp_path, monkeypatch):
     return state
 
 
+def failing(error: Exception):
+    def run(*args, **kwargs):
+        raise error
+
+    return run
+
+
 NO_BONES = {"pass": False, "skeletonKind": "none", "boneCount": 0, "issues": [{"severity": "error", "code": "NO_ARMATURE"}]}
 SKINNED = {"pass": True, "skeletonKind": "Humanoid", "boneCount": 52, "issues": []}
 
@@ -495,6 +503,13 @@ def test_a_character_is_delivered_with_a_report_about_its_skeleton(tmp_path, mon
         package = ds.pack({**state, "passed": True})["package"]
         # The type decides, and not the name.
         assert "rigReport" not in ds.qa({**state, "assetType": "rigid_assembly"}) and len(asked) == 1
+        # What the program could not find out is not told about the skeleton.
+        monkeypatch.setattr(rig_linter, "diagnose_asset", failing(TimedOut("too slow")))
+        with pytest.raises(TimedOut):
+            ds.qa(state)
+        monkeypatch.setattr(rig_linter, "diagnose_asset", failing(NotInstalled("no Blender")))
+        unknown = ds.qa(state)["qa"]
+        assert not unknown["passed"] and unknown["notRun"] == [{"check": "rig_handoff", "reason": "no Blender"}]
     # A character without bones is a finished model: the skeleton is made later.
     assert state["qa"]["passed"] is True, state["qa"]
     assert bool(state["qa"]["checks"]["rig_handoff"].get("nonFatal")) is (status != "ready")

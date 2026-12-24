@@ -1878,7 +1878,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "The view calibration parameters are missing, so the textures were aligned to the outline bounding box.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Video pose extraction dependencies are missing. Install opencv-python and mediapipe==0.10.21",
   "缺少账号 ID": "Missing account ID.",
-  "缺少资产库上下文，跳过骨架体检": "Missing asset store context; skipped rig check",
   "缺少资产预算类别 category": "Missing asset budget category",
   "缺少运行或资产标识": "Missing run or asset ID",
   "缺少面数预算配置文件：{p}": "The triangle budget configuration file is missing: {p}",

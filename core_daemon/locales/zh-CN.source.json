@@ -16693,12 +16693,6 @@
       "core_daemon/motion_mocap.py"
     ]
   },
-  "缺少资产库上下文，跳过骨架体检": {
-    "text": "缺少资产库上下文，跳过骨架体检",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
   "缺少资产预算类别 category": {
     "text": "缺少资产预算类别 category",
     "files": [

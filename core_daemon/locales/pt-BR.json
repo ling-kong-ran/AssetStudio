@@ -1981,7 +1981,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "Os parâmetros de calibração de vista estão ausentes; as texturas foram alinhadas à caixa delimitadora do contorno.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Dependências de extração de pose de vídeo ausentes. Instale opencv-python e mediapipe==0.10.21",
   "缺少账号 ID": "ID da conta ausente.",
-  "缺少资产库上下文，跳过骨架体检": "Contexto da biblioteca ausente; verificação de rig ignorada",
   "缺少资产预算类别 category": "Categoria de orçamento do ativo (category) ausente",
   "缺少运行或资产标识": "ID de execução ou de ativo ausente",
   "缺少面数预算配置文件：{p}": "Arquivo de configuração de orçamento de triângulos ausente: {p}",

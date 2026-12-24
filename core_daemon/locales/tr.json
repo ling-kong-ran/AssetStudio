@@ -1921,7 +1921,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "Görünüm kalibrasyon parametreleri eksik olduğundan dokular dış hat sınırlayıcı kutusuna göre hizalandı.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Video poz çıkarımı bağımlılıkları eksik. opencv-python ve mediapipe==0.10.21 paketlerini yükleyin",
   "缺少账号 ID": "Hesap ID'si eksik.",
-  "缺少资产库上下文，跳过骨架体检": "Varlık deposu bağlamı eksik; iskelet kontrolü atlandı",
   "缺少资产预算类别 category": "Varlık bütçe kategorisi (category) eksik",
   "缺少运行或资产标识": "Çalıştırma veya varlık kimliği eksik",
   "缺少面数预算配置文件：{p}": "Üçgen sayısı bütçesi yapılandırma dosyası eksik: {p}",

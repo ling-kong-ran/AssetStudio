@@ -1981,7 +1981,6 @@
   "缺少视图标定参数，已按轮廓包围盒对齐贴图": "Faltan los parámetros de calibración de vista; las texturas se alinearon según el cuadro delimitador del contorno.",
   "缺少视频姿态提取依赖，请安装 opencv-python 与 mediapipe==0.10.21": "Faltan dependencias para extraer poses de video. Instala opencv-python y mediapipe==0.10.21",
   "缺少账号 ID": "Falta el ID de la cuenta.",
-  "缺少资产库上下文，跳过骨架体检": "Falta el contexto de la biblioteca de activos; se omitió la revisión de rig",
   "缺少资产预算类别 category": "Falta la categoría de presupuesto del activo (category)",
   "缺少运行或资产标识": "Falta el ID de ejecución o de recurso",
   "缺少面数预算配置文件：{p}": "Falta el archivo de configuración de presupuesto de triángulos: {p}",

@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process
+from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process, stage_quality
 from core_daemon import publish as publish_mod
-from core_daemon.blender import BlenderError, NotInstalled, TimedOut
+from core_daemon.blender import BlenderError, Crashed, NotInstalled, TimedOut
 from core_daemon.motion_edit import _dump_glb, _load_glb
 from core_daemon.store import Problem, ProductionError, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
@@ -145,7 +145,7 @@ def blender(monkeypatch):
 
 
 def fails(error: Exception):
-    def run(source, target):
+    def run(*args, **kwargs):
         raise error
 
     return run
@@ -396,7 +396,11 @@ def seam_in_light(glb, folder, **kwargs) -> dict:
 
 
 def no_blender(glb, folder, **kwargs) -> dict:
-    raise RuntimeError("Blender executable not installed")
+    raise NotInstalled("Blender executable not installed")
+
+
+def too_large(glb, folder, **kwargs) -> dict:
+    raise ValueError("more than two million triangles")
 
 
 @pytest.fixture
@@ -419,7 +423,8 @@ def checkable(ctx, monkeypatch):
     pytest.param(same_after_export, even_light, 0.7, ["Crate"], [], id="bake-missed-the-surface"),
     pytest.param(lost_in_export, even_light, 1.0, ["counts_preserved", "names_preserved"], [], id="lost-in-export"),
     pytest.param(same_after_export, seam_in_light, 1.0, ["uv seam"], [], id="visible-seam"),
-    pytest.param(same_after_export, no_blender, 1.0, [], ["light_check"], id="check-could-not-run"),
+    pytest.param(same_after_export, no_blender, 1.0, [], ["light_check"], id="not-possible-on-this-computer"),
+    pytest.param(same_after_export, too_large, 1.0, [], ["light_check"], id="not-possible-with-this-model"),
 ])
 def test_qa_passes_only_when_every_check_ran_and_found_nothing(
     checkable, tmp_path, monkeypatch, probe, light, hit_ratio, faults, not_run
@@ -443,6 +448,32 @@ def test_qa_passes_only_when_every_check_ran_and_found_nothing(
     if not qa["passed"]:
         assert decision["formValues"]["passed"] is False
         assert len(decision["formValues"]["doubts"]) == len(qa["faults"]) + len(qa["notRun"])
+
+
+@pytest.mark.parametrize("module, name, failure", [
+    pytest.param(material_process, "run_light_check", Crashed("Blender ended unexpectedly"), id="crash"),
+    pytest.param(ds, "_run_export_roundtrip_probe", TimedOut("too slow"), id="time-limit"),
+    pytest.param(material_process, "run_light_check", BlenderError("no file was written"), id="no-result"),
+    pytest.param(delivery_audit, "inspect_surfaces", MemoryError(), id="memory"),
+    pytest.param(stage_quality, "check_uvs", KeyError("uv"), id="bug"),
+    pytest.param(stage_quality, "check_topology", OSError("disk"), id="disk"),
+])
+def test_a_check_that_failed_to_run_stops_the_step_and_the_next_try_makes_it(checkable, ctx, tmp_path, monkeypatch, module, name, failure):
+    state = checkable(box(tmp_path / "crate.glb", (0.3, 0.3, 0.3), subdiv=2, texture=1024))
+    with monkeypatch.context() as broken:
+        broken.setattr(module, name, fails(failure))
+        with pytest.raises(type(failure)):
+            ds.qa(state)
+        assert ctx.doubts == []
+    assert ds.qa(state)["qa"]["passed"] is True
+
+
+def test_an_early_look_that_failed_leaves_no_verdict_for_the_real_check(ctx, tmp_path, monkeypatch):
+    state = {"budget": budget(), "baked": {"path": str(box(tmp_path / "crate.glb"))}}
+    monkeypatch.setattr(ds.delivery_checks, "levels", fails(OSError("disk")))
+    monkeypatch.setattr(ds.delivery_checks, "collision", fails(MemoryError()))
+    state |= ds.lod(state)
+    assert state["lods"]["lodQuality"] is None and ds.collider(state)["colliders"]["quality"] is None
 
 
 def test_qa_sends_mesh_faults_back_twice_and_then_goes_on_with_doubts(ctx, checkable, tmp_path):
