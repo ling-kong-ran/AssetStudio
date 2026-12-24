@@ -10,11 +10,12 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import answer, fake_sheet_png, install_cli, run_context
-from core_daemon.ai import agent_pictures, channels, image_channels
+from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
-from core_daemon.workflow.model3d import agent_step, sheets
+from core_daemon.workflow.model3d import sheets
 from core_daemon.workflow.model3d.state import replace_sheets
+from image_channel import painter
 
 SIZE = [2.0, 1.0, 1.0]
 
@@ -54,19 +55,19 @@ class Channel:
         self.prompts: list[str] = []
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
-        monkeypatch.setattr(image_channels, "generate_conditioned_image", self.generate)
+        painter(monkeypatch, self.draw)
 
-    def generate(self, store, prompt, refs, **kwargs):
+    def draw(self, prompt, refs):
         self.prompts.append(prompt)
         picture = self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0]
         if isinstance(picture, BaseException):
             raise picture
-        return {"source": "byok", "imageBytes": picture, "channelName": "fake", "model": "fake"}
+        return picture
 
 
 def no_channel(monkeypatch):
     monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
-    monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
 
 
 def blank_png():
@@ -131,9 +132,9 @@ def test_an_agent_that_draws_gets_the_concept_the_crop_and_only_this_parts_feedb
     no_channel(monkeypatch)
     calls = []
 
-    def draws(store, prompt, refs, **_):
+    def draws(ctx, by, prompt, refs):
         calls.append((prompt, refs))
-        return {"source": "agent", "imageBytes": fake_sheet_png(SIZE), "model": "mine", "channelName": "mine"}
+        return fake_sheet_png(SIZE)
 
     monkeypatch.setattr(agent_pictures, "picture", draws)
     state = {"component": component(), "conceptPath": concept, "round": 1, "sheet": {}, "cli": "codex"}
@@ -213,7 +214,7 @@ def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, conce
     assert len(channel.prompts) == 2
 
 
-@pytest.mark.parametrize("ending, told", [(TimeoutError("cut off"), Problem), (KeyboardInterrupt("cut off"), KeyboardInterrupt)], ids=repr)
+@pytest.mark.parametrize("ending, told", [(Problem(503, "cut off", code="CHANNEL_UNUSABLE"), Problem), (KeyboardInterrupt("cut off"), KeyboardInterrupt)], ids=repr)
 def test_a_drawing_that_was_cut_off_is_asked_for_again_without_a_question(store, concept, monkeypatch, ending, told):
     channel = Channel(monkeypatch, [ending, ending, fake_sheet_png(SIZE)])
     asked = ask(monkeypatch)
@@ -310,7 +311,7 @@ def blueprint_state(tmp_path):
 
 def test_blueprint_asks_a_checklist_with_a_fresh_reviewer_and_keeps_unsure_apart(store, tmp_path, monkeypatch):
     Image.new("RGB", (40, 40)).save(tmp_path / "c.png")
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda s, preferred: f"not {preferred}")
+    monkeypatch.setattr(programs, "another", lambda s, preferred: f"not {preferred}")
     cli = install_cli(monkeypatch, [answer(CHECKLIST)])
     with run_context(store):
         update = sheets.blueprint({**blueprint_state(tmp_path), "cli": "mine"})

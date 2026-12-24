@@ -12,12 +12,11 @@ from PIL import Image
 
 import image_channel
 from _workflow_model3d_helpers import FakeStore, answer, fortress_parts, install_cli, run_context
-from core_daemon.ai import agent_pictures, channels
+from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, assemble, blockout, plan, sheets
 from core_daemon.workflow.model3d.state import merge
-from core_daemon.workflow.records import Records
 
 RIGID = {"assetType": "rigid_assembly"}
 
@@ -53,7 +52,7 @@ def test_an_unusable_answer_goes_back_with_the_reason_and_the_step_stops_after_t
     cli = install_cli(monkeypatch, ["not json at all", "[1, 2]", "still {nope"])
     with run_context(store), pytest.raises(Problem) as err:
         ask(check)
-    assert len(cli.calls) == 3 and err.value.code == "AGENT_BAD_ANSWER"
+    assert len(cli.calls) == 3 and err.value.code == "ANSWER_REFUSED"
 
 
 def test_large_response_can_correct_only_a_separator_in_an_isolated_retry(store, monkeypatch, concept):
@@ -72,7 +71,7 @@ def test_large_response_can_correct_only_a_separator_in_an_isolated_retry(store,
     assert calls == [{"notes": note, "part": result}]
     first, fix = cli.calls
     assert first["files"] == ["concept.png"] and not fix["files"]
-    assert fix["syntaxOnly"] and "gap 6" in fix["instruction"] and "make a plan" not in fix["instruction"]
+    assert "gap 6" in fix["instruction"] and "make a plan" not in fix["instruction"]
     assert fix["dir"] != first["dir"] and len(fix["instruction"]) < len(broken)
 
 
@@ -83,7 +82,7 @@ def test_invalid_correction_cannot_change_values_or_consume_extra_attempts(store
     with run_context(store):
         assert ask(lambda data: data) == {"full": True}
     first, correction, retry = cli.calls
-    assert correction["syntaxOnly"] and broken in retry["instruction"]
+    assert "gap 6" in correction["instruction"] and broken in retry["instruction"]
     assert first["dir"] == retry["dir"]
 
 
@@ -419,7 +418,7 @@ def catalog(tmp_path, monkeypatch):
 
 def nobody_draws(monkeypatch):
     monkeypatch.setattr(channels, "get_active_image_config", lambda store: None)
-    monkeypatch.setattr(plan.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
 
 
 def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, concept, monkeypatch):
@@ -680,7 +679,8 @@ def model_glb(tmp_path):
 
 def edit(store, records=None, **given):
     with run_context(store) as ctx:
-        ctx.records = records
+        if records:
+            ctx.records = records
         return plan.intake({"inputKind": "edit", **RIGID, "sourceAssetId": "a1", **given})
 
 
@@ -770,18 +770,15 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     first = fortress_parts()
     first["parts"].pop(5)
     first["visibleKinds"] = 13
-    kept = Records(store)
     bad = answer({"missing": [_bad_extra("fin")]})
     cli = install_cli(monkeypatch, [answer(first), bad, bad, bad])
-    with run_context(store) as ctx:
-        ctx.records = kept
+    with run_context(store):
         with pytest.raises(Problem):
             plan.split({"conceptPath": concept, **RIGID})
     assert len(cli.calls) == 4
     # The recovered node asks only the second look again.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
     with run_context(store) as ctx:
-        ctx.records = kept
         update = plan.split({"conceptPath": concept, **RIGID})
     assert len(update["order"]) == 13 and len(cli.calls) == 1
     assert "Look again" in cli.calls[0]["instruction"]
@@ -792,8 +789,7 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     for state in ({"conceptPath": concept, "planRound": 1, **RIGID},
                   {"conceptPath": str(other), **RIGID}):
         cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
-        with run_context(store) as ctx:
-            ctx.records = kept
+        with run_context(store):
             plan.split(state)
         assert len(cli.calls) == 2 and "Look again" not in cli.calls[0]["instruction"]
 

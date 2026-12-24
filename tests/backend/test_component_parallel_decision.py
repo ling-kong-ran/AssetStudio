@@ -20,7 +20,7 @@ from _component_parallel_helpers import (
     read_trace,
     write_fake_parallel_cli,
 )
-from other_programs import started_instead
+from other_programs import installed, started_instead
 
 
 def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ def test_launch_hands_over_to_parallel_runs_only_when_decided(
 ) -> None:
     store = Store(tmp_path / "data")
     agent_cli.save_cli_settings(store, component_parallel_mode=setting)
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda _s, _c=None: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
     job_id = agent_model_jobs.task_start(
         store,
         ref_image_path=make_dummy_sheet(tmp_path / "fortress.png"),

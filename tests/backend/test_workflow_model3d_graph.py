@@ -11,10 +11,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-import image_channel as fake
+import image_channel
 from _workflow_model3d_helpers import fake_sheet_png
-from core_daemon import agent_cli
-from core_daemon.ai import channels, image_channels
+from core_daemon.ai import channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.api import _definition_shape
@@ -34,7 +33,7 @@ def store(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def image_channel(monkeypatch):
+def somebody_draws(monkeypatch):
     """Somebody can draw, so that a run gets to its sheets."""
     monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
         "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
@@ -296,14 +295,14 @@ def _parts(runtime, run_id, graph):
 def test_a_drawing_that_fails_stops_the_run_and_the_retry_draws_that_one_only(flow, monkeypatch):
     drawn, refuse = [], ["Wall"]
 
-    def generate(store, prompt, refs, **kwargs):
+    def draw(prompt, refs):
         part = "Wall" if "Wall - " in prompt else "Gate"
         drawn.append(part)
         if part in refuse:
             raise Problem(402, "quota used up")
-        return {"source": "byok", "imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+        return fake_sheet_png([1.0, 1.0, 1.0])
 
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", generate)
+    image_channel.painter(monkeypatch, draw)
     runtime, rid = flow(draw=None)
     _until(runtime, rid, "failed")
     stopped = runtime.records.run(rid)
@@ -323,7 +322,7 @@ def test_the_first_step_run_again_draws_another_concept_and_the_retry_does_not(f
     for shade in (40, 80):
         shots.append(tmp_path / f"{shade}.png")
         Image.new("RGB", (300, 200), (shade, 0, 0)).save(shots[-1])
-    asked, given, broken = fake.channel(monkeypatch, shots), [], [True]
+    asked, given, broken = image_channel.channel(monkeypatch, shots), [], [True]
 
     def intake(state):
         update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
@@ -345,7 +344,7 @@ def test_the_first_step_run_again_draws_another_concept_and_the_retry_does_not(f
 
 def test_nobody_to_draw_stops_the_run_before_the_first_sheet(flow, monkeypatch):
     monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
     runtime, rid = flow(draw=None)
     _until(runtime, rid, "failed")
     stopped = runtime.records.run(rid)
@@ -429,15 +428,15 @@ def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow
 def test_a_drawing_that_was_cut_off_is_drawn_when_the_run_goes_on(flow, monkeypatch):
     drawn, silent = [], ["Wall"]
 
-    def generate(store, prompt, refs, **kwargs):
+    def draw(prompt, refs):
         part = "Wall" if "Wall - " in prompt else "Gate"
         drawn.append(part)
         if part in silent:
             silent.remove(part)
-            raise TimeoutError("no answer")
-        return {"source": "byok", "imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+            raise Problem(503, "no answer", code="CHANNEL_UNUSABLE")
+        return fake_sheet_png([1.0, 1.0, 1.0])
 
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", generate)
+    image_channel.painter(monkeypatch, draw)
     runtime, rid = flow(draw=None)
     _until(runtime, rid, "failed")
     assert sorted(drawn) == ["Gate", "Wall"]
