@@ -21,6 +21,7 @@ from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import deliver_steps as ds
 from core_daemon.workflow.model3d import module_lods
 from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.types import Cancelled
 
 from _workflow_model3d_helpers import even_light, run_context, same_after_export
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
@@ -667,6 +668,38 @@ def test_a_package_is_imported_into_a_throwaway_copy_of_the_project(ctx, engine_
     result = engine_run("godot", publish)
     assert result["verified"] is True and result["scope"] == "lod0_import" and result["packageVerified"] is False
     assert len(seen) == 1 and not seen[0].exists() and ctx.doubts == []
+
+
+def test_the_copy_an_ended_backend_left_is_removed_and_none_is_left_by_a_stop(ctx, engine_run):
+    copies = []
+
+    def imported(target, engine, asset):
+        copies.append(target)
+        assert not (target / "half").exists()
+        if len(copies) == 1:
+            raise Problem(503, "no plugin")
+        raise Cancelled()
+
+    engine_run("godot", imported)
+    copies[0].mkdir(parents=True)
+    (copies[0] / "half").write_text("a copy of the project", encoding="utf-8")
+    ctx.doubts.clear()
+    with pytest.raises(Cancelled):
+        engine_run("godot", imported)
+    assert len(copies) == 2 and not any(copy.exists() for copy in copies) and ctx.doubts == []
+    # Emptying the caches in the settings frees what a run left that is never taken up again.
+    assert copies[0].is_relative_to(ctx.store.stage)
+
+
+def test_copying_a_large_project_ends_with_the_run(ctx, engine_run, monkeypatch):
+    def check():
+        if list(ctx.store.stage.iterdir()):
+            raise Cancelled()
+
+    monkeypatch.setattr(ctx, "check_cancelled", check)
+    with pytest.raises(Cancelled):
+        engine_run("godot", never)
+    assert not list(ctx.store.stage.iterdir())
 
 
 @pytest.mark.parametrize("state", [

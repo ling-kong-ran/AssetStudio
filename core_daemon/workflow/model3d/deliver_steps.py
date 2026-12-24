@@ -25,7 +25,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image
@@ -3249,8 +3249,8 @@ def _project_copy_bytes(user_project: Path, limit: int = MAX_PROJECT_COPY_BYTES)
     return total
 
 
-def _copy_project_throwaway(user_project: Path, copy_dir: Path) -> Path:
-    """Copy the user's project into a throw-away folder inside `ctx.new_dir()`. Never touch `user_project`."""
+def _copy_project_throwaway(user_project: Path, copy_dir: Path, check: Callable[[], None]) -> Path:
+    """Copy the user's project into a throw-away folder. Never touch `user_project`."""
     is_uproject = user_project.is_file() and user_project.suffix.lower() == ".uproject"
     src_root = (user_project.parent if is_uproject else user_project).resolve()
     dst_resolved = copy_dir.resolve()
@@ -3264,10 +3264,15 @@ def _copy_project_throwaway(user_project: Path, copy_dir: Path) -> Path:
                 ignored.add(n)
         return ignored
 
+    def _copy(source: str, destination: str) -> str:
+        check()
+        return shutil.copy2(source, destination)
+
     shutil.copytree(
         src_root,
         copy_dir,
         ignore=_ignore,
+        copy_function=_copy,
         symlinks=True,
         dirs_exist_ok=False,
     )
@@ -3368,14 +3373,16 @@ def engine(state: Model3DState) -> dict[str, Any]:
 
     for eng, exe in installed:
         ctx.check_cancelled()
-        copy_dir = out_dir / f"throwaway_{eng}"
+        # In the staging folder, which is emptied with the caches: a backend that was ended leaves the copy, and the run may never go on.
+        copy_dir = ctx.store.stage / f"throwaway_{_safe_name(ctx.run_id)}_{eng}"
+        shutil.rmtree(copy_dir, ignore_errors=True)
         try:
             if pkg.get("files"):
                 entry = pkg["files"].get(eng) or pkg["files"].get("generic") or {}
                 lod0 = Path(entry.get("lod0") or "")
                 if not lod0.is_file() or file_digest(lod0) != pkg.get("sha256"):
                     raise ValueError(tr("交付包的 LOD0 文件缺失或已发生变更"))
-            copy_target = _copy_project_throwaway(user_project, copy_dir)
+            copy_target = _copy_project_throwaway(user_project, copy_dir, ctx.check_cancelled)
             receipt = publish_mod.publish(
                 ctx.store,
                 str(asset_id),
