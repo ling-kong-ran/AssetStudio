@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 const params = new URLSearchParams(location.search);
+// The server of the test says which website this page stands in for and where that one keeps its tasks.
+const {site, tasks} = document.getElementById('root').dataset;
 const audit = window.fixtureAudit = {
   authInteractions: [], prompts: [], files: [], submissions: [], formats: [],
   exports: 0, staleExports: 0, downloads: 0,
@@ -33,7 +35,7 @@ function Studio() {
   useEffect(() => {
     if (phase !== 'running' || params.has('hold')) return;
     const progress = setTimeout(async () => {
-      const data = await fetch('/api/tasks/local-fixture').then(r => r.json());
+      const data = await fetch(tasks + '/local-fixture').then(r => r.json());
       setPercent(data.progress);
     }, 650);
     const finish = setTimeout(() => setPhase('ready'), 2300);
@@ -41,7 +43,7 @@ function Studio() {
   }, [phase]);
 
   if (!signedIn) return <main>
-    <h1>Sign in to Tripo Studio</h1>
+    <h1>Sign in to {site}</h1>
     <form onSubmit={event => event.preventDefault()}>
       <label>Email <input type="email" /></label>
       <label>Password <input type="password" /></label>
@@ -52,7 +54,7 @@ function Studio() {
 
   async function submit() {
     audit.submissions.push({ mode, prompt, file });
-    await fetch('/api/tasks', { method: 'POST' });
+    await fetch(tasks, { method: 'POST' });
     setPercent(12);
     setPhase('running');
   }
@@ -67,7 +69,7 @@ function Studio() {
   }
 
   return <main>
-    <h1>Tripo Studio</h1>
+    <h1>{site}</h1>
     {phase === 'idle' && <>
       <div role="tablist">
         <button role="tab" aria-selected={mode === 'text'} onClick={() => setMode('text')}>Text to 3D</button>

@@ -4,6 +4,37 @@ import {setImmediate} from 'node:timers/promises';
 import {test} from 'node:test';
 import debuggerModule from '../../desktop/providerDebugger.cjs';
 
+test('a task inside `result` is followed like one at the top', async () => {
+  for (const [provider, origin] of [['tripo', 'https://studio.tripo3d.ai'], ['meshy', 'https://app.meshy.ai']]) {
+    const client = new EventEmitter();
+    let attached = false, body;
+    client.isAttached = () => attached;
+    client.attach = () => { attached = true; };
+    client.detach = () => { attached = false; };
+    client.sendCommand = async method => method === 'Network.enable' ? {} : {body: JSON.stringify(body), base64Encoded: false};
+    const observer = debuggerModule.attachProviderDebugger({debugger: client}, origin, provider);
+    async function response(method, url, json) {
+      const emit = (name, fields) => client.emit('message', {}, 'Network.' + name, {requestId: url, ...fields});
+      body = json;
+      emit('requestWillBeSent', {request: {method, url}});
+      emit('responseReceived', {response: {status: 200, mimeType: 'application/json'}});
+      emit('loadingFinished', {encodedDataLength: 32});
+      await setImmediate();
+    }
+    await observer.enable();
+    observer.startObserving();
+    await response('POST', origin + '/api/tasks', {result: {id: 'current'}});
+    await response('GET', origin + '/api/tasks/current', {result: {id: 'current', status: 'running', progress: 40}});
+    assert.deepEqual(observer.state, {id: 'current', done: false, failed: false, percent: 40}, provider);
+    await response('GET', origin + '/api/tasks/current', {result: {id: 'current', status: 'SUCCEEDED', progress: 100}});
+    assert.deepEqual(observer.state, {id: 'current', done: true, failed: false, percent: 100}, provider);
+    // A finished task keeps its own id and state when its result is an object of files.
+    await response('GET', origin + '/api/tasks/current', {id: 'current', status: 'failed', result: {id: 'file', status: 'done'}});
+    assert.equal(observer.state.failed, true, provider);
+    observer.dispose();
+  }
+});
+
 test('CDP completion belongs to the submitted task and observation pauses during auth', async () => {
   const client = new EventEmitter();
   const bodies = new Map();

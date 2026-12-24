@@ -70,7 +70,7 @@ async function serveFixture(dir) {
       const signedIn = ['saved', 'session', 'host_session'].every(name => has(kind, name));
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(signedIn
-        ? '<title>Studio</title><div id="root"></div><script src="/fixture.js"></script>'
+        ? '<title>Studio</title><div id="root" data-site="' + kind + '" data-tasks="/api/tasks"></div><script src="/fixture.js"></script>'
         : '<title>Sign in</title><main data-testid="sign-in-wall">Sign in to continue</main>');
     } else if (url.pathname === '/fixture.js') {
       res.writeHead(200, {'Content-Type': 'application/javascript'}).end(bundle);

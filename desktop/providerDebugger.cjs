@@ -24,13 +24,16 @@ function attachProviderDebugger(wc, trustedOrigin, provider) {
       taskRoute.test(url.pathname) && !/\/(?:auth|captcha|login|challenge)\b/i.test(url.pathname);
   }
 
+  const idOf = task => task.task_id ?? task.taskId ?? task.id;
+
   async function readTask(requestId, request) {
     const {body, base64Encoded} = await client.sendCommand('Network.getResponseBody', {requestId});
     if (!attached || !observing || base64Encoded || body.length > maxBodyBytes) return;
     const envelope = JSON.parse(body);
-    const task = envelope.data?.task ?? envelope.data ?? envelope.task ?? envelope;
-    const id = task.task_id ?? task.taskId ?? task.id ?? task.result?.id ??
-      (typeof task.result === 'string' ? task.result : null);
+    const outer = envelope.data?.task ?? envelope.data ?? envelope.task ?? envelope;
+    // `result` is the task itself, or only its id, when nothing beside it names one.
+    const task = idOf(outer) == null && idOf(outer.result ?? {}) != null ? {...outer, ...outer.result} : outer;
+    const id = idOf(task) ?? (typeof task.result === 'string' ? task.result : null);
     if (!state.id && request.create && typeof id === 'string' && id.length <= 200) state.id = id;
     if (!state.id || (id !== state.id && (id || !request.current))) return;
     const status = String(task.status ?? task.state ?? '').toLowerCase();

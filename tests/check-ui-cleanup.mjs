@@ -92,6 +92,10 @@ test("desktop providerBrowserUse rejects missing action instead of silently defa
     () => bu.execute({ provider: "tripo" }),
     (err) => err && err.code === "INVALID_ACTION",
   );
+  await assert.rejects(
+    () => bu.execute({ action: "open" }),
+    (err) => err && err.code === "INVALID_PROVIDER",
+  );
 });
 
 test("desktop updates rejects invalid ASSET_STUDIO_UPDATE_URL instead of silently falling back", async () => {

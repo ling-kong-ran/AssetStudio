@@ -228,9 +228,8 @@ function createProviderBrowserUse({getProviderView, showProviderWindow, capture,
   }
 
   function resolveProvider(provider) {
-    const key = String(provider || 'tripo').toLowerCase();
-    if (!providers.has(key)) throw Object.assign(new Error('未知模型供应商: ' + key), {code: 'INVALID_PROVIDER'});
-    return key;
+    if (!providers.has(provider)) throw Object.assign(new Error('未知模型供应商: ' + provider), {code: 'INVALID_PROVIDER'});
+    return provider;
   }
 
   async function ensureView(provider, show = true) {

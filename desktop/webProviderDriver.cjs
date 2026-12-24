@@ -75,7 +75,7 @@ class ProviderJob {
   constructor(options, dependencies) {
     Object.assign(this, dependencies);
     this.id = options.jobId ?? randomUUID();
-    this.provider = options.provider ?? 'tripo';
+    this.provider = options.provider;
     if (!origins.has(this.provider)) throw failure('INVALID_PROVIDER', t('未知模型供应商'));
     if (typeof this.id !== 'string' || !this.id.trim() || this.id.length > 128) {
       throw failure('INVALID_JOB', t('任务 ID 必须为 1 至 128 个字符'));

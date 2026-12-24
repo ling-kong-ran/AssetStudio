@@ -15,8 +15,17 @@ const script = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(script), '../..');
 const tempRoot = path.join(root, '.cache', 'tmp');
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aPfMAAAAASUVORK5CYII=', 'base64');
+// The same behaviour on both websites, each with its own rules and the way it answers about a task.
+const sites = {
+  tripo: {name: 'Tripo', tasks: '/api/tasks', created: {task_id: 'local-fixture'},
+    running: {id: 'local-fixture', status: 'running', progress: 63}},
+  meshy: {name: 'Meshy', tasks: '/openapi/v2/text-to-3d', created: {result: 'local-fixture'},
+    running: {id: 'local-fixture', status: 'IN_PROGRESS', progress: 63}},
+};
+const provider = process.env.TRIPO_E2E_SITE;
+const site = sites[provider];
 
-async function launch() {
+async function launch(provider) {
   fs.mkdirSync(tempRoot, {recursive: true});
   const run = fs.mkdtempSync(path.join(tempRoot, 'tripo-electron-'));
   try {
@@ -29,7 +38,7 @@ async function launch() {
       XDG_CONFIG_HOME: run, XDG_CACHE_HOME: run, XDG_DATA_HOME: run,
       NODE_COMPILE_CACHE: path.join(run, 'node-cache'), PYTHONPYCACHEPREFIX: path.join(run, 'pycache'),
       PYTHONDONTWRITEBYTECODE: '1', MPLCONFIGDIR: path.join(run, 'matplotlib'),
-      ASSET_STUDIO_DATA_DIR: path.join(run, 'store'), TRIPO_E2E_DIR: run,
+      ASSET_STUDIO_DATA_DIR: path.join(run, 'store'), TRIPO_E2E_DIR: run, TRIPO_E2E_SITE: provider,
     };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.ASSET_STUDIO_TOKEN;
@@ -47,12 +56,12 @@ async function launch() {
       '--user-data-dir=' + path.join(run, 'profile'), script],
     {cwd: root, env, stdio: 'inherit'});
     const watchdog = setTimeout(() => {
-      console.error('Electron E2E exceeded its three-minute deadline');
+      console.error('Electron E2E for ' + provider + ' exceeded its three-minute deadline');
       child.kill();
     }, 180_000);
     try {
       const [code, signal] = await once(child, 'exit');
-      assert.equal(code, 0, 'Electron E2E failed' + (signal ? ' (' + signal + ')' : ''));
+      assert.equal(code, 0, 'Electron E2E failed for ' + provider + (signal ? ' (' + signal + ')' : ''));
     } finally {
       clearTimeout(watchdog);
     }
@@ -79,7 +88,7 @@ async function makeServer() {
       res.end(glb);
     } else if (pathname === '/studio') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end('<!doctype html><title>Tripo Studio fixture</title><div id="root"></div><script src="/fixture.js"></script>');
+      res.end(`<!doctype html><title>${site.name} fixture</title><div id="root" data-site="${site.name}" data-tasks="${site.tasks}"></div><script src="/fixture.js"></script>`);
     } else if (pathname === '/challenge') {
       res.setHeader('Content-Type', 'text/html');
       res.end(`<label><input type="checkbox">I am human</label><script>
@@ -87,10 +96,9 @@ async function makeServer() {
           document.addEventListener(type, () => parent.fixtureAudit.authInteractions.push('challenge:' + type), true);
         }
       </script>`);
-    } else if (pathname.startsWith('/api/tasks')) {
+    } else if (pathname.startsWith(site.tasks)) {
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(req.method === 'POST' ? {task_id: 'local-fixture'}
-        : {id: 'local-fixture', status: 'running', progress: 63}));
+      res.end(JSON.stringify(req.method === 'POST' ? site.created : site.running));
     } else {
       res.writeHead(404).end();
     }
@@ -121,7 +129,7 @@ async function exercise() {
   const fixture = await makeServer();
   const gateway = createGateway({root});
   const win = new BaseWindow({show: false, width: 1024, height: 800});
-  const view = new WebContentsView({webPreferences: {partition: 'persist:tripo-e2e',
+  const view = new WebContentsView({webPreferences: {partition: 'persist:' + provider + '-e2e',
     sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false}});
   win.contentView.addChildView(view);
   view.setBounds({x: 0, y: 0, width: 1000, height: 770});
@@ -136,12 +144,12 @@ async function exercise() {
   wc.executeJavaScriptInIsolatedWorld = (...args) => { domReads++; return inWorld(...args); };
   const audit = () => evaluate('window.fixtureAudit');
   const captures = createProviderDownloads({gateway, tempRoot: path.join(run, 'downloads'), onAsset: () => {}});
-  captures.attach('tripo', wc.session, () => wc);
+  captures.attach(provider, wc.session, () => wc);
   const shown = [];
   const events = [];
   const driver = createWebProviderDriver({
     getProviderView: () => ({webContents: wc, trustedOrigin: fixture.origin}),
-    showProviderWindow: (provider, {asked} = {}) => { assert.ok(!asked); shown.push(provider); },  // stays hidden, as in the app
+    showProviderWindow: (name, {asked} = {}) => { assert.ok(!asked); shown.push(name); },  // stays hidden, as in the app
     registerDownloadCapture: (...args) => captures.registerDownloadCapture(...args),
     gateway, onProgress: event => events.push(event),
   });
@@ -150,7 +158,7 @@ async function exercise() {
     await until(() => evaluate('window.fixtureReady'), 'React fixture mount');
   }
   function start(jobId, options) {
-    const pending = driver.runAutomation({jobId, provider: 'tripo', showWindow: false,
+    const pending = driver.runAutomation({jobId, provider, showWindow: false,
       timeoutMs: 45_000, ...options});
     pending.catch(() => {});  // Some assertions run while the operation is still pending.
     return pending;
@@ -161,17 +169,17 @@ async function exercise() {
   async function assertArchived(result, jobId, prompt) {
     assert.equal(result.ok, true);
     assert.equal(result.asset.id, 'glb-' + fixture.digest);
-    assert.equal(result.asset.source, 'tripo');
+    assert.equal(result.asset.source, provider);
     const route = '/assets/' + result.asset.id;
     const saved = await gateway.request(route + '/file');
     assert.equal(saved.status, 200);
     assert.deepEqual(Buffer.from(await saved.arrayBuffer()), fixture.glb);
     const history = await (await gateway.request(route + '/history')).json();
     const revision = history.revisions.find(r => r.id === result.asset.revisionId);
-    assert.equal(revision.source, 'tripo');
-    assert.equal(revision.operation.kind, 'tripo_web_auto');
+    assert.equal(revision.source, provider);
+    assert.equal(revision.operation.kind, provider + '_web_auto');
     assert.equal(revision.operation.automated, true);
-    assert.equal(revision.operation.provider, 'tripo');
+    assert.equal(revision.operation.provider, provider);
     assert.equal(revision.operation.prompt ?? '', prompt);
     for (const stage of ['submitting', 'generating', 'exporting_glb', 'capturing_download', 'succeeded']) {
       assert.ok(hasStage(jobId, stage), 'missing progress stage ' + stage + ' for ' + jobId);
@@ -186,31 +194,32 @@ async function exercise() {
     return page;
   }
   try {
+    await assert.rejects(driver.runAutomation({prompt: 'a spoon'}), {code: 'INVALID_PROVIDER'}, 'no website is picked for the caller');
     await load('?wall=1');
-    assert.deepEqual(await driver.checkLogin('tripo', {settleMs: 400}), {ok: true, loggedIn: false,
-      reason: (await driver.checkLogin('tripo', {settleMs: 400})).reason});
+    assert.deepEqual(await driver.checkLogin(provider, {settleMs: 400}), {ok: true, loggedIn: false,
+      reason: (await driver.checkLogin(provider, {settleMs: 400})).reason});
     await assert.rejects(start('fixture-signed-out', {prompt: 'a spoon', loginWaitMs: 500}),
       error => error.code === 'LOGIN_REQUIRED' && error.submitted === false);
     await assert.rejects(start('fixture-deadline', {prompt: 'a spoon', timeoutMs: 2500}),
-      error => error.code === 'LOGIN_REQUIRED' && /Tripo/.test(error.message));
+      error => error.code === 'LOGIN_REQUIRED' && error.message.includes(site.name));
     assert.deepEqual((await audit()).submissions, []);
     assert.deepEqual((await audit()).authInteractions, []);
     win.hide();
     shown.length = 0;
     await load();
-    assert.equal((await driver.checkLogin('tripo', {settleMs: 400})).loggedIn, true);
+    assert.equal((await driver.checkLogin(provider, {settleMs: 400})).loggedIn, true);
     assert.deepEqual([shown, (await audit()).submissions, driver.getAutomationState()], [[], [], []]);
     await wc.loadURL('about:blank');
-    assert.equal((await driver.checkLogin('tripo', {settleMs: 400, timeoutMs: 1500})).loggedIn, null);
+    assert.equal((await driver.checkLogin(provider, {settleMs: 400, timeoutMs: 1500})).loggedIn, null);
     console.log('PASS: the sign-in check reads the page only, and a signed-out job stops without submitting');
 
     await load('?wall=1');
     const prompt = '一只碧玉兔子 "A&B"\nwith a bronze bell';
     const job = start('fixture-text', {prompt});
-    await until(() => hasStage('fixture-text', 'awaiting_auth') && shown.includes('tripo'), 'manual login handoff');
+    await until(() => hasStage('fixture-text', 'awaiting_auth') && shown.includes(provider), 'manual login handoff');
     assert.equal(win.isVisible(), false);
     assert.equal(events.find(e => e.stage === 'awaiting_auth').message,
-      '检测到登录或人机验证，请在 Tripo 窗口中完成后任务将自动继续');
+      '检测到登录或人机验证，请在 ' + site.name + ' 窗口中完成后任务将自动继续');
     await delay(1800);
     assert.deepEqual((await audit()).authInteractions, []);
     assert.equal(hasStage('fixture-text', 'submitting'), false);
@@ -328,10 +337,14 @@ if (process.versions.electron) {
     app.setPath(key, path.join(run, dir));
   }
   app.on('window-all-closed', () => {});
+  assert.ok(site, 'launch this test with Node');
   app.whenReady().then(exercise).then(() => app.exit(0)).catch(error => {
     console.error(error);
     app.exit(1);
   });
 } else {
-  await launch();
+  for (const name of Object.keys(sites)) {
+    console.log('Website: ' + sites[name].name);
+    await launch(name);
+  }
 }
