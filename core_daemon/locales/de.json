@@ -1063,8 +1063,6 @@
   "已完成目标引擎打包（{engines}）。": "Paketierung für Ziel-Engine(s) abgeschlossen ({engines}).",
   "已完成重拓扑，当前低模 {tris} 个三角面。": "Retopologie abgeschlossen; aktuelles Low-Poly hat {tris} Dreiecke.",
   "已完成高模到低模贴图烘焙，分辨率 {res}px。": "Textur-Backen von High-Poly auf Low-Poly abgeschlossen ({res} px).",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": "Erledigt (lokaler Schnellbefehl): {notes}.\n\nTipp: Lokales Agent-CLI oder API-Key in den KI-Kanälen einrichten, um alle Module per Sprache zu steuern.",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「API Key」接入 DeepSeek / OpenAI / Claude / Gemini 或本地 Ollama（永久免费无限制），即可解锁复杂多步 AI 导演编排。": "Fertig (lokale Schnellbefehle ohne Schlüssel): {notes}.\n\nHinweis: Klicken Sie oben rechts auf „API Key“, um DeepSeek / OpenAI / Claude / Gemini oder ein lokales Ollama (dauerhaft kostenlos und unbegrenzt) anzubinden und komplexe mehrstufige KI-Szenenregie freizuschalten.",
   "已完成：{title}": "Abgeschlossen: {title}",
   "已导出 {fmt} 格式（共 {n} 个文件）": {
     "one": "Im Format {fmt} exportiert ({n} Datei)",

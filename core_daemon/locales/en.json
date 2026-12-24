@@ -1036,8 +1036,6 @@
   "已完成目标引擎打包（{engines}）。": "Packaged for target engine(s) ({engines}).",
   "已完成重拓扑，当前低模 {tris} 个三角面。": "Retopology complete; low-poly model now has {tris} triangles.",
   "已完成高模到低模贴图烘焙，分辨率 {res}px。": "High-to-low texture baking complete at {res}px.",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": "Done (local quick command): {notes}.\n\nTip: Configure a local Agent CLI or API key in AI Channels to unlock natural-language control across all studios.",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「API Key」接入 DeepSeek / OpenAI / Claude / Gemini 或本地 Ollama（永久免费无限制），即可解锁复杂多步 AI 导演编排。": "Done (local quick commands, no key needed): {notes}.\n\nTip: click API Key at the top right to connect DeepSeek / OpenAI / Claude / Gemini or a local Ollama (free and unlimited) and unlock complex multi-step AI scene direction.",
   "已完成：{title}": "Completed: {title}",
   "已导出 {fmt} 格式（共 {n} 个文件）": {
     "one": "Exported {fmt} ({n} file)",

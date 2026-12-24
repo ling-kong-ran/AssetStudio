@@ -1,4 +1,4 @@
-"""Built-in Studio AI Agent Orchestrator (BYOK-first, 100% Free & Unlimited).
+"""Built-in Studio AI Agent Orchestrator.
 
 Supports:
 - OpenAI (/v1/responses)

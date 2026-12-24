@@ -1086,7 +1086,6 @@
   "已完成目标引擎打包（{engines}）。": "Impacchettamento completato per i motori di destinazione ({engines}).",
   "已完成重拓扑，当前低模 {tris} 个三角面。": "Ritopologia completata; il modello low-poly attuale ha {tris} triangoli.",
   "已完成高模到低模贴图烘焙，分辨率 {res}px。": "Bake delle texture da high-poly a low-poly completato alla risoluzione di {res}px.",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": "Fatto (comando rapido locale): {notes}.\n\nSuggerimento: configura un CLI agent locale o una API Key in Canali IA per controllare tutti i moduli.",
   "已完成：{title}": "Completato: {title}",
   "已导出 {fmt} 格式（共 {n} 个文件）": {
     "many": "Esportato in formato {fmt} ({n} file in totale)",

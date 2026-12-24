@@ -491,9 +491,7 @@ export default function StudioAgentDrawer({
         <span>{t("当前：{name}", { name: tabName })}</span>
         <span>{t("帧 F{frame}", { frame: String(frame).padStart(3, "0") })}</span>
         {selectedLabel && <span className="as-ctx-sel trunc">{t("已选：{name}", { name: selectedLabel })}</span>}
-        <span className="as-badge-free">
-          {activeProviderLabel ? t("BYOK 免费") : activeCliLabel ? t("本地 CLI · MCP") : t("BYOK 免费")}
-        </span>
+        {!activeProviderLabel && activeCliLabel && <span className="as-badge-ok">{t("本地 CLI · MCP")}</span>}
       </div>
 
       <div className="as-agent-messages">

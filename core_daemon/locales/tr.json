@@ -1048,7 +1048,6 @@
   "已完成目标引擎打包（{engines}）。": "Hedef motor paketlemesi tamamlandı ({engines}).",
   "已完成重拓扑，当前低模 {tris} 个三角面。": "Yeniden topoloji tamamlandı; mevcut düşük poli model {tris} üçgen içeriyor.",
   "已完成高模到低模贴图烘焙，分辨率 {res}px。": "Yüksek poliden düşük poliye doku pişirme tamamlandı ({res}px).",
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": "Tamamlandı (yerel hızlı komut): {notes}.\n\nİpucu: Tüm modülleri doğal dille kontrol etmek için AI Kanalları'nda yerel Agent CLI veya API Key ayarlayın.",
   "已完成：{title}": "Tamamlandı: {title}",
   "已导出 {fmt} 格式（共 {n} 个文件）": {
     "one": "{fmt} biçiminde dışa aktarıldı (toplam {n} dosya)",

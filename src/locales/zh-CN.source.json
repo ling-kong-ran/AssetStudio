@@ -731,12 +731,6 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
-  "BYOK 免费": {
-    "text": "BYOK 免费",
-    "files": [
-      "src/StudioAgentDrawer.tsx"
-    ]
-  },
   "Blender {version} 已就绪": {
     "text": "Blender {version} 已就绪",
     "params": [
@@ -19259,8 +19253,8 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数供商业授权订阅者解锁付费内容，不提供商业授权；使用自己的 API Key 不扣点数。": {
-    "text": "点数供商业授权订阅者解锁付费内容，不提供商业授权；使用自己的 API Key 不扣点数。",
+  "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。": {
+    "text": "点数供商业授权订阅者解锁付费内容，或支付超出每月额度的付费导出；点数不提供商业授权。",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
