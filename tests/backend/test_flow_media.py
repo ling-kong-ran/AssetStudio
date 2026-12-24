@@ -169,15 +169,14 @@ def test_settings_are_local_and_persistent(store):
 
 
 def test_image_channel_precedes_agent_image_capability(store, monkeypatch):
-    from core_daemon import ai_keys, agent_cli
+    from core_daemon import ai_keys, agent_cli, media
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("codex", "codex.exe"))
-    raw = {"prompt": "brief"}
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: None)
-    assert vfx.prepare(store, raw)["mediaChannel"] == "codex_image"
+    assert media.image_route(store) == "codex_image"
     for protocol in ("mcp_image", "openai_image", "gemini_image", "google_flow"):
         monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"protocol": protocol})
         expected = "google_flow" if protocol == "google_flow" else "image_channel"
-        assert vfx.prepare(store, raw)["mediaChannel"] == expected
+        assert media.image_route(store) == expected
 
 
 def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
@@ -189,7 +188,7 @@ def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
         with pytest.raises(Problem, match=field):
             vfx.prepare(store, {**raw, field: value})
     prepared = vfx.prepare(store, raw)
-    assert prepared["pictures"] == [] and prepared["mediaChannel"] == "default"
+    assert prepared["pictures"] == []
     with pytest.raises(Problem):
         references.workshop_images(store, [{"path": str(FIXTURE)}])
     target = store.exports / "agent_attachments" / "reference.png"
@@ -511,6 +510,39 @@ print(json.dumps({{"type": "error", "message": "image_generation is not availabl
     with pytest.raises(Problem):
         codex.picture(workflow, "a crack", (), "sign")
     assert len(runs.read_text()) == (3 if again else 2)
+
+
+@pytest.mark.parametrize("left, usable", [(None, False), (b"cut off", False), (FIXTURE.read_bytes(), True)])
+def test_a_finished_codex_session_without_a_picture_to_open_is_lost(workflow, tmp_path, monkeypatch, left, usable):
+    """Every retry would open the same session again and end the same way."""
+    from core_daemon.flow_media import codex
+
+    thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+    script, runs, home = tmp_path / "codex.py", tmp_path / "runs", tmp_path / "home"
+    folder = home / "generated_images" / thread
+    folder.mkdir(parents=True)
+    events = [{"type": "thread.started", "thread_id": thread},
+              {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}, {"type": "turn.completed"}]
+    script.write_text(f"""import json, pathlib, sys
+sys.stdin.read()
+open({str(runs)!r}, "a").write("x")
+if {left!r} is not None:
+    pathlib.Path({str(folder / "drawn.png")!r}).write_bytes({left!r})
+for event in {events!r}:
+    print(json.dumps(event), flush=True)
+""", encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    workflow.new_dir = lambda: tmp_path
+    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
+    for _ in (1, 2):
+        if usable:
+            assert codex.picture(workflow, "a crack", (), "sign").is_file()
+        else:
+            with pytest.raises(Problem) as failed:
+                codex.picture(workflow, "a crack", (), "sign")
+            assert failed.value.code in ("CODEX_VFX_IMAGE", "MEDIA_REFERENCE")
+        assert codex.submitted(workflow, "sign") and codex.lost(workflow, "sign") is not usable
+    assert len(runs.read_text()) == 1, "Codex draws again only after a person agreed"
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):

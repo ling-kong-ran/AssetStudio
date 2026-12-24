@@ -42,7 +42,7 @@ const stateOf = (s: WorkflowChild["status"]) =>
 
 function PartCard({ run, c }: { run: WorkflowRunDetail; c: WorkflowChild }) {
   const t = useT();
-  const st = c.outputFailed ? "fail" : stateOf(c.status);
+  const st = stateOf(c.status);
   const say = st === "done" ? t("完成") : st === "fail" ? (c.error ?? t("没成功")) : st === "hold" ? t("等你确认") : st === "wait" ? t("排队中") : (c.currentLabel ?? t("进行中"));
   return (
     <li className={"wf-card wf-pcard is-" + st} aria-label={`${c.title} · ${say}`}>
@@ -86,7 +86,7 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
   const going = run.children.filter((c) => c.status === "running" || c.status === "queued" || c.status === "waiting_human");
   const graph = (going[going.length - 1] ?? run.children[run.children.length - 1])?.graph;
   const parts = run.status === "waiting_children" && graph ? run.children.filter((c) => c.graph === graph) : [];
-  const done = parts.filter((c) => c.status === "completed" && !c.outputFailed).length;
+  const done = parts.filter((c) => c.status === "completed").length;
   const running = parts.filter((c) => c.status === "running").length;
   const parallel = parts.length && graph === "module" && run.workerCapacity
     ? t("运行中 {active}，并发上限 {limit}", { active: String(running), limit: String(run.workerCapacity) })

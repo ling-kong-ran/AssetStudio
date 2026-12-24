@@ -127,8 +127,6 @@ def part_pictures(input: dict[str, Any] | None, output: dict[str, Any] | None, f
         box = comp.get("cropBox")
         if concept and isinstance(box, list) and len(box) == 4:
             hint = {"src": concept, "box": box}
-    if result.get("failed") is True:
-        return {"preview": None, "hint": hint, "outputFailed": True}
     return {"preview": preview, "hint": hint}
 
 

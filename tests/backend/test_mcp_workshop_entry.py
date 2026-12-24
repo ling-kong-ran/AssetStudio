@@ -116,6 +116,10 @@ class _Records:
         self.rows: dict[str, dict] = {}
         self.pending: list[dict] = []
         self.feed: list[dict] = []
+        self.parts: list[dict] = []
+
+    def children(self, run_id):
+        return self.parts if run_id.count("-") == 1 else []
 
     def run(self, run_id):
         return self.rows.get(run_id)
@@ -403,6 +407,17 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     # The run's input (agent choice, workflow pack), policy and checkpoints are not part of what is shown.
     text = json.dumps(d, ensure_ascii=False)
     assert "codex" not in text and "workflow.toon" not in text and "checkpoint" not in text.lower()
+
+
+def test_the_plain_status_of_a_failed_run_says_why_its_parts_failed(entry) -> None:
+    _store, svc, _checks, call = entry
+    svc.records.rows["model_3d-7"] = _row("model_3d-7", "model_3d", "failed")
+    svc.records.parts = [{"run_id": f"model_3d-7-{key}", "graph": "build", "child_key": key, "title": key, "status": status, "error": error}
+                         for key, status, error in (("arm", "failed", "轮廓不符"), ("leg", "completed", None))]
+    answer = call(action="status", run_id="model_3d-7")["data"]
+    assert answer["failedParts"] == [{"title": "arm", "error": "轮廓不符"}]
+    svc.records.rows["model_3d-7"]["status"] = "running"
+    assert "failedParts" not in call(action="status", run_id="model_3d-7")["data"]
 
 
 def test_status_finds_a_run_by_id_alone_and_cancel_stops_it(entry) -> None:

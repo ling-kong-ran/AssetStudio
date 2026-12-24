@@ -289,7 +289,7 @@ def test_module_scope_and_rework(tmp_path, monkeypatch):
     assert job["key"] == "housing"
     assert list(job["input"]["members"]) == ["cover"]
     assert set(job["input"]["layout"]) == set(state["order"])
-    assert job["input"]["members"]["cover"]["feedback"] == "thin edge"
+    assert job["input"]["members"]["cover"]["request"] == "thin edge"
     results = list(module_plan.member_results(jobs, [{"key": "housing", "status": "failed", "error": "oops"}]))
     assert [r["key"] for r in results] == ["case", "cover"]
     assert all(r["status"] == "failed" for r in results)

@@ -22,6 +22,7 @@ from core_daemon.workflow.channels.base import (
     ChannelError,
     HITLChannelBus,
     check_token,
+    failed_parts,
     hash_token,
     issue_token,
 )
@@ -515,6 +516,33 @@ def test_unattended_mode_and_child_run_filtering(tmp_path: Path) -> None:
         bus.flush()
         assert desk_ch.messages[-1]["interruptId"] == "int_child_key"
         assert hook_ch.messages[-1]["interruptId"] == "int_child_key"
+    finally:
+        bus.stop()
+
+
+def test_a_failed_run_tells_which_parts_failed_and_why(tmp_path: Path) -> None:
+    records = Records(_make_store(tmp_path))
+    desk = RecordingChannel("desktop_os")
+    bus = HITLChannelBus(records, [desk], now=FakeClock(6000.0), delay_s=lambda: 10.0)
+    try:
+        run = _make_run(records, "r", mode="auto", error="parts are missing")
+
+        def part(run_id, key, status, error=None, parent="r"):
+            records.create_run(run_id=run_id, workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", graph="build",
+                               child_key=key, title=key.title(), status=status, parent_run_id=parent, root_run_id="r",
+                               policy={}, error=error)
+
+        part("tower-1", "tower", "failed", "an earlier try")
+        part("tower-2", "tower", "failed", "Blender crashed")
+        part("wall", "wall", "completed")
+        part("unit", "unit", "failed", "a part of it failed")
+        part("hatch", "hatch", "failed", "no picture", parent="unit")
+        assert failed_parts(records, "r") == [
+            {"title": "Tower", "error": "Blender crashed"}, {"title": "Hatch", "error": "no picture"}]
+        bus.finished(run, "failed")
+        bus.flush()
+        (message,) = desk.messages
+        assert message["summary"].splitlines() == ["parts are missing", "Tower：Blender crashed", "Hatch：no picture"]
     finally:
         bus.stop()
 

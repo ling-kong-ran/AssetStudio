@@ -3633,6 +3633,16 @@
       "core_daemon/workflow/pictures.py"
     ]
   },
+  "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请先停止，在「AI 渠道」换回 {before} 再重试。": {
+    "text": "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请先停止，在「AI 渠道」换回 {before} 再重试。",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/pictures.py"
+    ]
+  },
   "上轮未完成 {n} 套，本轮未重试。": {
     "text": "上轮未完成 {n} 套，本轮未重试。",
     "params": [
@@ -4466,12 +4476,6 @@
     "text": "仅检查静态网格，未应用骨骼、变形或动画。",
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "仅生成了 Unreal 交换包，未收到原生资产导入回执": {
-    "text": "仅生成了 Unreal 交换包，未收到原生资产导入回执",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "从 LOD{level} 起，部分纯色网格已移除材质未引用的 UV 和切线，保留法线、顶点色和材质分区。": {
@@ -11665,6 +11669,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
+    "text": "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "概念图主体描述不能为空": {
     "text": "概念图主体描述不能为空",
     "files": [
@@ -16167,7 +16177,8 @@
   "请使用有效的 PNG、JPEG、WebP 或 BMP 参考图": {
     "text": "请使用有效的 PNG、JPEG、WebP 或 BMP 参考图",
     "files": [
-      "core_daemon/flow_media/references.py"
+      "core_daemon/flow_media/references.py",
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "请先上传概念图": {

@@ -14,7 +14,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from PIL import Image
 
@@ -132,15 +132,10 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
             for row in state.get("pictures") or [] if row["seconds"] is not None]
 
 
-def _channel(state: dict[str, Any], tasks: Sequence[str] = ()) -> str:
-    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up."""
-    return state["mediaChannel"] if state["mediaChannel"] != pictures.NOBODY else pictures.channel(gates.context(), tasks)
-
-
 def _lacking(state: dict[str, Any]) -> list[str]:
     """What the next step will stop for as things are now, in words."""
     undrawn = len((state["graph"].get("textures") or {}).keys() - (state.get("textures") or {}).keys())
-    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and _channel(state) == "default" else []),
+    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and media.image_route(gates.context().store) == pictures.NOBODY else []),
             *planning.unsimulated(state["graph"])]
 
 
@@ -150,10 +145,10 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     if current and not change:
         whole(state, undrawn=True)
         return {"plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
-    pictures, view = _pictures(state), (state.get("plan") or {}).get("view")
+    references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
-    channel, card = _channel(state), gas.obstacle(again=True)
+    undrawable, card = media.image_route(ctx.store) == pictures.NOBODY, gas.obstacle(again=True)
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -164,13 +159,13 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
         else:
             ctx.log(tr("正在按参考和需求设计方案"))
         # Last, so that they stay in sight while the model works.
-        if channel == "default":
+        if undrawable:
             ctx.log(tr("没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道"))
         if card:
             ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
 
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
-                         revision=change, previous=current, pictures=pictures,
+                         revision=change, previous=current, pictures=references,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
                          measured=_measured(state), view=view, filmed=filmed, on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"])
@@ -241,7 +236,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     tasks, names = [task for _, _, task in todo], planning.to_simulate(graph)
     gas.check(names, again=True)
     channel = pictures.settled(
-        ctx, tasks, lambda: _channel(state, tasks), lambda: vfx_textures.nobody_draws(len(todo)),
+        ctx, tasks, vfx_textures.nobody_draws(len(todo)),
         lambda n: tr("有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", n=n)) if todo else None
     turns = threading.Semaphore(TOGETHER)
 
@@ -256,7 +251,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             pictures.refuse(ctx, key)
             raise
         media.tell(ctx, key, vfx_textures.too_small(drawn, width, height))
-        return vfx_textures.archive_texture_png(ctx.store, png, source=channel, prompt=entries[name]["prompt"])
+        return vfx_textures.archive_texture_png(ctx.store, png, source=drawn["channel"], prompt=entries[name]["prompt"])
 
     def simulate():
         for number, name in enumerate(names, 1):

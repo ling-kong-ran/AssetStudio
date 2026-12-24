@@ -458,7 +458,8 @@ def test_a_rework_gets_the_last_model_the_script_and_the_fixes(harness, agent, t
 
 def test_an_edit_that_starts_at_a_surface_node_skips_the_geometry():
     assert build.enter({"start": "mat"}) == "mat"
-    assert build.enter({"start": "maps"}) == "maps"
+    assert build.enter({"start": "maps", "previous": {"materials": ICE}}) == "maps"
+    assert build.enter({"start": "maps", "previous": {}}) == "mat", "there is no recipe to bake yet"
     assert build.enter({"start": "uv"}) == "uv"
     assert build.enter({"start": "shape"}) == "choose" and build.enter({}) == "choose"
 
@@ -601,6 +602,54 @@ def test_a_missing_picture_is_drawn_once_and_kept_with_the_part(harness, monkeyp
     with harness.node("partcheck"):
         part = surface.candidate_part({**state, **update, "shape": good_shape(tmp_path)})
     assert build._part_reference({**part_state(tmp_path), "singlePath": None, "previous": part}) == Path(update["singlePath"])
+
+
+def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness, monkeypatch, tmp_path):
+    painter = Painter(monkeypatch, png((10, 20, 30)), png((40, 50, 60)))
+    refs = []
+    from core_daemon import ai_keys
+
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", lambda store, prompt, given, **kw: (
+        refs.append([Path(p).name for p in given]), painter.generate(store, prompt, given, **kw))[1])
+    before = tmp_path / "before.png"
+    before.write_bytes(png((1, 2, 3)))
+    state = {**provider_state(tmp_path), "singlePath": None, "previous": {"glbPath": "x", "singlePath": str(before)}}
+    state["component"]["description"] = "turret " * 200
+    assert build._part_reference(state) == before, "nothing is to change: the picture there is serves again"
+    state["request"] = "make the barrel twice as long"
+    ctx = harness.ctx("picture")
+    assert build.route_ready({**state, "ready": True}) == "picture"
+    for _ in (1, 2):
+        with harness.node("picture", restart(harness, ctx) if _ == 2 else ctx):
+            drawn = build.picture(state)
+    assert len(painter.prompts) == 1 and state["request"] in painter.prompts[0] and refs[0][-1] == "before.png"
+    state.update(drawn)
+    assert state["request"] in build._command(state, "tripo", True)["prompt"]
+    # The check refuses that version: what is wrong with it comes on top, in a picture of its own.
+    with harness.node("partcheck"):
+        state["best"] = surface.candidate_part({**state, "shape": good_shape(tmp_path)})
+        state.update(surface.prepare_rework(state, "shape", "the muzzle is closed", "checks"))
+    assert build.route_ready({**state, "ready": True}) == "picture"
+    with harness.node("picture", ctx):
+        again = build.picture(state)
+    assert again["singlePath"] != drawn["singlePath"] and len(painter.prompts) == 2
+    for text in (painter.prompts[1], build._command({**state, **again}, "tripo", True)["prompt"]):
+        assert state["request"] in text and "the muzzle is closed" in text
+
+
+def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it(harness, monkeypatch, tmp_path):
+    from core_daemon import agent_cli, ai_keys
+
+    Painter(monkeypatch)
+    signed_in(harness, tripo=True)
+    harness.online()
+    state = {**provider_state(tmp_path), "request": "a longer barrel"}
+    state = {**state, "previous": {"glbPath": "x", "singlePath": state["singlePath"]}, "singlePath": None}
+    with harness.node("choose") as ctx:
+        assert "tripo" in build.gather_facts(ctx, state)["available"]
+        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+        monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+        assert build.gather_facts(ctx, state)["available"] == ["blender"]
 
 
 def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, monkeypatch, tmp_path):
@@ -823,6 +872,7 @@ def test_a_command_the_desktop_never_claims_is_withdrawn_and_put_to_the_person(h
     assert harness.store.job(state["task"]["jobId"])["result"]["code"] == "WITHDRAWN"
     (question,) = asked
     assert question["personOnly"] and "桌面版没有接任务" in question["summary"] and "积分" not in question["summary"]
+    assert Desktop(harness).poll() is None, "nobody can take it any more, whatever the person answers"
     # Trying again is with the same website.
     assert update == {"task": None, "shape": {}} and build.route_collect({**state, **update}) == "ready"
     assert harness.records.doubts(ctx.root_run_id) == []
@@ -848,28 +898,85 @@ def test_a_failed_task_is_put_to_the_person_who_hears_whether_credits_may_be_gon
     assert harness.records.spent(ctx.root_run_id) == {} and len(jobs(harness)) == 1
 
 
+def lapse(h: Harness, job_id: str) -> None:
+    """The desktop has not been heard of for a while."""
+    with h.store.write() as db:
+        db.execute("UPDATE jobs SET until=0 WHERE id=?", (job_id,))
+
+
+def until_asked(h: Harness, ctx, state: dict, monkeypatch) -> None:
+    """Runs `collect` up to its question. LangGraph leaves the node there, and runs it again for the answer."""
+    def stops(question):
+        raise Crash()
+
+    monkeypatch.setattr(gates, "ask_person", stops)
+    with h.node("collect", ctx), pytest.raises(Crash):
+        build.collect(state)
+
+
 def test_a_model_that_arrives_while_the_question_stands_is_used(harness, tmp_path, monkeypatch, fast_polls):
     monkeypatch.setattr(build, "LOST_LEASE_S", 0.0)
     state, ctx = collecting(harness, tmp_path), harness.ctx("collect")
     claim = Desktop(harness).poll()
-    real_job = harness.store.job
-    monkeypatch.setattr(harness.store, "job", lambda ident: {**real_job(ident), "status": "outcome_unknown"})
-
-    def stops(question):
-        raise Crash()  # LangGraph leaves the node here, and runs it again for the answer
-
-    monkeypatch.setattr(gates, "ask_person", stops)
-    with harness.node("collect", ctx), pytest.raises(Crash):
-        build.collect(state)
-    asked = ask(monkeypatch, "approve")
-    monkeypatch.setattr(build, "LOST_LEASE_S", 3600.0)
-    with harness.node("collect", restart(harness, ctx)):
-        assert build.collect(state) == {"task": None, "shape": {}} and len(asked) == 1  # without waiting once more
-    monkeypatch.setattr(harness.store, "job", real_job)
+    lapse(harness, claim["id"])
+    until_asked(harness, ctx, state, monkeypatch)
     Desktop(harness).finish(claim, box_glb(tmp_path / "provider.glb"))
+    asked = ask(monkeypatch, "approve")
     with harness.node("collect", restart(harness, ctx)):
         assert Path(build.collect(state)["shape"]["glbPath"]).is_file()
-    assert len(asked) == 1 and len(jobs(harness)) == 1
+    assert len(asked) == 1 and "断开" in asked[0]["summary"] and len(jobs(harness)) == 1
+
+
+def test_a_task_that_stays_lost_after_the_answer_is_given_up(harness, tmp_path, monkeypatch, fast_polls):
+    monkeypatch.setattr(build, "LOST_LEASE_S", 0.0)
+    state = collecting(harness, tmp_path)
+    lapse(harness, Desktop(harness).poll()["id"])
+    asked = ask(monkeypatch, "approve")
+    with harness.node("collect"):
+        assert build.collect(state) == {"task": None, "shape": {}} and len(asked) == 1
+
+
+@pytest.mark.parametrize("over", ["lease", "time"])
+def test_after_done_the_task_the_desktop_still_runs_is_waited_for(runtime_flow, tmp_path, monkeypatch, fast_polls, over):
+    """The desktop was silent for a while, or slow. A second task would pay for the part twice."""
+    h, desktop = runtime_flow, Desktop(runtime_flow)
+    h.online()
+    run_id = start_part(h, tmp_path, "key")
+    claim = wait_for(desktop.poll)
+    if over == "lease":
+        monkeypatch.setattr(build, "LOST_LEASE_S", 0.1)
+        lapse(h, claim["id"])
+    else:
+        monkeypatch.setattr(build, "TOTAL_WAIT_S", -120.0)
+    wait_for(lambda: h.records.run(run_id)["status"] == "waiting_human")
+    (pending,) = h.runtime.detail(run_id)["interrupts"]
+    assert ("断开" if over == "lease" else "超时") in pending["summary"]
+    h.store.renew(claim["id"], "desktop", claim["lease"])
+    monkeypatch.setattr(build, "TOTAL_WAIT_S", 1800.0)
+    h.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "approve"}, "in_app")
+    time.sleep(0.5)
+    assert h.records.run(run_id)["status"] == "running" and len(jobs(h)) == 1 and desktop.poll() is None
+    desktop.finish(claim, box_glb(tmp_path / "provider.glb"))
+    wait_for(lambda: h.records.run(run_id)["status"] == "completed")
+    assert digest_of(h, run_id) == {"backend": "tripo", "glb": True, "task": True} and len(jobs(h)) == 1
+
+
+@pytest.mark.parametrize("arrived", [False, True])
+def test_another_way_is_taken_at_once_whatever_the_desktop_does(harness, tmp_path, monkeypatch, fast_polls, arrived):
+    monkeypatch.setattr(build, "LOST_LEASE_S", 0.0)
+    state, ctx = collecting(harness, tmp_path), harness.ctx("collect")
+    claim = Desktop(harness).poll()
+    lapse(harness, claim["id"])
+    until_asked(harness, ctx, state, monkeypatch)
+    if arrived:
+        Desktop(harness).finish(claim, box_glb(tmp_path / "provider.glb"))
+    else:
+        harness.store.renew(claim["id"], "desktop", claim["lease"])
+    ask(monkeypatch, "fallback")
+    monkeypatch.setattr(build, "_wait_job", lambda *a: pytest.fail("the answer is not followed by another wait"))
+    with harness.node("collect", restart(harness, ctx)):
+        update = build.collect(state)
+    assert update["backend"] != "tripo" and update["task"] is None and not update["shape"] and len(jobs(harness)) == 1
 
 
 # ------------------------------------------------------------------ signed in or not
@@ -1308,7 +1415,7 @@ def decide(h: Harness, state: dict, node: str = "partcheck", **kw):
         apply = surface.apply_partcheck if node == "partcheck" else surface.apply_partreview
         route = surface.route_partcheck if node == "partcheck" else surface.route_partreview
         decision = judge(state)
-        update = apply(state, decision)
+        update = apply(state, {**decision, "sourceChannel": "autopilot"})
     return decision, update, route({**state, **update}), ctx
 
 
@@ -1452,6 +1559,59 @@ def test_an_edit_that_starts_at_mat_never_reshapes(harness, tmp_path):
     assert decision == {"action": "approve"} and route is None and len(harness.records.doubts(ctx.root_run_id)) == 1
     mixed = failing(tmp_path, fault("names", "shape"), fault("uv", "mat"), start="mat")
     assert decide(harness, mixed)[0]["formValues"]["goto"] == "mat"
+
+
+def test_the_request_of_an_edit_stays_when_the_first_try_gave_nothing(tmp_path):
+    """The next try starts from the old part again, so it has to be told what to change."""
+    state = part_state(tmp_path, request="add a hatch", feedback="Blender crashed")
+    for text in (build._shape_instruction(state, True), surface._mat_instruction(state, ["body"])):
+        assert "add a hatch" in text and "Blender crashed" in text
+
+
+def test_an_edit_whose_texturing_fails_never_passes_the_old_part_off_as_new(harness, tmp_path, monkeypatch):
+    old = box_glb(tmp_path / "old.glb")
+    working = []
+    monkeypatch.setattr(surface, "_run_blender", lambda ctx, script, args, *, writes, **_: (
+        [Path(p).write_text("{}") if Path(p).suffix == ".json" else box_glb(Path(p)) for p in writes] and None
+        if working else {"error": "out of memory", "code": None}))
+    monkeypatch.setattr(surface, "_concept_check", lambda *a, **k: {})
+    state = part_state(tmp_path, backend="blender", start="mat", request="make it red", materials=ICE, attempt=1,
+                       previous={"glbPath": str(old), "materials": ICE, "checks": {"ok": True}})
+    with harness.node("maps") as ctx:
+        state.update(surface.maps(state))
+        assert state["textured"] == {"error": "out of memory", "code": None}
+        state.update(surface.partcheck(state))
+        assert surface.final_glb(state) is None and surface.candidate_part(state) is None
+        with pytest.raises(Problem) as refused:
+            surface.validate_partcheck({"action": "approve"}, state)
+        assert refused.value.code == "WORKFLOW_PART_NOT_BUILT"
+        decision = surface.judge_partcheck(state)
+        assert decision["formValues"]["goto"] == "mat" and "out of memory" in decision["note"]
+        state.update(surface.apply_partcheck(state, {**decision, "sourceChannel": "autopilot"}), materials=ICE, attempt=3)
+        with pytest.raises(Problem, match="out of memory"):
+            surface.maps(state)
+        working.append(True)  # what stopped it is put right, and the run is taken up again
+        assert Path(surface.maps(state)["textured"]["glbPath"]).is_file()
+        assert harness.records.doubts(ctx.root_run_id) == []
+
+
+def test_the_version_a_person_accepted_is_delivered_and_not_a_higher_scoring_one(harness, tmp_path):
+    better = {"glbPath": str(box_glb(tmp_path / "better.glb")), "attempts": 1, "checks": {"ok": True, "score": 9.0},
+              "review": {"accept": True, "score": 9.0}}
+    state = failing(tmp_path, fault("names", "mat"), score=3.0, attempt=2, best=better)
+    with harness.node("partcheck"):
+        kept = surface.apply_partcheck(state, {"action": "approve", "sourceChannel": "autopilot"})
+        assert kept["best"]["attempts"] == 1, "nobody chose: the best one it is"
+        state.update(surface.apply_partcheck(state, {"action": "approve", "sourceChannel": "in_app"}))
+    assert state["best"]["attempts"] == 2
+    state["review"] = {"accept": False, "score": 2.0, "checklist": [], "issues": [], "corrections": []}
+    with harness.node("partreview"):
+        out = surface.part_output({**state, **surface.apply_partreview(state, {"action": "approve", "sourceChannel": "autopilot"})})
+        assert out["attempts"] == 2 and out["accepted"] is True
+        # Sent back by the person after all: the acceptance is gone, and the best version counts again.
+        redo = surface.apply_partreview(state, {"action": "revise", "note": "x", "formValues": {"goto": "mat"}, "sourceChannel": "in_app"})
+    later = failing(tmp_path, fault("names", "mat"), score=5.0, attempt=3, best=redo["best"])
+    assert decide(harness, later)[1]["best"]["attempts"] == 1
 
 
 def test_a_person_at_the_gate_can_accept_rework_or_switch(harness, tmp_path):

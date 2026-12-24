@@ -20,7 +20,6 @@ class VfxState(TypedDict, total=False):
     engines: list[str]
     pictures: list[dict[str, Any]]  # references: {"path", "seconds"}
     referencesPath: str | None  # all of them on one sheet, when there are several
-    mediaChannel: str
     # The effect: name, category, colour and design.
     effect: dict[str, Any]
     graph: dict[str, Any]

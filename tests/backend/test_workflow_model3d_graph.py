@@ -100,7 +100,8 @@ def test_alternative_entries_and_return_routes():
     sheet_entry = DEFN.graphs["sheet"].enter
     assert sheet_entry({"sheet": {"path": "a.png"}}) == "sheetcheck" and sheet_entry({}) == "draw"
     build_entry = DEFN.graphs["build"].enter
-    assert [build_entry({"start": st}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
+    had = {"previous": {"materials": {"body": []}}}
+    assert [build_entry({"start": st, **had}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
     part = {sp.id: sp for sp in DEFN.graphs["build"].nodes}
     assert part["choose"].route({"backend": "tripo"}) == "ready" and part["choose"].route({"backend": "blender"}) == "shape"
     # Nothing is paid for before the website can take the task.
@@ -477,6 +478,68 @@ def test_a_part_that_waits_for_the_person_does_not_hold_up_the_others(flow):
     assert item["run_id"] == _parts(runtime, rid, "build")["wall"]["run_id"]
     runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
     assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+
+
+def _question(runtime, rid):
+    _wait(runtime, rid, lambda run: runtime.records.pending_interrupts(rid))
+    (item,) = runtime.records.pending_interrupts(rid)
+    return item
+
+
+def _answer(runtime, item, action):
+    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": action}, "in_app")
+
+
+def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow):
+    built = []
+
+    def shape(state):
+        cid = state["component"]["id"]
+        built.append(cid)
+        if cid == "wall":
+            gates.ask_person({"kind": "manual_action", "title": "offline", "summary": "", "items": [], "personOnly": True,
+                              "options": [{"action": "approve", "label": "ok"}, {"action": "abort", "label": "stop"}]})
+        return {"shape": {"glbPath": "part.glb"}, "attempt": 1}
+
+    runtime, rid = flow(shape=shape)
+    _wait(runtime, rid, lambda run: _parts(runtime, rid, "build").get("gate", {}).get("status") == "completed")
+    for _ in (1, 2):  # as often as the person stops
+        _answer(runtime, _question(runtime, rid), "abort")
+        assert _wait(runtime, rid, _settled)["status"] != "completed"
+        assert runtime.records.pending_interrupts(rid) == []
+        runtime.recover(rid)
+    item = _question(runtime, rid)
+    assert item["payload"]["title"] == "offline"
+    _answer(runtime, item, "approve")
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert built.count("gate") == 1 and _parts(runtime, rid, "build")["gate"]["status"] == "completed"
+
+
+def test_a_drawing_that_was_cut_off_is_asked_about_again_after_a_stop(flow, monkeypatch):
+    from _workflow_model3d_helpers import fake_sheet_png
+    from core_daemon import ai_keys
+
+    drawn, silent = [], ["Wall"]
+
+    def generate(store, prompt, refs, **kwargs):
+        part = "Wall" if "Wall - " in prompt else "Gate"
+        drawn.append(part)
+        if part in silent:
+            silent.remove(part)
+            raise TimeoutError("no answer")
+        return {"imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", generate)
+    runtime, rid = flow(draw=None)
+    assert _wait(runtime, rid, _settled)["status"] == "failed"
+    for action in ("abort", "approve"):
+        runtime.recover(rid)
+        item = _question(runtime, rid)
+        assert item["payload"]["title"] == "上次出图中断" and sorted(drawn) == ["Gate", "Wall"]
+        _answer(runtime, item, action)
+        _wait(runtime, rid, _settled)
+    assert runtime.records.run(rid)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 
 def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):

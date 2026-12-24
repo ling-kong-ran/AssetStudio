@@ -14,6 +14,9 @@ from core_daemon import ai_keys, component_sheets, concept_drafts, concept_guide
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
+from _workflow_model3d_helpers import fake_sheet_png
+from test_workflow_model3d_graph import _parts, _settled, _wait, concept, flow  # noqa: F401  (concept, flow: fixtures)
+
 
 def picture(side):
     out = io.BytesIO()
@@ -29,14 +32,14 @@ def store(tmp_path):
 @pytest.fixture
 def provider(monkeypatch):
     """An image service that notes the size of every request. `refuses`: sizes it answers with an error; `draws`: the side
-    of what it sends back."""
-    seen = SimpleNamespace(sizes=[], refuses=(), draws=None, status=400)
+    of what it sends back; `makes`: that picture."""
+    seen = SimpleNamespace(sizes=[], refuses=(), draws=None, status=400, makes=picture)
 
     def answer(size, made):
         seen.sizes.append(size)
         if size in seen.refuses:
             return seen.status, {}, "Invalid value: size is not supported by this model"
-        return 200, made(picture(seen.draws or int(size.split("x")[0]))), ""
+        return 200, made(seen.makes(seen.draws or int(size.split("x")[0]))), ""
 
     def post(url, body, headers, timeout=0):
         if "generationConfig" in body:
@@ -141,6 +144,25 @@ def test_a_size_the_provider_refuses_is_asked_for_once_and_the_retry_uses_the_ne
     assert provider.sizes == ["2048x2048", "1024x1024"] and not drawn["warning"] and not said
     with Image.open(drawn["path"]) as made:
         assert made.size == (1024, 1024)
+
+
+def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size(flow, store, provider):
+    provider.refuses = ("2048x2048",)
+    provider.makes = lambda side: base64.b64encode(fake_sheet_png([1, 1, 1], n=side)).decode()  # four views, one in each quarter
+    channel(store)
+    runtime, rid = flow(draw=None)
+    stopped = _wait(runtime, rid, _settled)
+    assert stopped["status"] == "failed" and not _parts(runtime, rid, "build"), "nothing is built without its sheet"
+    sheets_ = _parts(runtime, rid, "sheet")
+    assert {part["status"] for part in sheets_.values()} == {"failed"}
+    for part in sheets_.values():
+        assert all(text in part["error"] for text in ("2048 × 2048", "AI 模型与密钥", "size is not supported by this model"))
+    assert provider.sizes == ["2048x2048"] * 2, "one request for each of the two sheets"
+    ai_keys.configure_ai_provider(store, "own", image_size="1024x1024")
+    runtime.recover(rid)
+    done = _wait(runtime, rid, _settled)
+    assert done["status"] == "completed", done["error"]
+    assert provider.sizes == ["2048x2048"] * 2 + ["1024x1024"] * 2
 
 
 def test_the_size_is_not_blamed_for_a_missing_login(store, provider, monkeypatch):

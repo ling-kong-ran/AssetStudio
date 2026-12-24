@@ -1142,7 +1142,12 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     if verdict.get("accept"):
         return {"passed": True, "history": [{"node": "highpoly", "decision": "approve"}]}
     ctx = _ctx()
-    best = state.get("bestAssembly") or {}
+    # A person accepts the model in front of them. Only the judge, out of reworks, goes back to the best one, and not to one
+    # without a part that a person has accepted since.
+    best = (state.get("bestAssembly") or {}) if decision.get("sourceChannel") == "autopilot" else {}
+    if any(part.get("accepted") and part["glbPath"] != ((best.get("built") or {}).get(cid) or {}).get("glbPath")
+           for cid, part in (state.get("built") or {}).items() if part):
+        best = {}
     if best.get("assembly") and "interfaces" in best and "built" in best:
         # Report defects of the actual model sent to archive. Findings
         # from discarded revisions remain in the execution history.

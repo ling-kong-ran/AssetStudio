@@ -91,7 +91,6 @@ def _overview(store, pictures) -> str | None:
 
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
-    from ... import media
     from ...flow_media.references import workshop_pictures
     from ...vfx import native, schema
 
@@ -137,9 +136,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     data: dict[str, Any] = {
         "prompt": prompt, "category": category, "color": color, "name": name.strip()[:60] if name else None,
         "change": change.strip(), "engines": list(dict.fromkeys(engines)), "pictures": pictures, "referencesPath": _overview(store, pictures),
-        # The channel is resolved once, so a run keeps it when it is continued after the settings changed. Only a run that
-        # found none looks again.
-        "mediaChannel": media.image_route(store),
     }
     graph = raw.get("graph")
     if graph is None:

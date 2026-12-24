@@ -17,7 +17,7 @@ def channel(monkeypatch, answers, protocol="openai", warning=None):
         answer = next(answers)
         if isinstance(answer, BaseException):
             raise answer
-        return {"imageBytes": Path(answer).read_bytes(), **({"warning": warning} if warning else {})}
+        return {"imageBytes": Path(answer).read_bytes(), "channelName": "My images", "model": "m", **({"warning": warning} if warning else {})}
 
     monkeypatch.setattr(media, "configured_image", configured_image)
     return asked

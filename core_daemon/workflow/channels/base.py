@@ -51,6 +51,18 @@ class NotificationChannel(Protocol):
     def send(self, message: ChannelMessage) -> str | None: ...
 
 
+def failed_parts(records: Any, run_id: str) -> list[dict[str, str]]:
+    """The runs that a failed run is waiting for and that failed themselves, each with its reason. The error of the run
+    itself only names them. One that failed for parts of its own is replaced by those."""
+    latest = {(child["graph"], child["child_key"]): child for child in records.children(run_id)}  # oldest first
+    found: list[dict[str, str]] = []
+    for child in latest.values():
+        if child["status"] == "failed":
+            found += failed_parts(records, child["run_id"]) or [
+                {"title": str(child["title"] or child["child_key"]), "error": str(child.get("error") or "")}]
+    return found
+
+
 def issue_token(run_id: str, interrupt_id: str) -> str:
     """Generate a random 32-byte urlsafe action token for one interrupt."""
     _ = (run_id, interrupt_id)
@@ -657,7 +669,8 @@ class HITLChannelBus:
                 summary = tr("工作流运行已完成")
         elif task.event == "failed":
             title = tr("运行失败：{title}", title=run_title)
-            summary = str(run.get("error") or tr("工作流执行出错"))
+            parts = [f"{part['title']}：{part['error'][:200]}" for part in failed_parts(self.records, run_id)]
+            summary = "\n".join([str(run.get("error") or tr("工作流执行出错")), *parts[:4], *(["…"] if len(parts) > 4 else [])])
         elif task.event == "spend_cap":
             title = tr("已达到花费上限：{title}", title=run_title)
             summary = tr("已达到设定的花费上限，等待确认")

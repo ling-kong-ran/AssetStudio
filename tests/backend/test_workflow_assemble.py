@@ -302,7 +302,7 @@ def test_restoring_best_assembly_restores_its_artifacts_and_interfaces(tmp_path,
         result = assemble.highpoly(first)
         later = {**first, **result, "interfaces": {"ok": False}, "reviewRound": 2,
                  "built": {"wall": {"glbPath": "two.glb", "review": {}}, "other": {}}}
-        restored = assemble.apply_highpoly(later, {"action": "approve"})
+        restored = assemble.apply_highpoly(later, {"action": "approve", "sourceChannel": "autopilot"})
     assert restored["interfaces"] == first["interfaces"]
     assert replace_artifacts(later["built"], restored["built"]) == {
         "wall": {"glbPath": "one.glb", "materials": {"side": "first"}}}
@@ -376,10 +376,30 @@ def test_exhausted_rework_keeps_the_best_assembly_marks_failed_and_writes_doubts
     with run_context(store, max_rework=2) as ctx:
         decision = assemble.judge_highpoly(state)
         assert decision == {"action": "approve"}
-        update = assemble.apply_highpoly(state, decision)
+        update = assemble.apply_highpoly(state, {**decision, "sourceChannel": "autopilot"})
     assert update["passed"] is False and update["assembly"] == {"glbPath": "best.glb"}
     assert {d["componentId"] for d in ctx.doubts} == {"skirt", "wall"}
     assert assemble.route_highpoly({**state, "history": update["history"]}) is None
+
+
+def test_a_person_gets_the_assembly_that_they_approved(tmp_path, store):
+    best = {"score": 6.5, "assembly": {"glbPath": "best.glb"}, "verdict": verdict(6.5), "renders": {}}
+    state = {**review_state(tmp_path), "verdict": verdict(4, [issue("skirt", "shape", "floats")]), "bestAssembly": best}
+    with run_context(store) as ctx:
+        update = assemble.apply_highpoly(state, {"action": "approve", "sourceChannel": "in_app"})
+    assert "assembly" not in update and "built" not in update and update["passed"] is False
+    assert [d["what"] for d in ctx.doubts] == ["floats"], "what the review found in this very model stays in sight"
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_the_best_assembly_is_not_restored_without_a_part_accepted_since(tmp_path, store, accepted):
+    best = {"score": 6.5, "assembly": {"glbPath": "best.glb"}, "verdict": verdict(6.5), "renders": {}, "interfaces": {"ok": True},
+            "built": {"wall": {"glbPath": "one.glb"}}}
+    state = {**review_state(tmp_path), "verdict": verdict(4, [issue("skirt", "shape", "floats")]), "bestAssembly": best,
+             "built": {"wall": {"glbPath": "two.glb", "accepted": accepted}, "gone": None}}
+    with run_context(store):
+        update = assemble.apply_highpoly(state, {"action": "approve", "sourceChannel": "autopilot"})
+    assert ("assembly" in update, "built" in update) == (not accepted, not accepted)
 
 
 def test_accepted_model_passes_and_review_lists_renders(tmp_path):

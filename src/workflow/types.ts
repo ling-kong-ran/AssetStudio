@@ -123,8 +123,6 @@ export interface WorkflowRunSummary {
 }
 
 export interface WorkflowChild {
-  /** The child terminated normally but could not produce an artifact. */
-  outputFailed?: boolean;
   id: string;
   graph: string;
   componentId: string | null;

@@ -10,7 +10,7 @@ from core_daemon import agent_cli, ai_keys, media, component_sheets
 from core_daemon.flow_media import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
-from core_daemon.workflow.graphs import motion, vfx
+from core_daemon.workflow.graphs import motion
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.records import Records
 
@@ -139,7 +139,7 @@ def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(
     rec.put_setting(config.KEY, config.Preferences(imageSource="two").model_dump())
     assert ai_keys.get_active_image_config(store)["id"] == "two"
     assert "two" in component_sheets.resolve_image_backend(store)["model"]
-    assert vfx.prepare(store, {"prompt":"rain"})["mediaChannel"] == "image_channel"
+    assert media.image_route(store) == "image_channel"
     assert "test-private" not in str(config.status(store))
     providers.pop()
     with pytest.raises(Problem):

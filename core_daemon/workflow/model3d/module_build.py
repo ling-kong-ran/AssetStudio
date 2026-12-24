@@ -359,7 +359,7 @@ def _instructions(state, active, previous):
             "referenceCopy": plan.representative(comp)["id"],
             **({"finishOnly": True} if _finish_only(row, previous.get(cid)) else {}),
             **_local_frame(comp, state["camera"]),
-            "fix": (state.get("corrections") or {}).get(cid) or row.get("feedback"),
+            "fix": (state.get("corrections") or {}).get(cid) or row.get("request"),
         }
     view = {
         k: state["camera"][k]
