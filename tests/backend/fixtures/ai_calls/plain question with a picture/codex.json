@@ -33,11 +33,12 @@
   "-i",
   "<folder>/study.png",
   "--",
-  [
-   "Use view_file to inspect the picture ./study.png.",
-   "Make a crate.",
-   "It is \"old\" & made of 100% oak."
-  ]
+  "-"
+ ],
+ "input": [
+  "Use view_file to inspect the picture ./study.png.",
+  "Make a crate.",
+  "It is \"old\" & made of 100% oak."
  ],
  "environment": {
   "NO_PROXY": "127.0.0.1,localhost",
@@ -78,5 +79,5 @@
   },
   "study.png": "<picture 64x64>"
  },
- "limit": 60.0
+ "limit": 60
 }

@@ -2,24 +2,22 @@
 
 Binding constraints observed throughout:
 1. Job isolation: every component run gets its own scratch directory under `<data>/agent_scratch`
-   and its own `workdir=` MCP URL via `agent_cli.build_mcp_command`. No two runs share a job
+   and its own `workdir=` MCP URL (`ai.agent.run_session`). No two runs share a job
    directory and no file roots are widened. Hand-over goes through the daemon copying inputs into
    the run's own directory before launch and copying results into `<data>/exports/component_parallel`
    and the asset store before cleanup.
 2. Cleanup order: a component's output is copied out to `<data>/exports/component_parallel` and
    imported into the asset store BEFORE its scratch directory is deleted, and its scratch directory
    is deleted BEFORE the component is marked `done`.
-3. Unrestricted CLI gate: every component run goes through `agent_cli.require_cli_allowed`,
-   `agent_cli.build_mcp_command`, `agent_cli.build_isolated_env`, and native-skills installation.
+3. Every component run is a session of `ai.agent.run_session`, which refuses a program that nobody can confine until the
+   person has allowed it.
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
-import re
 import shutil
-import subprocess
 import threading
 import time
 import uuid
@@ -28,6 +26,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import agent_cli, agent_files, gltf_guard
+from .ai import agent
+from .ai.work import Outside
 from .component_contracts import isolated_contract_payload
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store, file_digest, inspect_glb_meta
@@ -35,7 +35,7 @@ from .store import Problem, Store, file_digest, inspect_glb_meta
 _LOG = logging.getLogger(__name__)
 
 _STATE_LOCK = threading.Lock()
-_ACTIVE_RUNS: dict[str, dict[str, Any]] = {}  # job_id -> {"cancel": Event, "procs": dict[str, Popen]}
+_STOPS: dict[str, threading.Event] = {}  # job_id -> set when it is cancelled
 
 DEFAULT_CONCURRENCY = 3
 MAX_CONCURRENCY = 8
@@ -217,70 +217,22 @@ def _append_timeline(
 # Process lifecycle & cancellation
 # ---------------------------------------------------------------------------
 
-def _terminate_proc(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
-        from .run_program import kill_process_tree
-
-        kill_process_tree(proc)
-        return
-    try:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3.0)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-    except Exception:
-        pass
-    try:
-        proc.kill()
-        proc.wait(timeout=3.0)
-    except Exception:
-        pass
-
-
 def _register_run(job_id: str) -> threading.Event:
     with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.get(job_id)
-        if entry is None:
-            entry = {"cancel": threading.Event(), "procs": {}}
-            _ACTIVE_RUNS[job_id] = entry
-        else:
-            entry["cancel"].clear()
-        return entry["cancel"]
-
-
-def _register_proc(job_id: str, proc_key: str, proc: subprocess.Popen) -> None:
-    with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.setdefault(job_id, {"cancel": threading.Event(), "procs": {}})
-        entry["procs"][proc_key] = proc
-
-
-def _unregister_proc(job_id: str, proc_key: str) -> None:
-    with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.get(job_id)
-        if entry is not None:
-            entry["procs"].pop(proc_key, None)
+        stop = _STOPS.setdefault(job_id, threading.Event())
+        stop.clear()
+        return stop
 
 
 def is_job_cancelled(job_id: str) -> bool:
     with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.get(job_id)
-        return bool(entry and entry["cancel"].is_set())
+        return job_id in _STOPS and _STOPS[job_id].is_set()
 
 
 def cancel_parallel_job(store: Store, job_id: str, job_dir: Path | None = None) -> dict[str, Any]:
-    """Cancel a parallel component job: terminate ALL active component & assembly processes immediately."""
-    procs_to_kill: list[subprocess.Popen] = []
+    """Cancel a parallel component job: every session of its parts and of the assembly ends, with what it started."""
     with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.setdefault(job_id, {"cancel": threading.Event(), "procs": {}})
-        entry["cancel"].set()
-        procs_to_kill = list(entry["procs"].values())
-    for proc in procs_to_kill:
-        _terminate_proc(proc)
+        _STOPS.setdefault(job_id, threading.Event()).set()
     jdir = job_dir or (store.root / "agent_model_jobs" / job_id)
     state = load_parallel_state(jdir)
     if state is not None:
@@ -295,7 +247,7 @@ def cancel_parallel_job(store: Store, job_id: str, job_dir: Path | None = None) 
             state["stage"] = "cancelled"
             state["finishedAt"] = round(time.time(), 3)
             save_parallel_state(jdir, state)
-    return {"ok": True, "jobId": job_id, "terminatedProcesses": len(procs_to_kill)}
+    return {"ok": True, "jobId": job_id}
 
 
 # ---------------------------------------------------------------------------
@@ -371,76 +323,28 @@ def _stage_component_workdir(
 def _run_isolated_cli_process(
     store: Store,
     *,
-    job_id: str,
-    proc_key: str,
     work_dir: Path,
     instruction: str,
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None,
     timeout_s: float,
     cancel_event: threading.Event,
     log_path: Path,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
 ) -> tuple[str | None, str, bool]:
-    """Run one isolated CLI subprocess enforcing the unrestricted gate, `workdir=`, native skills, and cancel.
+    """One session of the agent program in the folder of its part, all it prints in `log_path`.
 
-    Returns what the turn broke off with (None when it ran to its end), its output, and whether time ran out."""
-    # Binding constraint #3: every parallel run passes through the unrestricted CLI gate.
-    agent_cli.require_cli_allowed(store, cli_name)
-    mcp_url, mcp_token = agent_cli.resolve_mcp_connection(store, mcp_port=mcp_port, scope="model_3d")
-    custom_cli = agent_cli.get_cli_settings(store) if cli_name == "custom" else None
-    builder = build_cmd_fn or agent_cli.build_mcp_command
-    cmd, extra_env, temp_cfg = builder(
-        store,
-        cli_name,
-        cli_exe,
-        instruction,
-        work_dir,
-        mcp_url,
-        mcp_token,
-        custom_cli=custom_cli,
-        scope="model_3d",
-        read_dirs=agent_files.read_dirs(store),
-    )
-    env = agent_cli.build_isolated_env(extra=extra_env, cli_name=cli_name)
-    timed_out = False
-    rc = -1
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    Returns what the turn broke off with (None when it ran to its end or was stopped), its output, and whether time ran out."""
+    failure, timed_out = None, False
     try:
-        with log_path.open("w", encoding="utf-8", errors="replace") as log_f:
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(work_dir),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=log_f,
-                stderr=subprocess.STDOUT,
-            )
-            _register_proc(job_id, proc_key, proc)
-            deadline = time.monotonic() + max(5.0, float(timeout_s))
-            while proc.poll() is None:
-                if cancel_event.is_set():
-                    _terminate_proc(proc)
-                    break
-                if time.monotonic() >= deadline:
-                    timed_out = True
-                    _terminate_proc(proc)
-                    break
-                time.sleep(0.1)
-            rc = int(proc.returncode) if proc.returncode is not None else -1
-    finally:
-        _unregister_proc(job_id, proc_key)
-        if temp_cfg is not None:
-            try:
-                temp_cfg.unlink(missing_ok=True)
-            except Exception:
-                pass
-    output_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-    failure = agent_cli.turn_failure(rc, output_text)
-    if failure:
-        failure = tr("本地 {label} 命令行执行失败：{detail}", label=agent_cli.active_cli_label(store, cli_name), detail=failure)
-    return failure, output_text, timed_out
+        agent.run_session(Outside(store, stopped=cancel_event.is_set, program=cli_name), instruction, work_dir, scope="model_3d",
+                          skills="all", seconds=max(5.0, float(timeout_s)), log=log_path)
+    except Problem as exc:
+        if exc.code == "AGENT_TIMEOUT":
+            timed_out = True
+        elif exc.code == "AGENT_FAILED":
+            failure = str(exc)
+        elif exc.code != "TURN_CANCELLED":
+            raise
+    return failure, log_path.read_text(encoding="utf-8", errors="replace"), timed_out
 
 
 def _collect_component_output(
@@ -516,13 +420,10 @@ def run_single_component(
     state: dict[str, Any],
     contract: dict[str, Any],
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None,
     timeout_s: float,
     cancel_event: threading.Event,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
     extra_feedback: str | None = None,
 ) -> dict[str, Any]:
     """Build and verify ONE component in isolation, retrying alone on failure up to `maxAttempts`."""
@@ -559,17 +460,12 @@ def run_single_component(
         try:
             failure, output_text, timed_out = _run_isolated_cli_process(
                 store,
-                job_id=job_id,
-                proc_key=f"comp:{cid}:{cur_attempt}",
                 work_dir=work_dir,
                 instruction=instruction,
                 cli_name=cli_name,
-                cli_exe=cli_exe,
-                mcp_port=mcp_port,
                 timeout_s=timeout_s,
                 cancel_event=cancel_event,
                 log_path=log_path,
-                build_cmd_fn=build_cmd_fn,
             )
             if cancel_event.is_set():
                 agent_files.remove_work_dir(work_dir)
@@ -620,11 +516,8 @@ def run_single_component(
                     asset_id=asset_id,
                     master_path=master_path,
                     cli_name=cli_name,
-                    cli_exe=cli_exe,
-                    mcp_port=mcp_port,
                     timeout_s=timeout_s,
                     cancel_event=cancel_event,
-                    build_cmd_fn=build_cmd_fn,
                 )
                 step_results.update(post.get("stepResults") or {})
                 completed_steps.extend(post.get("completedSteps") or [])
@@ -754,8 +647,6 @@ def run_components_parallel(
     manifest: dict[str, Any],
     state: dict[str, Any],
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None = None,
     concurrency: int | None = None,
     component_timeout_s: float = 900.0,
     resume: bool = False,
@@ -763,7 +654,6 @@ def run_components_parallel(
     feedback_by_component: dict[str, str] | None = None,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
 ) -> dict[str, Any]:
     """Run up to `concurrency` isolated component runs in parallel; queue the rest."""
     # Gate once upfront too so unrestricted CLIs fail fast before spawning threads.
@@ -801,13 +691,10 @@ def run_components_parallel(
                 state=state,
                 contract=contracts_by_id[cid],
                 cli_name=cli_name,
-                cli_exe=cli_exe,
-                mcp_port=mcp_port,
                 timeout_s=component_timeout_s,
                 cancel_event=cancel_event,
                 post_steps_fn=post_steps_fn,
                 run_post_steps=run_post_steps,
-                build_cmd_fn=build_cmd_fn,
                 extra_feedback=feedback_map.get(cid),
             )
 

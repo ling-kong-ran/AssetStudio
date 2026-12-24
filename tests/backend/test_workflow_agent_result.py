@@ -15,7 +15,7 @@ from _workflow_model3d_helpers import run_context
 from blender_env import has_blender
 from stage_quality_helpers import make_box_mesh, write_glb_parts
 
-from core_daemon import agent_cli, agent_files, agent_skills
+from core_daemon import agent_files, agent_skills
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.model3d import agent_step
@@ -114,13 +114,13 @@ def test_inline_build_stays_private_until_explicit_import(store, step):
 
 def test_long_receipt_atomic_write_keeps_temporary_name_short(tmp_path, monkeypatch):
     target = tmp_path / ("glb-" + "a" * 64 + ".json")
-    original = agent_cli.os.replace
+    original = agent_files.os.replace
 
     def replace(src, dst):
         assert src.parent == dst.parent and len(src.name) < len(dst.name)
         original(src, dst)
 
-    monkeypatch.setattr(agent_cli.os, "replace", replace)
+    monkeypatch.setattr(agent_files.os, "replace", replace)
     agent_files._publish_file(target, b"{}")
     assert target.read_bytes() == b"{}"
 

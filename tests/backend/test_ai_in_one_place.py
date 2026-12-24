@@ -65,25 +65,28 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("vfx_model", "channels"),
     ("vfx_model", "chat"),
     ("vfx_model", "net"),
+    # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
+    *((module, file) for file, modules_ in {
+        "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
+        "commands": ("agent_cli", "flow_media/codex", "provider_login"),
+        "events": ("agent_cli", "component_parallel_assembly", "component_steps"),
+        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "flow_media/codex", "mcp_workflows",
+                     "media", "model_critic", "production", "studio_agent", "vfx/design", "workflow/graphs/model_3d",
+                     "workflow/model3d/agent_step", "workflow/model3d/build", "workflow/website_steps", "workflow/workshop_steps"),
+        "work": ("agent_cli", "agent_model_jobs", "component_parallel"),
+    }.items() for module in modules_),
 }
 STILL_TO_MOVE = {
-    ("agent_cli", "core_daemon.run_program"),
-    ("agent_cli", "subprocess"),
-    ("agent_model_jobs", "core_daemon.run_program"),
-    ("agent_model_jobs", "subprocess"),
     ("ai_keys", "httpx"),
     ("ai_keys", "mcp.client"),
     ("blueprint_vision", "subprocess"),
     ("blueprint_vision", "urllib.request"),
-    ("component_parallel", "core_daemon.run_program"),
-    ("component_parallel", "subprocess"),
     ("flow_media/browser", "playwright"),
     ("flow_media/browser", "subprocess"),
     ("flow_media/codex", "subprocess"),
     ("flow_media/provider", "playwright"),
     ("studio_agent", "httpx"),
     ("studio_agent", "urllib.request"),
-    ("workflow/model3d/agent_step", "core_daemon.run_program"),
 }
 
 

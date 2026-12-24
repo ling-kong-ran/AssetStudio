@@ -36,7 +36,7 @@
    }
   },
   "files": {},
-  "limit": 60.0
+  "limit": 60
  },
  "claude": {
   "command": [
@@ -61,7 +61,7 @@
   ],
   "input": "<text>",
   "files": {},
-  "limit": 60.0
+  "limit": 60
  },
  "codex": {
   "command": [
@@ -95,8 +95,10 @@
    "schema.json",
    "--output-last-message",
    "result.json",
-   "<text>"
+   "--",
+   "-"
   ],
+  "input": "<text>",
   "files": {
    "schema.json": {
     "type": "object",
@@ -114,7 +116,7 @@
     "additionalProperties": false
    }
   },
-  "limit": 60.0
+  "limit": 60
  },
  "codex, and a dialogue channel": {
   "command": [
@@ -148,8 +150,10 @@
    "schema.json",
    "--output-last-message",
    "result.json",
-   "<text>"
+   "--",
+   "-"
   ],
+  "input": "<text>",
   "files": {
    "schema.json": {
     "type": "object",
@@ -167,6 +171,6 @@
     "additionalProperties": false
    }
   },
-  "limit": 60.0
+  "limit": 60
  }
 }

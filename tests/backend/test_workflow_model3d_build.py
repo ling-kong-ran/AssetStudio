@@ -109,7 +109,7 @@ class FakeAgent:
     def when(self, needle: str, *replies) -> None:
         self.rules.append((needle, list(replies)))
 
-    def __call__(self, instruction, work_dir, *, cli, scope, timeout, cancel, on_event) -> str:
+    def __call__(self, instruction, work_dir, *, cli, scope, timeout, question=False, guided=True, output_schema=None) -> str:
         work_dir = Path(work_dir)
         call = {
             "instruction": instruction,

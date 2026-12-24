@@ -100,8 +100,9 @@
    "-i",
    "<folder>/study.png",
    "--",
-   "<text>"
+   "-"
   ],
+  "input": "<text>",
   "files": {
    "study.png": "<picture 1600x584>"
   },

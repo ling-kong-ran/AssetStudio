@@ -14,7 +14,7 @@ import pytest
 from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, sfx_judge, studio_agent, vfx_model,
 )
-from core_daemon.ai import channels, image_channels
+from core_daemon.ai import agent, channels, image_channels, programs
 from core_daemon.flow_media import codex
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
@@ -25,8 +25,8 @@ from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec
 # ------------------------------------------------------------------------------------------------ sessions of agent programs
 
 
-def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None, resume=None, skills=("assetstudio-vfx",), limit=600.0) -> str:
-    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="vfx", work_dir_override=folder, turn_id=turn, cancel_event=cancel, resume_id_override=resume, skills=skills, timeout=limit)["reply"]
+def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None, skills=("assetstudio-vfx",), limit=600.0) -> str:
+    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="vfx", work_dir_override=folder, turn_id=turn, cancel_event=cancel, skills=skills, timeout=limit)["reply"]
 
 
 def assistant_session(store, text, *, cli=None, talk=None, cancel=None, limit=600.0) -> str:
@@ -40,7 +40,7 @@ def model_session(text, *, cli=None, files={}, limit=1500.0) -> dict[str, Any]:
 
 def website_session(text, folder, *, cli=None, limit=600.0) -> str:
     """In a step of a run."""
-    return agent_step.run_cli(text, folder, cli=cli, scope="website", timeout=limit, cancel=gates.context().cancel, on_event=None)
+    return agent_step.run_cli(text, folder, cli=cli, scope="website", timeout=limit)
 
 
 def old_job(store, text, picture, *, cli, limit=600.0) -> dict[str, Any]:
@@ -55,7 +55,7 @@ def stop_old_jobs(store) -> None:
 
 def part_of_old_job(store, text, folder, program, *, cli, cancel, limit=600.0) -> tuple[str | None, str, bool]:
     """(what it broke off with, what it printed, whether its time ran out)"""
-    return component_parallel._run_isolated_cli_process(store, job_id="am_1", proc_key="part", work_dir=folder, instruction=text, cli_name=cli, cli_exe=program, mcp_port=None, timeout_s=limit, cancel_event=cancel, log_path=folder / "session.log")
+    return component_parallel._run_isolated_cli_process(store, work_dir=folder, instruction=text, cli_name=cli, timeout_s=limit, cancel_event=cancel, log_path=folder / "session.log")
 
 
 # ------------------------------------------------------------------------------------------------ questions
@@ -121,7 +121,7 @@ def models_of(store, provider) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------------ numbers an engine keeps to
 
-SESSION_PAUSES = (agent_step, "TRANSIENT_PAUSES")  # before another start of a program whose service has hiccuped
+SESSION_PAUSES = (agent, "PAUSES")  # before another start of a program whose service has hiccuped
 
 
 # ------------------------------------------------------------------------------------------------ settings, as the settings page makes them
@@ -141,7 +141,7 @@ def programs_allowed(store, preferred=None, *, custom=None) -> None:
     agent_cli.save_cli_settings(
         store, **({"preferred_cli": preferred} if preferred else {}),
         **({"custom_cli_name": "Mine", "custom_cli_command": custom, "custom_cli_args": "--ask {prompt} --tools {mcp_config}"} if custom else {}),
-        allow_unrestricted={name: True for name in agent_cli.UNRESTRICTED_CLIS})
+        allow_unrestricted={name: True for name in programs.UNRESTRICTED_CLIS})
 
 
 # ------------------------------------------------------------------------------------------------ steps of a run

@@ -1,4 +1,4 @@
-"""An agent CLI whose service hiccups before it did anything is started again (agent_step.run_cli)."""
+"""An agent CLI whose service hiccups before it did anything is started again (ai/agent.py run_session)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
-from core_daemon import agent_cli, run_program
+from core_daemon import run_program
+from core_daemon.ai import agent, commands, events
 from core_daemon.store import Problem
 from core_daemon.workflow.model3d import agent_step
+from other_programs import installed
 
 BAD_GATEWAY = b'error: Eligibility check failed: Post "https://example.invalid/v1:load": Bad Gateway'
 
@@ -26,11 +28,9 @@ def cli(monkeypatch, tmp_path):
 
     def install() -> None:
         """After the demo run finished: it starts a real process of its own."""
-        monkeypatch.setattr(agent_step, "TRANSIENT_PAUSES", (0.0, 0.0, 0.0))
-        monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli: ("antigravity", "agy"))
-        monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
-        monkeypatch.setattr(agent_cli, "build_mcp_command", lambda *a, **k: (["agy"], {}, None))
-        monkeypatch.setattr(agent_cli, "build_isolated_env", lambda **k: {})
+        monkeypatch.setattr(agent, "PAUSES", (0.0, 0.0, 0.0))
+        installed(monkeypatch, "antigravity")
+        monkeypatch.setattr(commands, "build", lambda *a, **k: commands.Command(["agy"]))
         monkeypatch.setattr(run_program, "run", run)
 
     return outcomes, starts, tmp_path, install
@@ -38,7 +38,7 @@ def cli(monkeypatch, tmp_path):
 
 def _call(rt, run_id, work_dir):
     return rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
-        "hi", work_dir, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=None))
+        "hi", work_dir, cli=None, scope="model_3d", timeout=5))
 
 
 def _ready(rt, monkeypatch, counter, install):
@@ -60,9 +60,6 @@ def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter,
     image = work / "concept.png"
     image.write_bytes(b"fixture")
     task = '拆件复核\nCheck the gate & tower\nReturn {"parts": []}'
-    def resolve(store, cli):
-        assert cli == "codex"
-        return cli, "codex.CMD"
 
     def run(cmd, **kwargs):
         assert cmd[cmd.index("--model") + 1] == "gpt-6.3-astra"
@@ -72,11 +69,10 @@ def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter,
         assert kwargs["stdin_bytes"].decode("utf-8").endswith(task)
         return 0, b"OK", b"", False
 
-    monkeypatch.setattr(agent_cli, "resolve_cli", resolve)
-    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
+    installed(monkeypatch, "claude", "codex")
     monkeypatch.setattr(run_program, "run", run)
     assert rt.run_step(run_id, "review", lambda: agent_step.run_cli(
-        task, work, cli="claude", scope="model_3d", timeout=5, cancel=None, on_event=None)) == "OK"
+        task, work, cli="claude", scope="model_3d", timeout=5)) == "OK"
 
 
 def test_a_bad_gateway_before_any_work_is_retried(rt, monkeypatch, counter, cli):
@@ -137,7 +133,7 @@ def test_other_failures_are_not_retried(rt, monkeypatch, counter, cli):
 
 def test_a_session_that_already_used_tools_is_not_started_again(rt, monkeypatch, counter, cli):
     outcomes, starts, work, install = cli
-    monkeypatch.setattr(agent_cli, "extract_output_text", lambda out: ("", ["called build_mesh"], "Bad Gateway"))
+    monkeypatch.setattr(events, "extract_output_text", lambda out: ("", ["called build_mesh"], "Bad Gateway"))
     outcomes += [(1, b"tool output", BAD_GATEWAY)]
     with pytest.raises(Problem):
         _call(rt, _ready(rt, monkeypatch, counter, install), work)
@@ -153,7 +149,7 @@ def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, mon
         {"kind": "message", "text": "```json\n{", "append": True}, {"kind": "message", "text": '"a": 1}', "append": True},
         {"kind": "message", "text": '{"a": 1}'}, {"kind": "thought", "text": "done", "append": True},
     ]
-    monkeypatch.setattr(agent_cli, "parse_stream_line", lambda line: [items[int(line)]])
+    monkeypatch.setattr(events, "parse_stream_line", lambda line: [items[int(line)]])
 
     def run(cmd, **kwargs):
         for index in range(len(items)):
@@ -161,8 +157,6 @@ def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, mon
         return 0, b"OK", b"", False
 
     monkeypatch.setattr(run_program, "run", run)
-    seen = []
-    rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
-        "hi", work, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=seen.append))
-    assert [(i["kind"], i["text"]) for i in seen] == [
-        ("message", "I will build it."), ("tool", "read"), ("thought", "done")]
+    before = len(rt.events(run_id))
+    _call(rt, run_id, work)
+    assert [(e["kind"], e["payload"]["text"]) for e in rt.events(run_id)[before:]] == [("log", "I will build it."), ("tool", "read"), ("log", "done")]

@@ -55,14 +55,14 @@ PROGRAM = {
 }
 REASONS = {"breaks off": "the wheel came off", "gives up": "the wheel came off", "refuses the key": "Invalid API key",
            "asks to wait": "429 Too Many Requests"}
+FAILED, SILENT = "502 AGENT_FAILED", "502 AGENT_SILENT"
 OUTCOMES = {
-    "a session in a workshop":       ("502", "502", "good", "good", "good", "502", "502"),
-    "the assistant with a program":  ("502", "502", "good", "good", "good", "502", "502"),
-    "a session on a website":        ("502", "502", "good", "good", "good", "502", "502 x7"),
-    "a session that builds a model": ("502", "502", *("502 AGENT_NO_MODEL",) * 3, "502", "502 x7"),
-    "a 3D question":                 ("502", "502", *("502 AGENT_BAD_ANSWER x3",) * 3, "502", "502 x7"),
-    "a question to a program":       ("502 AGENT_FAILED", "502 AGENT_FAILED", "502 AGENT_SILENT", "PlannerValidationError", "PlannerValidationError",
-                                      "502 AGENT_FAILED", "502 AGENT_FAILED"),
+    "a session in a workshop":       (FAILED, FAILED, SILENT, "good", "good", FAILED, FAILED),
+    "the assistant with a program":  (FAILED, FAILED, SILENT, "good", "good", FAILED, FAILED),
+    "a session on a website":        (FAILED, FAILED, "good", "good", "good", FAILED, f"{FAILED} x7"),
+    "a session that builds a model": (FAILED, FAILED, *("502 AGENT_NO_MODEL",) * 3, FAILED, f"{FAILED} x7"),
+    "a 3D question":                 (FAILED, FAILED, *("502 AGENT_BAD_ANSWER x3",) * 3, FAILED, f"{FAILED} x7"),
+    "a question to a program":       (FAILED, FAILED, SILENT, "PlannerValidationError", "PlannerValidationError", FAILED, FAILED),
     "a picture of Codex":            ("503 CODEX_VFX_IMAGE",) * 7,
     "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
@@ -130,7 +130,7 @@ def test_a_program_that_fails(asking, place, what, cli):
 
 
 OVER_TIME = {
-    "a session in a workshop": "504", "the assistant with a program": "504", "a session on a website": "504 AGENT_TIMEOUT",
+    "a session in a workshop": "504 AGENT_TIMEOUT", "the assistant with a program": "504 AGENT_TIMEOUT", "a session on a website": "504 AGENT_TIMEOUT",
     "a session that builds a model": "504 AGENT_TIMEOUT", "a 3D question": "504 AGENT_TIMEOUT", "a question to a program": "504 AGENT_TIMEOUT",
     "a picture of Codex": "503 CODEX_VFX_IMAGE", "an older 3D task": "failed", "a part of an older 3D task": "time is up"}
 
@@ -179,7 +179,7 @@ def test_a_step_starts_a_program_again_only_when_it_has_done_nothing(asking, pla
     assert Work(ask).result() == {"parts": []} and len(place.of("program")) == 3
     place.calls.clear()
     place.answer = lambda call: [["say", json.dumps(USED_A_TOOL[cli])], ["complain", "503 Service Unavailable"], ["exit", 1]]
-    assert told(Work(ask).result(), len(place.of("program"))) == "502"
+    assert told(Work(ask).result(), len(place.of("program"))) == FAILED
 
 
 def test_the_pauses_before_a_program_is_started_again():

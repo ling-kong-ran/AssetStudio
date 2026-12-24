@@ -11,17 +11,16 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import (
-    agent_cli, agent_files, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store,
-)
+from core_daemon import agent_cli, agent_files, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store
+from core_daemon.ai import commands, programs
+from core_daemon.ai.skill_files import install_native_skills
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 
 from _skill_versions import install_version
+from other_programs import command, installed, started_instead
 from test_fidelity import _shape, _sheet, _views
-
-MCP_URL = "http://127.0.0.1:4178/mcp?scope=motion"
 
 IN_JOB = {
     "antigravity": ".agents/skills",
@@ -35,7 +34,7 @@ UNSUPPORTED = ("cursor", "copilot", "custom")
 
 
 def _build(cli: str, work_dir: Path):
-    return agent_cli.build_mcp_command(Store(work_dir / "data"), cli, cli, "do it", work_dir, MCP_URL, "tok")
+    return command(cli, work_dir, store=Store(work_dir / "data"))
 
 
 def _skills_of(cli: str, cmd: list[str], work_dir: Path) -> Path:
@@ -59,8 +58,8 @@ def fake_root(tmp_path: Path, monkeypatch) -> Path:
 
 
 def test_table_covers_only_verified_builtin_clis() -> None:
-    assert agent_cli.NATIVE_SKILLS_DIR_BY_CLI == IN_JOB
-    assert set(SUPPORTED) <= set(agent_cli.BUILTIN_CLI_IDS)
+    assert {name: program.skills for name, program in programs.PROGRAMS.items() if program.skills} == IN_JOB
+    assert {*SUPPORTED, *UNSUPPORTED} == set(programs.PROGRAMS)
 
 
 @pytest.mark.parametrize("cli", SUPPORTED)
@@ -80,15 +79,16 @@ def test_supported_cli_gets_skills_in_its_directory(tmp_path: Path, fake_root: P
 
 def test_cli_aliases_are_rejected(tmp_path: Path, fake_root: Path) -> None:
     for alias in ("claude-code", "claude_code", "agy", "cursor-agent"):
-        with pytest.raises(Problem):
-            _build(alias, tmp_path)
+        with pytest.raises(Problem) as unknown:
+            programs.resolve_cli(Store(tmp_path / "data"), alias)
+        assert unknown.value.code == "INVALID_AGENT_CLI"
     _build("codex", tmp_path)
     assert (tmp_path / ".agents" / "skills" / "assetstudio-vfx" / "SKILL.md").is_file()
 
 
 @pytest.mark.parametrize("cli", UNSUPPORTED)
 def test_unsupported_cli_gets_no_skills(tmp_path: Path, fake_root: Path, cli: str) -> None:
-    assert agent_cli.install_native_skills(Store(tmp_path / "data"), cli, tmp_path) is None
+    assert install_native_skills(Store(tmp_path / "data"), cli, tmp_path, "all") is None
     _build(cli, tmp_path)
     for rel in set(IN_JOB.values()):
         assert not (tmp_path / rel / "assetstudio-vfx").exists()
@@ -164,7 +164,7 @@ def test_unwritable_target_raises(tmp_path: Path, fake_root: Path, monkeypatch) 
     try:
         if os.name != "nt" and not (hasattr(os, "geteuid") and os.geteuid() == 0):
             with pytest.raises(OSError):
-                agent_cli.install_native_skills(Store(tmp_path / "data"), "codex", ro)
+                install_native_skills(Store(tmp_path / "data"), "codex", ro, "all")
     finally:
         ro.chmod(stat.S_IRWXU)
 
@@ -176,7 +176,7 @@ def test_copy_error_propagates(tmp_path: Path, fake_root: Path, monkeypatch) -> 
     store = Store(tmp_path / "data")
     monkeypatch.setattr(Path, "write_bytes", fail)
     with pytest.raises(OSError, match="disk full"):
-        agent_cli.install_native_skills(store, "qwen", tmp_path)
+        install_native_skills(store, "qwen", tmp_path, "all")
 
 
 # --- the version in effect ---------------------------------------------------------------
@@ -210,14 +210,13 @@ def job(tmp_path: Path) -> Path:
     return folder
 
 
-def _start(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> dict[str, str]:
+def _start(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | str = "all") -> dict[str, str]:
     """Start a session in `job`; returns the sound skill its CLI finds there."""
     return _read(_folder(store, job, cli, skills) / SFX)
 
 
-def _folder(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> Path:
-    cmd, _env, _cfg = agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", skills=skills)
-    return _skills_of(cli, cmd, job)
+def _folder(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | str = "all") -> Path:
+    return _skills_of(cli, command(cli, job, store=store, skills=skills)[0], job)
 
 
 @pytest.mark.parametrize("cli", SUPPORTED)
@@ -231,12 +230,13 @@ def test_every_cli_gets_the_chapter_as_the_user_changed_it(store: Store, job: Pa
 
 def test_codex_is_told_how_to_read_the_skills_it_lists(store: Store, job: Path) -> None:
     """It lists them with the path of their files, and the tools that could open a file are switched off."""
-    def told(cli: str, **kwargs) -> str:
-        return " ".join(agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", **kwargs)[0])
+    def told(cli: str, *skills: str) -> str:
+        made = commands.build(store, cli, cli, "do it", job, tools=("http://127.0.0.1:4178/mcp", "tok"), skills=skills)
+        return " ".join(made.argv) + (made.stdin or b"").decode()
 
-    assert 'studio_info(action="skill"' in told("codex", skills=(SFX,))
-    assert "studio_info" not in told("codex", workflow_stage="shape"), "no skill is installed for it"
-    assert "studio_info" not in told("claude", skills=(SFX,)), "it reads the files itself"
+    assert 'studio_info(action="skill"' in told("codex", SFX) and "do it" in told("codex", SFX)
+    assert "studio_info" not in told("codex"), "no skill is installed for it"
+    assert "studio_info" not in told("claude", SFX), "it reads the files itself"
 
 
 def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store, job: Path) -> None:
@@ -245,7 +245,7 @@ def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store,
         return cmd[cmd.index(name) + 1]
 
     def start(**kwargs) -> list[str]:
-        return agent_cli.build_mcp_command(store, "claude", "claude", "do it", job, MCP_URL, "tok", **kwargs)[0]
+        return command("claude", job, store=store, **kwargs)[0]
 
     cmd = start()
     plugin = Path(flag("--plugin-dir"))
@@ -256,12 +256,12 @@ def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store,
         "disableBundledSkills": True, "skillOverrides": {"plugin-authoring": "off"}, "disableSkillShellExecution": True}
     # The chapters may be read there, and written nowhere but in the job directory.
     allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
-    assert allowed == ["mcp__assetstudio__*", f"Edit({agent_cli._claude_path_rule(job)}/**)", f"Read({agent_cli._claude_path_rule(plugin)}/**)"]
+    assert allowed == ["mcp__assetstudio__*", f"Edit({commands._claude_path_rule(job)}/**)", f"Read({commands._claude_path_rule(plugin)}/**)"]
 
     cmd = start(skills=(SFX,))
     assert [p.name for p in (Path(flag("--plugin-dir")) / "skills").iterdir()] == [SFX], "a step gets what it declares"
-    for cmd in (start(skills=()), start(workflow_stage="shape")):
-        assert "--plugin-dir" not in cmd and "Skill" not in flag("--tools") and not [a for a in cmd if a.startswith("Read(")]
+    cmd = start(skills=())
+    assert "--plugin-dir" not in cmd and "Skill" not in flag("--tools") and not [a for a in cmd if a.startswith("Read(")]
 
 
 def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: Store, job: Path) -> None:
@@ -388,7 +388,7 @@ def test_a_modelling_chapter_is_found_by_its_own_name_in_the_version_in_effect(s
 # --- every way a session starts ----------------------------------------------------------
 
 def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(store: Store, monkeypatch) -> None:
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
+    installed(monkeypatch, "codex")
     seen = []
 
     def session(cmd, *, cwd, **_):
@@ -413,23 +413,15 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
 
 def test_a_modelling_job_gets_the_skills_as_they_are_in_effect(store: Store, tmp_path: Path, monkeypatch) -> None:
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
-    build, built = agent_model_jobs._build_cli_command, []
-
-    def command(*args, **kwargs):
-        cmd, env, cfg = build(*args, **kwargs)
-        built.append(cmd)
-        return [sys.executable, "-c", "pass"], env, cfg
-
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    starts = started_instead(monkeypatch, "claude", lambda *_: [sys.executable, "-c", "pass"])
     agent_model_jobs.start_job(store, ref_image_path=_sheet(_views(_shape()), tmp_path / "ref.png"), run_async=False)
-    there = _skills_of("claude", built[0], tmp_path) / "assetstudio-modeling"
+    there = _skills_of("claude", starts[0]["made"].argv, tmp_path) / "assetstudio-modeling"
     assert _read(there) == {**_bundled("assetstudio-modeling"), "materials.md": "# My materials\n"}
 
 
-def test_an_agent_that_builds_one_part_gets_the_skills_as_they_are_in_effect(store: Store, job: Path, tmp_path: Path) -> None:
+def test_an_agent_that_builds_one_part_gets_the_skills_as_they_are_in_effect(store: Store, job: Path, tmp_path: Path, monkeypatch) -> None:
+    started_instead(monkeypatch, "codex", lambda *_: [sys.executable, "-c", "pass"])
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
     component_parallel._run_isolated_cli_process(
-        store, job_id="job", proc_key="part", work_dir=job, instruction="build", cli_name="codex", cli_exe=sys.executable,
-        mcp_port=None, timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "part.log")
+        store, work_dir=job, instruction="build", cli_name="codex", timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "part.log")
     assert _read(job / ".agents" / "skills" / "assetstudio-modeling")["materials.md"] == "# My materials\n"

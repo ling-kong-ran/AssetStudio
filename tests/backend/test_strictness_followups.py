@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, agent_skills, image_limits, live_turns, local_reconstruction, motion_doc, motion_edit, motion_library,
+    agent_skills, image_limits, live_turns, local_reconstruction, motion_doc, motion_edit, motion_library,
     production, publish, reference_jobs, references, scene_runtime, scenes, sfx_engine, sfx_sources, skill_store,
     vfx_textures,
 )
@@ -272,18 +273,18 @@ def test_the_missing_parts_of_a_skill_are_named_down_to_the_section():
 def test_a_session_that_cannot_be_written_goes_on_and_says_so_once(tmp_path, monkeypatch):
     store = Store(tmp_path)
     turn, _cancel = live_turns.create(scope="vfx", prompt="x", store=store)
-    real = agent_cli.os.replace
+    real = os.replace
 
     def full(*_args):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(agent_cli.os, "replace", full)
+    monkeypatch.setattr(os, "replace", full)
     for text in ("one", "two"):
         live_turns.append_event(turn["id"], "status", text)
     events = [e["text"] for e in live_turns.get(turn["id"], store=store)["events"]]
     assert "one" in events and "two" in events
     assert len([e for e in events if "No space left" in e]) == 1
-    monkeypatch.setattr(agent_cli.os, "replace", real)
+    monkeypatch.setattr(os, "replace", real)
     live_turns.append_event(turn["id"], "status", "three")
     saved = json.loads((store.root / "agent_turns" / turn["id"] / "turn.json").read_text(encoding="utf-8"))
     assert saved["events"][-1]["text"] == "three"

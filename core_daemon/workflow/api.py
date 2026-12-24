@@ -535,6 +535,7 @@ class _LibraryEditSession:
     def __init__(self, store, folder: Path):
         self.store, self.folder = store, folder
         self.cancel = threading.Event()
+        self.program = None
 
     def new_dir(self) -> Path:
         return self.folder

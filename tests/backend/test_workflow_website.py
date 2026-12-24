@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import io
+import sys
 import threading
 import time
 from pathlib import Path
@@ -14,7 +15,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_skills, i18n, provider_login, run_program, website_task
+from core_daemon import agent_cli, agent_skills, i18n, provider_login, website_task
+from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
@@ -23,6 +25,7 @@ from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 from joint_fixtures import box, chest, write_glb
+from other_programs import installed, started_instead
 from scripted_websites import Websites, fetch, websites  # noqa: F401  (fixture)
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
@@ -201,6 +204,7 @@ def test_the_last_words_of_an_agent_that_did_not_finish_reach_the_person_and_the
 
     def silent(visit):
         earlier.append(visit.act("task")["earlier"])
+        visit.says = ""
 
     sites.script = [lambda _visit: "I looked around.\n\nThe list is empty.", dies, silent, lambda _visit: "x" * 1000]
     run_id = start(rt)
@@ -534,26 +538,17 @@ def test_every_task_has_a_short_id_of_its_own(one, other) -> None:
 
 
 def test_the_program_gets_the_page_and_nothing_else(rt, monkeypatch, tmp_path) -> None:
-    seen: dict = {}
-
-    def command(store, name, exe, instruction, work_dir, url, token, **options):
-        seen.update(options, name=name, instruction=instruction)
-        return ["mock"], {}, None
-
-    class Ctx:
-        store, records, root_run_id, node_id = rt.store, rt.records, "none", "generate"
-
-        def spend(self, *_): ...
-
-    monkeypatch.setattr(agent_cli, "website_cli", lambda store, cli: ("claude", "mock"))
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *a: pytest.fail("not every program can work on a website"))
-    monkeypatch.setattr(agent_cli, "build_mcp_command", command)
-    monkeypatch.setattr(run_program, "run", lambda *a, **k: (
-        0, b'{"type":"result","is_error":false,"result":"done"}', b"", False))
-    token = gates.set_context(Ctx())
+    starts = started_instead(monkeypatch, "claude", lambda *_: [
+        sys.executable, "-c", """print('{"type":"result","is_error":false,"result":"done"}')"""])
+    token = gates.set_context(Outside(rt.store))
     try:
-        assert agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=5, cancel=None, on_event=None) == "done"
+        assert agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=60) == "done"
+        installed(monkeypatch, "gemini")
+        with pytest.raises(Problem) as unfit:
+            agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=60)
     finally:
         gates.reset_context(token)
-    # With this scope `build_mcp_command` gives it the page and nothing else.
-    assert (seen["name"], seen["instruction"], seen["scope"], seen["workflow_stage"]) == ("claude", "go", "website", None)
+    # With this scope `commands.build` gives it the page and nothing else.
+    start, = starts
+    assert (start["cli"], start["text"], start["scope"], start["skills"]) == ("claude", "go", "website", ())
+    assert unfit.value.code == "AGENT_CLI_NOT_FOR_WEBSITES", "not every program can work on a website"

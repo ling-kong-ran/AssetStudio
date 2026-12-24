@@ -13,13 +13,14 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon import concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
 from core_daemon.ai import channels, image_channels
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from image_channel import channel, flow
+from other_programs import installed
 
 
 def _png_bytes(im: Image.Image) -> bytes:
@@ -267,7 +268,7 @@ def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
 
 def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+    installed(monkeypatch)
     store = Store(tmp_path)
     picture = tmp_path / "crate.png"
     Image.new("RGB", (1024, 1024), "white").save(picture)

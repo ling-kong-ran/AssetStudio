@@ -91,6 +91,7 @@
    "web_search=\"disabled\"",
    "-C",
    "<folder>",
+   "--",
    "-"
   ],
   "input": "<text>",

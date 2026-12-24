@@ -1,7 +1,6 @@
 """Tests for strict per-component isolation, workdir= URL, scratch cleanup order, and unrestricted CLI gate."""
 from __future__ import annotations
 
-import sys
 import urllib.parse
 from pathlib import Path
 
@@ -14,13 +13,13 @@ from core_daemon.store import Problem, Store
 from _component_parallel_helpers import (
     make_box_glb,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import started_instead
 
 
-def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> None:
+def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_iso_00001111"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -43,6 +42,7 @@ def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> 
             for i in range(4)
         ],
     )
+    started_instead(monkeypatch, "claude", fake)
     decision = component_contracts.decide_parallel_mode(manifest, setting_mode="auto")
     state = component_parallel.init_parallel_state(job_dir, manifest, decision=decision, concurrency=2)
 
@@ -53,11 +53,9 @@ def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> 
         manifest=manifest,
         state=state,
         cli_name="claude",
-        cli_exe=sys.executable,
         concurrency=2,
         component_timeout_s=30.0,
         run_post_steps=False,
-        build_cmd_fn=patched_builder(fake),
     )
 
     assert all(row["state"] == "done" for row in state["components"].values())
@@ -139,6 +137,5 @@ def test_unrestricted_cli_refused_unless_explicitly_allowed(tmp_path: Path) -> N
                 manifest=manifest,
                 state=state,
                 cli_name=unrestricted,
-                cli_exe=sys.executable,
             )
         assert err.value.code == "AGENT_CLI_UNRESTRICTED"

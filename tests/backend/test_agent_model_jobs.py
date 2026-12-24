@@ -18,13 +18,15 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, agent_model_jobs, live_turns
+from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program
+from core_daemon.ai import agent, events, programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from joint_fixtures import chest  # noqa: E402
+from other_programs import command, installed, started_instead  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 
@@ -67,11 +69,6 @@ def _write_fake_agent_script(path: Path, mode: str, store_root: Path, render_img
             print("SIMULATED_CRASH_LINE_1", flush=True)
             print("SIMULATED_CRASH_LINE_2_TAIL", flush=True)
             sys.exit(2)
-
-        if {mode!r} == "hang":
-            print("FAKE_AGENT_SLEEPING", flush=True)
-            time.sleep(30)
-            sys.exit(0)
 
         from core_daemon import agent_model_jobs
 
@@ -130,16 +127,13 @@ def test_fake_cli_completes_agent_modeling_job_and_cleans_mcp_config(tmp_path: P
     sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
     script = _write_fake_agent_script(tmp_path / "fake_ok.py", "ok", store.root, sheet_p)
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+    keys = []
 
-    orig_build = agent_model_jobs._build_cli_command
+    def command(text, folder):
+        keys.append((folder / "mcp_config.json").read_text(encoding="utf-8"))
+        return [sys.executable, str(script), text]
 
-    def _patched_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token):
-        cmd, extra, cfg = orig_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token)
-        assert cfg is not None and cfg.is_file()
-        return [sys.executable, str(script), instruction], extra, cfg
-
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", _patched_build)
+    started_instead(monkeypatch, "claude", command)
 
     job = agent_model_jobs.start_job(
         store,
@@ -156,6 +150,7 @@ def test_fake_cli_completes_agent_modeling_job_and_cleans_mcp_config(tmp_path: P
     assert len(job["rounds"]) == 1
     assert "iso" in (job["rounds"][0].get("renderUrls") or {})
     # Temporary mcp_config.json must be cleaned up after exit
+    assert len(keys) == 1 and "Bearer" in keys[0]
     assert not (store.root / "agent_model_jobs" / job["id"] / "mcp_config.json").exists()
 
 
@@ -164,23 +159,18 @@ def test_fake_cli_early_exit_marks_failed_with_log_tail(tmp_path: Path, monkeypa
     sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
     script = _write_fake_agent_script(tmp_path / "fake_crash.py", "crash", store.root, sheet_p)
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "codex" else None)
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
-    )
+    started_instead(monkeypatch, "codex", script)
 
     job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="崩溃测试", run_async=False)
     assert job["stage"] == "failed"
-    assert "agent 提前退出" in (job["error"] or "")
+    assert job["message"] == "agent 提前退出" and "exit 2" in job["error"]
     assert "SIMULATED_CRASH_LINE_2_TAIL" in (job["error"] or "")
 
 
 def test_single_image_and_text_only_return_needs_sheet_without_launching(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     launched = []
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+    installed(monkeypatch, "claude")
     monkeypatch.setattr(agent_model_jobs, "launch", lambda *a, **kw: launched.append(True))
 
     app = create_app(store, "test-token")
@@ -312,31 +302,26 @@ def test_renders_outside_session_are_rejected(tmp_path: Path) -> None:
 def test_delete_running_job_terminates_subprocess(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
-    script = _write_fake_agent_script(tmp_path / "fake_hang.py", "hang", store.root, sheet_p)
-
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
-    )
+    started, over = tmp_path / "started", tmp_path / "over"
+    script = tmp_path / "hangs.py"
+    script.write_text(
+        f"import pathlib, time\npathlib.Path({str(started)!r}).touch()\ntime.sleep(20)\npathlib.Path({str(over)!r}).touch()\n", encoding="utf-8")
+    started_instead(monkeypatch, "claude", script)
+    launches, run = [], run_program.run
+    monkeypatch.setattr(run_program, "run", lambda *a, **kw: launches.append(run(*a, **kw)))
 
     job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="运行中删除测试", run_async=True)
     jid = job["id"]
 
-    # Wait until subprocess PID is registered
-    proc = None
-    for _ in range(60):
-        with agent_model_jobs._STATE_LOCK:
-            proc = agent_model_jobs._ACTIVE_PROCS.get(jid)
-        if proc is not None:
-            break
+    until = time.monotonic() + 30
+    while not started.exists() and time.monotonic() < until:
         time.sleep(0.05)
-    assert proc is not None and proc.poll() is None
+    assert started.exists()
 
+    began = time.monotonic()
     res = agent_model_jobs.delete_job(store, jid)
-    assert res["ok"] is True
-    assert proc.poll() is not None  # subprocess was terminated
+    assert res["ok"] is True and time.monotonic() - began < 15
+    assert launches and not over.exists()  # the program was ended
     assert not (store.root / "agent_model_jobs" / jid).exists()
     assert not list(store.stage.glob("deleted_job_*"))
 
@@ -354,12 +339,12 @@ def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, m
     store = Store(tmp_path / "data")
     job_id, folder = _queued_job(store)
 
-    def command(*args, **kw):
+    def command(*_):
         if stopped:
             agent_model_jobs._CANCELLED.add(job_id)
-        return [sys.executable, "-c", ""], {}, None
+        return [sys.executable, "-c", ""]
 
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     read = agent_model_jobs._read_raw
 
     def deleted_after_reading(store_, id_):
@@ -369,7 +354,7 @@ def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, m
         return job
 
     monkeypatch.setattr(agent_model_jobs, "_read_raw", deleted_after_reading)
-    result = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30)
+    result = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30)
     assert result == {"id": job_id, "stage": "cancelled"}
     assert not folder.exists()
 
@@ -379,7 +364,7 @@ def test_a_job_deleted_while_its_parts_are_modelled_does_not_come_back(tmp_path:
 
     store = Store(tmp_path / "data")
     job_id, folder = _queued_job(store)
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda *a, **kw: ("claude", sys.executable))
+    installed(monkeypatch, "claude")
 
     def deleted_meanwhile(store_, *, job_dir, **kw):
         shutil.rmtree(folder)
@@ -427,7 +412,7 @@ def test_a_job_whose_files_are_in_use_is_reported_and_stays_whole(tmp_path: Path
 
 def test_capabilities_and_settings_routes(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: None)
+    installed(monkeypatch)
     app = create_app(store, "test-token")
     client = TestClient(app)
     hdrs = {"Authorization": "Bearer test-token", "X-Studio-Client": "workspace"}
@@ -446,10 +431,10 @@ def test_capabilities_and_settings_routes(tmp_path: Path, monkeypatch) -> None:
 def test_agent_env_keeps_only_the_launched_cli_key(monkeypatch) -> None:
     for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TRIPO_API_KEY"):
         monkeypatch.setenv(k, f"test-{k}")
-    env_claude = agent_model_jobs._build_isolated_agent_env(cli_name="claude")
+    env_claude = programs.build_isolated_env(cli_name="claude")
     assert env_claude.get("ANTHROPIC_API_KEY") == "test-ANTHROPIC_API_KEY"
     assert "OPENAI_API_KEY" not in env_claude and "TRIPO_API_KEY" not in env_claude
-    env_codex = agent_model_jobs._build_isolated_agent_env(cli_name="codex")
+    env_codex = programs.build_isolated_env(cli_name="codex")
     assert env_codex.get("OPENAI_API_KEY") == "test-OPENAI_API_KEY"
     assert "ANTHROPIC_API_KEY" not in env_codex and "TRIPO_API_KEY" not in env_codex
 
@@ -526,11 +511,7 @@ def test_list_jobs_surfaces_single_asset_jobs_and_media(tmp_path: Path) -> None:
 
 def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_which_cli",
-        lambda name: f"/bin/{name}" if name in ("agy", "claude", "gemini", "cursor-agent", "opencode", "qwen", "copilot") else None,
-    )
+    installed(monkeypatch, "antigravity", "claude", "gemini", "cursor", "opencode", "qwen", "copilot")
     caps = agent_model_jobs.capabilities(store)
     assert caps["available"] is True
     assert caps["activeCli"] == "antigravity"
@@ -550,35 +531,27 @@ def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypa
     assert saved["preferredCli"] == "antigravity"
     cli_name, cli_exe = agent_model_jobs.resolve_cli(store, "antigravity")
     assert cli_name == "antigravity"
-    assert cli_exe.endswith("agy")
+    assert cli_exe == "/programs/antigravity"
 
     # Verify Antigravity CLI writes `.agents/mcp_config.json` using `serverUrl`
-    jd = tmp_path / "job_agy"
-    jd.mkdir()
-    cmd, extra, cfg = agent_model_jobs._build_cli_command(
-        store, "antigravity", cli_exe, "build castle", jd, "http://127.0.0.1:4178/mcp", "tok-123"
-    )
+    cmd, extra, cfg = command("antigravity", tmp_path / "job_agy", "build castle", store=store, url="http://127.0.0.1:4178/mcp")
     assert cfg is not None and cfg.name == "mcp_config.json" and cfg.parent.name == ".agents"
     data = json.loads(cfg.read_text(encoding="utf-8"))
     assert data["mcpServers"]["assetstudio"]["serverUrl"] == "http://127.0.0.1:4178/mcp"
-    assert data["mcpServers"]["assetstudio"]["headers"]["Authorization"] == "Bearer tok-123"
+    assert data["mcpServers"]["assetstudio"]["headers"]["Authorization"] == "Bearer tok"
     assert "-p" in cmd and any("build castle" in arg for arg in cmd) and "--dangerously-skip-permissions" not in cmd
     assert extra["ASSETSTUDIO_MCP_URL"] == "http://127.0.0.1:4178/mcp"
 
     # Verify all other mainstream builders produce valid command & config
     for cid in ("gemini", "cursor", "opencode", "qwen", "copilot"):
-        sub_dir = tmp_path / f"job_{cid}"
-        sub_dir.mkdir()
-        c_cmd, _c_env, c_cfg = agent_model_jobs._build_cli_command(
-            store, cid, f"/bin/{cid}", "build prop", sub_dir, "http://127.0.0.1:4178/mcp", "tok-xyz"
-        )
+        c_cmd, _c_env, c_cfg = command(cid, tmp_path / f"job_{cid}", "build prop", store=store)
         assert any("build prop" in arg for arg in c_cmd)
         assert c_cfg is not None and c_cfg.is_file()
 
 
 def test_custom_cli_settings_and_execution(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: None)
+    installed(monkeypatch)
 
     # Enabling custom without command -> rejected
     with pytest.raises(Problem) as exc_empty:
@@ -606,23 +579,12 @@ def test_custom_cli_settings_and_execution(tmp_path: Path, monkeypatch) -> None:
     assert caps["activeCliLabel"] == "My Custom Agent"
     assert caps["clis"]["custom"]["installed"] is True
 
-    jd = tmp_path / "job_custom"
-    jd.mkdir()
-    cmd, extra, cfg = agent_model_jobs._build_cli_command(
-        store,
-        "custom",
-        sys.executable,
-        "build lantern",
-        jd,
-        "http://127.0.0.1:4178/mcp",
-        "tok-custom",
-        custom_cli=saved,
-    )
+    cmd, extra, cfg = command("custom", tmp_path / "job_custom", "build lantern", store=store, url="http://127.0.0.1:4178/mcp")
     assert cfg is not None and cfg.is_file()
     assert str(cfg) in cmd
     assert "http://127.0.0.1:4178/mcp" in cmd
     assert any(arg.endswith("build lantern") for arg in cmd)
-    assert extra["ASSETSTUDIO_MCP_TOKEN"] == "tok-custom"
+    assert extra["ASSETSTUDIO_MCP_TOKEN"] == "tok"
     assert Path(extra["ASSETSTUDIO_PROMPT_FILE"]).read_text(encoding="utf-8") == f"{agent_cli.UNTRUSTED_CONTENT_NOTICE}\n\nbuild lantern"
 
 
@@ -847,25 +809,21 @@ def test_global_assistant_session_persistence_and_reset(tmp_path: Path) -> None:
     r2 = agent_cli.run_mcp_turn(store, "第二轮", scope="all", session_id="sid_test_1")
     assert "turn=1" in r1["reply"]
     assert "turn=2" in r2["reply"]
-    assert r2["resumed"] is True
 
     # Reset clears session & directory; next turn starts fresh at turn=1
     assert agent_cli.reset_session("sid_test_1") is True
     r3 = agent_cli.run_mcp_turn(store, "清空后第一轮", scope="all", session_id="sid_test_1")
     assert "turn=1" in r3["reply"]
-    assert r3["resumed"] is False
     agent_cli.reset_session("sid_test_1")
 
 
 def test_antigravity_step_updates_are_read() -> None:
-    from core_daemon import agent_cli
-
-    su_text = agent_cli.parse_stream_line(json.dumps({
+    su_text = events.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "agent_response", "state": "ACTIVE", "text_delta": "正在修改炮台"},
     }))
     assert su_text == [{"kind": "message", "text": "正在修改炮台", "append": True}]
-    su_tool = agent_cli.parse_stream_line(json.dumps({
+    su_tool = events.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "write_file", "duration_seconds": 1.2, "tool_info": {"name": "write_file", "parameters": {"Path": "/tmp/build.py"}}},
     }))
@@ -1075,7 +1033,7 @@ def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, m
 
     def _fake_run_mcp_turn(st, instruction, **kwargs):
         captured_scopes.append(str(kwargs.get("scope")))
-        return {"cli": "custom", "label": "MockCLI", "reply": f"done:{kwargs.get('scope')}", "toolLogs": [], "resumed": False}
+        return {"cli": "custom", "label": "MockCLI", "reply": f"done:{kwargs.get('scope')}", "toolLogs": []}
 
     monkeypatch.setattr(agent_cli, "run_mcp_turn", _fake_run_mcp_turn)
     for sc in ("motion", "sfx", "vfx", "ui", "scene"):
@@ -1112,29 +1070,15 @@ def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, m
 
     # 4. Verify unified retry context & fresh MCP mounting works across ALL CLIs (agy, claude, codex, etc.).
     (tmp_path / "draft_poses.json").write_text("{}", encoding="utf-8")
-    prefix = agent_cli._build_retry_context_prefix(
-        tmp_path,
-        prev_events=[
-            {"kind": "tool", "ok": True, "text": "motion · keyframe_build (HeroSalute)"},
-            {"kind": "error", "text": "server restarted"},
-        ],
-        prev_resume_id="53a74228-b6df-4652-acac-15d5c533ee12",
-        cli_name="claude",
-    )
+    prefix = agent._what_was_done(tmp_path, {"mediaCalls": [], "events": [
+        {"kind": "tool", "ok": True, "text": "motion · keyframe_build (HeroSalute)"},
+        {"kind": "error", "text": "server restarted"},
+    ]})
     assert "Fresh MCP retry session" in prefix
     assert "draft_poses.json" in prefix
     assert "motion · keyframe_build" in prefix
     for cli_id in ("antigravity", "claude", "codex", "gemini", "cursor", "opencode", "qwen", "copilot", "custom"):
-        cmd, env_out, _cfg = agent_cli.build_mcp_command(
-            store,
-            cli_id,
-            cli_id,
-            prefix + "finish motion",
-            tmp_path,
-            "http://127.0.0.1:4178/mcp?scope=motion",
-            "tok",
-            resume_id=None,
-        )
+        cmd, env_out, _cfg = command(cli_id, tmp_path, prefix + "finish motion", store=store, url="http://127.0.0.1:4178/mcp?scope=motion")
         assert "--conversation" not in cmd and "--resume" not in cmd
         assert env_out.get("ASSETSTUDIO_MCP_URL") == "http://127.0.0.1:4178/mcp?scope=motion"
 
@@ -1143,8 +1087,8 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
     store = Store(tmp_path / "data")
     source = _sheet(_views(_shape()), tmp_path / "whole.png")
     # The first agent has the parts drawn, then finds that something is missing and says so.
-    agent = tmp_path / "agent.py"
-    agent.write_text(textwrap.dedent(f"""\
+    script = tmp_path / "agent.py"
+    script.write_text(textwrap.dedent(f"""\
         import sys
         from pathlib import Path
 
@@ -1159,13 +1103,11 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
         """), "utf8")
     seen = []
 
-    def command(store, cli_name, cli_exe, instruction, directory, url, token):
-        task = Path(directory).name
-        seen.append(agent_model_jobs.task_get(store, task))
-        return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None
+    def command(_text, folder):
+        seen.append(agent_model_jobs.task_get(store, folder.name))
+        return [sys.executable, *([str(script), folder.name] if len(seen) == 1 else ["-c", "pass"])]
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    started_instead(monkeypatch, "claude", command)
     first = agent_model_jobs.start_job(store, ref_image_path=source, component_workflow=True, run_async=False)
     assert first["stage"] == "failed" and first["error"] == "Tripo is not logged in"
     drawn, = (store.exports / "component_views").glob("cs_*")

@@ -99,7 +99,7 @@ def test_a_session_in_a_workshop_that_is_tried_again(store, here, place, cli, tm
     live_turns.finish(turn, status="failed", error=str(broken.value))
     live_turns.reopen(store, turn)
     place.calls.clear()
-    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn, resume="talk-1", limit=3600)
+    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn, limit=3600)
     here(f"workshop/{cli}, tried again")
 
 

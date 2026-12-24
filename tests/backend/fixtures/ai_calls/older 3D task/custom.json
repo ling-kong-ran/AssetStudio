@@ -60,10 +60,9 @@
    },
    "stage": "launching",
    "progress": 5,
-   "message": "custom 已启动（PID <number>），等待领取任务…",
+   "message": "custom 已启动，等待领取任务…",
    "agent": {
     "cli": "custom",
-    "pid": "<number>",
     "log": "agent.log",
     "startedAt": "<number>"
    },
@@ -89,11 +88,11 @@
     "assetstudio": {
      "type": "http",
      "url": "http://127.0.0.1:4178/mcp?run=app&runKey=<runKey>&scope=model_3d&project=<project>&workdir=<folder>",
-     "serverUrl": "http://127.0.0.1:4178/mcp?run=app&runKey=<runKey>&scope=model_3d&project=<project>&workdir=<folder>",
      "headers": {
       "Authorization": "Bearer <token>",
       "X-AssetStudio-Scope": "model_3d"
-     }
+     },
+     "serverUrl": "http://127.0.0.1:4178/mcp?run=app&runKey=<runKey>&scope=model_3d&project=<project>&workdir=<folder>"
     }
    }
   },

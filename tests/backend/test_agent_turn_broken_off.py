@@ -11,9 +11,8 @@ import time
 
 import pytest
 
-from core_daemon import (
-    agent_cli, component_parallel, component_parallel_assembly, component_steps, run_program,
-)
+from core_daemon import agent_cli, component_parallel, component_parallel_assembly, component_steps, run_program
+from core_daemon.ai.events import turn_failure
 from core_daemon.store import Problem, Store
 
 HALF = "The hull is built, the turret comes next."
@@ -63,7 +62,7 @@ WHOLE = {
 @pytest.mark.parametrize("case", BROKEN)
 def test_a_broken_off_turn_is_told_with_its_reason_and_the_last_words(case):
     code, out, err, reason = BROKEN[case]
-    told = agent_cli.turn_failure(code, out, err)
+    told = turn_failure(code, out, err)
     assert reason in told
     if HALF[:20] in out:
         assert HALF in told
@@ -71,7 +70,7 @@ def test_a_broken_off_turn_is_told_with_its_reason_and_the_last_words(case):
 
 @pytest.mark.parametrize("case", WHOLE)
 def test_an_error_on_the_way_does_not_fail_a_turn_that_ended_well(case):
-    assert agent_cli.turn_failure(0, WHOLE[case], "a warning on stderr") is None
+    assert turn_failure(0, WHOLE[case], "a warning on stderr") is None
 
 
 @pytest.fixture
@@ -167,10 +166,8 @@ def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):
         import json
         print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "model unavailable", "response": "half"}}))
     """)
-    name, exe = agent_cli.resolve_cli(store, None)
     failure, _, timed_out = component_parallel._run_isolated_cli_process(
-        store, job_id="job", proc_key="part", work_dir=tmp_path, instruction="build", cli_name=name, cli_exe=exe, mcp_port=None,
-        timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
+        store, work_dir=tmp_path, instruction="build", cli_name="custom", timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
     assert "model unavailable" in failure and not timed_out
 
 
@@ -183,7 +180,7 @@ def test_a_check_of_a_part_that_breaks_off_is_no_pass(store, tmp_path, monkeypat
     monkeypatch.setattr(component_steps, "_run_isolated_cli_process", broken_off)
     result = component_steps._run_fresh_step(
         store, step={"id": "component_review"}, job_id="job", contract={"id": "lid"}, out_dir=tmp_path, master_path=tmp_path / "none.glb",
-        prior_results={}, cli_name="claude", cli_exe="claude", mcp_port=None, timeout_s=60, cancel_event=threading.Event())
+        prior_results={}, cli_name="claude", timeout_s=60, cancel_event=threading.Event())
     assert result == {"ok": False, "issues": ["model unavailable"]}
 
 
@@ -198,4 +195,4 @@ def test_a_review_of_the_assembly_that_breaks_off_is_no_pass(store, tmp_path, mo
     with pytest.raises(Problem, match="model unavailable"):
         assembly.run_assembly_with_sendback(
             store, job_id="job", job_dir=tmp_path, manifest={"components": []}, state={"assembly": {}, "components": {}},
-            cli_name="claude", cli_exe="claude")
+            cli_name="claude")

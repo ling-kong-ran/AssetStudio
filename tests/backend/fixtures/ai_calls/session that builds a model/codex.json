@@ -30,6 +30,12 @@
   "web_search=\"disabled\"",
   "-C",
   "<folder>",
+  "-c",
+  "mcp_servers.assetstudio.url=\"http://127.0.0.1:4178/mcp?run=app&runKey=<runKey>&scope=model_3d&project=<project>&workdir=<folder>\"",
+  "-c",
+  "mcp_servers.assetstudio.bearer_token_env_var=\"ASSETSTUDIO_MCP_TOKEN\"",
+  "-c",
+  "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
   "-i",
   "<folder>/concept.png",
   "--",
@@ -78,5 +84,5 @@
    "name": "crate"
   }
  },
- "limit": 1500.0
+ "limit": 1500
 }

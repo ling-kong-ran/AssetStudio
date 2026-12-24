@@ -1,4 +1,4 @@
-"""The only place where a workflow node starts an Agent CLI.
+"""How a workflow node has an agent program answer or build.
 
 `ask_json` is a short session that answers with a JSON file, `build_glb` a long one with the AssetStudio MCP that leaves
 a model and its script. Both go through `run_cli`, which tests replace.
@@ -7,16 +7,15 @@ a model and its script. Both go through `run_cli`, which tests replace.
 from __future__ import annotations
 
 import hashlib
-import inspect
 import json
 import logging
-import re
 import shutil
 import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from ... import agent_cli, agent_files, agent_skills, planner, run_program
+from ... import agent_files, agent_skills, planner
+from ...ai import agent, programs
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, packs
@@ -25,14 +24,6 @@ from . import json_splice
 logger = logging.getLogger(__name__)
 
 MAX_REPEATS = 2
-# A CLI that fails before doing anything because its service hiccuped is started again after these pauses (seconds).
-# Patient on purpose, about 18 minutes: giving up costs the part one of its few attempts although nothing was tried.
-TRANSIENT_PAUSES = (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
-_TRANSIENT = re.compile(
-    r"bad gateway|service unavailable|gateway time-?out|too many requests|rate.?limit|overloaded|"
-    r"temporarily unavailable|econnreset|connection reset|eligibility check failed|\b(?:429|502|503|504)\b",
-    re.IGNORECASE,
-)
 NOTES_FILE = "notes.md"
 
 
@@ -151,22 +142,6 @@ def _unwrap(reply: str) -> dict[str, Any]:
         raise ValueError(f"the answer is not a JSON object ({exc})") from exc
 
 
-def _tokens(stdout: str) -> int:
-    """Largest total of a `usage` block in the stream, 0 when the CLI reports none."""
-    best = 0
-    for raw in stdout.splitlines():
-        if '"usage"' not in raw:
-            continue
-        try:
-            event = json.loads(raw.strip())
-        except ValueError:
-            continue
-        usage = event.get("usage") or (event.get("message") or {}).get("usage") or {}
-        if isinstance(usage, dict):
-            best = max(best, sum(int(v) for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int)))
-    return best
-
-
 def run_input(ctx: Any) -> dict[str, Any]:
     """What the run was started with. Every child, recovery and fresh review keeps to the program chosen there."""
     root = ctx.records.run(ctx.root_run_id) if getattr(ctx, "root_run_id", None) else None
@@ -180,123 +155,25 @@ def run_cli(
     cli: str | None,
     scope: str,
     timeout: float,
-    cancel: threading.Event | None,
-    on_event: Callable[[dict[str, Any]], None] | None,
-    syntax_only: bool = False,
+    question: bool = False,
+    guided: bool = True,
     output_schema: dict[str, Any] | None = None,
     done: threading.Event | None = None,
 ) -> str:
-    """Start the CLI in `work_dir` with the AssetStudio MCP and return its final text. `done`: set when its work is accepted, so
-    that a program which then does not exit is ended."""
+    """One session of the run's program in `work_dir`, its final text. `guided`: a session on the model starts with what the step
+    declares it has to know. The rest is as in `agent.run_session`."""
     ctx: Any = gates.context()
-    store = ctx.store
-    options = run_input(ctx)
-    choose = agent_cli.website_cli if scope == "website" else agent_cli.resolve_cli  # not every program can work on a website
-    cli_name, cli_exe = choose(store, options.get("cli") or cli)
-    model = options.get("cliModel") if cli_name == "codex" else None
-    if model:
-        ctx.log(f"Codex CLI · {model}")
-    mcp_url, mcp_token = agent_cli.resolve_mcp_connection(store, scope=scope)
-    settings = agent_cli.get_cli_settings(store) if cli_name == "custom" else None
-    stage = getattr(ctx, "node_id", "") if scope == "model_3d" else ""
-    if syntax_only:
-        stage = "json_correction"
-    elif stage:
-        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, *ctx.skills(), work_dir))
-        if guidance:
-            instruction = guidance + "\n\n" + instruction
-        # Some CLIs can only see the prompt and images. Pass validated documents as
-        # data, without requiring filesystem tools or a second MCP discovery session.
-        for doc in sorted(work_dir.glob("*.json")) if cli_name == "codex" else ():
-            if doc.name in {"output.json", "result.json", "done.json", "schema.json"} or doc.is_symlink():
-                continue
-            if doc.stat().st_size <= 256_000:
-                data = json.loads(doc.read_text(encoding="utf-8-sig"))
-                instruction += f"\nReference data ({doc.name}): " + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    elif output_schema is not None:
-        stage = "json_output"
-    cmd, extra_env, temp_cfg = agent_cli.build_mcp_command(
-        store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token,
-        custom_cli=settings, scope=scope, read_dirs=agent_files.read_dirs(store), codex_model=model,
-        workflow_stage=stage or None,
-        **({"output_schema": output_schema} if output_schema is not None else {}),
-    )
-
-    # Windows npm .cmd launchers truncate multiline prompts and interpret shell
-    # metacharacters. Codex accepts UTF-8 on stdin, including long plans and feedback.
-    stdin_bytes = None
-    if cli_name == "codex":
-        stdin_bytes = cmd.pop().encode("utf-8")
-        for path in sorted(work_dir.iterdir()):
-            if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"} and path.is_file() and not path.is_symlink():
-                cmd.extend(["-i", str(path.resolve())])
-        cmd.extend(["--", "-"])
-
-    pieces: list[dict[str, Any]] = []
-
-    def flush() -> None:
-        """Report text that streamed in pieces as one item; an answer in JSON is for the program, not for the feed."""
-        text = "".join(str(p.get("text") or "") for p in pieces).strip()
-        if text and on_event is not None and not text.startswith(("{", "```")):
-            on_event({"kind": pieces[0].get("kind"), "text": text})
-        pieces.clear()
-
-    def stdout_line(line: str) -> None:
-        for item in agent_cli.parse_stream_line(line):
-            if pieces and not (item.get("append") and item.get("kind") == pieces[0].get("kind")):
-                flush()
-            if item.get("append"):
-                pieces.append(item)
-            elif item.get("kind") == "message":
-                pieces.append(item)
-                flush()
-            elif on_event is not None:
-                on_event(item)
-
-    try:
-        for pause in (*TRANSIENT_PAUSES, None):
-            rc, out, err, timed_out = run_program.run(
-                cmd, cwd=work_dir, stdin_bytes=stdin_bytes, timeout=timeout,
-                env=agent_cli.build_isolated_env(extra=extra_env, cli_name=cli_name),
-                max_output_bytes=run_program.MAX_OUTPUT_BYTES, on_stdout_line=stdout_line, cancel_event=cancel,
-                done_event=done,
-            )
-            flush()
-            stdout = out.decode("utf-8", errors="replace")
-            if tokens := _tokens(stdout):  # a session that breaks off has used them too
-                ctx.spend("tokens", tokens)
-            if cancel is not None and cancel.is_set():
-                ctx.check_cancelled()
-            if timed_out:
-                raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=cli_name,
-                                      seconds=int(timeout)), code="AGENT_TIMEOUT")
-            reply, tools, _error = agent_cli.extract_output_text(stdout)
-            detail = agent_cli.turn_failure(rc, stdout, err.decode("utf-8", errors="replace"))
-            if detail is None:
-                break
-            # Only a start that did nothing is repeated: a session that already used tools may have changed things.
-            if pause is None or tools or not _TRANSIENT.search(detail):
-                raise Problem(502, tr("本地 {cli} 命令行执行失败：{detail}", cli=cli_name, detail=detail))
-            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=cli_name, detail=detail[:120],
-                       seconds=int(pause)))
-            if cancel is not None and cancel.wait(pause):
-                ctx.check_cancelled()
-            elif cancel is None:
-                threading.Event().wait(pause)
-    finally:
-        if temp_cfg is not None:
-            temp_cfg.unlink(missing_ok=True)
-    return reply
-
-
-def _event_sink(ctx: Any) -> Callable[[dict[str, Any]], None]:
-    def sink(item: dict[str, Any]) -> None:
-        if item.get("kind") == "tool":
-            ctx.tool(str(item.get("tool") or "tool"), str(item.get("text") or ""), item.get("ok"))
-        elif item.get("text"):
-            ctx.log(str(item["text"])[:300])
-
-    return sink
+    model = run_input(ctx).get("cliModel")
+    models = {"codex": model} if model else None
+    at_a_step = bool(getattr(ctx, "node_id", ""))
+    if scope == "model_3d" and guided and at_a_step:
+        guidance = packs.for_current_node(agent_skills.workflow_guidance(ctx.store, *ctx.skills(), work_dir))
+        instruction = f"{guidance}\n\n{instruction}" if guidance else instruction
+    return agent.run_session(
+        ctx, instruction, work_dir, scope=scope, seconds=timeout, question=question, documents=scope == "model_3d",
+        # What a step has to know is in its text; a question outside a run gets the skills themselves.
+        skills="all" if scope == "model_3d" and guided and not at_a_step else (),
+        program=ctx.program or cli, models=models, schema=output_schema, pauses=agent.PAUSES, done=done).text
 
 
 def _stage_files(work_dir: Path, files: Mapping[str, Path]) -> None:
@@ -316,14 +193,6 @@ def _answer_text(work_dir: Path, reply: str) -> str:
 
 def _read_answer(work_dir: Path, reply: str) -> dict[str, Any]:
     return _unwrap(_answer_text(work_dir, reply))
-
-
-def _accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
-    try:
-        params = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return False
-    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 class RepairAnswer(ValueError):
@@ -370,7 +239,7 @@ def ask_json(
             else:
                 ctx.log(f"{name}: reusing the answer already accepted for this request")
                 return result
-    chosen = pick_reviewer_cli(ctx.store, cli) if fresh_reviewer else cli
+    chosen = programs.another(ctx.store, cli) if fresh_reviewer else cli
     work_dir = ctx.new_dir() / name
     work_dir.mkdir(parents=True, exist_ok=True)
     _stage_files(work_dir, files)
@@ -402,16 +271,8 @@ def ask_json(
             )
         (target / "result.json").unlink(missing_ok=True)
         ctx.check_cancelled()
-        cli_kwargs: dict[str, Any] = {}
-        if correction:
-            cli_kwargs["syntax_only"] = True
-        if turn_schema is not None and _accepts_kwarg(run_cli, "output_schema"):
-            cli_kwargs["output_schema"] = turn_schema
-        reply = run_cli(
-            text, target, cli=chosen, scope="model_3d", timeout=timeout, cancel=ctx.cancel,
-            on_event=_event_sink(ctx),
-            **cli_kwargs,
-        )
+        reply = run_cli(text, target, cli=chosen, scope="model_3d", timeout=timeout, question=True,
+                        guided=correction is None, output_schema=turn_schema)
         # A refusal quotes the answer that was refused, also when it only went to result.json.
         reply = _answer_text(target, reply)
         try:
@@ -460,21 +321,6 @@ def ask_json(
                 problem=problem),
         code="AGENT_BAD_ANSWER",
     )
-
-
-def pick_reviewer_cli(store: Any, preferred: str | None) -> str | None:
-    """Another installed and allowed CLI than `preferred`; `preferred` itself when there is none."""
-    caps = agent_cli.list_cli_capabilities(store)
-    current = str(preferred or "").strip().lower() or str(caps.get("activeCli") or "")
-    for cid, info in caps["clis"].items():
-        if cid == current or cid == "custom" or not info.get("installed"):
-            continue
-        try:
-            agent_cli.require_cli_allowed(store, cid)
-        except Problem:
-            continue
-        return cid
-    return preferred
 
 
 def _handoff(resume_dir: Path) -> str:
@@ -551,9 +397,7 @@ def build_glb(
     )
     glb, script = work_dir / "output.glb", work_dir / "build.py"
     try:
-        run_cli(
-            text, work_dir, cli=cli, scope="model_3d", timeout=timeout, cancel=ctx.cancel, on_event=_event_sink(ctx),
-        )
+        run_cli(text, work_dir, cli=cli, scope="model_3d", timeout=timeout)
     except Problem as exc:
         if exc.code != "AGENT_TIMEOUT" or not (glb.is_file() and script.is_file()):
             raise

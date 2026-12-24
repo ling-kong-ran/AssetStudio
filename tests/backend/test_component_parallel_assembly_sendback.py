@@ -1,7 +1,6 @@
 """Tests for assembly interface checks (gaps, intersections, joint limits) and targeted send-back."""
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 from core_daemon import component_assembly, component_contracts, component_parallel_assembly
@@ -11,10 +10,10 @@ from _component_parallel_helpers import (
     make_box_glb,
     make_dummy_sheet,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import started_instead
 
 
 def test_derived_neighbours_keep_planned_space_but_still_check_actual_seams(tmp_path):
@@ -233,7 +232,7 @@ def test_deterministic_joint_limit_check_passes_clear_hinge_and_flags_collision(
     assert any(sb["componentId"] == "hatch" for sb in report["sendBacks"])
 
 
-def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mismatch(tmp_path: Path) -> None:
+def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mismatch(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_sendback_0001"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -249,6 +248,7 @@ def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mism
         send_back_once_id="turret",
         send_back_mismatch="Measured gap 0.038m at turret flange (max 0.006m)",
     )
+    started_instead(monkeypatch, "claude", fake)
 
     manifest = make_manifest(
         job_id,
@@ -275,14 +275,12 @@ def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mism
         manifest=manifest,
         decision=decision,
         cli_name="claude",
-        cli_exe=sys.executable,
         concept_image_path=concept,
         concurrency=2,
         component_timeout_s=30.0,
         assembly_timeout_s=30.0,
         run_post_steps=False,
         run_assembly_agent=True,
-        build_cmd_fn=patched_builder(fake),
     )
 
     assert final_state["stage"] == "completed", f"Unexpected error: {final_state.get('error')}"

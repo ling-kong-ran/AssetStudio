@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 from core_daemon import component_contracts, component_parallel, component_steps
@@ -11,13 +10,13 @@ from core_daemon.store import Store, file_digest
 from _component_parallel_helpers import (
     make_box_glb,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import started_instead
 
 
-def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: Path) -> None:
+def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_retry_00001111"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -30,6 +29,7 @@ def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: P
         glb_source=box_glb,
         fail_once_ids=["comp_1"],
     )
+    started_instead(monkeypatch, "claude", fake)
 
     manifest = make_manifest(
         job_id,
@@ -50,11 +50,9 @@ def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: P
         manifest=manifest,
         state=state,
         cli_name="claude",
-        cli_exe=sys.executable,
         concurrency=3,
         component_timeout_s=30.0,
         run_post_steps=False,
-        build_cmd_fn=patched_builder(fake),
     )
 
     assert all(row["state"] == "done" for row in state["components"].values())
@@ -71,7 +69,7 @@ def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: P
     assert "SIMULATED_FAILURE" in comp1_runs[1]["instruction"]
 
 
-def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot_in(tmp_path: Path) -> None:
+def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot_in(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_steps_00002222"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -86,6 +84,7 @@ def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot
         review_reject_once_id="core",
         custom_step_glb=baked_glb,
     )
+    started_instead(monkeypatch, "claude", fake)
 
     # Slot in both a custom daemon step AND a fresh-run material-first step purely via JSON data
     custom_daemon_ran: list[str] = []
@@ -141,11 +140,9 @@ def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot
         manifest=manifest,
         state=state,
         cli_name="claude",
-        cli_exe=sys.executable,
         concurrency=1,
         component_timeout_s=30.0,
         post_steps_fn=lambda **kw: component_steps.run_post_modeling_steps(**kw, steps_path=steps_file),
-        build_cmd_fn=patched_builder(fake),
     )
 
     row = state["components"]["core"]

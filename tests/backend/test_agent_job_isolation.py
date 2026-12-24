@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from other_programs import command
 from test_single_asset import _sheet
 
-from core_daemon import agent_cli, agent_files, gltf_guard, single_asset
+from core_daemon import agent_files, gltf_guard, single_asset
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
@@ -43,13 +44,12 @@ def _as_run(workdir: Path | None):
 
 def test_the_mcp_url_carries_the_runs_own_directory(tmp_path: Path) -> None:
     store, work = Store(tmp_path / "data"), tmp_path / "job"
-    work.mkdir()
-    _cmd, env, _cfg = agent_cli.build_mcp_command(store, "claude", "/bin/claude", "x", work, "http://127.0.0.1:4178/mcp?run=app&scope=model_3d", "tok")
+    _cmd, env, _cfg = command("claude", work, store=store, url="http://127.0.0.1:4178/mcp?run=app&scope=model_3d")
     url = env["ASSETSTUDIO_MCP_URL"]
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     assert query["run"] == ["app"] and query["scope"] == ["model_3d"] and query["workdir"] == [str(work.resolve())]
     # A caller that is not an app-started run gets its url untouched.
-    _cmd, env, _cfg = agent_cli.build_mcp_command(store, "claude", "/bin/claude", "x", work, "http://127.0.0.1:4178/mcp", "tok")
+    _cmd, env, _cfg = command("claude", work, store=store, url="http://127.0.0.1:4178/mcp")
     assert env["ASSETSTUDIO_MCP_URL"] == "http://127.0.0.1:4178/mcp"
 
 

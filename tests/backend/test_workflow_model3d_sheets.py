@@ -10,10 +10,10 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, answer, fake_sheet_png, install_cli, run_context
-from core_daemon.ai import channels, image_channels
+from core_daemon.ai import channels, image_channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
-from core_daemon.workflow.model3d import agent_step, sheets
+from core_daemon.workflow.model3d import sheets
 
 SIZE = [2.0, 1.0, 1.0]
 
@@ -354,7 +354,7 @@ def blueprint_state(tmp_path):
 
 def test_blueprint_asks_a_checklist_with_a_fresh_reviewer_and_keeps_unsure_apart(store, tmp_path, monkeypatch):
     Image.new("RGB", (40, 40)).save(tmp_path / "c.png")
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda s, preferred: "other-cli")
+    monkeypatch.setattr(programs, "another", lambda s, preferred: "other-cli")
     cli = install_cli(monkeypatch, [answer(CHECKLIST)])
     with run_context(store):
         update = sheets.blueprint({**blueprint_state(tmp_path), "cli": "mine"})

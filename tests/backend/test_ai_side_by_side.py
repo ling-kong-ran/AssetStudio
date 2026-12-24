@@ -323,7 +323,6 @@ def test_the_part_drawings_of_two_older_3d_tasks(store, outside, place, tmp_path
     at_once(met)
 
 
-@waits_today("agent_model_jobs._RUN_LOCK: one agent for all tasks of the older 3D family")
 def test_two_older_3d_tasks(store, outside, place, tmp_path):
     met = place.together(2, seconds=BRIEFLY)
     good(Work(*(lambda i=i: engines.old_job(store, f"crate {i}", tmp_path / "given.png", cli="claude") for i in range(2))).results())

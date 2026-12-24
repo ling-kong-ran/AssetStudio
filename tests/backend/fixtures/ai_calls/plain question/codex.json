@@ -26,10 +26,12 @@
   "web_search=\"disabled\"",
   "-C",
   "<folder>",
-  [
-   "Make a crate.",
-   "It is \"old\" & made of 100% oak."
-  ]
+  "--",
+  "-"
+ ],
+ "input": [
+  "Make a crate.",
+  "It is \"old\" & made of 100% oak."
  ],
  "environment": {
   "NO_PROXY": "127.0.0.1,localhost",
@@ -53,5 +55,5 @@
   "ZHIPU_API_KEY"
  ],
  "files": {},
- "limit": 60.0
+ "limit": 60
 }

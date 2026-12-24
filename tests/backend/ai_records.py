@@ -182,7 +182,7 @@ def of_program(call: Any, plain: Plain, *, limit: float | None = None) -> dict[s
         "withheld": sorted(name for name in AROUND if name not in env),
         "files": _folder(call.files, plain),
         **({"plugin": _folder(call.plugins[0], plain)} if call.plugins else {}),
-        **({"limit": limit} if limit is not None else {}),
+        **({"limit": int(limit) if limit == int(limit) else limit} if limit is not None else {}),
     }
 
 
@@ -235,13 +235,15 @@ def _tools(tools: list[Any]) -> list[Any]:
 
 
 def compare(case: str, record: dict[str, Any]) -> None:
+    """By value: 60 and 60.0 seconds are the same limit. A record is written anew only when it says something else."""
     path = RECORDS / f"{case}.json"
     text = json.dumps(record, ensure_ascii=False, indent=1) + "\n"
+    kept = path.read_text(encoding="utf-8") if path.is_file() else "null"
+    if json.loads(text) == json.loads(kept):
+        return
     if RECORDING:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return
-    kept = path.read_text(encoding="utf-8") if path.is_file() else ""
-    if text != kept:
-        difference = "\n".join(difflib.unified_diff(kept.splitlines(), text.splitlines(), "recorded", "now", lineterm="", n=2))
-        raise AssertionError(f"What this call carries has changed (ai_records.py says how to record it anew):\n{difference[:6000]}")
+    difference = "\n".join(difflib.unified_diff(kept.splitlines(), text.splitlines(), "recorded", "now", lineterm="", n=2))
+    raise AssertionError(f"What this call carries has changed (ai_records.py says how to record it anew):\n{difference[:6000]}")

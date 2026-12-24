@@ -92,10 +92,9 @@
    },
    "stage": "launching",
    "progress": 5,
-   "message": "antigravity 已启动（PID <number>），等待领取任务…",
+   "message": "antigravity 已启动，等待领取任务…",
    "agent": {
     "cli": "antigravity",
-    "pid": "<number>",
     "log": "agent.log",
     "startedAt": "<number>"
    },

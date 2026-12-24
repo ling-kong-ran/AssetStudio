@@ -377,8 +377,8 @@ def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
     }
 
 
-def _start_ephemeral_mcp_server(store: Store) -> tuple[int, Any, threading.Thread]:
-    """Start an ephemeral uvicorn server exposing `/mcp` so launched agent CLIs can connect."""
+def _start_ephemeral_mcp_server(store: Store) -> Any:
+    """Start an ephemeral uvicorn server exposing `/mcp`. The agent programs started from here on connect to it."""
     import uvicorn
     from core_daemon.api import create_app
 
@@ -391,7 +391,8 @@ def _start_ephemeral_mcp_server(store: Store) -> tuple[int, Any, threading.Threa
     deadline = time.monotonic() + 15.0
     while not getattr(server, "started", False) and time.monotonic() < deadline:
         time.sleep(0.1)
-    return port, server, thread
+    os.environ["ASSET_STUDIO_CORE_PORT"] = str(port)
+    return server
 
 
 def run_row_agent(
@@ -400,7 +401,6 @@ def run_row_agent(
     row: str,
     out_dir: Path,
     *,
-    mcp_port: int,
     cli: str | None = None,
     timeout_s: float = 900.0,
 ) -> dict[str, Any]:
@@ -424,7 +424,6 @@ def run_row_agent(
             prompt=f"根据四视图完成 3D 建模并交付（用例 {case['id']}）",
             name=f"bench_{row}_{case['id']}",
             cli=cli,
-            mcp_port=mcp_port,
             timeout_s=timeout_s,
             run_async=False,
             include_skills=include_skills,
@@ -544,10 +543,9 @@ def run_benchmark(
     cases, notes = prepare_cases(out_dir, case_filter=cases_filter)
     results: list[dict[str, Any]] = []
 
-    mcp_port = None
     mcp_server = None
     if any(r in ("C", "D") for r in rows):
-        mcp_port, mcp_server, _ = _start_ephemeral_mcp_server(store)
+        mcp_server = _start_ephemeral_mcp_server(store)
 
     try:
         for case in cases:
@@ -557,8 +555,7 @@ def run_benchmark(
                 elif row == "B":
                     results.append(run_row_b(store, case, out_dir))
                 elif row in ("C", "D"):
-                    assert mcp_port is not None
-                    results.append(run_row_agent(store, case, row, out_dir, mcp_port=mcp_port, cli=cli, timeout_s=timeout_s))
+                    results.append(run_row_agent(store, case, row, out_dir, cli=cli, timeout_s=timeout_s))
     finally:
         if mcp_server is not None:
             mcp_server.should_exit = True

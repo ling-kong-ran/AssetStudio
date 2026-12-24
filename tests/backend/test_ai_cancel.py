@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import BRIEF_S, PROGRAMS, WAIT_S, Work, codex_draws, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import agent_cli, live_turns
+from core_daemon import live_turns
+from core_daemon.ai.programs import resolve_mcp_connection
 from core_daemon.api import create_app
 from core_daemon.store import read_token
 from core_daemon.workflow import registry
@@ -166,7 +167,6 @@ def test_stopping_a_turn(store, ready, place, tmp_path, what):
     assert "parts" in good([turns.result(1)])[0]
 
 
-@goes_on_today(f"component_parallel._terminate_proc: {CHILD}")
 def test_stopping_a_part_of_an_older_3d_task(store, ready, place, tmp_path):
     stops = engines.stop_event(), engines.stop_event()
 
@@ -185,7 +185,6 @@ def test_stopping_a_part_of_an_older_3d_task(store, ready, place, tmp_path):
     ended(calls["the first"])
 
 
-@goes_on_today(f"agent_model_jobs._terminate_proc: {CHILD}")
 def test_stopping_an_older_3d_task(store, ready, place, tmp_path):
     (tmp_path / "given.png").write_bytes(png())
     task = Work(lambda: engines.old_job(store, "a crate", tmp_path / "given.png", cli="claude"))
@@ -284,7 +283,7 @@ def daemon(store, place, programs):
 def ordered_over_mcp(store, client, text):
     """The tool with which an agent of a workshop has a picture made."""
     turn = live_turns.create("a turn", store=store, scope="vfx", cli="claude")[0]["id"]
-    url, token = agent_cli.resolve_mcp_connection(store, 4178, scope="vfx", turn_id=turn)
+    url, token = resolve_mcp_connection(store, 4178, scope="vfx", turn_id=turn)
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
 
     def say(method, ident, **params):

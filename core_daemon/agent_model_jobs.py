@@ -2,8 +2,8 @@
 
 Replaces template-based generation: the product validates a 4-view reference sheet, creates a
 tracked task under `<data_dir>/agent_model_jobs/<id>/job.json`, and launches the user's already
-signed-in agent CLI (`claude` or `codex`) connected to AssetStudio's local Streamable HTTP MCP.
-Only one launched modeling job executes at a time; additional requests queue cleanly.
+signed-in agent CLI connected to AssetStudio's local Streamable HTTP MCP.
+At most `TOGETHER` launched modeling jobs execute at a time; additional requests queue cleanly.
 """
 from __future__ import annotations
 
@@ -14,9 +14,7 @@ import io
 import json
 import os
 import re
-import shlex
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -28,22 +26,18 @@ from typing import Any, Callable
 from PIL import Image
 
 from . import agent_cli, agent_files, agent_skills, damaged_files, live_turns, projects, shared_files
-from .agent_cli import (
-    BUILTIN_CLI_IDS,
-    BUILTIN_CLI_SPECS,
-    DEFAULT_TIMEOUT_MINUTES,
-    VALID_CLIS,
-    get_cli_settings,
-    save_cli_settings,
-)
+from .agent_cli import get_cli_settings, resolve_cli, save_cli_settings
+from .ai import agent
+from .ai.work import Outside
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
 
-_RUN_LOCK = threading.Lock()
+TOGETHER = 4  # jobs whose agent works at once; each may start Blender several times
+_TURNS = threading.BoundedSemaphore(TOGETHER)
 _STATE_LOCK = threading.Lock()
-_ACTIVE_PROCS: dict[str, subprocess.Popen] = {}
 _LIVE: set[str] = set()
 _CANCELLED: set[str] = set()
+_AT_WORK: set[str] = set()  # the program of these jobs is running
 
 _JOB_ID_RE = re.compile(r"am_[a-f0-9]{12}")
 _SINGLE_JOB_ID_RE = re.compile(r"sa_[a-f0-9]{20}")
@@ -350,7 +344,7 @@ def _decorate_single_asset_job(store: Store, folder: Path, raw: dict[str, Any], 
         "stage": stage,
         "progress": progress,
         "message": msg,
-        "agent": {"cli": "mcp", "pid": 0, "log": "", "startedAt": created},
+        "agent": {"cli": "mcp", "log": "", "startedAt": created},
         "referenceCheck": _single_image_reference_check(),
         "rounds": rounds_out,
         "best": {
@@ -464,10 +458,6 @@ def _tail_log(log_path: Path, n: int = 40) -> str:
 # CLI discovery & capabilities
 # ---------------------------------------------------------------------------
 
-def _which_cli(name: str) -> str | None:
-    return agent_cli._which_cli(name)
-
-
 def _image_generation_info(store: Store) -> dict[str, Any]:
     from .ai import channels
 
@@ -485,7 +475,7 @@ def _image_generation_configured(store: Store) -> bool:
 def capabilities(store: Store) -> dict[str, Any]:
     from .component_sheets import resolve_image_backend
 
-    cli_caps = agent_cli.list_cli_capabilities(store, which_fn=_which_cli)
+    cli_caps = agent_cli.list_cli_capabilities(store)
     image_error: str | None = None
     try:
         image_info = _image_generation_info(store)
@@ -509,11 +499,6 @@ def capabilities(store: Store) -> dict[str, Any]:
         "componentImageError": image_error,
         "imageGeneration": image_info,
     }
-
-
-def resolve_cli(store: Store, requested: str | None = None) -> tuple[str, str]:
-    """Return `(cli_name, executable_path)` or raise Problem(422, code='NO_AGENT_CLI')."""
-    return agent_cli.resolve_cli(store, requested, which_fn=_which_cli)
 
 
 # ---------------------------------------------------------------------------
@@ -611,64 +596,14 @@ def _evaluate_best(rounds: list[dict[str, Any]], ref_check: dict[str, Any] | Non
 
 
 # ---------------------------------------------------------------------------
-# Subprocess launcher & environment isolation (delegated to shared agent_cli)
+# The session of the agent program
 # ---------------------------------------------------------------------------
-
-def _build_isolated_agent_env(*, extra: dict[str, str] | None = None, cli_name: str | None = None) -> dict[str, str]:
-    return agent_cli.build_isolated_env(extra=extra, cli_name=cli_name)
-
-
-def _resolve_mcp_connection(store: Store, mcp_port: int | None = None) -> tuple[str, str]:
-    return agent_cli.resolve_mcp_connection(store, mcp_port=mcp_port, scope="model_3d")
-
 
 def _task_instruction(task_id: str) -> str:
     return (
         f'Using AssetStudio MCP, call model_3d(action="task_get", params={{"task_id": "{task_id}"}}) '
         f"to claim the job, follow the returned instructions to build the 3D asset, and call task_complete."
     )
-
-
-def _build_cli_command(
-    store: Store,
-    cli_name: str,
-    cli_exe: str,
-    instruction: str,
-    job_dir: Path,
-    mcp_url: str,
-    mcp_token: str,
-    *,
-    custom_cli: dict[str, Any] | None = None,
-) -> tuple[list[str], dict[str, str], Path | None]:
-    return agent_cli.build_mcp_command(
-        store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token, custom_cli=custom_cli, scope="model_3d",
-        read_dirs=agent_files.read_dirs(store),
-    )
-
-
-def _terminate_proc(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
-        from .run_program import kill_process_tree
-
-        kill_process_tree(proc)
-        return
-    try:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3.0)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-    except Exception:
-        pass
-    try:
-        proc.kill()
-        proc.wait(timeout=3.0)
-    except Exception:
-        pass
 
 
 def _single_instruction(store, job, directory):
@@ -759,144 +694,67 @@ def refresh_single(store, single_id):
             _single_result(store, job)
 
 
-def launch(
-    store: Store,
-    job_id: str,
-    *,
-    cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None = None,
-    timeout_s: float | None = None,
-) -> dict[str, Any]:
-    """Run the external agent CLI for `job_id` under the serial `_RUN_LOCK`."""
-    eff_timeout = float(
-        timeout_s
-        if timeout_s is not None
-        else float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (get_cli_settings(store)["timeoutMinutes"] * 60))
-    )
-    eff_timeout = max(5.0, eff_timeout)
+def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None = None) -> dict[str, Any]:
+    """Run the external agent CLI for `job_id`, once it is its turn."""
+    eff_timeout = max(5.0, agent_cli.turn_timeout(store) if timeout_s is None else float(timeout_s))
+    stopped = functools.partial(_is_cancelled, job_id)
 
-    with _RUN_LOCK:
+    def gave_up(headline: str, error: str) -> None:
+        cur = _read_raw(store, job_id)
+        if cur is not None and cur.get("stage") not in ("completed", "cancelled"):
+            cur.update(stage="failed", error=error, message=headline)
+            _write(store, cur)
+
+    with _TURNS:
         try:
-            with _STATE_LOCK:
-                if job_id in _CANCELLED:
-                    raw = _read_raw(store, job_id)
-                    return raw or {"id": job_id, "stage": "cancelled"}
             job = _read_raw(store, job_id)
-            if job is None:
-                return {"id": job_id, "stage": "cancelled"}
+            if job is None or stopped():
+                return job or {"id": job_id, "stage": "cancelled"}
 
             jd = _job_dir(store, job_id)
             log_path = jd / "agent.log"
-            mcp_url, mcp_token = _resolve_mcp_connection(store, mcp_port=mcp_port)
-            instruction = _task_instruction(job_id)
-
-            temp_cfg: Path | None = None
-            proc: subprocess.Popen | None = None
-            timed_out = False
+            broke = timed_out = False
+            ended = tr("agent 提前退出"), tr("agent 提前退出（退出码 {rc}）", rc=0)
             try:
                 agent_cli.require_cli_allowed(store, cli_name)
-                if job.get("singleQuality"):
-                    instruction = _single_instruction(store, job, jd)
-                instruction = "\n".join([instruction, *projects.agent_lines(store)])
-                if cli_name == "custom":
-                    cmd, extra_env, temp_cfg = _build_cli_command(
-                        store, cli_name, cli_exe, instruction, jd, mcp_url, mcp_token, custom_cli=get_cli_settings(store)
-                    )
-                else:
-                    cmd, extra_env, temp_cfg = _build_cli_command(store, cli_name, cli_exe, instruction, jd, mcp_url, mcp_token)
-                env = _build_isolated_agent_env(extra=extra_env, cli_name=cli_name)
-
+                instruction = _single_instruction(store, job, jd) if job.get("singleQuality") else _task_instruction(job_id)
                 job["stage"] = "launching"
                 job["progress"] = max(int(job.get("progress") or 0), 5)
-                job["message"] = tr("正在启动本地 {cli_name} 命令行…", cli_name=cli_name)
-                job["agent"] = {
-                    "cli": cli_name,
-                    "pid": 0,
-                    "log": log_path.name,
-                    "startedAt": round(time.time(), 3),
-                }
+                job["message"] = tr("{cli_name} 已启动，等待领取任务…", cli_name=cli_name)
+                job["agent"] = {"cli": cli_name, "log": log_path.name, "startedAt": round(time.time(), 3)}
                 _write(store, job)
-
-                with log_path.open("w", encoding="utf-8", errors="replace") as log_f:
-                    proc = subprocess.Popen(
-                        cmd,
-                        cwd=str(jd),
-                        env=env,
-                        stdin=subprocess.DEVNULL,
-                        stdout=log_f,
-                        stderr=subprocess.STDOUT,
-                    )
-                    with _STATE_LOCK:
-                        _ACTIVE_PROCS[job_id] = proc
-                    job["agent"]["pid"] = int(proc.pid)
-                    job["message"] = tr("{cli_name} 已启动（PID {pid}），等待领取任务…", cli_name=cli_name, pid=proc.pid)
-                    _write(store, job)
-
-                    # Wait until process finishes or timeout / cancel
-                    deadline = time.monotonic() + eff_timeout
-                    while proc.poll() is None:
-                        with _STATE_LOCK:
-                            if job_id in _CANCELLED:
-                                _terminate_proc(proc)
-                                break
-                        if time.monotonic() >= deadline:
-                            timed_out = True
-                            _terminate_proc(proc)
-                            break
-                        time.sleep(0.15)
+                _AT_WORK.add(job_id)
+                agent.run_session(
+                    Outside(store, stopped=stopped, program=cli_name), "\n".join([instruction, *projects.agent_lines(store)]), jd,
+                    scope="model_3d", skills="all", seconds=eff_timeout, log=log_path)
             except Problem as exc:
-                cur = _read_raw(store, job_id)
-                if cur is not None and cur.get("stage") not in ("completed", "cancelled"):
-                    cur["stage"] = "failed"
-                    cur["error"] = str(exc)
-                    cur["message"] = tr("启动 agent 失败")
-                    _write(store, cur)
-            except FileNotFoundError as exc:
-                cur = _read_raw(store, job_id)
-                if cur is not None and cur.get("stage") not in ("completed", "cancelled"):
-                    cur["stage"] = "failed"
-                    cur["error"] = tr("启动 {cli_name} 命令行失败（未找到可执行文件）：{exc}", cli_name=cli_name, exc=exc)
-                    cur["message"] = tr("启动 agent 失败")
-                    _write(store, cur)
+                if exc.code == "AGENT_TIMEOUT":
+                    timed_out = True
+                    ended = tr("agent 运行超时"), tr("agent 超时未完成（超过 {seconds} 秒）", seconds=int(round(eff_timeout)))
+                elif exc.code == "AGENT_FAILED":
+                    broke, ended = True, (tr("agent 提前退出"), str(exc))
+                elif exc.code != "TURN_CANCELLED":
+                    gave_up(tr("启动 agent 失败"), str(exc))
             except Exception as exc:
-                cur = _read_raw(store, job_id)
-                if cur is not None and cur.get("stage") not in ("completed", "cancelled"):
-                    cur["stage"] = "failed"
-                    cur["error"] = tr("运行 {cli_name} 命令行异常：{exc}", cli_name=cli_name, exc=exc)
-                    cur["message"] = tr("运行 agent 异常")
-                    _write(store, cur)
+                gave_up(tr("运行 agent 异常"), tr("运行 {cli_name} 命令行异常：{exc}", cli_name=cli_name, exc=exc))
             finally:
-                with _STATE_LOCK:
-                    _ACTIVE_PROCS.pop(job_id, None)
-                if temp_cfg is not None:
-                    try:
-                        temp_cfg.unlink(missing_ok=True)
-                    except Exception:
-                        pass
+                _AT_WORK.discard(job_id)
 
             # Finalize status if the process exited without calling task_complete / task_fail
-            with _STATE_LOCK:
-                was_cancelled = job_id in _CANCELLED
             cur = _read_raw(store, job_id)
             if cur is None:
                 return {"id": job_id, "stage": "cancelled"}
-            if was_cancelled:
+            if stopped():
                 if cur.get("stage") not in ("completed", "failed", "cancelled"):
                     cur["stage"] = "cancelled"
                     cur["message"] = tr("任务已取消")
                     _write(store, cur)
                 return _decorate_job(cur)
 
-            rc = proc.returncode if proc is not None else None
-            if timed_out:
-                ended = tr("agent 运行超时"), tr("agent 超时未完成（超过 {seconds} 秒）", seconds=int(round(eff_timeout)))
-            else:
-                ended = tr("agent 提前退出"), tr("agent 提前退出（退出码 {rc}）", rc=rc)
             if tail := _tail_log(log_path, 40):
                 ended = ended[0], tr("{reason}\n--- 日志尾部 ---\n{tail}", reason=ended[1], tail=tail)
             if cur.get("singleAssetId") and cur.get("stage") == "launching":
-                if _single_result(store, cur, ended if timed_out or rc else None):
+                if _single_result(store, cur, ended if timed_out or broke else None):
                     return _decorate_job(cur)
             if (
                 not timed_out
@@ -905,13 +763,7 @@ def launch(
                 and (cur.get("parallelDecision") or {}).get("mode") == "parallel"
                 and (jd / "contracts" / "manifest.json").is_file()
             ):
-                return run_component_parallel_job(
-                    store,
-                    job_id,
-                    cli=cli_name,
-                    mcp_port=mcp_port,
-                    component_timeout_s=eff_timeout,
-                )
+                return run_component_parallel_job(store, job_id, cli=cli_name, component_timeout_s=eff_timeout)
             if cur.get("stage") not in ("completed", "failed", "cancelled"):
                 cur["stage"] = "failed"
                 cur["message"], cur["error"] = ended
@@ -925,6 +777,11 @@ def launch(
             with _STATE_LOCK:
                 _LIVE.discard(job_id)
                 _CANCELLED.discard(job_id)
+
+
+def _is_cancelled(job_id: str) -> bool:
+    with _STATE_LOCK:
+        return job_id in _CANCELLED
 
 
 # ---------------------------------------------------------------------------
@@ -1061,7 +918,6 @@ def start_job(
     prompt: str = "",
     name: str | None = None,
     cli: str | None = None,
-    mcp_port: int | None = None,
     timeout_s: float | None = None,
     run_async: bool = True,
     include_skills: bool = True,
@@ -1123,7 +979,7 @@ def start_job(
             # or keep a single assembly for simple monolithic props.
             component_workflow = True
 
-        cli_name, cli_exe = resolve_cli(store, cli)
+        cli_name, _ = resolve_cli(store, cli)
     except Exception:
         shutil.rmtree(jd, ignore_errors=True)
         raise
@@ -1160,7 +1016,6 @@ def start_job(
         "message": tr("已排队，等待启动 {cli_name} 命令行…", cli_name=cli_name),
         "agent": {
             "cli": cli_name,
-            "pid": 0,
             "log": "agent.log",
             "startedAt": 0,
         },
@@ -1197,8 +1052,6 @@ def start_job(
                 "store": store,
                 "job_id": job_id,
                 "cli_name": cli_name,
-                "cli_exe": cli_exe,
-                "mcp_port": mcp_port,
                 "timeout_s": timeout_s,
             },
             daemon=True,
@@ -1207,14 +1060,7 @@ def start_job(
         t.start()
         return _decorate_job(job)
 
-    return launch(
-        store,
-        job_id,
-        cli_name=cli_name,
-        cli_exe=cli_exe,
-        mcp_port=mcp_port,
-        timeout_s=timeout_s,
-    )
+    return launch(store, job_id, cli_name=cli_name, timeout_s=timeout_s)
 
 
 def _refuse_running(store: Store, single_id: str) -> None:
@@ -1232,7 +1078,6 @@ def retry_job(
     store: Store,
     job_id: str,
     *,
-    mcp_port: int | None = None,
     run_async: bool = True,
 ) -> dict[str, Any]:
     """Re-run a finished/failed/cancelled modeling job (`am_*` or `sa_*`) with the same reference image and budget.
@@ -1263,7 +1108,6 @@ def retry_job(
             ref_image_path=ref_path,
             prompt="",
             name=str(raw_sa.get("name") or job.get("name") or "").strip() or None,
-            mcp_port=mcp_port,
             run_async=run_async,
             single_quality=raw_sa["quality"],
             budget=budget,
@@ -1303,7 +1147,6 @@ def retry_job(
         prompt=raw_prompt,
         name=str(job.get("name") or "").strip() or None,
         cli=cli_name,
-        mcp_port=mcp_port,
         run_async=run_async,
         include_skills=bool(job.get("includeSkills", True)),
         component_workflow=bool(job.get("componentWorkflow", False)),
@@ -1351,17 +1194,10 @@ def delete_job(store: Store, job_id: str) -> dict[str, Any]:
     from .component_parallel import cancel_parallel_job
 
     cancel_parallel_job(store, job_id, job_dir=jd)
-    proc: subprocess.Popen | None = None
     with _STATE_LOCK:
         _CANCELLED.add(job_id)
-        proc = _ACTIVE_PROCS.get(job_id)
-    if proc is not None:
-        _terminate_proc(proc)
-    # Give worker thread a moment to release file handles (e.g. agent.log on Windows)
-    for _ in range(25):
-        with _STATE_LOCK:
-            if job_id not in _ACTIVE_PROCS:
-                break
+    until = time.monotonic() + 5
+    while job_id in _AT_WORK and time.monotonic() < until:  # its program still writes into the folder until it has ended
         time.sleep(0.05)
     _delete_job_dir(store, jd)
     return {"ok": True, "deleted": job_id}
@@ -1378,13 +1214,8 @@ def cancel_job(store: Store, job_id: str) -> dict[str, Any]:
     if raw is None:
         raise Problem(404, tr("未找到该建模任务"))
     cancel_parallel_job(store, job_id, job_dir=jd)
-    proc: subprocess.Popen | None = None
     with _STATE_LOCK:
-        _CANCELLED.add(job_id)
-        proc = _ACTIVE_PROCS.get(job_id)
-    if proc is not None:
-        _terminate_proc(proc)
-    with _STATE_LOCK:
+        _CANCELLED.add(job_id)  # the session of its agent ends, with everything it started
         cur = _read_raw(store, job_id)
         if cur is not None and cur.get("stage") not in ("completed", "failed", "cancelled"):
             cur["stage"] = "cancelled"
@@ -1575,7 +1406,7 @@ def task_start(
         "stage": "modeling",
         "progress": 10,
         "message": tr("agent 已发起建模任务"),
-        "agent": {"cli": "mcp", "pid": 0, "log": "", "startedAt": now},
+        "agent": {"cli": "mcp", "log": "", "startedAt": now},
         "referenceCheck": (
             {
                 k: ref_chk.get(k)
@@ -2099,7 +1930,6 @@ def run_component_parallel_job(
     job_id: str,
     *,
     cli: str | None = None,
-    mcp_port: int | None = None,
     concurrency: int | None = None,
     component_timeout_s: float | None = None,
     assembly_timeout_s: float | None = None,
@@ -2107,7 +1937,6 @@ def run_component_parallel_job(
     run_assembly_agent: bool = True,
     run_post_steps: bool = True,
     post_steps_fn: Any = None,
-    build_cmd_fn: Any = None,
     manifest_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute (or resume) the isolated parallel component + assembly pipeline for `job_id`."""
@@ -2119,7 +1948,7 @@ def run_component_parallel_job(
     if raw is None:
         raise Problem(404, tr("未找到建模任务：{task_id}", task_id=job_id))
     jd = _job_dir(store, job_id)
-    cli_name, cli_exe = resolve_cli(store, cli or (raw.get("agent") or {}).get("cli"))
+    cli_name, _ = resolve_cli(store, cli or (raw.get("agent") or {}).get("cli"))
     cli_cfg = get_cli_settings(store)
     eff_conc = int(concurrency or raw.get("parallelConcurrency") or cli_cfg["componentParallelConcurrency"])
     default_t = float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (cli_cfg["timeoutMinutes"] * 60))
@@ -2173,8 +2002,6 @@ def run_component_parallel_job(
             manifest=manifest,
             decision=decision,
             cli_name=cli_name,
-            cli_exe=cli_exe,
-            mcp_port=mcp_port,
             concept_image_path=concept_path if concept_path.is_file() else None,
             concurrency=eff_conc,
             component_timeout_s=eff_comp_t,
@@ -2183,7 +2010,6 @@ def run_component_parallel_job(
             run_assembly_agent=run_assembly_agent,
             run_post_steps=run_post_steps,
             post_steps_fn=post_steps_fn,
-            build_cmd_fn=build_cmd_fn,
             name=raw.get("name"),
         )
         cur = _read_raw(store, job_id)
@@ -2233,7 +2059,6 @@ def model_turn(
     cli: str | None = None,
     skills: tuple[str, ...] | None = None,
     corrections: str = "",
-    resume_id: str | None = None,
     is_retry: bool = False,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
@@ -2297,9 +2122,8 @@ def model_turn(
         "3. Inspection/question: inspect via MCP and answer concisely.\n"
         "Reply concisely in the user's language with the outcome and new asset ID (if any)."
     )
-    res = agent_cli.run_mcp_turn(
+    done = agent_cli.run_mcp_turn(
         store, "\n".join(lines), timeout=agent_cli.turn_timeout(store), cli=cli, scope="model_3d",
-        work_dir_override=work_dir, turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event,
-        skills=skills, on_event=on_event,
+        work_dir_override=work_dir, turn_id=turn_id, cancel_event=cancel_event, skills=skills, on_event=on_event,
     )
-    return {"cli": res["cli"], "label": res["label"], "reply": res["reply"], "toolLogs": res["toolLogs"], "media": 0}
+    return {**done, "media": 0}  # a picture alone is no model

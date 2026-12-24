@@ -33,6 +33,7 @@ class FakeCtx:
         self.project_id = None
         self.component_id = None
         self.node_id = "node"
+        self.program = None
         self.cancel = threading.Event()
         self.mode = mode
         self.max_rework = max_rework
@@ -113,10 +114,10 @@ class FakeCli:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
 
-    def __call__(self, instruction: str, work_dir: Path, *, cli, scope, timeout, cancel, on_event, syntax_only=False) -> str:
+    def __call__(self, instruction: str, work_dir: Path, *, cli, scope, timeout, question=False, guided=True, output_schema=None) -> str:
         self.calls.append({
             "instruction": instruction, "dir": work_dir, "cli": cli, "scope": scope,
-            **({"syntaxOnly": True} if syntax_only else {}),
+            **({} if guided else {"syntaxOnly": True}),
             "files": sorted(p.name for p in Path(work_dir).iterdir()),
         })
         if not self.replies:

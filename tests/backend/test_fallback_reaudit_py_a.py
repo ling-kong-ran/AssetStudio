@@ -24,6 +24,7 @@ from core_daemon.store import Problem, Store
 
 def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path, monkeypatch):
     from core_daemon import agent_cli
+    from core_daemon.ai import commands
 
     store = Store(tmp_path / "data")
     turn_dir = store.root / "agent_turns" / "turn_deadbeef01"
@@ -51,14 +52,14 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
     assert exc_info.value.status == 500
 
     # _agy_supports_sandbox propagates subprocess failure
-    agent_cli._AGY_SANDBOX_CACHE.clear()
+    commands._AGY_SANDBOX_CACHE.clear()
     monkeypatch.setattr(
-        agent_cli.subprocess,
+        commands.subprocess,
         "run",
         lambda *a, **k: (_ for _ in ()).throw(OSError("spawn denied")),
     )
     with pytest.raises(OSError, match="spawn denied"):
-        agent_cli._agy_supports_sandbox("/nonexistent/agy")
+        commands._agy_supports_sandbox("/nonexistent/agy")
 
     # _referenced_by_store treats unreadable turn.json conservatively as referenced
     real_read_text = Path.read_text

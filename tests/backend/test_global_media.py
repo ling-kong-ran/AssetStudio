@@ -14,6 +14,7 @@ from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.records import Records
+from other_programs import installed
 
 
 @pytest.fixture
@@ -111,8 +112,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
         return SimpleNamespace(path=tmp_path / f"{len(submitted)}{len(found)}.mp4", details={"provider": "google_flow", "model": "veo-3.1-lite"})
 
     monkeypatch.setattr(provider, "video", render)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
-    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
+    installed(monkeypatch, "codex")
     told = []
     monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))

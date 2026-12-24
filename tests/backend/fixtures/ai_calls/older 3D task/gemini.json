@@ -89,10 +89,9 @@
    },
    "stage": "launching",
    "progress": 5,
-   "message": "gemini 已启动（PID <number>），等待领取任务…",
+   "message": "gemini 已启动，等待领取任务…",
    "agent": {
     "cli": "gemini",
-    "pid": "<number>",
     "log": "agent.log",
     "startedAt": "<number>"
    },

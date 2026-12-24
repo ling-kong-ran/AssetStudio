@@ -6,16 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, agent_files
+from core_daemon import agent_files
 from core_daemon.store import Store
-
-MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
+from other_programs import command
 
 
 def _build(cli: str, tmp_path: Path, read_dirs):
-    work = tmp_path / "job"
-    work.mkdir(parents=True, exist_ok=True)
-    return agent_cli.build_mcp_command(Store(tmp_path / "data"), cli, f"/bin/{cli}", "x", work, MCP_URL, "tok", read_dirs=read_dirs)
+    return command(cli, tmp_path / "job", read_dirs=read_dirs)
 
 
 def test_the_read_dir_is_the_export_folder(tmp_path: Path) -> None:

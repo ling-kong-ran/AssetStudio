@@ -38,6 +38,7 @@
   "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
   "-c",
   "mcp_servers.assetstudio.tool_timeout_sec=3600",
+  "--",
   "-"
  ],
  "input": [

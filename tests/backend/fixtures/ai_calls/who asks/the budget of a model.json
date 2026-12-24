@@ -36,7 +36,7 @@
    }
   },
   "files": {},
-  "limit": 18.0
+  "limit": 18
  },
  "claude": {
   "command": [
@@ -61,7 +61,7 @@
   ],
   "input": "<text>",
   "files": {},
-  "limit": 18.0
+  "limit": 18
  },
  "codex": {
   "command": [
@@ -91,10 +91,12 @@
    "web_search=\"disabled\"",
    "-C",
    "<folder>",
-   "<text>"
+   "--",
+   "-"
   ],
+  "input": "<text>",
   "files": {},
-  "limit": 18.0
+  "limit": 18
  },
  "codex, and a dialogue channel": {
   "command": [
@@ -124,9 +126,11 @@
    "web_search=\"disabled\"",
    "-C",
    "<folder>",
-   "<text>"
+   "--",
+   "-"
   ],
+  "input": "<text>",
   "files": {},
-  "limit": 18.0
+  "limit": 18
  }
 }

@@ -3,7 +3,7 @@ person sees of the runs it starts.
 
 The workshops' own tools (modelling steps, effect layers, Blender scripts, review gates) are for the agents the
 app starts itself behind those input boxes. They are recognised by `run=app` plus this process's `runKey` in
-their MCP url (`agent_cli.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
+their MCP url (`ai.programs.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
 only the `workflow` tool below.
 """
 

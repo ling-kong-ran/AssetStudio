@@ -17,7 +17,9 @@ from core_daemon import (
     agent_cli, ai_keys, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw,
     vfx_textures,
 )
-from core_daemon.ai import channels, image_channels, net
+from core_daemon.ai import agent as sessions, channels, image_channels, net
+from core_daemon.ai.agent import Said
+from core_daemon.ai.work import Helper
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -257,9 +259,9 @@ def workshop(store, monkeypatch, tmp_path):
                     answers.append(json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text))
             finally:
                 MCP_CLIENT_INFO.reset(token)
-            return {"cli": "codex", "label": "Codex", "reply": "", "toolLogs": []}
+            return Said("", Helper("program", "codex", "Codex"), [], None, "")
 
-        monkeypatch.setattr(agent_cli, "run_mcp_turn", agent)
+        monkeypatch.setattr(sessions, "run_session", agent)
         try:
             agent_cli.workshop_turn(store, prompt="draw", turn_id=turn["id"], scope="vfx", context={}, attachments=None,
                                     cancel_event=threading.Event(), work_dir=tmp_path)

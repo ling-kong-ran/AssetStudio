@@ -152,7 +152,7 @@
   "Agent CLI 配置文件格式无效": {
     "text": "Agent CLI 配置文件格式无效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": {
@@ -161,7 +161,7 @@
       "val"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "Agent IK 关键帧编排": {
@@ -432,7 +432,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "Claude 配置文件 {path} 格式无效": {
@@ -441,7 +441,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "Codex 贴图尚未生成：{reason}": {
@@ -1988,11 +1988,10 @@
       "core_daemon/model_library.py"
     ]
   },
-  "{cli_name} 已启动（PID {pid}），等待领取任务…": {
-    "text": "{cli_name} 已启动（PID {pid}），等待领取任务…",
+  "{cli_name} 已启动，等待领取任务…": {
+    "text": "{cli_name} 已启动，等待领取任务…",
     "params": [
-      "cli_name",
-      "pid"
+      "cli_name"
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
@@ -2006,7 +2005,7 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "{cls}：共 {total} 个变体，{ok} 个达到质量标准": {
@@ -2586,7 +2585,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "{label} 仍有问题：{issues}。这是你接受的一版。": {
@@ -2628,7 +2627,7 @@
       "reason"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "{label} 的单件图不能用：{reason}": {
@@ -3727,7 +3726,7 @@
       "cli_name"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "不支持的 agent 命令行：{requested}（可选：{allowed}）": {
@@ -3737,7 +3736,7 @@
       "requested"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "不支持的分类：{raw}（可选：{categories}）": {
@@ -4605,8 +4604,8 @@
   "任务已中断": {
     "text": "任务已中断",
     "files": [
-      "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/ai/agent.py",
       "core_daemon/concept_drafts.py",
       "core_daemon/concept_guide.py"
     ]
@@ -4621,6 +4620,7 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/ai/work.py",
       "core_daemon/media.py",
       "core_daemon/studio_agent.py"
     ]
@@ -4702,7 +4702,7 @@
   "任务超时时间需在 1 至 240 分钟之间": {
     "text": "任务超时时间需在 1 至 240 分钟之间",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "仿制工具需要提供 cloneOffsetUv": {
@@ -4730,7 +4730,7 @@
   "会话已初始化，Agent 开始分析任务…": {
     "text": "会话已初始化，Agent 开始分析任务…",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/events.py"
     ]
   },
   "会话记录格式无效：{turn_id}": {
@@ -5333,7 +5333,7 @@
       "root"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/skill_files.py"
     ]
   },
   "内置默认渠道不可删除，可使用「清除密钥」重置": {
@@ -6346,26 +6346,16 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "启动 {cli_name} 命令行失败（未找到可执行文件）：{exc}": {
-    "text": "启动 {cli_name} 命令行失败（未找到可执行文件）：{exc}",
-    "params": [
-      "cli_name",
-      "exc"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "启动本地 Agent 命令行失败，请检查环境配置": {
     "text": "启动本地 Agent 命令行失败，请检查环境配置",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "启用自定义 Agent 命令行前请先填写可执行命令": {
     "text": "启用自定义 Agent 命令行前请先填写可执行命令",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}": {
@@ -7781,7 +7771,7 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "已在 Unity Hub 中打开 {version} 的安装页面，请在 Hub 中确认安装": {
@@ -7968,7 +7958,6 @@
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
-      "core_daemon/agent_cli.py",
       "core_daemon/live_turns.py"
     ]
   },
@@ -9914,13 +9903,13 @@
   "无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行": {
     "text": "无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无人值守时只能用 -y 整体放行，文档没有说明如何单独限制命令执行和目录": {
     "text": "无人值守时只能用 -y 整体放行，文档没有说明如何单独限制命令执行和目录",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无损导入不支持重建方法": {
@@ -9954,7 +9943,7 @@
       "preferred_cli"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无效的{label} ID": {
@@ -10367,7 +10356,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无法读取 Claude 配置文件 {path}：{exc}": {
@@ -10377,7 +10366,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "无法读取 GLB 元数据：{name}": {
@@ -10627,7 +10616,7 @@
   "无限制运行的开关格式无效": {
     "text": "无限制运行的开关格式无效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "时长超出类别范围": {
@@ -10937,7 +10926,7 @@
   "未安装 Codex CLI": {
     "text": "未安装 Codex CLI",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未完成引擎内验证。": {
@@ -10964,7 +10953,7 @@
   "未找到 Codex CLI 入口": {
     "text": "未找到 Codex CLI 入口",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未找到全部预期的独立部件节点。": {
@@ -11012,7 +11001,7 @@
       "req"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未找到建模任务：{task_id}": {
@@ -11067,7 +11056,7 @@
       "cli"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "未找到源资产：{source_asset_id}": {
@@ -11101,7 +11090,7 @@
   "未找到自定义的 Agent 可执行命令。请在「AI 渠道」检查自定义命令路径后重试。": {
     "text": "未找到自定义的 Agent 可执行命令。请在「AI 渠道」检查自定义命令路径后重试。",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未找到角色动作集：{id}": {
@@ -11347,16 +11336,6 @@
       "core_daemon/motion_t2m.py"
     ]
   },
-  "本地 {cli} 命令行执行失败：{detail}": {
-    "text": "本地 {cli} 命令行执行失败：{detail}",
-    "params": [
-      "cli",
-      "detail"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
-    ]
-  },
   "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成": {
     "text": "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成",
     "params": [
@@ -11364,7 +11343,7 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "本地 {label} 命令行执行失败：{detail}": {
@@ -11374,27 +11353,16 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py",
-      "core_daemon/component_parallel.py"
+      "core_daemon/ai/agent.py"
     ]
   },
-  "本地 {label} 命令行执行超时，请稍后重试": {
-    "text": "本地 {label} 命令行执行超时，请稍后重试",
+  "本地 {label} 没有答复，也没有使用任何工具": {
+    "text": "本地 {label} 没有答复，也没有使用任何工具",
     "params": [
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
-    ]
-  },
-  "本地 {label} 未产生有效输出：{detail}": {
-    "text": "本地 {label} 未产生有效输出：{detail}",
-    "params": [
-      "detail",
-      "label"
-    ],
-    "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "本地创作者": {
@@ -11493,7 +11461,7 @@
   "权限默认全部放行，无人值守时遇到需确认的操作如何处理没有文档说明，无法保证限制生效": {
     "text": "权限默认全部放行，无人值守时遇到需确认的操作如何处理没有文档说明，无法保证限制生效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "材质": {
@@ -12007,15 +11975,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "正在启动本地 {cli_name} 命令行…": {
-    "text": "正在启动本地 {cli_name} 命令行…",
-    "params": [
-      "cli_name"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "正在复核组件四视图": {
     "text": "正在复核组件四视图",
     "files": [
@@ -12476,7 +12435,7 @@
   "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装后或配置自定义命令再试，也可直接在你的 Agent 中调用 AssetStudio MCP。": {
     "text": "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装后或配置自定义命令再试，也可直接在你的 Agent 中调用 AssetStudio MCP。",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "没有找到明显变细的脖子，脖子和头的关节是按比例估计的，请核对。": {
@@ -12579,7 +12538,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/skill_files.py"
     ]
   },
   "没有这个工作流：{workflow}": {
@@ -14695,7 +14654,7 @@
   "组件并行并发数需在 1 至 8 之间": {
     "text": "组件并行并发数需在 1 至 8 之间",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "组件并行建模失败": {
@@ -14713,7 +14672,7 @@
   "组件并行建模模式仅支持 auto 或 off": {
     "text": "组件并行建模模式仅支持 auto 或 off",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "组件建模失败": {
@@ -15525,13 +15484,13 @@
   "自定义 Agent": {
     "text": "自定义 Agent",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 参数不能包含换行符": {
     "text": "自定义 Agent 参数不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": {
@@ -15540,25 +15499,25 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 名称不能包含换行符": {
     "text": "自定义 Agent 名称不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 命令不能包含换行符": {
     "text": "自定义 Agent 命令不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义命令行的行为无法预知，始终按无限制处理": {
     "text": "自定义命令行的行为无法预知，始终按无限制处理",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义接口渠道": {
@@ -15816,12 +15775,6 @@
     "text": "规划拆件",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "规划服务响应超时，请稍后重试": {
-    "text": "规划服务响应超时，请稍后重试",
-    "files": [
-      "core_daemon/agent_cli.py"
     ]
   },
   "规划服务未返回有效文本内容": {

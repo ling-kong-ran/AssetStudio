@@ -8,6 +8,7 @@ import pytest
 from _workflow_model3d_helpers import FakeStore, install_cli, run_context
 from PIL import Image
 
+from core_daemon.ai import programs
 from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.workflow.model3d import agent_step, module_plan, plan, sheets
 from core_daemon.workflow.model3d import module_build as worker
@@ -312,7 +313,7 @@ def test_legacy_closed_assembly_moving_pivot_and_local_repair(tmp_path, monkeypa
             json.dumps({"members": {"cover": ok}}),
         ],
     )
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda store, cli: cli)
+    monkeypatch.setattr(programs, "another", lambda store, cli: cli)
     with run_context(FakeStore(tmp_path)) as ctx:
         for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
             ctx.node_id = step.__name__
@@ -462,7 +463,7 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
         "grades": dict.fromkeys(assembly_review.AXES, 7.3),
     }
     agent = install_cli(monkeypatch, [json.dumps({"members": members}), json.dumps(result)])
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda store, cli: cli)
+    monkeypatch.setattr(programs, "another", lambda store, cli: cli)
     with run_context(FakeStore(tmp_path)) as ctx:
         for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
             ctx.node_id = step.__name__

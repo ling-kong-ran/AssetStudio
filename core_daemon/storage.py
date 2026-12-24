@@ -162,7 +162,7 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
     # 3. Active Agent 3D modeling jobs
     from . import agent_model_jobs
     with agent_model_jobs._STATE_LOCK:
-        live_ids = sorted(set(agent_model_jobs._LIVE) | set(agent_model_jobs._ACTIVE_PROCS.keys()))
+        live_ids = sorted(agent_model_jobs._LIVE)
     for jid in live_ids:
         if not (store.root / "agent_model_jobs" / str(jid)).exists():
             continue

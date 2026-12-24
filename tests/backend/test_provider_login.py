@@ -9,6 +9,7 @@ import pytest
 
 from core_daemon import agent_cli, planner, provider_login, website_task
 from core_daemon import store as store_module
+from core_daemon.ai import commands as program_commands
 from core_daemon.store import Problem, Store
 from website_desktop import Desktop, Page, commands
 
@@ -21,7 +22,7 @@ class Judge:
 
     def __call__(self, prompt, *, store, timeout, output_schema):
         self.prompts.append(prompt)
-        assert agent_cli.codex_strict_schema(output_schema)
+        assert program_commands.codex_strict_schema(output_schema)
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer if isinstance(self.answer, dict) else {"signedIn": self.answer}

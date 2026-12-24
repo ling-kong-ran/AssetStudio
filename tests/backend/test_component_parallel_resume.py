@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -14,13 +13,13 @@ from core_daemon.store import Store, file_digest
 from _component_parallel_helpers import (
     make_box_glb,
     make_manifest,
-    patched_builder,
     read_trace,
     write_fake_parallel_cli,
 )
+from other_programs import started_instead
 
 
-def test_restart_resumes_without_redoing_finished_components(tmp_path: Path) -> None:
+def test_restart_resumes_without_redoing_finished_components(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     job_id = "am_resume_00001111"
     job_dir = store.root / "agent_model_jobs" / job_id
@@ -38,6 +37,7 @@ def test_restart_resumes_without_redoing_finished_components(tmp_path: Path) -> 
             for i in range(4)
         ],
     )
+    started_instead(monkeypatch, "claude", fake)
     decision = component_contracts.decide_parallel_mode(manifest, setting_mode="auto")
     state = component_parallel.init_parallel_state(job_dir, manifest, decision=decision, concurrency=2)
 
@@ -64,14 +64,12 @@ def test_restart_resumes_without_redoing_finished_components(tmp_path: Path) -> 
         manifest=manifest,
         decision=decision,
         cli_name="claude",
-        cli_exe=sys.executable,
         concurrency=2,
         component_timeout_s=30.0,
         assembly_timeout_s=30.0,
         resume=True,
         run_post_steps=False,
         run_assembly_agent=True,
-        build_cmd_fn=patched_builder(fake),
     )
 
     assert final_state["stage"] == "completed", f"Unexpected error: {final_state.get('error')}"

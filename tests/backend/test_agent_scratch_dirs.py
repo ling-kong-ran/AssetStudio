@@ -11,6 +11,7 @@ import pytest
 
 from links import link_folder
 from core_daemon import agent_cli, agent_files
+from core_daemon.ai import agent, commands
 from core_daemon.store import Store
 
 
@@ -36,7 +37,7 @@ def _old(path: Path, hours: float = 5) -> Path:
 
 
 def test_sessions_and_assistant_directories_are_created_in_the_data_directory(store: Store, fake_tmp: Path) -> None:
-    entry = agent_cli._get_or_create_session("s1", "claude", store)
+    entry = agent._conversation(store, "s1", "claude")
     work = Path(entry["workDir"])
     assert work.parent == (store.root / "agent_scratch") and work.name.startswith("assetstudio_session_")
     assert agent_files.make_scratch_dir(store, "assetstudio_assistant_").parent == store.root / "agent_scratch"
@@ -130,13 +131,13 @@ def test_references_inside_nested_json_and_the_catalogue_count_too(store: Store,
 
 def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path) -> None:
     live = _old(fake_tmp / "assetstudio_session_live")
-    with agent_cli._SESSIONS_LOCK:
-        agent_cli._SESSIONS["live-test"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
+    with agent._SESSIONS_LOCK:
+        agent._SESSIONS["live-test"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
     try:
         report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
     finally:
-        with agent_cli._SESSIONS_LOCK:
-            agent_cli._SESSIONS.pop("live-test", None)
+        with agent._SESSIONS_LOCK:
+            agent._SESSIONS.pop("live-test", None)
     assert live.exists() and len(report["kept"]) == 1 and report["removed"] == []
 
 
@@ -153,13 +154,13 @@ def test_the_startup_sweep_drops_dead_sessions_but_not_fresh_or_live_ones(store:
     fresh = root / "assetstudio_assistant_fresh"
     fresh.mkdir()
     live = _old(root / "assetstudio_session_live")
-    with agent_cli._SESSIONS_LOCK:
-        agent_cli._SESSIONS["live-test2"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
+    with agent._SESSIONS_LOCK:
+        agent._SESSIONS["live-test2"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
     try:
         assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1
     finally:
-        with agent_cli._SESSIONS_LOCK:
-            agent_cli._SESSIONS.pop("live-test2", None)
+        with agent._SESSIONS_LOCK:
+            agent._SESSIONS.pop("live-test2", None)
     assert not dead.exists() and fresh.exists() and live.exists()
 
 
@@ -169,8 +170,8 @@ def test_antigravity_gets_the_system_temp_directory_denied_unless_the_job_lives_
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake))
     outside_job = tmp_path / "data" / "agent_scratch" / "job"
     outside_job.mkdir(parents=True)
-    denied = agent_cli._agy_deny_temp_dirs(outside_job)
+    denied = commands._agy_deny_temp_dirs(outside_job)
     assert f"read_file({fake.resolve()})" in denied and f"write_file({fake.resolve()})" in denied
     inside_job = fake / "job"
     inside_job.mkdir()
-    assert not [d for d in agent_cli._agy_deny_temp_dirs(inside_job) if str(fake.resolve()) in d]
+    assert not [d for d in commands._agy_deny_temp_dirs(inside_job) if str(fake.resolve()) in d]
