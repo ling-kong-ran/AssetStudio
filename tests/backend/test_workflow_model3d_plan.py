@@ -301,6 +301,18 @@ def test_budget_is_estimated_per_part_and_counts_every_copy(store, concept, monk
     assert {c["budget"]["triangleBudget"] for c in manifest["components"]} == {1000}
 
 
+def test_every_run_estimates_for_itself_and_leaves_nothing_for_the_others(store, concept, monkeypatch):
+    state = _split_state(conceptPath=concept)
+    cli = install_cli(monkeypatch, [answer(_estimate(state, 700)), answer(_estimate(state, 900))])
+    found = []
+    for run_id in ("first", "second", "first"):
+        with run_context(store) as ctx:
+            ctx.run_id = ctx.root_run_id = run_id
+            found.append(set(plan.budget(state)["budget"]["parts"].values()))
+    assert found == [{700}, {900}, {700}] and len(cli.calls) == 2
+    assert not (store.root / "workflow_cache").exists()
+
+
 def test_a_new_part_list_gets_a_new_estimate_but_keeps_a_typed_number(store, concept, monkeypatch):
     state = _split_state(conceptPath=concept)
     cli = install_cli(monkeypatch, [answer(_estimate(state, 700))])

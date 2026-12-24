@@ -375,22 +375,35 @@ def _direct_script(state: dict[str, Any]) -> str | None:
     )
 
 
+def _built(folder: Path) -> bool:
+    """Whether a build of a session that never came to its end is there."""
+    return (folder / ".builds/latest.json").is_file()
+
+
+def _last_build(ctx: Any, folder: Path) -> dict[str, Any]:
+    try:
+        agent_step._keep_chosen(ctx.store, folder, folder / "output.glb")
+    except (FileNotFoundError, KeyError, ValueError, TypeError, Problem) as exc:
+        if isinstance(exc, Problem) and exc.status == 422:
+            raise  # the agent named one that is not there
+        raise Problem(409, str(exc), code="INVALID_BUILD_RECEIPT") from exc
+    return {"dir": str(folder), "glbPath": str(folder / "output.glb"), "scriptPath": str(folder / "build.py")}
+
+
+def _broke_off(exc: Exception) -> bool:
+    """The session did not come to its end. What one leaves that did, no model or one that cannot be used, is its result."""
+    return isinstance(exc, Problem) and exc.status != 422 and exc.code not in {"AGENT_NO_MODEL", "AGENT_NO_SCRIPT", "INVALID_BUILD_RECEIPT"}
+
+
 def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | None) -> dict[str, Any]:
     done = folder / "done.json"
     if done.is_file():
         return json.loads(done.read_text(encoding="utf-8"))
-    if (folder / ".builds/latest.json").is_file():
-        try:
-            agent_step._keep_chosen(ctx.store, folder, folder / "output.glb")
-        except (OSError, KeyError, ValueError, TypeError) as exc:
-            raise Problem(409, str(exc), code="INVALID_BUILD_RECEIPT") from exc
-        shape = {"dir": str(folder), "glbPath": str(folder / "output.glb"),
-                 "scriptPath": str(folder / "build.py"), **glb_summary(folder / "output.glb")}
-        done.write_text(json.dumps(shape), encoding="utf-8")
-        return shape
     files, baseline = _shape_inputs(state, folder)
     direct = _direct_script(state) if resume is None and not baseline else None
-    if direct:
+    if _built(folder):
+        result = _last_build(ctx, folder)
+    elif direct:
         script, glb = folder / "build.py", folder / "output.glb"
         script.write_text(direct, encoding="utf-8")
         options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
@@ -407,6 +420,11 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
                 files=files,
                 resume_dir=resume,
             )
+        except Problem as exc:
+            if not _broke_off(exc) or not _built(folder):
+                raise
+            ctx.log(tr("{part}：会话中断了（{reason}），用已经建好的最后一版", part=part_label(state), reason=str(exc)[:200]))
+            result = _last_build(ctx, folder)
         finally:
             gates.reset_context(token)
     summary = glb_summary(Path(result["glbPath"]))
@@ -424,9 +442,11 @@ def shape(state: dict[str, Any]) -> dict[str, Any]:
         result = _run_session(ctx, state, folder, resume)
     except (Problem, ValueError, KeyError) as exc:
         logger.warning("shape of %s failed: %s", cid, exc)
-        if getattr(exc, "code", None) in {"AGENT_NO_SCRIPT", "INVALID_BUILD_RECEIPT"}:
-            raise
+        if _broke_off(exc) or getattr(exc, "code", None) == "AGENT_NO_SCRIPT":
+            raise  # nothing is known about the part: running the step again begins a session that goes on from this one
         ctx.mark(_gave_nothing(folder))
+        if getattr(exc, "code", None) == "INVALID_BUILD_RECEIPT":
+            raise
         if not state.get("best") and attempt > _max_rework():
             raise  # nothing was built and no attempt is left: the run stops here, and running it again builds this part
         result = {"error": str(exc)[:300]}

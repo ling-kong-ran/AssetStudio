@@ -57,7 +57,7 @@
 | 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
-| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号 |
+| 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True` |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；崩溃时它自己再启动一次；`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |

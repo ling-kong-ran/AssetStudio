@@ -12,15 +12,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process
+from core_daemon import collider_decomp, deliver, delivery_audit, geometry_repair, material_process, stage_quality
 from core_daemon import publish as publish_mod
-from core_daemon.blender import BlenderError, NotInstalled, TimedOut
+from core_daemon.blender import BlenderError, Crashed, NotInstalled, TimedOut
 from core_daemon.motion_edit import _dump_glb, _load_glb
 from core_daemon.store import Problem, ProductionError, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import deliver_steps as ds
 from core_daemon.workflow.model3d import module_lods
 from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.types import Cancelled
 
 from _workflow_model3d_helpers import even_light, run_context, same_after_export
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
@@ -145,7 +146,7 @@ def blender(monkeypatch):
 
 
 def fails(error: Exception):
-    def run(source, target):
+    def run(*args, **kwargs):
         raise error
 
     return run
@@ -189,6 +190,15 @@ def test_a_failed_retopology_keeps_the_source_and_never_repeats_a_target(ctx, tm
     assert decision["action"] == then
     if then == "approve":
         assert decision["formValues"]["passed"] is False
+
+
+def test_a_retopology_that_ended_in_a_crash_tells_nothing_about_the_model(ctx, tmp_path, blender):
+    state = {"assetType": "rigid_assembly", "repaired": {"path": str(box(tmp_path / "dense.glb", subdiv=14))}, "budget": budget(1600)}
+    crash = fails(Crashed("access violation"))
+    blender.run = lambda *args: (shutil.copyfile if len(blender.calls) == 1 else crash)(*args)
+    with pytest.raises(Problem, match="access violation"):
+        ds.retopo(state)
+    assert len(blender.calls) > 1 and ctx.doubts == []
 
 
 def test_a_retopology_that_changes_the_silhouette_is_rejected(ctx, tmp_path, blender):
@@ -396,7 +406,11 @@ def seam_in_light(glb, folder, **kwargs) -> dict:
 
 
 def no_blender(glb, folder, **kwargs) -> dict:
-    raise RuntimeError("Blender executable not installed")
+    raise NotInstalled("Blender executable not installed")
+
+
+def too_large(glb, folder, **kwargs) -> dict:
+    raise ValueError("more than two million triangles")
 
 
 @pytest.fixture
@@ -419,7 +433,8 @@ def checkable(ctx, monkeypatch):
     pytest.param(same_after_export, even_light, 0.7, ["Crate"], [], id="bake-missed-the-surface"),
     pytest.param(lost_in_export, even_light, 1.0, ["counts_preserved", "names_preserved"], [], id="lost-in-export"),
     pytest.param(same_after_export, seam_in_light, 1.0, ["uv seam"], [], id="visible-seam"),
-    pytest.param(same_after_export, no_blender, 1.0, [], ["light_check"], id="check-could-not-run"),
+    pytest.param(same_after_export, no_blender, 1.0, [], ["light_check"], id="not-possible-on-this-computer"),
+    pytest.param(same_after_export, too_large, 1.0, [], ["light_check"], id="not-possible-with-this-model"),
 ])
 def test_qa_passes_only_when_every_check_ran_and_found_nothing(
     checkable, tmp_path, monkeypatch, probe, light, hit_ratio, faults, not_run
@@ -443,6 +458,32 @@ def test_qa_passes_only_when_every_check_ran_and_found_nothing(
     if not qa["passed"]:
         assert decision["formValues"]["passed"] is False
         assert len(decision["formValues"]["doubts"]) == len(qa["faults"]) + len(qa["notRun"])
+
+
+@pytest.mark.parametrize("module, name, failure", [
+    pytest.param(material_process, "run_light_check", Crashed("Blender ended unexpectedly"), id="crash"),
+    pytest.param(ds, "_run_export_roundtrip_probe", TimedOut("too slow"), id="time-limit"),
+    pytest.param(material_process, "run_light_check", BlenderError("no file was written"), id="no-result"),
+    pytest.param(delivery_audit, "inspect_surfaces", MemoryError(), id="memory"),
+    pytest.param(stage_quality, "check_uvs", KeyError("uv"), id="bug"),
+    pytest.param(stage_quality, "check_topology", OSError("disk"), id="disk"),
+])
+def test_a_check_that_failed_to_run_stops_the_step_and_the_next_try_makes_it(checkable, ctx, tmp_path, monkeypatch, module, name, failure):
+    state = checkable(box(tmp_path / "crate.glb", (0.3, 0.3, 0.3), subdiv=2, texture=1024))
+    with monkeypatch.context() as broken:
+        broken.setattr(module, name, fails(failure))
+        with pytest.raises(type(failure)):
+            ds.qa(state)
+        assert ctx.doubts == []
+    assert ds.qa(state)["qa"]["passed"] is True
+
+
+def test_an_early_look_that_failed_leaves_no_verdict_for_the_real_check(ctx, tmp_path, monkeypatch):
+    state = {"budget": budget(), "baked": {"path": str(box(tmp_path / "crate.glb"))}}
+    monkeypatch.setattr(ds.delivery_checks, "levels", fails(OSError("disk")))
+    monkeypatch.setattr(ds.delivery_checks, "collision", fails(MemoryError()))
+    state |= ds.lod(state)
+    assert state["lods"]["lodQuality"] is None and ds.collider(state)["colliders"]["quality"] is None
 
 
 def test_qa_sends_mesh_faults_back_twice_and_then_goes_on_with_doubts(ctx, checkable, tmp_path):
@@ -582,6 +623,43 @@ def test_only_an_accepted_model_appears_in_the_library(ctx, with_lods):
     assert draft["assetId"] == final["assetId"] and [asset["id"] for asset in ctx.store.list_assets()] == [final["assetId"]]
 
 
+@pytest.mark.parametrize("step, during, module, then", [
+    pytest.param("lod", "engine_lods.build_engine_lods", ds, "_filter_glb_nodes", id="levels-built"),
+    pytest.param("lod", "_inspect_transparent_separation", ds.delivery_checks, "levels", id="before-the-levels-are-compared"),
+    pytest.param("pack", "fbx_artifact.stage", ds.fbx_artifact, "stage", id="before-the-next-engine"),
+    pytest.param("pack", "fbx_artifact.stage", deliver, "pack_engine_textures", id="before-the-textures"),
+    pytest.param("pack", "game_bundle.bundle_engines", ds.game_bundle, "bundle_engines", id="before-the-next-bundle"),
+])
+def test_a_stop_is_seen_between_the_pieces_of_a_long_step(ctx, with_lods, monkeypatch, step, during, module, then):
+    stopped, engines = [], ["unity"] if then == "pack_engine_textures" else ["unity", "unreal"]
+    owner = ds
+    for name in during.split(".")[:-1]:
+        owner = getattr(owner, name)
+    work = getattr(owner, during.split(".")[-1])
+
+    def once(*args, **kwargs):
+        if stopped:
+            pytest.fail("it went on after the stop")
+        result = work(*args, **kwargs)
+        stopped.append(1)
+        return result
+
+    def check():
+        if stopped:
+            raise Cancelled()
+
+    if (module, then) != (owner, during.split(".")[-1]):
+        monkeypatch.setattr(module, then, lambda *args, **kwargs: pytest.fail("it went on after the stop"))
+    monkeypatch.setattr(owner, during.split(".")[-1], once)
+    state = {**with_lods, "engines": engines, "components": {"box": {"thin": True, "placements": [{"id": "Box"}]}}}
+    monkeypatch.setattr(ds, "_thin_node_names", lambda *args: {"Box"})
+    if step == "pack":
+        state |= ds.collider(state)
+    monkeypatch.setattr(ctx, "check_cancelled", check)
+    with pytest.raises(Cancelled):
+        getattr(ds, step)(state)
+
+
 # ---------------------------------------------------------------- engine
 
 PROJECT_FILES = {"unity": "ProjectSettings/ProjectVersion.txt", "godot": "project.godot", "unreal": "Game.uproject"}
@@ -636,6 +714,38 @@ def test_a_package_is_imported_into_a_throwaway_copy_of_the_project(ctx, engine_
     result = engine_run("godot", publish)
     assert result["verified"] is True and result["scope"] == "lod0_import" and result["packageVerified"] is False
     assert len(seen) == 1 and not seen[0].exists() and ctx.doubts == []
+
+
+def test_the_copy_an_ended_backend_left_is_removed_and_none_is_left_by_a_stop(ctx, engine_run):
+    copies = []
+
+    def imported(target, engine, asset):
+        copies.append(target)
+        assert not (target / "half").exists()
+        if len(copies) == 1:
+            raise Problem(503, "no plugin")
+        raise Cancelled()
+
+    engine_run("godot", imported)
+    copies[0].mkdir(parents=True)
+    (copies[0] / "half").write_text("a copy of the project", encoding="utf-8")
+    ctx.doubts.clear()
+    with pytest.raises(Cancelled):
+        engine_run("godot", imported)
+    assert len(copies) == 2 and not any(copy.exists() for copy in copies) and ctx.doubts == []
+    # Emptying the caches in the settings frees what a run left that is never taken up again.
+    assert copies[0].is_relative_to(ctx.store.stage)
+
+
+def test_copying_a_large_project_ends_with_the_run(ctx, engine_run, monkeypatch):
+    def check():
+        if list(ctx.store.stage.iterdir()):
+            raise Cancelled()
+
+    monkeypatch.setattr(ctx, "check_cancelled", check)
+    with pytest.raises(Cancelled):
+        engine_run("godot", never)
+    assert not list(ctx.store.stage.iterdir())
 
 
 @pytest.mark.parametrize("state", [
