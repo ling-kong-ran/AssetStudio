@@ -2,7 +2,7 @@
 
 Compares four modeling rows on the same 4-view reference sheets:
   A: Overall voxel_carve (sdf_smooth_sigma=0) + direct held-out fidelity scoring
-  B: Tripo API single-image generation (only when Tripo key is configured)
+  B: Tripo single-image generation: scores the models a person made on its website from the pictures this script writes
   C: Local agent CLI modeling via M4 launcher WITHOUT modeling skills (include_skills=false)
   D: Local agent CLI modeling via M4 launcher WITH modeling skills (include_skills=true)
 
@@ -28,13 +28,14 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb
+from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb, provider_login
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 REPO = Path(__file__).resolve().parent.parent
 AI_FIXTURES_DIR = REPO / "tests" / "fixtures" / "agent_benchmark"
 VALID_ROWS = ("A", "B", "C", "D")
+SITE = "tripo"
 
 
 def _free_port() -> int:
@@ -322,28 +323,24 @@ def _iso_input(ref_sheet: str, out_path: Path) -> Path:
 
 
 def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """Row B: Tripo API (only when configured; otherwise honestly report 未运行)."""
-    from core_daemon import tripo_client
-
-    settings = tripo_client.resolve_settings(store)
-    if not settings.get("configured"):
-        return {
-            "case": case["id"],
-            "row": "B",
-            "status": "未运行",
-            "reason": "未配置 Tripo API Key",
-        }
+    """Row B: a model that a person made on Tripo's website from this case's picture, kept as site_models/<case>.glb. Nothing is
+    generated here: without the file the row says which picture to use and where the model belongs."""
     t0 = time.monotonic()
     work_dir = out_dir / "runs" / "B" / case["id"]
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        client = tripo_client.TripoClient(settings["apiKey"], settings["baseUrl"], settings["model"])
-        made = client.image_to_glb(_iso_input(case["refSheet"], work_dir / "tripo_input.png"), work_dir / "tripo.glb")
+        picture = _iso_input(case["refSheet"], work_dir / "tripo_input.png")
+        glb = out_dir / "site_models" / f"{case['id']}.glb"
+        if not glb.is_file():
+            return {"case": case["id"], "row": "B", "status": "未运行",
+                    "reason": f"没有网站生成的模型：请在 {provider_login.SITES[SITE]['label']} 的网页上用 {picture} 生成一个，"
+                              f"存成 {glb}，再重新运行"}
         scored = asyncio.run(_call_mcp_tool(create_compact_mcp(store), "reference_to_3d", {
             "session_id": f"bench_B_{case['id']}",
-            "ref_image_path": case["refSheet"],
-            "base_glb_path": made["glbPath"],
-            "base_source": "tripo",
+            "ref_4view_path": case["refSheet"],
+            "base_glb_path": str(store.asset_path(store.import_path(glb, source=SITE)["id"])),
+            "base_source": SITE,
+            "target_length": 1.0,  # a sheet names no size, and the scores do not depend on it
             "construction_views": ["iso"],
             "bake_export": False,
         }))

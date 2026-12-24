@@ -20,7 +20,7 @@ description: Use at the start of a session or before creating assets to read the
 2. **Check runtime & channels before heavy work**:
    - Local Blender & daemon readiness: `studio_info(action="status")`.
    - Configured image / LLM channels: `studio_info(action="ai_providers")`.
-   - 3D web/API providers: `studio_info(action="providers")`.
+   - Tripo / Meshy websites and whether the user is signed in there: `studio_info(action="providers")`.
    - Installed editor versions (read-only; updates are user-triggered in desktop Settings): `studio_info(action="editor_updates")`.
 3. **Understand project scoping**:
    - A project is a lightweight label/view filter inside one shared database — never a separate daemon or file barrier.

@@ -127,11 +127,10 @@ SHEET_NODES = (
 # Owner C writes the nodes, routes and returns of the part graph; the texts people read are written here.
 BUILD_TEXTS = {
     "choose": (tr("选建模方式"), "", ""),
-    "shape": (tr("建外形"), tr("脚本、网格、在线建模任务的编号"), tr("从已保存的脚本接着做；已提交的任务凭编号取结果")),
+    "shape": (tr("建外形"), tr("脚本、网格"), tr("从已保存的脚本接着做")),
     "ready": (tr("确认建模网站可用"), "", ""),
     "picture": (tr("画单件图"), "", ""),
-    "submit": (tr("提交在线建模"), "", ""),
-    "collect": (tr("等在线建模结果"), "", ""),
+    "website": (tr("在建模网站上生成"), "", ""),
     "uv": (tr("展 UV"), tr("带 UV 的模型"), tr("这一步")),
     "mat": (tr("写材质"), tr("材质配方"), tr("只重写材质")),
     "maps": (tr("生成贴图"), tr("预览贴图、对照结果"), tr("这一步")),
@@ -360,7 +359,7 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 DEFINITION = WorkflowDefinition(
     id="model_3d.standard",
     domain=DOMAIN,
-    version=2,
+    version=3,
     starts="prompt",
     default=True,
     options={

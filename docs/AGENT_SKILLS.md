@@ -1,16 +1,16 @@
 # Built-in Agent Skills Architecture
 
-AssetStudio exposes 11 domain MCP tools (`core_daemon/mcp_compact.py`). Because optional documents hidden behind pointers are rarely opened by agents during live tasks, guidance is structured into three layers and delivered at the exact moment a workflow reaches each stage.
+AssetStudio exposes 10 domain MCP tools (`core_daemon/mcp_compact.py`). Because optional documents hidden behind pointers are rarely opened by agents during live tasks, guidance is structured into three layers and delivered at the exact moment a workflow reaches each stage.
 
 ## 1. The Three Layers
 
 1. **Tool Schema (paid by every session)**
-   - Lives in the docstrings and parameter schemas of the 11 tools in `core_daemon/mcp_compact.py`.
+   - Lives in the docstrings and parameter schemas of the 10 tools in `core_daemon/mcp_compact.py`.
    - Every tool description states: what the tool is for, when to use it and when not to, every action with a short phrase, and the name of its workflow skill.
    - Enforced by `tests/backend/test_mcp_streamable_http.py` with a per-tool description floor (no terse verb lists), per-tool ceilings, a total schema budget, and flat-schema stability checks (no `$defs` / `definitions`).
 
 2. **Workflow Skills (loaded when needed)**
-   - Organized by **workflow**, not 1:1 by tool, under `core_daemon/presets/bundled/skill/assetstudio-<workflow>/` (plus `provider-browser-3d` for web automation):
+   - Organized by **workflow**, not 1:1 by tool, under `core_daemon/presets/bundled/skill/assetstudio-<workflow>/` (plus `provider-browser-3d` for an agent that was started for one task on a model website; it sees only the tool `provider_browser`):
      - `assetstudio-modeling` — single-concept turnaround & 4-view Blender modeling
      - `assetstudio-concept-drafts` — concept checks, drafts, and user-only approval
      - `assetstudio-part-sheets` — isolated 2x2 component sheets & modular assembly

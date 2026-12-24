@@ -167,27 +167,16 @@ def live_mcp_actions() -> dict[str, frozenset[str]]:
     """Inspect the live compact MCP schema once and cache `{tool_name: frozenset(valid_actions)}`."""
     global _CACHED_VALID_ACTIONS
     if _CACHED_VALID_ACTIONS is None:
-        import asyncio
         import tempfile
         from .mcp_compact import create_compact_mcp
         from .store import Store
 
         with tempfile.TemporaryDirectory(prefix="as-skill-schema-") as td:
-            server = create_compact_mcp(Store(Path(td)))
-            # Run in a fresh event loop even if caller already has one running in this thread.
-            try:
-                asyncio.get_running_loop()
-            except RuntimeError:
-                tools = asyncio.run(server.list_tools())
-            else:
-                import concurrent.futures
-
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    tools = pool.submit(lambda: asyncio.run(server.list_tools())).result()
+            # Every tool, also those a client only sees in a scope of its own.
+            tools = create_compact_mcp(Store(Path(td)))._tool_manager.list_tools()
         _CACHED_VALID_ACTIONS = {
-            t.name: frozenset(t.inputSchema["properties"]["action"]["enum"])
-            for t in tools
-            if isinstance(t.inputSchema, dict) and "action" in (t.inputSchema.get("properties") or {})
+            t.name: frozenset(t.parameters["properties"]["action"]["enum"])
+            for t in tools if "action" in t.parameters.get("properties", {})
         }
     return _CACHED_VALID_ACTIONS
 

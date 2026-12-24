@@ -7,13 +7,11 @@ import FlowChannel from "./FlowChannel";
 export default function AiPane({
   activeLlmLabel,
   activeCliLabel,
-  focusProviderId,
   onClose,
   onChanged,
 }: {
   activeLlmLabel?: string | null;
   activeCliLabel?: string | null;
-  focusProviderId?: string;
   onClose: () => void;
   onChanged?: (res: AiKeysResponse) => void;
 }) {
@@ -34,7 +32,6 @@ export default function AiPane({
         <AiKeyModal
           open
           embedded
-          focusProviderId={focusProviderId}
           onClose={onClose}
           onChanged={res=>{setRevision(n=>n+1);onChanged?.(res);}}
         />

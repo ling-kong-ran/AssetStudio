@@ -316,3 +316,64 @@ def test_a_job_with_an_unswitched_cli_fails_with_the_reason(store: Store, tmp_pa
     result = agent_model_jobs.launch(store, job_id, cli_name="qwen", cli_exe="/bin/qwen")
     assert result["stage"] == "failed"
     assert "Qwen" in result["error"] and result.get("agent", {}).get("pid", 0) == 0
+
+
+def test_a_model_website_is_only_given_to_a_program_that_can_be_held_to_it(store: Store) -> None:
+    for name in agent_cli.WEBSITE_CLIS:
+        assert agent_cli.website_cli(store, name)[0] == name
+    # Switching on unrestricted runs does not help, so that is not what the person is told.
+    for allowed in (False, True):
+        agent_cli.save_cli_settings(store, allow_unrestricted={"cursor": allowed})
+        with pytest.raises(Problem) as err:
+            agent_cli.website_cli(store, "cursor")
+        assert err.value.code == "AGENT_CLI_NOT_FOR_WEBSITES"
+        assert all(name in str(err.value) for name in ("Cursor", "Claude Code", "Codex CLI", "Antigravity CLI"))
+    # The person's own choice is refused as well, although another program would do.
+    agent_cli.save_cli_settings(store, preferred_cli="gemini")
+    with pytest.raises(Problem, match="Gemini CLI"):
+        agent_cli.website_cli(store)
+    with pytest.raises(Problem) as err:
+        agent_cli.website_cli(store, "no_such_program")
+    assert err.value.code == "INVALID_AGENT_CLI"
+
+
+# --- an agent on a model website: strangers write what it reads, so it has one tool and no files --------
+
+
+def _website(cli: str, tmp_path: Path):
+    work = tmp_path / "job"
+    work.mkdir()
+    return work, *agent_cli.build_mcp_command(
+        Store(tmp_path / "data"), cli, f"/bin/{cli}", "make the bell", work, MCP_URL, "tok", scope="website", read_dirs=[tmp_path / "exports"])
+
+
+def test_claude_on_a_website_has_no_built_in_tool(tmp_path: Path) -> None:
+    work, cmd, _env, _cfg = _website("claude", tmp_path)
+    assert _flag(cmd, "--tools") == "" and _flag(cmd, "--permission-mode") == "dontAsk"
+    assert cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")] == ["mcp__assetstudio__*"]
+    assert not {"--add-dir", "--plugin-dir"} & set(cmd) and sorted(p.name for p in work.iterdir()) == ["mcp_config.json"]
+
+
+def test_antigravity_on_a_website_may_not_touch_files(tmp_path: Path) -> None:
+    work, cmd, _env, _cfg = _website("antigravity", tmp_path)
+    rules = json.loads(_flag(cmd, "--settings"))["permissions"]
+    assert rules["allow"] == ["mcp(assetstudio/*)"]
+    assert {"read_file(*)", "write_file(*)", "command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)"} == set(rules["deny"])
+    assert [str(p.relative_to(work)) for p in work.rglob("*") if p.is_file()] == [str(Path(".agents", "mcp_config.json"))]
+
+
+def test_codex_on_a_website_cannot_write_and_waits_for_the_tool(tmp_path: Path) -> None:
+    from core_daemon.website_task import TOOL_S, WAIT_S
+
+    work, cmd, _env, _cfg = _website("codex", tmp_path)
+    assert _flag(cmd, "-s") == "read-only" and not any("sandbox_workspace_write" in arg for arg in cmd)
+    assert {"shell_tool", "unified_exec", "view_image"} <= set(_values(cmd, "--disable")) and list(work.iterdir()) == []
+    assert f"mcp_servers.assetstudio.tool_timeout_sec={TOOL_S}" in _values(cmd, "-c") and TOOL_S > WAIT_S
+    assert not any("tool_timeout_sec" in arg for arg in _build("codex", tmp_path / "other")[0])
+
+
+@pytest.mark.parametrize("cli", sorted(({*RESTRICTED, *UNRESTRICTED}) - set(agent_cli.WEBSITE_CLIS)))
+def test_a_program_that_cannot_be_held_to_one_tool_is_not_started_on_a_website(tmp_path: Path, cli: str) -> None:
+    with pytest.raises(Problem) as err:
+        _website(cli, tmp_path)
+    assert err.value.code == "AGENT_CLI_NOT_FOR_WEBSITES"

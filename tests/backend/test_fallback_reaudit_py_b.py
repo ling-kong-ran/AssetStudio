@@ -10,12 +10,12 @@ from urllib.error import URLError
 import pytest
 
 from core_daemon import (
+    ai_keys,
     single_review,
     skill_packages,
     skill_store,
     storage,
     store as store_mod,
-    tripo_client,
     turnaround_draw,
     ui_engine,
     ui_vector,
@@ -242,14 +242,15 @@ def test_store_rejects_corrupt_pointer_meta_json_and_reports_blob_reclaim_warnin
     assert del_res.get("warnings")
 
 
-def test_tripo_and_turnaround_propagate_key_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dialogue_and_turnaround_propagate_key_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = Store(tmp_path)
+    ai_keys.configure_ai_provider(store, "local_engine", enabled=True, set_active=True)
     monkeypatch.setattr(
         "core_daemon.ai_keys.get_decrypted_key",
         lambda s, pid: (_ for _ in ()).throw(Problem(500, "cannot decrypt key")),
     )
     with pytest.raises(Problem, match="cannot decrypt"):
-        tripo_client.resolve_settings(store)
+        ai_keys.get_active_llm_config(store)
 
     monkeypatch.setattr(
         "core_daemon.ai_keys.get_active_image_config",
@@ -326,7 +327,8 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
 ) -> None:
     # build.gather_facts propagates Problem from list_cli_capabilities
     store = Store(tmp_path)
-    fake_ctx = SimpleNamespace(store=store, cancel=None, records=None, root_run_id="r1")
+    records = SimpleNamespace(run=lambda run_id: {"input": {}})
+    fake_ctx = SimpleNamespace(store=store, cancel=None, records=records, root_run_id="r1", log=lambda _line: None)
     monkeypatch.setattr(
         "core_daemon.agent_cli.list_cli_capabilities",
         lambda s: (_ for _ in ()).throw(Problem(500, "cli config corrupt")),

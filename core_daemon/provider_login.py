@@ -1,114 +1,159 @@
-"""Which model websites (Tripo, Meshy) can this user use right now?
+"""Which model websites can this user use right now?
 
-Nobody configures this: a user who signed in to Tripo gets Tripo, one who signed in to Meshy gets Meshy. The desktop
-app looks at the provider's page (`provider.login`, free and read-only), and every finished generation tells as well.
+Nobody configures this. What the last session of an agent on a site found counts first (`session_ended`). When nothing is known,
+`check` asks the desktop app whether the site has cookies at all, and then lets the agent program judge what the page shows.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
-import uuid
-from contextlib import closing
+from pathlib import Path
 from typing import Any
 
-from .i18n import tr
+from .workflow.records import Records
 
-PROVIDERS = ("tripo", "meshy")
-LABELS = {"tripo": "Tripo", "meshy": "Meshy"}
-# How long an answer counts. "Not signed in" is asked again soon: the user may be signing in at this moment.
-FRESH_S = {True: 900.0, False: 60.0}
-CLAIM_WAIT_S = 10.0
-ANSWER_WAIT_S = 60.0
-POLL_S = 0.2
-# Signed in but nothing comes out (no subscription, a changed page): rest the provider after this many in a row.
+logger = logging.getLogger(__name__)
+
+# id -> {label, url, domain}. The only list of the websites: the desktop app and the interface read the same file.
+SITES: dict[str, dict[str, str]] = json.loads(
+    (Path(__file__).resolve().parent / "data" / "websites.json").read_text(encoding="utf-8"))
+# "Signed in" counts until a session finds otherwise. Anything else is asked again after this time: the user may have signed in.
+ASK_AGAIN_S = 600.0
+JUDGE_S = 60.0
+# Signed in but nothing comes out: rest the site after this many failures in a row.
 FAILURES_TO_REST = 2
-REST_S = 6 * 3600.0
-_NOT_ITS_FAULT = frozenset({"WITHDRAWN", "CANCELED", "LOGIN_REQUIRED", "VIEW_CLOSED", "BUSY"})
+REST_S = 6 * 3600.0  # after this time a failure, or something in the way of a session, says nothing about today
+_NOTHING_KNOWN: dict[str, Any] = {"signedIn": None, "at": 0.0, "wall": None, "failures": 0, "failedAt": 0.0}
+_ANSWER = {
+    "type": "object", "properties": {"signedIn": {"type": ["boolean", "null"]}}, "required": ["signedIn"], "additionalProperties": False,
+}
 
 _locks: dict[tuple[str, str], threading.Lock] = {}
 _locks_guard = threading.Lock()
+_changing = threading.Lock()
 
 
-def _finished(store: Any, provider: str) -> list[tuple[str, str, dict[str, Any], float]]:
-    """(type, status, result, created) of the provider's finished commands, newest first."""
-    with closing(store.connect()) as db:
-        rows = db.execute(
-            "SELECT json_extract(body,'$.type') AS type, status, result, created FROM jobs "
-            "WHERE json_extract(body,'$.type') IN ('provider.automate','provider.login') "
-            "AND json_extract(body,'$.provider')=? AND status IN ('succeeded','failed') "
-            "ORDER BY created DESC, id DESC LIMIT 30",
-            (provider,),
-        ).fetchall()
-    return [(r["type"], r["status"], json.loads(r["result"] or "{}"), float(r["created"])) for r in rows]
+def _state(store: Any, site: str) -> dict[str, Any]:
+    return Records(store).get_setting(f"website_site:{site}") or dict(_NOTHING_KNOWN)
 
 
-def known(store: Any, provider: str) -> tuple[bool | None, float]:
-    """(signed in, when that was learned) without asking the desktop; (None, 0) when nothing tells."""
-    for kind, status, result, created in _finished(store, provider):
-        if kind == "provider.login":
-            if isinstance(result.get("loggedIn"), bool):
-                return result["loggedIn"], created
-        elif status == "succeeded" or result.get("submitted") is True:
-            return True, created
-        elif result.get("code") == "LOGIN_REQUIRED":
-            return False, created
-    return None, 0.0
+def _change(store: Any, site: str, **changes: Any) -> None:
+    with _changing:
+        Records(store).put_setting(f"website_site:{site}", {**_state(store, site), **changes})
 
 
-def resting(store: Any, provider: str) -> bool:
-    """The last generations all failed for a reason other than the sign-in."""
-    runs = [
-        status == "succeeded" for kind, status, result, created in _finished(store, provider)
-        if kind == "provider.automate" and result.get("code") not in _NOT_ITS_FAULT and time.time() - created < REST_S
-    ]
-    return len(runs) >= FAILURES_TO_REST and not any(runs[:FAILURES_TO_REST])
+def known(store: Any, site: str) -> tuple[bool | None, float]:
+    """(signed in, when that was learned) without asking anyone; (None, 0) when nothing tells."""
+    state = _state(store, site)
+    return state["signedIn"], state["at"]
+
+
+def resting(store: Any, site: str) -> bool:
+    """The last sessions there all failed for a reason other than the sign-in."""
+    state = _state(store, site)
+    return state["failures"] >= FAILURES_TO_REST and time.time() - state["failedAt"] < REST_S
+
+
+def wall(store: Any, site: str) -> dict[str, Any] | None:
+    """{what, reason, at}: what only the person can do there before anything goes on."""
+    found = _state(store, site)["wall"]
+    return found if found and time.time() - found["at"] < REST_S else None
+
+
+def clear_wall(store: Any, site: str) -> None:
+    found = _state(store, site)["wall"]
+    asked_to_sign_in = bool(found) and found["what"] == "sign_in"
+    _change(store, site, wall=None, failures=0, **({"signedIn": None, "at": 0.0} if asked_to_sign_in else {}))
+
+
+def session_ended(store: Any, site: str, kind: str, what: str | None = None, reason: str = "") -> None:
+    """What a session of an agent tells about the site (`website_task.Outcome`)."""
+    now = time.time()
+    if kind == "model":
+        _change(store, site, signedIn=True, at=now, wall=None, failures=0)
+        return
+    changes: dict[str, Any] = {}
+    if kind == "needs_person" and what != "other":
+        changes["wall"] = {"what": what, "reason": reason, "at": now}
+        if what == "sign_in":
+            changes.update(signedIn=False, at=now)
+    if kind == "failed" or what == "payment":
+        state = _state(store, site)
+        before = state["failures"] if now - state["failedAt"] < REST_S else 0
+        changes.update(failures=before + 1, failedAt=now)
+    if changes:
+        _change(store, site, **changes)
 
 
 def check(
-    store: Any, provider: str, *, fresh: bool = False, cancel: threading.Event | None = None,
+    store: Any, site: str, *, fresh: bool = False, cancel: threading.Event | None = None,
 ) -> bool | None:
-    """Is the user signed in? Asks the desktop unless a recent answer is known; None when it cannot tell.
+    """Is the user signed in? Asks unless a recent answer is known; None when nobody can tell.
 
-    `fresh` asks again even so (the person just said they signed in). Steps that ask at the same time share one look.
+    `fresh` asks again even so (the person just said they signed in). Steps that ask at the same time share one answer.
     """
     asked = time.time()
     with _locks_guard:
-        lock = _locks.setdefault((str(store.root), provider), threading.Lock())
+        lock = _locks.setdefault((str(store.root), site), threading.Lock())
     with lock:
-        answer, at = known(store, provider)
-        if answer is not None and (at >= asked if fresh else time.time() - at < FRESH_S[answer]):
+        answer, at = known(store, site)
+        if at >= asked or not fresh and (answer is True or time.time() - at < ASK_AGAIN_S):
             return answer
-        worker = store.provider_worker()
-        if not worker["online"] or worker["busy"]:
-            return answer  # nobody to ask, or the page is in use by a generation
-        return _ask(store, provider, cancel)
+        try:
+            answer = _ask(store, site, cancel or threading.Event())
+        except _NoAnswer as why:
+            logger.info("could not find out whether %s is signed in: %s", site, why)
+            return answer
+        _change(store, site, signedIn=answer, at=time.time())
+        found = _state(store, site)["wall"]
+        if answer and found and found["what"] == "sign_in":
+            _change(store, site, wall=None)
+        return answer
 
 
-def _ask(store: Any, provider: str, cancel: threading.Event | None) -> bool | None:
-    ident = f"login_{provider}_{uuid.uuid4().hex}"
-    store.submit(ident, {"type": "provider.login", "provider": provider})
-    start, wait = time.monotonic(), cancel or threading.Event()
-    while True:
-        job = store.job(ident)
-        if job["status"] in ("succeeded", "failed"):
-            answer = (job["result"] or {}).get("loggedIn")
-            return answer if isinstance(answer, bool) else None
-        waited = time.monotonic() - start
-        stopped = wait.is_set() or waited > ANSWER_WAIT_S
-        if (stopped or waited > CLAIM_WAIT_S) and job["status"] == "queued":
-            store.withdraw(ident, tr("桌面版一直没有接这个任务"))
-            return None
-        if stopped:
-            return None
-        wait.wait(POLL_S)
+class _NoAnswer(Exception):
+    """The question was not answered, which says nothing about the sign-in."""
+
+
+def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
+    from . import agent_cli, planner, website_task
+
+    def page(action: Any) -> dict[str, Any]:
+        reply = website_task.ask(store, site, action, cancel)
+        if not reply["ok"]:
+            raise _NoAnswer(reply["code"])  # the page is in use by a task, for example
+        return reply
+
+    if not store.provider_worker()["online"]:
+        raise _NoAnswer("the desktop app is not running")
+    if not page("session")["hasCookies"]:
+        return False
+    view = page("look")
+    if cancel.is_set():
+        raise _NoAnswer("cancelled")
+    shown = {"url": view["url"], "title": view["title"], "text": view["text"],
+             "elements": [{"role": e["role"], "name": e["name"]} for e in view["elements"]]}
+    prompt = (
+        f"{agent_cli.UNTRUSTED_CONTENT_NOTICE}\n\nA browser shows this page of the website {SITES[site]['domain']}. Is the visitor signed in to an "
+        'account there? Reply with JSON only: {"signedIn": true}, {"signedIn": false}, or {"signedIn": null} when the page does '
+        f"not tell.\n\n{json.dumps(shown, ensure_ascii=False)}"
+    )
+    try:
+        said = agent_cli.invoke_json(prompt, store=store, timeout=JUDGE_S, output_schema=_ANSWER)
+    except planner.PlannerError as exc:
+        raise _NoAnswer(str(exc)) from exc
+    if set(said) != {"signedIn"} or said["signedIn"] not in (True, False, None):
+        raise _NoAnswer(f"unusable reply: {said}")
+    return said["signedIn"]
 
 
 def overview(store: Any) -> list[dict[str, Any]]:
-    """What the interface shows per website; only what is known, nothing is asked."""
+    """The websites and what is known about each, for the interface and for agents; nothing is asked."""
     online = bool(store.provider_worker()["online"])
     return [
-        {"id": p, "label": LABELS[p], "desktopOnline": online, "loggedIn": known(store, p)[0], "resting": resting(store, p)}
-        for p in PROVIDERS
+        {"id": p, **site, "desktopOnline": online, "loggedIn": known(store, p)[0], "resting": resting(store, p)}
+        for p, site in SITES.items()
     ]

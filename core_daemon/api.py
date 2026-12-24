@@ -19,7 +19,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from . import mcp_workflows
+from . import mcp_workflows, turn_work
 from .blender import BlenderError
 from .i18n import LocaleMiddleware, tr
 from .mcp_compact import MCP_CLIENT_INFO, MCP_TOOL_SCOPES, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
@@ -150,8 +150,6 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                 query_run_key = (qs.get("runKey") or [""])[0].strip()
                 query_workdir = (qs.get("workdir") or [""])[0].strip()[:1024]
             req_scope = (headers.get("x-assetstudio-scope", "").strip().lower() or query_scope or "all")
-            if req_scope not in MCP_TOOL_SCOPES:
-                req_scope = "all"
             req_turn = (headers.get("x-assetstudio-turn", "").strip() or query_turn or "")[:64]
             req_project = (headers.get("x-studio-project", "").strip() or query_project or "")[:64]
 
@@ -189,6 +187,11 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                     resp = JSONResponse({"error": "Missing MCP Authorization token"}, status_code=401)
                     await resp(scope, receive, send)
                     return
+            if req_scope not in MCP_TOOL_SCOPES:
+                # Never the scope `all` instead: that has every tool.
+                resp = JSONResponse({"error": f"Unknown scope. Use one of: {', '.join(MCP_TOOL_SCOPES)}"}, status_code=400)
+                await resp(scope, receive, send)
+                return
 
             from .projects import use_project
 
@@ -350,7 +353,9 @@ def create_app(
             if not cloud_mode:
                 from . import skill_store
                 skill_store.start_background_update_check(store)
+                from . import website_task
                 from .workflow import api as workflow_api
+                await asyncio.to_thread(website_task.withdraw_leftovers, store)
                 await asyncio.to_thread(workflow_api.start, store)
                 from .flow_media import config as flow_config
                 await asyncio.to_thread(flow_config.resume_login, store)
@@ -781,8 +786,9 @@ def create_app(
     async def upload(request: Request, name: str = Query(min_length=1, max_length=160),
                      source: Literal["local", "tripo", "meshy", "mcp"] = "local",
                      parentId: str | None = Query(default=None,max_length=128),
-                     operation: str | None = Query(default=None,max_length=8192),
-                     category: str | None = Query(default=None,max_length=40)):
+                     category: str | None = Query(default=None,max_length=40),
+                     task: str = Query(default="",max_length=120)):
+        """`task`: the task on a model website the file was downloaded for (`website_task.Task.id`)."""
         from .model_import import CONVERTIBLE_MODEL_EXTS, convert_model_to_glb, is_glb_magic
 
         ext = Path(name).suffix.lower()
@@ -798,11 +804,6 @@ def create_app(
                         raise Problem(413, tr("模型超过 128 MiB"))
                     target.write(block)
             op = None
-            if operation:
-                try:
-                    op = json.loads(operation)
-                except ValueError:
-                    op = operation
             ingest_path = path
             ingest_name = name
             if ext and ext != ".glb" and not is_glb_magic(path):
@@ -820,9 +821,9 @@ def create_app(
                 ingest_path = converted_path
                 stem = Path(name).stem.strip() or "model"
                 ingest_name = f"{stem}.glb"
-                if op is None:
-                    op = {"type": "import", "sourceFormat": ext.lstrip(".")}
-            return await run_in_threadpool(store.add_staged, ingest_path, ingest_name, source, parentId, op, category)
+                op = {"type": "import", "sourceFormat": ext.lstrip(".")}
+            with turn_work.use(task):
+                return await run_in_threadpool(store.add_staged, ingest_path, ingest_name, source, parentId, op, category)
         finally:
             path.unlink(missing_ok=True)
             if converted_path is not None:

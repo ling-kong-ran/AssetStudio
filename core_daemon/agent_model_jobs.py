@@ -1498,9 +1498,8 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
             "用 component_views 提交 params.components=[{id, review:{accept:是否合格,sheet_sha256:该件的 sheetSha256,"
             "views:{iso:'核对结论',top:'核对结论',front:'核对结论',right:'核对结论'},"
             "details:['按清单顺序逐项写核对结论']}}]。待审核清空后再分件建模。"
-            "分件建模时每一件由你自己决定怎么做（支持混合装配）：根据你自己擅长什么、手边有哪些工具、桌面端是否在线并已登录、剩余点数、本项目里各方式过去的复核分来判断，不要套用固定规则。"
-            "自己用 Blender 脚本建的通过 component_assets 绑定；想用在线生成时，先阅读 provider-browser-3d 技能，再调用 provider_browser(action='generate_web', provider='tripo', file_path=该件单张干净独立视图, prompt=...)（或 meshy；切勿把 2x2 四宫格直接传给单图槽位，导出务必选 GLB+PBR）生成高模 GLB 入库后，直接把返回的 asset_id 绑定到 build_game_asset 的 component_assets 中参与统一装配与重拓扑；也可以先用在线生成出底模，再自己精修；"
-            "若 provider_browser 提示桌面端未连接或未登录，不要改用别的方式代替：用 task_fail 说明是哪一件、缺哪个平台的连接或登录，并列出已完成组件的 id 和 asset_id，用户处理后重试会接着做。"
+            "分件建模时每一件由你自己决定怎么做（支持混合装配）：用 Blender 脚本建，或者用资产库里已有的合适模型。根据你自己擅长什么、手边有哪些工具来判断，不要套用固定规则。"
+            "两种都把 asset_id 通过 build_game_asset 的 component_assets 绑定，参与统一装配与重拓扑。"
             + budget_hint +
             "调用 build_game_asset(component_set_id) 装配并核对多角度、碰撞、分件和材质。"
             "逐件打开 data.componentModels[].inspectionPath，近看核对每个细节。"

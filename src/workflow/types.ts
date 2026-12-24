@@ -1,14 +1,16 @@
 // Shapes of the /workflow API. The daemon side is core_daemon/workflow/types.py and api.py.
+import type { ProviderId } from "../coreApi";
 import type { PresetEntry } from "../presets";
 
 export type WorkflowDomain = "model_3d" | "vfx" | "motion" | "sfx" | "ui" | "scene";
 /** How a workflow is started: from the workshop's text box for something new ("prompt") or to change the item attached
- *  to it ("edit"), or by a button on something that already exists ("action"). */
-export type WorkflowStarts = "prompt" | "edit" | "action";
+ *  to it ("edit"), from a form of its own for something new ("form"), or by a button on something that already exists
+ *  ("action"). */
+export type WorkflowStarts = "prompt" | "edit" | "form" | "action";
 export type RunStatus =
   | "queued" | "running" | "waiting_human" | "waiting_children" | "interrupted" | "completed" | "failed" | "cancelled";
 /** A model website. The workflow uses the ones the user is signed in to; `loggedIn` is null when nobody looked yet. */
-export interface ModelSite { id: "tripo" | "meshy"; label: string; desktopOnline: boolean; loggedIn: boolean | null; resting: boolean }
+export interface ModelSite { id: ProviderId; label: string; desktopOnline: boolean; loggedIn: boolean | null; resting: boolean }
 
 export type InterruptKind = "form_confirm" | "gallery_review" | "viewport_review" | "audio_review" | "manual_action";
 export type PolicyMode = "auto" | "key" | "every" | "custom";

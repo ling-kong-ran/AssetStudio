@@ -36,22 +36,15 @@ function checkDomains() {
 }
 
 function buildFixture(dir, env) {
-  const windows = process.platform === 'win32';
-  const esbuild = require.resolve('@esbuild/' + process.platform + '-' + process.arch +
-    (windows ? '/esbuild.exe' : '/bin/esbuild'));
-  const options = {cwd: root, env, stdio: 'inherit', windowsHide: true};
-  execFileSync(esbuild, ['tests/backend/tripo_web_fixture.jsx', '--bundle', '--platform=browser',
-    '--define:process.env.NODE_ENV="production"', '--outfile=' + path.join(dir, 'fixture.js')], options);
-  const python = path.join(root, '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
+  const python = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   execFileSync(python, ['-B', '-c',
     "import sys; from pathlib import Path; sys.path.insert(0, 'tests/backend'); from glb_fixture import sample_glb; Path(sys.argv[1]).write_bytes(sample_glb())",
-    path.join(dir, 'fixture.glb')], options);
+    path.join(dir, 'fixture.glb')], {cwd: root, env, stdio: 'inherit', windowsHide: true});
 }
 
 async function serveFixture(dir) {
-  const bundle = fs.readFileSync(path.join(dir, 'fixture.js'));
   const glb = fs.readFileSync(path.join(dir, 'fixture.glb'));
-  const audit = {seeding: true, seeded: [], submissions: 0, downloads: 0};
+  const audit = {seeding: true, seeded: [], downloads: 0};
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://' + host);
     const kind = url.searchParams.get('provider');
@@ -70,14 +63,7 @@ async function serveFixture(dir) {
       const signedIn = ['saved', 'session', 'host_session'].every(name => has(kind, name));
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(signedIn
-        ? '<title>Studio</title><div id="root"></div><script src="/fixture.js"></script>'
-        : '<title>Sign in</title><main data-testid="sign-in-wall">Sign in to continue</main>');
-    } else if (url.pathname === '/fixture.js') {
-      res.writeHead(200, {'Content-Type': 'application/javascript'}).end(bundle);
-    } else if (url.pathname.startsWith('/api/tasks') && has('meshy', 'session')) {
-      if (req.method === 'POST') audit.submissions++;
-      res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(req.method === 'POST'
-        ? {task_id: 'local-fixture'} : {id: 'local-fixture', status: 'running', progress: 63}));
+        ? '<title>Studio</title><main>Studio</main>' : '<title>Sign in</title><main>Sign in to continue</main>');
     } else if (url.pathname === '/fixture.glb' && has('meshy', 'session')) {
       audit.downloads++;
       res.writeHead(200, {'Content-Type': 'model/gltf-binary',
@@ -132,7 +118,6 @@ async function launch() {
     assert.deepEqual(fixture.audit.seeded, kinds);
     fixture.audit.seeding = false;
     await runChild('reopen', env);
-    assert.equal(fixture.audit.submissions, 1);
     assert.equal(fixture.audit.downloads, 1);
   } finally {
     if (fixture) {
@@ -177,39 +162,21 @@ async function checkProfile(manager, wc, kind, origin, userDataDir, cleared = fa
   }
 }
 
-async function generateMeshy(wc, origin, dir) {
+async function downloadFromMeshy(wc, origin, dir) {
   const {createGateway} = require('../../desktop/service.cjs');
   const {createProviderDownloads} = require('../../desktop/providerDownloads.cjs');
-  const {createWebProviderDriver} = require('../../desktop/webProviderDriver.cjs');
   const gateway = createGateway({root});
   try {
-    const downloads = createProviderDownloads({gateway, tempRoot: path.join(dir, 'downloads')});
-    downloads.attach('meshy', wc.session, () => wc);
-    const stages = [];
-    const driver = createWebProviderDriver({
-      getProviderView: () => ({webContents: wc, trustedOrigin: origin}),
-      showProviderWindow: () => assert.fail('Unexpected user handoff at ' + stages.at(-1)),
-      registerDownloadCapture: downloads.registerDownloadCapture,
-      onProgress: event => stages.push(event.stage),
+    const {asset, error} = await new Promise(resolve => {
+      createProviderDownloads({gateway, tempRoot: path.join(dir, 'downloads'), owner: () => null, onAsset: resolve}).attach('meshy', wc.session);
+      wc.downloadURL(origin + '/fixture.glb');
     });
-    const prompt = 'A jade teacup';
-    const result = await driver.runAutomation({provider: 'meshy', jobId: 'meshy-after-reboot',
-      prompt, timeoutMs: 50_000, showWindow: false});
-    assert.equal(result.ok, true);
-    assert.equal(result.asset.source, 'meshy');
-    assert.ok(stages.includes('submitting') && stages.includes('succeeded'));
-    assert.ok(!stages.includes('awaiting_auth'));
-    const assetPath = '/assets/' + result.asset.id;
-    const file = await gateway.request(assetPath + '/file');
+    assert.equal(error, undefined);
+    assert.equal(asset.source, 'meshy');
+    const file = await gateway.request('/assets/' + asset.id + '/file');
     assert.equal(file.status, 200);
     assert.deepEqual(Buffer.from(await file.arrayBuffer()), fs.readFileSync(path.join(dir, 'fixture.glb')));
-    const history = await (await gateway.request(assetPath + '/history')).json();
-    const revision = history.revisions.find(entry => entry.id === result.asset.revisionId);
-    assert.ok(revision);
-    assert.equal(revision.source, 'meshy');
-    assert.equal(revision.operation.kind, 'meshy_web_auto');
-    assert.equal(revision.operation.prompt, prompt);
-    console.log('PASS: Meshy used restored cookies to generate and archive the original GLB');
+    console.log('PASS: Meshy used restored cookies to download the original GLB into the library');
   } finally {
     gateway.close();
   }
@@ -252,7 +219,7 @@ async function exercise(app, dir, phase) {
     } else {
       console.log('PASS: both independent partitions survived Electron process exit');
       const meshy = windows.get('meshy').wc;
-      await generateMeshy(meshy, origin, dir);
+      await downloadFromMeshy(meshy, origin, dir);
       await manager.clear('meshy');
       await checkProfile(manager, meshy, 'meshy', origin, userDataDir, true);
       await checkProfile(manager, windows.get('tripo').wc, 'tripo', origin, userDataDir);

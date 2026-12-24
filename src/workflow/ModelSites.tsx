@@ -49,7 +49,7 @@ export function ModelSites() {
                 <button type="button" className="btn btn-quiet has-icon" disabled={!s.desktopOnline || checking !== null} aria-label={t("检查 {name} 的登录", { name: s.label })} onClick={() => void look(s.id)}>
                   <RotateCw className="i" />{t("检查")}</button>
                 {s.desktopOnline && s.loggedIn !== true && (
-                  <button type="button" className="btn btn-secondary has-icon" aria-label={t("登录 {name}", { name: s.label })} onClick={() => void openProvider(s.id)}><LogIn className="i" />{t("去登录")}</button>
+                  <button type="button" className="btn btn-secondary has-icon" aria-label={t("登录 {name}", { name: s.label })} onClick={() => { openProvider(s.id).catch((err) => setError(messageOf(err))); }}><LogIn className="i" />{t("去登录")}</button>
                 )}
               </span>
             </div>

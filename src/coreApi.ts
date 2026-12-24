@@ -1,3 +1,4 @@
+import websites from "../core_daemon/data/websites.json" with { type: "json" };
 import { getLocale, t } from "./i18n";
 
 export interface UpdateState {
@@ -14,36 +15,12 @@ export interface UpdateState {
 
 export type PublishTarget = "blender" | "godot" | "unity" | "unreal";
 
-export interface ProviderEntry {
-  id: string;
-  name: string;
-  mode: string;
-  ready: boolean;
-  configured?: boolean;
-  maskedKey?: string | null;
-  requiresKey?: boolean;
-}
-
-export interface AutomationProgress {
-  jobId: string;
-  provider: "tripo" | "meshy";
-  stage: string;
-  percent?: number | null;
-  message: string;
-  asset?: { id: string; name: string; source: string };
-  error?: string;
-}
-
-export interface AutomateProviderRequest {
-  provider: "tripo" | "meshy";
-  prompt: string;
-  imageBytes?: ArrayBuffer;
-  imageName?: string;
-  showWindow?: boolean;
-}
+export type ProviderId = keyof typeof websites;
+/** The model websites, from the one table of them. */
+export const SITES = Object.entries(websites).map(([id, site]) => ({ id: id as ProviderId, label: site.label }));
 
 export interface ProviderSessionStatus {
-  provider: "tripo" | "meshy";
+  provider: ProviderId;
   persistent: boolean;
   partition: string;
   cookieCount: number;
@@ -115,22 +92,19 @@ export interface StorageMoveResult {
   activeTasks?: StorageTask[];
 }
 
-/** A model website that is open in the desktop app, usually hidden while automation works in it. */
+/** A model website that is open in the desktop app. `working`: an agent has its page now. */
 export interface ProviderWindowState {
-  provider: "tripo" | "meshy";
+  provider: ProviderId;
   name: string;
   visible: boolean;
-  stage: string | null;
-  message: string | null;
-  percent: number | null;
+  working: boolean;
 }
 
 export type NativeStudio = {
   request(r:{route:string;method:string;contentType:string;body?:ArrayBuffer;locale?:string;project?:string}):Promise<{status:number;type:string;body:Uint8Array}>;
-  tripo():Promise<void>;
-  openProvider?: (kind: "tripo" | "meshy") => Promise<void>;
-  getProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
-  clearProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
+  openProvider?: (kind: ProviderId) => Promise<void>;
+  getProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
+  clearProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
   chooseProject(target:string):Promise<string|null>;
   chooseEditorExe?:(target:PublishTarget)=>Promise<string|null>;
   openExternal?:(url:string)=>Promise<{ok:boolean}>;
@@ -142,10 +116,6 @@ export type NativeStudio = {
     stop(id: string): Promise<void>;
   };
   onAsset(fn:(event:{error?:string})=>void):()=>void;
-  automateProvider?: (req: AutomateProviderRequest) => Promise<{ jobId?: string; ok?: boolean; asset?: { id: string; name: string; source: string }; error?: string }>;
-  cancelAutomation?: (jobId: string) => Promise<void>;
-  getAutomationState?: () => Promise<AutomationProgress | null>;
-  onAutomationProgress?: (fn: (event: AutomationProgress) => void) => () => void;
   storage?: {
     chooseFolder(): Promise<StorageChooseResult>;
     openFolder(): Promise<{ ok: boolean }>;
@@ -326,12 +296,6 @@ export function clearStorageCache() {
     post({}),
   );
 }
-export function fetchProviders(){
-  return apiJson<{providers:ProviderEntry[]}>("/production/providers");
-}
-export function configureProvider(provider:string,apiKey:string|null){
-  return apiJson<{ok?:boolean;provider?:ProviderEntry;providers?:ProviderEntry[]}>("/production/providers/config",post({provider,apiKey}));
-}
 export interface AssetRevision {
   id: string;
   asset: string;
@@ -478,7 +442,6 @@ export interface ProductionStatus {
   editors: Record<PublishTarget, EditorStatus>;
   videoMotion: { available: boolean; detail: string };
   faceRetopo?: { available: boolean; detail: string };
-  providers: ProviderEntry[];
   /** Local records the lists had to leave out because the file cannot be read (core_daemon/damaged_files.py). */
   damagedRecords: Array<{ path: string; detail: string }>;
 }
@@ -532,17 +495,12 @@ export async function openExternalUrl(url: string) {
 }
 
 export async function chooseProject(target:string){return nativeStudio()?.chooseProject(target)??null;}
-export async function openProvider(kind:"tripo"|"meshy"){
+export async function openProvider(kind:ProviderId){
   const n=nativeStudio();
   if(n?.openProvider){
     await n.openProvider(kind);
     return;
   }
-  if(kind==="tripo" && n?.tripo){
-    await n.tripo();
-    return;
-  }
-  window.open(kind==="meshy"?"https://app.meshy.ai/":"https://studio.tripo3d.ai/","_blank","noopener,noreferrer");
+  window.open(websites[kind].url,"_blank","noopener,noreferrer");
 }
-export async function openTripo(){await openProvider("tripo");}
 export const post=(body:unknown):RequestInit=>({method:"POST",body:JSON.stringify(body)});

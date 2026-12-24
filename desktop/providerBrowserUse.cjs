@@ -1,482 +1,416 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const path = require('node:path');
+const {randomBytes} = require('node:crypto');
 const {setTimeout: delay} = require('node:timers/promises');
+const {pageTools} = require('./pageTools.cjs');
 
-const WORLD_ID = 1002;
-const MAX_ELEMENTS = 140;
-const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+/**
+ * Carries out what an agent decides to do on the page of a website, one command at a time. It knows elements, points and
+ * files, but no site. The commands, their replies and the refusals are declared in core_daemon/website_task.py; the tests
+ * of both sides read tests/backend/fixtures/website_contract.json. All texts here are for the agent, in English.
+ */
 
-// Runs inside the provider WebContentsView in an isolated world so it can read
-// and tag interactive DOM elements without colliding with site globals.
-function indexDomInPage(maxElements) {
-  const norm = v => String(v ?? '').replace(/\s+/g, ' ').trim();
-  const isVisible = el => {
-    if (!el || !el.isConnected) return false;
-    const style = getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-    const rect = el.getBoundingClientRect();
-    return rect.width >= 4 && rect.height >= 4;
-  };
-  const isInViewport = rect => rect.bottom > -40 && rect.top < innerHeight + 40 && rect.right > -40 && rect.left < innerWidth + 40;
+const ANSWER_MS = 18_000;   // everything but `state` is answered within 20 s, the way to the daemon and back included
+const VIEW_MS = 5_000;      // of these, what is kept for looking at the page at the end
+const OPENING_MS = 10_000;  // the most that is spent on waiting for a new document to be there
+const REACTING_MS = 3_000;  // the same after something was done to the page
+const HOLD_MS = 5 * 60_000; // a task that says nothing for so long is over: its daemon has died
+const PICTURE_WIDTH = 1280;
 
-  // Clear stale tags from prior snapshots.
-  for (const prev of document.querySelectorAll('[data-agy-bu-idx]')) {
-    prev.removeAttribute('data-agy-bu-idx');
+// ---------------------------------------------------------------- commands
+const isText = value => typeof value === 'string';
+const isName = value => isText(value) && value !== '';
+const isPlace = value => typeof value === 'number' && Number.isFinite(value);
+const isIndex = value => Number.isInteger(value) && value > 0;
+const oneOf = (...allowed) => Object.assign(value => allowed.includes(value), {allowed: allowed.join(' or ')});
+const KINDS = {view: isName, element: isIndex, x: isPlace, y: isPlace, text: isText, file: isName,
+  url: value => isText(value) && URL.canParse(value), key: oneOf('Enter', 'Escape'), direction: oneOf('up', 'down'),
+  seconds: value => isPlace(value) && value >= 0 && value <= 5};
+// action -> [the fields it must have, the fields it may have], as in website_task.COMMANDS
+const ACTIONS = {
+  look: [[], []], click: [['view'], ['element', 'x', 'y']], hover: [['view'], ['element', 'x', 'y']], press: [['view', 'key'], []],
+  type: [['view', 'element', 'text'], []], upload: [['view', 'element', 'file'], []], scroll: [['direction'], ['view', 'element']],
+  go: [['url'], []], state: [['view', 'seconds'], ['element']], session: [[], []], release: [[], []],
+};
+const SENDS = new Set(['click', 'hover', 'press', 'type', 'upload']);
+const WITHOUT_TASK = new Set(['session', 'look']);
+
+/** What is wrong with a command, or null. */
+function flaw(command, sites) {
+  const {type, provider, task, action, ...fields} = command ?? {};
+  if (type !== 'provider.browser') return 'Unknown type of command.';
+  if (!sites.has(provider)) return 'Unknown site. There are: ' + Array.from(sites.keys()).join(', ') + '.';
+  if (!Object.hasOwn(ACTIONS, action ?? '')) return 'Unknown action. There are: ' + Object.keys(ACTIONS).join(', ') + '.';
+  if (!isName(task) && !(task === undefined && WITHOUT_TASK.has(action))) return 'task is missing.';
+  const [must, may] = ACTIONS[action];
+  for (const name of must) if (!Object.hasOwn(fields, name)) return name + ' is missing.';
+  for (const [name, value] of Object.entries(fields)) {
+    if (!must.includes(name) && !may.includes(name)) return action + ' has no field ' + name + '.';
+    if (!KINDS[name](value)) return KINDS[name].allowed ? name + ' must be ' + KINDS[name].allowed + '.' : name + ' is not valid.';
   }
+  const has = name => Object.hasOwn(fields, name);
+  if (action === 'click' || action === 'hover') {
+    if (has('x') !== has('y') || has('element') === has('x')) return action + ' needs either element, or x and y.';
+  }
+  if (action === 'scroll' && has('element') && !has('view')) return 'element needs view.';
+  return null;
+}
 
-  const interactiveSelector = [
-    'a[href]', 'button', 'input', 'textarea', 'select',
-    '[role="button"]', '[role="tab"]', '[role="menuitem"]', '[role="option"]',
-    '[role="combobox"]', '[role="switch"]', '[role="checkbox"]', '[role="radio"]',
-    '[contenteditable=""]', '[contenteditable="true"]', '[contenteditable="plaintext-only"]',
-    '[tabindex]:not([tabindex="-1"])',
-  ].join(', ');
+class Refusal extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
 
-  const seen = new Set();
-  const elements = [];
+/** Not over: a document that went away while it was asked. The protocol refuses then, and the next document answers. */
+const isOver = error => error instanceof Refusal || error.fault === true;
 
-  function pushElement(el, forceInclude = false) {
-    if (seen.has(el) || elements.length >= maxElements) return;
-    const tag = el.tagName.toLowerCase();
-    const isFile = tag === 'input' && String(el.type || '').toLowerCase() === 'file';
-    const rect = el.getBoundingClientRect();
-    if (!isFile && !forceInclude) {
-      if (!isVisible(el) || !isInViewport(rect)) return;
-    }
-    const text = norm(el.innerText || el.textContent || '').slice(0, 120);
-    const ariaLabel = norm(el.getAttribute('aria-label') || el.getAttribute('title') || '').slice(0, 120);
-    const placeholder = norm(el.getAttribute('placeholder') || el.getAttribute('data-placeholder') || '').slice(0, 120);
-    const role = norm(el.getAttribute('role') || '');
-    const type = tag === 'input' ? norm(el.type || 'text') : '';
-    const href = tag === 'a' ? (el.getAttribute('href') || '').slice(0, 160) : '';
-    const accept = isFile ? norm(el.getAttribute('accept') || '') : '';
-    const disabled = Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true');
-    const selected = Boolean(
-      el.checked ||
-      el.getAttribute('aria-selected') === 'true' ||
-      el.getAttribute('aria-pressed') === 'true' ||
-      el.getAttribute('aria-checked') === 'true' ||
-      ['active', 'selected', 'checked', 'on'].includes(String(el.getAttribute('data-state') || ''))
-    );
-    const value = (tag === 'input' && !isFile && type !== 'password') || tag === 'textarea' || tag === 'select'
-      ? norm(el.value || '').slice(0, 100)
-      : '';
-
-    // Skip empty generic tabindex containers that carry no label/input semantics.
-    if (!isFile && !text && !ariaLabel && !placeholder && !href && tag === 'div' && !role) return;
-
-    const index = elements.length;
-    el.setAttribute('data-agy-bu-idx', String(index));
-    seen.add(el);
-    elements.push({
-      index,
-      tag,
-      ...(role ? {role} : {}),
-      ...(type ? {type} : {}),
-      ...(text ? {text} : {}),
-      ...(ariaLabel && ariaLabel !== text ? {ariaLabel} : {}),
-      ...(placeholder ? {placeholder} : {}),
-      ...(value ? {value} : {}),
-      ...(href ? {href} : {}),
-      ...(accept ? {accept} : {}),
-      ...(disabled ? {disabled: true} : {}),
-      ...(selected ? {selected: true} : {}),
-      rect: {
-        x: Math.round(rect.left),
-        y: Math.round(rect.top),
-        w: Math.round(rect.width),
-        h: Math.round(rect.height),
-        cx: Math.round(rect.left + rect.width / 2),
-        cy: Math.round(rect.top + rect.height / 2),
-      },
+/** A page through the developer tools protocol: it answers while the page still loads, and needs neither focus nor screen. */
+class Page {
+  constructor(record, end) {
+    this.record = record;
+    this.client = record.view.webContents.debugger;
+    this.end = end;
+    this.opening = false;  // on the way to the start of the site
+    this.stuck = new Promise((_resolve, reject) => { this.stop = reject; });
+    this.stuck.catch(() => {});
+  }
+  left() { return this.end - Date.now(); }
+  /** The outcome of something the page does, unless it closes or the time is over first. */
+  async race(promise) {
+    const {window} = this.record;
+    let timer, closed;
+    const over = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Refusal('NO_PAGE', 'The page does not answer.')), Math.max(this.left(), 0));
+      closed = () => reject(new Refusal('NO_PAGE', this.record.ended));
+      if (window.isDestroyed()) closed();
+      else window.once('closed', closed);
     });
-  }
-
-  // Always include file inputs first (many modern upload dropzones hide the native <input type="file">).
-  for (const input of document.querySelectorAll('input[type="file"]')) {
-    if (!input.disabled) pushElement(input, true);
-  }
-  for (const el of document.querySelectorAll(interactiveSelector)) {
-    pushElement(el, false);
-  }
-
-  // Also capture visible cursor:pointer leaf cards/upload dropzones that aren't semantic buttons.
-  if (elements.length < maxElements) {
-    for (const el of document.querySelectorAll('div, span, label')) {
-      if (elements.length >= maxElements) break;
-      if (seen.has(el) || el.closest('[data-agy-bu-idx]')) continue;
-      if (el.childElementCount > 3) continue;
-      const text = norm(el.innerText || '');
-      if (!text || text.length > 60) continue;
-      if (!isVisible(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (!isInViewport(rect)) continue;
-      const cursor = getComputedStyle(el).cursor;
-      if (cursor === 'pointer' || el.tagName === 'LABEL') {
-        pushElement(el, false);
-      }
-    }
-  }
-
-  return {
-    url: location.href,
-    title: document.title || '',
-    viewport: {width: innerWidth, height: innerHeight},
-    scroll: {
-      x: Math.round(scrollX),
-      y: Math.round(scrollY),
-      maxY: Math.max(0, Math.round((document.documentElement?.scrollHeight || 0) - innerHeight)),
-    },
-    textSummary: norm(document.body?.innerText || '').slice(0, 1800),
-    elements,
-  };
-}
-
-function locateElementInPage(index) {
-  const el = document.querySelector(`[data-agy-bu-idx="${index}"]`);
-  if (!el || !el.isConnected) return {ok: false, error: `未找到索引为 ${index} 的页面元素，请先刷新 snapshot`};
-  el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
-  const rect = el.getBoundingClientRect();
-  return {
-    ok: true,
-    tag: el.tagName.toLowerCase(),
-    type: el.tagName === 'INPUT' ? String(el.type || '').toLowerCase() : '',
-    isContentEditable: Boolean(el.isContentEditable),
-    rect: {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      w: Math.round(rect.width),
-      h: Math.round(rect.height),
-      cx: Math.round(rect.left + rect.width / 2),
-      cy: Math.round(rect.top + rect.height / 2),
-    },
-  };
-}
-
-function focusAndClearInPage(index, clear) {
-  const el = document.querySelector(`[data-agy-bu-idx="${index}"]`);
-  if (!el || !el.isConnected) return {ok: false, error: `未找到索引为 ${index} 的输入元素`};
-  el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
-  el.focus();
-  if (clear) {
-    if (el.isContentEditable) {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-      document.execCommand('delete', false);
-    } else if ('value' in el) {
-      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(el, '');
-      else el.value = '';
-      el.dispatchEvent(new Event('input', {bubbles: true}));
-    }
-  }
-  const rect = el.getBoundingClientRect();
-  return {
-    ok: true,
-    cx: Math.round(rect.left + rect.width / 2),
-    cy: Math.round(rect.top + rect.height / 2),
-  };
-}
-
-function resolveFileInputInPage(index) {
-  let el = null;
-  if (Number.isInteger(index)) {
-    const tagged = document.querySelector(`[data-agy-bu-idx="${index}"]`);
-    if (tagged?.matches('input[type="file"]')) el = tagged;
-    else if (tagged) el = tagged.querySelector('input[type="file"]');
-  }
-  if (!el) {
-    const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter(node => !node.disabled);
-    el = inputs.find(node => !node.accept || /image|\.png|\.jpe?g|\.webp/i.test(node.accept)) || inputs[0] || null;
-  }
-  if (!el) return {ok: false, error: '当前页面未找到可上传的 <input type="file"> 控件'};
-  const marker = 'agy-upload-' + Date.now();
-  el.setAttribute('data-agy-upload-target', marker);
-  return {ok: true, selector: `[data-agy-upload-target="${marker}"]`, accept: el.getAttribute('accept') || ''};
-}
-
-function createProviderBrowserUse({getProviderView, showProviderWindow, capture, allowed, providers}) {
-  const recentAssets = [];
-  const recentDownloads = [];
-  const downloadWaiters = new Set();
-
-  function recordDownload(info) {
-    recentDownloads.unshift(info);
-    if (recentDownloads.length > 10) recentDownloads.length = 10;
-  }
-
-  function recordAsset(detail) {
-    if (!detail?.asset?.id) return;
-    const entry = {
-      ...detail.asset,
-      capturedAt: Date.now(),
-    };
-    recentAssets.unshift(entry);
-    if (recentAssets.length > 20) recentAssets.length = 20;
-    for (const waiter of Array.from(downloadWaiters)) {
-      if (!waiter.provider || !entry.source || entry.source === waiter.provider) {
-        downloadWaiters.delete(waiter);
-        waiter.resolve(entry);
-      }
-    }
-  }
-
-  function resolveProvider(provider) {
-    const key = String(provider || 'tripo').toLowerCase();
-    if (!providers.has(key)) throw Object.assign(new Error('未知模型供应商: ' + key), {code: 'INVALID_PROVIDER'});
-    return key;
-  }
-
-  async function ensureView(provider, show = true) {
-    const key = resolveProvider(provider);
-    const view = getProviderView(key);
-    showProviderWindow(key, {asked: show});
-    const wc = view.webContents;
-    if (wc.isDestroyed()) throw Object.assign(new Error('供应商窗口已关闭'), {code: 'VIEW_CLOSED'});
-    // Give initial navigation a brief chance to settle.
-    for (let i = 0; i < 30 && wc.isLoadingMainFrame(); i++) {
-      await delay(200);
-    }
-    return {key, view, wc};
-  }
-
-  async function runIsolated(wc, fn, args = []) {
-    const code = `(${fn.toString()})(...${JSON.stringify(args)})`;
-    return wc.executeJavaScriptInIsolatedWorld(WORLD_ID, [{code}]);
-  }
-
-  async function clickAt(wc, x, y, clickCount = 1) {
-    const px = Math.max(1, Math.round(x));
-    const py = Math.max(1, Math.round(y));
-    wc.sendInputEvent({type: 'mouseMove', x: px, y: py});
-    await delay(40);
-    wc.sendInputEvent({type: 'mouseDown', x: px, y: py, button: 'left', clickCount});
-    await delay(45);
-    wc.sendInputEvent({type: 'mouseUp', x: px, y: py, button: 'left', clickCount});
-  }
-
-  async function uploadWithCdp(wc, selector, filePath) {
-    const stat = await fs.stat(filePath).catch(() => null);
-    if (!stat || !stat.isFile()) throw new Error('找不到要上传的本地文件: ' + filePath);
-    if (stat.size <= 0 || stat.size > MAX_UPLOAD_BYTES) throw new Error('上传文件大小超出限制 (0 - 64 MiB)');
-    const absPath = path.resolve(filePath);
-    const dbg = wc.debugger;
-    const owned = !dbg.isAttached();
-    if (owned) dbg.attach('1.3');
     try {
-      const {root} = await dbg.sendCommand('DOM.getDocument', {depth: -1});
-      const {nodeId} = await dbg.sendCommand('DOM.querySelector', {nodeId: root.nodeId, selector});
-      if (!nodeId) throw new Error('CDP 未定位到文件上传控件: ' + selector);
-      await dbg.sendCommand('DOM.setFileInputFiles', {nodeId, files: [absPath]});
-      // Notify reactive frameworks explicitly in case the site listens on bubbled change/input.
-      await wc.executeJavaScriptInIsolatedWorld(WORLD_ID, [{
-        code: `(() => {
-          const el = document.querySelector(${JSON.stringify(selector)});
-          if (!el) return false;
-          el.dispatchEvent(new Event('input', {bubbles: true}));
-          el.dispatchEvent(new Event('change', {bubbles: true}));
-          return Boolean(el.files && el.files.length);
-        })()`,
-      }]);
+      return await Promise.race([promise, over, this.stuck]);
     } finally {
-      if (owned && dbg.isAttached()) {
-        try { dbg.detach(); } catch { /* ignore */ }
-      }
+      clearTimeout(timer);
+      window.off('closed', closed);
     }
-    return absPath;
+  }
+  send(method, params) { return this.race(this.client.sendCommand(method, params)); }
+  async evaluate(expression, asObject = false) {
+    const {frameTree} = await this.send('Page.getFrameTree');
+    const {executionContextId} = await this.send('Page.createIsolatedWorld', {frameId: frameTree.frame.id, worldName: 'assetstudio'});
+    const {result, exceptionDetails} = await this.send('Runtime.evaluate',
+      {expression, contextId: executionContextId, awaitPromise: true, returnByValue: !asObject});
+    if (exceptionDetails) throw Object.assign(Error(exceptionDetails.exception?.description ?? exceptionDetails.text), {fault: true});
+    return asObject ? result.objectId : result.value;
+  }
+  call(name, ...args) {
+    return this.evaluate(`(globalThis.assetstudio ??= (${pageTools})()).${name}(...${JSON.stringify(args)})`);
+  }
+  /** Ask before acting. */
+  async ask(name, ...args) {
+    const answer = await this.call(name, ...args).catch(error => {
+      if (isOver(error)) throw error;
+      throw new Refusal('PAGE_CHANGED', 'The page loaded another document.');
+    });
+    if (answer.problem) throw new Refusal(answer.problem.code, answer.problem.error);
+    return answer;
+  }
+  mouse(type, {x, y}, more) { return this.send('Input.dispatchMouseEvent', {type, x, y, ...more}); }
+}
+
+/**
+ * `sites` maps a site to {url, domain}. `windows` is the live map site -> {window, view, page, checking, ended}, which
+ * `openPage` adds to; `ended` says why the window is gone. `onHold` is told when a task takes a page or lets go of it.
+ */
+function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies, onHold = () => {}, holdMs = HOLD_MS}) {
+  // site -> {task, held, opened, filed, refused, running, timer}: the last task that had the page. It stays the owner of
+  // the downloads after it let go, because the person may fetch by hand what the agent could not.
+  const owners = new Map();
+  const start = randomBytes(2).toString('hex');  // views of an earlier run of the app must not be taken for new ones
+  let views = 0;
+
+  const held = kind => Boolean(owners.get(kind)?.held);
+
+  function take(kind, task) {
+    let mine = owners.get(kind);
+    if (mine?.held && mine.task !== task) throw new Refusal('BUSY', 'Another task has the page.');
+    if (mine?.task !== task) owners.set(kind, mine = {task, held: false, opened: false, filed: [], refused: [], running: 0});
+    clearTimeout(mine.timer);
+    if (!mine.held) {
+      mine.held = true;
+      onHold(kind);
+    }
+    return mine;
+  }
+  function letGo(kind, mine) {
+    clearTimeout(mine.timer);
+    if (!mine.held) return;
+    mine.held = false;
+    const record = windows.get(kind);
+    if (record) {
+      detach(record);
+      if (mine.opened && !record.page.visible()) record.window.destroy();
+    }
+    mine.opened = false;
+    onHold(kind);
   }
 
-  async function takeSnapshot(wc, {includeScreenshot = true, maxWidth = 1280} = {}) {
-    const dom = await runIsolated(wc, indexDomInPage, [MAX_ELEMENTS]);
-    let screenshotBase64 = null;
-    let screenshotMime = null;
-    let imageSize = null;
-    if (includeScreenshot) {
-      let image = await capture(wc);
-      const clampedMax = Math.max(480, Math.min(Number(maxWidth) || 1280, 1920));
-      if (image?.getSize().width > clampedMax) {
-        image = image.resize({width: clampedMax, quality: 'good'});
+  function detach({view: {webContents: wc}, window}) {
+    if (window.isDestroyed() || !wc.debugger.isAttached()) return;
+    wc.debugger.removeAllListeners('message');
+    wc.debugger.detach();
+  }
+  /** Get hold of the page. For a task, no file dialog opens in front of the person while it lasts. */
+  async function attach(kind, record, end, mine) {
+    const page = record.used = new Page(record, end);
+    if (page.client.isAttached()) {
+      if (record.box) throw record.box;
+      return page;
+    }
+    page.client.attach('1.3');
+    record.box = null;
+    page.client.on('message', (_event, method, params) => {
+      if (method === 'Page.fileChooserOpened') record.asked?.(params);
+      if (method === 'Page.javascriptDialogClosed') record.box = null;
+      if (method !== 'Page.javascriptDialogOpening') return;
+      // alert() or confirm(): a box of the system in front of the person. Until it is answered nothing in the page runs.
+      record.box = new Refusal('NO_PAGE', 'The page waits until the person answers a box of the system: ' + params.message);
+      record.used.stop(record.box);
+    });
+    try {
+      await page.send('Page.enable');
+      if (!mine) return page;
+      await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
+      await page.send('Emulation.setFocusEmulationEnabled', {enabled: true});
+    } catch (error) {
+      detach(record);  // the next command starts over, so that none works without what is set here
+      throw error;
+    }
+    // The person may have left the page at a sign-in service, where no task may work.
+    const address = record.view.webContents.getURL();
+    page.opening = Boolean(address) && !onSite(address, sites.get(kind).domain);
+    if (page.opening) go(record, sites.get(kind).url);
+    return page;
+  }
+  // Its failure is reported by the window (providerView.cjs); a download or a second address in between is none.
+  function go(record, url) { record.view.webContents.loadURL(url).catch(() => {}); }
+
+  /** Until the page has stopped changing for a moment, or has had its time. A new document has to show some text as well. */
+  async function settle(page, opening) {
+    const wc = page.record.view.webContents;
+    const begin = Date.now(), last = page.end - VIEW_MS;
+    let mark = null, since = begin;
+    await page.race(delay(opening ? 200 : 400));
+    for (;;) {
+      opening ||= wc.isLoadingMainFrame();
+      const now = Date.now();
+      if (now >= last || now - begin >= (opening ? OPENING_MS : REACTING_MS)) return;
+      const pulse = await Promise.race([page.call('pulse').catch(error => { if (isOver(error)) throw error; return null; }),
+        delay(last - now, null)]);
+      if (!pulse || pulse.mark !== mark || wc.isWaitingForResponse()) { mark = pulse?.mark ?? null; since = Date.now(); }
+      else if (Date.now() - since >= (opening ? 1200 : 300) && (pulse.text || !opening)) return;
+      await page.race(delay(150));
+    }
+  }
+
+  const facts = mine => ({downloading: mine?.running ?? 0, filed: [...mine?.filed ?? []], refused: [...mine?.refused ?? []]});
+
+  /** What is visible, or null. */
+  async function photograph(page) {
+    const {record} = page;
+    // A hidden window is on the screen for a moment while it is drawn, and the system reports a mouse that enters and
+    // leaves it. That would close a menu the agent has just opened.
+    const undisturbed = !record.page.visible();
+    if (undisturbed) await page.send('Input.setIgnoreInputEvents', {ignore: true});
+    try {
+      const image = await page.race(Promise.race([record.page.capture(), delay(Math.max(page.left() - 1500, 0), null)]));
+      if (undisturbed) await page.race(delay(50));
+      return image?.getSize().width ? image : null;
+    } finally {
+      if (undisturbed) await page.send('Input.setIgnoreInputEvents', {ignore: false});
+    }
+  }
+
+  async function look(page, mine) {
+    const {record} = page;
+    let shown, image, view;
+    for (let attempt = 1; ; attempt++) {
+      view = start + '-' + ++views;
+      try {
+        shown = await page.call('show', view);
+      } catch (error) {
+        if (isOver(error)) throw error;
+        await page.race(delay(200));  // the next document is on its way, or the time is over
+        continue;
       }
-      if (image?.getSize().width) {  // without a picture the list of elements is still useful
-        imageSize = image.getSize();
-        screenshotBase64 = image.toJPEG(86).toString('base64');
-        screenshotMime = 'image/jpeg';
+      image = await photograph(page);
+      // The list and the picture have to show the same. A page that never stands still is shown as it is.
+      if (attempt >= 3 || page.left() < VIEW_MS / 2 || await page.call('still', view).catch(() => false)) break;
+    }
+    const {width, height, ...rest} = shown;
+    if (image?.getSize().width > PICTURE_WIDTH) image = image.resize({width: PICTURE_WIDTH, quality: 'good'});
+    const size = image?.getSize();
+    const now = facts(mine);
+    record.latest = {view, url: rest.url, elements: rest.elements.length, facts: now,
+      picture: size && {...size, toPage: ({x, y}) => ({x: (x + 0.5) * width / size.width, y: (y + 0.5) * height / size.height})}};
+    return {view, ...rest, ...now, screenshot: size ? {...size, jpeg: image.toJPEG(80).toString('base64')} : null};
+  }
+
+  async function waitForChange(page, mine, {view, seconds, element}) {
+    const until = Date.now() + seconds * 1000;
+    const wc = page.record.view.webContents;
+    const before = page.record.latest?.view === view ? page.record.latest : null;
+    if (before && element > before.elements) throw new Refusal('NOT_IN_VIEW', 'This view has ' + before.elements + ' elements.');
+    for (;;) {
+      const shown = await page.call('same', view, element ?? 0).catch(error => {
+        if (isOver(error)) throw error;
+        return {same: false, url: wc.getURL(), title: wc.getTitle()};  // it is going to another document
+      });
+      const now = facts(mine);
+      const changed = !before || !shown.same || shown.url !== before.url || now.downloading !== before.facts.downloading ||
+        now.filed.length !== before.facts.filed.length || now.refused.length !== before.facts.refused.length;
+      if (changed || Date.now() >= until) return {ok: true, changed, url: shown.url, title: shown.title, ...now};
+      await page.race(delay(Math.min(250, Math.max(until - Date.now(), 0))));
+    }
+  }
+
+  // ---------------------------------------------------------------- what can be done to a page
+  /** Each returns whether a new document is expected. `trip.sent` is set as soon as the page may have received anything. */
+  const act = {
+    async look() {},
+    async go({url}, {kind, page}) {
+      if (!onSite(url, sites.get(kind).domain)) throw new Refusal('OFF_SITE', url + ' is not an https address of this site.');
+      go(page.record, url);
+      return true;
+    },
+    async scroll({direction, view, element}, {page}) {
+      const {x, y, span} = await page.ask('wheel', view ?? null, element ?? 0);
+      await page.mouse('mouseWheel', {x, y}, {deltaX: 0, deltaY: Math.round(span * 0.8) * (direction === 'down' ? 1 : -1)});
+    },
+    async hover(command, trip) {
+      const spot = await aim(command, trip);
+      trip.sent = true;
+      await trip.page.mouse('mouseMoved', spot);
+    },
+    async click(command, trip) {
+      const spot = await aim(command, trip);
+      if (spot.option) {
+        trip.sent = true;
+        await trip.page.ask('choose', command.view, command.element);
+        return;
+      }
+      if (spot.list) throw new Refusal('WRONG_ELEMENT', 'This is a list of the system. Its entries are elements of the view: click one of them.');
+      await pressAt(spot, trip);
+    },
+    async press({view, key}, trip) {
+      await trip.page.ask('keys', view);
+      trip.sent = true;
+      const code = key === 'Enter' ? 13 : 27;
+      const event = {key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code};
+      await trip.page.send('Input.dispatchKeyEvent', {type: 'keyDown', ...event, ...(key === 'Enter' ? {text: '\r'} : {})});
+      await trip.page.send('Input.dispatchKeyEvent', {type: 'keyUp', ...event});
+    },
+    async type({view, element, text}, trip) {
+      await trip.page.ask('field', view, element, !text);
+      trip.sent = true;
+      if (text) await trip.page.send('Input.insertText', {text});
+    },
+    async upload({view, element, file}, trip) {
+      const {page} = trip;
+      const target = await page.ask('upload', view, element);
+      if (target.field) {
+        const objectId = await page.evaluate('globalThis.assetstudio.fileField()', true);
+        trip.sent = true;
+        await page.send('DOM.setFileInputFiles', {files: [file], objectId});
+        return;
+      }
+      const spot = await page.ask('place', view, element);
+      const asked = new Promise(resolve => { page.record.asked = resolve; });
+      try {
+        await pressAt(spot, trip);
+        const chooser = await page.race(Promise.race([asked, delay(2500, null)]));
+        if (!chooser?.backendNodeId) throw new Refusal('WRONG_ELEMENT', 'Element ' + element + ' was clicked, but it asked for no file.');
+        await page.send('DOM.setFileInputFiles', {files: [file], backendNodeId: chooser.backendNodeId});
+      } finally {
+        page.record.asked = null;
+      }
+    },
+  };
+  /** The middle of an element or a point of the picture, in pixels of the page. */
+  function aim({view, element, x, y}, {page}) {
+    if (element) return page.ask('place', view, element);
+    const {picture} = page.record.latest;
+    if (!picture) throw new Refusal('NOT_IN_VIEW', 'This view has no picture.');
+    if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) {
+      throw new Refusal('NOT_IN_VIEW', 'The picture is ' + picture.width + ' x ' + picture.height + ' pixels.');
+    }
+    const spot = picture.toPage({x, y});
+    return page.ask('point', view, spot.x, spot.y);
+  }
+  async function pressAt(spot, trip) {
+    trip.sent = true;
+    await trip.page.mouse('mouseMoved', spot);
+    await delay(60);
+    await trip.page.mouse('mousePressed', spot, {button: 'left', buttons: 1, clickCount: 1});
+    await delay(40);
+    await trip.page.mouse('mouseReleased', spot, {button: 'left', buttons: 0, clickCount: 1});
+  }
+
+  async function carryOut(command, mine, trip) {
+    const {kind} = trip;
+    const opened = !windows.has(kind);
+    const record = openPage(kind);
+    if (opened && mine) mine.opened = true;
+    if (opened && !mine) record.checking = true;
+    try {
+      const page = trip.page = await attach(kind, record, trip.end, mine);
+      if (command.action === 'state') return await waitForChange(page, mine, command);
+      let problem = null;
+      if (opened || page.opening) await settle(page, true);
+      try {
+        if (command.view !== undefined && command.view !== record.latest?.view) {
+          throw new Refusal('STALE_VIEW', command.view + ' is not the latest view of this page.');
+        }
+        await settle(page, await act[command.action](command, trip));
+      } catch (error) {
+        if (!(error instanceof Refusal) || error.code === 'NO_PAGE') throw error;
+        problem = {code: error.code, error: error.message};
+      }
+      return {ok: !problem, ...problem, ...(SENDS.has(command.action) ? {sent: trip.sent} : {}), ...await look(page, mine)};
+    } finally {
+      if (!mine) {
+        record.checking = false;
+        detach(record);
+        if (opened && !record.window.isDestroyed() && !record.page.visible()) record.window.destroy();
       }
     }
-    return {
-      ok: true,
-      ...dom,
-      ...(screenshotBase64 ? {screenshotBase64, screenshotMime, imageSize} : {}),
-      recentAssets: recentAssets.slice(0, 8),
-      recentDownloads: recentDownloads.slice(0, 6),
-    };
   }
 
   async function execute(command) {
-    const provider = resolveProvider(command.provider);
-    const action = String(command.action || '').trim().toLowerCase();
-    if (!action) {
-      throw Object.assign(new Error('Missing required browser-use action'), {code: 'INVALID_ACTION'});
-    }
-    const show = command.showWindow !== false;
-    const {wc} = await ensureView(provider, show);
-
-    if (action === 'open') {
-      if (command.url) {
-        const config = providers.get(provider);
-        if (!allowed(command.url, config.domain)) {
-          throw Object.assign(new Error('禁止导航至供应商域名之外的地址'), {code: 'UNTRUSTED_URL'});
-        }
-        await wc.loadURL(command.url);
+    const trip = {kind: command?.provider, sent: false, end: Date.now() + ANSWER_MS, page: null};
+    let mine = null;
+    try {
+      const wrong = flaw(command, sites);
+      if (wrong) throw new Refusal('BAD_COMMAND', wrong);
+      const {provider: kind, task, action} = command;
+      if (action === 'session') return {ok: true, hasCookies: await hasCookies(kind)};
+      if (action === 'release') {
+        if (owners.get(kind)?.task === task) letGo(kind, owners.get(kind));
+        return {ok: true};
       }
-      await delay(Math.min(Math.max(Number(command.waitMs) || 600, 100), 8000));
-      return {
-        ok: true,
-        provider,
-        url: wc.getURL(),
-        title: wc.getTitle(),
-        recentAssets: recentAssets.slice(0, 8),
-      };
-    }
-
-    if (action === 'snapshot') {
-      return takeSnapshot(wc, {
-        includeScreenshot: command.includeScreenshot !== false,
-        maxWidth: command.maxWidth ?? 1280,
-      });
-    }
-
-    if (action === 'navigate') {
-      const targetUrl = String(command.url || '').trim();
-      const config = providers.get(provider);
-      if (!targetUrl || !allowed(targetUrl, config.domain)) {
-        throw Object.assign(new Error('仅允许在供应商官方域名内导航: ' + config.domain), {code: 'UNTRUSTED_URL'});
+      if (action === 'upload' && !(await fs.stat(command.file).catch(() => null))?.isFile()) {
+        throw new Refusal('BAD_COMMAND', 'file does not exist.');
       }
-      await wc.loadURL(targetUrl);
-      await delay(Math.min(Math.max(Number(command.waitMs) || 800, 100), 8000));
-      return {ok: true, action, url: wc.getURL(), title: wc.getTitle(), recentAssets: recentAssets.slice(0, 8)};
+      if (task === undefined && held(kind)) throw new Refusal('BUSY', 'A task has the page.');
+      mine = task === undefined ? null : take(kind, task);
+      return await carryOut(command, mine, trip);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      return {ok: false, code: error.code, error: error.message, ...(SENDS.has(command?.action) ? {sent: trip.sent} : {})};
+    } finally {
+      if (mine?.held) mine.timer = setTimeout(letGo, holdMs, command.provider, mine).unref();
     }
-
-    if (action === 'click' || action === 'double_click' || action === 'hover') {
-      let cx = command.x;
-      let cy = command.y;
-      let targetMeta = null;
-      if (Number.isInteger(command.index)) {
-        const loc = await runIsolated(wc, locateElementInPage, [command.index]);
-        if (!loc.ok) throw new Error(loc.error);
-        cx = loc.rect.cx;
-        cy = loc.rect.cy;
-        targetMeta = loc;
-      }
-      if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
-        throw new Error('click/hover 需要提供有效的 index 或 (x, y) 坐标');
-      }
-      if (action === 'hover') {
-        wc.sendInputEvent({type: 'mouseMove', x: Math.round(cx), y: Math.round(cy)});
-      } else {
-        await clickAt(wc, cx, cy, action === 'double_click' ? 2 : 1);
-      }
-      await delay(Math.min(Math.max(Number(command.waitMs) || 650, 100), 8000));
-      return {
-        ok: true,
-        action,
-        point: {x: Math.round(cx), y: Math.round(cy)},
-        target: targetMeta,
-        url: wc.getURL(),
-        title: wc.getTitle(),
-        recentAssets: recentAssets.slice(0, 8),
-      };
-    }
-
-    if (action === 'type' || action === 'fill') {
-      const text = String(command.text ?? '');
-      if (Number.isInteger(command.index)) {
-        const focused = await runIsolated(wc, focusAndClearInPage, [command.index, command.clear !== false]);
-        if (!focused.ok) throw new Error(focused.error);
-        await clickAt(wc, focused.cx, focused.cy, 1);
-        if (command.clear !== false) {
-          await runIsolated(wc, focusAndClearInPage, [command.index, true]);
-        }
-      } else if (Number.isFinite(command.x) && Number.isFinite(command.y)) {
-        await clickAt(wc, command.x, command.y, 1);
-      }
-      if (text) await wc.insertText(text);
-      await delay(Math.min(Math.max(Number(command.waitMs) || 400, 100), 5000));
-      return {ok: true, action, typedLength: text.length, url: wc.getURL()};
-    }
-
-    if (action === 'upload') {
-      const filePath = String(command.filePath || '').trim();
-      if (!filePath) throw new Error('upload 操作需要提供本地 filePath');
-      const target = await runIsolated(wc, resolveFileInputInPage, [
-        Number.isInteger(command.index) ? command.index : null,
-      ]);
-      if (!target.ok) throw new Error(target.error);
-      const uploadedPath = await uploadWithCdp(wc, target.selector, filePath);
-      await delay(Math.min(Math.max(Number(command.waitMs) || 1000, 200), 8000));
-      return {
-        ok: true,
-        action,
-        uploadedPath,
-        selector: target.selector,
-        url: wc.getURL(),
-      };
-    }
-
-    if (action === 'press_key') {
-      const keyCode = String(command.key || 'Enter');
-      wc.sendInputEvent({type: 'keyDown', keyCode});
-      await delay(35);
-      wc.sendInputEvent({type: 'keyUp', keyCode});
-      await delay(Math.min(Math.max(Number(command.waitMs) || 400, 100), 5000));
-      return {ok: true, action, key: keyCode, url: wc.getURL()};
-    }
-
-    if (action === 'scroll') {
-      const x = Number.isFinite(command.x) ? Math.round(command.x) : 600;
-      const y = Number.isFinite(command.y) ? Math.round(command.y) : 400;
-      const deltaY = Number.isFinite(command.deltaY) ? Math.round(command.deltaY) : 500;
-      wc.sendInputEvent({type: 'mouseWheel', x, y, deltaX: 0, deltaY: -deltaY, canScroll: true});
-      await delay(Math.min(Math.max(Number(command.waitMs) || 450, 100), 5000));
-      return {ok: true, action, deltaY, url: wc.getURL()};
-    }
-
-    if (action === 'wait') {
-      const ms = Math.min(Math.max(Number(command.waitMs) || 1500, 100), 15000);
-      await delay(ms);
-      return {ok: true, action, waitedMs: ms, url: wc.getURL(), title: wc.getTitle(), recentAssets: recentAssets.slice(0, 8)};
-    }
-
-    if (action === 'wait_download') {
-      const since = Number(command.sinceMs) || (Date.now() - 4000);
-      const existing = recentAssets.find(a => a.capturedAt >= since && (!a.source || a.source === provider));
-      if (existing) return {ok: true, action, asset: existing, recentAssets: recentAssets.slice(0, 8)};
-      const timeoutMs = Math.min(Math.max(Number(command.timeoutMs) || 25000, 1000), 90000);
-      const asset = await new Promise((resolve, reject) => {
-        const waiter = {provider, resolve};
-        downloadWaiters.add(waiter);
-        const timer = setTimeout(() => {
-          downloadWaiters.delete(waiter);
-          reject(Object.assign(new Error(`在 ${Math.round(timeoutMs / 1000)} 秒内未捕获到 GLB 下载`), {code: 'DOWNLOAD_TIMEOUT'}));
-        }, timeoutMs);
-        waiter.resolve = item => {
-          clearTimeout(timer);
-          resolve(item);
-        };
-      });
-      return {ok: true, action, asset, recentAssets: recentAssets.slice(0, 8)};
-    }
-
-    throw Object.assign(new Error('不支持的 browser-use 操作: ' + action), {code: 'INVALID_ACTION'});
   }
 
-  return {execute, recordAsset, recordDownload};
+  return {execute, held, owner: kind => owners.get(kind) ?? null};
 }
 
-module.exports = {createProviderBrowserUse};
+module.exports = {createProviderBrowserUse, flaw};

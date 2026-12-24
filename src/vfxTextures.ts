@@ -1,13 +1,6 @@
+import { readDataUrl } from "./agentAttachments";
 import { apiBytes, apiJson, post } from "./coreApi";
 import type { VfxGraph, VfxTexture } from "./vfx";
-
-const dataUrl = (bytes: ArrayBuffer) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([bytes], { type: "image/png" }));
-  });
 
 /** A design whose textures are named by `textureId`, with their pictures from the texture archive. */
 export async function withDrawnTextures(graph: VfxGraph): Promise<VfxGraph> {
@@ -16,7 +9,7 @@ export async function withDrawnTextures(graph: VfxGraph): Promise<VfxGraph> {
   const drawn = await Promise.all(
     rows.map(async ([name, entry]): Promise<[string, VfxTexture]> => {
       if (entry.url || !entry.textureId) return [name, entry];
-      return [name, { ...entry, url: await dataUrl(await apiBytes("/vfx/textures/" + encodeURIComponent(entry.textureId))) }];
+      return [name, { ...entry, url: await readDataUrl(new Blob([await apiBytes("/vfx/textures/" + encodeURIComponent(entry.textureId))], { type: "image/png" })) }];
     }),
   );
   return { ...graph, textures: Object.fromEntries(drawn) };
@@ -33,11 +26,6 @@ export async function drawTexture(prompt: string, grid?: [number, number]): Prom
 
 /** Brings a picture file into the texture archive; `shows` says what is on it. */
 export async function importTexture(file: Blob, shows: string): Promise<{ texture: VfxTexture }> {
-  const imageBase64 = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
+  const imageBase64 = await readDataUrl(file);
   return { texture: entry(await apiJson<Made>("/vfx/textures/import", post({ prompt: shows, imageBase64 }))) };
 }

@@ -24,12 +24,15 @@ import time
 from typing import Any, Literal
 import uuid
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image as Picture
 from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
-from . import agent_skills, blender, frame_notes, mcp_workflows, scenes, sfx_engine, turn_work, ui_vector, vfx_library, vfx_textures
+from . import (
+    agent_skills, blender, frame_notes, mcp_workflows, provider_login, scenes, sfx_engine, turn_work, ui_vector, vfx_library,
+    vfx_textures,
+)
 from .i18n import use_locale
 from .presets import library
 from .publish import bridge_scripts
@@ -245,12 +248,13 @@ def _sanitize_shots_list(raw_shots: Any) -> list[dict[str, Any]]:
 
 MCP_TOOL_SCOPES: dict[str, frozenset[str] | None] = {
     "all": None,
-    "model_3d": frozenset({"model_3d", "assets", "studio_info", "provider_browser"}),
+    "model_3d": frozenset({"model_3d", "assets", "studio_info"}),
     "motion": frozenset({"motion", "character_assembly", "assets", "studio_info"}),
     "vfx": frozenset({"vfx", "assets", "studio_info"}),
     "sfx": frozenset({"sfx", "assets", "studio_info"}),
     "ui": frozenset({"ui", "assets", "studio_info"}),
     "scene": frozenset({"scene", "vfx", "assets", "studio_info"}),
+    "website": frozenset({"provider_browser"}),  # the text of a page comes from strangers, so its reader can do nothing else
 }
 
 
@@ -317,7 +321,6 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "inspect"): "检测 3D 网格与材质结构",
     ("model_3d", "joints"): "声明并检查活动部件的关节",
     ("model_3d", "refine"): "Blender 精修 3D 网格与 PBR 材质",
-    ("model_3d", "generate_model"): "生成 3D 模型",
     ("model_3d", "blueprint_analyze"): "解析四视图蓝图曲线与语义锚点",
     ("model_3d", "reference_check"): "检查四视图参考图自洽性与几何上限",
     ("model_3d", "reference_parts"): "量测四视图参考图零件尺寸、主色与简化轮廓",
@@ -1263,8 +1266,8 @@ def create_compact_mcp(
     telemetry = activity_log or McpActivityLog()
 
     instructions = (
-        "AssetStudio is a local game-asset workstation controlled via 11 tools: "
-        "studio_info, assets, model_3d, motion, character_assembly, vfx, sfx, ui, scene, frame_notes, provider_browser. "
+        "AssetStudio is a local game-asset workstation controlled via 10 tools: "
+        "studio_info, assets, model_3d, motion, character_assembly, vfx, sfx, ui, scene, frame_notes. "
         "For a single concept image with multiple functional parts, start by decomposing it into components with model_3d(component_views, params={'ref_image_path':'...','target_length':<longest side in metres>}) before geometry: group details by functional and spatial relationships, reuse symmetric parts with mirror_of, and generate an isolated 2x2 four-view sheet per unique component (via AssetStudio's configured image API key / Image MCP extension, or your own image generation tool passed via sheet_path). Review each sheet before build_game_asset(component_set_id). For a single-body / whole-turnaround workflow, use model_3d(create_asset) with params.reference, then asset_views, asset_preview and asset_deliver. "
         "Every tool takes `action` and returns {ok, schemaVersion, tool, action, data, nextHint|error}. "
         "Read resource `assetstudio://guide` for workflows and `assetstudio://catalog/summary` for live counts."
@@ -1576,7 +1579,7 @@ def create_compact_mcp(
             "creates a new scene and engine bundle without a viewport. Omit target for save only.\n\n"
             "1. `studio_info`: overview, status, editor_updates, providers, ai_providers, set_view, workspace_state, workspace_command, command_status\n"
             "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal), deliveries (versions of a model already in a Godot/Unity/Unreal project)\n"
-            "3. `model_3d`: list_presets, generate_builtin, generate_variant, generate_model, inspect, refine, task_get/start/update/complete/fail, "
+            "3. `model_3d`: list_presets, generate_builtin, generate_variant, inspect, refine, task_get/start/update/complete/fail, "
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
             "   Model and motion presets come from the account's cloud catalogue. list_presets shows access "
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
@@ -1589,8 +1592,7 @@ def create_compact_mcp(
             "7. `sfx`: status, list_classes, list_library, synthesize (by sound class or description; recipes and sample layering, mastered and gated), auto_foley (cue plan; unfilled cues marked), import_audio, master_audio, delete_audio\n"
             "8. `scene`: list_saved, get_saved, save, load, delete, add_actor, add_audio, bind_vfx_socket, bind_vfx_points, seek_timeline, capture_viewport, set_environment, set_camera, ai_frame_edit, export_bundle\n"
             "9. `frame_notes`: list, add, update_progress, delete, wait_open (supports scope='vfx'|'scene')\n"
-            "10. `provider_browser`: open, snapshot, act, generate_web (Tripo / Meshy browser automation)\n"
-            "11. `ui`: state, create_project, batch_design, export\n\n"
+            "10. `ui`: state, create_project, batch_design, export\n\n"
             "4-view agent modeling workflow: 1) model_3d(task_get) (or task_start) to claim task, budgets, and initial skills (`INDEX.md` + `read-and-split.md`). "
             "2) Start a single concept with create_asset and follow nextHint. For isolated component sheets use component_views. reference_check, reference_parts and reference_outline provide measurements only. "
             "3) blender_session(op='voxel_carve', sdf_smooth_sigma=0) for overall hull, then build clean parts with extrude_outline / revolve_outline / loft_sections / intersect_outlines / hull_section / envelope_check / exec. "
@@ -1700,9 +1702,9 @@ def create_compact_mcp(
         params: dict[str, Any] | None = None,
         wait_seconds: float = 8.0,
     ) -> dict[str, Any]:
-        """Inspect studio runtime state, active project brief, configured providers, and built-in skills, or coordinate the live desktop UI.
+        """Inspect studio runtime state, active project brief, AI channels, and built-in skills, or coordinate the live desktop UI.
         Use at session start to read the project brief/target engine, check installed editors or AI channels, load skills, or show a user review card. Do not use to create or edit 3D, motion, VFX, SFX, UI, or scene assets; use their workshop tools instead.
-        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (3D web/API providers), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
+        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (the Tripo/Meshy websites and whether the user is signed in), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
         Skill: assetstudio-project-brief."""
         async def _run():
             if action == "overview":
@@ -1737,7 +1739,7 @@ def create_compact_mcp(
                         ],
                         "domains": [
                             "studio_info", "assets", "model_3d", "motion", "character_assembly",
-                            "vfx", "sfx", "ui", "scene", "frame_notes", "provider_browser",
+                            "vfx", "sfx", "ui", "scene", "frame_notes",
                         ],
                         "counts": {
                             "assets": len(store.list_assets()),
@@ -1781,8 +1783,8 @@ def create_compact_mcp(
                 saved = agent_skills.record_lesson_from_mcp(store, params, client_name=cname, activity_log=telemetry)
                 return _ok("studio_info", action, {"lesson": saved})
             if action == "providers":
-                from . import providers
-                return _ok("studio_info", action, {"providers": providers.list_providers(store)})
+                return _ok("studio_info", action, {"providers": provider_login.overview(store)},
+                           next_hint="loggedIn null means not known yet. You cannot generate there: the person starts that in the 3D workshop.")
             if action == "ai_providers":
                 from . import ai_keys
                 return _ok("studio_info", action, ai_keys.list_ai_providers(store))
@@ -2033,7 +2035,6 @@ def create_compact_mcp(
             "list_presets",
             "generate_builtin",
             "generate_variant",
-            "generate_model",
             "blender_build",
             "blender_session",
             "blueprint_analyze",
@@ -2063,13 +2064,13 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Create, measure, articulate, refine, audit, and deliver 3D game assets locally in Blender or via configured 3D providers.
-        Use for concept checks/drafts, single-concept turnaround modeling, isolated component sheets, parametric modeling, rigid-part joints, and game-ready LOD/engine delivery. Do not use for skeletal character animation (use motion) or browser UI automation on Tripo/Meshy web pages (use provider_browser).
+        """Create, measure, articulate, refine, audit, and deliver 3D game assets locally in Blender.
+        Use for concept checks/drafts, single-concept turnaround modeling, isolated component sheets, parametric modeling, rigid-part joints, and game-ready LOD/engine delivery. Do not use for skeletal character animation (use motion) or for Tripo/Meshy generation (the person starts that in the 3D workshop).
         Actions:
         - Concept: concept_draft (propose/poll user-approved concept images when none exists), concept_check (non-blocking quality check on a concept image).
         - Single-concept turnaround: create_asset (start job from one concept), asset_views (generate or ingest 4 orthographic drawings), asset_preview (build Blender script and score views/oblique/joints), asset_status (poll job and budget), asset_deliver (package and archive approved revision).
         - Part sheets & game package: component_views (plan, generate, and review isolated 2x2 sheets per assembly), build_game_asset (reconstruct/assemble LODs, colliders, engine bundles), reconstruct (offline 4-view/GLB mesh rebuild), delivery_audit (verify GLB parts, pivots, projections), assemble_components (modular Blender assembly).
-        - Catalog and provider actions include list_presets/generate_builtin/generate_variant (cloud catalog models), generate_model (Meshy/Tripo API).
+        - Catalog: list_presets/generate_builtin/generate_variant (cloud catalog models).
         - Blender & 4-view tasks: blender_build (one-shot Blender script), blender_session (stateful carving, outlines, loft, auto_pipeline, audit_diff, deliver), blueprint_analyze/reference_check/reference_parts/reference_outline/fidelity_score/reference_to_3d (4-view measurement and scoring), task_get/task_start/task_update/task_complete/task_fail (tracked modeling tasks), inspect/refine (mesh audit and Blender polish), concept_views/concept_status/concept_approve (redraw single concept into reviewable views).
         - Articulation: joints (declare/check hinge, spin, slide, or fixed joints in glTF +Y up; {} clears).
         Skills: assetstudio-modeling, assetstudio-concept-drafts, assetstudio-part-sheets, assetstudio-joints, assetstudio-game-delivery."""
@@ -2419,12 +2420,6 @@ def create_compact_mcp(
                 from . import model_library
                 aid = _require_str(asset_id, "asset_id")
                 res = await asyncio.to_thread(model_library.generate_asset_variant, store, aid, params=p, name=name)
-                return _ok("model_3d", action, res)
-            if action == "generate_model":
-                from .production import generate_model_asset
-                pr = _require_str(prompt, "prompt")
-                prov = str(p.get("provider", "meshy_api"))
-                res = await asyncio.to_thread(generate_model_asset, store, pr, provider=prov, local_source="mcp")
                 return _ok("model_3d", action, res)
             if action in ("blender_build", "asset_preview"):
                 from .agent_cli import hand_to_workflow, workflow_work_dir
@@ -3643,7 +3638,7 @@ def create_compact_mcp(
                                     "isoCameraFit": iso_fit_b,
                                 }
                                 if preview_b.is_file():
-                                    rec_b = _import_asset(store, preview_b, source="tripo" if base_source_b.startswith("tripo") else "mcp", parent_id=None,
+                                    rec_b = _import_asset(store, preview_b, source=base_source_b if base_source_b in provider_login.SITES else "mcp", parent_id=None,
                                                           operation={"kind": "reference_to_3d", "method": "base_glb", "baseSource": base_source_b,
                                                                      "sessionId": sid, "overallScore": fid_b.get("overallScore")},
                                                           name=out_name)
@@ -6826,90 +6821,58 @@ def create_compact_mcp(
             break
 
     # -----------------------------------------------------------------------
-    # 10. provider_browser
+    # 10. provider_browser: only for the agent of a task on a model website (website_task.py), in the scope `website`
     # -----------------------------------------------------------------------
 
-    @server.tool()
+    @server.tool(structured_output=False)
     async def provider_browser(
-        action: Literal["open", "snapshot", "act", "generate_web"] = "snapshot",
-        provider: Literal["tripo", "meshy"] = "tripo",
-        browser_action: Literal[
-            "click", "double_click", "hover", "type", "fill",
-            "upload", "press_key", "scroll", "navigate", "wait", "wait_download",
-        ] = "click",
-        prompt: str = "",
+        action: Literal["task", "look", "click", "hover", "press", "type", "scroll", "go", "upload", "wait", "finish"],
+        view: str | None = None,
+        element: int | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        key: Literal["Enter", "Escape"] | None = None,
+        text: str | None = None,
         url: str | None = None,
-        file_path: str | None = None,
-        params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Automate authenticated Tripo or Meshy web sessions inside AssetStudio's embedded browser panel.
-        Use when the user wants web-UI generation on Tripo or Meshy, or during hybrid component assembly to generate sculpted/organic/irregular 3D component base meshes (GLB) that are then bound via build_game_asset(component_assets=...). Do not use for local Blender/turnaround modeling (use model_3d) or general web browsing.
-        Actions: open (open the Tripo or Meshy web panel at an optional URL), snapshot (capture DOM elements and save a local screenshotPath), act (execute browser_action such as click, fill, upload, press_key, scroll, navigate, wait, or wait_download), generate_web (queue automated web prompt/image generation on the selected provider).
+        direction: Literal["up", "down"] | None = None,
+        seconds: int | None = None,
+        outcome: Literal["model", "needs_person", "failed"] | None = None,
+        asset_id: str | None = None,
+        what: Literal["sign_in", "human_check", "payment", "other"] | None = None,
+        reason: str | None = None,
+    ) -> list[Any]:
+        """Work on the page of a model website until your task has its model. Use it only when you were started for such a task; it does not open other websites.
+        task: what is wanted, its picture, how earlier sessions of this task ended, models downloaded so far. Start here.
+        look: the page as it is: `view`, text, numbered elements, a picture. Every action below answers with a new view.
+        click, hover: `view` and `element`, or `view` and the point `x`, `y` of its picture.
+        type: replaces what the field `element` of `view` holds with `text`. press: `key` in `view`.
+        scroll: `direction`, over `element` of `view` if given. go: `url` on this site.
+        upload: puts the picture of the task into `element` of `view`.
+        wait: up to `seconds` (1-80) until the page, a download, or `element` changes. For anything that takes time.
+        finish: ends the session. Always `reason`; `outcome` model with `asset_id` from `filed`, needs_person with `what`, or failed.
         Skill: provider-browser-3d."""
+        from . import agent_cli, website_task
+
+        given = {"view": view, "element": element, "x": x, "y": y, "key": key, "text": text, "url": url, "direction": direction,
+                 "seconds": seconds, "outcome": outcome, "asset_id": asset_id, "what": what, "reason": reason}
+        jpeg: bytes | None = None
+
         async def _run():
-            p = dict(params or {})
-            wait_seconds = float(p.get("waitSeconds", 20.0))
-            if action == "open":
-                cmd: dict[str, Any] = {"type": "provider.browser", "provider": provider, "action": "open"}
-                if url:
-                    cmd["url"] = url
-                return _ok("provider_browser", action, {"job": await _run_command(cmd, wait_seconds=wait_seconds)})
-            if action == "snapshot":
-                cmd = {
-                    "type": "provider.browser",
-                    "provider": provider,
-                    "action": "snapshot",
-                    "includeScreenshot": bool(p.get("includeScreenshot", True)),
-                    "maxWidth": max(480, min(int(p.get("maxWidth", 1280)), 1920)),
-                }
-                job = await _run_command(cmd, wait_seconds=wait_seconds)
-                if job["status"] != "succeeded" or not isinstance(job.get("result"), dict):
-                    return _ok("provider_browser", action, {"job": job})
-                result = dict(job["result"])
-                b64 = result.pop("screenshotBase64", None)
-                mime = result.pop("screenshotMime", "image/jpeg")
-                if isinstance(b64, str) and b64:
-                    def _save_cap():
-                        folder = store.root / "browser_captures"
-                        folder.mkdir(parents=True, exist_ok=True)
-                        ext = ".png" if "png" in str(mime) else ".jpg"
-                        out = folder / f"{provider}-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}{ext}"
-                        out.write_bytes(base64.b64decode(b64))
-                        return str(out)
-                    result["screenshotPath"] = await asyncio.to_thread(_save_cap)
-                return _ok("provider_browser", action, result)
-            if action == "act":
-                cmd = {
-                    "type": "provider.browser",
-                    "provider": provider,
-                    "action": browser_action,
-                    "clear": bool(p.get("clear", True)),
-                    "waitMs": int(p.get("waitMs", 650)),
-                    "timeoutMs": int(p.get("timeoutMs", 25000)),
-                }
-                for src_k, dst_k in (("index", "index"), ("x", "x"), ("y", "y"), ("text", "text"), ("key", "key"), ("deltaY", "deltaY")):
-                    if p.get(src_k) is not None:
-                        cmd[dst_k] = p[src_k]
-                if url is not None:
-                    cmd["url"] = url
-                fp = file_path or p.get("filePath")
-                if fp is not None:
-                    from .agent_cli import confine_agent_file
+            nonlocal jpeg
+            try:
+                reply, jpeg = await website_task.act(store, agent_cli.workflow_work_dir(store), action,
+                                                     **{name: value for name, value in given.items() if value is not None})
+            except Problem as refused:
+                if refused.code is None:
+                    raise
+                return _err("provider_browser", action, refused.code, str(refused))
+            data = {name: value for name, value in reply.items() if name not in ("ok", "code", "error")}
+            if reply.get("ok") is False:
+                return {**_err("provider_browser", action, reply["code"], reply["error"]), "data": data}
+            return _ok("provider_browser", action, data, "Your session is over. Stop here." if action == "finish" else None)
 
-                    cmd["filePath"] = str(confine_agent_file(store, fp, "file_path", assets=True, allow_cli_images=True))
-                return _ok("provider_browser", action, {"job": await _run_command(cmd, wait_seconds=wait_seconds)})
-            if action == "generate_web":
-                if not prompt.strip() and not (file_path and file_path.strip()):
-                    raise Problem(422, "Provide prompt or file_path")
-                cmd = {"type": "provider.automate", "provider": provider, "prompt": prompt}
-                if file_path and file_path.strip():
-                    from .agent_cli import confine_agent_file
-
-                    cmd["imagePath"] = str(confine_agent_file(store, file_path, "file_path", assets=True, allow_cli_images=True))
-                return _ok("provider_browser", action, {"job": await _run_command(cmd, wait_seconds=wait_seconds)})
-            return _err("provider_browser", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
-
-        return await _dispatch("provider_browser", action, _run)
+        answer = json.dumps(await _dispatch("provider_browser", action, _run), ensure_ascii=False, separators=(",", ":"))
+        return [answer, Picture(data=jpeg, format="jpeg")] if jpeg else [answer]
 
     # -----------------------------------------------------------------------
     # 11. ui — Game UI Vector Studio (Declarative Scene Graph + Auto-Layout + Engine Exporters)
@@ -7197,6 +7160,8 @@ def create_compact_mcp(
         options = _orig_init_options(*args, **kwargs)
         if not mcp_workflows.is_app_run(_surface_info()):
             options.instructions = mcp_workflows.PUBLIC_INSTRUCTIONS
+        elif _surface_info().get("scope") == "website":
+            options.instructions = "You carry out one task on a model website. Start with provider_browser(action='task')."
         return options
 
     low.create_initialization_options = _init_options  # type: ignore[method-assign]
@@ -7208,14 +7173,17 @@ def create_compact_mcp(
 
     low.call_tool(validate_input=False)(_surface_call_tool)
 
+    def _may_read() -> bool:
+        return mcp_workflows.is_app_run(_surface_info()) and _surface_info().get("scope") != "website"
+
     async def _surface_list_resources():
-        return await server.list_resources() if mcp_workflows.is_app_run(_surface_info()) else []
+        return await server.list_resources() if _may_read() else []
 
     async def _surface_list_templates():
-        return await server.list_resource_templates() if mcp_workflows.is_app_run(_surface_info()) else []
+        return await server.list_resource_templates() if _may_read() else []
 
     async def _surface_read_resource(uri):
-        if not mcp_workflows.is_app_run(_surface_info()):
+        if not _may_read():
             raise ResourceError(f"Unknown resource: {uri}")
         return await server.read_resource(uri)
 
@@ -7230,6 +7198,8 @@ def create_compact_mcp(
         info = MCP_CLIENT_INFO.get()
         if info.get("isRemote") or not info.get("turnId") or info.get("scope") in {None, "all"}:
             tools = [item for item in tools if item.name != "studio_media"]
+        if info.get("scope") != "website":
+            tools = [item for item in tools if item.name != "provider_browser"]
         allowed = allowed_tools_for_scope(info.get("scope"))
         if _shape_worker():
             if allowed is not None and "model_3d" not in allowed:

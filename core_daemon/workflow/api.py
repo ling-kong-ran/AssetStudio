@@ -303,7 +303,7 @@ def create_router(store) -> APIRouter:
 
     @router.post("/providers/{provider}/check")
     def check_provider(provider: str):
-        if provider not in provider_login.PROVIDERS:
+        if provider not in provider_login.SITES:
             raise Problem(404, tr("没有这个建模网站"), code="WORKFLOW_PROVIDER_UNKNOWN")
         provider_login.check(store, provider, fresh=True)
         return {"providers": provider_login.overview(store)}

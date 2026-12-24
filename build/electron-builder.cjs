@@ -31,7 +31,8 @@ module.exports = {
     output: process.env.ASSET_STUDIO_BUILD_OUTPUT || path.join(root, "release"),
     buildResources: "build",
   },
-  files: ["dist/**", "desktop/**", "build/icon.png", "build/icon.ico", "package.json"],
+  files: ["dist/**", "desktop/**", "build/icon.png", "build/icon.ico", "package.json",
+    "core_daemon/data/websites.json"],
   extraResources: [
     { from: path.join(cache, "backend", "assetstudio-core"), to: "core" },
     { from: path.join(cache, "update-channel.json"), to: "update-channel.json" },

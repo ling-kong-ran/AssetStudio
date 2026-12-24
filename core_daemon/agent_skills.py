@@ -566,11 +566,6 @@ def resolve_stage_chapter(
             return "assetstudio-scene/direct-and-export"
         return None
 
-    if tool == "provider_browser":
-        if action in ("open", "snapshot", "act", "generate_web"):
-            return "provider-browser-3d"
-        return None
-
     return None
 
 

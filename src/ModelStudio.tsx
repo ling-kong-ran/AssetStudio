@@ -34,7 +34,7 @@ import type { ActorRole } from "./types";
 import Rail, { useRailCollapsed, type RailEntry } from "./shell/Rail";
 import { PlateHead, useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
-import EngineDrawer, { isTerminalStage, stageLabel, useEngineGenerate } from "./model/EngineDrawer";
+import EngineDrawer, { useEngineGenerate } from "./model/EngineDrawer";
 import ImportDrawer, { MODEL_IMPORT_ACCEPT, useModelImport } from "./model/ImportDrawer";
 import PartsDrawerBody from "./model/PartsDrawer";
 import ModelInspector, { ENGINE_LABELS, type InspectReport } from "./model/ModelInspector";
@@ -395,7 +395,7 @@ export default function ModelStudio({
     if (surface.interceptSubmit()) return;
     // Several models can be worked on at once: the new run is shown here, the others go on and stay in the task list.
     if (agentCaps && !agentCaps.available) {
-      prod.setError(t("请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。"));
+      prod.setError(t("请先安装或配置本地 Agent 命令行。"));
       return;
     }
     if (startingWorkflow.current) return;
@@ -681,12 +681,6 @@ export default function ModelStudio({
       prod.setError(messageOf(err));
     }
   }
-
-  const stageProgressText =
-    prod.progress ||
-    (engine.automation && !isTerminalStage(engine.automation.stage)
-      ? `${engine.automation.provider === "meshy" ? "Meshy" : "Tripo"} · ${stageLabel(engine.automation.stage)}`
-      : "");
 
   const toggleLeftDrawer = (tab: LeftDrawerTab) => {
     setLeftDrawer((cur) => (cur === tab ? null : tab));
@@ -1053,7 +1047,7 @@ export default function ModelStudio({
 
   const railItems: RailEntry[] = [
     { id: "library", icon: <Library className="i" />, label: t("模型库"), tip: t("3D 模型库（带预览图：我的作品与内置资产库）"), active: leftDrawer === "library", drawer: true, onClick: () => toggleLeftDrawer("library") },
-    { id: "generate", icon: <WandSparkles className="i" />, label: t("引擎"), tip: t("高级生成底座（Tripo / Meshy）"), active: leftDrawer === "generate", dot: engine.automationActive && leftDrawer !== "generate", drawer: true, onClick: () => toggleLeftDrawer("generate") },
+    { id: "generate", icon: <WandSparkles className="i" />, label: t("引擎"), tip: t("高级生成底座（Tripo / Meshy）"), active: leftDrawer === "generate", drawer: true, onClick: () => toggleLeftDrawer("generate") },
     { id: "import", icon: <Import className="i" />, label: t("导入"), tip: t("导入本地 3D 模型（GLB / FBX / OBJ / USDZ / BLEND 等）"), active: leftDrawer === "import", drawer: true, onClick: () => toggleLeftDrawer("import") },
     ...(activeMasterJob || hasConceptJobs || leftDrawer === "jobs"
       ? [{ id: "jobs", icon: <Layers className="i" />, label: t("任务"), tip: t("查看 Agent 建模进度、拆件四视图审核与运行日志"), active: leftDrawer === "jobs", dot: masterJobRunning && leftDrawer !== "jobs", separated: true, drawer: true, onClick: () => toggleLeftDrawer("jobs") }]
@@ -1164,7 +1158,7 @@ export default function ModelStudio({
             || surface.wf.run?.interrupts.some(i => i.assetId === prod.selected))
             ? [t("工作流"), t("预览")].join(" · ") : t("未选择模型"))}
         meta={stageMeta}
-        progress={stageProgressText}
+        progress={prod.progress}
         inspection={inspection}
         onInspection={setInspection}
         inspectionDisabled={!bytes}

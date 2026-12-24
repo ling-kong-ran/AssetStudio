@@ -93,16 +93,16 @@ test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ p
   await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
   const providerSelect = page.getByLabel("模型生成底座");
   await expect(providerSelect).toBeVisible();
-  await expect(providerSelect).toHaveValue("meshy_api");
-  await providerSelect.selectOption("tripo_web");
-  await expect(page.getByRole("button", { name: "打开 Tripo 网页登录" })).toBeVisible();
-  await expect(providerSelect.locator('option[value="tripo_web"]')).toHaveText("Tripo 网页版 (AI 浏览器自动生成)");
-  await expect(providerSelect.locator('option[value="meshy_web"]')).toHaveText("Meshy 网页版 (AI 浏览器自动生成)");
-  await providerSelect.selectOption("meshy_web");
-  await expect(page.getByRole("button", { name: "打开 Meshy 网页登录" })).toBeVisible();
-  await providerSelect.selectOption("meshy_api");
-  await expect(page.getByRole("button", { name: "打开 Meshy 网页登录" })).toHaveCount(0);
-  await expect(page.getByLabel("3D 模型描述")).toBeVisible();
+  await expect(providerSelect).toHaveValue("tripo");
+  await expect(providerSelect.locator("option")).toHaveText(["Tripo", "Meshy"]);
+  // Only the desktop app can work on the websites: a browser says so, opens them, and offers no generation that must fail.
+  await page.getByLabel("3D 模型描述").fill("一只铜铃");
+  for (const [site, name] of [["tripo", "Tripo"], ["meshy", "Meshy"]]) {
+    await providerSelect.selectOption(site);
+    await expect(page.getByText("只有桌面版能让 Agent 操作网页")).toBeVisible();
+    await expect(page.getByRole("button", { name: `打开 ${name} 网页登录` })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "生成 3D 模型", exact: true })).toBeDisabled();
+  }
 
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
   await expect(page.getByRole("region", { name: "关键帧时间轴" })).toBeVisible();
@@ -119,147 +119,6 @@ test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ p
   await expect(settingsDialog).toContainText(/Unity/i);
   await expect(settingsDialog).toContainText(/Unreal/i);
   await settingsDialog.getByRole("button", { name: "关闭" }).click();
-});
-
-test("Tripo 网页版 AI 浏览器自动生成可调用桌面桥接并展示实时进度与等待登录状态", async ({ page }) => {
-  await page.addInitScript(() => {
-    const listeners = new Set<(ev: Record<string, unknown>) => void>();
-    const calls: Array<Record<string, unknown>> = [];
-    const cancelled: string[] = [];
-    const opened: string[] = [];
-    const clearedSessions: string[] = [];
-    const sessions: Record<string, { provider: string; persistent: boolean; partition: string; cookieCount: number; hasSession: boolean }> = {
-      tripo: { provider: "tripo", persistent: true, partition: "persist:tripo-studio", cookieCount: 3, hasSession: true },
-      meshy: { provider: "meshy", persistent: true, partition: "persist:meshy-studio", cookieCount: 4, hasSession: true },
-    };
-    let currentState: Record<string, unknown> | null = null;
-
-    (window as unknown as Record<string, unknown>).__autoMock = {
-      calls,
-      cancelled,
-      opened,
-      clearedSessions,
-      emit(event: Record<string, unknown>) {
-        currentState = event;
-        listeners.forEach((fn) => fn(event));
-      },
-    };
-
-    (window as unknown as Record<string, unknown>).assetStudio = {
-      openProvider: async (kind: string) => {
-        opened.push(kind);
-      },
-      getProviderSession: async (kind: string) => sessions[kind],
-      clearProviderSession: async (kind: string) => {
-        clearedSessions.push(kind);
-        sessions[kind] = { ...sessions[kind], cookieCount: 0, hasSession: false };
-        return sessions[kind];
-      },
-      onAsset: () => () => {},
-      onAutomationProgress: (fn: (ev: Record<string, unknown>) => void) => {
-        listeners.add(fn);
-        return () => {
-          listeners.delete(fn);
-        };
-      },
-      getAutomationState: async () => currentState,
-      cancelAutomation: async (jobId: string) => {
-        cancelled.push(jobId);
-      },
-      automateProvider: async (req: Record<string, unknown>) => {
-        calls.push(req);
-        const event = {
-          jobId: "job-tripo-001",
-          provider: req.provider,
-          stage: "awaiting_auth",
-          percent: 15,
-          message: "请在浏览器窗口中登录 Tripo 账号后继续",
-        };
-        currentState = event;
-        listeners.forEach((fn) => fn(event));
-        return { jobId: "job-tripo-001", ok: true };
-      },
-    };
-  });
-
-  await page.goto("/");
-  await page.getByRole("button", { name: "3D 模型" }).click();
-
-  await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
-  const providerSelect = page.getByLabel("模型生成底座");
-  await expect(providerSelect).toHaveValue("tripo_web");
-  await providerSelect.selectOption("tripo_web");
-  await expect(page.getByLabel("参考图（图生 3D 可选）")).toBeAttached();
-  await expect(page.getByLabel("显示浏览器自动操作过程")).not.toBeChecked();
-
-  await page.getByLabel("3D 模型描述").fill("冰霜符文长剑");
-  await page.getByRole("button", { name: "生成 3D 模型", exact: true }).click();
-
-  // Verify automateProvider was invoked with expected payload
-  const calls = await page.evaluate(
-    () => (window as unknown as { __autoMock: { calls: Array<Record<string, unknown>> } }).__autoMock.calls,
-  );
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({
-    provider: "tripo",
-    prompt: "冰霜符文长剑",
-    showWindow: false,
-  });
-
-  // Verify awaiting_auth amber card and controls
-  const statusCard = page.getByRole("status", { name: "网页自动化任务状态" });
-  await expect(statusCard).toBeVisible();
-  await expect(statusCard).toHaveClass(/is-attention/);
-  await expect(statusCard).toContainText("等待登录");
-  await expect(statusCard).toContainText("请在浏览器窗口中登录 Tripo 账号后继续");
-  await expect(statusCard).toContainText("15%");
-  await expect(statusCard.getByRole("button", { name: "查看浏览器窗口" })).toBeVisible();
-  await expect(statusCard.getByRole("button", { name: "取消任务" })).toBeVisible();
-
-  // Emit live generating progress and verify update
-  await page.evaluate(() => {
-    (
-      window as unknown as { __autoMock: { emit: (ev: Record<string, unknown>) => void } }
-    ).__autoMock.emit({
-      jobId: "job-tripo-001",
-      provider: "tripo",
-      stage: "generating",
-      percent: 68,
-      message: "Tripo 正在生成精细网格与 PBR 材质",
-    });
-  });
-  await expect(statusCard).not.toHaveClass(/is-attention/);
-  await expect(statusCard).toContainText("AI 正在生成 3D");
-  await expect(statusCard).toContainText("68%");
-  await expect(statusCard).toContainText("Tripo 正在生成精细网格与 PBR 材质");
-
-  // Verify clicking cancel invokes cancelAutomation with jobId
-  await statusCard.getByRole("button", { name: "取消任务" }).click();
-  const cancelled = await page.evaluate(
-    () => (window as unknown as { __autoMock: { cancelled: string[] } }).__autoMock.cancelled,
-  );
-  expect(cancelled).toEqual(["job-tripo-001"]);
-
-  // Emit canceled state, then switch to Meshy and verify persisted cookie status & clearSession
-  await page.evaluate(() => {
-    (
-      window as unknown as { __autoMock: { emit: (ev: Record<string, unknown>) => void } }
-    ).__autoMock.emit({
-      jobId: "job-tripo-001",
-      provider: "tripo",
-      stage: "canceled",
-      percent: 68,
-      message: "自动化任务已取消",
-    });
-  });
-  await providerSelect.selectOption("meshy_web");
-  await expect(page.getByText("Cookie 已持久化（重启保留 · 4 项）")).toBeVisible();
-  await page.getByRole("button", { name: "清除登录" }).click();
-  await expect(page.getByText("点击上方登录按钮后自动持久化 Cookie（重启保留）")).toBeVisible();
-  const clearedSessions = await page.evaluate(
-    () => (window as unknown as { __autoMock: { clearedSessions: string[] } }).__autoMock.clearedSessions,
-  );
-  expect(clearedSessions).toEqual(["meshy"]);
 });
 
 test("时间轴只看一个图层、拖动图层的时间，视口拖动特效，横向对比与居中叠合", async ({ page }) => {

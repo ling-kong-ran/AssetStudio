@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from .i18n import tr
@@ -201,6 +202,24 @@ def kill_process_tree(proc: subprocess.Popen[Any]) -> None:
         pass
 
 
+class _End:
+    """The end of a stream. A run says last how it ended and what it used up, and one that prints in a loop must not
+    fill the memory."""
+
+    def __init__(self, limit: int):
+        self.limit, self.size = limit, 0
+        self.pieces: deque[bytes] = deque()
+
+    def add(self, piece: bytes) -> None:
+        self.pieces.append(piece)
+        self.size += len(piece)
+        while self.pieces and self.size - len(self.pieces[0]) >= self.limit:
+            self.size -= len(self.pieces.popleft())
+
+    def kept(self) -> bytes:
+        return b"".join(self.pieces)[-self.limit:] if self.limit else b""
+
+
 def run_subprocess_bounded(
     cmd: Sequence[str],
     *,
@@ -214,6 +233,7 @@ def run_subprocess_bounded(
     on_stderr_line: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> tuple[int, bytes, bytes, bool]:
+    """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time."""
     popen_kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
@@ -231,8 +251,7 @@ def run_subprocess_bounded(
 
     proc = subprocess.Popen(list(cmd), **popen_kwargs)
     procs.started(proc.pid, str(cmd[0]))
-    stdout_chunks: list[bytes] = []
-    stderr_chunks: list[bytes] = []
+    out, err = _End(max_output_bytes), _End(max_output_bytes)
     reader_errors: list[BaseException] = []
     reader_errors_lock = threading.Lock()
     result_seen = threading.Event()
@@ -243,16 +262,12 @@ def run_subprocess_bounded(
 
     def _read_stdout() -> None:
         assert proc.stdout is not None
-        total = 0
         try:
             while True:
                 line = proc.stdout.readline()
                 if not line:
                     break
-                if total < max_output_bytes:
-                    take = line[: max_output_bytes - total]
-                    stdout_chunks.append(take)
-                    total += len(take)
+                out.add(line)
                 decoded: str | None = None
                 if on_stdout_line is not None:
                     decoded = line.decode("utf-8", errors="replace")
@@ -280,16 +295,13 @@ def run_subprocess_bounded(
 
     def _read_stderr() -> None:
         assert proc.stderr is not None
-        total = 0
         try:
             while True:
-                chunk = proc.stderr.readline() if on_stderr_line is not None else proc.stderr.read(8192)
+                # `read1` hands over what is there. `read` would wait for more from a program that outlives this one.
+                chunk = proc.stderr.readline() if on_stderr_line is not None else proc.stderr.read1(8192)
                 if not chunk:
                     break
-                if total < max_output_bytes:
-                    take = chunk[: max_output_bytes - total]
-                    stderr_chunks.append(take)
-                    total += len(take)
+                err.add(chunk)
                 if on_stderr_line is not None:
                     try:
                         on_stderr_line(chunk.decode("utf-8", errors="replace"))
@@ -365,7 +377,7 @@ def run_subprocess_bounded(
         raise reader_errors[0]
 
     exit_code = 0 if finished else proc.returncode if proc.returncode is not None else -1
-    return (exit_code, b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out)
+    return (exit_code, out.kept(), err.kept(), timed_out)
 
 
 def find_agy_executable() -> Path:

@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from ... import blender, component_steps, deliver, material_process
+from ... import blender, component_steps, deliver, material_process, provider_login
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
@@ -25,8 +25,7 @@ from . import agent_step
 
 logger = logging.getLogger(__name__)
 
-BACKENDS = ("blender", "tripo", "meshy")
-PROVIDERS = ("tripo", "meshy")
+BACKENDS = ("blender", *provider_login.SITES)
 REVIEW_GATE = 6.0
 UNWRAP_TIMEOUT = 900.0
 BAKE_TIMEOUT = 1800.0
@@ -946,7 +945,7 @@ def _wipe(goto: str) -> dict[str, Any]:
         return {"unwrapped": {}, "textured": {}, "review": {}}
     if goto == "mat":
         return {"materials": None, "textured": {}, "review": {}}
-    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "task": None, "singlePath": None}
+    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "singlePath": None}
 
 
 def prepare_rework(state: dict[str, Any], goto: str, feedback: str, marker_key: str) -> dict[str, Any]:

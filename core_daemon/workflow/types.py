@@ -13,8 +13,9 @@ from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, TypedDic
 
 WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
 # Where a workflow is started: from the workshop's input box, or by a button that already knows what to work on.
-# "edit" is the input box while it is attached to something that is already there.
-Starts = Literal["prompt", "edit", "action"]
+# "edit" is the input box while it is attached to something that is already there. "form" is a form of its own in the workshop: it
+# makes something new from a request like the input box, and has options that have to be filled in.
+Starts = Literal["prompt", "edit", "form", "action"]
 RunStatus = Literal[
     "queued", "running", "waiting_human", "waiting_children", "interrupted", "completed", "failed", "cancelled"
 ]

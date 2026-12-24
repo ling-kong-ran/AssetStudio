@@ -124,7 +124,6 @@ export default function SettingsWindow({
   mcpCalls,
   activeLlmLabel,
   activeCliLabel,
-  keysFocusProviderId,
   onAiKeysChanged,
   onOpenAgentAsset,
   onNotice,
@@ -148,7 +147,6 @@ export default function SettingsWindow({
   mcpCalls: number;
   activeLlmLabel: string | null;
   activeCliLabel?: string | null;
-  keysFocusProviderId?: string;
   onAiKeysChanged?: (res: AiKeysResponse) => void;
   onOpenAgentAsset?: (assetId: string) => void;
   onNotice?: (msg: string) => void;
@@ -536,7 +534,6 @@ export default function SettingsWindow({
               <AiPane
                 activeLlmLabel={activeLlmLabel}
                 activeCliLabel={activeCliLabel}
-                focusProviderId={keysFocusProviderId}
                 onClose={onClose}
                 onChanged={onAiKeysChanged}
               />

@@ -1,4 +1,4 @@
-"""Unit tests for M7: agent_benchmark report formatting, Row B unconfigured handling, and C/D include_skills wiring."""
+"""Unit tests for M7: agent_benchmark report formatting, Row B with a model made on Tripo's website, and C/D include_skills wiring."""
 from __future__ import annotations
 
 import json
@@ -6,58 +6,65 @@ import sys
 import textwrap
 from pathlib import Path
 
-from core_daemon import agent_model_jobs, tripo_client
+
+from core_daemon import agent_model_jobs, blender
+from core_daemon.fidelity import load_construction_views
 from core_daemon.store import Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import agent_benchmark  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blender_env import install_session_stand_in  # noqa: E402
+from glb_fixture import sample_glb  # noqa: E402
 from joint_fixtures import chest  # noqa: E402
-from test_fidelity import _shape, _sheet, _views  # noqa: E402
+from test_fidelity import _renders, _shape, _sheet, _views  # noqa: E402
 
 
-def test_row_b_reports_unrun_when_tripo_unconfigured(tmp_path: Path, monkeypatch) -> None:
+def test_row_b_says_which_picture_to_use_and_where_the_model_belongs(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(tripo_client, "resolve_settings", lambda s: {"configured": False, "apiKey": "", "baseUrl": "", "model": ""})
-    sheet = _sheet(_views(_shape()), tmp_path / "s.png")
-    res = agent_benchmark.run_row_b(store, {"id": "demo_studio", "refSheet": str(sheet)}, tmp_path / "out")
-    assert res["row"] == "B"
-    assert res["status"] == "未运行"
-    assert "Tripo" in res["reason"]
+    case = {"id": "demo_studio", "refSheet": str(_sheet(_views(_shape()), tmp_path / "s.png"))}
+    row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    picture = tmp_path / "out" / "runs" / "B" / "demo_studio" / "tripo_input.png"
+    assert (row["row"], row["status"]) == ("B", "未运行") and picture.is_file()
+    assert str(picture) in row["reason"] and str(tmp_path / "out" / "site_models" / "demo_studio.glb") in row["reason"]
+    assert store.claim("desktop", consumer="provider") is None, "the benchmark orders nothing"
 
 
-def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
+def test_row_b_scores_the_model_a_person_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
     import numpy as np
     from PIL import Image
 
     store = Store(tmp_path / "data")
     sheet = _sheet(_views(_shape()), tmp_path / "s.png")
-    monkeypatch.setattr(tripo_client, "resolve_settings", lambda s: {"configured": True, "apiKey": "k", "baseUrl": "", "model": "m"})
-    seen: dict = {}
-
-    def generate(self, image_path, out_glb, **_):
-        seen["panel"] = np.asarray(Image.open(image_path).convert("RGB")).astype(int)
-        return {"glbPath": str(out_glb)}
-
-    async def tool(mcp, action, params):
-        seen.update(params, action=action)
-        return seen["answer"]
-
-    monkeypatch.setattr(tripo_client.TripoClient, "image_to_glb", generate)
-    monkeypatch.setattr(agent_benchmark, "_call_mcp_tool", tool)
-    seen["answer"] = {"ok": True, "data": {"baseImport": {"triangles": 1200}, "fidelity": {
-        "perView": {"iso": {"overall": 93.0}}, "orthoGeometryScore": 91.0, "reference": {"geometryCeiling": 98.0}}}}
-    row = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
-    assert row["status"] == "ok" and row["passed"] and (row["isoOverall"], row["orthoGeometry"], row["ceiling"]) == (93.0, 91.0, 98.0)
+    (tmp_path / "out" / "site_models").mkdir(parents=True)
+    made = store.import_path(chest(tmp_path / "out" / "site_models" / "demo.glb"), source="tripo")
+    renders = _renders(_views(_shape()), tmp_path / "r")
+    captures = {**renders, "iso": renders["side"]}  # what _sheet draws in the iso panel
+    aligned = tmp_path / "aligned.glb"
+    aligned.write_bytes(sample_glb())
+    requests = install_session_stand_in(monkeypatch, captures, aligned)
+    case = {"id": "demo", "refSheet": str(sheet)}
+    row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert row["status"] == "ok" and row["passed"], row
+    assert row["isoOverall"] >= 90.0 and row["orthoGeometry"] >= 95.0 and row["ceiling"] >= 95.0
     assert row["lod0Triangles"] == 1200
-    assert seen["action"] == "reference_to_3d" and seen["base_glb_path"].endswith("tripo.glb") and seen["construction_views"] == ["iso"]
+    assert [Path(r["base_glb_spec"]["baseGlbPath"]) for r in requests] == [store.asset_path(made["id"])]
+    assert load_construction_views(store.root / "blender_sessions" / "bench_B_demo") == ["iso"]
+    assert sum(a["source"] == "tripo" for a in store.list_assets()) == 2, "the download and the aligned model"
     # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
-    panel = seen["panel"]
+    panel = np.asarray(Image.open(tmp_path / "out" / "runs" / "B" / "demo" / "tripo_input.png").convert("RGB")).astype(int)
     assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
     assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
-    seen["answer"] = {"ok": False, "error": {"message": "Blender is missing"}}
-    broken = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
+    captures.update(_renders(_views(_shape(stretch_l=1.3)), tmp_path / "long"))
+    other = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert other["status"] == "ok" and not other["passed"] and other["orthoGeometry"] < row["orthoGeometry"]
+
+    def missing(*_args, **_options):
+        raise blender.NotInstalled("Blender is missing")
+
+    monkeypatch.setattr(blender, "run", missing)
+    broken = agent_benchmark.run_row_b(store, case, tmp_path / "out")
     assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
 
 

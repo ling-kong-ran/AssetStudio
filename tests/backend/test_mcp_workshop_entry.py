@@ -23,6 +23,8 @@ from core_daemon.presets import library
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import packs, registry
 
+from scripted_websites import websites  # noqa: F401  (fixture)
+
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
 
@@ -143,9 +145,9 @@ def _row(run_id: str, domain: str, status: str, created: float = 1.0, **extra) -
 @pytest.fixture
 def entry(tmp_path: Path, monkeypatch):
     # The real definitions: other test modules replace or unregister them, and an imported module registers only once.
-    from core_daemon.workflow.graphs import model_3d, vfx, workshops
+    from core_daemon.workflow.graphs import model_3d, vfx, website, workshops
 
-    for definition in (model_3d.DEFINITION, vfx.DEFINITION, *workshops.DEFINITIONS):
+    for definition in (model_3d.DEFINITION, website.DEFINITION, vfx.DEFINITION, *workshops.DEFINITIONS):
         registry.register(definition)
     store = Store(tmp_path / "data")
     svc = _Services(store, tmp_path / "runs")
@@ -183,7 +185,7 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
     # Every workshop has its workflows: for something new, and for a change of what the request names.
     assert {key: [(f["id"], f["default"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
-        "model_3d": [("model_3d.standard", True, False), ("model_3d.edit", True, True)],
+        "model_3d": [("model_3d.standard", True, False), ("model_3d.website", False, False), ("model_3d.edit", True, True)],
         "vfx": [("vfx.standard", True, False), ("vfx.edit", True, True)],
         "motion": [("motion.make", True, False), ("motion.edit", True, True)],
         "sfx": [("sfx.make", True, False), ("sfx.edit", True, True)],
@@ -227,6 +229,30 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     _domain, data, title = svc.runtime.started[1]
     assert data["imageBase64"].startswith("data:image/png;base64,") and data["engines"] == ["godot"]
     assert data["prompt"] == "" and title is None
+
+
+def test_a_model_website_is_ordered_by_naming_its_workflow_and_the_site(entry, tmp_path: Path, websites) -> None:  # noqa: F811
+    store, svc, _checks, call = entry
+    websites.online(store)
+    svc.records.rows["model_3d-1"] = _row("model_3d-1", "model_3d", "queued")
+    picture = tmp_path / "stool.png"
+    Image.new("RGB", (256, 192), "white").save(picture)
+    listed = {row["workshop"]: row for row in call(action="list")["data"]["workshops"]}["model_3d"]["workflows"][1]
+    assert set(listed["options"]) == {"site"} and all(site in listed["options"]["site"] for site in ("tripo", "meshy"))
+    order = {"action": "run", "workshop": "model_3d", "workflow": "model_3d.website", "prompt": "一张木凳"}
+    assert call(**order, image=str(picture), options={"site": "meshy"})["ok"]
+    workflow, data, _title = svc.runtime.started[0]
+    assert workflow == "model_3d.website" and set(data) == {"prompt", "attachments", "imageBase64", "site"}
+    # The workflow takes it as it comes, and keeps the picture as a file of its own.
+    ready = registry.get("model_3d.website").prepare(store, data)
+    assert ready["site"] == "meshy" and ready["prompt"] == "一张木凳" and Path(ready["referencePath"]).is_file()
+    # Which site is never guessed, and one that is not known is refused with the ones that are.
+    for options in ({}, {"site": "Tripo"}):
+        svc.runtime.started.clear()
+        assert call(**order, options=options)["ok"]
+        with pytest.raises(Problem, match="tripo, meshy"):
+            registry.get("model_3d.website").prepare(store, svc.runtime.started[0][1])
+    assert "no option backend" in call(**order, options={"backend": "tripo"})["error"]["message"]
 
 
 def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options(entry) -> None:

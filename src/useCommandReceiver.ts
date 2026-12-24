@@ -33,44 +33,6 @@ export interface DirectorHandlers {
   onCommandExecuted?: (command: Record<string, unknown>, result: CommandResult) => void;
 }
 
-async function runProviderAutomate(
-  command: Record<string, unknown>,
-): Promise<CommandResult> {
-  const automate = nativeStudio()?.automateProvider;
-  if (typeof automate !== "function") {
-    return {
-      ok: false,
-      revision: "",
-      error: "Web automation requires the desktop client",
-      code: "UNAVAILABLE",
-    };
-  }
-  const provider: "tripo" | "meshy" =
-    command.provider === "meshy" ? "meshy" : "tripo";
-  const prompt = String(command.prompt || "");
-  try {
-    const result = await automate({ provider, prompt, showWindow: false });
-    if (result?.ok === false || (result?.error && !result?.asset)) {
-      return {
-        ok: false,
-        revision: "",
-        error: result.error || "Web automation failed",
-        data: result,
-      };
-    }
-    window.dispatchEvent(
-      new CustomEvent("studio-assets-changed", { detail: result }),
-    );
-    return { ok: true, revision: "", data: result };
-  } catch (err) {
-    return {
-      ok: false,
-      revision: "",
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
 export function useCommandReceiver(
   dispatch: (raw: unknown) => CommandResult,
   /** The items of the workspace a command goes to. */
@@ -101,9 +63,6 @@ export function useCommandReceiver(
       const type = String(command?.type ?? "");
       const dir = directorRef.current;
 
-      if (type === "provider.automate") {
-        return runProviderAutomate(command);
-      }
       if (type === "timeline.seek") {
         const rawFrame = Number(command.frame);
         if (!Number.isFinite(rawFrame)) {

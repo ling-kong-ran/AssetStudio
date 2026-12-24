@@ -19,13 +19,10 @@
 .ms-drawer .drawer-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
 .ms-drawer .drawer-actions { justify-content: flex-end; }
 .ms-drawer .drawer-note { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
-.ms-drawer .drawer-error { color: var(--danger); }
-.ms-drawer .drawer-warn { color: var(--warning); }
 .ms-drawer .drawer-block { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-5); box-shadow: 0 -1px 0 var(--line) inset; }
 .ms-drawer .drawer-block-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .ms-drawer .drawer-card { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-plate); background: var(--bg-raised); box-shadow: var(--shadow-raised); }
 .ms-drawer .drawer-card.is-attention { box-shadow: 0 0 0 1px var(--warning) inset, var(--shadow-raised); }
-.ms-drawer .drawer-card-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .ms-drawer .drawer-file { position: relative; overflow: hidden; min-width: 0; max-width: 100%; }
 .ms-drawer .drawer-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ms-drawer .drawer-key { padding: 0; box-shadow: 0 -1px 0 var(--line); }

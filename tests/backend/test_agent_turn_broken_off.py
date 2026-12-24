@@ -3,6 +3,7 @@
 The streams are the shapes the supported CLIs print; nothing is started but small local scripts.
 """
 import json
+import os
 import sys
 import textwrap
 import threading
@@ -120,6 +121,22 @@ def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path)
     path.write_text('import json, time\nprint(json.dumps({"event": "result", "response": "ok"}), flush=True)\ntime.sleep(60)\n', encoding="utf-8")
     code, out, _, timed_out = planner.run_subprocess_bounded([sys.executable, str(path)], cwd=tmp_path, timeout=50, stop_on_result_event=True)
     assert (code, timed_out) == (0, False) and b"ok" in out
+
+
+@pytest.mark.parametrize("lines_wanted", [False, True])
+def test_the_end_of_a_long_output_is_kept(tmp_path, lines_wanted):
+    """How a session ended and what it used up are said last."""
+    path = tmp_path / "cli.py"
+    path.write_text(
+        "import sys\nfor n in range(3000):\n    print('out', n, '图' * 20)\n    print('err', n, file=sys.stderr)\n"
+        "print('the closing line')\nprint('the last error', file=sys.stderr)\n", encoding="utf-8")
+    seen: list[str] = []
+    code, out, err, timed_out = planner.run_subprocess_bounded(
+        [sys.executable, str(path)], cwd=tmp_path, timeout=50, max_output_bytes=5000, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        **({"on_stdout_line": seen.append, "on_stderr_line": seen.append} if lines_wanted else {}))
+    assert (code, timed_out) == (0, False) and len(out) == len(err) == 5000
+    assert out.decode("utf-8", errors="replace").rstrip().endswith("the closing line") and err.rstrip().endswith(b"the last error")
+    assert b"out 0 " not in out and len(seen) == (6002 if lines_wanted else 0)
 
 
 def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):

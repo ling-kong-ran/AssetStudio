@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  Box,
   Check,
   CheckCircle2,
   Eye,
@@ -23,7 +22,7 @@ import { apiJson, post } from "./coreApi";
 import { t, tc, useT } from "./i18n";
 import EngineFoldersSection from "./settings/EngineFoldersSection";
 
-export type AiCapability = "dialogue" | "image" | "model3d" | "multimodal";
+export type AiCapability = "dialogue" | "image" | "multimodal";
 
 export interface AiCapabilityGroup {
   id: AiCapability;
@@ -47,7 +46,6 @@ export interface AiProviderItem {
   name: string;
   shortName: string;
   capability: AiCapability;
-  kind: "llm" | "image" | "3d" | "multimodal";
   protocol: string;
   requiresKey: boolean;
   configured: boolean;
@@ -88,11 +86,6 @@ function defaultGroups(): AiCapabilityGroup[] {
       desc: t("只有文字描述时先绘制白底四视图、概念图与参考素材"),
     },
     {
-      id: "model3d",
-      label: t("3D 资产生成"),
-      desc: t("直连文生/图生 3D 模型生成与绑骨贴图引擎"),
-    },
-    {
       id: "multimodal",
       label: t("视觉与多模态扩展"),
       desc: t("视觉审图、外部动作生成或音频合成扩展接口"),
@@ -113,11 +106,6 @@ function protocolOptions(): Record<AiCapability, Array<{ value: string; label: s
       { value: "gemini_image", label: t("Google Gemini 图像模型") },
       { value: "mcp_image", label: t("自定义生图 MCP 扩展（HTTP）") },
     ],
-    model3d: [
-      { value: "tripo", label: t("Tripo3D 开放接口") },
-      { value: "meshy", label: t("Meshy 开放接口") },
-      { value: "openai", label: t("自定义兼容接口") },
-    ],
     multimodal: [
       { value: "openai", label: t("通用视觉多模态兼容协议") },
       { value: "gemini", label: t("Google 多模态原生协议") },
@@ -135,15 +123,12 @@ function protocolShortBadge(protocol: string): string {
   if (protocol === "anthropic") return "Anthropic";
   if (protocol === "gemini") return "Gemini";
   if (protocol === "ollama") return t("本机离线");
-  if (protocol === "tripo") return "Tripo3D";
-  if (protocol === "meshy") return "Meshy";
   return protocol;
 }
 
 function groupIcon(cap: AiCapability) {
   if (cap === "dialogue") return <MessageSquareCode size={14} />;
   if (cap === "image") return <Sparkles size={14} />;
-  if (cap === "model3d") return <Box size={14} />;
   return <Layers size={14} />;
 }
 
@@ -151,14 +136,11 @@ export default function AiKeyModal({
   open,
   onClose,
   onChanged,
-  focusProviderId,
   embedded = false,
 }: {
   open: boolean;
   onClose: () => void;
   onChanged?: (res: AiKeysResponse) => void;
-  /** open on this channel (e.g. "tripo_api") instead of the active chat model */
-  focusProviderId?: string;
   /** render inside the settings window without its own modal frame, scrim, or header */
   embedded?: boolean;
 }) {
@@ -409,13 +391,8 @@ export default function AiKeyModal({
     setIsCreating(true);
     setSelectedId("");
     setCapability(cap);
-    const defaultProto = cap === "model3d" ? "tripo" : cap === "image" ? "openai_image" : "openai";
-    const defaultUrl =
-      cap === "model3d"
-        ? "https://openapi.tripo3d.ai/v3"
-        : cap === "image"
-          ? "https://api.openai.com/v1"
-          : "https://api.deepseek.com/v1";
+    const defaultProto = cap === "image" ? "openai_image" : "openai";
+    const defaultUrl = cap === "image" ? "https://api.openai.com/v1" : "https://api.deepseek.com/v1";
     setNameInput("");
     setProtocolInput(defaultProto);
     setApiKeyInput("");
@@ -429,7 +406,7 @@ export default function AiKeyModal({
     setStatusMsg(null);
   }
 
-  async function loadProviders(preserveSelected = true, forceSelectId?: string) {
+  async function loadProviders() {
     setLoading(true);
     try {
       const res = await apiJson<AiKeysResponse>("/production/ai/keys");
@@ -440,33 +417,10 @@ export default function AiKeyModal({
       setImageSizes(res.imageSizes ?? []);
       onChanged?.(res);
 
-      if (forceSelectId) {
-        const found = list.find((p) => p.id === forceSelectId);
-        if (found) {
-          setCapability(found.capability);
-          syncFormFromProvider(found);
-          return;
-        }
-      }
-
-      if (!preserveSelected) {
-        const firstActive = list.find((p) => p.isActive) ?? list[0];
-        if (firstActive) {
-          setCapability(firstActive.capability);
-          syncFormFromProvider(firstActive);
-        }
-      } else {
-        const cur = list.find((p) => p.id === selectedId);
-        if (cur) {
-          setNameInput(tc(cur.name));
-          setProtocolInput(cur.protocol);
-          setBaseUrlInput(cur.baseUrl);
-          setModelInput(cur.model);
-          setImageSizeInput(cur.imageSize);
-          if (cur.cachedModels?.length && fetchedModels.length === 0) {
-            setFetchedModels(cur.cachedModels);
-          }
-        }
+      const firstActive = list.find((p) => p.isActive) ?? list[0];
+      if (firstActive) {
+        setCapability(firstActive.capability);
+        syncFormFromProvider(firstActive);
       }
     } catch (err) {
       setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -477,7 +431,7 @@ export default function AiKeyModal({
 
   useEffect(() => {
     if (!open) return;
-    void loadProviders(false, focusProviderId);
+    void loadProviders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 const shotsDir = process.env.SHOTS_DIR;
 
 const channel = (id: string, capability: string, name: string, model: string) => ({
-  id, name, shortName: name, capability, kind: capability === "image" ? "image" : "llm", protocol: capability === "image" ? "openai_image" : "openai",
+  id, name, shortName: name, capability, protocol: capability === "image" ? "openai_image" : "openai",
   requiresKey: true, configured: true, enabled: true, maskedKey: "sk-t...st", baseUrl: "https://api.example.com/v1",
   defaultBaseUrl: "https://api.example.com/v1", model, defaultModel: model, imageSize: "", cachedModels: [], placeholder: "sk-...",
   hint: "", builtin: true, isActive: true,
