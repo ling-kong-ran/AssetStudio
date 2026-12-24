@@ -1254,16 +1254,24 @@ def blender_that(monkeypatch, *ends) -> None:
 
 
 @pytest.mark.parametrize("step", [surface.uv, surface.maps])
-@pytest.mark.parametrize("failure", [blender.Crashed("Blender ended unexpectedly"), blender.TimedOut("too slow")], ids=["crash", "time-limit"])
-def test_a_blender_that_gave_no_answer_is_not_a_fault_of_the_part(harness, tmp_path, monkeypatch, step, failure):
+def test_a_blender_that_crashed_is_not_a_fault_of_the_part(harness, tmp_path, monkeypatch, step):
     state = part_state(tmp_path, shape=good_shape(tmp_path), unwrapped=good_shape(tmp_path), materials=ICE, checks={"next": "uv"})
     said = blender.BlenderError("this mesh has no faces", code="UV_INVALID")
-    blender_that(monkeypatch, failure, said, None)
+    blender_that(monkeypatch, blender.Crashed("Blender ended unexpectedly"), said, None)
     with harness.node(step.__name__):
-        with pytest.raises(type(failure)):
+        with pytest.raises(blender.Crashed):
             step(state)
         assert list(step(state).values()) == [{"error": "this mesh has no faces", "code": "UV_INVALID"}]
         assert Path(next(iter(step(state).values()))["glbPath"]).is_file()
+
+
+@pytest.mark.parametrize("step", [surface.uv, surface.maps])
+def test_a_part_too_heavy_for_the_time_limit_goes_back_to_be_made_simpler(harness, tmp_path, monkeypatch, step):
+    state = part_state(tmp_path, shape=good_shape(tmp_path), unwrapped=good_shape(tmp_path), materials=ICE, checks={"next": "uv"})
+    blender_that(monkeypatch, blender.TimedOut("too slow, make it simpler"))
+    with harness.node(step.__name__):
+        (left,) = step(state).values()
+    assert left["error"] == "too slow, make it simpler"
 
 
 @pytest.mark.parametrize("recipe", [ICE, {"tower_body:frame": ICE["tower_body"]}], ids=["one-material", "a-material-of-one-surface"])

@@ -151,12 +151,13 @@ def _atlas_size(state: dict[str, Any]) -> int:
 
 def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
                  timeout: float) -> dict[str, str | None] | None:
-    """None when the script ran, otherwise what it said was wrong with the part, with the code it gave. A Blender that is missing,
-    crashed or ran out of time has said nothing about the part: the step fails, and taking up the run repeats it."""
+    """None when the script ran, otherwise what is wrong with the part, with the code the script gave it. A part that is not done
+    within the time limit is too heavy: that is a fault of the part, and trying the same one again would end the same way. A
+    Blender that is missing or crashed has said nothing about the part: the step fails, and taking up the run repeats it."""
     try:
         blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes, timeout=timeout,
                     store=ctx.store)
-    except (blender.NotInstalled, blender.Crashed, blender.TimedOut):
+    except (blender.NotInstalled, blender.Crashed):
         raise
     except blender.BlenderError as exc:
         return {"error": exc.user_message, "code": exc.code}
