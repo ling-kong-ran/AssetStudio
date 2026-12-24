@@ -14,21 +14,21 @@ export function createSceneEffect(onChange: () => void) {
   const group = new THREE.Group();
   const player = createEffectPlayer(daemonGas, onChange);
   group.add(player.group);
-  let shown: { graph: VfxGraph; color: string } | null = null;
+  let shown: { graph: VfxGraph; color?: string } | null = null;
   let waiting = false;
   let disposed = false;
   let problem: string | null = null;
   const box = new THREE.Box3(), local = new THREE.Ray(), hit = new THREE.Vector3(), inverse = new THREE.Matrix4();
 
   // One request at a time: while a slider moves, the designs in between are skipped and the last one is shown.
-  async function fetchLatest(wanted: () => { graph: VfxGraph; color: string } | null) {
+  async function fetchLatest(wanted: () => { graph: VfxGraph; color?: string } | null) {
     if (waiting) return;
     waiting = true;
     try {
       for (let next = wanted(); next && !disposed && (next.graph !== shown?.graph || next.color !== shown.color); next = wanted()) {
         shown = next;
         try {
-          const bytes = await compiledEffect(next.graph, next.color);
+          const bytes = await compiledEffect(next.graph, next.color ?? next.graph.design.color);
           if (disposed) return;
           await player.load(bytes);
           problem = null;
@@ -72,21 +72,20 @@ export function createSceneEffect(onChange: () => void) {
       const at = local.intersectBox(box, hit);
       return at ? at.applyMatrix4(player.group.matrixWorld).distanceTo(ray.ray.origin) : Infinity;
     },
-    /** Puts the effect where the item stands, `offset` metres from its own place, and shows a frame of it. `outside` are
-     * the ways of the points that actors move, null while one of them cannot be told: then nothing is shown. */
-    update(next: SceneItem, frame: number, offset: THREE.Vector3 | null, soloLayerId: string | null = null, outside: Record<string, Way> | null = {}) {
+    /** Shows a frame of the effect at a place, null while that cannot be told: then nothing is shown. `outside` are the ways
+     * of the points that actors move, null in the same case. */
+    update(next: SceneItem, frame: number, at: readonly [number, number, number] | null, soloLayerId: string | null = null, outside: Record<string, Way> | null = {}) {
       item = next;
       if (next.vfx) void fetchLatest(wanted);
-      group.visible = !!next.vfx && !!outside && next.visible && frame >= 0 && next.intensity > 0;
-      group.position.set(next.x, next.y ?? 0, next.z);
-      if (offset) group.position.add(offset);
+      group.visible = !!next.vfx && !!at && !!outside && next.visible && frame >= 0 && next.intensity > 0;
+      if (at) group.position.set(...at);
       group.scale.setScalar(next.scale);
       group.rotation.y = (next.rotation * Math.PI) / 180;
       if (group.visible) player.update(frame, { intensity: next.intensity, only: soloLayerId, outside: outside! });
     },
     /** How far this effect throws a camera at `eye`; adds to `out` (metres, last in degrees). */
     shake(frame: number, eye: THREE.Vector3, out: THREE.Vector4) {
-      if (group.visible) out.add(player.shake(frame, eye, new THREE.Vector4()));
+      if (group.visible) out.add(player.shake(frame, eye, new THREE.Vector4(0, 0, 0, 0)));
     },
     retry() {
       shown = null;

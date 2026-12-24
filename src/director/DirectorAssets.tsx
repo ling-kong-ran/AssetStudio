@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
-import { Box, ChevronDown, Copy, Link2, Play, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Box, Copy, Link2, Play, Plus, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import AssetThumb from "../AssetThumb";
 import { getAssetThumbnail } from "../assetThumbCache";
-import { openContextMenu, type ContextMenuEntry } from "../ContextMenu";
+import { openContextMenu } from "../ContextMenu";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { buildMoveToProjectEntry } from "../projectMenu";
-import { sceneAudioEngine } from "../audioEngine";
 import { formatNumber, tc, tcName, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
 import { VFX_CATEGORIES } from "../library";
 import { presetErrorText, presetName } from "../presets";
 import { isPresetId, presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
-import { WEIGHTS, classLabel, materialAvailable, materialChoiceLabel, weightLabel, type SoundClass } from "../sfx/model";
-import { fNum, inferActorRole, isAnimatedModel, type AssetsTab } from "./model";
+import { fNum, isAnimatedModel, roleOf, type AssetsTab } from "./model";
 import { useDirectorContext } from "./useDirector";
 
 function ModelThumb({ assetId, name }: { assetId: string; name: string }) {
@@ -62,21 +60,8 @@ export default function DirectorAssets() {
     { id: "sfx", label: t("音效"), n: d.sfxLibrary.length },
   ];
   const tab = d.assetsTab;
-  const [presetsOpen, setPresetsOpen] = useState(false);
-  const showPresets = presetsOpen || d.sfxLibrary.length === 0;
+  const [words, setWords] = useState("");
   const loading = tab === "sfx" ? d.sfxLoading : d.modelsLoading;
-  /** A class sound is rendered only after the material (when the class has any) and the weight are chosen. */
-  const openSoundChoice = (e: React.MouseEvent, cls: SoundClass) => {
-    const weights = (material: string): ContextMenuEntry[] => WEIGHTS.map((weight) => ({
-      label: weightLabel(weight),
-      onClick: () => void d.generateSingleSfx("", classLabel(cls.id), frame, "sfx", 1.8, { soundClass: cls.id, material, weight }),
-    }));
-    openContextMenu(e, cls.materials.length
-      ? [{ type: "header", label: t("材质") }, ...cls.materials.map((m): ContextMenuEntry => ({
-          type: "submenu", label: materialChoiceLabel(cls, m), disabled: !materialAvailable(cls, m), items: weights(m),
-        }))]
-      : [{ type: "header", label: t("轻重") }, ...weights("")]);
-  };
   return (
     <section className="plate drawer assets" aria-label={t("资产库")}>
       <div className="plate-head">
@@ -164,7 +149,7 @@ export default function DirectorAssets() {
                     className="card"
                     draggable
                     onDragStart={(e) =>
-                      d.startAssetDrag(e, { kind: "model", id: model.id, name: model.name, role: inferActorRole(model) })
+                      d.startAssetDrag(e, { kind: "model", id: model.id, name: model.name, role: roleOf(model) })
                     }
                     onClick={() => d.addModelToStage(model)}
                     onContextMenu={(e) => {
@@ -287,38 +272,16 @@ export default function DirectorAssets() {
 
         {tab === "sfx" && (
           <>
-            {d.sfxClasses.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  className="grp-head presets-head"
-                  aria-expanded={showPresets}
-                  onClick={() => setPresetsOpen((v) => !v)}
-                >
-                  <ChevronDown className={`i disc${showPresets ? "" : " is-closed"}`} aria-hidden />
-                  <span className="grp-title">{t("按类别生成：")}</span>
-                  <span className="count">{d.sfxClasses.length}</span>
-                </button>
-                {showPresets && (
-                  <div className="chips">
-                    {d.sfxClasses.map((cls) => (
-                      <button
-                        key={cls.id}
-                        type="button"
-                        className="chip outline"
-                        disabled={d.quickSfxBusy}
-                        aria-haspopup="menu"
-                        title={t("选择材质与轻重后生成")}
-                        onClick={(e) => openSoundChoice(e, cls)}
-                      >
-                        <Plus className="i xs" aria-hidden />
-                        {classLabel(cls.id)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
+            <form className="snd-ask" onSubmit={(e) => {
+              e.preventDefault();
+              void d.askSound(words, frame, true).then((asked) => asked && setWords(""));
+            }}>
+              <textarea className="input textarea" rows={2} maxLength={500} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？写下来，做好后放到 F{frame}", { frame: fNum(frame) })} onChange={(e) => setWords(e.target.value)} />
+              <button type="submit" className="btn btn-secondary has-icon" disabled={!words.trim()}>
+                <Sparkles className="i" aria-hidden />
+                {t("做这个声音")}
+              </button>
+            </form>
             {d.onOpenTab && (
               <button type="button" className="btn btn-quiet block-start" onClick={() => d.onOpenTab?.("sfx")}>
                 {t("打开音效工坊")}
@@ -351,7 +314,7 @@ export default function DirectorAssets() {
                     });
                     openContextMenu(e, [
                       { type: "header", label: t("音效 · {name}", { name: sfx.name }) },
-                      { label: t("立即试听"), icon: <Play size={13} />, onClick: () => void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))) },
+                      { label: t("立即试听"), icon: <Play size={13} />, onClick: () => d.audition(sfx.url) },
                       { label: t("插入时间轴 F{frame}", { frame: fNum(frame) }), icon: <Plus size={13} />, onClick: () => d.addSfxToTimeline(sfx, frame) },
                       ...(moveEntry ? [{ type: "divider" as const }, moveEntry] : []),
                       {
@@ -380,7 +343,7 @@ export default function DirectorAssets() {
                     <button
                       type="button"
                       className="ibtn cmp"
-                      onClick={() => void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")))}
+                      onClick={() => d.audition(sfx.url)}
                       title={t("试听")}
                       aria-label={t("试听")}
                     >
@@ -399,7 +362,7 @@ export default function DirectorAssets() {
                 </div>
               ))}
               {d.filteredSfx.length === 0 && (
-                <div className="grp-empty">{t("音效库暂无已生成音频，请点击上方预设一键合成，或点击「✨ AI 自动卡点配音」。")}</div>
+                <div className="grp-empty">{d.sfxLibrary.length ? t("没有找到这样的声音。") : t("音效库还是空的。在上面写下想听到的，或去音效工坊挑现成的声音、导入录音。")}</div>
               )}
             </div>
           </>

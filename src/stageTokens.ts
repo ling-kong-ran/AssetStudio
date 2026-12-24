@@ -77,11 +77,3 @@ export function createStageBackdrop(): THREE.CanvasTexture | null {
   tex.generateMipmaps = false;
   return tex;
 }
-
-/** Calls back when the app switches between the dark and light theme. */
-export function onThemeChange(callback: () => void): () => void {
-  if (typeof MutationObserver === "undefined" || typeof document === "undefined") return () => {};
-  const observer = new MutationObserver(callback);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  return () => observer.disconnect();
-}

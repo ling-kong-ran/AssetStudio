@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from glb_fixture import assert_glb_matches_except_licence, sample_glb
+from scene_fixtures import actor, scene
 
 from core_daemon import scene_director
 from core_daemon.store import Problem, Store
@@ -30,7 +31,7 @@ def test_publish_does_not_rebuild_bundle_on_retry(tmp_path, monkeypatch, delays,
     src = tmp_path / "pilot.glb"
     src.write_bytes(sample_glb())
     model = store.import_path(src)
-    payload = {"name": "Harbour", "target": "godot", "actors": [{"id": "pilot", "assetId": model["id"]}]}
+    payload = {"name": "Harbour", "target": "godot", "scene": scene([actor("pilot", model["id"])])}
     rename = Path.rename
     attempts = []
 
@@ -72,7 +73,7 @@ def test_permanent_lock_fails_cleanly(tmp_path, monkeypatch, delays):
     monkeypatch.setattr(Path, "rename", locked)
     with pytest.raises(Problem, match="WinError 32") as caught:
         scene_director.export_scene_bundle(store, {
-            "target": "godot", "name": "RetryTest", "actors": [{"id": "pilot", "assetId": model["id"]}],
+            "target": "godot", "name": "RetryTest", "scene": scene([actor("pilot", model["id"])]),
         })
     assert caught.value.status == 423
     assert caught.value.code == "SCENE_BUNDLE_LOCKED"

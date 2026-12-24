@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { WorkflowSlot } from "../workflow/WorkflowLayer";
 import {
+  Camera,
   Check,
   ChevronDown,
   Crosshair,
@@ -14,19 +15,20 @@ import {
   Plus,
   Proportions,
   Redo2,
-  RotateCcw,
   Save,
   Sparkles,
+  SunMedium,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
-import Viewport from "../Viewport";
+import Viewport, { type ViewportScene } from "../Viewport";
 import { openContextMenu } from "../ContextMenu";
 import type { ActorPatch, ItemPatch } from "../commandBus";
-import { formatPercent, tRich, useT } from "../i18n";
-import { FPS } from "../sceneLimits";
-import { CAMERA_PRESETS, ENVIRONMENT_PRESETS, fNum } from "./model";
+import { tRich, useT } from "../i18n";
+import { mmOf } from "../scene/lens";
+import { shotAt } from "../scene/shots";
+import { fNum, type StageView } from "./model";
 import { useDirectorContext } from "./useDirector";
 
 /** Stage header (SPEC §3): the scene title and counts, the scene list, undo/redo and the one primary, 保存. */
@@ -43,11 +45,12 @@ function StageHeader() {
   return (
     <div className="stage-head">
       <span className="title" title={studio.sceneTitle}>{studio.sceneTitle}</span>
+      {studio.unsaved && <span className="unsaved" role="status" title={t("有没保存的修改")} aria-label={t("有没保存的修改")} />}
       <span className="meta">{meta}</span>
       <button
         type="button"
         className="btn btn-quiet has-icon"
-        title={t("打开组合")}
+        title={t("打开场景")}
         aria-haspopup="dialog"
         onClick={() => d.setDocDialog("library")}
       >
@@ -89,7 +92,12 @@ function StageHeader() {
         </button>
       )}
       <span className="sep-v" />
-      <button type="button" className="btn btn-primary has-icon" onClick={() => d.setDocDialog("save")}>
+      {studio.stored && (
+        <button type="button" className="btn btn-quiet" onClick={() => d.setDocDialog("saveAs")}>
+          {t("另存为")}
+        </button>
+      )}
+      <button type="button" className="btn btn-primary has-icon" onClick={() => void d.save()}>
         <Save className="i" aria-hidden />
         {t("保存")}
       </button>
@@ -97,69 +105,75 @@ function StageHeader() {
   );
 }
 
-/** Second header row: environment presets, camera presets, the frame-guide aspect and view tools. */
+/** Pictures that are often asked for. Any other size stands in the fields of the scene. */
+const PICTURES: { ratio: string; width: number; height: number }[] = [
+  { ratio: "16:9", width: 1920, height: 1080 },
+  { ratio: "9:16", width: 1080, height: 1920 },
+  { ratio: "1:1", width: 1080, height: 1080 },
+  { ratio: "4:3", width: 1440, height: 1080 },
+  { ratio: "2.39:1", width: 2048, height: 858 },
+];
+
+/** Second header row: what the stage looks through, and the shape of the picture. */
 function StageSubHeader() {
   const t = useT();
   const d = useDirectorContext();
-  const aspectLabel = d.cinemaMask ? "2.39:1" : t("无取景框");
+  const { width, height } = d.studio.frame;
+  const views: { id: StageView; label: string; title: string }[] = [
+    { id: "shots", label: t("镜头视图"), title: t("透过场景的镜头看，和导出的画面一样") },
+    { id: "free", label: t("自由视图"), title: t("随意转动和拉近，不影响镜头和导出") },
+    { id: "top", label: t("俯视图"), title: t("从正上方看站位，不影响镜头和导出") },
+  ];
   return (
     <div className="stage-head sub">
-      <div className="seg shrink envs" role="radiogroup" aria-label={t("3D 物理舞台环境切换")}>
-        {ENVIRONMENT_PRESETS.map((env) => (
+      <div className="seg views" role="radiogroup" aria-label={t("舞台视图")}>
+        {views.map((view) => (
           <button
-            key={env.id}
+            key={view.id}
             type="button"
             role="radio"
-            aria-checked={d.environment === env.id}
-            className={d.environment === env.id ? "is-active" : ""}
-            title={`${env.label} · ${env.desc}`}
-            aria-label={env.label}
-            data-env={env.id}
-            onClick={() => d.setEnvironment(env.id)}
+            aria-checked={d.stageView === view.id}
+            className={d.stageView === view.id ? "is-active" : ""}
+            title={view.title}
+            onClick={() => d.setStageView(view.id)}
           >
-            <img className="env-thumb" src={env.thumb} alt="" aria-hidden="true" />
-            <span className="lbl">{env.label}</span>
+            {view.label}
           </button>
         ))}
       </div>
+      {d.stageView !== "shots" && (
+        <button type="button" className="btn btn-secondary has-icon" title={t("让播放头所在的镜头站到现在这个位置")} onClick={d.takeView}>
+          <Camera className="i" aria-hidden />
+          {t("用作镜头")}
+        </button>
+      )}
       <span className="spacer" />
-      <div className="seg cams" role="radiogroup" aria-label={t("导演机位预设")}>
-        {CAMERA_PRESETS.map((cam) => (
-          <button
-            key={cam.id}
-            type="button"
-            role="radio"
-            aria-checked={d.cameraPreset === cam.id}
-            className={d.cameraPreset === cam.id ? "is-active" : ""}
-            title={cam.title}
-            onClick={() => d.switchCameraPreset(cam.id)}
-          >
-            {cam.label}
-          </button>
-        ))}
-      </div>
       <button
         type="button"
         className="input select aspect"
-        title={t("切换 {ratio} 宽银幕导演遮幅与取景器 HUD", { ratio: "2.39:1" })}
+        title={t("画面尺寸")}
+        aria-label={t("画面尺寸")}
         aria-haspopup="menu"
         onClick={(e) =>
           openContextMenu(e, [
-            { type: "header", label: t("取景框") },
-            { label: "2.39:1", icon: d.cinemaMask ? <Check size={13} /> : <span />, onClick: () => d.setCinemaMask(true) },
-            { label: t("无取景框"), icon: !d.cinemaMask ? <Check size={13} /> : <span />, onClick: () => d.setCinemaMask(false) },
+            { type: "header", label: t("画面尺寸") },
+            ...PICTURES.map((one) => ({
+              label: `${one.ratio} · ${one.width} × ${one.height}`,
+              icon: one.width === width && one.height === height ? <Check size={13} /> : <span />,
+              onClick: () => d.changeScene({ frame: { width: one.width, height: one.height } }),
+            })),
           ])
         }
       >
         <Proportions className="i sm" aria-hidden />
-        <span className="num">{aspectLabel}</span>
+        <span className="num">{`${width} × ${height}`}</span>
         <ChevronDown className="i chev" aria-hidden />
       </button>
     </div>
   );
 }
 
-/** Stage buttons on the picture's top-right corner (SPEC §8): frame all, reset view, ground grid. */
+/** Stage buttons on the picture's top-right corner (SPEC §8): show everything, ground grid. */
 function StageButtons() {
   const t = useT();
   const d = useDirectorContext();
@@ -168,14 +182,14 @@ function StageButtons() {
       <button
         type="button"
         className="stage-btn"
-        title={t("框选全部场景对象")}
-        aria-label={t("框选全部场景对象")}
-        onClick={() => d.setFrameAllKey((k) => k + 1)}
+        title={t("在自由视图里看到全部对象")}
+        aria-label={t("在自由视图里看到全部对象")}
+        onClick={() => {
+          if (d.stageView === "shots") d.setStageView("free");
+          d.setFrameAllKey((k) => k + 1);
+        }}
       >
         <Crosshair className="i sm" aria-hidden />
-      </button>
-      <button type="button" className="stage-btn" title={t("重置导演机位")} aria-label={t("重置导演机位")} onClick={d.resetCamera}>
-        <RotateCcw className="i sm" aria-hidden />
       </button>
       <button
         type="button"
@@ -187,50 +201,61 @@ function StageButtons() {
       >
         <Grid2X2 className="i sm" aria-hidden />
       </button>
+      <button
+        type="button"
+        className={`stage-btn${d.quality === "fine" ? " is-on" : ""}`}
+        title={t("柔和的阴影和角落里的暗部。播放时画面跟不上就关掉；截图和导出的画面总是最好的")}
+        aria-label={t("精细光影")}
+        aria-pressed={d.quality === "fine"}
+        onClick={() => d.changeQuality(d.quality === "fine" ? "fast" : "fine")}
+      >
+        <SunMedium className="i sm" aria-hidden />
+      </button>
     </div>
   );
 }
 
-/** Readouts around the 2.39:1 frame guide (SPEC §8), or a single camera chip when the guide is off. */
-function FrameGuide() {
+/** What stands in the picture, and why it may not be what the shots ask for. */
+function StageReadout() {
   const t = useT();
   const d = useDirectorContext();
-  const { studio } = d;
-  const camLine = `${d.activeCamInfo.readout} · F${fNum(d.frame)} · ${FPS} FPS`;
+  const { studio, time } = d;
+  const shot = studio.shots[shotAt(studio.shots, d.frame)];
   const demo = studio.actors.some((actor) => d.actorMeta[actor.id]?.demoMannequin);
-  if (!d.cinemaMask) {
-    return (
-      <div className="corner at-tl">
-        <span className="stage-chip num">
-          <span className={`dot${d.playing ? " tally" : ""}`} />
-          {camLine}
-        </span>
-      </div>
-    );
-  }
+  const lens = d.track && d.stageView === "shots" ? `${Number(mmOf(d.track.fov[Math.min(d.track.frames - 1, d.frame)], shot.lens.sensor).toFixed(1))} mm` : t("自由视图");
   return (
-    <div className="frame-guide" aria-hidden="true">
-      <i className="crop c1" />
-      <i className="crop c2" />
-      <i className="crop c3" />
-      <i className="crop c4" />
-      <div className="lab top">
-        <span className="readout">
-          <span className={`dot${d.playing ? " tally" : " idle"}`} />
-          {camLine}
+    <>
+      <div className="corner at-tl">
+        <span className="stage-chip num" data-testid="stage-readout">
+          <span className={`dot${d.playing ? " tally" : ""}`} />
+          {`${shot.name} · ${lens} · F${fNum(d.frame)} · ${time.fps} FPS`}
         </span>
+        {demo && <span className="stage-chip">{t("纯动作使用演示人偶")}</span>}
+        {d.setPending && (
+          <span className="stage-chip" role="status">
+            <Loader2 className="i sm spin" aria-hidden />
+            {t("正在搭布景")}
+          </span>
+        )}
       </div>
-      <div className="lab top-r">
-        <span className="readout">{`${d.activeCamInfo.label} · 2.39:1`}</span>
-      </div>
-      <div className="lab bot">
-        <span className="readout">{d.activeEnvInfo.label}</span>
-        {demo && <span className="readout dim">{t("纯动作使用演示人偶")}</span>}
-      </div>
-      <div className="lab bot-r">
-        <span className="readout">{t("安全框 {pct}", { pct: formatPercent(90) })}</span>
-      </div>
-    </div>
+      {d.setProblem && (
+        <div className="banner error stage-problem" role="alert">
+          <span>{d.builtSet ? t("布景搭不出来，画面还是上一次的：{reason}", { reason: d.setProblem }) : t("布景搭不出来：{reason}", { reason: d.setProblem })}</span>
+          <button type="button" className="btn btn-quiet" onClick={d.retrySet}>{t("重试")}</button>
+        </div>
+      )}
+      {!d.setProblem && !d.trackProblem && d.interfaceProblems.length > 0 && (
+        <div className="banner error stage-problem" role="alert">
+          <span>{t("有的界面没有显示：{reason}", { reason: d.interfaceProblems.join(" ") })}</span>
+        </div>
+      )}
+      {!d.setProblem && d.trackProblem && (
+        <div className="banner error stage-problem" role="alert">
+          <span>{t("镜头算不出来，画面还是上一次的：{reason}", { reason: d.trackProblem })}</span>
+          <button type="button" className="btn btn-quiet" onClick={d.retryTrack}>{t("重试")}</button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -270,10 +295,7 @@ function NearbyAttachToast() {
             {t("骨骼跟随")}
           </button>
           <button type="button" className="btn btn-quiet" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "detach_at_start")}>
-            {t("触发帧脱离")}
-          </button>
-          <button type="button" className="btn btn-quiet" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "align_motion_dir")}>
-            {t("对齐挥动")}
+            {t("开始后留在原地")}
           </button>
         </div>
       </div>
@@ -284,7 +306,52 @@ function NearbyAttachToast() {
   );
 }
 
-/** Floating panels on the stage: AI edit at a frame, and AI foley at the playhead. */
+/** Asks for a sound at the playhead in words. */
+function SoundBox() {
+  const t = useT();
+  const d = useDirectorContext();
+  const [words, setWords] = useState("");
+  const close = () => d.setSoundBoxOpen(false);
+  const ask = (make: boolean) => {
+    if (!words.trim()) return;
+    close();
+    void d.askSound(words, d.frame, make);
+  };
+  return (
+    <div className="dialog stage-pop" role="dialog" aria-label={t("在这一帧加一个声音")}>
+      <div className="d-head">
+        <Music className="i" aria-hidden />
+        <div className="d-title">{t("在这一帧加一个声音")}</div>
+        <span className="tag num">F{fNum(d.frame)}</span>
+        <span className="spacer" />
+        <button type="button" className="ibtn" onClick={close} aria-label={t("关闭")} title={t("关闭")}>
+          <X className="i" aria-hidden />
+        </button>
+      </div>
+      <div className="d-body">
+        <textarea className="input textarea" autoFocus rows={2} maxLength={500} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？例如：铁门在身后重重关上")}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              ask(true);
+            } else if (e.key === "Escape") close();
+          }} />
+        <div className="d-sub">{t("做好后去试听，留下的那条会自己放到这一帧。")}</div>
+      </div>
+      <div className="d-foot">
+        <button type="button" className="btn btn-quiet" onClick={() => { close(); d.openAssets("sfx"); }}>{t("从音效库选")}</button>
+        <button type="button" className="btn btn-quiet" disabled={!words.trim()} onClick={() => ask(false)}>{t("先占个位置")}</button>
+        <button type="button" className="btn btn-secondary has-icon" disabled={!words.trim()} onClick={() => ask(true)}>
+          <Sparkles className="i" aria-hidden />
+          {t("做这个声音")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Floating panels on the stage: AI edit at a frame, and a new sound at the playhead. */
 function StagePopovers() {
   const t = useT();
   const d = useDirectorContext();
@@ -375,65 +442,23 @@ function StagePopovers() {
         </div>
       )}
 
-      {d.inlineFoleyOpen && (
-        <div className="dialog stage-pop" role="dialog" aria-label={t("在当前帧 AI 配音")}>
-          <div className="d-head">
-            <Music className="i" aria-hidden />
-            <div className="d-title">{t("在当前帧 AI 合成配音")}</div>
-            <span className="tag num">F{fNum(d.frame)}</span>
-            <span className="spacer" />
-            <button type="button" className="ibtn" onClick={() => d.setInlineFoleyOpen(false)} aria-label={t("关闭")} title={t("关闭")}>
-              <X className="i" aria-hidden />
-            </button>
-          </div>
-          <div className="d-body">
-            <label className="input">
-              <input
-                autoFocus
-                type="text"
-                placeholder={t("描述此刻触发的音效，例如：重剑挥砍破风声、火焰砸地轰鸣…")}
-                value={d.inlineFoleyPrompt}
-                onChange={(e) => d.setInlineFoleyPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && d.inlineFoleyPrompt.trim() && !d.quickSfxBusy) {
-                    void d
-                      .generateSingleSfx(d.inlineFoleyPrompt.trim(), d.inlineFoleyPrompt.trim().slice(0, 18), d.frame)
-                      .then(() => {
-                        d.setInlineFoleyPrompt("");
-                        d.setInlineFoleyOpen(false);
-                      });
-                  }
-                }}
-              />
-            </label>
-            <div className="d-sub">{t("生成后自动插入音效波形轨 F{frame}", { frame: fNum(d.frame) })}</div>
-          </div>
-          <div className="d-foot">
-            <button
-              type="button"
-              className="btn btn-secondary has-icon"
-              disabled={d.quickSfxBusy || !d.inlineFoleyPrompt.trim()}
-              onClick={async () => {
-                await d.generateSingleSfx(d.inlineFoleyPrompt.trim(), d.inlineFoleyPrompt.trim().slice(0, 18), d.frame);
-                d.setInlineFoleyPrompt("");
-                d.setInlineFoleyOpen(false);
-              }}
-            >
-              {d.quickSfxBusy ? <Loader2 className="i spin" aria-hidden /> : <Sparkles className="i" aria-hidden />}
-              {t("立即生成并卡点")}
-            </button>
-          </div>
-        </div>
-      )}
+      {d.soundBoxOpen && <SoundBox />}
     </>
   );
 }
 
-/** Stage plate: header rows, then the 3D picture with the frame guide, selection and overlays. */
+/** Stage plate: header rows, then the 3D picture with selection and overlays. */
 export default function DirectorStage() {
   const t = useT();
   const d = useDirectorContext();
   const { studio } = d;
+  const { track, trackPending, trackProblem, builtSet, setPending, setProblem, interfaces, interfacesPending, interfaceProblems, quality, stageView } = d;
+  const { frame: picture, shots, ui } = studio;
+  const scene = useMemo((): ViewportScene => ({
+    track, shots, picture, through: stageView === "shots", set: builtSet, quality, ui, interfaces,
+    pending: trackPending || setPending || interfacesPending,
+    problems: [...(trackProblem ? [t("镜头算不出来，画面还是上一次的：{reason}", { reason: trackProblem })] : []), ...(setProblem ? [t("布景搭不出来：{reason}", { reason: setProblem })] : []), ...interfaceProblems],
+  }), [t, track, trackPending, trackProblem, builtSet, setPending, setProblem, interfaces, interfacesPending, interfaceProblems, quality, stageView, picture, shots, ui]);
   const empty = studio.actors.length === 0 && studio.items.length === 0 && studio.audioClips.length === 0;
   return (
     <section className="plate stage-plate" aria-label={t("3D 导演监视器")}>
@@ -442,7 +467,6 @@ export default function DirectorStage() {
       <WorkflowSlot name="stepper" />
       <div
         className={`stage dir-stage${d.stageDragActive ? " is-drop-active" : ""}`}
-        data-env={d.environment}
         onDragOver={d.handleStageDragOver}
         onDragLeave={d.handleStageDragLeave}
         onDrop={d.handleStageFallbackDrop}
@@ -454,17 +478,15 @@ export default function DirectorStage() {
           selectedActorId={d.selectedActorId}
           soloLayerId={d.soloLayer && d.soloLayer.itemId === studio.selectedId ? d.soloLayer.layerId : null}
           frame={d.frame}
+          fps={studio.fps}
+          scene={scene}
+          controlsRef={d.viewControls}
           grid={d.grid}
           anchorEnabled={false}
-          view={d.cameraPreset === "top" ? "top" : "perspective"}
-          resetKey={d.resetKey}
+          view={d.stageView === "top" ? "top" : "perspective"}
+          resetKey={0}
           frameAllKey={d.frameAllKey}
           replay={null}
-          stageEnvironment={d.environment}
-          stageQuality={d.stageQuality}
-          stageCinematic={d.stageCinematic}
-          cameraPreset={d.cameraPreset}
-          cameraPresetSeq={d.cameraPresetSeq}
           playing={d.playing}
           captureRef={d.captureRef}
           socketMarkers
@@ -476,7 +498,7 @@ export default function DirectorStage() {
           onPreviewMove={(id, patch) => studio.updatePreview(id, patch as ItemPatch | ActorPatch)}
           onCommitMove={() => studio.commitEdit()}
         />
-        <FrameGuide />
+        <StageReadout />
         <StageButtons />
         {d.stageDragActive && (
           <div className="drop-hint">

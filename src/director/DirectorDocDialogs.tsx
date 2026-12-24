@@ -15,6 +15,7 @@ export default function DirectorDocDialogs() {
     d.setFrame(0);
     d.setSelectedActorId(null);
     d.setSelectedAudioId(null);
+    d.setSelectedShotId(null);
     studio.select(null);
   };
   if (!d.docDialog) return null;

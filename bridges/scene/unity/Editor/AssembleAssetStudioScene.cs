@@ -24,12 +24,14 @@ namespace AssetStudio.Editor
             public bool loop = true, visible = true, muted;
             public Binding socketBinding = new Binding();
             public PointBinding[] pointBindings = new PointBinding[0];
+            public float[] pivot = new float[0];
         }
-        [Serializable] class View { public float fov; public float[] position, target; }
+        // Three numbers of position, four of rotation and one of fov for each frame.
+        [Serializable] class View { public float[] position, rotation, fov; public int[] cuts; }
         [Serializable] class Bundle
         {
             public string sceneName, targetEngine;
-            public float fps, durationFrames;
+            public float fps, frames;
             public View camera;
             public Row[] actors, vfxItems, audioClips;
         }
@@ -55,13 +57,14 @@ namespace AssetStudio.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var root = new GameObject(bundle.sceneName).transform;
             var timeline = root.gameObject.AddComponent<StudioSceneTimeline>();
-            timeline.duration = bundle.durationFrames / bundle.fps;
+            timeline.duration = bundle.frames / bundle.fps;
             foreach (var row in bundle.actors)
             {
                 var model = (GameObject)PrefabUtility.InstantiatePrefab(Load<GameObject>(row.bundlePath, "Install the package com.unity.cloud.gltfast, which imports GLB files."));
-                Place(row, root, model.transform).gameObject.SetActive(row.visible);
+                var holder = Place(row, root, model.transform);
+                holder.gameObject.SetActive(row.visible);
                 timeline.actors.Add(new StudioSceneTimeline.ActorTrack
-                    { model = model, clip = Clip(row, model), start = row.startFrame / bundle.fps, speed = row.speed, loop = row.loop });
+                    { model = model, holder = holder, clip = Clip(row, model), start = row.startFrame / bundle.fps, speed = row.speed, loop = row.loop });
             }
             foreach (var row in bundle.vfxItems)
             {
@@ -78,7 +81,7 @@ namespace AssetStudio.Editor
                         name = p.point, source = Socket(p, row.id + ", " + p.point, bundle, timeline),
                         offset = p.offset.Length == 3 ? Flip(p.offset[0], p.offset[1], p.offset[2]) : Vector3.zero,
                     }).ToList(),
-                    detachAtStart = row.socketBinding.mode == "detach_at_start", start = row.startFrame / bundle.fps, visible = row.visible,
+                    offset = Flip(row.x, row.y, row.z), detachAtStart = row.socketBinding.mode == "detach_at_start", start = row.startFrame / bundle.fps, visible = row.visible,
                 });
             }
             foreach (var row in bundle.audioClips)
@@ -92,7 +95,8 @@ namespace AssetStudio.Editor
                 source.playOnAwake = false;
                 timeline.cues.Add(new StudioSceneTimeline.AudioTrack { source = source, start = row.startFrame / bundle.fps });
             }
-            timeline.view = Lights(root, bundle.camera);
+            timeline.view = Lights(root);
+            timeline.shots = Shots(bundle);
             timeline.EvaluateAt(0);
             string path = FolderOf(bundle) + "/" + bundle.sceneName + ".unity";
             if (!EditorSceneManager.SaveScene(scene, path)) throw new IOException("AssetStudio: cannot save " + path);
@@ -125,8 +129,32 @@ namespace AssetStudio.Editor
             holder.localPosition = Flip(row.x, row.y, row.z);
             holder.localRotation = Quaternion.Euler(0, -row.rotation, 0);
             holder.localScale = Vector3.one * row.scale;
-            thing.SetParent(holder, false);
+            if (row.pivot.Length == 3)
+            {
+                // The point of the model that stands at the place of the actor.
+                var middle = new GameObject("Pivot").transform;
+                middle.SetParent(holder, false);
+                middle.localPosition = -Flip(row.pivot[0], row.pivot[1], row.pivot[2]);
+                thing.SetParent(middle, false);
+            }
+            else thing.SetParent(holder, false);
             return holder;
+        }
+
+        static StudioSceneTimeline.CameraTrack Shots(Bundle bundle)
+        {
+            var view = bundle.camera;
+            int count = view.fov.Length;
+            var track = new StudioSceneTimeline.CameraTrack { fps = bundle.fps, at = new Vector3[count], turn = new Quaternion[count], fov = view.fov, cuts = view.cuts };
+            for (int i = 0; i < count; ++i)
+            {
+                track.at[i] = Flip(view.position[3 * i], view.position[3 * i + 1], view.position[3 * i + 2]);
+                // The camera of the file looks along its -z, the one of Unity along z.
+                var turn = new Quaternion(view.rotation[4 * i], view.rotation[4 * i + 1], view.rotation[4 * i + 2], view.rotation[4 * i + 3]);
+                Vector3 ahead = turn * Vector3.back, up = turn * Vector3.up;
+                track.turn[i] = Quaternion.LookRotation(Flip(ahead.x, ahead.y, ahead.z), Flip(up.x, up.y, up.z));
+            }
+            return track;
         }
 
         static AnimationClip Clip(Row row, GameObject model)
@@ -145,13 +173,13 @@ namespace AssetStudio.Editor
             if (index < 0) throw new InvalidDataException("AssetStudio: missing actor " + binding.actorId + " for " + wantedBy);
             var model = timeline.actors[index].model.transform;
             // "Root" is the actor itself.
-            if (binding.boneName == "Root") return model.parent;
+            if (binding.boneName == "Root") return timeline.actors[index].holder;
             var found = model.GetComponentsInChildren<Transform>(true).Where(t => t.name == binding.boneName).ToArray();
             if (found.Length != 1) throw new InvalidDataException("AssetStudio: actor " + binding.actorId + " has " + found.Length + " bones named " + binding.boneName);
             return found[0];
         }
 
-        static Camera Lights(Transform root, View view)
+        static Camera Lights(Transform root)
         {
             var key = new GameObject("Key Light").AddComponent<Light>();
             key.transform.SetParent(root, false);
@@ -166,12 +194,9 @@ namespace AssetStudio.Editor
             camera.transform.SetParent(root, false);
             camera.tag = "MainCamera";
             camera.gameObject.AddComponent<AudioListener>();
-            camera.fieldOfView = view.fov;
             camera.nearClipPlane = .05f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(.055f, .068f, .088f);
-            camera.transform.position = Flip(view.position[0], view.position[1], view.position[2]);
-            camera.transform.LookAt(Flip(view.target[0], view.target[1], view.target[2]));
             return camera;
         }
     }

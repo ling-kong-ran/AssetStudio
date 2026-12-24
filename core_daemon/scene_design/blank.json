@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "fps": 30,
+  "frames": 180,
+  "frame": { "width": 1920, "height": 1080 },
+  "actors": [],
+  "items": [],
+  "audioClips": [],
+  "ui": [],
+  "shots": [
+    {
+      "id": "shot-1",
+      "name": "1",
+      "from": 0,
+      "lens": { "mm": 35 },
+      "frame": { "fill": 0.72, "side": 28, "tilt": 8, "follow": "start" }
+    }
+  ],
+  "set": {
+    "sky": { "type": "colors", "top": "#d3d7dc", "horizon": "#c2c7cd", "ground": "#8b8e92", "strength": 250 },
+    "lights": [
+      { "id": "key", "type": "sun", "kelvin": 5600, "strength": 900, "at": [-4, 7, 6], "to": [0, 1, 0], "size": 2, "shadow": true }
+    ],
+    "ground": { "material": { "color": "#9b9ea2", "rough": 0.85, "metal": 0 }, "size": 60 },
+    "finish": { "exposure": 8.5 }
+  },
+  "customAssets": []
+}

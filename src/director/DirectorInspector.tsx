@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   AudioWaveform,
   Box,
@@ -6,6 +6,7 @@ import {
   Copy,
   Link2,
   Loader2,
+  Music,
   Package,
   PackageCheck,
   Play,
@@ -14,17 +15,17 @@ import {
   Trash2,
   Wand2,
 } from "lucide-react";
-import { sceneAudioEngine } from "../audioEngine";
-import { formatFixed, formatNumber, formatPercent, tcName, tRich, useT } from "../i18n";
+import { formatFixed, formatNumber, formatPercent, t, tcName, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
-import { LAST_FRAME, MAX_INTENSITY } from "../sceneLimits";
+import type { PublishTarget } from "../coreApi";
+import { useSceneFormat, type SceneField, type SceneParts } from "../scene/format";
 import { previewLength } from "../vfx";
-import { BINDING_MODE_OPTIONS, ENGINE_EXPORT_TARGETS, aiDirectorSuggestions, clampFrame, fNum } from "./model";
+import { ENGINE_EXPORT_TARGETS, HOLD_MODES, aiDirectorSuggestions, fNum } from "./model";
+import { SceneInspector, ShotInspector } from "./ShotInspector";
 import { NumField, Prop, RangeField, Section, Switch } from "./controls";
-import { FootstepFields, SoundFields } from "./SoundFields";
+import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
-import { classLabel, materialLabel } from "../sfx/model";
-import type { PointBinding, SceneItem } from "../types";
+import type { ActorRole, PointBinding, SceneActor, SceneItem } from "../types";
 import WorkflowPicker from "../workflow/WorkflowPicker";
 import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
@@ -44,6 +45,61 @@ function times(v: number): string {
   return `${formatFixed(v, 2)}×`;
 }
 
+/** The limits the format has for a number of a row. None before it has arrived: the workspace then takes any. */
+function useLimits(part: SceneParts) {
+  const { format } = useSceneFormat();
+  return (field: string): { min?: number; max?: number } => {
+    const spec = (format?.scene[part] as (SceneField & { type: "rows" }) | undefined)?.fields[field];
+    return spec && "min" in spec ? { min: spec.min, max: spec.max } : {};
+  };
+}
+
+const ROLES: Record<ActorRole, () => string> = { character: () => t("角色"), prop: () => t("道具"), environment: () => t("布景") };
+
+/** How large the model is made and where its pivot sits. Its true size comes from its file. */
+function SizeFields({ actor, ready }: { actor: SceneActor; ready: boolean }) {
+  const t = useT();
+  const d = useDirectorContext();
+  const limits = useLimits("actors");
+  const { viewControls, studio } = d;
+  const [tall, setTall] = useState<number | null>(null);
+  useEffect(() => {
+    const room = ready ? viewControls.current?.extent(actor.id, actor.startFrame) : null;
+    setTall(room ? room.max[1] - room.min[1] : null);
+  }, [ready, viewControls, actor.id, actor.assetId, actor.clipIndex, actor.startFrame]);
+  const { min = 0, max = Infinity } = limits("scale");
+  return (
+    <>
+      <Prop label={t("缩放")}>
+        <NumField label={t("缩放")} value={actor.scale} late digits={3} step={0.05} min={min} max={max} unit="×"
+          onChange={(scale) => studio.updateActor(actor.id, { scale })} />
+      </Prop>
+      {tall !== null && tall > 0 && (
+        <Prop label={t("高度")}>
+          <NumField label={t("高度（米）")} value={tall * actor.scale} late digits={2} step={0.05} min={tall * min} max={tall * max} unit="m"
+            onChange={(metres) => studio.updateActor(actor.id, { scale: Number((metres / tall).toPrecision(6)) })} />
+        </Prop>
+      )}
+      <Prop label={t("轴心")}>
+        <div className="vec fill">
+          {(["x", "y", "z"] as const).map((axis, i) => (
+            <NumField key={axis} axis={axis} label={t("轴心 {axis}", { axis: axis.toUpperCase() })} value={actor.pivot[i]} {...limits("pivot")}
+              onChange={(v) => studio.updateActor(actor.id, { pivot: actor.pivot.map((o, k) => (k === i ? v : o)) as SceneActor["pivot"] })} />
+          ))}
+        </div>
+      </Prop>
+      <div className="btn-row">
+        <button type="button" className="btn btn-secondary" disabled={!ready} title={t("让这一帧的最低点落在地面上")} onClick={() => d.standOnGround(actor)}>
+          {t("站到地面")}
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={!ready} title={t("把轴心移到底部中间，位置看上去不变")} onClick={() => d.centrePivot(actor)}>
+          {t("轴心居中")}
+        </button>
+      </div>
+    </>
+  );
+}
+
 function ActorInspector() {
   const t = useT();
   const d = useDirectorContext();
@@ -54,10 +110,9 @@ function ActorInspector() {
   const clipName = clips[actor.clipIndex] ?? clips[0];
   const attached = studio.items.filter((it) => it.socketBinding?.actorId === actor.id);
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
-  const roleLabel = actor.role === "environment" ? t("场景道具") : actor.role === "prop" ? t("道具") : t("角色与模型");
   return (
     <>
-      <ObjHead icon={<Box className="i" aria-hidden />} tone="motion" title={tcName(actor.name)} sub={roleLabel} />
+      <ObjHead icon={<Box className="i" aria-hidden />} tone="motion" title={tcName(actor.name)} sub={ROLES[actor.role]()} />
       <Section id="actor.transform" title={t("变换")} collapsed={sec("actor.transform")} onToggle={d.toggleSection}
         summary={`${formatFixed(actor.x, 2)}, ${formatFixed(actor.y, 2)}, ${formatFixed(actor.z, 2)}`}>
         <Prop label={t("位置")}>
@@ -73,9 +128,12 @@ function ActorInspector() {
               onChange={(rotation) => studio.updateActor(actor.id, { rotation })} />
           </div>
         </Prop>
-        <Prop label={t("缩放")}>
-          <NumField label={t("缩放")} value={actor.scale} digits={2} step={0.05} min={0.05} max={10} unit="×"
-            onChange={(scale) => studio.updateActor(actor.id, { scale: Math.max(0.05, scale || 1) })} />
+        <SizeFields actor={actor} ready={!!meta} />
+        <Prop label={t("身份")}>
+          <select className="fill" value={actor.role} aria-label={t("身份")} title={t("没有指定主体的镜头会拍角色和道具，不拍布景")}
+            onChange={(e) => studio.updateActor(actor.id, { role: e.target.value as ActorRole })}>
+            {(Object.keys(ROLES) as ActorRole[]).map((role) => <option key={role} value={role}>{ROLES[role]()}</option>)}
+          </select>
         </Prop>
       </Section>
       <Section id="actor.anim" title={t("动画")} collapsed={sec("actor.anim")} onToggle={d.toggleSection}
@@ -96,35 +154,19 @@ function ActorInspector() {
           </select>
         </Prop>
         <Prop label={t("起始帧")}>
-          <NumField label={t("起始帧")} value={actor.startFrame} digits={0} step={1} min={0} max={LAST_FRAME}
-            onChange={(v) => studio.updateActor(actor.id, { startFrame: clampFrame(v) })} />
+          <NumField label={t("起始帧")} value={actor.startFrame} digits={0} step={1} min={0} max={d.time.last}
+            onChange={(v) => d.adjust(actor.id, { startFrame: d.time.clamp(v) })} />
         </Prop>
         <Prop label={t("倍速")}>
           <RangeField label={t("播放倍速 ({speed}x)", { speed: formatFixed(actor.speed, 2) })} value={actor.speed} min={0.1} max={3} step={0.05}
-            readout={times(actor.speed)} onChange={(speed) => studio.updateActor(actor.id, { speed })} />
+            readout={times(actor.speed)} onChange={(speed) => d.adjust(actor.id, { speed })} />
         </Prop>
         <Prop label={t("循环")} end>
           <Switch on={actor.loop} label={t("循环模式")} onChange={(loop) => studio.updateActor(actor.id, { loop })} />
         </Prop>
       </Section>
-      <Section id="actor.sound" title={t("配音")} collapsed={sec("actor.sound")} onToggle={d.toggleSection}
-        summary={[actor.surface && materialLabel(actor.surface), actor.sound && classLabel(actor.sound.soundClass)].filter(Boolean).join(" · ")}>
-        {d.sfxClasses.length === 0 ? (
-          <p className="section-note">{t("还没有可用的声音来源，暂时不能配音。")}</p>
-        ) : (
-          <>
-            {meta?.clips?.length !== 0 && (
-              <FootstepFields actor={actor} classes={d.sfxClasses} onChange={(patch) => studio.updateActor(actor.id, patch)} />
-            )}
-            <SoundFields key={actor.id} value={actor.sound} classes={d.sfxClasses} withDelay
-              onChange={(sound) => studio.updateActor(actor.id, { sound })} />
-          </>
-        )}
-        <button type="button" className="btn btn-secondary has-icon block" disabled={d.autoFoleyBusy} onClick={() => void d.runAutoFoley(actor)}>
-          {d.autoFoleyBusy ? <Loader2 className="i spin" aria-hidden /> : <Sparkles className="i" aria-hidden />}
-          {t("AI 为此角色自动卡点配音")}
-        </button>
-      </Section>
+      <RowSounds key={actor.id} id="actor.sound" row={actor} moments={(actor.events ?? []).map((one) => one.name)} contacts={meta?.clips?.length !== 0}
+        hint={t("它还没有声音。加一个，再选它在动作的哪一刻响，例如每次脚落地。")} />
       <Section id="actor.sockets" title={t("挂点")} count={attached.length} collapsed={sec("actor.sockets")} onToggle={d.toggleSection}>
         {attached.length === 0 ? (
           <p className="note">{t("把特效拖到角色附近，或在特效的「挂载」里选择这个角色。")}</p>
@@ -192,7 +234,7 @@ function PointsSection({ item }: { item: SceneItem }) {
                 <Prop label={t("偏移")}>
                   <div className="vec fill">
                     {(["x", "y", "z"] as const).map((axis, i) => (
-                      <NumField key={axis} axis={axis} min={-100} max={100} step={0.05} value={offset[i]}
+                      <NumField key={axis} axis={axis} step={0.05} value={offset[i]}
                         label={t("外部点 {point} 沿骨骼 {axis} 轴的偏移（米）", { point, axis: axis.toUpperCase() })}
                         onChange={(v) => put(point, { ...row, offset: offset.map((o, k) => (k === i ? v : o)) as [number, number, number] })} />
                     ))}
@@ -213,6 +255,7 @@ function VfxInspector() {
   const d = useDirectorContext();
   const { studio } = d;
   const item = d.selectedItem!;
+  const limits = useLimits("items");
   const asset = d.allVfxAssets.find((a) => a.id === item.assetId);
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
   const bound = item.socketBinding?.actorId ? studio.actors.find((a) => a.id === item.socketBinding?.actorId) : null;
@@ -248,13 +291,13 @@ function VfxInspector() {
             onChange={(e) => {
               const nextActorId = e.target.value || null;
               if (!nextActorId) {
-                d.applyVfxBinding(item.id, null, "", d.selectedItemBindingMode);
+                d.applyVfxBinding(item.id, null, "", d.selectedItemHold);
                 return;
               }
               const loaded = d.actorMeta[nextActorId]?.bones ?? [];
               const existing = item.socketBinding?.boneName ?? "";
               const nextBone = loaded.includes(existing) ? existing : (loaded[0] ?? "");
-              d.applyVfxBinding(item.id, nextActorId, nextBone, d.selectedItemBindingMode);
+              d.applyVfxBinding(item.id, nextActorId, nextBone, d.selectedItemHold);
             }}
           >
             <option value="">{t("独立放置（不绑定）")}</option>
@@ -272,7 +315,7 @@ function VfxInspector() {
                 aria-label={t("绑定骨骼插槽")}
                 onChange={(e) => {
                   if (!e.target.value) return;
-                  d.applyVfxBinding(item.id, item.socketBinding!.actorId, e.target.value, d.selectedItemBindingMode);
+                  d.applyVfxBinding(item.id, item.socketBinding!.actorId, e.target.value, d.selectedItemHold);
                 }}
               >
                 {!d.selectedItemBoneOptions.length && <option value="">{t("角色骨骼未加载")}</option>}
@@ -290,9 +333,9 @@ function VfxInspector() {
               </p>
             )}
             <Prop label={t("模式")} top>
-              <div className="list modes" role="radiogroup" aria-label={t("绑定模式（3 种游戏实战模式）")}>
-                {BINDING_MODE_OPTIONS.map((opt) => {
-                  const on = d.selectedItemBindingMode === opt.id;
+              <div className="list modes" role="radiogroup" aria-label={t("怎样跟随骨骼")}>
+                {HOLD_MODES.map((opt) => {
+                  const on = d.selectedItemHold === opt.id;
                   return (
                     <button
                       key={opt.id}
@@ -319,36 +362,31 @@ function VfxInspector() {
       <PointsSection item={item} />
       <Section id="vfx.render" title={t("渲染")} collapsed={sec("vfx.render")} onToggle={d.toggleSection}
         summary={formatPercent(item.intensity * 100)}>
-        <Prop label={t("主题色")}>
-          <label className="input color-field">
-            <input type="color" value={item.color} aria-label={t("特效主题色相")} onChange={(e) => studio.update(item.id, { color: e.target.value })} />
-            <span className="num">{item.color.toUpperCase()}</span>
-          </label>
-        </Prop>
+        {item.color !== undefined && (
+          <Prop label={t("主题色")}>
+            <label className="input color-field">
+              <input type="color" value={item.color} aria-label={t("特效主题色相")} onChange={(e) => studio.update(item.id, { color: e.target.value })} />
+              <span className="num">{item.color.toUpperCase()}</span>
+            </label>
+          </Prop>
+        )}
         <Prop label={t("亮度")}>
-          <RangeField label={t("能量亮度 ({percent})", { percent: formatPercent(item.intensity * 100) })} value={item.intensity} min={0} max={MAX_INTENSITY} step={0.05}
+          <RangeField label={t("能量亮度 ({percent})", { percent: formatPercent(item.intensity * 100) })} value={item.intensity} min={0} max={limits("intensity").max ?? item.intensity} step={0.05}
             readout={formatPercent(item.intensity * 100)} onChange={(intensity) => studio.update(item.id, { intensity })} />
         </Prop>
       </Section>
       <Section id="vfx.time" title={t("时间")} collapsed={sec("vfx.time")} onToggle={d.toggleSection}
         summary={`F${fNum(item.startFrame)}`}>
         <Prop label={t("起始帧")}>
-          <NumField label={t("起始帧 (0–{max})", { max: String(LAST_FRAME) })} value={item.startFrame} digits={0} step={1} min={0} max={LAST_FRAME}
-            onChange={(v) => studio.update(item.id, { startFrame: clampFrame(v) })} />
+          <NumField label={t("起始帧 (0–{max})", { max: String(d.time.last) })} value={item.startFrame} digits={0} step={1} min={0} max={d.time.last}
+            onChange={(v) => d.adjust(item.id, { startFrame: d.time.clamp(v) })} />
         </Prop>
         <Prop label={t("时长")}>
-          <span className="val">{item.vfx ? t("{n} 帧", { n: previewLength(item.vfx.design) }) : "—"}</span>
+          <span className="val">{item.vfx ? t("{n} 帧", { n: Math.ceil((previewLength(item.vfx.design) * d.time.fps) / 30) }) : "—"}</span>
         </Prop>
       </Section>
-      <Section id="vfx.sound" title={t("配音")} collapsed={sec("vfx.sound")} onToggle={d.toggleSection}
-        summary={item.sound && classLabel(item.sound.soundClass)}>
-        {d.sfxClasses.length === 0 ? (
-          <p className="section-note">{t("还没有可用的声音来源，暂时不能配音。")}</p>
-        ) : (
-          <SoundFields key={item.id} value={item.sound} classes={d.sfxClasses} moments={Object.keys(item.vfx?.design.markers ?? {})}
-            onChange={(sound) => studio.update(item.id, { sound })} />
-        )}
-      </Section>
+      <RowSounds key={item.id} id="vfx.sound" row={item} moments={Object.keys(item.vfx?.design.markers ?? {})}
+        hint={t("它还没有声音。加一个，再选它在特效的哪一刻响。")} />
     </>
   );
 }
@@ -359,7 +397,6 @@ function AudioInspector() {
   const { studio } = d;
   const clip = d.selectedAudio!;
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
-  const link = d.audioLinks[clip.id];
   return (
     <>
       <ObjHead
@@ -370,8 +407,8 @@ function AudioInspector() {
       />
       <Section id="sfx.time" title={t("时间")} collapsed={sec("sfx.time")} onToggle={d.toggleSection} summary={`F${fNum(clip.startFrame)}`}>
         <Prop label={t("起始帧")}>
-          <NumField label={t("起始帧")} value={clip.startFrame} digits={0} step={1} min={0} max={LAST_FRAME}
-            onChange={(v) => studio.updateAudio(clip.id, { startFrame: clampFrame(v) })} />
+          <NumField label={t("起始帧")} value={clip.startFrame} digits={0} step={1} min={0} max={d.time.last}
+            onChange={(v) => studio.updateAudio(clip.id, { startFrame: d.time.clamp(v) })} />
           <button type="button" className="btn btn-quiet" title={t("对齐播放头")} onClick={() => studio.updateAudio(clip.id, { startFrame: d.frame })}>
             {t("对齐 F{frame}", { frame: fNum(d.frame) })}
           </button>
@@ -386,49 +423,13 @@ function AudioInspector() {
         <Prop label={t("静音")} end>
           <Switch on={clip.muted} label={t("静音")} onChange={(muted) => studio.updateAudio(clip.id, { muted })} />
         </Prop>
-        <button type="button" className="btn btn-secondary has-icon block" onClick={() => void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")))}>
+        <button type="button" className="btn btn-secondary has-icon block" onClick={() => d.audition(clip.url, clip.volume)}>
           <Play className="i" aria-hidden />
           {t("试听音效")}
         </button>
       </Section>
-      <Section id="sfx.link" title={t("关联")} collapsed={sec("sfx.link")} onToggle={d.toggleSection}>
-        <Prop label={t("事件")}>
-          <select
-            className="fill"
-            aria-label={t("关联至角色 / 特效事件")}
-            value={link ? `${link.targetKind}:${link.targetId}` : ""}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (!v) {
-                d.setAudioLinks((prev) => {
-                  const next = { ...prev };
-                  delete next[clip.id];
-                  return next;
-                });
-                return;
-              }
-              const [kind, targetId] = v.split(":") as ["actor" | "vfx", string];
-              d.setAudioLinks((prev) => ({ ...prev, [clip.id]: { targetKind: kind, targetId } }));
-              const linkedFrame =
-                kind === "actor"
-                  ? studio.actors.find((a) => a.id === targetId)?.startFrame
-                  : studio.items.find((i) => i.id === targetId)?.startFrame;
-              if (typeof linkedFrame === "number") studio.updateAudio(clip.id, { startFrame: linkedFrame });
-            }}
-          >
-            <option value="">{t("独立时间轴音效")}</option>
-            {studio.actors.map((a) => (
-              <option key={`actor:${a.id}`} value={`actor:${a.id}`}>
-                {t("角色 · {name} (F{frame})", { name: a.name, frame: String(a.startFrame) })}
-              </option>
-            ))}
-            {studio.items.map((it) => (
-              <option key={`vfx:${it.id}`} value={`vfx:${it.id}`}>
-                {t("特效 · {name} (F{frame})", { name: it.name, frame: String(it.startFrame) })}
-              </option>
-            ))}
-          </select>
-        </Prop>
+      <Section id="sfx.link" title={t("跟随")} collapsed={sec("sfx.link")} onToggle={d.toggleSection}>
+        <ClipOwner />
       </Section>
     </>
   );
@@ -501,11 +502,13 @@ function ExportTab() {
   const r = d.exportResult;
   const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
   const [preflightTick, setPreflightTick] = useState(0);
+  const [target, setTarget] = useState<PublishTarget>("godot");
+  const cost = preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined;
   const actorAssetIds = studio.actors.map((a) => a.assetId).filter((id): id is string => Boolean(id));
   return (
     <>
       <Section id="export.scene" title={t("导出可运行场景或交换包")} collapsed={sec("export.scene")} onToggle={d.toggleSection}
-        actions={<span className="tag num">30 FPS</span>}>
+        actions={<span className="tag num">{`${d.time.fps} FPS`}</span>}>
         <Prop label={t("名称")}>
           <label className="input fill">
             <input
@@ -520,53 +523,36 @@ function ExportTab() {
         <Prop label={t("3D 角色")}><span className="val">{studio.actors.length}</span></Prop>
         <Prop label={t("VFX 特效")}><span className="val">{studio.items.length}</span></Prop>
         <Prop label={t("SFX 音轨")}><span className="val">{studio.audioClips.length}</span></Prop>
-        <p className="note">
-          {tRich("当前 3D 舞台：<strong>{stage}</strong>（自动写入骨骼绑定与多轨时间轴清单）", {
-            stage: d.activeEnvInfo.label,
-            strong: (text) => <strong>{text}</strong>,
-          })}
-        </p>
+        <Prop label={t("分镜")}><span className="val">{studio.shots.length}</span></Prop>
+        <Prop label={t("画面")}><span className="val">{`${studio.frame.width} × ${studio.frame.height}`}</span></Prop>
+        <p className="note">{t("引擎里的相机按时间轴上的镜头走，和镜头视图里看到的一样。")}</p>
       </Section>
       <Section id="export.targets" title={t("目标引擎")} count={ENGINE_EXPORT_TARGETS.length} collapsed={sec("export.targets")} onToggle={d.toggleSection}>
-        <div className="list engines">
+        <div className="list engines" role="radiogroup" aria-label={t("目标引擎")}>
           {ENGINE_EXPORT_TARGETS.map((eng) => (
-            <div key={eng.id} className="engine-row">
-              <span className="engine-text">
-                <span className="engine-name">{eng.label}</span>
-                <span className="engine-sub">{eng.sub}</span>
+            <button key={eng.id} type="button" role="radio" aria-checked={target === eng.id} className={`mode-opt${target === eng.id ? " is-on" : ""}`} onClick={() => setTarget(eng.id)}>
+              <span className={`rb${target === eng.id ? " is-on" : ""}`} aria-hidden="true" />
+              <span className="mode-text">
+                <span className="mode-title">{eng.label}</span>
+                <span className="mode-desc">{eng.sub}</span>
               </span>
-              <button
-                type="button"
-                className="btn btn-secondary has-icon"
-                disabled={Boolean(d.exportBusy) || nothing}
-                onClick={() =>
-                  void d
-                    .handleExportBundle(eng.id, preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined)
-                    .finally(() => setPreflightTick((n) => n + 1))
-                }
-              >
-                {d.exportBusy === eng.id ? <Loader2 className="i spin" aria-hidden /> : <Package className="i" aria-hidden />}
-                {preflight?.willCostCredits && preflight.cost > 0
-                  ? t("导出（{cost} 点）", { cost: preflight.cost })
-                  : t("导出")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-quiet"
-                disabled={Boolean(d.exportBusy) || nothing}
-                title={t("先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出")}
-                onClick={() =>
-                  void d.handleReviewThenExport(eng.id, preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined)
-                }
-              >
-                {t("先审阅再导出")}
-              </button>
-            </div>
+            </button>
           ))}
+        </div>
+        <div className="btn-row">
+          <button type="button" className="btn btn-secondary has-icon" disabled={Boolean(d.exportBusy) || nothing}
+            onClick={() => void d.handleExportBundle(target, cost).finally(() => setPreflightTick((n) => n + 1))}>
+            {d.exportBusy ? <Loader2 className="i spin" aria-hidden /> : <Package className="i" aria-hidden />}
+            {cost ? t("导出（{cost} 点）", { cost }) : t("导出")}
+          </button>
+          <button type="button" className="btn btn-quiet" disabled={Boolean(d.exportBusy) || nothing}
+            title={t("先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出")} onClick={() => void d.handleReviewThenExport(target, cost)}>
+            {t("先审阅再导出")}
+          </button>
         </div>
         <WorkflowPicker domain="scene" starts="action" disabled={Boolean(d.exportBusy) || nothing} />
         <PaidExportNotice
-          target="scene_unity"
+          target={`scene_${target}`}
           assetIds={actorAssetIds}
           items={studio.items}
           refreshKey={preflightTick}
@@ -618,6 +604,8 @@ export default function DirectorInspector() {
   const item = d.selectedItem;
   const actor = !item ? d.selectedActor : null;
   const audio = !item && !actor ? d.selectedAudio : null;
+  const cue = !item && !actor && !audio ? d.selectedCue : null;
+  const shot = !item && !actor && !audio && !cue ? d.selectedShot : null;
   return (
     <aside className="plate insp" aria-label={t("属性检视器与导出面板")}>
       <div className="tabs" role="tablist">
@@ -641,27 +629,19 @@ export default function DirectorInspector() {
             {item && <VfxInspector />}
             {actor && <ActorInspector />}
             {audio && <AudioInspector />}
-            {!item && !actor && !audio && (
-              <div className="empty">
-                <span className="glyph">
-                  <SlidersHorizontal className="i" aria-hidden />
-                </span>
-                <span className="t">{t("未选中对象")}</span>
-                <span className="b">
-                  {t("在左侧世界大纲树、底部 Sequencer 或 3D 监视器中点选任意角色、特效或音轨，即可精调变换参数与骨骼绑定。")}
-                </span>
-              </div>
-            )}
+            {cue && <CueInspector key={cue.id} head={(sub) => <ObjHead icon={<Music className="i" aria-hidden />} tone="sfx" title={cue.name} sub={sub} />} />}
+            {shot && <ShotInspector key={shot.id} shot={shot} />}
+            {!item && !actor && !audio && !cue && !shot && <SceneInspector />}
           </>
         )}
         {d.inspectorTab === "ai" && <AiTab />}
         {d.inspectorTab === "export" && <ExportTab />}
       </div>
-      {d.inspectorTab === "inspector" && (item || actor || audio) && (
+      {d.inspectorTab === "inspector" && (item || actor || audio || cue || shot) && (
         <div className="plate-foot">
           {item && (
             <>
-              <button type="button" className="btn btn-danger has-icon" onClick={() => studio.remove(item.id)}>
+              <button type="button" className="btn btn-danger has-icon" onClick={() => d.remove("item", item.id)}>
                 <Trash2 className="i" aria-hidden />
                 {t("删除")}
               </button>
@@ -677,7 +657,7 @@ export default function DirectorInspector() {
               type="button"
               className="btn btn-danger has-icon"
               onClick={() => {
-                studio.removeActor(actor.id);
+                d.remove("actor", actor.id);
                 d.setSelectedActorId(null);
               }}
             >
@@ -685,15 +665,14 @@ export default function DirectorInspector() {
               {t("移除")}
             </button>
           )}
-          {audio && (
-            <button
-              type="button"
-              className="btn btn-danger has-icon"
-              onClick={() => {
-                studio.removeAudio(audio.id);
-                d.setSelectedAudioId(null);
-              }}
-            >
+          {shot && (
+            <button type="button" className="btn btn-danger has-icon" disabled={studio.shots.length < 2} onClick={() => d.dropShot(shot.id)}>
+              <Trash2 className="i" aria-hidden />
+              {t("删除")}
+            </button>
+          )}
+          {(audio || cue) && (
+            <button type="button" className="btn btn-danger has-icon" onClick={() => (audio ? d.removeClip(audio) : void studio.removeAudioCue(cue!.id))}>
               <Trash2 className="i" aria-hidden />
               {t("删除")}
             </button>

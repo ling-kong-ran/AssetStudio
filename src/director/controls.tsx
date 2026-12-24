@@ -75,6 +75,7 @@ export function NumField({
   max,
   label,
   compact,
+  late,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -86,12 +87,18 @@ export function NumField({
   max?: number;
   label: string;
   compact?: boolean;
+  /** What is typed counts once the field is left, for values whose beginnings would already change something. */
+  late?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const drag = useRef<{ x: number; v: number } | null>(null);
   const clamp = (v: number) => Math.max(min ?? -Infinity, Math.min(max ?? Infinity, v));
   const round = (v: number) => Number(v.toFixed(digits));
+  const take = (typed: string) => {
+    const parsed = Number(typed.replace(",", "."));
+    if (typed.trim() !== "" && Number.isFinite(parsed)) onChange(clamp(parsed));
+  };
 
   useEffect(() => {
     if (!scrubbing) return;
@@ -139,10 +146,12 @@ export function NumField({
         }}
         onChange={(e) => {
           setDraft(e.target.value);
-          const parsed = Number(e.target.value.replace(",", "."));
-          if (e.target.value.trim() !== "" && Number.isFinite(parsed)) onChange(clamp(parsed));
+          if (!late) take(e.target.value);
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          if (late && draft !== null && draft !== String(round(value))) take(draft);
+          setDraft(null);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {

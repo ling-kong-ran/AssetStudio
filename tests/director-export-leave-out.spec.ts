@@ -40,9 +40,10 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   });
 
   await openDirector(page);
-  await page.locator(".dr.sd .insp").getByRole("tab", { name: "导出" }).click();
-  const row = page.locator(".engine-row", { hasText: "Blender" });
-  const direct = row.getByRole("button", { name: "导出", exact: true });
+  const panel = page.locator(".dr.sd .insp");
+  await panel.getByRole("tab", { name: "导出" }).click();
+  await panel.getByRole("radio", { name: "Blender" }).click();
+  const direct = panel.getByRole("button", { name: "导出", exact: true });
   await expect(direct).toBeEnabled({ timeout: SLOW });
 
   await direct.click();
@@ -52,7 +53,7 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   expect(sent.direct).toEqual([undefined]);
   await expect(page.locator(".export-result")).toHaveCount(0);
 
-  await row.getByRole("button", { name: "先审阅再导出" }).click();
+  await panel.getByRole("button", { name: "先审阅再导出" }).click();
   await expect.poll(() => asked.length).toBe(2);
   expect(asked[1]).toContain(REASON);
   expect(sent.review).toEqual([undefined]);
@@ -61,7 +62,7 @@ test("放不下的内容先列出来问一次，同意后才带着这份清单�
   await direct.click();
   await expect.poll(() => sent.direct).toEqual([undefined, undefined, ["effects"]]);
   await expect(page.locator(".export-result")).toContainText(REASON);
-  await row.getByRole("button", { name: "先审阅再导出" }).click();
+  await panel.getByRole("button", { name: "先审阅再导出" }).click();
   await expect.poll(() => sent.review).toEqual([undefined, undefined, ["effects"]]);
   expect(asked).toHaveLength(4);
 });

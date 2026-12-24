@@ -1,0 +1,243 @@
+"""Builds a set once for the view, the stills and every engine: one model, the picture of its sky and the list of its lights."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import math
+import shutil
+import tempfile
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from .. import shared_files
+from ..i18n import tr
+from ..store import Problem, Store
+from . import backdrop, below, clouds, grain, schema, skins, sky, spread, terrain
+from .color import LUMINANCE, of_luminance_one, temperature, written
+from .cover import Cover
+from .glb import Glb
+from .relief import ENDS, Relief
+
+BUILDER = 26  # goes up when the same set gives other files
+KEPT = 40  # sets that stay on disk
+FILES = {"set.glb": "model/gltf-binary", "sky.hdr": "image/vnd.radiance", "built.json": "application/json"}
+FAR = 1000.0  # metres to the sun in the list of lights
+# What a person is told about a set. Its file holds the name and the values, so that it reads the same in every language.
+NOTES = {
+    "no-room": lambda: tr("地面中间平的部分占满了整块地，起伏没有地方出现；把 ground.size 加大或把 relief.flat 减小"),
+    "too-small": lambda **values: tr("地面有 {size} 米大，间距 {scale} 米的起伏只在离中间 {far} 米以内做得出来；把 relief.scale 加大或把 ground.size 减小", **values),
+    "many": lambda **values: tr("散布的模型一共有 {n} 百万个三角形，画面会变慢", **values),
+    "no-sun": lambda: tr("全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯"),
+}
+_building = threading.Lock()
+_painter = ThreadPoolExecutor(1, thread_name_prefix="set-far")
+
+
+@dataclass(frozen=True)
+class Built:
+    digest: str
+    folder: Path
+
+    @property
+    def about(self) -> dict[str, Any]:
+        """What `built.json` says, its notes in the language of the request."""
+        about = json.loads(shared_files.read_text(self.folder / "built.json"))
+        return {**about, "notes": [NOTES[name](**values) for name, values in about["notes"]]}
+
+    def file(self, name: str) -> Path:
+        return self.folder / name
+
+
+def folder(store: Store) -> Path:
+    return store.root / "scene_sets"
+
+
+def digest(set_: dict[str, Any]) -> str:
+    """The same for the same set and the same builder. The files of a set are in it: models and pictures go by names made from their content."""
+    return hashlib.sha256(_said([BUILDER, set_]).encode()).hexdigest()[:32]
+
+
+def _said(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def find(store: Store, digest: str) -> Built | None:
+    place = folder(store) / digest
+    return Built(digest, place) if all((place / name).is_file() for name in FILES) else None
+
+
+def build(store: Store, set_: dict[str, Any]) -> Built:
+    """The files of a set. What was built before is not built again."""
+    schema.refuse(schema.set_problems(set_))
+    name = digest(set_)
+    with _building:
+        if done := find(store, name):
+            return done
+        home = folder(store)
+        home.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=home, prefix=".new-", ignore_cleanup_errors=True) as fresh:
+            try:
+                made = _made(store, set_)
+            except BaseException:
+                for kept in KEPT_PARTS:  # one of them may hold a picture that failed
+                    kept.cache_clear()
+                raise
+            for file, data in made.items():
+                (Path(fresh) / file).write_bytes(data)
+            shutil.rmtree(home / name, ignore_errors=True)
+            shutil.copytree(fresh, home / name, dirs_exist_ok=True)
+        _forget(home, name)
+    return Built(name, home / name)
+
+
+def _forget(home: Path, newest: str) -> None:
+    done = sorted((p for p in home.iterdir() if p.is_dir() and p.name != newest), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in done[KEPT - 1:]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
+    with ThreadPoolExecutor(1) as pool:
+        air = pool.submit(copy_context().run, _sky, store, _said(set_["sky"]), tuple(skins.mean_of(store, set_["ground"]["material"]).tolist()))
+        glb, nodes, bounds, notes, rough = _model(store, _said({k: set_.get(k) for k in ("ground", "back", "spread")}))
+        raw = air.result()
+    notes = [*notes, *([name, {}] for name in raw.notes)]
+    lights = [_light(row) for row in set_["lights"]]
+    if raw.sun:
+        lights.insert(0, _sun(raw.sun))
+    seen, material = raw.picture, set_["ground"]["material"]
+    if raw.lost is not None:
+        suns, color = [light for light in lights if light["type"] == "sun"], skins.mean_of(store, material)
+        seen = np.concatenate([seen[:sky.HALF], below.ground(seen, suns, color=color, rough=rough, metal=material["metal"], lost=raw.lost)])
+    scale, metered = _scale(seen), _metered(seen, lights)
+    haze = _haze(set_.get("haze"), seen, lights)
+    if haze:
+        seen = sky.through_haze(seen, None if haze["sky"] else haze["color"], haze["density"], haze["falloff"])
+        haze["color"] = [float(f"{c:.5g}") for c in haze["color"] / scale]
+    finish = set_["finish"]
+    about = dict(
+        scale=scale, lights=lights, haze=haze, finish=dict(exposure=finish["exposure"], bloom=finish.get("bloom") or 0, vignette=finish.get("vignette") or 0),
+        metered=metered, nodes=nodes, bounds=bounds, notes=notes)
+    return {"set.glb": glb, "sky.hdr": radiance(seen / scale), "built.json": json.dumps(about, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()}
+
+
+def _half(ground: dict[str, Any], back: dict[str, Any] | None) -> float:
+    """From the middle to where nothing of the ground is left; it reaches the wall."""
+    return max(ground["size"] / 2, back["radius"] / terrain.FADES if back else 0)
+
+
+def _skin_of_back(store: Store, back: dict[str, Any]) -> skins.Skin:
+    return skins.of(store, back["material"], (backdrop.wall(grain.cell_of(back["material"]), back).level,))
+
+
+@functools.lru_cache(maxsize=2)
+def _sky(store: Store, said: str, ground: tuple[float, ...]) -> sky.Sky:
+    return sky.make(json.loads(said), np.array(ground), store)
+
+
+@functools.lru_cache(maxsize=1)
+def _floor(store: Store, said: str, half: float) -> tuple[Cover, Future[skins.Level] | None]:
+    """The ground without its mesh, and the picture of its far part. A set whose copies or wall are being tried out keeps it."""
+    ground = json.loads(said)
+    with ThreadPoolExecutor(1) as pool:
+        land = pool.submit(Relief, ground.get("relief"), half)
+        skin = skins.of(store, ground["material"], terrain.levels_of(grain.cell_of(ground["material"]), half))
+    cover = Cover(skin, land.result(), terrain.cell_edge(skin, half, bool(land.result().relief)))
+    return cover, _painter.submit(cover.picture) if cover.shows_far(half) else None
+
+
+@functools.lru_cache(maxsize=2)
+def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[list[float]], list[list], float]:
+    """The model file, its nodes, its lowest and highest corner, notes, and how rough its ground is from afar. A set whose lamps or finish
+    are being tried out keeps it."""
+    set_, glb, notes = json.loads(said), Glb(), []
+    ground, back = set_["ground"], set_["back"]
+    half, relief = _half(ground, back), ground.get("relief")
+    with ThreadPoolExecutor(1) as pool:
+        behind = pool.submit(copy_context().run, _skin_of_back, store, back) if back else None
+        cover, far = _floor(store, _said(ground), half)
+    if relief and relief["height"]:
+        ends, reach = ENDS[0] * half, cover.land.reach(relief["scale"])
+        if relief["flat"] >= ends:
+            notes.append(["no-room", {}])
+        elif reach < ends:
+            notes.append(["too-small", dict(size=round(2 * half), scale=f"{relief['scale']:g}", far=round(reach))])
+    nodes, boxes = [dict(name="ground", shadow=True)], [terrain.put(glb, "ground", cover, half, terrain.FADES * half, far)]
+    if back:
+        nodes.append(dict(name="back", shadow=False))
+        boxes.append(backdrop.put(glb, "back", behind.result(), back))
+    triangles = 0
+    for i, row in enumerate(set_["spread"] or ()):
+        names, low, high, count = spread.put(glb, f"spread-{i}", store, row, cover.land)
+        nodes += [dict(name=name, shadow=True) for name in names]
+        boxes.append((low, high))
+        triangles += count
+    if triangles > spread.MANY:
+        notes.append(["many", dict(n=round(triangles / 1e6, 1))])
+    corners = [np.round(np.min([b[0] for b in boxes], 0), 3).tolist(), np.round(np.max([b[1] for b in boxes], 0), 3).tolist()]
+    return glb.bytes(), nodes, corners, notes, cover.skin.rough_from_afar
+
+
+KEPT_PARTS = (skins._of, clouds._block, _sky, _floor, _model)
+
+
+def _sun(sun: dict[str, Any]) -> dict[str, Any]:
+    strength = float(sun["light"] @ LUMINANCE)
+    return dict(id=schema.SKY_SUN, type="sun", color=_rounded(of_luminance_one(sun["light"])), strength=float(f"{strength:.5g}"), shadow=True,
+                at=_rounded(sky.direction(sun["height"], sun["side"]) * FAR), to=[0.0, 0.0, 0.0],
+                size=round(2 * FAR * math.tan(math.radians(sun["width"] / 2)), 3))
+
+
+def _metered(picture: np.ndarray, lights: list[dict[str, Any]]) -> float | None:
+    """EV for ISO 100 that a light meter in the middle of the scene shows, turned to the light. None in the dark."""
+    lux = float(sky.light_on_ground(picture) @ LUMINANCE)
+    for light in lights:
+        lux += light["strength"] / (1 if light["type"] == "sun" else max(math.dist(light["at"], (0, 1, 0)), 0.5) ** 2)
+    return round(math.log2(lux / 2.5), 2) if lux > 0 else None
+
+
+def _rounded(values: np.ndarray) -> list[float]:
+    return np.round(values, 5).tolist()
+
+
+def _scale(picture: np.ndarray) -> float:
+    """A power of ten that brings the light of the sky near 1, where every engine keeps it exactly."""
+    mean = float((sky.light_on_ground(picture) @ LUMINANCE) / math.pi)
+    return 10.0 ** round(math.log10(mean)) if mean > 0 else 1.0
+
+
+def radiance(picture: np.ndarray) -> bytes:
+    done, raw = cv2.imencode(".hdr", picture[..., ::-1].astype("f4"))
+    if not done:
+        raise Problem(500, tr("天空图片没有写成"), code="SCENE_SET")
+    return raw.tobytes()
+
+
+def _light(row: dict[str, Any]) -> dict[str, Any]:
+    color = temperature(row["kelvin"]) if row.get("kelvin") is not None else written(row["color"])
+    if not color.any():
+        raise Problem(422, tr("灯 {id} 的颜色是黑色，照不出光", id=row["id"]), code="SCENE_FORMAT")
+    kept = {k: row[k] for k in ("at", "to", "size", "angle", "range") if row.get(k) is not None}
+    return dict(id=row["id"], type=row["type"], color=_rounded(of_luminance_one(color)), strength=row["strength"], shadow=row["shadow"], **kept)
+
+
+def _haze(haze: dict[str, Any] | None, picture: np.ndarray, lights: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """`color`: cd/m2 of the haze where nothing shines through it. `density`: share lost per metre, as the exponent of the distance."""
+    if not haze:
+        return None
+    if haze["color"] == "sky":
+        color = sky.horizon(picture).mean(0)
+    else:
+        # Fine white drops send on what comes from everywhere: the mean of the sky, and the sun spread over all directions.
+        level = sky.mean_light(picture) @ LUMINANCE + sum(light["strength"] for light in lights if light["type"] == "sun") / (4 * math.pi)
+        color = written(haze["color"]) * level
+    return dict(color=color, sky=haze["color"] == "sky", density=float(f"{-math.log(max(1 - haze['density'], 1e-6)):.6g}"), falloff=haze["falloff"])

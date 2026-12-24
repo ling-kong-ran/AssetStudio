@@ -15,6 +15,7 @@ namespace AssetStudio
         [Serializable] public sealed class ActorTrack
         {
             public GameObject model;
+            [Tooltip("What puts the model at its place.")] public Transform holder;
             public AnimationClip clip;
             public float start, speed = 1;
             public bool loop = true;
@@ -33,6 +34,8 @@ namespace AssetStudio
             public Transform holder;
             [Tooltip("The bone or actor the effect stays at. Empty for an effect with its own place.")]
             public Transform socket;
+            [Tooltip("In metres along the axes of the socket.")]
+            public Vector3 offset;
             public bool detachAtStart;
             public float start;
             public bool visible = true;
@@ -45,16 +48,24 @@ namespace AssetStudio
             public float start;
         }
 
+        /// <summary>The camera of every frame. Between two frames it goes over evenly, except where the picture cuts.</summary>
+        [Serializable] public sealed class CameraTrack
+        {
+            public float fps = 30;
+            public Vector3[] at = new Vector3[0];
+            public Quaternion[] turn = new Quaternion[0];
+            [Tooltip("Degrees from bottom to top.")] public float[] fov = new float[0];
+            [Tooltip("The frames that begin a new shot at once.")] public int[] cuts = new int[0];
+        }
+
         [Tooltip("Seconds until the scene starts again.")] public float duration = 6;
         public Camera view;
+        public CameraTrack shots = new CameraTrack();
         public List<ActorTrack> actors = new List<ActorTrack>();
         public List<EffectTrack> effects = new List<EffectTrack>();
         public List<AudioTrack> cues = new List<AudioTrack>();
 
         public float Elapsed { get; private set; }
-        Vector3 viewAt;
-        Quaternion viewTurn;
-        bool viewKnown;
 
         /// <summary>Shows the scene as it is some seconds after its start. Sounds only start while the scene plays.</summary>
         public void EvaluateAt(float seconds)
@@ -77,18 +88,12 @@ namespace AssetStudio
                     Pose(seconds);
                     moved = false;
                 }
-                track.holder.position = track.socket.position;
+                track.holder.position = track.socket.position + track.socket.rotation * track.offset;
                 track.placed = seconds >= track.start;
             }
             if (moved) Pose(seconds);
             var shake = Vector4.zero;
-            if (view && !viewKnown)
-            {
-                viewAt = view.transform.localPosition;
-                viewTurn = view.transform.localRotation;
-                viewKnown = true;
-            }
-            if (view) view.transform.SetLocalPositionAndRotation(viewAt, viewTurn);
+            if (view) Look(seconds);
             foreach (var track in effects)
             {
                 bool shown = track.visible && seconds >= track.start;
@@ -103,6 +108,17 @@ namespace AssetStudio
             if (!view) return;
             view.transform.Translate(shake, Space.Self);
             view.transform.Rotate(0, 0, shake.w, Space.Self);
+        }
+
+        void Look(float seconds)
+        {
+            int last = shots.at.Length - 1;
+            if (last < 0) return;
+            float at = Mathf.Clamp(seconds * shots.fps + 0.0001f, 0, last);
+            int frame = (int)at, next = Mathf.Min(frame + 1, last);
+            float share = Array.IndexOf(shots.cuts, next) < 0 ? at - frame : 0;
+            view.transform.SetLocalPositionAndRotation(Vector3.Lerp(shots.at[frame], shots.at[next], share), Quaternion.Slerp(shots.turn[frame], shots.turn[next], share));
+            view.fieldOfView = Mathf.Lerp(shots.fov[frame], shots.fov[next], share);
         }
 
         void Pose(float seconds)

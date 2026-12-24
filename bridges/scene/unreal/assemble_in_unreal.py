@@ -78,7 +78,9 @@ def body(kind, asset, holder, row):
     actor = spawn(kind, f"{row['id']}_{asset.get_name()}")
     keep = unreal.AttachmentRule.KEEP_RELATIVE
     actor.attach_to_actor(holder, "", keep, keep, keep, False)
-    actor.set_actor_relative_location(unreal.Vector(), False, False)
+    # The point of the model that stands at the place of the actor.
+    x, y, z = row["pivot"]
+    actor.set_actor_relative_location(world(-x, -y, -z), False, False)
     actor.set_actor_relative_rotation(unreal.Rotator(roll=0, pitch=0, yaw=-90), False, False)
     actor.set_actor_relative_scale3d(unreal.Vector(1, 1, 1))
     if not row.get("visible", True):
@@ -139,7 +141,7 @@ def effect(row, data, models, fps):
     track = unreal.StudioSceneEffect(effect=actor, start=row["startFrame"] / fps, visible=row.get("visible", True))
     held = row.get("socketBinding")
     if held:
-        track.holder = seat(held, row["id"], models)
+        track.holder = seat({**held, "offset": at(row)}, row["id"], models)
         track.detach_at_start = held["mode"] == "detach_at_start"
     bound = row.get("pointBindings") or []
     unknown = {p["point"] for p in bound} - {str(name) for name in player.get_points()}
@@ -173,7 +175,73 @@ def backdrop(folder):
     dome.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
 
 
-def look(view):
+def turned(q, x, y, z):
+    """A direction of the scene file after a turn [x, y, z, w]."""
+    i, j, k, w = q
+    a, b, c = 2 * (j * z - k * y), 2 * (k * x - i * z), 2 * (i * y - j * x)
+    return x + w * a + j * c - k * b, y + w * b + k * a - i * c, z + w * c + i * b - j * a
+
+
+class Shots:
+    """The baked camera in the units of Unreal: for each frame a place, a rotation and the angle from side to side."""
+
+    def __init__(self, track):
+        self.shape = track["width"] / track["height"]
+        self.cuts, self.count = set(track["cuts"]), len(track["fov"])
+        self.places, self.turns, self.angles = [], [], []
+        for i in range(self.count):
+            q = track["rotation"][4 * i:4 * i + 4]
+            turn = unreal.MathLibrary.make_rot_from_xz(world(*turned(q, 0, 0, -1)), world(*turned(q, 0, 1, 0)))
+            here = [turn.roll, turn.pitch, turn.yaw]
+            if self.turns:
+                here = [a - 360 * round((a - b) / 360) for a, b in zip(here, self.turns[-1])]
+            self.places.append(world(*track["position"][3 * i:3 * i + 3]))
+            self.turns.append(here)
+            self.angles.append(math.degrees(2 * math.atan(math.tan(math.radians(track["fov"][i] / 2)) * self.shape)))
+
+    def stands(self):
+        return not self.cuts and all(self.row(i) == self.row(0) for i in range(self.count))
+
+    def row(self, i):
+        p = self.places[i]
+        return [p.x, p.y, p.z, *self.turns[i], self.angles[i]]
+
+
+def film(shots, camera, folder, name, fps):
+    """The camera on a level sequence that begins with the level and starts again with it. Every frame has a key, and the last
+    one before a cut holds."""
+    path = f"{folder}/{name}_Shots"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+    made = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"{name}_Shots", folder, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
+    made.set_display_rate(unreal.FrameRate(fps, 1))
+    made.set_playback_start(0)
+    made.set_playback_end(shots.count)
+    seen = made.add_possessable(camera)
+    place = seen.add_track(unreal.MovieScene3DTransformTrack).add_section()
+    lens = made.add_possessable(camera.camera_component)
+    angle = lens.add_track(unreal.MovieSceneFloatTrack)
+    angle.set_property_name_and_path("FieldOfView", "FieldOfView")
+    wide = angle.add_section()
+    for section in (place, wide):
+        section.set_range(0, shots.count)
+    keys = unreal.MovieSceneKeyInterpolation
+    for channel, column in zip([*place.get_all_channels()[:6], *wide.get_all_channels()], range(7)):
+        for i in range(shots.count):
+            channel.add_key(unreal.FrameNumber(i), shots.row(i)[column], 0.0, unreal.MovieSceneTimeUnit.DISPLAY_RATE, keys.CONSTANT if i + 1 in shots.cuts else keys.LINEAR)
+    cut = made.add_track(unreal.MovieSceneCameraCutTrack).add_section()
+    cut.set_range(0, shots.count)
+    cut.set_camera_binding_id(made.get_binding_id(seen))
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    player = spawn(unreal.LevelSequenceActor, "Shots")
+    player.set_sequence(made)
+    settings = player.get_editor_property("playback_settings")
+    settings.set_editor_property("auto_play", True)
+    settings.set_editor_property("loop_count", unreal.MovieSceneSequenceLoopCount(-1))
+    player.set_editor_property("playback_settings", settings)
+
+
+def look(shots):
     """Basic light and the camera of the scene. Its exposure is fixed, so that a bright effect does not darken the rest."""
     sun = spawn(unreal.DirectionalLight, "Key Light")
     sun.set_actor_rotation(unreal.MathLibrary.make_rot_from_x(world(0.33, -0.79, -0.52)), False)
@@ -183,14 +251,16 @@ def look(view):
     sky.set_editor_property("lower_hemisphere_is_black", False)
     sky.set_cubemap(unreal.load_asset("/Engine/EngineResources/GrayLightTextureCube"))
     sky.set_intensity(0.5)
-    camera = spawn(unreal.CameraActor, "Camera", view["position"])
-    camera.set_actor_rotation(unreal.MathLibrary.find_look_at_rotation(world(*view["position"]), world(*view["target"])), False)
+    camera = spawn(unreal.CameraActor, "Camera")
+    camera.set_actor_location(shots.places[0], False, False)
+    roll, pitch, yaw = shots.turns[0]
+    camera.set_actor_rotation(unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw), False)
     camera.set_editor_property("auto_activate_for_player", unreal.AutoReceiveInput.PLAYER0)
     lens = camera.camera_component
     # The scene names the angle from top to bottom, Unreal the one from side to side.
     lens.set_editor_property("constrain_aspect_ratio", False)
-    lens.set_editor_property("aspect_ratio", 16 / 9)
-    lens.set_editor_property("field_of_view", math.degrees(2 * math.atan(math.tan(math.radians(view["fov"] / 2)) * 16 / 9)))
+    lens.set_editor_property("aspect_ratio", shots.shape)
+    lens.set_editor_property("field_of_view", shots.angles[0])
     lens.set_editor_property("override_aspect_ratio_axis_constraint", True)
     lens.set_editor_property("aspect_ratio_axis_constraint", unreal.AspectRatioAxisConstraint.ASPECT_RATIO_MAINTAIN_YFOV)
     fixed = unreal.PostProcessSettings()
@@ -236,13 +306,20 @@ def main():
     for index, row in enumerate(data["vfxItems"], 1):
         (asset,) = bring(ROOT / row["scene"], f"{folder}/Effects/effect_{index}")
         tracks.append(effect(row, asset, models, fps))
-    sounds = []
-    for index, row in enumerate(data["audioClips"], 1):
-        (wave,) = bring(ROOT / row["bundlePath"], f"{folder}/Audio/cue_{index}")
-        sounds.append(unreal.StudioSceneSound(sound=wave, start=row["startFrame"] / fps, volume=row.get("volume", 1), muted=bool(row.get("muted"))))
+    sounds, waves = [], {}
+    for row in data["audioClips"]:
+        file = ROOT / row["bundlePath"]
+        if file not in waves:
+            (waves[file],) = bring(file, f"{folder}/Audio/{file.stem}")
+        sounds.append(unreal.StudioSceneSound(sound=waves[file], start=row["startFrame"] / fps, volume=row.get("volume", 1), muted=bool(row.get("muted"))))
     backdrop(folder)
-    scene = spawn(unreal.StudioScene, name)
-    for key, value in dict(duration=data["durationFrames"] / fps, view=look(data["camera"]), motions=motions, effects=tracks, sounds=sounds).items():
+    scene, shots = spawn(unreal.StudioScene, name), Shots(data["camera"])
+    camera = look(shots)
+    stands = shots.stands()
+    if not stands:
+        film(shots, camera, folder, name, fps)
+    # The clock of the scene shakes a camera about the place where it stands, so it only takes one that stays there.
+    for key, value in dict(duration=data["frames"] / fps, view=camera if stands else None, motions=motions, effects=tracks, sounds=sounds).items():
         scene.set_editor_property(key, value)
     scene.evaluate_at(0)
     if scene.get_problem():

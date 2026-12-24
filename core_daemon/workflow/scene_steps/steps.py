@@ -16,10 +16,12 @@ import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
-from ... import scene_compose, scene_director, scenes, sfx_engine
+from ... import scene_compose, scene_director, scenes
 from ...i18n import tr
+from ...scene_design import bounds, camera, look, schema
+from ...sound_design import deal, library
 from ...store import Problem, inspect_glb_bytes_meta
-from ...vfx import api as vfx_api, item as vfx_item, stage
+from ...vfx import api as vfx_api, item as vfx_item
 from ...vfx.compile import compile_design
 from .. import gates
 from ..types import InterruptItem, InterruptRequest, ResumeDecision, State
@@ -28,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 VALID_TARGETS: tuple[str, ...] = ("unity", "godot", "unreal", "blender")
 DEFAULT_MAX_REWORK = 2
-FRAME_SIZE = (640, 360)
 MAX_AUTO_SAMPLE_FRAMES = 6
 
 
@@ -43,9 +44,6 @@ class SceneState(TypedDict, total=False):
     composeParams: dict[str, Any]
     assetId: str | None
     audioId: str | None
-    fps: int
-    durationFrames: int
-    environment: str
     sampleFrames: list[int]
     expectedCredits: int | None
     leaveOut: list[str]
@@ -90,8 +88,7 @@ def _scene_counts(scene: dict[str, Any]) -> dict[str, int]:
     actors = scene.get("actors") if isinstance(scene.get("actors"), list) else []
     items = scene.get("items") if isinstance(scene.get("items"), list) else []
     audio = scene.get("audioClips") if isinstance(scene.get("audioClips"), list) else []
-    valid_audio = [c for c in audio if isinstance(c, dict) and c.get("filled") is not False]
-    return {"models": len(actors), "vfx": len(items), "audio": len(valid_audio)}
+    return {"models": len(actors), "vfx": len(items), "audio": len(audio)}
 
 
 def _write_scene_snapshot(folder: Path, scene: dict[str, Any]) -> Path:
@@ -102,12 +99,11 @@ def _write_scene_snapshot(folder: Path, scene: dict[str, Any]) -> Path:
 
 def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = None) -> list[int]:
     """Select sorted unique timeline frame indices to sample and inspect."""
-    duration = max(1, int(scene.get("durationFrames") or 180))
-    last = duration - 1
+    last = scene["frames"] - 1
     if requested:
         return sorted({max(0, min(last, int(f))) for f in requested})
 
-    events: set[int] = {0}
+    events: set[int] = {shot["from"] for shot in scene["shots"]}
     for actor in scene.get("actors") or []:
         if isinstance(actor, dict):
             events.add(max(0, min(last, int(actor.get("startFrame") or 0))))
@@ -120,13 +116,17 @@ def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = No
         if graph is not None:
             design = vfx_api.checked(graph)["design"]
             for marker in design["markers"]:
-                after = round(vfx_item.marker_frame(design, marker) * int(scene.get("fps") or 30) / 30)
+                after = round(vfx_item.marker_frame(design, marker) * scene["fps"] / 30)
                 events.add(max(0, min(last, start + after)))
     for clip in scene.get("audioClips") or []:
-        if isinstance(clip, dict) and clip.get("filled") is not False:
+        # A dealt sound says nothing new: it follows from a row, and there can be hundreds of them.
+        if isinstance(clip, dict) and not clip.get("by"):
             events.add(max(0, min(last, int(clip.get("startFrame") or 0))))
 
-    selected = sorted(events)[:MAX_AUTO_SAMPLE_FRAMES]
+    ordered = sorted(events)
+    # When there are too many, those that stand for the whole length of the scene.
+    selected = ordered if len(ordered) <= MAX_AUTO_SAMPLE_FRAMES else [
+        ordered[round(i * (len(ordered) - 1) / (MAX_AUTO_SAMPLE_FRAMES - 1))] for i in range(MAX_AUTO_SAMPLE_FRAMES)]
     checkpoints = [
         round(last * 0.25),
         round(last * 0.50),
@@ -164,28 +164,17 @@ def compose(state: State) -> dict[str, Any]:
         final_name = str(state.get("name") or saved["name"]).strip()[:80] or saved["name"]
         final_desc = description if description else str(saved.get("description") or "")
         scene_data["name"] = final_name
-        # Re-save via `/scenes` handler logic to guarantee normalized persistence on the run's project.
-        scenes.save_scene(ctx.store, name=final_name, scene=scene_data, scene_id=saved["id"], description=final_desc)
-        full = scenes.get_scene(ctx.store, saved["id"], reveal=True)
-        scene_data = copy.deepcopy(full["scene"])
+        full = saved
+        if (final_name, final_desc) != (saved["name"], saved["description"]):
+            full = scenes.save_scene(ctx.store, name=final_name, scene=scene_data, scene_id=saved["id"], description=final_desc, revision=saved["revision"])
+            scene_data = copy.deepcopy(full["scene"])
+        compose_warnings = list(saved["notes"])
         scene_path = str(_write_scene_snapshot(out_dir, scene_data))
         scene_id = full["id"]
         name = full["name"]
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     elif mode == "raw":
-        raw_scene = copy.deepcopy(state.get("scene") or {})
-        raw_scene.setdefault("name", name)
-        raw_scene.setdefault("actors", [])
-        raw_scene.setdefault("items", [])
-        raw_scene.setdefault("audioClips", [])
-        raw_scene.setdefault("fps", int(state.get("fps") or 30))
-        raw_scene.setdefault("durationFrames", int(state.get("durationFrames") or 180))
-        raw_scene.setdefault("environment", state.get("environment") or "studio")
-        duration = max(1, int(raw_scene.get("durationFrames") or 180))
-        raw_scene["actors"] = scene_director._rows(raw_scene.get("actors") or [], "actor", duration)
-        raw_scene["items"] = scene_director._rows(raw_scene.get("items") or [], "vfx", duration)
-        raw_scene["audioClips"] = scene_director._rows(raw_scene.get("audioClips") or [], "audio", duration)
-        raw_scene["camera"] = scene_director._camera(raw_scene)
+        raw_scene = copy.deepcopy(state["scene"])
         saved = scenes.save_scene(
             ctx.store,
             name=name,
@@ -281,6 +270,7 @@ def judge_compose(state: State) -> ResumeDecision:
 def _run_existing_checks(
     store: Any,
     scene: dict[str, Any],
+    items: list[dict[str, Any]],
     sample_frames: list[int],
 ) -> tuple[
     list[dict[str, Any]],
@@ -288,7 +278,8 @@ def _run_existing_checks(
     list[tuple[dict[str, Any], bytes]],
     list[tuple[dict[str, Any], bytes]],
 ]:
-    """What would stop the export or is worth knowing, and the actors and effects to draw with their data."""
+    """What would stop the export or is worth knowing, and the actors and effects to draw with their data. `items`: the
+    effects of the scene that go into the package."""
     issues: list[dict[str, Any]] = []
     warnings: list[str] = []
     drawn_actors: list[tuple[dict[str, Any], bytes]] = []
@@ -314,25 +305,15 @@ def _run_existing_checks(
             "kind": kind,
         })
 
-    duration = max(1, int(scene.get("durationFrames") or 180))
-    try:
-        actors = scene_director._rows(scene.get("actors") or [], "actor", duration)
-    except Problem as exc:
-        actors = []
-        add_issue("ACTORS_INVALID", str(exc), kind="actor")
-
-    try:
-        items = scene_director._rows(scene.get("items") or [], "vfx", duration)
-    except Problem as exc:
-        items = []
-        add_issue("VFX_INVALID", str(exc), kind="vfx")
-
-    try:
-        raw_audio = scene_director._rows(scene.get("audioClips") or [], "audio", duration)
-        audio_clips = [row for row in raw_audio if row.get("filled") is not False]
-    except Problem as exc:
-        audio_clips = []
-        add_issue("AUDIO_INVALID", str(exc), kind="audio")
+    wrong = schema.problems(scene)
+    if wrong:
+        # The open scene is not stored yet and may be anything.
+        for problem in wrong:
+            add_issue("SCENE_INVALID", str(problem), target_id=problem.path)
+        return issues, warnings, [], []
+    actors, audio_clips = scene["actors"], scene["audioClips"]
+    warnings += deal.missing_text(deal.missing(scene))
+    cast = bounds.Cast(store, scene)
 
     # Actor GLB checks (matching `scene_director._assemble`) + static mesh preloading for rendering.
     valid_actor_ids: set[str] = set()
@@ -348,7 +329,7 @@ def _run_existing_checks(
         except Problem as exc:
             add_issue("ACTOR_MISSING", str(exc), frame=start_f, target_id=actor["id"], kind="actor")
             continue
-        if not meta["mesh_count"] and meta["animation_count"] != 1:
+        if not meta["mesh_count"]:
             add_issue(
                 "ACTOR_NO_MESH",
                 tr("「{id}」缺少可见网格，请先绑定角色并选择一个动作。", id=actor["id"]),
@@ -376,7 +357,7 @@ def _run_existing_checks(
         start_f = int(clip.get("startFrame") or 0)
         cid = str(clip.get("audioId") or "").strip()
         try:
-            wav = sfx_engine.get_audio_file(store, cid)
+            wav = library.path(store, cid)
             with wav.open("rb") as handle:
                 header = handle.read(12)
             if header[:4] != b"RIFF" or header[8:12] != b"WAVE" or wav.stat().st_size <= 44:
@@ -389,7 +370,11 @@ def _run_existing_checks(
     for item in items:
         start_f = int(item.get("startFrame") or 0)
         try:
-            scene_director.check_binding(item, valid_actor_ids)
+            held = item.get("socketBinding")
+            if held:
+                if held["actorId"] not in valid_actor_ids:
+                    raise Problem(422, tr("「{name}」绑定的角色不存在。", name=item["name"]))
+                cast.bone(held["actorId"], held["boneName"], [start_f])
             effect = vfx_item.source(scenes.bake_item(item), item["id"])
             loose = scene_director.check_point_bindings(item, effect["graph"], valid_actor_ids)
         except Problem as exc:
@@ -409,62 +394,27 @@ def _run_existing_checks(
     return issues, warnings, drawn_actors, drawn_effects
 
 
-def _render_keyframes(ctx: Any, scene: dict[str, Any], frames: list[int], actors, effects) -> dict[int, bytes]:
-    """The scene through its own camera. Effects and the page count 30 frames a second, the scene its own."""
-    clock = 30 / int(scene.get("fps") or 30)
-    camera = scene_director._camera(scene)
-    order = [actor["id"] for actor, _ in actors]
-
-    def place(row: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "position": tuple(float(row.get(axis, 0)) for axis in ("x", "y", "z")),
-            "rotation": float(row.get("rotation", 0)),
-            "scale": float(row.get("scale", 1)),
-            "startFrame": row["startFrame"] * clock,
-        }
-
-    def hold(row: dict[str, Any]) -> dict[str, Any] | None:
-        binding = row.get("socketBinding")
-        if not binding:
-            return None
-        return {"actor": order.index(binding["actorId"]), "bone": "" if binding["boneName"] == "Root" else binding["boneName"],
-                "releaseFrame": row["startFrame"] * clock if binding["mode"] == "detach_at_start" else None}
-
-    def outside(row: dict[str, Any]) -> list[dict[str, Any]]:
-        return [{"point": b["point"], "actor": order.index(b["actorId"]), "bone": "" if b["boneName"] == "Root" else b["boneName"],
-                 "offset": b.get("offset") or [0, 0, 0]} for b in row.get("pointBindings") or []]
-
-    with stage.stage(
-        actors=[stage.Actor(data, **place(row), clip=int(row.get("clipIndex") or 0), speed=float(row.get("speed", 1)),
-                            loop=bool(row.get("loop", True)),
-                            visible=bool(row.get("visible", True))) for row, data in actors],
-        effects=[stage.Effect(data, **place(row), intensity=float(row.get("intensity", 1)), hold=hold(row), points=outside(row))
-                 for row, data in effects],
-        eye=camera["position"], target=camera["target"], fov=camera["fov"], daylight=0.5, check_cancelled=ctx.check_cancelled,
-    ) as capture:
-        return {frame: capture(frame * clock, *FRAME_SIZE) for frame in frames}
-
-
 def sample(state: State) -> dict[str, Any]:
     """Sample key frames from the current scene, render PNGs, and collect existing check reports."""
     ctx: Any = gates.context()
     ctx.check_cancelled()
-    whole = copy.deepcopy(state.get("scene") or {})
+    scene = copy.deepcopy(state["scene"])
     opened: list[str] = []
-    if "effects" in scene_director.without(whole, state["target"]):
-        scene = {**whole, "items": []}  # the pictures show what the package will hold
+    if "effects" in scene_director.without(scene, state["target"]):
+        items: list[dict[str, Any]] = []  # the pictures show what the package will hold
     else:
         # Nobody can put this right by changing the scene, so it is no finding of the check: the step stops, and running
         # it again asks for the effects again.
-        opened = scenes.open_effects(whole.get("items") or [])
-        scene = whole
+        items = scene["items"]
+        opened = scenes.open_effects(items)
     out_dir = ctx.new_dir()
-    frame_numbers = choose_sample_frames(scene, state.get("sampleFrames"))
-    issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, frame_numbers)
-    pictures = _render_keyframes(ctx, scene, frame_numbers, drawn_actors, drawn_effects)
+    frame_numbers = choose_sample_frames({**scene, "items": items}, state.get("sampleFrames"))
+    issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, items, frame_numbers)
+    track = camera.bake(ctx.store, scene)
+    warnings.extend(finding["what"] for finding in track["findings"])
+    pictures = look.stills(ctx.store, scene, track, {row["id"]: data for row, data in (*drawn_actors, *drawn_effects)}, frame_numbers, check_cancelled=ctx.check_cancelled)
 
     actors = scene.get("actors") if isinstance(scene.get("actors"), list) else []
-    items = scene.get("items") if isinstance(scene.get("items"), list) else []
     audio_clips = scene.get("audioClips") if isinstance(scene.get("audioClips"), list) else []
 
     by_frame_issues: dict[int, list[dict[str, Any]]] = {}
@@ -490,8 +440,8 @@ def sample(state: State) -> dict[str, Any]:
         active_audio = [
             str(clip.get("id") or f"audio_{idx + 1}")
             for idx, clip in enumerate(audio_clips)
-            if isinstance(clip, dict) and clip.get("filled") is not False
-            and not clip.get("muted") and int(clip.get("startFrame") or 0) <= frame
+            if isinstance(clip, dict) and not clip.get("muted")
+            and clip["startFrame"] <= frame < clip["startFrame"] + clip["durationSec"] * scene["fps"]
         ]
         sampled.append({
             "id": frame_id,
@@ -511,7 +461,7 @@ def sample(state: State) -> dict[str, Any]:
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {
-        "scene": whole,
+        "scene": scene,
         "frames": sampled,
         "frameChecks": frame_checks,
         "history": [{
@@ -524,17 +474,17 @@ def sample(state: State) -> dict[str, Any]:
 
 
 def _gallery_items(state: State) -> list[InterruptItem]:
-    edit_errors: dict[str, list[str]] = {}
+    from_edits: dict[str, list[str]] = {}
     for row in state.get("editResults") or []:
-        if row.get("ok") is False and row.get("error"):
-            edit_errors.setdefault(str(row.get("frameId") or ""), []).append(str(row["error"]))
+        said = from_edits.setdefault(str(row.get("frameId") or ""), [])
+        said += [str(row["error"])] if row.get("ok") is False and row.get("error") else row.get("warnings") or []
 
     global_warnings = list((state.get("frameChecks") or {}).get("warnings") or [])
     items: list[InterruptItem] = []
     for row in state.get("frames") or []:
         fid = str(row["id"])
         frame_issues = [str(i.get("what") or "") for i in row.get("issues") or [] if i.get("what")]
-        frame_warnings = [*edit_errors.get(fid, []), *global_warnings]
+        frame_warnings = [*from_edits.get(fid, []), *global_warnings]
         status: Literal["pending", "warning", "error"] = (
             "error" if frame_issues else ("warning" if frame_warnings else "pending")
         )
@@ -809,55 +759,12 @@ def route_review(state: State) -> str | None:
 # Hidden rework node: edit_frames — apply per-frame notes via AI frame edit
 # ---------------------------------------------------------------------------
 
-def _apply_edit_patches(scene: dict[str, Any], result: dict[str, Any]) -> None:
-    items = scene.setdefault("items", [])
-    vfx_by_id = {row["id"]: row for row in items if isinstance(row, dict) and row.get("id")}
-    for patch in result.get("vfxPatches") or []:
-        target = vfx_by_id.get(patch.get("id"))
-        if target is None:
-            continue
-        for key, value in patch.items():
-            if key != "id":
-                target[key] = value
-
-    actors = scene.setdefault("actors", [])
-    actor_by_id = {row["id"]: row for row in actors if isinstance(row, dict) and row.get("id")}
-    for patch in result.get("actorPatches") or []:
-        target = actor_by_id.get(patch.get("id"))
-        if target is None:
-            continue
-        for key, value in patch.items():
-            if key != "id":
-                target[key] = value
-
-    clips = scene.setdefault("audioClips", [])
-    audio_by_id = {row["id"]: row for row in clips if isinstance(row, dict) and row.get("id")}
-    for patch in result.get("audioPatches") or []:
-        target = audio_by_id.get(patch.get("id"))
-        if target is None:
-            continue
-        for key, value in patch.items():
-            if key != "id":
-                target[key] = value
-
-    for added in result.get("audioToAdd") or []:
-        row = copy.deepcopy(added)
-        row.setdefault("category", "sfx")
-        clips.append(row)
-
-    cues = result.get("audioCues") or []
-    if cues:
-        scene.setdefault("audioCues", []).extend(copy.deepcopy(cues))
-
-
 def _ask_edit(ctx: Any, request: str, payload: dict[str, Any]) -> dict[str, Any]:
     """The edit that a note asks for, or why it was refused. `request` names it: a rollback resets the rework count, so it
-    carries the whole payload too, and another instruction or scene is another edit. The plan is kept by itself: when a
-    sound it asks for cannot be made, the next try goes on from there."""
+    carries the whole payload too, and another instruction or scene is another edit."""
     def ask() -> dict[str, Any]:
         try:
-            return {"edited": scene_director.ai_edit_scene_frame(
-                ctx.store, payload, once=lambda plan: ctx.kept(f"scene-plan:{request}", plan))}
+            return {"edited": scene_director.ai_edit_scene_frame(ctx.store, payload)}
         except Problem as exc:
             if exc.status != 422:
                 raise
@@ -872,7 +779,7 @@ def edit_frames(state: State) -> dict[str, Any]:
     ctx.check_cancelled()
     pending = list(state.get("pendingEdits") or [])
     scene = copy.deepcopy(state.get("scene") or {})
-    duration = max(1, int(scene.get("durationFrames") or 180))
+    duration = scene["frames"]
 
     results: list[dict[str, Any]] = []
     any_changed = False
@@ -887,8 +794,9 @@ def edit_frames(state: State) -> dict[str, Any]:
         if not instruction and not edit_issues:
             continue
         payload: dict[str, Any] = {
-            "frame": frame,
-            "durationFrames": duration,
+            "at": frame,
+            "frames": duration,
+            "fps": scene["fps"],
             "instruction": instruction,
             "actors": copy.deepcopy(scene.get("actors") or []),
             "items": copy.deepcopy(scene.get("items") or []),
@@ -916,7 +824,7 @@ def edit_frames(state: State) -> dict[str, Any]:
             })
             continue
 
-        _apply_edit_patches(scene, edited)
+        silent = scene_director.apply_edit(ctx.store, scene, copy.deepcopy(edited))
         any_changed = True
         ctx.tool("ai_edit_scene_frame", str(edited.get("summary") or instruction or frame_id), ok=True)
         results.append({
@@ -925,6 +833,7 @@ def edit_frames(state: State) -> dict[str, Any]:
             "instruction": instruction,
             "ok": True,
             "summary": str(edited.get("summary") or ""),
+            "warnings": silent,
             "vfxPatches": list(edited.get("vfxPatches") or []),
             "actorPatches": list(edited.get("actorPatches") or []),
             "audioPatches": list(edited.get("audioPatches") or []),
@@ -982,7 +891,7 @@ def export(state: State) -> dict[str, Any]:
     missing = scene_director.without(scene_data, target)
     asked = f"export-without:{gates.task_id()}"
     if ctx.marked(asked) or not set(missing) <= set(leave_out):
-        # The start asked about the scene as it was. An edit of a frame can have added a sound that nothing here can make.
+        # The start asked about the scene as it was. An edit of a frame can have marked a sound that is still missing.
         ctx.mark(asked)  # its answer is read even when nothing is missing any more by then
         try:
             gates.ask_person({
@@ -995,7 +904,7 @@ def export(state: State) -> dict[str, Any]:
             ctx.records.once_clear(ctx.run_id, asked)  # taken up again, the step looks anew at what is missing
             raise
         leave_out = list(missing)
-    payload: dict[str, Any] = {**scene_data, "name": scene_name, "target": target, "leaveOut": leave_out}
+    payload: dict[str, Any] = {"scene": scene_data, "name": scene_name, "target": target, "leaveOut": leave_out}
     if state.get("expectedCredits") is not None:
         payload["expectedCredits"] = state["expectedCredits"]
 

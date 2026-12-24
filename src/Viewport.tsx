@@ -1,40 +1,63 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
-import { previewAnchorAt } from "./anchor";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { createDarkStudioEnvironment } from "./studioEnv";
-import { createSceneEffect, type SceneEffect } from "./sceneEffect";
-import { clearActorBytesCache, createActorRuntime, type ActorMeta, type ActorRuntime } from "./sceneActors";
-import { wayOf, type Way } from "./vfx/effect";
-import { openAccountDialog, openPlansDialog } from "./presets";
-import type { SceneActor, SceneItem } from "./types";
-import { createEffectOutput } from "./vfx/output";
-import { readSceneLight } from "./vfx/player";
-import { createWorkshopFloor } from "./workshopFloor";
-import { FPS } from "./sceneLimits";
-import { formatFixed, t } from "./i18n";
-import { stageColor, stageToken } from "./stageTokens";
-import {
-  createStageEnvironmentController,
-  type DirectorCameraPreset,
-  type StageEnvironmentPreset,
-  type StageQuality,
-} from "./stageEnvironments";
-
-export type { DirectorCameraPreset, StageEnvironmentPreset, StageQuality };
+import { apiBytes, post } from "./coreApi";
+import { t } from "./i18n";
+import type { ActorMeta } from "./sceneActors";
+import { SENSOR } from "./scene/lens";
+import { throwCamera } from "./scene/picture/content";
+import { Interfaces, interfacesAt, type InterfaceSource } from "./scene/picture/interfaces";
+import type { Quality } from "./scene/picture/picture";
+import type { LoadedSet } from "./scene/picture/set";
+import { cameraAt, putCamera } from "./scene/picture/shots";
+import type { CameraTrack, Pose, SceneActor, SceneItem, SceneUi, Shot, Vec3 } from "./types";
+import { createMoveGizmo, createSelectionRing } from "./viewport/handles";
+import { createLabels } from "./viewport/labels";
+import type { Look } from "./viewport/look";
+import { createPointing } from "./viewport/pointing";
+import { createSetLook, type SetLook } from "./viewport/setLook";
+import { createStageContent, type Shown } from "./viewport/stageContent";
+import { createViewCamera, type ViewKind } from "./viewport/viewCamera";
+import { createPreviewAnchor, createWorkshopLook } from "./viewport/workshopLook";
 
 export interface ViewportCaptureResult {
   width: number;
   height: number;
   imageDataUrl: string;
-  /** What is missing from the picture and why: effects that could not be drawn as they are now. */
+  /** What is missing from the picture and why: actors, effects and interfaces that could not be drawn as they are now. */
   problems: string[];
 }
-/** A picture of the stage once every effect on it is ready; null when the stage has no size or is gone. */
+/** A picture of the stage once everything on it is ready; null when the stage has no size or is gone. Of a scene it is
+ * what its camera sees at that frame, without anything of the editor, also while the view is free. */
 export type CaptureViewport = (maxWidth?: number) => Promise<ViewportCaptureResult | null>;
 
-/** How long a picture waits for effects that are still being prepared. */
+/** A whole scene: where it is, what looks at it, and what lies over the picture. */
+export interface ViewportScene {
+  /** The baked cameras of `shots`. Null until they are computed. */
+  track: CameraTrack | null;
+  shots: Shot[];
+  /** Size of the picture; everything beside it is darkened. */
+  picture: { width: number; height: number };
+  /** Looks through the camera of the scene. Otherwise the view is free, and begins where that camera was. */
+  through: boolean;
+  /** Null until it is built. */
+  set: LoadedSet | null;
+  quality: Quality;
+  ui: SceneUi[];
+  /** Null while there is nothing to draw them from. */
+  interfaces: InterfaceSource | null;
+  /** Something of this has changed since, and is on its way. */
+  pending: boolean;
+  /** What of it cannot be shown, for a person. */
+  problems: string[];
+}
+export interface ViewportControls {
+  /** The free view as a camera of the scene. */
+  camera(): Pose & { fov: number };
+  /** The room the posed model of an actor takes up at a frame, in the units of the model. Null while it is not there. */
+  extent(actorId: string, frame: number): { min: Vec3; max: Vec3 } | null;
+}
+
+/** How long a picture waits for what is still being prepared. */
 const CAPTURE_WAIT_MS = 30_000;
 
 interface ViewportProps {
@@ -45,19 +68,17 @@ interface ViewportProps {
   /** Shows only this layer of the selected effect. */
   soloLayerId?: string | null;
   frame: number;
+  /** Frames a second of the scene. Effects run at 30 of their own whatever it is. */
+  fps: number;
+  /** Left out, everything stands on the neutral stage of the effects workshop. A view stays with what it began with. */
+  scene?: ViewportScene;
+  controlsRef?: MutableRefObject<ViewportControls | null>;
   grid: boolean;
   anchorEnabled: boolean;
-  view: "perspective" | "top";
+  view: ViewKind;
   resetKey: number;
   frameAllKey?: number;
   replay: { id: string; frame: number } | null;
-  stageEnvironment?: StageEnvironmentPreset;
-  /** Showcase stages: reflection, bloom, shadow and particle budget. */
-  stageQuality?: StageQuality;
-  /** Showcase stages: bloom and vignette (tone mapping stays). */
-  stageCinematic?: boolean;
-  cameraPreset?: DirectorCameraPreset;
-  cameraPresetSeq?: number;
   playing?: boolean;
   captureRef?: MutableRefObject<CaptureViewport | null>;
   onSelect(id: string | null): void;
@@ -72,1485 +93,245 @@ interface ViewportProps {
   onStageError?: (message: string) => void;
 }
 
-type GizmoAxis = "x" | "y" | "z" | "xz";
-
-const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-
-function anchorAt(frame: number, out: THREE.Vector3) {
-  const { x, y, z } = previewAnchorAt(frame);
-  return out.set(x, y, z);
-}
-
-function createMoveGizmo() {
-  const root = new THREE.Group();
-  root.visible = false;
-  root.renderOrder = 12;
-
-  const hitTargets: Array<{
-    mesh: THREE.Object3D;
-    axis: GizmoAxis;
-    priority: number;
-  }> = [];
-  // Axis colours and the neutral plane handle come from the Darkroom tokens (--axis-*, --stage-joint).
-  const hex = (name: string) => new THREE.Color(stageToken(name)).getHex();
-  const axisX = hex("--axis-x"), axisY = hex("--axis-y"), axisZ = hex("--axis-z");
-  const neutral = stageColor("--stage-joint").color.getHex();
-  const visuals: Record<GizmoAxis, { mats: THREE.MeshBasicMaterial[]; base: number }> = {
-    x: { mats: [], base: axisX },
-    y: { mats: [], base: axisY },
-    z: { mats: [], base: axisZ },
-    xz: { mats: [], base: neutral },
-  };
-
-  const makeMat = (hex: number, opacity = 0.92) =>
-    new THREE.MeshBasicMaterial({
-      color: hex,
-      transparent: true,
-      opacity,
-      depthTest: false,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-
-  const makeHitMat = () =>
-    new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      depthTest: false,
-      colorWrite: false,
-      side: THREE.DoubleSide,
-    });
-
-  const buildAxis = (
-    axis: "x" | "y" | "z",
-    dir: THREE.Vector3,
-    hex: number,
-  ) => {
-    const startOffset = 0.42;
-    const length = 1.3;
-    const mat = makeMat(hex, 0.92);
-    visuals[axis].mats.push(mat);
-
-    const holder = new THREE.Group();
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      dir,
-    );
-    holder.quaternion.copy(quat);
-
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.028, 0.028, length, 10),
-      mat,
-    );
-    shaft.position.y = startOffset + length * 0.5;
-    shaft.renderOrder = 12;
-
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.28, 12), mat);
-    cone.position.y = startOffset + length + 0.12;
-    cone.renderOrder = 12;
-
-    // Raycast-visible but pixel-invisible generous collider starting past the center XZ dead-zone
-    const collider = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.16, length + 0.34, 8),
-      makeHitMat(),
-    );
-    collider.position.y = startOffset + (length + 0.24) * 0.5;
-
-    holder.add(shaft, cone, collider);
-    root.add(holder);
-    hitTargets.push(
-      { mesh: collider, axis, priority: 2 },
-      { mesh: shaft, axis, priority: 2 },
-      { mesh: cone, axis, priority: 2 },
-    );
-  };
-
-  buildAxis("x", new THREE.Vector3(1, 0, 0), axisX);
-  buildAxis("y", new THREE.Vector3(0, 1, 0), axisY);
-  buildAxis("z", new THREE.Vector3(0, 0, 1), axisZ);
-
-  // Center XZ ground-plane drag pad + generous floor pick disc inside selection ring
-  const padMat = makeMat(neutral, 0.18);
-  visuals.xz.mats.push(padMat);
-  const padBorderMat = makeMat(neutral, 0.7);
-  visuals.xz.mats.push(padBorderMat);
-  const pad = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), padMat);
-  pad.rotation.x = -Math.PI / 2;
-  pad.position.set(0.45, 0.05, 0.45);
-  pad.renderOrder = 12;
-
-  const padRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.28, 0.35, 32),
-    padBorderMat,
-  );
-  padRing.rotation.x = -Math.PI / 2;
-  padRing.position.set(0, 0.055, 0);
-  padRing.renderOrder = 12;
-
-  const centerHit = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 18),
-    makeHitMat(),
-  );
-  centerHit.rotation.x = -Math.PI / 2;
-  centerHit.position.set(0, 0.055, 0);
-
-  const padHit = new THREE.Mesh(
-    new THREE.CircleGeometry(1.78, 24),
-    makeHitMat(),
-  );
-  padHit.rotation.x = -Math.PI / 2;
-  padHit.position.set(0, 0.05, 0);
-  root.add(pad, padRing, centerHit, padHit);
-  hitTargets.push(
-    { mesh: pad, axis: "xz", priority: 3 },
-    { mesh: centerHit, axis: "xz", priority: 3 },
-    { mesh: padHit, axis: "xz", priority: 1 },
-  );
-
-  let highlighted: GizmoAxis | null = null;
-  function setHighlight(axis: GizmoAxis | null) {
-    if (highlighted === axis) return;
-    highlighted = axis;
-    (Object.keys(visuals) as GizmoAxis[]).forEach((k) => {
-      const entry = visuals[k];
-      const active = k === axis;
-      for (const m of entry.mats) {
-        m.color.setHex(active ? neutral : entry.base);
-        if (k === "xz" && m === padMat) m.opacity = active ? 0.4 : 0.18;
-        else m.opacity = active ? 1.0 : 0.9;
-      }
-    });
-  }
-
-  function dispose() {
-    root.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => m.dispose());
-      }
-    });
-  }
-
-  return { root, hitTargets, setHighlight, dispose };
-}
-
-/** Selected object on the stage (SPEC §4): a dashed amber ring on the ground over a soft amber fill.
-    Unit radius, scaled to the selection's footprint. */
-function createSelectionRing() {
-  const root = new THREE.Group();
-  root.visible = false;
-  const accent = new THREE.Color(stageToken("--accent"));
-  const mat = (opacity: number) =>
-    new THREE.MeshBasicMaterial({
-      color: accent,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-  const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 64), mat(0.13));
-  const dashes = 40;
-  const parts = Array.from({ length: dashes }, (_, i) =>
-    new THREE.RingGeometry(0.972, 1, 3, 1, (i / dashes) * Math.PI * 2, ((Math.PI * 2) / dashes) * 0.56),
-  );
-  const ring = new THREE.Mesh(mergeGeometries(parts), mat(0.95));
-  for (const g of parts) g.dispose();
-  fill.rotation.x = ring.rotation.x = -Math.PI / 2;
-  fill.renderOrder = ring.renderOrder = 9;
-  root.add(fill, ring);
-  return {
-    root,
-    place(x: number, z: number, radius: number) {
-      root.position.set(x, 0.02, z);
-      root.scale.setScalar(radius);
-      root.visible = true;
-    },
-    dispose() {
-      for (const mesh of [fill, ring]) {
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
-      }
-    },
-  };
-}
-
-function composeStage() {
-  const scene = new THREE.Scene();
-  // Neutral dark stage (no blue cast) so effects and materials are judged on grey.
-  const defaultBg = new THREE.Color("#141517");
-  const defaultFog = new THREE.FogExp2("#141517", 0.026);
-  scene.background = defaultBg;
-  scene.fog = defaultFog;
-
-  const hemi = new THREE.HemisphereLight(0x8aa4be, 0x161a20, 0.9);
-  scene.add(hemi);
-  const keyDir = new THREE.DirectionalLight(0xcbe0f5, 0.88);
-  keyDir.position.set(7.5, 13.0, 6.5);
-  scene.add(keyDir);
-  const rimDir = new THREE.DirectionalLight(0x4b627c, 0.42);
-  rimDir.position.set(-9.0, 6.0, -8.0);
-  scene.add(rimDir);
-
-  keyDir.castShadow = true;
-  keyDir.shadow.mapSize.set(2048, 2048);
-  keyDir.shadow.camera.left = keyDir.shadow.camera.bottom = -11;
-  keyDir.shadow.camera.right = keyDir.shadow.camera.top = 11;
-  keyDir.shadow.bias = -0.0005;
-  keyDir.shadow.normalBias = 0.025;
-  const floor = createWorkshopFloor();
-  scene.add(floor.mesh);
-
-  // Subtle dark-fantasy rim & fill lights so 3D characters & environment GLBs read crisply alongside VFX lights
-  const actorKeyLight = new THREE.DirectionalLight(0xdce8ff, 1.35);
-  actorKeyLight.position.set(5.5, 9.0, 6.0);
-  const actorRimLight = new THREE.DirectionalLight(0x6dd5fa, 0.72);
-  actorRimLight.position.set(-6.5, 5.0, -5.5);
-  scene.add(actorKeyLight, actorRimLight);
-
-  const marker = new THREE.Mesh(
-    new THREE.RingGeometry(0.2, 0.225, 40),
-    new THREE.MeshBasicMaterial({
-      color: 0xf29e38,
-      transparent: true,
-      opacity: 0.89,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  marker.rotation.x = -Math.PI / 2;
-  marker.visible = false;
-  scene.add(marker);
-
-  const gizmo = createMoveGizmo();
-  scene.add(gizmo.root);
-  const selRing = createSelectionRing();
-  scene.add(selRing.root);
-
-  const anchor = new THREE.Group();
-  const pathPositions = Array.from({ length: 121 }, (_, index) =>
-    anchorAt(index, new THREE.Vector3()),
-  );
-  const path = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(pathPositions),
-    new THREE.LineDashedMaterial({
-      color: 0xffc581,
-      dashSize: 0.115,
-      gapSize: 0.11,
-      transparent: true,
-      opacity: 0.7,
-    }),
-  );
-  path.computeLineDistances();
-  const gem = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.14)),
-    new THREE.LineBasicMaterial({ color: 0xffd898, depthTest: false }),
-  );
-  gem.renderOrder = 3;
-  anchor.add(gem);
-  scene.add(anchor, path);
-
-  return {
-    scene,
-    floor,
-    hemi,
-    keyDir,
-    rimDir,
-    actorKeyLight,
-    actorRimLight,
-    defaultBg,
-    defaultFog,
-    marker,
-    gizmo,
-    selRing,
-    anchor,
-    path,
-    gem,
-    dispose() {
-      floor.dispose();
-      keyDir.shadow.map?.dispose();
-      marker.geometry.dispose();
-      marker.material.dispose();
-      gizmo.dispose();
-      selRing.dispose();
-      path.geometry.dispose();
-      path.material.dispose();
-      gem.geometry.dispose();
-      gem.material.dispose();
-    },
-  };
-}
+const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export default function Viewport(props: ViewportProps) {
-  const container = useRef<HTMLDivElement>(null);
+  const container = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null);
   const [stageError, setStageError] = useState<string | null>(null);
+  // Of the picture on the canvas.
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const latest = useRef(props);
   latest.current = props;
   const requestDraw = useRef<() => void>(() => {});
-  useEffect(
-    () => requestDraw.current(),
-    [
-      props.items,
-      props.actors,
-      props.frame,
-      props.selectedId,
-      props.selectedActorId,
-      props.soloLayerId,
-      props.grid,
-      props.view,
-      props.resetKey,
-      props.frameAllKey,
-      props.replay,
-      props.anchorEnabled,
-      props.stageEnvironment,
-      props.stageQuality,
-      props.stageCinematic,
-      props.cameraPreset,
-      props.cameraPresetSeq,
-      props.playing,
-    ],
-  );
+  const { scene } = props;
+  useEffect(() => requestDraw.current(), [
+    props.items, props.actors, props.frame, props.fps, scene?.track, scene?.shots, scene?.picture, scene?.through, scene?.set, scene?.quality, props.selectedId,
+    props.selectedActorId, props.soloLayerId, props.grid, props.view, props.resetKey, props.frameAllKey, props.replay, props.anchorEnabled, props.playing, props.socketMarkers,
+  ]);
 
   useEffect(() => {
-    const host = container.current!;
-    const canvas = document.createElement("canvas");
+    const host = container.current!, canvas = document.createElement("canvas"), whole = !!latest.current.scene;
     let renderer: THREE.WebGLRenderer;
     try {
-      // The picture is drawn multisampled into the output's own target, so the canvas needs no antialiasing.
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: false,
-        alpha: false,
-        powerPreference: "high-performance",
-      });
+      // Pictures are drawn multisampled into targets of their own. Only the marks over a scene go to the canvas directly.
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: whole, alpha: false, powerPreference: "high-performance" });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      setStageError(t("无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}", { reason }));
+      setStageError(t("无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}", { reason: said(error) }));
       return;
     }
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     canvas.setAttribute("aria-label", t("可旋转的三维特效预览场景"));
-    canvas.style.cssText =
-      "width:100%;height:100%;display:block;touch-action:none;";
+    canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none;";
     host.appendChild(canvas);
-    const stage = composeStage();
-    const stageEnvController = createStageEnvironmentController(stage.scene, {
-      floor: stage.floor.mesh,
-      hemi: stage.hemi,
-      keyDir: stage.keyDir,
-      rimDir: stage.rimDir,
-      actorKeyLight: stage.actorKeyLight,
-      actorRimLight: stage.actorRimLight,
-      defaultBg: stage.defaultBg,
-      defaultFog: stage.defaultFog,
-    }, renderer, invalidate, (error, id) => {
-      const detail = error instanceof Error ? error.message : String(error);
-      const msg = `${id}: ${detail}`;
-      setStageError(msg);
-      latest.current.onStageError?.(msg);
-    });
-    stage.scene.add(stageEnvController.root);
-    const { envRT, pmrem } = createDarkStudioEnvironment(renderer);
-    stage.scene.environment = envRT.texture;
-    stage.scene.environmentIntensity = 0.95;
 
-    const anchorLabel = document.createElement("span");
-    anchorLabel.textContent = t("预览锚点");
-    anchorLabel.style.cssText =
-      "display:none;position:absolute;left:0;top:0;pointer-events:none;box-shadow:0 0 0 1px var(--accent) inset;border-radius:var(--r-inner);background:var(--stage-chip);color:var(--stage-text);font:11px/1.5 var(--font-ui);padding:1px 5px;white-space:nowrap;";
-    host.appendChild(anchorLabel);
-
-    const dragHud = document.createElement("div");
-    dragHud.className = "viewport-drag-hud";
-    dragHud.style.display = "none";
-    host.appendChild(dragHud);
-
-    const anchorPos = new THREE.Vector3(),
-      projected = new THREE.Vector3();
-    let snap = false;
-    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 180);
-    const controls = new OrbitControls(camera, canvas);
-    controls.enableDamping = false;
-    controls.minDistance = 3;
-    controls.maxDistance = 44;
-    controls.maxPolarAngle = Math.PI * 0.46;
-    controls.enablePan = true;
-    const effects = new Map<string, SceneEffect>();
-    // The ways of outside points that actors move, by effect and point, until what they follow from changes.
-    const ways = new Map<string, { key: string; rt: ActorRuntime; way: Way }>();
-    const actorRuntimes = new Map<string, ActorRuntime>();
-    const socketPos = new THREE.Vector3();
-    const output = createEffectOutput(renderer);
-    const thrown = new THREE.Vector4();
-    const eyeAt = new THREE.Vector3();
-    const eyeTurn = new THREE.Quaternion();
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let width = 1,
-      height = 1;
-    let lastView: ViewportProps["view"] | null = null,
-      lastReset = -1,
-      lastFrameAll = props.frameAllKey ?? 0,
-      lastStageEnv: StageEnvironmentPreset = "darkroom",
-      lastCameraPreset: DirectorCameraPreset | undefined = undefined,
-      lastCameraPresetSeq = -1;
-    let userInteracting = false;
-    let orbitAngle = Math.atan2(5.2, 6.2);
-    let ambientTimeSec = 0;
-    let previousItems: SceneItem[] | null = null;
-    let previousActors: SceneActor[] | null = null;
-    let pending = false,
-      disposed = false;
-
+    let pending = false, disposed = false;
+    /** Draws what has changed by then, once. */
     function invalidate() {
       if (pending || disposed) return;
       pending = true;
       queueMicrotask(() => {
-        if (!disposed) draw();
+        if (disposed) return;
+        try {
+          draw();
+          setStageError(null);
+        } catch (error) {
+          setStageError(said(error));
+          latest.current.onStageError?.(said(error));
+        }
         pending = false;
       });
     }
-    requestDraw.current = invalidate;
-    const onControlStart = () => {
-      userInteracting = true;
-    };
-    const onControlEnd = () => {
-      userInteracting = false;
-      orbitAngle = Math.atan2(
-        camera.position.x - controls.target.x,
-        camera.position.z - controls.target.z,
-      );
-    };
-    controls.addEventListener("start", onControlStart);
-    controls.addEventListener("end", onControlEnd);
-    controls.addEventListener("change", invalidate);
-    canvas.addEventListener("webglcontextrestored", invalidate);
-
-    const setCamera = (view: ViewportProps["view"]) => {
-      controls.target.set(0, 0.48, 0);
-      const size = Math.max(1, 1 / camera.aspect);
-      if (view === "top") camera.position.set(0, 8.6 * size, 0.001);
-      else camera.position.set(5.8 * size, 4.8 * size, 6.8 * size);
-      controls.enableRotate = view === "perspective";
-      controls.update();
-      camera.updateMatrixWorld();
-    };
-
-    const applyCameraPreset = (preset: DirectorCameraPreset) => {
-      if (preset === "director") {
-        controls.target.set(0, 0.9, 0);
-        camera.position.set(6.4, 3.6, 7.6);
-        controls.enableRotate = true;
-      } else if (preset === "closeup") {
-        controls.target.set(0, 1.05, 0);
-        camera.position.set(2.6, 1.45, 3.4);
-        controls.enableRotate = true;
-      } else if (preset === "top") {
-        controls.target.set(0, 0, 0);
-        camera.position.set(0, 11.5, 0.001);
-        controls.enableRotate = false;
-      } else if (preset === "orbit") {
-        controls.target.set(0, 0.9, 0);
-        orbitAngle = Math.atan2(5.2, 6.2);
-        camera.position.set(5.2, 2.8, 6.2);
-        controls.enableRotate = true;
-      }
-      controls.update();
-      camera.updateMatrixWorld();
-    };
-
-    const frameAllItems = (
-      items: SceneItem[],
-      actors: SceneActor[],
-      view: ViewportProps["view"],
-    ) => {
-      if (!items.length && !actors.length) return setCamera(view);
-      let minX = Infinity,
-        maxX = -Infinity,
-        minZ = Infinity,
-        maxZ = -Infinity;
-      for (const it of items) {
-        if (!it.visible) continue;
-        minX = Math.min(minX, it.x);
-        maxX = Math.max(maxX, it.x);
-        minZ = Math.min(minZ, it.z);
-        maxZ = Math.max(maxZ, it.z);
-      }
-      for (const ac of actors) {
-        if (!ac.visible) continue;
-        minX = Math.min(minX, ac.x);
-        maxX = Math.max(maxX, ac.x);
-        minZ = Math.min(minZ, ac.z);
-        maxZ = Math.max(maxZ, ac.z);
-      }
-      if (!Number.isFinite(minX)) return setCamera(view);
-      const cx = (minX + maxX) * 0.5;
-      const cz = (minZ + maxZ) * 0.5;
-      const span = Math.max(4.5, maxX - minX + 4.8, maxZ - minZ + 4.8);
-      const dist = Math.max(8.2, span * 1.05);
-      controls.target.set(cx, 0.75, cz);
-      if (view === "top") {
-        camera.position.set(cx, dist * 1.15, cz + 0.001);
-      } else {
-        camera.position.set(cx, dist * 0.56, cz + dist * 0.92);
-      }
-      controls.enableRotate = view === "perspective";
-      controls.update();
-      camera.updateMatrixWorld();
-    };
-
-    const resize = () => {
-      const bounds = host.getBoundingClientRect();
-      const nextWidth = Math.max(1, bounds.width),
-        nextHeight = Math.max(1, bounds.height);
-      if (width === nextWidth && height === nextHeight) return;
-      width = nextWidth;
-      height = nextHeight;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height, false);
-      output.setSize();
-      invalidate();
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(host);
-    resize();
-
-    const setRay = (clientX: number, clientY: number) => {
-      const rect = canvas.getBoundingClientRect();
-      pointer.set(
-        ((clientX - rect.left) / rect.width) * 2 - 1,
-        1 - ((clientY - rect.top) / rect.height) * 2,
-      );
-      camera.updateMatrixWorld();
-      raycaster.setFromCamera(pointer, camera);
-    };
-
-    const worldAt = (clientX: number, clientY: number) => {
-      setRay(clientX, clientY);
-      const position = raycaster.ray.intersectPlane(
-        ground,
-        new THREE.Vector3(),
-      );
-      return position && position.length() < 80 ? position : null;
-    };
-
-    const pickGizmoAxis = (): GizmoAxis | null => {
-      if (!stage.gizmo.root.visible) return null;
-      stage.gizmo.root.updateMatrixWorld(true);
-      const hitMeshes = stage.gizmo.hitTargets.map((t) => t.mesh);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
-      if (!hits.length) return null;
-      let best: { axis: GizmoAxis; priority: number } | null = null;
-      for (const h of hits) {
-        const entry = stage.gizmo.hitTargets.find((t) => t.mesh === h.object);
-        if (!entry) continue;
-        if (!best || entry.priority > best.priority) best = entry;
-      }
-      return best?.axis ?? null;
-    };
-
-    const pickSceneTargetAtRay = (): { kind: "item" | "actor"; id: string } | null => {
-      raycaster.params.Points.threshold = 0.095;
-      let picked: { kind: "item" | "actor"; id: string } | null = null;
-      let distance = Infinity;
-      for (const [id, entry] of effects) {
-        const hit = entry.pick(raycaster);
-        if (hit < distance) {
-          picked = { kind: "item", id };
-          distance = hit;
-        }
-      }
-      for (const [id, runtime] of actorRuntimes) {
-        const hit = runtime.pick(raycaster);
-        if (hit < distance) {
-          picked = { kind: "actor", id };
-          distance = hit;
-        }
-      }
-      return picked;
-    };
-
-    const anchorScreen = () => {
-      anchorAt(latest.current.frame, anchorPos);
-      projected.copy(anchorPos).project(camera);
-      return {
-        x: ((projected.x + 1) * width) / 2,
-        y: ((1 - projected.y) * height) / 2,
-        depth: projected.z,
-      };
-    };
-    const nearAnchor = (clientX: number, clientY: number) => {
-      if (!latest.current.anchorEnabled) return false;
-      const p = anchorScreen(),
-        bounds = canvas.getBoundingClientRect();
-      return (
-        p.depth > -1 &&
-        p.depth < 1 &&
-        Math.hypot(clientX - bounds.left - p.x, clientY - bounds.top - p.y) < 30
-      );
-    };
-
-    const dragover = (event: DragEvent) => {
-      if (!event.dataTransfer?.types.includes("text/asset-id")) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
-      const p = worldAt(event.clientX, event.clientY);
-      snap = nearAnchor(event.clientX, event.clientY);
-      stage.marker.visible = !!p && !snap;
-      if (p) stage.marker.position.set(p.x, 0.075, p.z);
-      invalidate();
-    };
-    const dragleave = () => {
-      stage.marker.visible = false;
-      snap = false;
-      invalidate();
-    };
-    const drop = (event: DragEvent) => {
-      const id = event.dataTransfer?.getData("text/asset-id");
-      if (!id) return;
-      event.preventDefault();
-      dragleave();
-      if (nearAnchor(event.clientX, event.clientY)) {
-        latest.current.onDropAsset(id, 0, 0, "preview");
-        return;
-      }
-      const p = worldAt(event.clientX, event.clientY);
-      if (p)
-        latest.current.onDropAsset(
-          id,
-          Math.round(p.x * 100) / 100,
-          Math.round(p.z * 100) / 100,
-        );
-    };
-
-    // Interactive 3D dragging state (supports gizmo axis X/Y/Z/XZ AND direct drag on selected VFX)
-    interface MoveDragState {
-      itemId: string;
-      axis: GizmoAxis;
-      fromGizmo: boolean;
-      pointerId: number;
-      downX: number;
-      downY: number;
-      started: boolean;
-      plane: THREE.Plane;
-      startHit: THREE.Vector3;
-      origX: number;
-      origY: number;
-      origZ: number;
-    }
-    let moveDrag: MoveDragState | null = null;
-    let down: { x: number; y: number } | null = null;
-
-    const buildDragPlane = (axis: GizmoAxis, origin: THREE.Vector3) => {
-      if (axis === "y") {
-        // Vertical plane facing the camera horizontally so dragging up/down maps 1:1 to Y
-        const camDir = new THREE.Vector3();
-        camera.getWorldDirection(camDir);
-        camDir.y = 0;
-        if (camDir.lengthSq() < 1e-4) camDir.set(0, 0, 1);
-        camDir.normalize();
-        return new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, origin);
-      }
-      return new THREE.Plane(new THREE.Vector3(0, 1, 0), -origin.y);
-    };
-
-    const pointerdown = (e: PointerEvent) => {
-      if (e.button !== 0) {
-        down = null;
-        return;
-      }
-      down = { x: e.clientX, y: e.clientY };
-
-      const state = latest.current;
-      const selectedItem = state.items.find((it) => it.id === state.selectedId);
-      const selectedActor = !selectedItem
-        ? (state.actors ?? []).find((a) => a.id === state.selectedActorId)
-        : undefined;
-      const activeTarget = selectedItem
-        ? { id: selectedItem.id, kind: "item" as const, x: selectedItem.x, y: selectedItem.y ?? 0, z: selectedItem.z }
-        : selectedActor
-          ? { id: selectedActor.id, kind: "actor" as const, x: selectedActor.x, y: selectedActor.y ?? 0, z: selectedActor.z }
-          : null;
-      if (!activeTarget || !state.onPreviewMove) return;
-
-      setRay(e.clientX, e.clientY);
-      const gizmoAxis = pickGizmoAxis();
-      const rayHit = !gizmoAxis ? pickSceneTargetAtRay() : null;
-      const hitSelected =
-        Boolean(rayHit && rayHit.kind === activeTarget.kind && rayHit.id === activeTarget.id);
-
-      if (gizmoAxis || hitSelected) {
-        const axis: GizmoAxis = gizmoAxis ?? "xz";
-        const worldOrigin =
-          activeTarget.kind === "item"
-            ? (effects.get(activeTarget.id)?.group.position.clone() ??
-                new THREE.Vector3(activeTarget.x, activeTarget.y, activeTarget.z))
-            : (actorRuntimes.get(activeTarget.id)?.root.position.clone() ??
-                new THREE.Vector3(activeTarget.x, activeTarget.y, activeTarget.z));
-        const plane = buildDragPlane(axis, worldOrigin);
-        const startHit = new THREE.Vector3();
-        if (raycaster.ray.intersectPlane(plane, startHit)) {
-          moveDrag = {
-            itemId: activeTarget.id,
-            axis,
-            fromGizmo: Boolean(gizmoAxis),
-            pointerId: e.pointerId,
-            downX: e.clientX,
-            downY: e.clientY,
-            started: false,
-            plane,
-            startHit,
-            origX: activeTarget.x,
-            origY: activeTarget.y,
-            origZ: activeTarget.z,
-          };
-          // Prevent OrbitControls from hijacking the pointer while dragging the effect/gizmo
-          controls.enabled = false;
-          stage.gizmo.setHighlight(axis);
-          canvas.style.cursor = "grabbing";
-          try {
-            canvas.setPointerCapture(e.pointerId);
-          } catch {
-            // ignore synthetic pointer events in tests
+    const setLook: SetLook | null = whole ? createSetLook(renderer, latest.current.scene!.quality) : null;
+    const look: Look = setLook ?? createWorkshopLook(renderer);
+    const view = createViewCamera(canvas, invalidate), labels = createLabels(host, view);
+    const content = createStageContent(look.scene, invalidate, (id, meta) => latest.current.onActorMeta?.(id, meta));
+    const gizmo = createMoveGizmo(), ring = createSelectionRing(), anchor = createPreviewAnchor(host);
+    const marks = new THREE.Group();
+    look.marks.add(marks);
+    const marksChanged = () => look.marksChanged() || invalidate();
+    const pointing = createPointing({
+      host, canvas, view, content, gizmo, labels, onChange: invalidate,
+      nearAnchor: (x, y) => anchor.near(latest.current.frame, x, y, view),
+      onMarks: () => {
+        anchor.show(latest.current.frame, latest.current.anchorEnabled, pointing.snapped, view);
+        marksChanged();
+      },
+      handlers: () => ({
+        ...latest.current,
+        onSelect(picked) {
+          const { onSelect, onSelectActor } = latest.current;
+          if (picked?.kind === "actor") {
+            onSelect(null);
+            onSelectActor?.(picked.id);
+          } else {
+            onSelectActor?.(null);
+            onSelect(picked?.id ?? null);
           }
-          e.stopImmediatePropagation();
-          invalidate();
-        }
-      }
+        },
+      }),
+    });
+    marks.add(gizmo.root, ring.root, anchor.root, pointing.marker);
+    requestDraw.current = invalidate;
+    canvas.addEventListener("webglcontextrestored", invalidate);
+    window.addEventListener("studio-presets-changed", content.retry);
+
+    let lastView: ViewKind | null = null, lastReset = -1, lastFrameAll = props.frameAllKey ?? 0;
+    const cameraNow = () => {
+      const { scene, frame } = latest.current;
+      return scene?.track ? cameraAt(scene.track, scene.shots, frame) : null;
+    };
+    const shown = (): Shown => {
+      const { items, actors = [], frame, fps, replay, selectedId, selectedActorId = null, soloLayerId = null } = latest.current;
+      return { items, actors, frame, fps, replay, selectedId, selectedActorId, soloLayerId };
     };
 
-    const pointermove = (e: PointerEvent) => {
-      if (moveDrag) {
-        const distPx = Math.hypot(
-          e.clientX - moveDrag.downX,
-          e.clientY - moveDrag.downY,
-        );
-        if (!moveDrag.started && distPx < 3) return;
-        if (!moveDrag.started) {
-          moveDrag.started = true;
-          latest.current.onBeginMove?.(moveDrag.itemId);
-        }
-        setRay(e.clientX, e.clientY);
-        const curHit = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(moveDrag.plane, curHit)) return;
-        const delta = curHit.sub(moveDrag.startHit);
-        let nx = moveDrag.origX;
-        let ny = moveDrag.origY;
-        let nz = moveDrag.origZ;
-        if (moveDrag.axis === "x" || moveDrag.axis === "xz") nx += delta.x;
-        if (moveDrag.axis === "z" || moveDrag.axis === "xz") nz += delta.z;
-        if (moveDrag.axis === "y") ny += delta.y;
-
-        if (e.shiftKey) {
-          nx = Math.round(nx * 2) / 2;
-          ny = Math.round(ny * 2) / 2;
-          nz = Math.round(nz * 2) / 2;
-        }
-        if (moveDrag.axis === "y" && Math.abs(ny) < 0.08) ny = 0;
-        nx = Math.max(-40, Math.min(40, Math.round(nx * 100) / 100));
-        ny = Math.max(-4, Math.min(12, Math.round(ny * 100) / 100));
-        nz = Math.max(-40, Math.min(40, Math.round(nz * 100) / 100));
-
-        latest.current.onPreviewMove?.(moveDrag.itemId, {
-          x: nx,
-          y: ny,
-          z: nz,
-        });
-        const axisLabel =
-          moveDrag.axis === "xz"
-            ? t("地面 XZ")
-            : t("{axis} 轴", { axis: moveDrag.axis.toUpperCase() });
-        const hudParams = { axis: axisLabel, x: formatFixed(nx, 2), y: formatFixed(ny, 2), z: formatFixed(nz, 2), shortcut: "Shift" };
-        dragHud.textContent = e.shiftKey
-          ? t("移动 [{axis}]  X {x} · Y {y} · Z {z} · 已吸附", hudParams)
-          : t("移动 [{axis}]  X {x} · Y {y} · Z {z} · {shortcut} 吸附", hudParams);
-        dragHud.style.display = "block";
-        invalidate();
-        return;
+    function placeCamera() {
+      const { scene, view: kind, resetKey, frameAllKey = 0 } = latest.current, shot = scene?.through ? cameraNow() : null;
+      view.setPicture(scene?.picture ?? null);
+      view.controls.enabled = !shot && !pointing.moving;
+      view.controls.enableRotate = kind === "perspective";
+      if (shot) view.follow(shot);
+      else if (resetKey !== lastReset || kind !== lastView) {
+        // A scene that is just opened is shown through its camera as soon as that is computed.
+        if (scene && lastReset !== -1) view.frame(content.room(), kind);
+        else view.home(kind);
+      } else if (frameAllKey !== lastFrameAll) view.frame(content.room(), kind);
+      [lastReset, lastView, lastFrameAll] = [resetKey, kind, frameAllKey];
+      view.setLens();
+      const rect = view.rect(), element = area.current;
+      if (element) {
+        for (const side of ["left", "top", "width", "height"] as const) element.style[side] = `${rect[side]}px`;
+        element.dataset.through = String(!!shot);
+        setSize((last) => (last.width === rect.width && last.height === rect.height ? last : { width: rect.width, height: rect.height }));
       }
-
-      // Hover feedback for 3D gizmo axes & selected effect
-      if (!stage.gizmo.root.visible) {
-        if (canvas.style.cursor) canvas.style.cursor = "";
-        return;
-      }
-      setRay(e.clientX, e.clientY);
-      const hoverAxis = pickGizmoAxis();
-      stage.gizmo.setHighlight(hoverAxis);
-      if (hoverAxis) {
-        canvas.style.cursor = "grab";
-        invalidate();
-      } else {
-        const picked = pickSceneTargetAtRay();
-        const isCurrent =
-          picked &&
-          ((picked.kind === "item" && picked.id === latest.current.selectedId) ||
-            (picked.kind === "actor" && picked.id === latest.current.selectedActorId));
-        canvas.style.cursor = isCurrent ? "move" : "";
-        invalidate();
-      }
-    };
-
-    const finishMoveDrag = () => {
-      if (!moveDrag) return;
-      const wasStarted = moveDrag.started;
-      const pid = moveDrag.pointerId;
-      moveDrag = null;
-      controls.enabled = true;
-      stage.gizmo.setHighlight(null);
-      canvas.style.cursor = "";
-      dragHud.style.display = "none";
-      try {
-        if (canvas.hasPointerCapture(pid)) canvas.releasePointerCapture(pid);
-      } catch {
-        // ignore
-      }
-      if (wasStarted) {
-        latest.current.onCommitMove?.();
-      }
-      invalidate();
-    };
-
-    const pointerup = (e: PointerEvent) => {
-      if (moveDrag) {
-        const wasDragged = moveDrag.started || moveDrag.fromGizmo;
-        finishMoveDrag();
-        if (wasDragged) {
-          down = null;
-          return;
-        }
-      }
-      if (
-        !down ||
-        e.button !== 0 ||
-        Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4
-      ) {
-        down = null;
-        return;
-      }
-      down = null;
-      if (nearAnchor(e.clientX, e.clientY)) {
-        const anchored = [...latest.current.items]
-          .reverse()
-          .find(
-            (item) =>
-              item.anchor === "preview" &&
-              item.visible &&
-              item.intensity > 0 &&
-              (latest.current.replay?.id === item.id ||
-                latest.current.frame >= item.startFrame),
-          );
-        if (anchored) {
-          latest.current.onSelect(anchored.id);
-          return;
-        }
-      }
-      setRay(e.clientX, e.clientY);
-      const picked = pickSceneTargetAtRay();
-      if (picked?.kind === "actor") {
-        latest.current.onSelect(null);
-        latest.current.onSelectActor?.(picked.id);
-      } else {
-        latest.current.onSelectActor?.(null);
-        latest.current.onSelect(picked?.id ?? null);
-      }
-    };
-
-    host.addEventListener("dragover", dragover);
-    host.addEventListener("dragleave", dragleave);
-    host.addEventListener("drop", drop);
-    canvas.addEventListener("pointerdown", pointerdown, { capture: true });
-    window.addEventListener("pointermove", pointermove);
-    window.addEventListener("pointerup", pointerup);
-    window.addEventListener("pointercancel", finishMoveDrag);
-
-    // Footprint of an actor on the ground, cached until its scale, rotation or model changes.
-    const footprints = new Map<string, { key: string; dx: number; dz: number; radius: number }>();
-    const footBox = new THREE.Box3();
-    const footSize = new THREE.Vector3();
-    const footCenter = new THREE.Vector3();
-    function actorFootprint(actor: SceneActor, rt: ActorRuntime) {
-      const key = `${actor.scale}|${actor.rotation}|${rt.modelRoot?.uuid ?? ""}`;
-      const cached = footprints.get(actor.id);
-      if (cached && cached.key === key) return cached;
-      rt.root.updateMatrixWorld(true);
-      footBox.setFromObject(rt.modelRoot ?? rt.root);
-      const fp = { key, dx: 0, dz: 0, radius: 0.6 };
-      if (!footBox.isEmpty()) {
-        footBox.getSize(footSize);
-        footBox.getCenter(footCenter);
-        fp.dx = footCenter.x - rt.root.position.x;
-        fp.dz = footCenter.z - rt.root.position.z;
-        fp.radius = Math.max(0.35, Math.max(footSize.x, footSize.z) * 0.62);
-      }
-      if (rt.modelRoot) footprints.set(actor.id, fp);
-      return fp;
+      return shot;
     }
 
-    // Socket markers: a ringed dot plus a name chip (ui.css .socket) over each attach point of the selection.
-    const socketEls: HTMLSpanElement[] = [];
-    const socketScreen = new THREE.Vector3();
-    function placeSocketMarkers(list: Array<{ name: string; pos: THREE.Vector3 }>) {
-      list.forEach((sk, i) => {
-        let el = socketEls[i];
-        if (!el) {
-          el = document.createElement("span");
-          el.className = "socket";
-          el.style.pointerEvents = "none";
-          el.append(document.createElement("i"), document.createElement("span"));
-          host.appendChild(el);
-          socketEls.push(el);
-        }
-        socketScreen.copy(sk.pos).project(camera);
-        const visible = socketScreen.z > -1 && socketScreen.z < 1;
-        el.style.display = visible ? "flex" : "none";
-        el.style.left = `${((socketScreen.x + 1) / 2) * width}px`;
-        el.style.top = `${((1 - socketScreen.y) / 2) * height}px`;
-        (el.lastChild as HTMLSpanElement).textContent = sk.name;
-      });
-      for (let i = list.length; i < socketEls.length; i++) socketEls[i].style.display = "none";
+    function drawSight(shot: ReturnType<typeof cameraNow>) {
+      // The camera is thrown only while the picture is drawn, so that the controls keep their own place.
+      const back = view.keep(), { camera, controls } = view;
+      const lens = shot?.lens ?? { focus: camera.position.distanceTo(controls.target), fStop: null, sensor: SENSOR };
+      throwCamera(camera, content.thrown(camera.position));
+      look.draw({ camera, rect: view.rect(), lens, moving: !!latest.current.playing });
+      back();
     }
-
-    // Placeholder pills for paid assets that are currently unavailable (offline / lapsed subscription).
-    type PlaceholderPillSpec = {
-      key: string;
-      pos: THREE.Vector3;
-      name: string;
-      status: string;
-      actionLabel: string | null;
-      onAction: () => void;
-    };
-    const pillEls = new Map<string, { el: HTMLDivElement; label: HTMLSpanElement; btn: HTMLButtonElement; onAction: () => void }>();
-    const pillScreen = new THREE.Vector3();
-    function placePlaceholderPills(list: PlaceholderPillSpec[]) {
-      const activeKeys = new Set<string>();
-      for (const spec of list) {
-        activeKeys.add(spec.key);
-        let entry = pillEls.get(spec.key);
-        if (!entry) {
-          const el = document.createElement("div");
-          el.className = "scene-placeholder-pill";
-          const label = document.createElement("span");
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "sp-act";
-          entry = { el, label, btn, onAction: spec.onAction };
-          const cur = entry;
-          btn.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            cur.onAction();
-          });
-          el.append(label, btn);
-          host.appendChild(el);
-          pillEls.set(spec.key, entry);
-        }
-        entry.onAction = spec.onAction;
-        entry.label.textContent = `${spec.name} · ${spec.status}`;
-        if (spec.actionLabel) {
-          entry.btn.textContent = spec.actionLabel;
-          entry.btn.style.display = "";
-        } else {
-          entry.btn.style.display = "none";
-        }
-        pillScreen.copy(spec.pos).project(camera);
-        const visible = pillScreen.z > -1 && pillScreen.z < 1;
-        entry.el.style.display = visible ? "inline-flex" : "none";
-        entry.el.style.left = `${((pillScreen.x + 1) / 2) * width}px`;
-        entry.el.style.top = `${((1 - pillScreen.y) / 2) * height}px`;
-      }
-      for (const [k, entry] of pillEls) {
-        if (!activeKeys.has(k)) {
-          entry.el.remove();
-          pillEls.delete(k);
-        }
-      }
-    }
-
-    const onPresetsChanged = () => {
-      clearActorBytesCache();
-      for (const rt of actorRuntimes.values()) {
-        if (rt.unavailable) rt.retry();
-      }
-      for (const item of latest.current.items) {
-        if (item.unavailable && (item.originPreset || item.unavailable.assetId)) {
-          window.dispatchEvent(
-            new CustomEvent("studio-retry-vfx-item", {
-              detail: { itemId: item.id, assetId: item.originPreset || item.unavailable.assetId },
-            }),
-          );
-        }
-      }
-    };
-    window.addEventListener("studio-presets-changed", onPresetsChanged);
 
     function draw() {
-      const state = latest.current;
-      const nextEnv: StageEnvironmentPreset = state.stageEnvironment ?? "darkroom";
-      stageEnvController.setQuality(state.stageQuality ?? "high");
-      stageEnvController.setCinematic(state.stageCinematic ?? true);
-      if (nextEnv !== lastStageEnv) {
-        lastStageEnv = nextEnv;
-        setStageError(null);
-        stageEnvController.setPreset(nextEnv, state.grid);
-      } else if (nextEnv !== "darkroom") {
-        stageEnvController.setGridVisible(state.grid);
+      const { scene, frame, anchorEnabled, grid, socketMarkers } = latest.current;
+      if (setLook && scene) {
+        setLook.setQuality(scene.quality);
+        setLook.setSet(scene.set);
       }
-
-      const nextPresetSeq = state.cameraPresetSeq ?? 0;
-      if (
-        state.cameraPreset &&
-        (state.cameraPreset !== lastCameraPreset || nextPresetSeq !== lastCameraPresetSeq)
-      ) {
-        lastCameraPreset = state.cameraPreset;
-        lastCameraPresetSeq = nextPresetSeq;
-        lastReset = state.resetKey;
-        lastView = state.view;
-        applyCameraPreset(state.cameraPreset);
-      } else if (state.resetKey !== lastReset || state.view !== lastView) {
-        lastReset = state.resetKey;
-        lastView = state.view;
-        if (state.cameraPreset && state.view !== "top") {
-          applyCameraPreset(state.cameraPreset);
-        } else {
-          setCamera(state.view);
-        }
+      const notices = content.show(shown(), anchor.at(frame).toArray()), shot = placeCamera();
+      look.setGrid(grid);
+      const selected = content.selection();
+      gizmo.root.visible = ring.root.visible = !!selected;
+      if (selected) {
+        gizmo.root.position.copy(selected.at);
+        gizmo.root.scale.setScalar(view.handleSize(selected.at));
+        ring.place(selected.circle.x, selected.circle.z, selected.circle.radius);
       }
-      if ((state.frameAllKey ?? 0) !== lastFrameAll) {
-        lastFrameAll = state.frameAllKey ?? 0;
-        frameAllItems(state.items, state.actors ?? [], state.view);
-      }
-      if (state.items !== previousItems) {
-        const live = new Set(state.items.map((item) => item.id));
-        for (const [id, effect] of effects) {
-          if (live.has(id)) continue;
-          stage.scene.remove(effect.group);
-          effect.dispose();
-          effects.delete(id);
-        }
-        for (const id of ways.keys()) if (!live.has(id.slice(0, id.lastIndexOf(" ")))) ways.delete(id);
-        previousItems = state.items;
-      }
-      const actors = state.actors ?? [];
-      if (actors !== previousActors) {
-        const liveActors = new Map(actors.map((a) => [a.id, a.assetId]));
-        for (const [id, rt] of actorRuntimes) {
-          if (liveActors.get(id) !== rt.assetId) {
-            stage.scene.remove(rt.root);
-            rt.dispose();
-            actorRuntimes.delete(id);
-          }
-        }
-        previousActors = actors;
-      }
-      anchorAt(state.frame, anchorPos);
-      stage.anchor.position.copy(anchorPos);
-      stage.anchor.visible = stage.path.visible = state.anchorEnabled;
-      if (state.anchorEnabled) {
-        const p = anchorScreen(),
-          x = Math.round(p.x),
-          y = Math.round(p.y);
-        const inFrame =
-          p.depth > -1 &&
-          p.depth < 1 &&
-          x >= 0 &&
-          x <= width &&
-          y >= 0 &&
-          y <= height;
-        anchorLabel.style.display = inFrame ? "block" : "none";
-        const key = String(x) + "," + String(y);
-        if (host.dataset.anchorScreen !== key) {
-          host.dataset.anchorScreen = key;
-          host.dataset.anchorScreenX = String(x);
-          host.dataset.anchorScreenY = String(y);
-          anchorLabel.style.transform = `translate(${x + 10}px,${y - 17}px)`;
-        }
-        stage.gem.scale.setScalar(snap ? 1.6 : 1);
-        stage.gem.material.color.setHex(snap ? 0xffffff : 0xffd898);
-      } else if (host.dataset.anchorScreen !== undefined) {
-        delete host.dataset.anchorScreen;
-        delete host.dataset.anchorScreenX;
-        delete host.dataset.anchorScreenY;
-        anchorLabel.style.display = "none";
-      }
-
-      stage.floor.setGrid(state.grid);
-      const timeSec = state.frame / FPS;
-      if (nextEnv !== "darkroom") {
-        stageEnvController.update(timeSec + ambientTimeSec, camera);
-      }
-      let gizmoPlaced = false;
-      let ringPlaced = false;
-      const sockets: Array<{ name: string; pos: THREE.Vector3 }> = [];
-      const placeholderPills: PlaceholderPillSpec[] = [];
-
-      // Update all 3D GLB actors & skeletal AnimationMixers BEFORE VFX so bone sockets have exact frame matrices
-      const actorMap = new Map<string, SceneActor>();
-      for (const actor of actors) {
-        actorMap.set(actor.id, actor);
-        let rt = actorRuntimes.get(actor.id);
-        if (!rt) {
-          rt = createActorRuntime(
-            actor.id,
-            actor.assetId,
-            (meta) => latest.current.onActorMeta?.(actor.id, meta),
-            invalidate,
-          );
-          actorRuntimes.set(actor.id, rt);
-          stage.scene.add(rt.root);
-        }
-        rt.update(actor, state.frame);
-        if (actor.visible && rt.unavailable) {
-          const ua = rt.unavailable;
-          placeholderPills.push({
-            key: `actor:${actor.id}`,
-            pos: new THREE.Vector3(actor.x, actor.y + 1.85 * actor.scale, actor.z),
-            name: actor.name,
-            status: ua.label,
-            actionLabel: ua.action === "retry" ? t("重试") : ua.action === "plans" ? t("商业授权") : ua.action === "login" ? t("登录") : null,
-            onAction: () => {
-              if (ua.action === "retry") rt.retry();
-              else if (ua.action === "plans") openPlansDialog();
-              else if (ua.action === "login") openAccountDialog();
-            },
-          });
-        }
-        if (
-          !state.selectedId &&
-          actor.id === state.selectedActorId &&
-          actor.visible
-        ) {
-          stage.gizmo.root.position.copy(rt.root.position);
-          const camDist = camera.position.distanceTo(stage.gizmo.root.position);
-          stage.gizmo.root.scale.setScalar(
-            Math.max(0.75, Math.min(2.2, camDist * 0.088)),
-          );
-          stage.gizmo.root.visible = true;
-          gizmoPlaced = true;
-          const fp = actorFootprint(actor, rt);
-          stage.selRing.place(rt.root.position.x + fp.dx, rt.root.position.z + fp.dz, fp.radius);
-          ringPlaced = true;
-        }
-      }
-
-      /** The ways of the outside points of an effect that actors move, null while one of them cannot be told. */
-      const heldPoints = (item: SceneItem, frame: number): { outside: Record<string, Way> | null; problem?: string } => {
-        const outside: Record<string, Way> = {};
-        for (const { point, actorId, boneName, offset: aside } of item.pointBindings ?? []) {
-          const offset = aside ?? [0, 0, 0];
-          const actor = actorMap.get(actorId), rt = actorRuntimes.get(actorId);
-          if (!actor || !rt) return { outside: null, problem: t("外部点 {point} 关联的角色不存在", { point }) };
-          if (!rt.loaded) return { outside: null }; // The actor itself says what it waits for.
-          const key = JSON.stringify([actorId, boneName, offset, item.startFrame, actor.x, actor.y, actor.z, actor.rotation, actor.scale,
-            actor.clipIndex, actor.speed, actor.loop, actor.startFrame]);
-          const id = `${item.id} ${point}`;
-          let known = ways.get(id);
-          if (known?.key !== key || known.rt !== rt) {
-            if (!rt.placeAt(actor, boneName, offset, item.startFrame))
-              return { outside: null, problem: t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: boneName }) };
-            known = { key, rt, way: wayOf((n) => rt.placeAt(actor, boneName, offset, item.startFrame + n)!) };
-            ways.set(id, known);
-          }
-          // Looking ahead poses the actor at other moments; it goes back to the shown one.
-          known.way(Math.floor(frame) + 2);
-          rt.update(actor, state.frame);
-          outside[point] = known.way;
-        }
-        return { outside };
-      };
-      for (const item of state.items) {
-        if (item.unavailable && !item.vfx) {
-          if (item.visible) {
-            const ua = item.unavailable;
-            const withdrawn = ua.code === "PRESET_WITHDRAWN";
-            const status = withdrawn
-              ? t("已下架")
-              : ua.code === "ONLINE_REQUIRED" || ua.code === "OFFLINE_NOT_CACHED"
-                ? t("需要联网")
-                : ua.code === "AUTH_REQUIRED" || ua.code === "LICENCE_EXPIRED"
-                  ? t("需登录")
-                  : ua.subscriptionLapsed
-                    ? t("订阅已到期")
-                    : t("需要商业授权");
-            const actionKind = withdrawn
-              ? "none"
-              : ua.code === "ONLINE_REQUIRED" || ua.code === "OFFLINE_NOT_CACHED"
-                ? "retry"
-                : ua.code === "AUTH_REQUIRED" || ua.code === "LICENCE_EXPIRED"
-                  ? "login"
-                  : "plans";
-            const assetRef = item.originPreset || ua.assetId || item.assetId;
-            placeholderPills.push({
-              key: `item:${item.id}`,
-              pos: new THREE.Vector3(item.x, item.y + 0.9 * item.scale, item.z),
-              name: item.name,
-              status,
-              actionLabel: actionKind === "none" ? null : actionKind === "retry" ? t("重试") : actionKind === "plans" ? t("商业授权") : t("登录"),
-              onAction: () => {
-                if (actionKind === "none") {
-                  // withdrawn: nothing to do
-                } else if (actionKind === "retry") {
-                  window.dispatchEvent(new CustomEvent("studio-retry-vfx-item", { detail: { itemId: item.id, assetId: assetRef } }));
-                } else if (actionKind === "plans") {
-                  openPlansDialog();
-                } else {
-                  openAccountDialog();
-                }
-              },
-            });
-          }
-          continue;
-        }
-        let effect = effects.get(item.id);
-        if (!effect) {
-          effect = createSceneEffect(invalidate);
-          effects.set(item.id, effect);
-          stage.scene.add(effect.group);
-        }
-        const localFrame =
-          state.replay?.id === item.id
-            ? state.replay.frame
-            : state.frame - item.startFrame;
-        // Where it is held comes first: what an effect leaves behind follows from where it was.
-        let offset: THREE.Vector3 | null = null;
-        if (item.socketBinding) {
-          const boundActor = actorMap.get(item.socketBinding.actorId);
-          const boundRt = actorRuntimes.get(item.socketBinding.actorId);
-          const sampleFrame =
-            item.socketBinding.mode === "detach_at_start"
-              ? item.startFrame
-              : state.frame;
-          if (
-            boundActor &&
-            boundRt?.getSocketWorldPosition(
-              boundActor,
-              item.socketBinding.boneName,
-              item.socketBinding.mode,
-              sampleFrame,
-              socketPos,
-            )
-          )
-            offset = socketPos;
-        } else if (item.anchor === "preview") {
-          offset = anchorPos;
-        }
-        const isSelected = item.id === state.selectedId;
-        const held = heldPoints(item, localFrame);
-        effect.update(item, localFrame, offset, isSelected ? state.soloLayerId ?? null : null, held.outside);
-        if (item.socketBinding && offset && effect.group.visible) {
-          const { boneName, actorId } = item.socketBinding;
-          const showSocket =
-            state.socketMarkers &&
-            (isSelected || (!state.selectedId && actorId === state.selectedActorId));
-          if (showSocket && sockets.every((sk) => sk.name !== boneName)) {
-            sockets.push({ name: boneName, pos: socketPos.clone() });
-          }
-        }
-        if (item.visible && held.problem) {
-          placeholderPills.push({
-            key: `item:${item.id}`,
-            pos: effect.group.position.clone().setY(effect.group.position.y + 0.9 * item.scale),
-            name: item.name,
-            status: held.problem,
-            actionLabel: null,
-            onAction: () => {},
-          });
-        } else if (item.visible && effect.problem) {
-          const failed = effect;
-          placeholderPills.push({
-            key: `item:${item.id}`,
-            pos: effect.group.position.clone().setY(effect.group.position.y + 0.9 * item.scale),
-            name: item.name,
-            status: failed.problem!,
-            actionLabel: t("重试"),
-            onAction: () => failed.retry(),
-          });
-        } else if (item.visible && effect.awaitsGas) {
-          placeholderPills.push({
-            key: `item:${item.id}`,
-            pos: effect.group.position.clone().setY(effect.group.position.y + 0.9 * item.scale),
-            name: item.name,
-            status: t("正在准备气体，第一次模拟需要几秒"),
-            actionLabel: null,
-            onAction: () => {},
-          });
-        }
-
-        if (
-          item.id === state.selectedId &&
-          item.visible
-        ) {
-          stage.gizmo.root.position.copy(effect.group.position);
-          // Scale gizmo gently with camera distance so handles stay comfortable even when zoomed out for comparison
-          const camDist = camera.position.distanceTo(stage.gizmo.root.position);
-          stage.gizmo.root.scale.setScalar(
-            Math.max(0.75, Math.min(2.2, camDist * 0.088)),
-          );
-          stage.gizmo.root.visible = true;
-          gizmoPlaced = true;
-          stage.selRing.place(
-            effect.group.position.x,
-            effect.group.position.z,
-            Math.max(0.35, 0.8 * item.scale),
-          );
-          ringPlaced = true;
-        }
-      }
-
-      if (!gizmoPlaced) stage.gizmo.root.visible = false;
-      if (!ringPlaced) stage.selRing.root.visible = false;
-      placeSocketMarkers(sockets);
-      placePlaceholderPills(placeholderPills);
-
-      stage.scene.updateMatrixWorld(true);
-      readSceneLight(stage.scene);
-      // The camera is thrown only while the picture is drawn, so that the controls keep their own place.
-      thrown.set(0, 0, 0, 0);
-      for (const item of state.items) {
-        const localFrame = state.replay?.id === item.id ? state.replay.frame : state.frame - item.startFrame;
-        effects.get(item.id)?.shake(localFrame, camera.position, thrown);
-      }
-      eyeAt.copy(camera.position);
-      eyeTurn.copy(camera.quaternion);
-      camera.translateX(thrown.x);
-      camera.translateY(thrown.y);
-      camera.rotateZ((thrown.w * Math.PI) / 180);
-      camera.updateMatrixWorld();
-      // A showcase stage draws the frame through its own finish.
-      if (!stageEnvController.render(camera)) output.render(stage.scene, camera);
-      camera.position.copy(eyeAt);
-      camera.quaternion.copy(eyeTurn);
-      camera.updateMatrixWorld();
-      canvas.dataset.renderCount = String(
-        Number(canvas.dataset.renderCount ?? 0) + 1,
-      );
+      anchor.show(frame, anchorEnabled, pointing.snapped, view);
+      labels.placeSockets(socketMarkers ? content.sockets() : []);
+      labels.placeNotices(notices);
+      look.scene.updateMatrixWorld(true);
+      drawSight(shot);
+      canvas.dataset.renderCount = String(Number(canvas.dataset.renderCount ?? 0) + 1);
     }
+
+    const observer = new ResizeObserver(() => resize());
+    function resize() {
+      const bounds = host.getBoundingClientRect(), width = Math.max(1, bounds.width), height = Math.max(1, bounds.height);
+      if (width === view.width && height === view.height) return;
+      view.setSize(width, height);
+      look.setSize(width, height, Math.min(window.devicePixelRatio || 1, 1.75));
+      invalidate();
+    }
+    observer.observe(host);
+    resize();
     invalidate();
 
-    // Smooth ambient atmosphere & orbit camera rAF loop ONLY active in 3D Stage Director modes (darkroom untouched!)
-    let rafId = 0;
-    let lastTickMs = performance.now();
-    const tickAmbient = (now: number) => {
-      if (disposed) return;
-      rafId = requestAnimationFrame(tickAmbient);
-      const dt = Math.min(0.05, Math.max(0, (now - lastTickMs) / 1000));
-      lastTickMs = now;
-      const state = latest.current;
-      const needsOrbit = state.cameraPreset === "orbit" && !userInteracting && !moveDrag;
-      const needsEnvAnim = stageEnvController.animated();
-      if (!needsOrbit && !needsEnvAnim) return;
-
-      if (needsEnvAnim && !state.playing) {
-        ambientTimeSec += dt;
+    /** The picture of the workshop as it is on the canvas, without the marks. */
+    function photograph(maxWidth: number): HTMLCanvasElement | null {
+      marks.visible = false;
+      try {
+        // Right before the canvas is read: the browser clears it as soon as it has shown it.
+        drawSight(null);
+      } finally {
+        marks.visible = true;
       }
-      if (needsOrbit) {
-        const orbitRadius = Math.hypot(5.2, 6.2);
-        orbitAngle += dt * (state.playing ? 0.42 : 0.24);
-        controls.target.set(0, 0.9, 0);
-        camera.position.set(
-          Math.sin(orbitAngle) * orbitRadius,
-          2.8,
-          Math.cos(orbitAngle) * orbitRadius,
-        );
-        controls.update();
-        camera.updateMatrixWorld();
-      }
-      invalidate();
-    };
-    rafId = requestAnimationFrame(tickAmbient);
+      if (!canvas.width || !canvas.height) return null;
+      const scale = Math.min(1, maxWidth / canvas.width);
+      const picture = Object.assign(document.createElement("canvas"), { width: Math.max(64, Math.round(canvas.width * scale)), height: Math.max(64, Math.round(canvas.height * scale)) });
+      picture.getContext("2d")!.drawImage(canvas, 0, 0, picture.width, picture.height);
+      return picture;
+    }
 
-    if (latest.current.captureRef) {
-      latest.current.captureRef.current = async (maxWidth = 960) => {
+    /** The picture of a scene in the size that the stills of the daemon have (core_daemon/scene_design/look.py). */
+    async function develop(maxWidth: number, problems: string[]): Promise<HTMLCanvasElement | null> {
+      const { scene, frame } = latest.current, shot = cameraNow();
+      if (!shot || !scene?.set) return null;
+      const width = Math.min(Math.round(maxWidth), scene.picture.width), height = Math.max(1, Math.round((width * scene.picture.height) / scene.picture.width));
+      const camera = new THREE.PerspectiveCamera(), picture = Object.assign(document.createElement("canvas"), { width, height }), to = picture.getContext("2d")!;
+      putCamera(camera, shot);
+      throwCamera(camera, content.thrown(camera.position));
+      to.putImageData(setLook!.capture(camera, shot.lens, width, height), 0, 0);
+      const ui = scene.interfaces ? interfacesAt(scene.ui, frame, scene.interfaces.documents) : [];
+      if (ui.length) try {
+        // A page cannot photograph itself, so the daemon lays them over the picture, with the same component.
+        const png = await apiBytes("/production/scene/interfaces", post({ ui, frame, picture: picture.toDataURL("image/png") }));
+        to.drawImage(await createImageBitmap(new Blob([png])), 0, 0);
+      } catch (error) {
+        problems.push(t("画面上的界面没有拍进去：{reason}", { reason: said(error) }));
+      }
+      return picture;
+    }
+
+    const { captureRef, controlsRef } = latest.current;
+    if (captureRef)
+      captureRef.current = async (maxWidth = 960) => {
         // The first draw starts loading what was just added.
         if (!disposed) draw();
         const giveUp = performance.now() + CAPTURE_WAIT_MS;
         // At least one turn: a frame that was just set has to reach the stage.
         do await new Promise((resolve) => setTimeout(resolve, 50));
-        while (!disposed && performance.now() < giveUp && [...effects.values()].some((effect) => effect.busy));
+        while (!disposed && performance.now() < giveUp && (latest.current.scene?.pending || content.busy));
         if (disposed) return null;
-        // Render synchronously right before reading the canvas so the WebGL backbuffer is guaranteed fresh
-        draw();
-        const srcW = canvas.width || width;
-        const srcH = canvas.height || height;
-        if (!srcW || !srcH) return null;
-        const scale = Math.min(1, maxWidth / Math.max(srcW, 1));
-        const outW = Math.max(64, Math.round(srcW * scale));
-        const outH = Math.max(64, Math.round(srcH * scale));
-        const off = document.createElement("canvas");
-        off.width = outW;
-        off.height = outH;
-        const octx = off.getContext("2d");
-        if (!octx) return null;
-        octx.drawImage(canvas, 0, 0, outW, outH);
-        return {
-          width: outW,
-          height: outH,
-          imageDataUrl: off.toDataURL("image/png"),
-          problems: latest.current.items.flatMap((item) => {
-            const effect = effects.get(item.id);
-            if (!effect || !item.visible) return [];
-            const reason = effect.busy ? t("还在准备") : effect.problem;
-            return reason ? [`${item.name}: ${reason}`] : [];
-          }),
-        };
+        content.show(shown(), anchor.at(latest.current.frame).toArray());
+        look.scene.updateMatrixWorld(true);
+        const problems = [...content.problems(), ...(latest.current.scene?.problems ?? [])];
+        if (latest.current.scene?.pending) problems.push(t("布景、镜头或界面还没准备好，这张图可能不是场景现在的样子"));
+        const picture = await (setLook ? develop(maxWidth, problems) : photograph(maxWidth));
+        invalidate();
+        return picture && { width: picture.width, height: picture.height, imageDataUrl: picture.toDataURL("image/png"), problems };
       };
-    }
+    if (controlsRef)
+      controlsRef.current = {
+        camera: () => ({ position: view.camera.position.toArray(), target: view.controls.target.toArray(), fov: view.opening }),
+        extent: content.extent,
+      };
     return () => {
       disposed = true;
-      cancelAnimationFrame(rafId);
-      if (latest.current.captureRef) latest.current.captureRef.current = null;
+      if (controlsRef) controlsRef.current = null;
+      if (captureRef) captureRef.current = null;
       requestDraw.current = () => {};
       observer.disconnect();
-      controls.removeEventListener("start", onControlStart);
-      controls.removeEventListener("end", onControlEnd);
-      controls.removeEventListener("change", invalidate);
-      controls.dispose();
       canvas.removeEventListener("webglcontextrestored", invalidate);
-      host.removeEventListener("dragover", dragover);
-      host.removeEventListener("dragleave", dragleave);
-      host.removeEventListener("drop", drop);
-      canvas.removeEventListener("pointerdown", pointerdown, { capture: true });
-      window.removeEventListener("pointermove", pointermove);
-      window.removeEventListener("pointerup", pointerup);
-      window.removeEventListener("pointercancel", finishMoveDrag);
-      window.removeEventListener("studio-presets-changed", onPresetsChanged);
-      for (const entry of pillEls.values()) entry.el.remove();
-      pillEls.clear();
-      for (const effect of effects.values()) effect.dispose();
-      for (const rt of actorRuntimes.values()) rt.dispose();
-      actorRuntimes.clear();
-      stageEnvController.dispose();
-      output.dispose();
-      envRT.dispose();
-      pmrem.dispose();
-      stage.dispose();
-      renderer.dispose();
+      window.removeEventListener("studio-presets-changed", content.retry);
+      for (const part of [pointing, labels, anchor, gizmo, ring, content, look, view, renderer]) part.dispose();
       canvas.remove();
-      anchorLabel.remove();
-      dragHud.remove();
-      for (const el of socketEls) el.remove();
     };
   }, []);
 
+  const over = useMemo(() => scene?.through && scene.interfaces && size.width > 0 && (
+    <Interfaces rows={scene.ui} frame={props.frame} width={size.width} height={size.height} source={scene.interfaces} />
+  ), [scene?.through, scene?.interfaces, scene?.ui, props.frame, size]);
   return (
-    <div
-      ref={container}
-      data-testid="scene-canvas"
-      className="three-viewport"
-      style={{ position: "absolute", inset: 0, overflow: "hidden" }}
-    >
+    <div ref={container} data-testid="scene-canvas" className="three-viewport" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {scene && <div ref={area} className="picture-area">{over}</div>}
       {stageError && (
-        <div
-          className="banner error"
-          role="alert"
-          style={{ position: "absolute", top: 12, left: 12, right: 12, zIndex: 20, pointerEvents: "auto" }}
-        >
+        <div className="banner error" role="alert" style={{ position: "absolute", top: 12, left: 12, right: 12, zIndex: 20, pointerEvents: "auto" }}>
           <span>{stageError}</span>
         </div>
       )}

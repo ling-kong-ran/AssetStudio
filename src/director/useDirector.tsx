@@ -6,13 +6,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
-  type SetStateAction,
 } from "react";
-import { projectDraftKey } from "../projects";
 import {
   ChevronDown,
   ChevronRight,
@@ -35,7 +32,6 @@ import {
   UserCheck,
   Volume2,
   VolumeX,
-  Wand2,
 } from "lucide-react";
 import { openContextMenu } from "../ContextMenu";
 import {
@@ -44,52 +40,43 @@ import {
   getActiveStudioDrag,
   readStudioDrag,
 } from "../studioDragBridge";
-import type { CaptureViewport, DirectorCameraPreset, StageQuality } from "../Viewport";
-import { isShowcase } from "../stageEnvironments";
+import type { CaptureViewport, ViewportControls } from "../Viewport";
 import { sceneAudioEngine } from "../audioEngine";
-import { apiJson, errorCode, errorPayload, post, type PublishTarget } from "../coreApi";
+import { apiJson, post, type PublishTarget } from "../coreApi";
 import { presetAsAsset, isPresetId, type PresetAsset } from "../vfxPresets";
 import { useVfxPresets } from "../useVfxPresets";
 import { presetDescription, presetErrorText, presetName } from "../presets";
 import type { ActorMeta } from "../sceneActors";
-import { FPS, LAST_FRAME } from "../sceneLimits";
+import { generateId, type ActorPatch, type CommandResult, type ItemPatch, type ScenePatch } from "../commandBus";
+import { blank } from "../scene/format";
+import { mmOf } from "../scene/lens";
+import { cutAt, insertAt, reframed, removeShot, shotAt, startShot } from "../scene/shots";
+import { clipOf, readSound, shortName, type LibrarySound } from "../scene/sounds";
+import type { Goal, SceneSounds } from "../scene/useSceneSounds";
+import { poseAt, rounded } from "../scene/track";
+import type { Quality } from "../scene/picture/picture";
+import { useBuiltSet } from "../scene/useBuiltSet";
+import { useInterfaces } from "../scene/useInterfaces";
+import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
 import { chosenWorkflow } from "../workflow/definitions";
-import { foleyActor } from "../sceneFoley";
-import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
-import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
+import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
 import { askWhatToLeaveOut } from "./leaveOut";
-import type { SoundClass, SoundSpec, UnreadableSfx } from "../sfx/model";
+import type { UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
 import { collapseAssetLineages, type ProductionAsset } from "../useProduction";
 import type { useStudio } from "../useStudio";
 import { contentIncludes, formatFixed, tcName, useT } from "../i18n";
 import {
-  BIND_MODE_STORAGE_KEY,
-  BINDING_MODE_OPTIONS,
-  CAMERA_PRESETS,
   DRAG_MIME,
-  ENVIRONMENT_PRESETS,
-  ENV_STORAGE_KEY,
-  QUALITY_STORAGE_KEY,
-  CINEMATIC_STORAGE_KEY,
+  HOLD_MODES,
   RAIL_STORAGE_KEY,
   SECTIONS_STORAGE_KEY,
-  clampFrame,
-  defaultWaveform,
   fNum,
-  formatClock,
-  framesPerLane,
-  inferActorRole,
   isAnimatedModel,
-  parseEnvironmentId,
-  STAGE_ENVIRONMENT_IDS,
-  readSfxEntry,
-  ratioToFrame,
   readStoredMap,
-  sanitizeActorPatch,
-  sanitizeAudioPatch,
-  sanitizeItemPatch,
+  roleOf,
+  timeScale,
   writeStored,
   type AiFrameEditResponse,
   type AssetsTab,
@@ -98,25 +85,14 @@ import {
   type DrawerId,
   type ExportBundleResponse,
   type FrameEditPopover,
+  type HoldMode,
   type InspectorTab,
   type NearbyAttachSuggestion,
-  type SfxLibraryEntry,
-  type StageEnvironmentId,
-  type VfxBindingMode,
+  type StageView,
 } from "./model";
 
 export interface SceneDirectorControlHandle {
   capture: CaptureViewport;
-  applyControl: (command: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; data?: unknown }>;
-}
-
-export interface IncomingSfxPayload {
-  id: string;
-  name: string;
-  url: string;
-  durationSec: number;
-  targetFrame?: number;
-  seq: number;
 }
 
 export interface DirectorInput {
@@ -133,13 +109,21 @@ export interface DirectorInput {
   onRemoveFrameNote: (id: string) => void;
   onNotice?: (msg: string) => void;
   onError?: (msg: string) => void;
-  onOpenTab?: (tab: "model" | "motion" | "vfx" | "sfx") => void;
-  incomingSfx?: IncomingSfxPayload | null;
+  onOpenTab?: (tab: "model" | "motion" | "vfx" | "sfx", assetId?: string) => void;
+  sounds: SceneSounds;
+  /** Shows a run of the sound workshop, where its takes are listened to. */
+  onOpenSoundRun: (runId: string) => void;
   compactSplit: boolean;
   controlRef?: React.MutableRefObject<SceneDirectorControlHandle | null>;
 }
 
 /** State and actions of the scene director. The regions read it through DirectorContext. */
+/** How good the picture of the stage is on this computer; pictures that are kept are always as good as they get. */
+const QUALITY_KEY = "studio-picture-quality";
+function storedQuality(): Quality {
+  try { return localStorage.getItem(QUALITY_KEY) === "fast" ? "fast" : "fine"; } catch { return "fine"; }
+}
+
 export function useDirector(input: DirectorInput) {
   const {
     studio,
@@ -153,55 +137,33 @@ export function useDirector(input: DirectorInput) {
     onNotice,
     onError,
     onOpenTab,
-    incomingSfx,
+    sounds,
     compactSplit,
     controlRef,
   } = input;
   const t = useT();
 
-  /* ---------- stage: environment, camera, guides ---------- */
-  const invalidStoredEnvRef = useRef<string | null>(null);
-  const [environment, setEnvironment] = useState<StageEnvironmentId>(() => {
-    const stored = readStoredMap<string>(projectDraftKey(ENV_STORAGE_KEY), "");
-    if (!stored) return "studio";
-    const parsed = parseEnvironmentId(stored);
-    if (!parsed) {
-      invalidStoredEnvRef.current = stored;
-      return "studio";
-    }
-    return parsed;
-  });
-  useEffect(() => {
-    if (!invalidStoredEnvRef.current) return;
-    const bad = invalidStoredEnvRef.current;
-    invalidStoredEnvRef.current = null;
-    onError?.(
-      t("保存的舞台环境无效：{env}（可选：{allowed}）", {
-        env: bad,
-        allowed: STAGE_ENVIRONMENT_IDS.join(", "),
-      }),
-    );
-  }, [onError, t]);
-  const [stageQuality, setStageQuality] = useState<StageQuality>(() =>
-    readStoredMap<string>(QUALITY_STORAGE_KEY, "high") === "balanced" ? "balanced" : "high",
+  /* ---------- time and cameras ---------- */
+  const time = useMemo(() => timeScale(studio.fps, studio.frames), [studio.fps, studio.frames]);
+  const { track, pending: trackPending, problem: trackProblem, retry: retryTrack } = useTrack({ ...studio, name: studio.sceneTitle });
+  const [stageView, setStageView] = useState<StageView>("shots");
+  const viewControls = useRef<ViewportControls | null>(null);
+  const poseNow = useMemo(() => (track ? poseAt(track, Math.min(track.frames - 1, time.clamp(frame))) : null), [track, time, frame]);
+  const seek = useCallback(
+    (to: number) => {
+      setPlaying(false);
+      setFrame(time.clamp(to));
+    },
+    [setPlaying, setFrame, time],
   );
-  const [stageCinematic, setStageCinematic] = useState<boolean>(() => readStoredMap<boolean>(CINEMATIC_STORAGE_KEY, true) !== false);
-  const [cameraPreset, setCameraPreset] = useState<DirectorCameraPreset>("director");
-  const [cameraPresetSeq, setCameraPresetSeq] = useState(1);
-  const [cinemaMask, setCinemaMask] = useState(true);
-  // Studio keeps the grid on by default; the five showcase stages default to off.
-  const [gridByKind, setGridByKind] = useState({ studio: true, showcase: false });
-  const gridKind = isShowcase(environment) ? "showcase" : "studio";
-  const grid = gridByKind[gridKind];
-  const setGrid = useCallback<Dispatch<SetStateAction<boolean>>>(
-    (next) =>
-      setGridByKind((prev) => ({
-        ...prev,
-        [gridKind]: typeof next === "function" ? next(prev[gridKind]) : next,
-      })),
-    [gridKind],
-  );
-  const [resetKey, setResetKey] = useState(0);
+  const [grid, setGrid] = useState(false);
+  const { built: builtSet, pending: setPending, problem: setProblem, retry: retrySet } = useBuiltSet(studio.set);
+  const { source: interfaces, pending: interfacesPending, problems: interfaceProblems } = useInterfaces(studio.ui);
+  const [quality, setQuality] = useState<Quality>(storedQuality);
+  const changeQuality = useCallback((next: Quality) => {
+    setQuality(next);
+    try { localStorage.setItem(QUALITY_KEY, next); } catch { /* private mode */ }
+  }, []);
   const [frameAllKey, setFrameAllKey] = useState(0);
   const [stageDragActive, setStageDragActive] = useState(false);
   const [audioDropActive, setAudioDropActive] = useState(false);
@@ -221,7 +183,7 @@ export function useDirector(input: DirectorInput) {
   const [inspectorOpen, setInspectorOpen] = useState(!compactSplit);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("inspector");
   const [assetsTab, setAssetsTab] = useState<AssetsTab>("models");
-  const [docDialog, setDocDialog] = useState<"save" | "library" | "history" | null>(null);
+  const [docDialog, setDocDialog] = useState<"save" | "saveAs" | "library" | "history" | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() =>
     readStoredMap<Record<string, boolean>>(SECTIONS_STORAGE_KEY, {}),
   );
@@ -269,40 +231,34 @@ export function useDirector(input: DirectorInput) {
   /* ---------- selection & actor metadata ---------- */
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
   const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
+  const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
+  /** The sound of a row that is to be seen in the inspector; `sound` null begins a new one. */
+  const [soundAsked, setSoundAsked] = useState<{ row: string; sound: string | null } | null>(null);
   const [soloLayer, setSoloLayer] = useState<{ itemId: string; layerId: string } | null>(null);
   const [actorMeta, setActorMeta] = useState<Record<string, ActorMeta>>({});
   const [expandedVfx, setExpandedVfx] = useState<Record<string, boolean>>({});
-  const [bindingModes, setBindingModes] = useState<Record<string, VfxBindingMode>>(() =>
-    readStoredMap<Record<string, VfxBindingMode>>(projectDraftKey(BIND_MODE_STORAGE_KEY), {}),
-  );
-  const [audioLinks, setAudioLinks] = useState<
-    Record<string, { targetKind: "actor" | "vfx"; targetId: string }>
-  >({});
   const [nearbyAttach, setNearbyAttach] = useState<NearbyAttachSuggestion | null>(null);
 
   /* ---------- asset library ---------- */
   const [models, setModels] = useState<ProductionAsset[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
-  const [sfxLibrary, setSfxLibrary] = useState<SfxLibraryEntry[]>([]);
-  const [sfxClasses, setSfxClasses] = useState<SoundClass[]>([]);
-  const foleyCues = studio.audioCues;
+  const [sfxLibrary, setSfxLibrary] = useState<LibrarySound[]>([]);
   const [sfxLoading, setSfxLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [vfxCatFilter, setVfxCatFilter] = useState<"all" | VfxCategory>("all");
 
   /* ---------- async director & export ---------- */
-  const [autoFoleyBusy, setAutoFoleyBusy] = useState(false);
-  const [quickSfxBusy, setQuickSfxBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState<PublishTarget | null>(null);
-  const [exportSceneName, setExportSceneName] = useState(studio.sceneTitle || t("未命名关卡场景"));
+  const [exportSceneName, setExportSceneName] = useState(studio.sceneTitle);
   const [exportResult, setExportResult] = useState<ExportBundleResponse | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
 
   /* ---------- timeline desk ---------- */
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
-  // SPEC §3: the desk is 230 high; on short windows it starts lower so the stage keeps its picture.
+  // High enough for every track at first; on short windows it starts lower so the stage keeps its picture.
   const [timelineHeight, setTimelineHeight] = useState(() =>
-    typeof window !== "undefined" && window.innerHeight < 800 ? 196 : 230,
+    typeof window !== "undefined" && window.innerHeight < 800 ? 206 : 264,
   );
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [draggingClip, setDraggingClip] = useState<DraggingTimelineClip | null>(null);
@@ -310,10 +266,9 @@ export function useDirector(input: DirectorInput) {
   const scrubbingRef = useRef(false);
   const resizingRef = useRef<{ startY: number; startH: number } | null>(null);
 
-  /* ---------- popovers: AI frame edit, inline foley, AI console ---------- */
+  /* ---------- popovers: AI frame edit, a new sound, AI console ---------- */
   const [frameEditPopover, setFrameEditPopover] = useState<FrameEditPopover | null>(null);
-  const [inlineFoleyOpen, setInlineFoleyOpen] = useState(false);
-  const [inlineFoleyPrompt, setInlineFoleyPrompt] = useState("");
+  const [soundBoxOpen, setSoundBoxOpen] = useState(false);
   const [aiConsoleText, setAiConsoleText] = useState("");
   const [aiConsoleBusy, setAiConsoleBusy] = useState(false);
   const [aiConsoleSummary, setAiConsoleSummary] = useState("");
@@ -332,6 +287,10 @@ export function useDirector(input: DirectorInput) {
     [studio.audioClips, selectedAudioId],
   );
 
+  const selectedCue = useMemo(() => studio.audioCues.find((c) => c.id === selectedCueId) ?? null, [studio.audioCues, selectedCueId]);
+
+  const selectedShot = useMemo(() => studio.shots.find((s) => s.id === selectedShotId) ?? null, [studio.shots, selectedShotId]);
+
   // The user's own effects, then the cloud catalogue of finished presets (src/vfxPresets.ts).
   const { presets: vfxPresets } = useVfxPresets();
   const allVfxAssets = useMemo<PresetAsset[]>(
@@ -342,7 +301,7 @@ export function useDirector(input: DirectorInput) {
   const groupedFrameNotes = useMemo(() => {
     const byFrame = new Map<number, FrameNote[]>();
     for (const note of frameNotes) {
-      const f = clampFrame(note.frame);
+      const f = time.clamp(note.frame);
       const bucket = byFrame.get(f);
       if (bucket) bucket.push(note);
       else byFrame.set(f, [note]);
@@ -357,7 +316,7 @@ export function useDirector(input: DirectorInput) {
             : latest.comment;
         return { frame: f, notes, latest, tooltipLines };
       });
-  }, [frameNotes]);
+  }, [frameNotes, time]);
 
   const collapsedModels = useMemo(() => {
     const { heads } = collapseAssetLineages(models, "");
@@ -422,17 +381,8 @@ export function useDirector(input: DirectorInput) {
     [collapsedModels],
   );
 
-  const activeEnvInfo = ENVIRONMENT_PRESETS.find((e) => e.id === environment) ?? ENVIRONMENT_PRESETS[0];
-  const activeCamInfo = CAMERA_PRESETS.find((c) => c.id === cameraPreset) ?? CAMERA_PRESETS[0];
-
-  /* ---------- persistence ---------- */
-  useEffect(() => writeStored(projectDraftKey(ENV_STORAGE_KEY), environment), [environment]);
-  useEffect(() => writeStored(QUALITY_STORAGE_KEY, stageQuality), [stageQuality]);
-  useEffect(() => writeStored(CINEMATIC_STORAGE_KEY, stageCinematic), [stageCinematic]);
-  useEffect(() => writeStored(projectDraftKey(BIND_MODE_STORAGE_KEY), bindingModes), [bindingModes]);
-
   useEffect(() => {
-    setExportSceneName(studio.sceneTitle || t("未命名关卡场景"));
+    setExportSceneName(studio.sceneTitle);
   }, [studio.sceneTitle]);
 
   /* ---------- Escape leaves the assets drawer ---------- */
@@ -462,10 +412,10 @@ export function useDirector(input: DirectorInput) {
     setSfxLoading(true);
     try {
       const res = await apiJson<{ items: Record<string, unknown>[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
-      const parsed: SfxLibraryEntry[] = [], skipped: string[] = [];
+      const parsed: LibrarySound[] = [], skipped: string[] = [];
       for (const raw of res.items) {
         try {
-          parsed.push(readSfxEntry(raw));
+          parsed.push(readSound(raw));
         } catch (err) {
           skipped.push(t("{name}（{reason}）", { name: String(raw.name || raw.id), reason: err instanceof Error ? err.message : String(err) }));
         }
@@ -480,17 +430,6 @@ export function useDirector(input: DirectorInput) {
       onError?.(err instanceof Error ? err.message : t("加载音效库失败"));
     } finally {
       setSfxLoading(false);
-    }
-
-    try {
-      const [classRes, status] = await Promise.all([
-        apiJson<{ classes: SoundClass[] }>("/production/sfx/classes"),
-        apiJson<{ sources?: string[] }>("/production/sfx/status"),
-      ]);
-      setSfxClasses((status.sources ?? []).length ? classRes.classes : []);
-    } catch (err) {
-      setSfxClasses([]);
-      onError?.(err instanceof Error ? err.message : t("加载音效分类失败"));
     }
   }, [onError, onNotice, t]);
 
@@ -525,81 +464,133 @@ export function useDirector(input: DirectorInput) {
     setInspectorTab("inspector");
   }, []);
 
-  const selectVfx = useCallback(
-    (id: string | null) => {
-      studio.select(id);
-      if (id) {
-        setSelectedActorId(null);
-        setSelectedAudioId(null);
-        revealInspector();
-      }
-    },
-    [studio, revealInspector],
-  );
-
-  const selectActor = useCallback(
-    (id: string | null) => {
-      setSelectedActorId(id);
-      if (id) {
-        studio.select(null);
-        setSelectedAudioId(null);
-        revealInspector();
-      }
-    },
-    [studio, revealInspector],
-  );
-
-  const selectAudio = useCallback(
-    (id: string | null) => {
-      setSelectedAudioId(id);
-      if (id) {
-        studio.select(null);
-        setSelectedActorId(null);
-        revealInspector();
-      }
-    },
-    [studio, revealInspector],
-  );
-
-  /* ---------- incoming SFX from the sound workshop ---------- */
-  const lastIncomingSfxSeqRef = useRef<number>(-1);
-  useEffect(() => {
-    if (!incomingSfx || incomingSfx.seq === lastIncomingSfxSeqRef.current) return;
-    lastIncomingSfxSeqRef.current = incomingSfx.seq;
-    const targetFrame = clampFrame(incomingSfx.targetFrame ?? frame);
-    const createdId = studio.addAudio({
-      audioId: incomingSfx.id,
-      name: incomingSfx.name,
-      url: incomingSfx.url,
-      startFrame: targetFrame,
-      durationSec: Math.max(0.25, incomingSfx.durationSec || 1.6),
-      volume: 0.9,
-      muted: false,
-      category: "sfx",
-      waveform: defaultWaveform(incomingSfx.id + incomingSfx.name),
-    });
-    if (createdId) {
-      studio.select(null);
-      setSelectedActorId(null);
-      setSelectedAudioId(createdId);
+  /** The inspector shows this one thing. Without any it shows the scene itself. */
+  const showOnly = useCallback(
+    (one: { item?: string; actor?: string; audio?: string; shot?: string; cue?: string }) => {
+      studio.select(one.item ?? null);
+      setSelectedActorId(one.actor ?? null);
+      setSelectedAudioId(one.audio ?? null);
+      setSelectedShotId(one.shot ?? null);
+      setSelectedCueId(one.cue ?? null);
       revealInspector();
-      void sceneAudioEngine.audition(incomingSfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
-      onNotice?.(t("已将音效「{name}」插入至第 F{frame} 帧", { name: incomingSfx.name, frame: fNum(targetFrame) }));
-    }
-  }, [incomingSfx, frame, studio, onNotice, t, revealInspector]);
+    },
+    [studio, revealInspector],
+  );
+  const selectVfx = useCallback((id: string | null) => (id ? showOnly({ item: id }) : void studio.select(null)), [studio, showOnly]);
+  const selectActor = useCallback((id: string | null) => (id ? showOnly({ actor: id }) : setSelectedActorId(null)), [showOnly]);
+  const selectAudio = useCallback((id: string | null) => (id ? showOnly({ audio: id }) : setSelectedAudioId(null)), [showOnly]);
+  const selectCue = useCallback((id: string | null) => (id ? showOnly({ cue: id }) : setSelectedCueId(null)), [showOnly]);
+  const selectNothing = useCallback(() => showOnly({}), [showOnly]);
+
+  /* ---------- shots ---------- */
+  const told = useCallback(
+    (result: CommandResult) => {
+      if (!result.ok) onError?.(result.error ?? t("场景没有改动。"));
+      return result.ok;
+    },
+    [onError, t],
+  );
+  const changeScene = useCallback((patch: ScenePatch) => told(studio.updateScene(patch)), [studio, told]);
+  const putShots = useCallback((shots: Shot[]) => told(studio.setShots(shots)), [studio, told]);
+  /** Selects a shot. The playhead goes into it, so that the stage shows it. */
+  const selectShot = useCallback(
+    (id: string, shots: Shot[] = studio.shots) => {
+      showOnly({ shot: id });
+      const i = shots.findIndex((shot) => shot.id === id);
+      if (i >= 0 && shotAt(shots, frame) !== i) seek(shots[i].from);
+    },
+    [studio, frame, seek, showOnly],
+  );
+  const trimShot = useCallback((id: string, from: number) => void putShots(startShot(studio.shots, studio.frames, id, from)), [studio, putShots]);
+  const dropShot = useCallback(
+    (id: string) => {
+      if (putShots(removeShot(studio.shots, studio.frames, id))) setSelectedShotId((now) => (now === id ? null : now));
+    },
+    [studio, putShots],
+  );
+  const setNewShot = useCallback(
+    (shots: Shot[] | null, id: string) => {
+      if (!shots) onNotice?.(t("这一帧已经是一个镜头的开头，把播放头移开再试。"));
+      else if (putShots(shots)) selectShot(id, shots);
+    },
+    [putShots, selectShot, onNotice, t],
+  );
+  /** The first number that no shot is called by yet. */
+  const freeName = useCallback(() => {
+    const names = new Set(studio.shots.map((shot) => shot.name));
+    let n = studio.shots.length + 1;
+    while (names.has(String(n))) n++;
+    return String(n);
+  }, [studio.shots]);
+  const cutShot = useCallback(
+    (at = frame) => {
+      const id = `shot-${generateId()}`;
+      setNewShot(cutAt(studio.shots, studio.frames, at, id, freeName()), id);
+    },
+    [studio, frame, freeName, setNewShot],
+  );
+  /** A new shot from a frame on: of everything in the scene, or like another one. */
+  const addShot = useCallback(
+    (at = frame, like: Shot = blank("").shots[0]) => {
+      const { blend: _blend, ...shot } = structuredClone(like), id = `shot-${generateId()}`;
+      setNewShot(insertAt(studio.shots, studio.frames, { ...shot, id, name: freeName(), from: at }), id);
+    },
+    [studio, frame, freeName, setNewShot],
+  );
+  /** Takes an actor or an effect out, and says which shots have lost what they were of. */
+  const remove = useCallback(
+    (kind: "actor" | "item", id: string) => {
+      const result = kind === "actor" ? studio.removeActor(id) : studio.remove(id);
+      const freed = told(result) ? (result.data as { shotsOfAll: string[] }).shotsOfAll : [];
+      if (freed.length) onNotice?.(t("镜头 {names} 的主体没有了，现在拍场景里的全部", { names: freed.join("、") }));
+    },
+    [studio, told, onNotice, t],
+  );
+  const cameraNow = useCallback(() => {
+    const view = viewControls.current?.camera();
+    return view ? rounded(view) : null;
+  }, []);
+  /** The shot at the playhead looks from where the free view does. */
+  const takeView = useCallback(() => {
+    const view = cameraNow();
+    if (!view) return;
+    const at = shotAt(studio.shots, frame), shot = studio.shots[at];
+    const mm = Number(mmOf(view.fov, shot.lens.sensor).toFixed(1));
+    const next: Shot = { ...reframed(shot, { pose: { position: view.position, target: view.target } }), lens: { ...shot.lens, mm } };
+    if (!putShots(studio.shots.map((row, i) => (i === at ? next : row)))) return;
+    setStageView("shots");
+    selectShot(shot.id);
+    onNotice?.(t("镜头「{name}」已经用上当前视角", { name: shot.name }));
+  }, [cameraNow, studio, frame, putShots, selectShot, onNotice, t]);
+
+  /* ---------- place and size of an actor ---------- */
+  /** Puts the lowest point of its pose at this frame on the ground. */
+  const standOnGround = useCallback(
+    (actor: SceneActor) => {
+      const room = viewControls.current?.extent(actor.id, frame);
+      if (room) studio.updateActor(actor.id, { pivot: [actor.pivot[0], room.min[1], actor.pivot[2]], y: 0 });
+    },
+    [studio, frame],
+  );
+  /** Puts its pivot under its middle. It stays where it is seen. */
+  const centrePivot = useCallback(
+    (actor: SceneActor) => {
+      const room = viewControls.current?.extent(actor.id, frame);
+      if (!room) return;
+      const pivot: SceneActor["pivot"] = [(room.min[0] + room.max[0]) / 2, room.min[1], (room.min[2] + room.max[2]) / 2];
+      const [right, up, front] = pivot.map((v, i) => (v - actor.pivot[i]) * actor.scale), a = (actor.rotation * Math.PI) / 180;
+      studio.updateActor(actor.id, {
+        pivot,
+        x: actor.x + right * Math.cos(a) + front * Math.sin(a),
+        y: actor.y + up,
+        z: actor.z - right * Math.sin(a) + front * Math.cos(a),
+      });
+    },
+    [studio, frame],
+  );
 
   const handleActorMeta = useCallback((actorId: string, meta: ActorMeta) => {
     setActorMeta((prev) => ({ ...prev, [actorId]: meta }));
-  }, []);
-
-  const switchCameraPreset = useCallback((preset: DirectorCameraPreset) => {
-    setCameraPreset(preset);
-    setCameraPresetSeq((s) => s + 1);
-  }, []);
-
-  const resetCamera = useCallback(() => {
-    setResetKey((k) => k + 1);
-    setCameraPresetSeq((s) => s + 1);
   }, []);
 
   /* ---------- add assets to the stage ---------- */
@@ -611,7 +602,7 @@ export function useDirector(input: DirectorInput) {
       const createdId = studio.addActor({
         assetId: model.id,
         name: model.name,
-        role: inferActorRole(model),
+        role: roleOf(model),
         x: x ?? defaultX,
         y: 0,
         z: z ?? defaultZ,
@@ -657,40 +648,97 @@ export function useDirector(input: DirectorInput) {
     [studio, allVfxAssets, frame, selectVfx, selectedActor, onNotice, t],
   );
 
+  /* ---------- sounds ---------- */
+  const audition = useCallback(
+    (url: string, volume = 0.9) =>
+      void sceneAudioEngine.audition(url, volume).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))),
+    [onError, t],
+  );
   const addSfxToTimeline = useCallback(
-    (sfx: SfxLibraryEntry, targetFrame?: number) => {
-      const startFrame = clampFrame(targetFrame ?? frame);
-      const createdId = studio.addAudio({
-        audioId: sfx.id,
-        name: sfx.name,
-        url: sfx.url,
-        startFrame,
-        durationSec: sfx.durationSec,
-        volume: 0.9,
-        muted: false,
-        category: sfx.category,
-        prompt: sfx.prompt,
-        waveform: sfx.waveform.length ? sfx.waveform : defaultWaveform(sfx.id + sfx.name),
-      });
+    (sfx: LibrarySound, targetFrame?: number) => {
+      const startFrame = time.clamp(targetFrame ?? frame);
+      const createdId = studio.addAudio({ ...clipOf(sfx), startFrame });
       if (createdId) {
         selectAudio(createdId);
-        void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
+        audition(sfx.url);
         onNotice?.(t("已将音效「{name}」放置在 F{frame}", { name: sfx.name, frame: fNum(startFrame) }));
       }
     },
-    [frame, studio, selectAudio, onNotice, t],
+    [frame, time, studio, selectAudio, audition, onNotice, t],
   );
 
-  /* ---------- bone socket binding (3 modes) ---------- */
+  const settling = useRef(0);
+  /** A change that goes on while a handle is held: it is seen at once and kept as one step when it rests. */
+  const adjust = useCallback(
+    (id: string, patch: ItemPatch | ActorPatch) => {
+      studio.updatePreview(id, patch);
+      clearTimeout(settling.current);
+      settling.current = window.setTimeout(() => void told(studio.commitEdit()), 300);
+    },
+    [studio, told],
+  );
+  const rowOf = useCallback((id: string) => studio.actors.find((a) => a.id === id) ?? studio.items.find((it) => it.id === id), [studio.actors, studio.items]);
+  const putSounds = useCallback((row: string, list: RowSound[]) => adjust(row, { sounds: list.length ? list : null }), [adjust]);
+  /** Shows a sound of a row in the inspector, or begins a new one. */
+  const showSound = useCallback(
+    (row: string, sound: string | null) => {
+      const isActor = studio.actors.some((a) => a.id === row);
+      if (isActor) selectActor(row);
+      else selectVfx(row);
+      setCollapsedSections((prev) => ({ ...prev, [isActor ? "actor.sound" : "vfx.sound"]: false }));
+      setSoundAsked({ row, sound });
+    },
+    [studio.actors, selectActor, selectVfx],
+  );
+  /** Puts a sound of the library where one is missing, or beside those that are there already. */
+  const giveSound = useCallback(
+    (goal: Goal, sfx: LibrarySound) => {
+      if ("cue" in goal) {
+        const cue = studio.audioCues.find((one) => one.id === goal.cue);
+        const createdId = cue && studio.fillAudioCue(cue.id, clipOf(sfx));
+        if (!createdId) return;
+        selectAudio(createdId);
+        onNotice?.(t("已用「{name}」填充 F{frame} 的音效空位", { name: sfx.name, frame: fNum(cue.startFrame) }));
+      } else {
+        putSounds(goal.row, (rowOf(goal.row)?.sounds ?? []).map((one) => (one.id === goal.sound ? { ...one, audioIds: [...new Set([...one.audioIds, sfx.id])] } : one)));
+      }
+      audition(sfx.url);
+    },
+    [studio, selectAudio, putSounds, rowOf, audition, onNotice, t],
+  );
+  /** Marks a frame where a sound is wanted. With `make` it is made from its words and goes there by itself. */
+  const askSound = useCallback(
+    async (words: string, at: number, make: boolean) => {
+      const startFrame = time.clamp(at), request = words.trim();
+      const put = studio.mergeAudioCues([{ startFrame, name: shortName(words), request }]);
+      if (!told(put)) return false;
+      const { id } = (put.data as { cues: SceneAudioCue[] }).cues.find((one) => one.startFrame === startFrame && one.request === request)!;
+      selectCue(id);
+      if (make && !sounds.makingOf({ cue: id })) await sounds.make({ cue: id }, words);
+      return true;
+    },
+    [studio, time, told, selectCue, sounds],
+  );
+  /** What is wanted at an open place. It is named after its words as long as nobody has named it. */
+  const wantAt = useCallback(
+    (cue: SceneAudioCue, request: string) => void told(studio.updateAudioCue(cue.id, { request, ...(cue.name === shortName(cue.request) ? { name: shortName(request) } : {}) })),
+    [studio, told],
+  );
+  const removeClip = useCallback(
+    (clip: SceneAudioClip) => {
+      if (!told(studio.removeAudio(clip.id))) return;
+      setSelectedAudioId((now) => (now === clip.id ? null : now));
+      const row = clip.by && rowOf(clip.by.row);
+      if (row) onNotice?.(t("这一处以后还会回来，它来自「{name}」的声音。不想要的话，到那里去改。", { name: tcName(row.name) }));
+    },
+    [studio, told, rowOf, onNotice, t],
+  );
+
+  /* ---------- effects held by a bone ---------- */
   const applyVfxBinding = useCallback(
-    (itemId: string, actorId: string | null, boneName: string, mode: VfxBindingMode) => {
+    (itemId: string, actorId: string | null, boneName: string, mode: HoldMode) => {
       if (!actorId) {
-        studio.update(itemId, { socketBinding: null as unknown as undefined });
-        setBindingModes((prev) => {
-          const next = { ...prev };
-          delete next[itemId];
-          return next;
-        });
+        studio.update(itemId, { socketBinding: null });
         onNotice?.(t("已解除骨骼挂载，切换为场景独立放置"));
         return;
       }
@@ -705,18 +753,9 @@ export function useDirector(input: DirectorInput) {
         );
         return;
       }
-      const runtimeMode: "follow" | "detach_at_start" = mode === "follow" ? "follow" : "detach_at_start";
-      const patch: Partial<SceneItem> = {
-        socketBinding: { actorId, boneName, mode: runtimeMode },
-        x: 0,
-        y: 0,
-        z: 0,
-      };
-      if (mode === "align_motion_dir" && actor) patch.rotation = actor.rotation;
-      studio.update(itemId, patch);
-      setBindingModes((prev) => ({ ...prev, [itemId]: mode }));
+      studio.update(itemId, { socketBinding: { actorId, boneName, mode }, x: 0, y: 0, z: 0 });
       setNearbyAttach(null);
-      const modeLabel = BINDING_MODE_OPTIONS.find((m) => m.id === mode)?.title ?? mode;
+      const modeLabel = HOLD_MODES.find((m) => m.id === mode)!.title;
       onNotice?.(
         t("已挂载至「{name}」· {bone}（{mode}）", { name: actor?.name ?? t("角色"), bone: boneName, mode: modeLabel }),
       );
@@ -737,6 +776,16 @@ export function useDirector(input: DirectorInput) {
     }
   };
 
+  const dropped = useCallback(
+    (payload: object, take: (sound: LibrarySound) => void) => {
+      try {
+        take(readSound(payload));
+      } catch (err) {
+        onError?.(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [onError],
+  );
   const handleViewportDropAsset = useCallback(
     (rawId: string, x: number, z: number, anchor?: "preview") => {
       setStageDragActive(false);
@@ -767,31 +816,13 @@ export function useDirector(input: DirectorInput) {
       if (rawId.startsWith("__sd_sfx__:")) {
         const sfxId = rawId.slice("__sd_sfx__:".length);
         const found = sfxLibrary.find((s) => s.id === sfxId);
-        if (found) {
-          addSfxToTimeline(found, frame);
-        } else if (cross && cross.kind === "sfx") {
-          if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
-            onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-            return;
-          }
-          addSfxToTimeline(
-            {
-              id: cross.id,
-              name: cross.name,
-              url: cross.url,
-              durationSec: cross.durationSec || 1.6,
-              category: cross.category,
-              prompt: cross.prompt,
-              waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
-            },
-            frame,
-          );
-        }
+        if (found) addSfxToTimeline(found, frame);
+        else if (cross?.kind === "sfx") dropped(cross, (sfx) => addSfxToTimeline(sfx, frame));
         return;
       }
       addVfxToStage(rawId, x, z, anchor);
     },
-    [models, sfxLibrary, frame, studio, selectActor, addModelToStage, addSfxToTimeline, addVfxToStage, refreshSfxLibrary, onNotice, onError, t],
+    [models, sfxLibrary, frame, studio, selectActor, addModelToStage, addSfxToTimeline, addVfxToStage, dropped, onNotice, onError, t],
   );
 
   const handleStageDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
@@ -831,22 +862,7 @@ export function useDirector(input: DirectorInput) {
         } else if (cross.kind === "vfx") {
           addVfxToStage(cross.id, x, z);
         } else if (cross.kind === "sfx") {
-          if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
-            onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-            return;
-          }
-          addSfxToTimeline(
-            {
-              id: cross.id,
-              name: cross.name,
-              url: cross.url,
-              durationSec: cross.durationSec || 1.6,
-              category: cross.category,
-              prompt: cross.prompt,
-              waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
-            },
-            frame,
-          );
+          dropped(cross, (sfx) => addSfxToTimeline(sfx, frame));
         }
         return;
       }
@@ -856,103 +872,41 @@ export function useDirector(input: DirectorInput) {
         if (found) addModelToStage(found, x, z);
       } else if (payload.kind === "vfx") {
         addVfxToStage(payload.id, x, z);
-      } else if (payload.kind === "sfx" && payload.url) {
-        if (payload.category !== "sfx" && payload.category !== "ambient" && payload.category !== "voice") {
-          onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-          return;
-        }
-        addSfxToTimeline(
-          {
-            id: payload.id,
-            name: payload.name,
-            url: payload.url,
-            durationSec: payload.durationSec ?? 1.8,
-            category: payload.category,
-            waveform: payload.waveform ?? defaultWaveform(payload.id + payload.name),
-          },
-          frame,
-        );
+      } else if (payload.kind === "sfx") {
+        dropped(payload, (sfx) => addSfxToTimeline(sfx, frame));
       }
     } catch {
       onError?.(t("拖放数据格式无效，无法添加到场景"));
     }
   };
 
-  const fillCueWithSfx = useCallback(
-    (cue: FoleyCue, sfx: SfxLibraryEntry) => {
-      const createdId = studio.fillAudioCue(cue.id, {
-        audioId: sfx.id,
-        name: sfx.name,
-        url: sfx.url,
-        startFrame: cue.startFrame,
-        durationSec: sfx.durationSec,
-        volume: 0.9,
-        muted: false,
-        category: sfx.category,
-        prompt: sfx.prompt,
-        waveform: sfx.waveform.length ? sfx.waveform : defaultWaveform(sfx.id + sfx.name),
-      });
-      if (createdId) {
-        selectAudio(createdId);
-        void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
-        onNotice?.(t("已用「{name}」填充 F{frame} 的音效空位", { name: sfx.name, frame: fNum(cue.startFrame) }));
-      }
-    },
-    [studio, selectAudio, onNotice, t],
-  );
-
-  const readDroppedSfx = (e: ReactDragEvent<HTMLDivElement>): SfxLibraryEntry | null => {
+  const readDroppedSfx = (e: ReactDragEvent<HTMLElement>): LibrarySound | null => {
     const cross = readStudioDrag(e);
-    if (cross && cross.kind === "sfx") {
+    let sound: LibrarySound | null = null;
+    if (cross?.kind === "sfx") {
       clearActiveStudioDrag();
-      if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
-        onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-        return null;
-      }
-      return {
-        id: cross.id,
-        name: cross.name,
-        url: cross.url,
-        durationSec: cross.durationSec || 1.6,
-        category: cross.category,
-        prompt: cross.prompt,
-        waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
-      };
+      dropped(cross, (sfx) => (sound = sfx));
+      return sound;
     }
     const raw = e.dataTransfer.getData(DRAG_MIME);
     if (!raw) return null;
     try {
       const payload = JSON.parse(raw) as DragPayload;
-      if (payload.kind !== "sfx" || !payload.url) return null;
-      if (payload.category !== "sfx" && payload.category !== "ambient" && payload.category !== "voice") {
-        onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-        return null;
-      }
-      return {
-        id: payload.id,
-        name: payload.name,
-        url: payload.url,
-        durationSec: payload.durationSec ?? 1.8,
-        category: payload.category,
-        waveform: payload.waveform ?? defaultWaveform(payload.id + payload.name),
-      };
+      if (payload.kind === "sfx") dropped(payload, (sfx) => (sound = sfx));
+      return sound;
     } catch {
       onError?.(t("拖放的音效数据格式无效"));
       return null;
     }
   };
+  const carriesSound = (e: ReactDragEvent<HTMLElement>) =>
+    e.dataTransfer.types.includes(DRAG_MIME) || e.dataTransfer.types.includes(STUDIO_DRAG_MIME) || getActiveStudioDrag()?.kind === "sfx";
 
   const handleAudioLaneDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
-    const cross = getActiveStudioDrag();
-    if (
-      e.dataTransfer.types.includes(DRAG_MIME) ||
-      e.dataTransfer.types.includes(STUDIO_DRAG_MIME) ||
-      cross?.kind === "sfx"
-    ) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      setAudioDropActive(true);
-    }
+    if (!carriesSound(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setAudioDropActive(true);
   };
 
   const handleAudioLaneDrop = (e: ReactDragEvent<HTMLDivElement>) => {
@@ -962,272 +916,86 @@ export function useDirector(input: DirectorInput) {
     if (!sfx) return;
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
-    const dropFrame = ratioToFrame((e.clientX - rect.left) / Math.max(1, rect.width));
+    const dropFrame = time.at((e.clientX - rect.left) / Math.max(1, rect.width));
     addSfxToTimeline(sfx, dropFrame);
   };
 
-  const handleCueDragOver = (e: ReactDragEvent<HTMLDivElement>, cueId: string) => {
-    const cross = getActiveStudioDrag();
-    if (
-      e.dataTransfer.types.includes(DRAG_MIME) ||
-      e.dataTransfer.types.includes(STUDIO_DRAG_MIME) ||
-      cross?.kind === "sfx"
-    ) {
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = "copy";
-      setCueDropId(cueId);
-      setAudioDropActive(false);
-    }
+  const handleOpenDragOver = (e: ReactDragEvent<HTMLElement>, key: string) => {
+    if (!carriesSound(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    setCueDropId(key);
+    setAudioDropActive(false);
   };
-
-  const handleCueDragLeave = (cueId: string) => {
-    setCueDropId((cur) => (cur === cueId ? null : cur));
-  };
-
-  const handleCueDrop = (e: ReactDragEvent<HTMLDivElement>, cue: FoleyCue) => {
+  const handleOpenDragLeave = (key: string) => setCueDropId((cur) => (cur === key ? null : cur));
+  const handleOpenDrop = (e: ReactDragEvent<HTMLElement>, goal: Goal) => {
     setCueDropId(null);
     setAudioDropActive(false);
     const sfx = readDroppedSfx(e);
     if (!sfx) return;
     e.preventDefault();
     e.stopPropagation();
-    fillCueWithSfx(cue, sfx);
+    giveSound(goal, sfx);
   };
-
-  /* ---------- AI SFX synthesis & auto-foley ---------- */
-  const generateSingleSfx = useCallback(
-    async (prompt: string, name: string, targetFrame: number, category: AudioCategory = "sfx", durationSec = 1.8, sound?: SoundSpec) => {
-      setQuickSfxBusy(true);
-      try {
-        const res = await apiJson<{ audio: Record<string, unknown> }>(
-          "/production/sfx/synthesize",
-          post(sound
-            ? { soundClass: sound.soundClass, material: sound.material || undefined, weight: sound.weight, name, variations: 1 }
-            : { prompt, name, category, durationSec: category === "ambient" ? durationSec : undefined, variations: 1 }),
-        );
-        const entry = readSfxEntry(res.audio);
-        addSfxToTimeline(entry, targetFrame);
-        void refreshSfxLibrary();
-      } catch (err) {
-        if (errorCode(err) === "SFX_NO_SOURCE") {
-          studio.mergeAudioCues(cuesFrom([{ filled: false, startFrame: targetFrame, soundClass: sound?.soundClass ?? "", name,
-            reason: prompt, unfilledReason: "no_source" }]));
-          onNotice?.(t("还没有可用的音源，已在 F{frame} 标出音效空位", { frame: fNum(targetFrame) }));
-        } else {
-          onError?.(err instanceof Error ? err.message : t("生成音效失败"));
-        }
-      } finally {
-        setQuickSfxBusy(false);
-      }
-    },
-    [addSfxToTimeline, refreshSfxLibrary, studio, onError, onNotice, t],
-  );
-
-  const runAutoFoley = useCallback(
-    async (focusActor?: SceneActor) => {
-      if (autoFoleyBusy) return;
-      setAutoFoleyBusy(true);
-      try {
-        const notes: string[] = [];
-        // One model whose steps cannot be read must not cost the others their sounds: it goes without steps, and is named.
-        const actors = await Promise.all((focusActor ? [focusActor] : studio.actors).map((actor) =>
-          foleyActor(actor, actorMeta[actor.id]?.clips).catch((err) => {
-            notes.push(t("「{name}」的脚步分析失败：{error}", { name: tcName(actor.name), error: err instanceof Error ? err.message : String(err) }));
-            return actor;
-          }),
-        ));
-        type Cue = Record<string, unknown>;
-        const res = await apiJson<{
-          clips: Cue[];
-          summary: string;
-          warnings: string[];
-          cues?: unknown[];
-        }>("/production/sfx/auto-foley", post({
-          name: studio.sceneTitle,
-          fps: FPS,
-          durationFrames: LAST_FRAME + 1,
-          actors,
-          environment,
-          items: focusActor ? [] : studio.items,
-        }));
-        const clipsToAdd: Array<Partial<SceneAudioClip> & { audioId: string; url: string }> = [];
-        let firstUrl = "";
-        for (const raw of res.clips) {
-          const entry = readSfxEntry({ ...raw, id: raw.audioId });
-          const start = typeof raw.startFrame === "number" ? raw.startFrame : focusActor?.startFrame ?? frame;
-          if (start < 0 || start > LAST_FRAME) continue;
-          clipsToAdd.push({
-            audioId: entry.id,
-            name: entry.name,
-            url: entry.url,
-            startFrame: clampFrame(start),
-            durationSec: entry.durationSec,
-            volume: typeof raw.volume === "number" ? raw.volume : 0.9,
-            muted: false,
-            category: entry.category,
-            prompt: entry.prompt,
-            waveform: entry.waveform,
-          });
-          if (!firstUrl) firstUrl = entry.url;
-        }
-        const open = cuesFrom(res.cues);
-        const filled = filledCueKeys(res.cues);
-        if (clipsToAdd.length || open.length || filled.length) {
-          studio.applyFoleyPlan({ clips: clipsToAdd, filledKeys: filled, openCues: open });
-        }
-        if (firstUrl) void sceneAudioEngine.audition(firstUrl, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
-        if (clipsToAdd.length) void refreshSfxLibrary();
-        onNotice?.([res.summary, ...notes, ...res.warnings].join(" · "));
-      } catch (err) {
-        onError?.(err instanceof Error ? err.message : t("自动拟音失败，请检查动作和特效。"));
-      } finally {
-        setAutoFoleyBusy(false);
-      }
-    },
-    [autoFoleyBusy, studio, environment, frame, actorMeta, refreshSfxLibrary, onNotice, onError, t],
-  );
 
   /* ---------- AI frame-targeted director edit ---------- */
   const applyAiFrameEditResult = useCallback(
-    (res: AiFrameEditResponse, targetFrame: number): number => {
+    (res: AiFrameEditResponse): number => {
       let applied = 0;
-      const extractPatch = (entry: Record<string, unknown>): Record<string, unknown> => {
-        if (entry.patch && typeof entry.patch === "object") return entry.patch as Record<string, unknown>;
-        const { id: _ignore, ...flat } = entry;
-        return flat;
+      const done = (result: CommandResult) => {
+        if (!result.ok) throw new Error(result.error ?? t("场景没有改动。"));
+        applied++;
       };
-      if (Array.isArray(res.vfxPatches)) {
-        for (const rawEntry of res.vfxPatches) {
-          const entry = rawEntry as unknown as Record<string, unknown>;
-          const id = typeof entry?.id === "string" ? entry.id : "";
-          if (!id) continue;
-          const rawPatch = { ...extractPatch(entry) };
-          const curItem = studio.items.find((i) => i.id === id);
-          if (typeof rawPatch.intensityMul === "number" && Number.isFinite(rawPatch.intensityMul) && curItem) {
-            rawPatch.intensity = Math.max(0.2, Math.min(3.5, Number((curItem.intensity * rawPatch.intensityMul).toFixed(2))));
-            delete rawPatch.intensityMul;
-          }
-          const clean = sanitizeItemPatch(rawPatch);
-          if (Object.keys(clean).length > 0 && curItem) {
-            studio.update(id, clean);
-            applied++;
-          }
-        }
-      }
-      if (Array.isArray(res.actorPatches)) {
-        for (const rawEntry of res.actorPatches) {
-          const entry = rawEntry as unknown as Record<string, unknown>;
-          const id = typeof entry?.id === "string" ? entry.id : "";
-          if (!id) continue;
-          const clean = sanitizeActorPatch(extractPatch(entry));
-          if (Object.keys(clean).length > 0 && studio.actors.some((a) => a.id === id)) {
-            studio.updateActor(id, clean);
-            applied++;
-          }
-        }
-      }
-      if (Array.isArray(res.audioPatches)) {
-        for (const rawEntry of res.audioPatches) {
-          const entry = rawEntry as unknown as Record<string, unknown>;
-          const id = typeof entry?.id === "string" ? entry.id : "";
-          if (!id) continue;
-          const clean = sanitizeAudioPatch(extractPatch(entry));
-          if (Object.keys(clean).length > 0 && studio.audioClips.some((c) => c.id === id)) {
-            studio.updateAudio(id, clean);
-            applied++;
-          }
-        }
-      }
-      const cues = cuesFrom((res as AiFrameEditResponse & { audioCues?: unknown[] }).audioCues);
-      if (cues.length) {
-        studio.mergeAudioCues(cues);
-        applied += cues.length;
-      }
-      if (Array.isArray(res.audioToAdd)) {
-        let auditioned = false;
-        for (const raw of res.audioToAdd) {
-          const audioId = String(raw.audioId ?? "").trim();
-          const url = String(raw.url ?? (audioId ? `/__studio/api/audio/${encodeURIComponent(audioId)}/file` : ""));
-          if (!audioId || !url) continue;
-          const sf =
-            typeof raw.startFrame === "number" && Number.isFinite(raw.startFrame) ? clampFrame(raw.startFrame) : targetFrame;
-          if (raw.category !== "sfx" && raw.category !== "ambient" && raw.category !== "voice") {
-            throw new Error(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
-          }
-          studio.addAudio({
-            audioId,
-            name: String(raw.name ?? t("F{frame} AI 配音", { frame: String(sf) })),
-            url,
-            startFrame: sf,
-            durationSec:
-              typeof raw.durationSec === "number" && Number.isFinite(raw.durationSec) ? Math.max(0.25, raw.durationSec) : 1.6,
-            volume: typeof raw.volume === "number" ? raw.volume : 0.9,
-            muted: false,
-            category: raw.category,
-            prompt: raw.prompt,
-            waveform: Array.isArray(raw.waveform) && raw.waveform.length > 0 ? raw.waveform : defaultWaveform(audioId),
-          });
-          if (!auditioned) {
-            auditioned = true;
-            void sceneAudioEngine.audition(url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
-          }
-          applied++;
-        }
-      }
+      for (const { id, ...patch } of res.vfxPatches) done(studio.update(id, patch));
+      for (const { id, ...patch } of res.actorPatches) done(studio.updateActor(id, patch));
+      for (const { id, ...patch } of res.audioPatches) done(studio.updateAudio(id, patch));
+      if (res.audioCues.length) done(studio.mergeAudioCues(res.audioCues));
+      res.audioToAdd.forEach(({ id: _id, ...sound }, i) => {
+        if (!studio.addAudio(sound)) throw new Error(t("音效「{name}」没有放上时间轴", { name: String(sound.name ?? sound.audioId) }));
+        if (!i) audition(sound.url);
+        applied++;
+      });
       return applied;
     },
-    [studio, t],
+    [studio, audition, t],
   );
 
-  // An edit that a model planned and whose sound then failed: the same request again goes on with that plan. Planned
-  // once more, it could turn out another edit.
-  const plannedEditRef = useRef<{ request: string; patches: unknown } | null>(null);
   const executeAiFrameEdit = useCallback(
     async (targetFrame: number, instruction: string, alsoRecordNote: boolean, screenshotDataUrl?: string) => {
       const trimmed = instruction.trim();
       if (!trimmed) return null;
-      const request = {
-        frame: targetFrame,
-        instruction: trimmed,
-        environment,
-        actors: studio.actors,
-        items: studio.items,
-        audioClips: studio.audioClips,
-        selectedItemId: studio.selectedId,
-        selectedActorId,
-        selectedAudioId,
-        durationFrames: LAST_FRAME + 1,
-        bindingModes,
-      };
-      const same = JSON.stringify(request);
-      const patches = plannedEditRef.current?.request === same ? plannedEditRef.current.patches : undefined;
-      const res = await apiJson<AiFrameEditResponse>("/production/scene/ai-frame-edit", post({ ...request, patches })).catch((err) => {
-        const planned = errorPayload(err)?.patches;
-        if (planned) plannedEditRef.current = { request: same, patches: planned };
-        throw err;
-      });
-      plannedEditRef.current = null;
-      const count = applyAiFrameEditResult(res, targetFrame);
+      const res = await apiJson<AiFrameEditResponse>(
+        "/production/scene/ai-frame-edit",
+        post({
+          at: targetFrame,
+          instruction: trimmed,
+          fps: studio.fps,
+          frames: studio.frames,
+          actors: studio.actors,
+          items: studio.items,
+          audioClips: studio.audioClips,
+          selectedItemId: studio.selectedId,
+          selectedActorId,
+          selectedAudioId,
+        }),
+      );
+      const count = applyAiFrameEditResult(res);
       if (!count) throw new Error(t("未找到可应用的修改，请重新选择对象。"));
       if (alsoRecordNote) await onAddFrameNote(targetFrame, trimmed, screenshotDataUrl);
-      const summary =
-        res.summary ||
-        res.reply ||
-        (count > 0 ? t("AI 已在 F{frame} 应用 {n} 项修改（支持撤销）", { frame: fNum(targetFrame), n: count }) : t("AI 已分析该帧指令"));
-      onNotice?.(summary);
-      return summary;
+      onNotice?.(res.summary);
+      return res.summary;
     },
     [
       onAddFrameNote,
-      environment,
+      studio.fps,
+      studio.frames,
       studio.actors,
       studio.items,
       studio.audioClips,
       studio.selectedId,
       selectedActorId,
       selectedAudioId,
-      bindingModes,
       applyAiFrameEditResult,
       onNotice,
       t,
@@ -1236,17 +1004,25 @@ export function useDirector(input: DirectorInput) {
 
   const openFrameEditAt = useCallback(
     (targetFrame: number, initialInstruction = "") => {
-      const clamped = clampFrame(targetFrame);
-      setPlaying(false);
-      setFrame(clamped);
-      setInlineFoleyOpen(false);
+      const clamped = time.clamp(targetFrame);
+      seek(clamped);
+      setSoundBoxOpen(false);
       setFrameEditPopover({ frame: clamped, instruction: initialInstruction, busy: false, summary: "" });
       // The picture is taken when the effects of that frame are ready; the note can be written meanwhile.
       void captureRef.current?.(640).then((shot) => {
         if (shot) setFrameEditPopover((open) => (open?.frame === clamped ? { ...open, screenshotDataUrl: shot.imageDataUrl } : open));
-      });
+      }).catch((err: unknown) => onError?.(err instanceof Error ? err.message : t("视口截帧失败")));
     },
-    [setPlaying, setFrame],
+    [onError, seek, t, time],
+  );
+  /** Asks what should be heard at a frame. */
+  const openSoundBox = useCallback(
+    (at: number) => {
+      seek(at);
+      setFrameEditPopover(null);
+      setSoundBoxOpen(true);
+    },
+    [seek],
   );
 
   const runAiConsole = useCallback(async () => {
@@ -1265,6 +1041,16 @@ export function useDirector(input: DirectorInput) {
   }, [executeAiFrameEdit, frame, aiConsoleText, onError, t]);
 
   /* ---------- engine bundle export ---------- */
+  /** What an export or a review is given: the scene as it stands here, under the name typed for it. */
+  const exported = useCallback(
+    (target: PublishTarget, expectedCredits?: number) => ({
+      scene: studio.readWorkspace().scene,
+      name: exportSceneName.trim() || studio.sceneTitle,
+      target,
+      ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
+    }),
+    [studio, exportSceneName],
+  );
   const handleExportBundle = useCallback(
     async (target: PublishTarget, expectedCredits?: number) => {
       if (exportBusy) return;
@@ -1273,22 +1059,7 @@ export function useDirector(input: DirectorInput) {
       try {
         const res = await askWhatToLeaveOut((agreed) => apiJson<ExportBundleResponse>(
           "/production/scene/export-bundle",
-          post({
-            name: exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景"),
-            target,
-            fps: FPS,
-            durationFrames: LAST_FRAME + 1,
-            camera: { preset: cameraPreset },
-            environment,
-            actors: studio.actors,
-            items: studio.items,
-            audioClips: studio.audioClips,
-            audioCues: studio.audioCues,
-            bindingModes,
-            audioLinks,
-            ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
-            ...agreed,
-          }),
+          post({ ...exported(target, expectedCredits), ...agreed }),
         ));
         if (!res) return;
         setExportResult(res);
@@ -1301,43 +1072,22 @@ export function useDirector(input: DirectorInput) {
         setExportBusy(null);
       }
     },
-    [exportBusy, exportSceneName, studio, cameraPreset, environment, bindingModes, audioLinks, onNotice, onError, t],
+    [exportBusy, exported, onNotice, onError, t],
   );
 
   /* The scene workflow samples frames of the current stage for review (frame notes go to the AI frame edit) and then
      exports the same bundle. */
   const handleReviewThenExport = useCallback(
     async (target: PublishTarget, expectedCredits?: number) => {
-      const name = exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景");
+      const asked = exported(target, expectedCredits);
       try {
         const workflow = await chosenWorkflow("scene", "action");
-        await askWhatToLeaveOut((agreed) => startStudioRun(workflow, {
-          name,
-          target,
-          fps: FPS,
-          durationFrames: LAST_FRAME + 1,
-          environment,
-          scene: {
-            name,
-            fps: FPS,
-            durationFrames: LAST_FRAME + 1,
-            camera: { preset: cameraPreset },
-            environment,
-            actors: studio.actors,
-            items: studio.items,
-            audioClips: studio.audioClips,
-            audioCues: studio.audioCues,
-            bindingModes,
-            audioLinks,
-          },
-          ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
-          ...agreed,
-        }, name));
+        await askWhatToLeaveOut((agreed) => startStudioRun(workflow, { ...asked, ...agreed }, asked.name));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       }
     },
-    [exportSceneName, studio, cameraPreset, environment, bindingModes, audioLinks, onError, t],
+    [exported, onError, t],
   );
 
   const exportPathText =
@@ -1365,10 +1115,9 @@ export function useDirector(input: DirectorInput) {
       if (!el) return;
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0) return;
-      setPlaying(false);
-      setFrame(ratioToFrame((clientX - rect.left) / rect.width));
+      seek(time.at((clientX - rect.left) / rect.width));
     },
-    [setFrame, setPlaying],
+    [seek, time],
   );
 
   useEffect(() => {
@@ -1384,8 +1133,8 @@ export function useDirector(input: DirectorInput) {
       }
       if (draggingClip) {
         const dx = e.clientX - draggingClip.startX;
-        const deltaFrames = Math.round((dx / Math.max(1, draggingClip.laneWidth)) * framesPerLane());
-        const nextFrame = clampFrame(draggingClip.initialStartFrame + deltaFrames);
+        const deltaFrames = Math.round((dx / Math.max(1, draggingClip.laneWidth)) * time.span);
+        const nextFrame = time.clamp(draggingClip.initialStartFrame + deltaFrames);
         if (Math.abs(dx) > 3 || nextFrame !== draggingClip.previewStartFrame) {
           setDraggingClip((prev) => (prev ? { ...prev, previewStartFrame: nextFrame, moved: true } : null));
         }
@@ -1402,6 +1151,8 @@ export function useDirector(input: DirectorInput) {
             studio.update(draggingClip.id, { startFrame: draggingClip.previewStartFrame });
           } else if (draggingClip.kind === "audio") {
             studio.updateAudio(draggingClip.id, { startFrame: draggingClip.previewStartFrame });
+          } else {
+            studio.updateAudioCue(draggingClip.id, { startFrame: draggingClip.previewStartFrame });
           }
         }
         setDraggingClip(null);
@@ -1413,11 +1164,11 @@ export function useDirector(input: DirectorInput) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [draggingClip, scrubFromClientX, studio]);
+  }, [draggingClip, scrubFromClientX, studio, time]);
 
   const beginClipDrag = (
     e: ReactPointerEvent<HTMLElement>,
-    kind: "actor" | "vfx" | "audio",
+    kind: DraggingTimelineClip["kind"],
     id: string,
     initialStartFrame: number,
   ) => {
@@ -1427,7 +1178,8 @@ export function useDirector(input: DirectorInput) {
     const laneWidth = lane?.getBoundingClientRect().width ?? 600;
     if (kind === "actor") selectActor(id);
     else if (kind === "vfx") selectVfx(id);
-    else selectAudio(id);
+    else if (kind === "audio") selectAudio(id);
+    else selectCue(id);
     setDraggingClip({ kind, id, initialStartFrame, previewStartFrame: initialStartFrame, startX: e.clientX, laneWidth, moved: false });
   };
 
@@ -1449,10 +1201,14 @@ export function useDirector(input: DirectorInput) {
     return actorId ? actorMeta[actorId]?.bones ?? [] : [];
   }, [selectedItem, actorMeta]);
 
-  const selectedItemBindingMode: VfxBindingMode = useMemo(() => {
-    if (!selectedItem?.socketBinding) return "follow";
-    return bindingModes[selectedItem.id] ?? selectedItem.socketBinding.mode;
-  }, [selectedItem, bindingModes]);
+  const selectedItemHold: HoldMode = selectedItem?.socketBinding?.mode ?? "follow";
+
+  /** Writes the scene back to where it came from. One that is in no library yet is asked for its name. */
+  const save = useCallback(async () => {
+    if (!studio.stored) setDocDialog("save");
+    else if (await studio.saveScene(studio.sceneTitle)) onNotice?.(t("场景已保存"));
+    else setDocDialog("library");
+  }, [studio, onNotice, t]);
 
   /* ---------- context menus ---------- */
   const openActorContextMenu = useCallback(
@@ -1502,6 +1258,9 @@ export function useDirector(input: DirectorInput) {
               loop: actor.loop,
               startFrame: actor.startFrame,
               visible: actor.visible,
+              pivot: actor.pivot,
+              events: actor.events,
+              sounds: actor.sounds,
             });
             if (newId) selectActor(newId);
           },
@@ -1513,10 +1272,9 @@ export function useDirector(input: DirectorInput) {
           onClick: () => studio.updateActor(actor.id, { visible: !actor.visible }),
         },
         {
-          label: t("AI 为此角色自动卡点配音"),
-          icon: <Wand2 size={13} />,
-          disabled: autoFoleyBusy,
-          onClick: () => void runAutoFoley(actor),
+          label: t("给它加一个声音"),
+          icon: <Music size={13} />,
+          onClick: () => showSound(actor.id, null),
         },
         {
           label: t("AI 在起始帧 F{frame} 定点修改", { frame: fNum(actor.startFrame) }),
@@ -1529,13 +1287,13 @@ export function useDirector(input: DirectorInput) {
           icon: <Trash2 size={13} />,
           danger: true,
           onClick: () => {
-            studio.removeActor(actor.id);
+            remove("actor", actor.id);
             if (selectedActorId === actor.id) setSelectedActorId(null);
           },
         },
       ]);
     },
-    [selectActor, revealInspector, frame, studio, onNotice, autoFoleyBusy, runAutoFoley, openFrameEditAt, selectedActorId, t],
+    [selectActor, revealInspector, frame, studio, remove, onNotice, showSound, openFrameEditAt, selectedActorId, t],
   );
 
   const openVfxContextMenu = useCallback(
@@ -1577,7 +1335,7 @@ export function useDirector(input: DirectorInput) {
                 label: t("解除骨骼绑定 ({bone})", { bone: item.socketBinding.boneName }),
                 icon: <Link2 size={13} />,
                 onClick: () => {
-                  studio.update(item.id, { socketBinding: undefined });
+                  studio.update(item.id, { socketBinding: null });
                   onNotice?.(t("已解除「{name}」的骨骼绑定", { name: item.name }));
                 },
               },
@@ -1606,6 +1364,11 @@ export function useDirector(input: DirectorInput) {
           onClick: () => studio.update(item.id, { visible: !item.visible }),
         },
         {
+          label: t("给它加一个声音"),
+          icon: <Music size={13} />,
+          onClick: () => showSound(item.id, null),
+        },
+        {
           label: t("AI 在触发帧 F{frame} 定点优化", { frame: fNum(item.startFrame) }),
           icon: <MessageSquarePlus size={13} />,
           onClick: () => openFrameEditAt(item.startFrame),
@@ -1615,11 +1378,11 @@ export function useDirector(input: DirectorInput) {
           label: t("删除特效"),
           icon: <Trash2 size={13} />,
           danger: true,
-          onClick: () => studio.remove(item.id),
+          onClick: () => remove("item", item.id),
         },
       ]);
     },
-    [selectVfx, revealInspector, studio, frame, expandedVfx, onNotice, openFrameEditAt, t],
+    [selectVfx, revealInspector, studio, selectedActor, remove, frame, expandedVfx, onNotice, showSound, openFrameEditAt, t],
   );
 
   const openAudioContextMenu = useCallback(
@@ -1630,7 +1393,7 @@ export function useDirector(input: DirectorInput) {
         {
           label: t("立即试听"),
           icon: <Play size={13} />,
-          onClick: () => void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))),
+          onClick: () => audition(clip.url, clip.volume),
         },
         {
           label: t("对齐起始帧到播放头 (F{frame})", { frame: fNum(frame) }),
@@ -1648,7 +1411,7 @@ export function useDirector(input: DirectorInput) {
               audioId: clip.audioId,
               name: t("{name} 副本", { name: clip.name }),
               url: clip.url,
-              startFrame: clampFrame(clip.startFrame + 15),
+              startFrame: time.clamp(clip.startFrame + 15),
               durationSec: clip.durationSec,
               volume: clip.volume,
               muted: clip.muted,
@@ -1659,6 +1422,7 @@ export function useDirector(input: DirectorInput) {
             if (newId) selectAudio(newId);
           },
         },
+        ...(clip.by ? [{ label: t("看它来自哪个声音"), icon: <Link2 size={13} />, onClick: () => showSound(clip.by!.row, clip.by!.sound) }] : []),
         { type: "divider" },
         {
           label: clip.muted ? t("取消静音") : t("静音此音轨"),
@@ -1670,14 +1434,11 @@ export function useDirector(input: DirectorInput) {
           label: t("删除音轨"),
           icon: <Trash2 size={13} />,
           danger: true,
-          onClick: () => {
-            studio.removeAudio(clip.id);
-            if (selectedAudioId === clip.id) setSelectedAudioId(null);
-          },
+          onClick: () => removeClip(clip),
         },
       ]);
     },
-    [selectAudio, frame, studio, onNotice, selectedAudioId, t],
+    [selectAudio, frame, time, studio, audition, removeClip, showSound, onNotice, t],
   );
 
   const openRulerContextMenu = useCallback(
@@ -1686,10 +1447,10 @@ export function useDirector(input: DirectorInput) {
       let targetFrame = frame;
       if (el) {
         const rect = el.getBoundingClientRect();
-        if (rect.width > 0) targetFrame = ratioToFrame((e.clientX - rect.left) / rect.width);
+        if (rect.width > 0) targetFrame = time.at((e.clientX - rect.left) / rect.width);
       }
       openContextMenu(e, [
-        { type: "header", label: t("时间轴 · F{frame} ({clock})", { frame: fNum(targetFrame), clock: formatClock(targetFrame) }) },
+        { type: "header", label: t("时间轴 · F{frame} ({clock})", { frame: fNum(targetFrame), clock: time.clock(targetFrame) }) },
         {
           label: t("跳转播放头到 F{frame}", { frame: fNum(targetFrame) }),
           icon: <Crosshair size={13} />,
@@ -1704,13 +1465,9 @@ export function useDirector(input: DirectorInput) {
           onClick: () => openFrameEditAt(targetFrame),
         },
         {
-          label: t("AI 自动卡点配音"),
-          icon: <Wand2 size={13} />,
-          disabled: autoFoleyBusy,
-          onClick: () => {
-            setFrame(targetFrame);
-            void runAutoFoley();
-          },
+          label: t("在 F{frame} 加一个声音…", { frame: fNum(targetFrame) }),
+          icon: <Music size={13} />,
+          onClick: () => openSoundBox(targetFrame),
         },
         { type: "divider" },
         {
@@ -1726,7 +1483,7 @@ export function useDirector(input: DirectorInput) {
         },
       ]);
     },
-    [frame, setPlaying, setFrame, openFrameEditAt, autoFoleyBusy, runAutoFoley, drawer, playing, t],
+    [frame, time, setPlaying, setFrame, openFrameEditAt, openSoundBox, drawer, playing, t],
   );
 
   /** Context menu of a lane at the clicked frame (notes lane, VFX sub-layer). */
@@ -1734,7 +1491,7 @@ export function useDirector(input: DirectorInput) {
     if (!lane) return frame;
     const rect = lane.getBoundingClientRect();
     if (rect.width > 0 && e.clientX >= rect.left && e.clientX <= rect.right) {
-      return ratioToFrame((e.clientX - rect.left) / rect.width);
+      return time.at((e.clientX - rect.left) / rect.width);
     }
     return frame;
   };
@@ -1771,8 +1528,11 @@ export function useDirector(input: DirectorInput) {
       } else if (track === "sfx") {
         openContextMenu(e, [
           { type: "header", label: t("音效波形轨 (Audio/SFX)") },
+          { label: t("在 F{frame} 加一个声音…", { frame: fNum(frame) }), icon: <Music size={13} />, onClick: () => openSoundBox(frame) },
           { label: t("从内容浏览器添加 SFX 音效"), icon: <Plus size={13} />, onClick: () => openAssets("sfx") },
-          { label: t("AI 自动卡点配音"), icon: <Wand2 size={13} />, disabled: autoFoleyBusy, onClick: () => void runAutoFoley() },
+          ...([...studio.actors, ...studio.items].some((row) => row.sounds?.length)
+            ? [{ label: t("重新分配角色和特效的声音"), icon: <RotateCcw size={13} />, onClick: () => sounds.dealAgain() }]
+            : []),
           ...(studio.audioClips.length > 0
             ? [
                 { type: "divider" as const },
@@ -1828,7 +1588,7 @@ export function useDirector(input: DirectorInput) {
         ]);
       }
     },
-    [openAssets, onOpenTab, studio, autoFoleyBusy, runAutoFoley, openFrameEditAt, setPlaying, setFrame, frame, t],
+    [openAssets, onOpenTab, studio, sounds, openSoundBox, openFrameEditAt, setPlaying, setFrame, frame, time, t],
   );
 
   const openNoteMenu = useCallback(
@@ -1887,35 +1647,6 @@ export function useDirector(input: DirectorInput) {
     if (!controlRef) return;
     controlRef.current = {
       capture: (maxWidth = 960) => captureRef.current?.(maxWidth) ?? Promise.resolve(null),
-      applyControl: async (detail) => {
-        const cmdType = String(detail.type ?? "");
-        if (cmdType === "scene.environment") {
-          const mapped = parseEnvironmentId(detail.environment);
-          if (!mapped) {
-            return {
-              ok: false,
-              error: `Unknown scene environment '${String(detail.environment ?? "")}'; expected one of: ${STAGE_ENVIRONMENT_IDS.join(", ")}`,
-            };
-          }
-          setEnvironment(mapped);
-          return { ok: true, data: { environment: mapped } };
-        }
-        if (cmdType === "scene.camera") {
-          const raw = typeof detail.preset === "string" ? detail.preset : "";
-          const allowedCameras = CAMERA_PRESETS.map((c) => c.id);
-          if (!allowedCameras.includes(raw as DirectorCameraPreset)) {
-            return {
-              ok: false,
-              error: `Unknown camera preset '${raw}'; expected one of: ${allowedCameras.join(", ")}`,
-            };
-          }
-          const mapped = raw as DirectorCameraPreset;
-          setCameraPreset(mapped);
-          setCameraPresetSeq((n) => n + 1);
-          return { ok: true, data: { preset: mapped } };
-        }
-        return { ok: false, error: `Unsupported director control command: ${cmdType}` }; // agent-facing text, English per docs/I18N.md
-      },
     };
     return () => {
       controlRef.current = null;
@@ -1925,38 +1656,40 @@ export function useDirector(input: DirectorInput) {
   return {
     ...input,
     t,
+    // time and cameras
+    time, seek, track, trackPending, trackProblem, retryTrack, stageView, setStageView, viewControls, poseNow, cameraNow, takeView,
+    changeScene, remove, putShots, trimShot, dropShot, cutShot, addShot, selectedShotId, selectedShot, selectShot, setSelectedShotId,
+    standOnGround, centrePivot,
     // stage
-    environment, setEnvironment, stageQuality, setStageQuality, stageCinematic, setStageCinematic,
-    cameraPreset, cameraPresetSeq, switchCameraPreset, resetCamera,
-    cinemaMask, setCinemaMask, grid, setGrid, resetKey, frameAllKey, setFrameAllKey,
-    stageDragActive, audioDropActive, setAudioDropActive, cueDropId, captureRef, activeEnvInfo, activeCamInfo,
+    grid, setGrid, builtSet, setPending, setProblem, retrySet, interfaces, interfacesPending, interfaceProblems, quality, changeQuality, frameAllKey, setFrameAllKey, stageDragActive, audioDropActive, setAudioDropActive, cueDropId, captureRef,
     // regions
     railCollapsed, toggleRail, drawer, setDrawer, toggleDrawer, openAssets,
     inspectorOpen, setInspectorOpen, inspectorTab, setInspectorTab, assetsTab, setAssetsTab,
-    docDialog, setDocDialog, collapsedSections, toggleSection,
+    docDialog, setDocDialog, save, collapsedSections, toggleSection,
     // outline & selection
     outlinerOpen, setOutlinerOpen, selectedActorId, setSelectedActorId, selectedAudioId, setSelectedAudioId,
-    soloLayer, setSoloLayer, actorMeta, handleActorMeta, expandedVfx, setExpandedVfx, bindingModes,
-    audioLinks, setAudioLinks, nearbyAttach, setNearbyAttach,
-    selectedItem, selectedActor, selectedAudio, selectVfx, selectActor, selectAudio,
-    selectedItemBoneOptions, selectedItemBindingMode, unboundItems,
+    soloLayer, setSoloLayer, actorMeta, handleActorMeta, expandedVfx, setExpandedVfx,
+    nearbyAttach, setNearbyAttach,
+    selectedItem, selectedActor, selectedAudio, selectVfx, selectActor, selectAudio, selectNothing,
+    selectedItemBoneOptions, selectedItemHold, unboundItems,
     // library
-    models, modelsLoading, sfxLibrary, sfxClasses, sfxLoading, searchQuery, setSearchQuery, foleyCues,
-    removeAudioCue: studio.removeAudioCue, clearAudioCues: studio.clearAudioCues,
+    models, modelsLoading, sfxLibrary, sfxLoading, searchQuery, setSearchQuery,
+    // sounds
+    audition, adjust, putSounds, showSound, soundAsked, setSoundAsked, giveSound, askSound, wantAt, removeClip, rowOf, soundBoxOpen, setSoundBoxOpen, openSoundBox,
+    selectedCue, selectCue, readDroppedSfx, carriesSound,
     vfxCatFilter, setVfxCatFilter, allVfxAssets, collapsedModels, filteredModels, filteredVfx, filteredSfx,
     animatedModelsCount, refreshModels, refreshSfxLibrary,
     // actions
     addModelToStage, addVfxToStage, addSfxToTimeline, applyVfxBinding, startAssetDrag,
     handleViewportDropAsset, handleStageDragOver, handleStageDragLeave, handleStageFallbackDrop,
-    handleAudioLaneDragOver, handleAudioLaneDrop, handleCueDragOver, handleCueDragLeave, handleCueDrop,
-    generateSingleSfx, runAutoFoley,
-    autoFoleyBusy, quickSfxBusy, executeAiFrameEdit, openFrameEditAt,
+    handleAudioLaneDragOver, handleAudioLaneDrop, handleOpenDragOver, handleOpenDragLeave, handleOpenDrop,
+    executeAiFrameEdit, openFrameEditAt,
     // export
     exportBusy, exportSceneName, setExportSceneName, exportResult, exportPathText, copiedPath, copyExportPath,
     handleExportBundle, handleReviewThenExport,
     // AI console & popovers
     aiConsoleText, setAiConsoleText, aiConsoleBusy, aiConsoleSummary, runAiConsole,
-    frameEditPopover, setFrameEditPopover, inlineFoleyOpen, setInlineFoleyOpen, inlineFoleyPrompt, setInlineFoleyPrompt,
+    frameEditPopover, setFrameEditPopover,
     // timeline
     timelineCollapsed, setTimelineCollapsed, timelineHeight, timelineZoom, setTimelineZoom,
     rulerTrackRef, beginScrub, beginTimelineResize, beginClipDrag, clipStart, groupedFrameNotes,

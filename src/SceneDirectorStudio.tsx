@@ -6,7 +6,6 @@ import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import DirectorRail from "./director/DirectorRail";
 import DirectorOutline from "./director/DirectorOutline";
 import DirectorAssets from "./director/DirectorAssets";
-import { DirectorCameraDrawer, DirectorEnvironmentDrawer } from "./director/DirectorPresetDrawers";
 import DirectorStage from "./director/DirectorStage";
 import DirectorInspector from "./director/DirectorInspector";
 import DirectorTimeline from "./director/DirectorTimeline";
@@ -16,14 +15,12 @@ import {
   useDirector,
   useDirectorContext,
   type DirectorInput,
-  type IncomingSfxPayload,
   type SceneDirectorControlHandle,
 } from "./director/useDirector";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import "./sceneDirector.css";
 
-export type { StageEnvironmentId, VfxBindingMode } from "./director/model";
-export type { IncomingSfxPayload, SceneDirectorControlHandle };
+export type { SceneDirectorControlHandle };
 
 export interface SceneDirectorStudioProps extends Omit<DirectorInput, "compactSplit"> {
   /** Compact right-side live stage inside Split View */
@@ -99,16 +96,12 @@ function DirectorWorkspace() {
   const d = useDirectorContext();
   const [scenePrompt, setScenePrompt] = useState("");
   // Full screen owns the status line; in split view the workshop on the left does.
-  const selectedName = d.selectedActor?.name ?? d.selectedItem?.name ?? d.selectedAudio?.name;
+  const selectedName = d.selectedActor?.name ?? d.selectedItem?.name ?? d.selectedAudio?.name ?? d.selectedCue?.name ?? d.selectedShot?.name;
   const drawer =
     d.drawer === "outline" ? (
       <DirectorOutline />
     ) : d.drawer === "assets" ? (
       <DirectorAssets />
-    ) : d.drawer === "environment" ? (
-      <DirectorEnvironmentDrawer />
-    ) : d.drawer === "camera" ? (
-      <DirectorCameraDrawer />
     ) : null;
   const style = {
     "--tl-h": `${d.timelineCollapsed ? 36 : d.timelineHeight}px`,
@@ -136,7 +129,7 @@ function DirectorWorkspace() {
           className="dir-composer"
           workshop="scene"
           ariaLabel={t("场景导演 AI 指令栏")}
-          placeholder={t("告诉 Agent 编排镜头、灯光、角色站位、特效时机或自动配音…")}
+          placeholder={t("告诉 Agent 编排镜头、灯光、角色站位、特效时机或声音…")}
           prompt={scenePrompt}
           onPrompt={setScenePrompt}
           context={{
@@ -144,6 +137,7 @@ function DirectorWorkspace() {
             selectedActorId: d.selectedActor?.id,
             selectedItemId: d.selectedItem?.id,
             selectedAudioId: d.selectedAudio?.id,
+            selectedShotId: d.selectedShot?.id,
             selectedName: selectedName ? tcName(selectedName) : undefined,
           }}
           tags={[
@@ -155,7 +149,7 @@ function DirectorWorkspace() {
               label: t("常用导演指令"),
               items: [
                 { label: t("添加环绕推进镜头"), text: t("为当前场景编排一段带缓入缓出的环绕推进运镜镜头") },
-                { label: t("为动作自动配齐拟音"), text: t("分析当前场景中的角色动作与特效卡点，自动生成并铺好拟音音轨") },
+                { label: t("给动作和特效配齐声音"), text: t("看看当前场景里角色的动作和特效，各自该在什么时候发出什么声音，把缺的声音做出来并配好") },
                 { label: t("强化戏剧氛围布光"), text: t("调整当前场景的环境与主辅光色温对比，突出主体轮廓与戏剧张力") },
               ],
             },

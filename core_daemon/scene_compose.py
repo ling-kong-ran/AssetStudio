@@ -2,24 +2,24 @@
 
 from __future__ import annotations
 
-import json
 import math
-import struct
 import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import media, planner, scene_director, scenes, sfx_engine, vfx_textures
-from .ai import channels
+from . import media, planner, scene_director, scenes, vfx_textures
+from .formats import HEX
 from .i18n import tr
 from .presets import library
+from .scene_design import bounds, schema
+from .sound_design import deal, library as sound_library
 from .store import Problem, Store, inspect_glb_meta
 
 
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
 COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target", "leaveOut"})
-# Nothing here works on these. They go into the scene as they were sent, as when it is saved.
-_AS_SENT = ("defaultName", "audioCues", "customAssets", "selectedId", "bindingModes", "audioLinks")
+# What a request may leave to the scene it starts from (scene_design/blank.json).
+GIVEN = ("fps", "frames", "frame", "ui", "shots", "set", "audioCues")
 # Of a row: for the request alone, or written with the design by whoever opens or stores it.
 _NOT_SENT = frozenset({"prompt", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
 _PREVIEW = ("previewOnly", "previewWatermarked")
@@ -58,42 +58,31 @@ def _rows(params, key, ids, ref, prefix, length, single=None):
             if flag in row and type(row[flag]) is not bool:
                 raise Problem(422, tr("{key} 的 {flag} 应为布尔值。", key=key, flag=flag))
         seen.add(ident)
-        frame = _number(row.get("startFrame", 0), "startFrame", 0, min(length - 1, 179), integer=True)
+        frame = _number(row.get("startFrame", 0), "startFrame", 0, length - 1, integer=True)
         yield {**row, "id": ident, "startFrame": frame}
 
 
 def _base(row, default_name):
+    # The fields of the format that nothing is worked out for go in as they are.
     return {**{key: value for key, value in row.items() if value is not None and key not in _NOT_SENT},
             "id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
             "startFrame": row["startFrame"]}
 
 
-def _spatial(row, name, max_scale):
+def _spatial(row, name):
     return {
         **_base(row, name),
         **{axis: _number(row.get(axis, 0), axis, -1000, 1000) for axis in ("x", "y", "z")},
         "rotation": _number(row.get("rotation", 0), "rotation", -3600, 3600),
-        "scale": _number(row.get("scale", 1), "scale", .05, max_scale),
+        "scale": _number(row.get("scale", 1), "scale", schema.ROW["scale"]["min"], schema.ROW["scale"]["max"]),
         "visible": row.get("visible", True),
     }
 
 
-def _footprint(source) -> float:
-    """Estimate static local XZ bounds from POSITION only, excluding normals and tangents."""
-    # inspect_glb_meta already checked the GLB header, chunk size and embedded buffers.
-    with source.open("rb") as stream:
-        stream.seek(12)
-        length, _ = struct.unpack("<I4s", stream.read(8))
-        doc = json.loads(stream.read(length))
-    radius = 0.0
-    for mesh in doc["meshes"]:
-        for part in mesh["primitives"]:
-            accessor = doc["accessors"][part["attributes"]["POSITION"]]
-            if "min" not in accessor or "max" not in accessor:
-                return 1.0
-            x, z = (max(abs(accessor["min"][i]), abs(accessor["max"][i])) for i in (0, 2))
-            radius = max(radius, math.hypot(x, z))
-    return max(.35, radius)
+def _room(store, actor) -> float:
+    """Metres around the place of an actor that its model takes up."""
+    low, high = bounds.model(store, actor["assetId"]).box()
+    return math.hypot(*(max(abs(low[i] - actor["pivot"][i]), abs(high[i] - actor["pivot"][i])) for i in (0, 2))) * actor["scale"] + .15
 
 
 def _actors(store, rows):
@@ -108,15 +97,8 @@ def _actors(store, rows):
                 meta = inspect_glb_meta(source)
                 if not meta["mesh_count"] and meta["animation_count"] != 1:
                     raise Problem(422, tr("「{name}」无可见模型。纯动作素材需包含单个片段。", name=asset["name"]))
-                # Static mesh bounds are useful for wide props. Animation accessors are in joint space.
-                radius = 1.0
-                if meta["mesh_count"] and not meta["animation_count"] and not meta["joint_count"]:
-                    try:
-                        radius = _footprint(source)
-                    except (IndexError, TypeError, ValueError, KeyError, OverflowError) as exc:
-                        raise Problem(422, tr("无法读取「{name}」的网格尺寸。", name=asset["name"])) from exc
-            cache[aid] = asset, meta, radius
-        asset, meta, radius = cache[aid]
+            cache[aid] = asset, meta
+        asset, meta = cache[aid]
         category = asset["category"]
         role = "prop"
         if (not meta["mesh_count"] or meta["joint_count"] >= 5
@@ -127,35 +109,14 @@ def _actors(store, rows):
         role = row.get("role", role)
         if role not in ("character", "prop", "environment"):
             raise Problem(422, tr("role 需要 character、prop 或 environment。"))
-        events: list[dict[str, Any]] = []
-        raw_events = row.get("events")
-        if raw_events is not None:
-            if not isinstance(raw_events, list):
-                raise Problem(422, tr("角色事件列表必须是数组。"))
-            seen_events: set[str] = set()
-            for ev_i, ev in enumerate(raw_events, 1):
-                if not isinstance(ev, dict):
-                    raise Problem(422, tr("角色第 {index} 个事件必须是对象。", index=ev_i))
-                ev_name = _text(ev.get("name"), "events[].name")[:64]
-                ev_frame = _number(ev.get("frame", 0), "events[].frame", 0, 1000000, integer=True)
-                if ev_name in seen_events:
-                    raise Problem(422, tr("角色事件名称「{name}」重复。", name=ev_name))
-                seen_events.add(ev_name)
-                ev_entry: dict[str, Any] = {"name": ev_name, "frame": ev_frame}
-                if ev.get("socket") is not None:
-                    ev_entry["socket"] = _text(ev.get("socket"), "events[].socket")[:80]
-                events.append(ev_entry)
-        actor_entry = {
-            **_spatial(row, asset["name"], 25), "assetId": aid, "role": role,
-            "clipIndex": _number(row.get("clipIndex", 0), "clipIndex", 0,
-                                 min(64, max(0, meta["animation_count"] - 1)), integer=True),
-            "speed": _number(row.get("speed", 1), "speed", .1, 4),
+        actors.append({
+            **_spatial(row, asset["name"]), "assetId": aid, "role": role,
+            "pivot": row.get("pivot", [0, 0, 0]),
+            "clipIndex": _number(row.get("clipIndex", 0), "clipIndex", 0, max(0, meta["animation_count"] - 1), integer=True),
+            "speed": row.get("speed", 1),
             "loop": row.get("loop", True),
-        }
-        if events:
-            actor_entry["events"] = events
-        actors.append(actor_entry)
-        radii[row["id"]] = radius * actors[-1]["scale"] + .15
+        })
+        radii[row["id"]] = _room(store, actors[-1]) if meta["mesh_count"] else 1.0
 
     # Reserve explicit positions before spacing the rest, even if they came first in the request.
     fixed = sorted((a for a, row in zip(actors, rows) if "x" in row), key=lambda a: a["x"])
@@ -170,7 +131,7 @@ def _actors(store, rows):
                 x = other["x"] + gap
         actor["x"] = round(_number(x, tr("自动站位 x"), -1000, 1000), 5)
         x += radius
-    return actors, radii
+    return actors
 
 
 @contextmanager
@@ -213,7 +174,7 @@ def _nothing_missing(store, rows, opened, target):
     from .vfx import design, gas, native
 
     count = sum(len(_undrawn(row)) for row in rows)
-    if count and not channels.get_active_image_config(store):
+    if count and media.image_route(store) == "default":
         raise vfx_textures.nobody_draws(count)
     gas.check([name for row, found in zip(rows, opened) if found["graph"] is not None and (target in native.TARGETS or _undrawn(row))
                for name in design.to_simulate(found["graph"])], again=True)
@@ -232,7 +193,7 @@ def _make(store, rows, opened, target, keep):
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
                                    points=points, markers=markers)
             del row["prompt"]
-            row.update(assetId="designed." + uuid.uuid4().hex, vfx=design.without_pictures(plan["graph"]),
+            row.update(assetId=found["assetId"], vfx=design.without_pictures(plan["graph"]),
                        **{key: plan[key] for key in ("name", "category", "color") if not row.get(key)})
             keep()
             found["graph"] = design.with_blanks(plan["graph"])
@@ -302,8 +263,8 @@ def _placed(row, opened, actors, fps):
                       "message": tr("「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
                                     id=aid, reason=unavailable["detail"])})
     item = {
-        **_spatial(row, preset["name"], 20), "assetId": aid,
-        "color": row.get("color", preset["color"]),
+        **_spatial(row, preset["name"]), "assetId": aid,
+        **({"color": preset["color"]} if "color" not in row and preset["color"] else {}),
         **({"category": preset["category"]} if preset.get("category") else {}),
         "intensity": _number(row.get("intensity", 1), "intensity", 0, 2),
     }
@@ -313,17 +274,6 @@ def _placed(row, opened, actors, fps):
     if binding is not None:
         if not isinstance(binding, dict) or not any(a["id"] == binding.get("actorId") for a in actors):
             raise Problem(422, tr("「{name}」绑定的角色不存在。", name=item["name"]))
-        mode = binding.get("mode", "follow")
-        if mode not in ("follow", "detach_at_start"):
-            raise Problem(422, tr("特效绑定模式无效。"))
-        item["socketBinding"] = {"actorId": binding["actorId"], "mode": mode,
-                                 "boneName": _text(binding.get("boneName", "Root"), "boneName")}
-    if row.get("pointBindings") is not None:
-        item["pointBindings"] = row["pointBindings"]
-    if row.get("quality") is not None:
-        if row["quality"] not in ("low", "medium", "high"):
-            raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
-        item["quality"] = row["quality"]
     trigger = row.get("triggerEvent")
     if trigger is not None:
         if not isinstance(trigger, dict):
@@ -335,7 +285,7 @@ def _placed(row, opened, actors, fps):
         actor_ev = next((e for e in (target_actor.get("events") or []) if e["name"] == ev_name), None)
         if actor_ev is None:
             raise Problem(422, tr("角色「{actor}」不存在显式事件「{event}」。", actor=target_actor["id"], event=ev_name))
-        scenes.check_fields(trigger, scenes.TRIGGER_FIELDS, "triggerEvent")
+        scenes.check_fields(trigger, frozenset(schema.ITEMS["fields"]["triggerEvent"]["fields"]), "triggerEvent")
         offset = _number(trigger.get("frameOffset", 0), "triggerEvent.frameOffset", -600, 600, integer=True)
         marker = trigger.get("marker")
         before = 0
@@ -362,29 +312,31 @@ def _names(row) -> tuple[list[str], list[str]]:
 
 def _check_words(row) -> None:
     """What can be said about an effect before it is designed."""
-    from .vfx import schema
+    from .vfx import schema as vfx_schema
 
     try:
         planner.validate_prompt(row["prompt"])
     except planner.PlannerValidationError as exc:
         raise Problem(422, exc.user_message, code="VFX_INPUT") from exc
-    if (color := row.get("color")) is not None and not (isinstance(color, str) and schema.HEX.fullmatch(color)):
+    if (color := row.get("color")) is not None and not (isinstance(color, str) and HEX.fullmatch(color)):
         raise Problem(422, tr("颜色格式无效，请使用 #RRGGBB"), code="VFX_INPUT")
     if row.get("category") not in (None, *planner.VFX_PRIMARY_CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(planner.VFX_PRIMARY_CATEGORIES)), code="VFX_INPUT")
     points, markers = _names(row)
-    if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not schema.ID.fullmatch(name)]:
+    if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not vfx_schema.ID.fullmatch(name)]:
         raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
-    if len(points) > schema.MAX_POINTS:
-        raise Problem(422, tr("一个特效最多 {limit} 个外部点，这里绑定了 {count} 个", limit=schema.MAX_POINTS, count=len(points)), code="VFX_INPUT")
+    if len(points) > vfx_schema.MAX_POINTS:
+        raise Problem(422, tr("一个特效最多 {limit} 个外部点，这里绑定了 {count} 个", limit=vfx_schema.MAX_POINTS, count=len(points)), code="VFX_INPUT")
 
 
-def _effects(store, rows, shown, actors, fps, target, keep):
+def _effects(store, rows, shown, scene, target, leave_out, keep):
     """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`).
-    `shown`: the designs of what was placed as a preview, by the id of the row; None for one an agent was not shown."""
+    `shown`: the designs of what was placed as a preview, by the id of the row; None for one an agent was not shown.
+    `scene`: everything else of the scene they go into."""
     from . import vfx_library
-    from .vfx import api as vfx_api, design, gas, item as vfx_item, schema
+    from .vfx import api as vfx_api, design, gas, item as vfx_item, schema as vfx_schema
 
+    actors, fps = scene["actors"], scene["fps"]
     known = {actor["id"] for actor in actors}
 
     def loose_points(item) -> list[str]:
@@ -393,12 +345,12 @@ def _effects(store, rows, shown, actors, fps, target, keep):
         return scene_director.check_point_bindings(item, graph, known)
 
     # Whatever is wrong with a row stops the request before anything is made.
-    opened, closed = [], []
+    opened, placed, closed = [], [], []
     for row in rows:
         if _in_words(row):
             if not row.get("prompt"):
                 raise Problem(422, tr("请写一句话描述要做的特效"), code="VFX_INPUT")
-            found = {"assetId": "", "graph": None, "origin": None, "preset": {"name": _text(row["prompt"], "prompt")[:40], "color": None}}
+            found = {"assetId": "designed." + uuid.uuid4().hex, "graph": None, "origin": None, "preset": {"name": _text(row["prompt"], "prompt")[:40], "color": None}}
         else:
             found = _open(store, row)
             if row.get("vfx") is not None:
@@ -406,17 +358,23 @@ def _effects(store, rows, shown, actors, fps, target, keep):
                 found["graph"] = vfx_api.checked(design.with_blanks(graph) if isinstance(graph, dict) else graph)
                 try:
                     design.to_simulate(found["graph"])  # compiles it, which finds what the format alone does not show
-                except schema.SpecError as exc:
+                except vfx_schema.SpecError as exc:
                     raise vfx_api.refusal(exc) from exc
                 for name in _undrawn(row):
                     vfx_textures.grid_of(found["graph"], name)
         opened.append(found)
-        item = _placed(row, found, actors, fps)[0]
-        loose_points(item)
+        placed.append(_placed(row, found, actors, fps)[0])
+        loose_points(placed[-1])
         if _in_words(row):
             _check_words(row)
         if found.get("closed"):
-            closed.append((item["name"], found["closed"]))
+            closed.append((placed[-1]["name"], found["closed"]))
+    whole = {**scene, "items": placed}
+    scenes.check_scene(whole)
+    for ident in dict.fromkeys(ident for row in (*scene["actors"], *placed) for rule in row.get("sounds") or () for ident in rule["audioIds"]):
+        sound_library.path(store, ident)
+    if target:
+        scene_director.check_complete(whole, target, leave_out)
     if closed and any(_in_words(row) or _undrawn(row) for row in rows):
         raise vfx_library.closed(closed)
     items, notes = [], _make(store, rows, opened, target, keep)
@@ -441,13 +399,13 @@ def _effects(store, rows, shown, actors, fps, target, keep):
 
 def _audio(store, row):
     aid = _text(row.get("audioId"), "audioId")
-    clip = sfx_engine.get_audio(store, aid)
-    sfx_engine.get_audio_file(store, aid)
+    clip = sound_library.get(store, aid)
+    sound_library.path(store, aid)
     category = row.get("category", clip["category"])
-    if category not in sfx_engine.CATEGORIES:
+    if category not in sound_library.CATEGORIES:
         raise Problem(
             422,
-            tr("无效的音频分类：{category}（可选：{allowed}）。", category=str(category), allowed=", ".join(sfx_engine.CATEGORIES)),
+            tr("无效的音频分类：{category}（可选：{allowed}）。", category=str(category), allowed=", ".join(sound_library.CATEGORIES)),
             code="SCENE_INVALID_AUDIO_CATEGORY",
         )
     return {
@@ -467,17 +425,17 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
         raise Problem(422, tr("场景参数必须是对象。"))
     scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
     title = _text(name or params.get("name") or tr("新建场景"), "name")[:80]
-    length = _number(params.get("durationFrames", 180), "durationFrames", 1, 1000000, integer=True)
-    fps = _number(params.get("fps", 30), "fps", 1, 240, integer=True)
-    target = scene_director.export_target(params) if params.get("target") else None
-    actors, radii = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
-    audio = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
-    try:
-        camera = scene_director._camera(params)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise Problem(422, tr("相机参数无效。")) from exc
-    look = {"fps": fps, "durationFrames": length, "camera": camera, "environment": scene_director._environment(params)}
+    scene = schema.blank(name=title, **{key: params[key] for key in (*GIVEN, "customAssets") if params.get(key) is not None})
+    for key in ("fps", "frames"):
+        _number(scene[key], key, schema.FORMAT[key]["min"], schema.FORMAT[key]["max"], integer=True)
+    length = scene["frames"]
+    target = scene_director.export_target(params["target"]) if params.get("target") is not None else None
+    leave_out = scene_director.leave_out(params.get("leaveOut"))
+    scene["actors"] = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
+    scene["audioClips"] = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
     sent = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
+    if not scene["actors"] and not sent and not scene["audioClips"]:
+        raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。"))
     for row in sent:
         if row.get("vfx") is None and not row.get("originPreset"):
             for key in _PREVIEW:  # says something about a design that is not in the row
@@ -486,41 +444,16 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     rows = [_behind_preview(row) for row in sent]
     shown = {row["id"]: row.get("vfx") for row, named in zip(sent, rows) if named is not row}
     scenes.refuse_withheld(rows)
-    if target:
-        scene_director.check_complete({"items": rows, "audioClips": audio, "audioCues": params.get("audioCues")}, target, params.get("leaveOut"))
     kept: dict[str, Any] = {}
     with _handing_back(own, kept):
-        items, notes = _effects(store, rows, shown, actors, fps, target, lambda: keep(own) if keep else None)
-        return _saved(store, params, title, actors, radii, items, notes, audio, look, kept)
+        scene["items"], notes = _effects(store, rows, shown, scene, target, leave_out, lambda: keep(own) if keep else None)
+        return _saved(store, params, scene, notes, target, leave_out, kept)
 
 
-def _saved(store, params, title, actors, radii, items, effect_notes, audio, look, kept) -> dict:
-    camera, length, fps = look["camera"], look["durationFrames"], look["fps"]
-    if not actors and not items and not audio:
-        raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。") +
-                      "".join(" " + n["message"] for n in effect_notes), extra={"effects": effect_notes})
-    if actors and not params.get("camera"):
-        anchors = actors + [item for item in items if not item.get("socketBinding")]
-        center, extent = [], []
-        for axis in ("x", "y", "z"):
-            low = min(a[axis] - radii.get(a["id"], 2) for a in anchors)
-            high = max(a[axis] + radii.get(a["id"], 2) for a in anchors)
-            center.append((low + high) / 2)
-            extent.append((high - low) / 2)
-        x, y, z = (round(v, 5) for v in center)
-        y += .8 if items or any(a["role"] == "character" for a in actors) else .5
-        distance = max(2.8, extent[0] * 1.9, extent[1] * 3.1) + extent[2]
-        camera.update(position=[x, y + distance * .25, z + distance], target=[x, y, z])
-    scene = {
-        "selectedId": items[0]["id"] if items else None, "customAssets": [], **{key: params[key] for key in _AS_SENT if key in params},
-        "name": title, "actors": actors, "items": items, "audioClips": audio, **look,
-    }
-    try:
-        encoded = json.dumps(scene, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
-    except (ValueError, TypeError) as exc:
-        raise Problem(422, tr("场景包含非 JSON 数据。")) from exc
-    if len(encoded) > scenes.MAX_SCENE_JSON_BYTES:
-        raise Problem(413, tr("场景数据超过 16 MiB 上限。"))
+def _saved(store, params, scene, effect_notes, target, leave_out, kept) -> dict:
+    sounds = deal.dealt(store, scene)
+    scene["audioClips"] = sounds["audioClips"]
+    actors, items, audio = scene["actors"], scene["items"], scene["audioClips"]
     ident = "scene-" + uuid.uuid4().hex
     path = store.root / "exports" / "scenes" / (ident + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -528,20 +461,22 @@ def _saved(store, params, title, actors, radii, items, effect_notes, audio, look
     with path.open("xb") as file:
         file.write(scenes.stored_scene_json(scene).encode())
     try:
-        scenes.save_scene(store, scene_id=ident, name=title, scene=scene, description=str(params.get("description", "")))
+        scenes.save_scene(store, scene_id=ident, name=scene["name"], scene=scene, description=str(params.get("description", "")))
     except Exception:
         path.unlink(missing_ok=True)
         raise
     kept["sceneId"] = ident
-    result = {"counts": {"models": len(actors), "vfx": len(items), "audio": len(audio)}, "warnings": []}
-    if params.get("target"):
-        result = scene_director.export_scene_bundle(store, {**scene, **{key: params[key] for key in ("target", "leaveOut") if key in params}})
+    if target:
+        result = scene_director.export_scene_bundle(store, {"scene": scene, "target": target, "leaveOut": leave_out})
+    else:  # an export says itself which sounds are missing
+        result = {"counts": {"models": len(actors), "vfx": len(items), "audio": len(audio)}, "warnings": deal.missing_text(deal.missing(scene))}
+    result["warnings"] += [n["text"] for n in sounds["notes"]]
     # Report unavailable explicit references without substituting an unrelated design.
     result["effects"] = effect_notes
     # The export says some of it already.
     result["warnings"].extend(n["message"] for n in effect_notes if n["message"] not in result["warnings"])
     if not items and not actors:
         result["warnings"].append(tr("仅含声音，场景没有可见模型或特效。"))
-    if fps != 30 or length != 180:
-        result["warnings"].append(tr("导出沿用指定时长和帧率，编辑器时间线固定为 180 帧、30 fps。"))
-    return {**result, "sceneId": ident, "sceneName": title, "scenePath": str(path.resolve())}
+    if params.get("shots") is None:
+        result["warnings"].append(tr("没有给出镜头，场景先用一个对着全部内容的镜头。"))
+    return {**result, "sceneId": ident, "sceneName": scene["name"], "scenePath": str(path.resolve())}

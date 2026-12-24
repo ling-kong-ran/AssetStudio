@@ -10,37 +10,17 @@ import uuid
 from . import turn_work
 from .presets import crypto as preset_crypto, store as preset_store
 from .i18n import tr
+from .scene_design import schema
 from .store import Problem, Store
 
 
 MAX_SCENE_JSON_BYTES = 16 * 1024 * 1024
 
-# The scene contract: the field names of a stored scene and of every request that carries one (export, frame edit,
-# auto-foley, compose, the scene workflow). Each value has one name; a name not listed here is refused, never ignored.
-SCENE_FIELDS = frozenset({
-    "name", "defaultName", "items", "actors", "audioClips", "audioCues", "customAssets", "selectedId",
-    "fps", "durationFrames", "camera", "environment", "bindingModes", "audioLinks",
-})
-_ROW_FIELDS = frozenset({"id", "assetId", "name", "x", "y", "z", "rotation", "scale", "visible", "startFrame",
-                         "durationFrames", "sound"})
-# Starts an effect with an event of an actor. With `marker` that moment of the effect meets the event, else its start.
-TRIGGER_FIELDS = frozenset({"actorId", "eventName", "marker", "frameOffset"})
-# Lets an actor move an outside point of an effect: a bone, or `Root` for the actor itself. `offset` is metres along the
-# axes of that bone, for a place that is no bone, such as the end of something it holds. Without it the point is the bone.
-POINT_BINDING_FIELDS = frozenset({"point", "actorId", "boneName", "offset"})
-ITEM_FIELDS = _ROW_FIELDS | {
-    "category", "color", "tags", "intensity", "anchor", "socketBinding", "pointBindings", "triggerEvent", "quality", "enabled",
-    "description", "vfx", "originPreset", "previewOnly", "previewWatermarked", "unavailable", "vfxProtected", "vfxWithheld",
-}
-ACTOR_FIELDS = _ROW_FIELDS | {
-    "role", "clipIndex", "clipName", "speed", "loop", "events", "surface", "footstepWeight", "contactFrames",
-}
-# Clips planned by auto-foley go into a scene as they are, with where they came from.
-AUDIO_FIELDS = frozenset({
-    "id", "audioId", "name", "url", "startFrame", "durationSec", "volume", "muted", "category", "prompt", "waveform",
-    "linkedTargetId", "linkedTargetName", "reason", "timing", "engine", "soundClass", "material", "weight", "filled", "unfilledReason",
-})
-_ROWS = {"items": ITEM_FIELDS, "actors": ACTOR_FIELDS, "audioClips": AUDIO_FIELDS}
+# The field names of a scene and of every request that carries parts of one (frame edit, compose). The format
+# itself is scene_design/schema.py. Each value has one name; a name not listed here is refused, never ignored.
+SCENE_FIELDS = frozenset(schema.FORMAT)
+ITEM_FIELDS = frozenset(schema.ITEMS["fields"])
+_ROWS = {key: frozenset(schema.FORMAT[key]["fields"]) for key in ("items", "actors", "audioClips")}
 
 
 def check_fields(value: dict, allowed: frozenset[str] | set[str], where: str) -> None:
@@ -67,62 +47,18 @@ def check_scene_fields(scene: dict, *, extra: frozenset[str] | set[str] = frozen
                 check_fields(row, allowed | row_extra, f"{key}[{index}]")
 
 
-ACTOR_ROLES = ("character", "prop", "environment")
-AUDIO_CATEGORIES = ("sfx", "ambient", "voice")
-_ROW_TEXT = {"items": ("id", "assetId"), "actors": ("assetId",), "audioClips": ("audioId", "url")}
-_ROW_ENUM = {"actors": ("role", ACTOR_ROLES), "audioClips": ("category", AUDIO_CATEGORIES)}
+def check_scene(scene) -> None:
+    """A whole scene, as it is stored and exported. Says everything that is wrong with it, each with its place."""
+    wrong = schema.problems(scene)
+    if wrong:
+        raise Problem(422, tr("场景有 {n} 处不符合格式：{list}", n=len(wrong), list="；".join(str(p) for p in wrong[:8])), code="INVALID_SCENE",
+                      extra={"problems": [{"path": p.path, "message": p.message} for p in wrong]})
 
 
-def check_scene_rows(scene: dict) -> None:
-    """What the app needs to open a scene again (src/commandBus.ts): the identity of every row and its fixed choices.
-    Checked when a scene is saved, so that a scene that saves also opens."""
-    for key in _ROWS:
-        rows = scene.get(key)
-        if rows is None:
-            continue
-        if not isinstance(rows, list):
-            raise Problem(422, tr("{where} 需要是列表。", where=key), code="INVALID_SCENE")
-        seen: set[str] = set()
-        for index, row in enumerate(rows):
-            where = f"{key}[{index}]"
-            if not isinstance(row, dict):
-                raise Problem(422, tr("{where} 需要是对象。", where=where), code="INVALID_SCENE")
-            for field in _ROW_TEXT[key]:
-                if not isinstance(row.get(field), str) or not row[field].strip():
-                    raise Problem(422, tr("{where} 缺少 {field}。", where=where, field=field), code="INVALID_SCENE")
-            field, allowed = _ROW_ENUM.get(key, ("", ()))
-            if field and row.get(field) not in allowed:
-                raise Problem(422, tr("{where} 的 {field} 需要是 {allowed} 之一。", where=where, field=field,
-                                      allowed=" / ".join(allowed)), code="INVALID_SCENE")
-            ident = row.get("id")
-            if ident in seen:
-                raise Problem(422, tr("{where} 的 id 重复：{id}。", where=where, id=ident), code="INVALID_SCENE")
-            if ident is not None:
-                seen.add(ident)
-            if key == "items" and row.get("pointBindings") is not None:
-                check_point_rows(row["pointBindings"], f"{where}.pointBindings")
-
-
-def check_point_rows(rows, where: str) -> None:
-    """The shape of the bindings of an effect's outside points. Which points and actors there are is checked with the scene."""
-    if not isinstance(rows, list):
-        raise Problem(422, tr("{where} 需要是列表。", where=where), code="INVALID_SCENE")
-    seen: set[str] = set()
-    for index, row in enumerate(rows):
-        at = f"{where}[{index}]"
-        if not isinstance(row, dict):
-            raise Problem(422, tr("{where} 需要是对象。", where=at), code="INVALID_SCENE")
-        check_fields(row, POINT_BINDING_FIELDS, at)
-        for field in ("point", "actorId", "boneName"):
-            if not isinstance(row.get(field), str) or not row[field].strip():
-                raise Problem(422, tr("{where} 缺少 {field}。", where=at, field=field), code="INVALID_SCENE")
-        if row["point"] in seen:
-            raise Problem(422, tr("{where} 重复绑定了外部点 {point}。", where=at, point=row["point"]), code="INVALID_SCENE")
-        seen.add(row["point"])
-        offset = row.get("offset")
-        if offset is not None and (not isinstance(offset, list) or len(offset) != 3
-                                   or any(type(v) not in (int, float) or not -100 <= v <= 100 for v in offset)):
-            raise Problem(422, tr("{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。", where=at), code="INVALID_SCENE")
+def check_bindings(rows, path: str, actors) -> None:
+    """The `pointBindings` of an item, each to one of these actors."""
+    for wrong in schema.row_problems(rows, {**schema.ITEMS["fields"]["pointBindings"], "optional": False}, path, actors):
+        raise Problem(422, tr("场景有 {n} 处不符合格式：{list}", n=1, list=str(wrong)), code="INVALID_SCENE")
 
 
 def bake_item(item: dict) -> dict:
@@ -366,9 +302,15 @@ def _ensure_schema(db) -> None:
             audio_count INTEGER NOT NULL DEFAULT 0,
             scene_json TEXT NOT NULL,
             created_at REAL NOT NULL,
-            updated_at REAL NOT NULL
+            updated_at REAL NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1,
+            notes_json TEXT NOT NULL DEFAULT '[]'
         )
     """)
+    there = {column[1] for column in db.execute("PRAGMA table_info(unified_scenes)")}
+    for column, kind in (("revision", "INTEGER NOT NULL DEFAULT 1"), ("notes_json", "TEXT NOT NULL DEFAULT '[]'")):
+        if column not in there:
+            db.execute(f"ALTER TABLE unified_scenes ADD COLUMN {column} {kind}")
 
 
 def _summary_row(row) -> dict:
@@ -381,6 +323,7 @@ def _summary_row(row) -> dict:
         "audioCount": row["audio_count"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
+        "revision": row["revision"],
     }
 
 
@@ -391,7 +334,7 @@ def list_scenes(store: Store, *, project: str | None = None) -> list[dict]:
         _ensure_schema(db)
         rows = db.execute(
             """
-            SELECT id, name, description, actor_count, vfx_count, audio_count, created_at, updated_at
+            SELECT id, name, description, actor_count, vfx_count, audio_count, created_at, updated_at, revision
             FROM unified_scenes
             ORDER BY updated_at DESC
             LIMIT 200
@@ -400,23 +343,71 @@ def list_scenes(store: Store, *, project: str | None = None) -> list[dict]:
     return projects.filter_items(store, "scene", [_summary_row(r) for r in rows], project=project)
 
 
+def _current(store: Store, row) -> tuple[dict, list[str]]:
+    """The stored scene in the format of today, and what a person has to know when it had to be converted for that, until
+    somebody saves it. It is converted once; one with a model that cannot be read now is converted again until its size is
+    known."""
+    from .scene_design import convert
+
+    stored = json.loads(row["scene_json"])
+    if not convert.is_old(stored):
+        return stored, json.loads(row["notes_json"])
+    made = convert.upgraded(store, {**stored, "name": row["name"]})
+    if not made.unread:
+        with store.write() as db:
+            db.execute("UPDATE unified_scenes SET scene_json = ?, notes_json = ?, revision = revision + 1 WHERE id = ? AND revision = ?",
+                       (stored_scene_json(made.scene), json.dumps(made.notes, ensure_ascii=False), row["id"], row["revision"]))
+    return made.scene, made.notes
+
+
 def _row(store: Store, scene_id: str):
     with closing(store.connect()) as db:
         _ensure_schema(db)
-        return db.execute("SELECT * FROM unified_scenes WHERE id = ?", (scene_id,)).fetchone()
+        row = db.execute("SELECT * FROM unified_scenes WHERE id = ?", (scene_id,)).fetchone()
+    if row is None:
+        raise Problem(404, tr("找不到指定的已保存场景"))
+    return row
 
 
 def get_scene(store: Store, scene_id: str, *, reveal: bool = False) -> dict:
     """A saved scene. The interface (and daemon code whose result never goes to an agent: `reveal=True`) gets the
     designs of paid presets unsealed with the live grants; every MCP caller, app-started or external, gets the scene
-    with those designs withheld (`vfxWithheld`), and nothing is decrypted for it."""
-    row = _row(store, scene_id)
-    if row is None:
-        raise Problem(404, tr("找不到指定的已保存场景"))
-    out = _summary_row(row)
-    stored = json.loads(row["scene_json"])
-    out["scene"] = redact_paid_vfx(stored) if (called_from_mcp() and not reveal) else _unprotect_scene_for_load(stored)
+    with those designs withheld (`vfxWithheld`), and nothing is decrypted for it. `notes`: what an old scene lost on the
+    way into the format of today, until it is saved."""
+    scene, notes = _current(store, _row(store, scene_id))
+    out = _summary_row(_row(store, scene_id))
+    out["scene"] = redact_paid_vfx(scene) if (called_from_mcp() and not reveal) else _unprotect_scene_for_load(scene)
+    out["notes"] = notes
     return out
+
+
+def models_in_use(store: Store) -> set[str]:
+    """The library models that stand in any saved scene."""
+    with closing(store.connect()) as db:
+        _ensure_schema(db)
+        rows = db.execute("SELECT scene_json FROM unified_scenes").fetchall()
+    return {str(actor.get("assetId")) for row in rows for actor in json.loads(row["scene_json"]).get("actors") or () if isinstance(actor, dict)}
+
+
+def with_sound(store: Store, audio_id: str) -> dict:
+    """`scenes`: the saved scenes that play a sound of the library, on their time line or by a sound of one of their rows.
+    `unreadable`: how many saved scenes cannot be read and may play it too."""
+    with closing(store.connect()) as db:
+        _ensure_schema(db)
+        rows = db.execute("SELECT id, name, scene_json FROM unified_scenes ORDER BY updated_at DESC").fetchall()
+    found, unreadable = [], 0
+    for row in rows:
+        try:
+            scene = json.loads(row["scene_json"])
+            played = {clip.get("audioId") for clip in scene.get("audioClips") or ()}
+            for thing in (*(scene.get("actors") or ()), *(scene.get("items") or ())):
+                played.update(ident for sound in thing.get("sounds") or () for ident in sound["audioIds"])
+        except (ValueError, TypeError, KeyError, AttributeError):
+            unreadable += 1
+            continue
+        if audio_id in played:
+            found.append({"id": row["id"], "name": row["name"]})
+    return {"scenes": found, "unreadable": unreadable}
 
 
 def stored_scene_json(scene: dict) -> str:
@@ -430,47 +421,44 @@ def save_scene(
     name: str,
     scene: dict,
     scene_id: str | None = None,
-    description: str = "",
+    description: str | None = None,
+    revision: int | None = None,
 ) -> dict:
+    """Writes a scene under its own id, or under a new one without `scene_id`. Without a description the one it has stays.
+    `revision` is the one the caller has changed: when somebody else saved in the meantime, nothing is written."""
     clean_name = (name or "").strip()[:80]
     if not clean_name:
         raise Problem(422, tr("请填写场景名称"))
     if not isinstance(scene, dict):
         raise Problem(422, tr("场景数据必须为对象"))
-    check_scene_fields(scene)
-    check_scene_rows(scene)
+    scene = {**scene, "name": clean_name}
+    check_scene(scene)
     ident = (scene_id or "").strip() or f"scene-{uuid.uuid4().hex[:10]}"
-    if existing := _row(store, ident):
-        scene = put_back_withheld(scene, json.loads(existing["scene_json"]))
-    refuse_withheld(scene.get("items"))
+    with closing(store.connect()) as db:
+        _ensure_schema(db)
+        before = db.execute("SELECT scene_json FROM unified_scenes WHERE id = ?", (ident,)).fetchone()
+    if before:
+        scene = put_back_withheld(scene, json.loads(before["scene_json"]))
+    refuse_withheld(scene["items"])
     encoded = stored_scene_json(scene)
     if len(encoded.encode("utf-8")) > MAX_SCENE_JSON_BYTES:
         raise Problem(413, tr("场景数据超过 16 MiB 上限"))
-    actors = scene.get("actors") if isinstance(scene.get("actors"), list) else []
-    items = scene.get("items") if isinstance(scene.get("items"), list) else []
-    audio = scene.get("audioClips") if isinstance(scene.get("audioClips"), list) else []
     now = time.time()
-    with closing(store.connect()) as db:
-        created_at = existing["created_at"] if existing else now
+    with store.write() as db:
+        existing = db.execute("SELECT description, created_at, revision FROM unified_scenes WHERE id = ?", (ident,)).fetchone()
+        if revision is not None and (existing is None or existing["revision"] != revision):
+            raise Problem(409, tr("场景「{name}」在别处被改过或删掉了。另存为新场景，或重新打开它再改。", name=clean_name), code="SCENE_CHANGED")
+        if description is None:
+            description = existing["description"] if existing else ""
         db.execute(
             """
             INSERT OR REPLACE INTO unified_scenes
-            (id, name, description, actor_count, vfx_count, audio_count, scene_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, name, description, actor_count, vfx_count, audio_count, scene_json, created_at, updated_at, revision)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (
-                ident,
-                clean_name,
-                (description or "").strip()[:300],
-                len(actors),
-                len(items),
-                len(audio),
-                encoded,
-                created_at,
-                now,
-            ),
+            (ident, clean_name, description.strip()[:300], len(scene["actors"]), len(scene["items"]), len(scene["audioClips"]),
+             encoded, existing["created_at"] if existing else now, now, existing["revision"] + 1 if existing else 1),
         )
-        db.commit()
     if existing is None:
         from . import projects
         projects.record_item(store, "scene", ident)

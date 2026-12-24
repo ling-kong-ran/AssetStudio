@@ -1,6 +1,7 @@
 import { Fragment, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { AudioWaveform, Box, ChevronDown, Eye, EyeOff, Link2, Plus, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { tcName, useT } from "../i18n";
+import type { SceneAudioClip } from "../types";
 import { useDirectorContext } from "./useDirector";
 
 function OutlineRow({
@@ -92,6 +93,18 @@ export default function DirectorOutline() {
       {visible ? <Eye className="i sm" aria-hidden /> : <EyeOff className="i sm" aria-hidden />}
     </button>
   );
+  const mute = (clips: SceneAudioClip[]) => {
+    const quiet = clips.every((clip) => clip.muted), label = quiet ? t("取消静音") : t("静音");
+    return (
+      <button type="button" className="ibtn cmp" title={label} aria-label={label} aria-pressed={quiet} onClick={() => clips.forEach((clip) => studio.updateAudio(clip.id, { muted: !quiet }))}>
+        {quiet ? <VolumeX className="i sm" aria-hidden /> : <Volume2 className="i sm" aria-hidden />}
+      </button>
+    );
+  };
+  const dealt = [...studio.actors, ...studio.items].flatMap((row) => (row.sounds ?? []).flatMap((sound) => {
+    const clips = studio.audioClips.filter(({ by }) => by?.row === row.id && by.sound === sound.id);
+    return clips.length ? [{ row, sound, clips }] : [];
+  }));
   return (
     <section className="plate drawer outline" aria-label={t("大纲")}>
       <div className="plate-head">
@@ -168,7 +181,7 @@ export default function DirectorOutline() {
           onToggle={() => d.setOutlinerOpen((p) => ({ ...p, audio: !p.audio }))}
           empty={t("暂无同步音效")}
         >
-          {studio.audioClips.map((clip) => (
+          {studio.audioClips.filter((clip) => !clip.by).map((clip) => (
             <OutlineRow
               key={clip.id}
               selected={d.selectedAudioId === clip.id}
@@ -177,30 +190,33 @@ export default function DirectorOutline() {
               name={tcName(clip.name)}
               onSelect={() => d.selectAudio(clip.id)}
               onContextMenu={(e) => d.openAudioContextMenu(e, clip)}
-              trail={
-                <button
-                  type="button"
-                  className="ibtn cmp"
-                  onClick={() => studio.updateAudio(clip.id, { muted: !clip.muted })}
-                  title={clip.muted ? t("取消静音") : t("静音")}
-                  aria-label={clip.muted ? t("取消静音") : t("静音")}
-                  aria-pressed={clip.muted}
-                >
-                  {clip.muted ? <VolumeX className="i sm" aria-hidden /> : <Volume2 className="i sm" aria-hidden />}
-                </button>
-              }
+              trail={mute([clip])}
+            />
+          ))}
+          {/* Many clips can come from one sound of an actor or effect: they are one line. */}
+          {dealt.map(({ row, sound, clips }) => (
+            <OutlineRow
+              key={`${row.id} ${sound.id}`}
+              selected={clips.some((clip) => clip.id === d.selectedAudioId)}
+              hidden={clips.every((clip) => clip.muted)}
+              icon={<Link2 className="i g-sfx" aria-hidden />}
+              name={`${tcName(row.name)} · ${tcName(sound.name ?? clips[0].name)}`}
+              tag={clips.length > 1 ? <span className="tag num">×{clips.length}</span> : undefined}
+              onSelect={() => d.showSound(row.id, sound.id)}
+              onContextMenu={(e) => d.openAudioContextMenu(e, clips[0])}
+              trail={mute(clips)}
             />
           ))}
         </Group>
       </div>
       <div className="outline-foot">
         <div className="kv">
-          <span>{t("环境")}</span>
-          <b>{d.activeEnvInfo.label}</b>
+          <span>{t("片长")}</span>
+          <b className="num">{d.time.clock(d.time.last)}</b>
         </div>
         <div className="kv">
           <span>{t("镜头")}</span>
-          <b className="num">{d.activeCamInfo.readout}</b>
+          <b className="num">{studio.shots.length}</b>
         </div>
       </div>
     </section>

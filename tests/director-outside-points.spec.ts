@@ -34,7 +34,7 @@ test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角�
   /** The effect as the draft keeps it. */
   const item = async () => {
     const draft = await page.evaluate((key) => localStorage.getItem(key)!, DRAFT);
-    return new WorkspaceBus({ getItem: () => draft, setItem: () => {} }).readWorkspace().items.find((i) => i.id === effect);
+    return new WorkspaceBus({ getItem: () => draft, setItem: () => {} }).readWorkspace().scene.items.find((i) => i.id === effect);
   };
   await page.setViewportSize({ width: 1440, height: 800 });
   await openDirector(page);

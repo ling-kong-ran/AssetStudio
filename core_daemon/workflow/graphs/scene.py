@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from functools import partial
 from types import ModuleType
 from typing import Any, Callable
 
-from ... import scene_director, scenes
+from ... import scene_compose, scene_director, scenes
 from ...i18n import tr
+from ...scene_design import schema
+from ...sound_design import library as sounds
 from ...store import Problem
 from .. import registry
 from ..scene_steps import steps
@@ -26,11 +29,12 @@ EVERY_STOPS = frozenset({"compose", "review", "export"})
 
 _COMPOSE_LIST_KEYS = ("actors", "assetIds", "items", "vfxIds", "audioClips", "audioIds")
 _COMPOSE_SINGLE_KEYS = ("assetId", "audioId")
+# What only a new scene takes: a saved one or one given whole has its own.
+_NEW_ONLY = (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, *scene_compose.GIVEN)
 # `prompt` and `imageBase64` come with every start request of the app (src/workflow/start.ts); this workflow has no use
 # for them.
 _INPUT_FIELDS = frozenset({
-    *_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, "name", "description", "target", "sceneId", "scene", "fps",
-    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "leaveOut", "prompt", "imageBase64",
+    *_NEW_ONLY, "name", "description", "target", "sceneId", "scene", "sampleFrames", "expectedCredits", "leaveOut", "prompt", "imageBase64",
 })
 
 
@@ -138,10 +142,29 @@ def _positive_int(raw: Any, field: str, low: int, high: int) -> int:
     return raw
 
 
+def _as_request(raw: dict[str, Any]) -> dict[str, Any]:
+    """The input of an earlier run as a request again."""
+    given = {**raw, **raw.get("composeParams", {})}
+    return {key: value for key, value in given.items() if key not in ("sourceMode", "composeParams") and value not in (None, [])}
+
+
+def _check_named(store: Any, data: dict[str, Any]) -> None:
+    """The models and sounds a new scene is made of are in the library."""
+    for rows, ids, ref, find in (("actors", "assetIds", "assetId", store.asset), ("audioClips", "audioIds", "audioId", partial(sounds.get, store))):
+        for ident in [*(row.get(ref) for row in data.get(rows) or () if isinstance(row, dict)), *(data.get(ids) or ()), data.get(ref)]:
+            if isinstance(ident, str) and ident.strip():  # the step says what is wrong with any other
+                try:
+                    find(ident.strip())
+                except Problem as exc:
+                    raise _fail(str(exc)) from exc
+
+
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate and normalize the input of `POST /workflow/runs` for the `scene` domain."""
     if not isinstance(raw, dict):
         raise _fail(tr("场景工作流输入必须是对象"))
+    if "sourceMode" in raw and isinstance(raw.get("composeParams", {}), dict):
+        raw = _as_request(raw)
     data = dict(raw)
     try:
         scenes.check_fields(data, _INPUT_FIELDS, "input")
@@ -160,15 +183,19 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     raw_scene = data.get("scene")
     if raw_scene is not None and not isinstance(raw_scene, dict):
         raise _fail(tr("场景数据必须为对象"))
+    name = str(data.get("name") or "").strip()[:80]
     if raw_scene is not None:
+        raw_scene = {**raw_scene, **({"name": name} if name else {})}
         try:
-            scenes.check_scene_fields(raw_scene)
-            # The compose step numbers rows without an id. Whatever else the app needs to open the scene is asked for now.
-            scenes.check_scene_rows({**raw_scene, **{
-                key: [{"id": f"{key}_{index}", **row} if isinstance(row, dict) else row for index, row in enumerate(raw_scene[key])]
-                for key in ("items", "actors", "audioClips") if isinstance(raw_scene.get(key), list)}})
+            scenes.check_scene(raw_scene)
         except Problem as exc:
             raise _fail(str(exc)) from exc
+    if raw_scene is not None and scene_id is not None:
+        raise _fail(tr("请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID），二选一。"))
+    if raw_scene is not None or scene_id is not None:
+        given = [key for key in _NEW_ONLY if data.get(key) is not None]
+        if given:
+            raise _fail(tr("已经给出了场景，不能再给 {fields}。", fields=", ".join(given)))
 
     for key in _COMPOSE_LIST_KEYS:
         if key in data and data[key] is not None and not isinstance(data[key], list):
@@ -177,24 +204,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     has_compose = any(bool(data.get(k)) for k in (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS))
 
     saved_existing: dict[str, Any] | None = None
-    if raw_scene is None and scene_id is not None and not has_compose:
+    if raw_scene is None and scene_id is not None:
         try:
             saved_existing = scenes.get_scene(store, scene_id)
         except Problem as exc:
             raise _fail(tr("找不到指定的已保存场景：{id}", id=scene_id)) from exc
 
-    base_scene = raw_scene if raw_scene is not None else ((saved_existing or {}).get("scene") or {})
-    # An error that names what the package goes without is the same as that of an export: the app asks about it.
-    leave_out = scene_director.leave_out(data.get("leaveOut"))
-    scene_director.check_complete(base_scene or {"items": [*(data.get("items") or []), *({"name": ident} for ident in data.get("vfxIds") or [])]},
-                                  target, leave_out)
-    duration = _positive_int(
-        data.get("durationFrames", base_scene.get("durationFrames", 180)),
-        "durationFrames",
-        1,
-        1_000_000,
-    )
-    fps = _positive_int(data.get("fps", base_scene.get("fps", 30)), "fps", 1, 240)
+    known = raw_scene if raw_scene is not None else (saved_existing or {}).get("scene")
+    frames = known["frames"] if known else _positive_int(data["frames"] if data.get("frames") is not None else schema.blank()["frames"], "frames", 1, schema.LONGEST)
 
     sample_frames: list[int] = []
     if data.get("sampleFrames") is not None:
@@ -202,95 +219,47 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(raw_frames, list) or not raw_frames:
             raise _fail(tr("抽检帧列表必须是非空整数数组"))
         for value in raw_frames:
-            sample_frames.append(_positive_int(value, "sampleFrames", 0, duration - 1))
+            sample_frames.append(_positive_int(value, "sampleFrames", 0, frames - 1))
         sample_frames = sorted(set(sample_frames))
 
     expected_credits: int | None = None
     if data.get("expectedCredits") is not None:
         expected_credits = _positive_int(data["expectedCredits"], "expectedCredits", 0, 1_000_000)
 
-    name = str(data.get("name") or "").strip()[:80]
     description = str(data.get("description") or "").strip()[:300]
-    def _validate_env(raw_env: Any) -> str:
-        try:
-            return scene_director._environment({"environment": raw_env})
-        except Problem as exc:
-            raise _fail(str(exc)) from exc
-
+    leave_out = scene_director.leave_out(data.get("leaveOut"))
+    # The error names what the package goes without like that of an export: the app asks about it. Of a new scene only the
+    # effects can be told now; the export asks a person about the rest.
+    effects = [{"id": row.get("id"), "name": str(row.get("name") or row.get("prompt") or row.get("assetId"))} for row in data.get("items") or () if isinstance(row, dict)]
+    effects += [{"id": ident, "name": str(ident)} for ident in data.get("vfxIds") or ()]
+    scene_director.check_complete(known or {"actors": [], "items": effects, "ui": []}, target, leave_out)
+    base = {"description": description, "target": target, "sampleFrames": sample_frames, "expectedCredits": expected_credits, "leaveOut": leave_out}
     if raw_scene is not None:
-        scene_items = raw_scene.get("items") if isinstance(raw_scene.get("items"), list) else []
-        scene_actors = raw_scene.get("actors") if isinstance(raw_scene.get("actors"), list) else []
-        scene_audio = raw_scene.get("audioClips") if isinstance(raw_scene.get("audioClips"), list) else []
-        if not scene_actors and not scene_items and not scene_audio:
+        if not raw_scene["actors"] and not raw_scene["items"] and not raw_scene["audioClips"]:
             raise _fail(tr("场景数据至少需要包含一个模型、特效或音频"))
-        resolved_name = name or str(raw_scene.get("name") or "").strip()[:80] or tr("新建场景")
-        resolved_env = _validate_env(data.get("environment") if data.get("environment") is not None else raw_scene.get("environment"))
-        return {
-            "sourceMode": "raw",
-            "name": resolved_name,
-            "description": description,
-            "target": target,
-            "sceneId": scene_id,
-            "scene": dict(raw_scene),
-            "fps": fps,
-            "durationFrames": duration,
-            "environment": resolved_env,
-            "sampleFrames": sample_frames,
-            "expectedCredits": expected_credits,
-            "leaveOut": leave_out,
-        }
+        return {**base, "sourceMode": "raw", "name": raw_scene["name"], "sceneId": None, "scene": raw_scene}
 
     if saved_existing is not None:
-        resolved_name = name or saved_existing["name"]
-        resolved_env = _validate_env(data.get("environment") if data.get("environment") is not None else base_scene.get("environment"))
-        return {
-            "sourceMode": "existing",
-            "name": resolved_name,
-            "description": description or str(saved_existing.get("description") or ""),
-            "target": target,
-            "sceneId": scene_id,
-            "fps": fps,
-            "durationFrames": duration,
-            "environment": resolved_env,
-            "sampleFrames": sample_frames,
-            "expectedCredits": expected_credits,
-            "leaveOut": leave_out,
-        }
+        return {**base, "sourceMode": "existing", "name": name or saved_existing["name"], "sceneId": scene_id,
+                "description": description or saved_existing["description"]}
 
+    if data.get("fps") is not None:
+        _positive_int(data["fps"], "fps", schema.FORMAT["fps"]["min"], schema.FORMAT["fps"]["max"])
     if not has_compose:
         raise _fail(tr("请提供已有场景编号、场景数据，或至少一个模型、特效或音频"))
+    _check_named(store, data)
 
-    resolved_name = name or tr("新建场景")
-    resolved_env = _validate_env(data.get("environment"))
-    compose_params = {
-        key: data[key]
-        for key in (
-            "actors", "assetIds", "items", "vfxIds", "audioClips", "audioIds",
-            "fps", "durationFrames", "camera", "environment", "description",
-        )
-        if key in data and data[key] is not None
-    }
-    compose_params["fps"] = fps
-    compose_params["durationFrames"] = duration
-    compose_params["environment"] = resolved_env
+    compose_params = {key: data[key] for key in (*_COMPOSE_LIST_KEYS, *scene_compose.GIVEN) if data.get(key) is not None}
     if description:
         compose_params["description"] = description
-
     return {
+        **base,
         "sourceMode": "compose",
-        "name": resolved_name,
-        "description": description,
-        "target": target,
+        "name": name or tr("新建场景"),
         "sceneId": None,
         "composeParams": compose_params,
         "assetId": str(data["assetId"]).strip() if data.get("assetId") else None,
         "audioId": str(data["audioId"]).strip() if data.get("audioId") else None,
-        "fps": fps,
-        "durationFrames": duration,
-        "environment": str(compose_params["environment"]),
-        "sampleFrames": sample_frames,
-        "expectedCredits": expected_credits,
-        "leaveOut": leave_out,
     }
 
 
@@ -345,9 +314,11 @@ def digest(state: State) -> dict[str, Any]:
 DEFINITION = WorkflowDefinition(
     id="scene.standard",
     domain=DOMAIN,
+    version=2, input_since=2,  # scenes had another format before
     starts="action",
     default=True,
     label=tr("场景审阅与导出"),
+    summary=tr("从当前场景抽几帧给你看，可以逐帧写意见修改，确认后导出"),
     graphs={
         "main": GraphSpec(name="main", state=SceneState, entry="compose", nodes=MAIN_NODES),
     },

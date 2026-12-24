@@ -1,5 +1,6 @@
 """Runtime source shipped with scene bundles. Kept in Python for frozen desktop builds."""
 
+# The picture has the size of the scene; the window it is shown in fits on a screen.
 GODOT_PROJECT = """config_version=5
 
 [application]
@@ -7,8 +8,12 @@ config/name="AssetStudio Scene"
 run/main_scene="res://main.tscn"
 
 [display]
-window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_width={width}
+window/size/viewport_height={height}
+window/size/window_width_override={window_width}
+window/size/window_height_override={window_height}
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
 
 [rendering]
 renderer/rendering_method="forward_plus"
@@ -35,7 +40,6 @@ var elapsed := 0.0
 var fps := 30.0
 var duration := 6.0
 var camera: Camera3D
-var view: Transform3D
 var failures: Array[String] = []
 
 func report(message: String) -> void:
@@ -52,7 +56,7 @@ func xyz(v: Array) -> Vector3:
 func _ready() -> void:
     timeline = JSON.parse_string(FileAccess.get_file_as_string("res://scene_timeline.json"))
     fps = float(timeline.fps)
-    duration = float(timeline.durationFrames) / fps
+    duration = float(timeline.frames) / fps
     var key := DirectionalLight3D.new()
     key.rotation_degrees = Vector3(-52, -32, 0)
     key.light_energy = 1.65
@@ -64,12 +68,8 @@ func _ready() -> void:
     world.environment.ambient_light_energy = 0.6
     add_child(world)
     camera = Camera3D.new()
-    camera.fov = float(timeline.camera.fov)
-    camera.position = xyz(timeline.camera.position)
     add_child(camera)
-    camera.look_at(xyz(timeline.camera.target))
     camera.current = true
-    view = camera.transform
     for actor in timeline.actors:
         load_model(actor)
     for effect in timeline.vfxItems:
@@ -77,16 +77,34 @@ func _ready() -> void:
     for cue in timeline.audioClips:
         var audio := AudioStreamPlayer.new()
         audio.name = str(cue.id)
-        audio.stream = load("res://" + cue.bundlePath) as AudioStream
+        audio.stream = load("res://" + cue.bundlePath) as AudioStreamWAV
         if audio.stream == null:
             report("Cannot open " + str(cue.bundlePath))
             audio.free()
             continue
+        if audio.stream.loop_mode != AudioStreamWAV.LOOP_DISABLED:  # a cue is heard once
+            audio.stream = audio.stream.duplicate()
+            audio.stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
         audio.volume_db = linear_to_db(maxf(0.00001, float(cue.get("volume", 1.0))))
         add_child(audio)
         cues.append({"audio": audio, "start": float(cue.get("startFrame", 0)) / fps,
             "muted": cue.get("muted", false) or float(cue.get("volume", 1.0)) <= 0, "fired": false})
     play_at(0.0)
+
+# The camera of every frame is written down; between two frames it goes over evenly, except where the picture cuts.
+func look(seconds: float) -> void:
+    var track: Dictionary = timeline.camera
+    var last := int(timeline.frames) - 1
+    var at := clampf(seconds * fps + 0.0001, 0.0, last)
+    var frame := int(at)
+    var next := mini(frame + 1, last)
+    var share := at - frame if not track.cuts.has(float(next)) else 0.0
+    var p: Array = track.position
+    var q: Array = track.rotation
+    camera.position = Vector3(p[3 * frame], p[3 * frame + 1], p[3 * frame + 2]).lerp(Vector3(p[3 * next], p[3 * next + 1], p[3 * next + 2]), share)
+    camera.quaternion = Quaternion(q[4 * frame], q[4 * frame + 1], q[4 * frame + 2], q[4 * frame + 3]).normalized().slerp(
+        Quaternion(q[4 * next], q[4 * next + 1], q[4 * next + 2], q[4 * next + 3]).normalized(), share)
+    camera.fov = lerpf(track.fov[frame], track.fov[next], share)
 
 func place(row: Dictionary, instance: Node) -> Node3D:
     var pivot := Node3D.new()
@@ -94,6 +112,12 @@ func place(row: Dictionary, instance: Node) -> Node3D:
     pivot.position = Vector3(row.get("x", 0), row.get("y", 0), row.get("z", 0))
     pivot.rotation_degrees.y = float(row.get("rotation", 0))
     pivot.scale = Vector3.ONE * float(row.get("scale", 1))
+    if row.has("pivot"):
+        # The point of the model that stands at the place of the actor.
+        var middle := Node3D.new()
+        middle.position = -xyz(row.pivot)
+        middle.add_child(instance)
+        instance = middle
     pivot.add_child(instance)
     add_child(pivot)
     return pivot
@@ -104,7 +128,7 @@ func bind(pivot: Node3D, row: Dictionary) -> void:
         return
     var seat := socket(binding, str(row.id))
     if not seat.is_empty():
-        seat.merge({"pivot": pivot, "detach": binding.mode == "detach_at_start", "start": float(row.startFrame) / fps, "frozen": false})
+        seat.merge({"pivot": pivot, "offset": pivot.position, "detach": binding.mode == "detach_at_start", "start": float(row.startFrame) / fps, "frozen": false})
         bindings.append(seat)
 
 # The actor and the bone a binding names, or nothing.
@@ -129,6 +153,11 @@ func socket(binding: Dictionary, wanted_by: String) -> Dictionary:
 
 func where(link: Dictionary) -> Transform3D:
     return link.actor.global_transform if link.bone < 0 else link.skeleton.global_transform * link.skeleton.get_bone_global_pose(link.bone)
+
+# The offset is in metres along the axes of the bone, however large the bone is drawn.
+func beside(link: Dictionary) -> Vector3:
+    var at := where(link)
+    return at.origin + at.basis.get_rotation_quaternion() * link.offset
 
 func load_effect(row: Dictionary) -> void:
     var packed := load("res://" + str(row.scene)) as PackedScene
@@ -191,22 +220,20 @@ func play_at(seconds: float) -> void:
         if seconds < link.start:
             link.frozen = false
         if not link.frozen:
-            link.pivot.global_position = where(link).origin
+            link.pivot.global_position = beside(link)
             link.frozen = link.detach and seconds >= link.start
     for row in effects:
         row.pivot.visible = row.visible and seconds >= row.start
         if row.pivot.visible:
             for link in row.points:
-                # The offset is in metres, however large the bone is drawn.
-                var at := where(link)
-                row.effect.set_point(link.point, at.origin + at.basis.get_rotation_quaternion() * link.offset)
+                row.effect.set_point(link.point, beside(link))
             # Effects are drawn at 30 frames a second whatever the rate of the scene.
             row.effect.seek((seconds - row.start) * 30.0)
-    camera.transform = view
+    look(seconds)
     var shake := Vector4.ZERO
     for row in effects:
         if row.pivot.visible:
-            shake += row.effect.camera_shake(view.origin)
+            shake += row.effect.camera_shake(camera.position)
     camera.translate_object_local(Vector3(shake.x, shake.y, shake.z))
     camera.rotate_object_local(Vector3.BACK, deg_to_rad(shake.w))
     for cue in cues:
@@ -251,7 +278,7 @@ import json
 import math
 from pathlib import Path
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Quaternion, Vector
 
 root = Path(__file__).resolve().parent
 data = json.loads((root / "scene_timeline.json").read_text(encoding="utf-8"))
@@ -259,7 +286,7 @@ scene = bpy.context.scene
 scene.render.fps = data["fps"]
 scene.render.fps_base = 1
 scene.frame_start = 0
-scene.frame_end = data["durationFrames"] - 1
+scene.frame_end = data["frames"] - 1
 
 def blender_xyz(xyz):
     return Vector((xyz[0], -xyz[2], xyz[1]))
@@ -275,9 +302,13 @@ def import_actor(row):
     pivot.location = blender_xyz([row["x"], row["y"], row["z"]])
     pivot.rotation_euler[2] = math.radians(row["rotation"])
     pivot.scale = (row["scale"],) * 3
+    middle = bpy.data.objects.new(row["id"] + " Pivot", None)
+    scene.collection.objects.link(middle)
+    middle.parent = pivot
+    middle.location = -blender_xyz(row["pivot"])
     for obj in imported:
         if obj.parent not in imported:
-            obj.parent = pivot
+            obj.parent = middle
         if not row.get("visible", True):
             obj.hide_render = obj.hide_viewport = True
         animation = obj.animation_data
@@ -312,17 +343,43 @@ for actor in data["actors"]:
 if data["audioClips"]:
     editor = scene.sequence_editor_create()
     strips = editor.strips if hasattr(editor, "strips") else editor.sequences
-    for channel, cue in enumerate(data["audioClips"], 1):
-        audio = strips.new_sound(cue["id"], str(root / cue["bundlePath"]), channel, cue["startFrame"])
+    ends = []  # where the last sound of every channel ends: there are only 128 of them
+    for cue in sorted(data["audioClips"], key=lambda cue: cue["startFrame"]):
+        channel = next((n for n, end in enumerate(ends) if end <= cue["startFrame"]), len(ends))
+        audio = strips.new_sound(cue["id"], str(root / cue["bundlePath"]), channel + 1, cue["startFrame"])
         audio.volume = float(cue.get("volume", 1))
         audio.mute = bool(cue.get("muted", False))
+        ends[channel:channel + 1] = [audio.frame_final_end]
 camera = data["camera"]
 cam = bpy.data.objects.new("Director Camera", bpy.data.cameras.new("Director"))
 scene.collection.objects.link(cam)
-cam.location = blender_xyz(camera["position"])
-cam.rotation_euler = (blender_xyz(camera["target"]) - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.rotation_mode = "QUATERNION"
 cam.data.sensor_fit = "VERTICAL"
-cam.data.angle_y = math.radians(camera["fov"])
+scene.render.resolution_x, scene.render.resolution_y = camera["width"], camera["height"]
+upright = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0))).to_quaternion()
+known = None
+for frame in range(data["frames"]):
+    p, q = camera["position"][3 * frame:3 * frame + 3], camera["rotation"][4 * frame:4 * frame + 4]
+    now = p, q, camera["fov"][frame]
+    ahead = frame + 1 < data["frames"] and (camera["position"][3 * frame + 3:3 * frame + 6], camera["rotation"][4 * frame + 4:4 * frame + 8], camera["fov"][frame + 1])
+    if now == known and (not ahead or ahead == now):
+        continue
+    known = now
+    cam.location = blender_xyz(p)
+    cam.rotation_quaternion = upright @ Quaternion((q[3], q[0], q[1], q[2]))
+    cam.data.angle_y = math.radians(camera["fov"][frame])
+    for owner, path in ((cam, "location"), (cam, "rotation_quaternion"), (cam.data, "lens")):
+        owner.keyframe_insert(path, frame=frame)
+# Every frame has its camera, so nothing is rounded off between two keys; into a cut the last one holds.
+def curves(owner):
+    action = owner.animation_data.action
+    if hasattr(action, "fcurves"):
+        return action.fcurves
+    return [curve for layer in action.layers for strip in layer.strips for bag in strip.channelbags for curve in bag.fcurves]
+for owner in (cam, cam.data):
+    for curve in curves(owner):
+        for key in curve.keyframe_points:
+            key.interpolation = "CONSTANT" if round(key.co[0]) + 1 in camera["cuts"] else "LINEAR"
 scene.camera = cam
 scene.frame_set(0)
 print("AssetStudio scene ready:", data["sceneName"])

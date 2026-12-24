@@ -1,4 +1,4 @@
-import { Camera, History, Library, ListTree, PanelLeftClose, PanelLeftOpen, Sun, type LucideIcon } from "lucide-react";
+import { History, Library, ListTree, PanelLeftClose, PanelLeftOpen, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { useDirectorContext } from "./useDirector";
 import type { DrawerId } from "./model";
@@ -10,8 +10,6 @@ export default function DirectorRail() {
   const items: Array<{ id: DrawerId; label: string; Icon: LucideIcon }> = [
     { id: "outline", label: t("大纲"), Icon: ListTree },
     { id: "assets", label: t("资产库"), Icon: Library },
-    { id: "environment", label: t("环境", { _: "rail" }), Icon: Sun },
-    { id: "camera", label: t("镜头"), Icon: Camera },
   ];
   const collapseLabel = d.railCollapsed ? t("展开工具栏") : t("收起工具栏");
   return (
