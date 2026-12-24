@@ -737,8 +737,17 @@ def get_active_llm_config(store: Store | None, provider_id: str | None = None) -
     chosen = next((p for p in candidates if p["id"] == chosen_id and p["configured"]), None)
     if chosen is None:
         chosen = next((p for p in candidates if p["configured"]), None)
-    if chosen is None:
-        return None
+    return _dialogue_config(store, chosen) if chosen else None
+
+
+def get_reviewer_config(store: Store | None) -> dict[str, Any] | None:
+    """Who looks at pictures for a review: the vision channel that is set up, or the active dialogue model without one."""
+    chosen = next((p for p in list_ai_providers(store)["providers"]
+                   if p["capability"] == "multimodal" and p["configured"] and p["enabled"]), None)
+    return _dialogue_config(store, chosen) if chosen else get_active_llm_config(store)
+
+
+def _dialogue_config(store: Store | None, chosen: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": chosen["id"],
         "name": chosen["shortName"],

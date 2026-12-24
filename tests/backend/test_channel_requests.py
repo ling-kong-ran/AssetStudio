@@ -9,12 +9,13 @@ import io
 import json
 import threading
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, blueprint_vision, media, studio_agent, tripo_client, vfx_model
+from core_daemon import ai_keys, blueprint_vision, media, model_critic, studio_agent, tripo_client, vfx_model
 from core_daemon.store import Problem, Store
 
 # Switched off, or with a date set, on the providers' pages of retired models.
@@ -422,12 +423,18 @@ def test_the_listed_3d_models_start_with_the_default(store, name):
 
 @pytest.fixture
 def reviewer(monkeypatch):
-    """The provider behind the picture review, which sends with urllib."""
-    sent = []
+    """The provider behind the picture review, which sends with urllib. `fails`: what it raises instead of an answer."""
+    class Sent(list):
+        fails = None
+
+    sent = Sent()
 
     class Opener:
         def open(self, request, timeout):
+            assert timeout == model_critic.TIMEOUT, "the models think before they answer"
             sent.append((request, json.loads(request.data)))
+            if sent.fails:
+                raise sent.fails
             text = '{"criticScore": 80, "verdict": "ok", "defects": []}'
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}], "content": [{"type": "text", "text": text}],
                                           "candidates": [{"content": {"parts": [{"text": text}]}}]}).encode())
@@ -459,6 +466,36 @@ def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp
     sheet.write_bytes(picture())
     hit, _ = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
     assert hit["criticModel"].endswith(":" + model)
+
+
+@pytest.mark.parametrize("fails,reason", [
+    (lambda: TimeoutError("timed out"), "timed out"),
+    (lambda: HTTPError("https://x.invalid", 400, "Bad Request", {}, io.BytesIO(b"this model takes no pictures")), "this model takes no pictures"),
+], ids=["timeout", "refused"])
+@pytest.mark.parametrize("vision", [True, False])
+def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, reviewer, tmp_path, monkeypatch, vision, fails, reason):
+    """Every request may be billed: nobody else is asked after a failure, not even with a key in the environment."""
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
+    for name in ("openai", "gemini", "anthropic"):  # the last one is the active dialogue model
+        add(store, "earlier", name)
+    if vision:
+        add(store, "builtin", "vision_reviewer")
+    reviewer.fails = fails()
+    sheet = tmp_path / "sheet.png"
+    sheet.write_bytes(picture())
+    with pytest.raises(Problem) as stopped:
+        blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="byok", store=store)
+    [(request, body)] = reviewer
+    assert request.host == ("openrouter.ai" if vision else "api.anthropic.com")
+    assert stopped.value.code == "CRITIC_NO_SCORE" and reason in str(stopped.value) and body["model"] in str(stopped.value)
+
+
+def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
+    add(store, "earlier", "anthropic")
+    add(store, "builtin", "vision_reviewer")
+    assert ai_keys.get_reviewer_config(store)["id"] == "vision_reviewer"
+    ai_keys.configure_ai_provider(store, "vision_reviewer", enabled=False)
+    assert ai_keys.get_reviewer_config(store)["id"] == "anthropic"
 
 
 def test_no_channel_starts_with_a_model_that_is_switched_off():

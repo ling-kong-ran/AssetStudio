@@ -1823,67 +1823,38 @@ def _call_byok_vlm_critic(
     *,
     store: Any = None,
     critic_model: str | None = None,
-    timeout_sec: float = 90.0,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Tier 1: Call ANY configured AssetStudio BYOK multimodal/vision API (Gemini / Anthropic / OpenAI-compat / Qwen-VL / GLM-4V / OpenRouter)."""
+    """Tier 1: the reviewer with an API key: the vision channel, else the active dialogue model, else a key from the environment.
+    Only one is asked, since every request may be billed."""
     import base64
     import json
     import os
-    from urllib import request as url_request
+    from urllib import error as url_error, request as url_request
 
-    from . import ai_keys
+    from . import ai_keys, model_critic
 
-    candidates: list[dict[str, str]] = []
-    byok_config_err: str | None = None
     try:
-        raw_channels = ai_keys.list_ai_providers(store)["providers"]
-        # Multimodal channels first, then the dialogue ones.
-        raw_channels.sort(key=lambda c: (0 if c.get("capability") == "multimodal" else 1, 0 if c.get("protocol") in ("gemini", "anthropic") else 1))
-        for ch in raw_channels:
-            if not ch.get("configured"):
-                continue
-            proto = str(ch.get("protocol") or "").lower()
-            if proto not in ("openai", "anthropic", "gemini", "ollama"):
-                continue
-            cid = str(ch.get("id") or "")
-            key = ai_keys.get_decrypted_key(store, cid) or ""
-            if proto != "ollama" and not key:
-                continue
-            model = str(critic_model or ch.get("model") or ch.get("defaultModel") or "").strip()
-            if not model:
-                continue
-            candidates.append({
-                "id": cid,
-                "protocol": proto,
-                "baseUrl": str(ch.get("baseUrl") or ch.get("defaultBaseUrl") or "").rstrip("/"),
-                "model": model,
-                "apiKey": key,
-            })
+        reviewer = ai_keys.get_reviewer_config(store)
     except Exception as exc:
-        byok_config_err = f"{type(exc).__name__}: {exc}"
-
-    # Also honor direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
-    env_specs = [
-        ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", ai_keys.DEFAULT_MODELS["gemini"]),
-        ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", ai_keys.DEFAULT_MODELS["anthropic"]),
-        ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", ai_keys.DEFAULT_MODELS["dashscope"]),
-        ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", ai_keys.DEFAULT_MODELS["openrouter"]),
-        ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", ai_keys.DEFAULT_MODELS["openai"]),
-    ]
-    for cid, proto, base_url, api_key, def_model in env_specs:
-        if api_key.strip():
-            candidates.append({
-                "id": cid,
-                "protocol": proto,
-                "baseUrl": base_url.rstrip("/"),
-                "model": critic_model or def_model,
-                "apiKey": api_key.strip(),
-            })
-
-    if not candidates:
-        if byok_config_err:
-            return None, f"byok_config_error:{byok_config_err}"
+        return None, f"byok_config_error:{type(exc).__name__}: {exc}"
+    if reviewer is None:
+        # Direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
+        env_specs = [
+            ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", ai_keys.DEFAULT_MODELS["gemini"]),
+            ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", ai_keys.DEFAULT_MODELS["anthropic"]),
+            ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", ai_keys.DEFAULT_MODELS["dashscope"]),
+            ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", ai_keys.DEFAULT_MODELS["openrouter"]),
+            ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", ai_keys.DEFAULT_MODELS["openai"]),
+        ]
+        reviewer = next(({"id": cid, "name": cid, "protocol": proto, "baseUrl": base, "model": def_model, "apiKey": key.strip()}
+                         for cid, proto, base, key, def_model in env_specs if key.strip()), None)
+    if reviewer is None:
         return None, "no_byok_vision_channel_configured"
+    proto = reviewer["protocol"]
+    base_url = reviewer["baseUrl"].rstrip("/")
+    api_key = reviewer["apiKey"] or ""
+    model = critic_model or reviewer["model"]
+    asked = f"{reviewer['name']} ({model})"
 
     b64_imgs = [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths if p.is_file()]
     if not b64_imgs:
@@ -1891,82 +1862,77 @@ def _call_byok_vlm_critic(
 
     proxy = _detect_local_http_proxy()
     opener = url_request.build_opener(url_request.ProxyHandler({"http": proxy, "https": proxy})) if proxy else url_request.build_opener()
-    last_err = "no_candidate_succeeded"
 
     # No `temperature` in any of them, and no `max_tokens` for OpenAI: models that think refuse these.
-    for cand in candidates:
-        proto = cand["protocol"]
-        base_url = cand["baseUrl"]
-        model = cand["model"]
-        api_key = cand["apiKey"]
-        try:
-            if proto == "gemini":
-                url = f"{base_url}/v1beta/models/{model}:generateContent"
-                parts: list[dict[str, Any]] = [{"text": _CRITIC_PROMPT}]
-                for b64 in b64_imgs:
-                    parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
-                body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
-                req = url_request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, method="POST")
-                with opener.open(req, timeout=timeout_sec) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                txt = "".join(
-                    str(p.get("text") or "")
-                    for p in ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])
-                )
-            elif proto == "anthropic":
-                url = f"{base_url}/v1/messages"
-                content: list[dict[str, Any]] = [
-                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}}
-                    for b64 in b64_imgs
-                ]
-                content.append({"type": "text", "text": _CRITIC_PROMPT})
-                body = json.dumps({
-                    "model": model,
-                    "max_tokens": 16000,  # thinking counts too
-                    "messages": [{"role": "user", "content": content}],
-                }).encode("utf-8")
-                req = url_request.Request(
-                    url,
-                    data=body,
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-api-key": api_key,
-                        "anthropic-version": "2023-06-01",
-                    },
-                    method="POST",
-                )
-                with opener.open(req, timeout=timeout_sec) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                txt = "".join(str(b.get("text") or "") for b in (data.get("content") or []) if b.get("type") == "text")
-            else:
-                # OpenAI-compatible (Qwen-VL, SiliconFlow, GLM-4V, OpenRouter, Ollama /v1, OpenAI)
-                url = f"{base_url}/chat/completions"
-                content_oai: list[dict[str, Any]] = [{"type": "text", "text": _CRITIC_PROMPT}]
-                for b64 in b64_imgs:
-                    content_oai.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
-                body = json.dumps({
-                    "model": model,
-                    "messages": [{"role": "user", "content": content_oai}],
-                }).encode("utf-8")
-                headers = {"Content-Type": "application/json"}
-                if api_key:
-                    headers["Authorization"] = f"Bearer {api_key}"
-                req = url_request.Request(url, data=body, headers=headers, method="POST")
-                with opener.open(req, timeout=timeout_sec) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                txt = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
+    try:
+        if proto == "gemini":
+            url = f"{base_url}/v1beta/models/{model}:generateContent"
+            parts: list[dict[str, Any]] = [{"text": _CRITIC_PROMPT}]
+            for b64 in b64_imgs:
+                parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
+            body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+            req = url_request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, method="POST")
+            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            txt = "".join(
+                str(p.get("text") or "")
+                for p in ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])
+            )
+        elif proto == "anthropic":
+            url = f"{base_url}/v1/messages"
+            content: list[dict[str, Any]] = [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}}
+                for b64 in b64_imgs
+            ]
+            content.append({"type": "text", "text": _CRITIC_PROMPT})
+            body = json.dumps({
+                "model": model,
+                "max_tokens": 16000,  # thinking counts too
+                "messages": [{"role": "user", "content": content}],
+            }).encode("utf-8")
+            req = url_request.Request(
+                url,
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-api-key": api_key,
+                    "anthropic-version": "2023-06-01",
+                },
+                method="POST",
+            )
+            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            txt = "".join(str(b.get("text") or "") for b in (data.get("content") or []) if b.get("type") == "text")
+        else:
+            # OpenAI-compatible (Qwen-VL, SiliconFlow, GLM-4V, OpenRouter, Ollama /v1, OpenAI)
+            url = f"{base_url}/chat/completions"
+            content_oai: list[dict[str, Any]] = [{"type": "text", "text": _CRITIC_PROMPT}]
+            for b64 in b64_imgs:
+                content_oai.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
+            body = json.dumps({
+                "model": model,
+                "messages": [{"role": "user", "content": content_oai}],
+            }).encode("utf-8")
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            req = url_request.Request(url, data=body, headers=headers, method="POST")
+            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            txt = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
 
-            parsed = _extract_json_dict(txt)
-            if parsed and "criticScore" in parsed:
-                return {
-                    "criticMode": f"byok_{proto}",
-                    "criticModel": f"{cand['id']}:{model}",
-                    "parsed": parsed,
-                }, "ok"
-            last_err = f"{cand['id']}:unparseable_json"
-        except Exception as exc:
-            last_err = f"{cand['id']}:{exc}"
-    return None, last_err
+        parsed = _extract_json_dict(txt)
+        if parsed and "criticScore" in parsed:
+            return {
+                "criticMode": f"byok_{proto}",
+                "criticModel": f"{reviewer['id']}:{model}",
+                "parsed": parsed,
+            }, "ok"
+        return None, f"{asked} unparseable:{txt[:160]}"
+    except url_error.HTTPError as exc:
+        return None, f"{asked} HTTP {exc.code}:{exc.read(300).decode('utf-8', errors='replace')}"
+    except Exception as exc:
+        return None, f"{asked} {type(exc).__name__}: {exc}"
 
 
 def _call_ollama_vlm_critic(
@@ -2201,7 +2167,7 @@ def run_adversarial_critic_audit(
             provider_trace.append({"tier": tier, "status": "no_audit_images"})
             continue
         if tier == "byok":
-            hit, msg = _call_byok_vlm_critic(images, store=store, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
+            hit, msg = _call_byok_vlm_critic(images, store=store, critic_model=critic_model)
         elif tier == "ollama":
             hit, msg = _call_ollama_vlm_critic(images, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
         elif tier == "claude":
