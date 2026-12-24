@@ -150,11 +150,13 @@ def read_workspace(ctx: Any, place: str) -> dict[str, Any]:
     ident = uuid.uuid4().hex
     job = ctx.store.submit(ident, {"type": "workspace.read", "target": place})
     deadline = time.monotonic() + WINDOW_WAIT_S
-    while job["status"] in ("queued", "dispatched") and time.monotonic() < deadline:
-        ctx.check_cancelled()
-        time.sleep(0.2)
-        job = ctx.store.job(ident)
-    ctx.store.withdraw(ident, "no window took it")
+    try:
+        while job["status"] in ("queued", "dispatched") and time.monotonic() < deadline:
+            ctx.check_cancelled()
+            time.sleep(0.2)
+            job = ctx.store.job(ident)
+    finally:  # also after a stop: nobody reads the answer any more
+        ctx.store.withdraw(ident, "no window took it")
     result = job.get("result") or {}
     if job["status"] != "succeeded" or not result.get("ok"):
         raise Problem(409, result.get("error") or tr("读不到打开的工作区，请先打开 AssetStudio 窗口"), code="WORKSPACE_UNREAD")

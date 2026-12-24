@@ -356,6 +356,16 @@ def test_the_open_scene_is_read_through_the_window(rt) -> None:
     thread.join()
 
 
+def test_a_stopped_run_leaves_no_question_for_a_window_that_opens_later(rt, agent, monkeypatch) -> None:
+    asked, submit = threading.Event(), rt.store.submit
+    monkeypatch.setattr(rt.store, "submit", lambda *given, **how: (submit(*given, **how), asked.set())[0])
+    run_id = rt.start("scene.make", {"prompt": "x"})["run_id"]
+    assert asked.wait(20)
+    rt.cancel(run_id)
+    wait_for(lambda: not rt._active)
+    assert rt.store.claim("window-1") is None
+
+
 def test_without_a_window_the_scene_run_stops_before_the_agent(rt, agent, monkeypatch) -> None:
     monkeypatch.setattr(workshop_steps, "WINDOW_WAIT_S", 0.1)
     run = finish(rt, rt.start("scene.make", {"prompt": "x"})["run_id"], "failed")
