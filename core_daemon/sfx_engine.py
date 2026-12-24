@@ -41,9 +41,12 @@ ENGINE_OF_SOURCE = {
 
 
 def enabled_sources() -> tuple[str, ...]:
-    """Sources this installation may use (ASSET_STUDIO_SFX_SOURCES, default all) that can render now."""
+    """Sources this installation may use (ASSET_STUDIO_SFX_SOURCES, default all, empty for none) that can render now."""
     raw = os.environ.get(SOURCES_ENV)
     wanted = tuple(s.strip() for s in raw.split(",") if s.strip()) if raw is not None else sfx_sources.SOURCES
+    if unknown := [s for s in wanted if s not in sfx_sources.SOURCES]:
+        raise Problem(503, tr("环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。", env=SOURCES_ENV, names=", ".join(unknown),
+                              allowed=", ".join(sfx_sources.SOURCES)), code="SFX_SOURCES_CONFIG")
     return tuple(s for s in sfx_sources.available_sources() if s in wanted)
 
 
@@ -346,8 +349,7 @@ def _check_class(sound_class: str, material: str | None, weight: str | None) -> 
 
 
 def usable_sources(source: str | None = None) -> tuple[str, ...]:
-    """What may make the sound of a request: the source it names and no other, or every enabled one. A model that plans
-    the sound is asked only after this."""
+    """What may make the sound of a request: the source it names and no other, or every enabled one."""
     try:
         named = sfx_sources.normalize_source_choice(source)
     except ValueError as exc:
@@ -362,6 +364,15 @@ def usable_sources(source: str | None = None) -> tuple[str, ...]:
             else tr("没有配置音效素材库（{env}）", env=sfx_layering.LIBRARY_ENV)
         raise Problem(503, tr("用不了指定的音源「{source}」：{reason}。", source=source, reason=reason), code="SFX_NO_SOURCE")
     return (named,)
+
+
+def ready(store: Store, source: str | None = None) -> None:
+    """An error when no source may make a sound here, or when the judge that is switched on cannot listen to it. Asked
+    before a model is paid to plan the sound."""
+    from . import sfx_judge
+
+    usable_sources(source)
+    sfx_judge.available(store)
 
 
 def no_source(sound_class: str, why: dict[str, str]) -> Problem:
@@ -463,7 +474,7 @@ def generate_sfx(store: Store, *, prompt: str = "", name: str | None = None, cat
     else:
         if not clean:
             raise Problem(422, tr("请提供声音类别或音效描述提示词"))
-        usable_sources(source)
+        ready(store, source)
         planned = planner.plan_sound(clean, store=store)
         cid, mat, wt = _check_class(
             planned["soundClass"],

@@ -33,6 +33,9 @@ from core_daemon import (
     rig_linter,
 )
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.motion_steps import steps as motion_steps
+
+from _workflow_model3d_helpers import run_context
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +304,14 @@ def test_a1_a_real_path_is_captured_or_refused_before_the_capture(tmp_path: Path
     monkeypatch.setattr(motion_mocap.GVHMRBackend, "extract", lambda *a, **k: result)
     with pytest.raises(motion_mocap.MocapBackendError) as empty:
         motion_engine.video_motion_glb(video, root_motion_mode="world")
-    assert empty.value.status_code == 502
+    assert empty.value.status_code == 502 and "rootMotionMode" in str(empty.value)
+
+    # Set up when the run began and gone when it reaches the step that pays for the video.
+    started = motion_graph.prepare(store, {"videoPrompt": "a run", "rootMotionMode": "world"})
+    monkeypatch.delenv("ASSET_STUDIO_GVHMR_CMD")
+    with run_context(store), pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_DIR") as stopped:
+        motion_steps.source(started)
+    assert stopped.value.status == 503 and stopped.value.code == "MOCAP_BACKEND"
 
 
 def test_a1_kinematics_metrics_and_rig_linter_augmentation(tmp_path: Path):

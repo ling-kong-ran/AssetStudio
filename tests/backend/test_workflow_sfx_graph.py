@@ -522,11 +522,17 @@ def test_without_an_answer_of_the_judge_the_run_waits_with_its_sounds(runtime: W
 
 
 def test_a_judge_that_cannot_listen_stops_the_run_before_a_sound_is_made(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv(sfx_judge.MODE_ENV, "model")
     monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: {"protocol": "openai"})
     monkeypatch.setattr(sfx_engine, "synthesize", lambda *a, **k: pytest.fail("made"))
-    run = runtime.start("sfx.standard", {"soundClass": "impact", "material": "wood", "weight": "medium"}, policy={"mode": "auto"})
-    assert "Gemini" in str(finish(runtime, run["run_id"], "failed")["error"])
+    spec = {"soundClass": "impact", "material": "wood", "weight": "medium"}
+    run_id = runtime.start("sfx.standard", spec, policy={"mode": "every"})["run_id"]
+    question = _wait_next_interrupt(runtime, run_id, set())
+    monkeypatch.setenv(sfx_judge.MODE_ENV, "model")
+    with pytest.raises(Problem, match="Gemini"):
+        runtime.start("sfx.standard", spec, policy={"mode": "auto"})
+    # Switched on while a run waits: the step after the question stops.
+    runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": "approve"}, "in_app")
+    assert "Gemini" in str(finish(runtime, run_id, "failed")["error"])
 
 
 def test_a_named_source_that_cannot_make_the_sound_is_refused_at_the_start(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
@@ -536,12 +542,28 @@ def test_a_named_source_that_cannot_make_the_sound_is_refused_at_the_start(runti
         with pytest.raises(Problem) as err:
             runtime.start("sfx.standard", raw, policy={"mode": "auto"})
         assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE"
-    # A change in the plan that no source can follow is refused on the spot, and the plan stays open for another one.
-    state = {**steps_on_snow, "material": "stone", "params": None}
-    with pytest.raises(Problem) as err:
-        steps.apply_design(state, {"action": "approve", "formValues": {"material": "snow"}})
-    assert err.value.code == "SFX_NO_SOURCE"
-    assert steps.apply_design(state, {"action": "approve", "formValues": {"material": "grass"}})["material"] == "grass"
+
+
+def test_a_change_that_no_source_can_follow_is_refused_and_the_question_stays_open(runtime: WorkflowRuntime):
+    run_id = runtime.start("sfx.standard", {"soundClass": "footstep", "material": "stone", "weight": "medium", "variations": 1, "seed": 3},
+                           policy={"mode": "every", "maxRework": 1})["run_id"]
+    seen: set[str] = set()
+
+    def answer(node: str, action: str, material: str) -> None:
+        """`snow` is a material that the recipes cannot make."""
+        question = _wait_next_interrupt(runtime, run_id, seen)
+        assert question["node_id"] == node
+        for change, code in ({"material": "snow"}, "SFX_NO_SOURCE"), ({"variations": 99}, "WORKFLOW_BAD_INPUT"):
+            with pytest.raises(Problem) as err:
+                runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": action, "formValues": change}, "in_app")
+            assert err.value.code == code and runtime.records.run(run_id)["status"] == "waiting_human"
+        runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": action, "formValues": {"material": material}}, "in_app")
+        seen.add(question["interrupt_id"])
+
+    answer("design", "approve", "grass")
+    answer("audition", "revise", "metal")
+    question = _wait_next_interrupt(runtime, run_id, seen)
+    assert question["node_id"] == "audition" and question["payload"]["data"]["material"] == "metal"
 
 
 def test_auto_mode_reworks_when_technical_gate_fails_and_caps(

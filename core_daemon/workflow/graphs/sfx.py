@@ -65,6 +65,7 @@ def _node(
         judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None),
         route=route or getattr(module, f"route_{node_id}", None),
+        validate_decision=getattr(module, f"validate_{node_id}", None),
         reads=reads,
         writes=writes,
     )
@@ -151,7 +152,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise _fail(str(exc)) from exc
     source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
-    sfx_engine.usable_sources(source)
+    sfx_engine.ready(store, source)
 
     if raw_class:
         try:

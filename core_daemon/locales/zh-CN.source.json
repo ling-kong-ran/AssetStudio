@@ -4510,6 +4510,12 @@
       "core_daemon/workflow/packs.py"
     ]
   },
+  "付费特效的方案不会交给 Agent，这份场景数据里没有它。请用读出它的那个场景的 scene_id 保存和导出，或者在应用里打开原来的场景导出": {
+    "text": "付费特效的方案不会交给 Agent，这份场景数据里没有它。请用读出它的那个场景的 scene_id 保存和导出，或者在应用里打开原来的场景导出",
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
   "以下组件建模失败：{ids}": {
     "text": "以下组件建模失败：{ids}",
     "params": [
@@ -5741,8 +5747,8 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "动捕结果里没有人物走过的路线，无法保留真实位移（world）": {
-    "text": "动捕结果里没有人物走过的路线，无法保留真实位移（world）",
+  "动捕结果里没有人物走过的路线，无法保留真实位移（world）。请检查 GVHMR 输出的 transl，或者换一种根位移模式（rootMotionMode）重新开始。": {
+    "text": "动捕结果里没有人物走过的路线，无法保留真实位移（world）。请检查 GVHMR 输出的 transl，或者换一种根位移模式（rootMotionMode）重新开始。",
     "files": [
       "core_daemon/motion_engine.py"
     ]
@@ -13088,6 +13094,17 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": {
+    "text": "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。",
+    "params": [
+      "allowed",
+      "env",
+      "names"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "环境循环": {
     "text": "环境循环",
     "files": [
@@ -16620,8 +16637,7 @@
     "text": "请选择声音类别或描述要生成的声音",
     "files": [
       "core_daemon/production.py",
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "请选用重新生成独立特写或修订上版四视图中的一种方式": {
@@ -17298,6 +17314,15 @@
     ],
     "files": [
       "core_daemon/presets/store.py"
+    ]
+  },
+  "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。": {
+    "text": "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
     ]
   },
   "这些音效标记还没有声音，包里也不会有：{names}。": {

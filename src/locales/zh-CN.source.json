@@ -19894,6 +19894,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "现在没有能生成它的音源，可以导入 WAV 文件": {
+    "text": "现在没有能生成它的音源，可以导入 WAV 文件",
+    "files": [
+      "src/director/foleyCues.ts"
+    ]
+  },
   "现成页面模板（默认追加，不覆盖）": {
     "text": "现成页面模板（默认追加，不覆盖）",
     "files": [
@@ -24412,12 +24418,6 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "还没有可用的音源，音效库将由服务器下发": {
-    "text": "还没有可用的音源，音效库将由服务器下发",
-    "files": [
-      "src/director/foleyCues.ts"
-    ]
-  },
   "还没有声音：{reason}": {
     "text": "还没有声音：{reason}",
     "params": [
@@ -26316,12 +26316,6 @@
     "text": "音效轨道缺少有效的 audioId 或 url。",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "音源库里没有这一类的素材": {
-    "text": "音源库里没有这一类的素材",
-    "files": [
-      "src/director/foleyCues.ts"
     ]
   },
   "音源：{sources}": {

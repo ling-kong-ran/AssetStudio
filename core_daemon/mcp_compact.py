@@ -6372,7 +6372,7 @@ def create_compact_mcp(
                     if not clean_prompt:
                         raise Problem(422, "Provide explicit sound_class, material, and weight (or a prompt when the planner is available)")
                     from . import planner
-                    await asyncio.to_thread(sfx_engine.usable_sources, eff_src)
+                    await asyncio.to_thread(sfx_engine.ready, store, eff_src)
                     try:
                         planned = await asyncio.to_thread(planner.plan_sound, clean_prompt, store=store)
                     except planner.PlannerError as exc:

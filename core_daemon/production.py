@@ -3676,7 +3676,7 @@ async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) 
     clean_prompt = body.prompt.strip()
     if not clean_prompt:
         raise HTTPException(status_code=422, detail=tr("请选择声音类别或描述要生成的声音"))
-    await run_in_threadpool(sfx_engine.usable_sources, body.source)
+    await run_in_threadpool(sfx_engine.ready, store, body.source)
     try:
         planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
     except PlannerValidationError as exc:
