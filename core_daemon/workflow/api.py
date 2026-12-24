@@ -173,12 +173,12 @@ def _dict_body(body: JsonBody) -> dict[str, Any]:
 
 def _definition_shape(defn) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
-    main = defn.graphs[defn.main]
     children = {}
     for child in defn.graphs.values():
         if child.parent_node:
             children.setdefault(child.parent_node, []).append(child)
     specs = {graph.name: {n.id: n for n in graph.nodes} for graph in defn.graphs.values()}
+    above = {name: graph for graph in defn.graphs.values() for name in specs[graph.name]}
     # Replace a hidden fan-out with the entry of its subgraph. The exits of the
     # subgraph connect to the node that the parent resumes at after the join.
     def destinations(graph, spec):
@@ -186,8 +186,8 @@ def _definition_shape(defn) -> dict[str, Any]:
         for target in targets:
             if not target or target == "__end__":
                 if graph.parent_node and (not spec.hidden or not spec.routes or target == "__end__"):
-                    yield from destinations(main, specs[main.name][graph.parent_node])
-            elif graph is main and target in children:
+                    yield from destinations(above[graph.parent_node], specs[above[graph.parent_node].name][graph.parent_node])
+            elif target in children:
                 for child in children[target]:
                     yield child, child.entry
             else:

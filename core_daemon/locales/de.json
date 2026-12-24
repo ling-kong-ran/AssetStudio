@@ -3315,5 +3315,7 @@
   "有附件已经不在了，请重新添加": "Ein Anhang ist nicht mehr vorhanden. Bitte fügen Sie ihn erneut hinzu",
   "由 {label} 来画图": "{label} zeichnet das Bild",
   "超过 {seconds} 秒没有画完": "nach {seconds} Sekunden war es nicht fertig",
-  "这个工作流的步骤不读取返工说明，只能原样重做": "Die Schritte dieses Workflows lesen keine Änderungswünsche. Sie lassen sich nur unverändert wiederholen."
+  "这个工作流的步骤不读取返工说明，只能原样重做": "Die Schritte dieses Workflows lesen keine Änderungswünsche. Sie lassen sich nur unverändert wiederholen.",
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": "Der Lauf arbeitet bereits an späteren Schritten. Stoppen Sie ihn, bevor Sie diesen Teil wiederholen.",
+  "这个部分已经被后来的结果取代，不能再单独重做": "Dieser Teil wurde durch ein späteres Ergebnis ersetzt und lässt sich nicht mehr einzeln wiederholen."
 }

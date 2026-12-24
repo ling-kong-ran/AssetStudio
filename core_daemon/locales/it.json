@@ -3371,5 +3371,7 @@
   "有附件已经不在了，请重新添加": "Un allegato non c'è più. Aggiungilo di nuovo",
   "由 {label} 来画图": "{label} disegna l'immagine",
   "超过 {seconds} 秒没有画完": "non ha finito entro {seconds} secondi",
-  "这个工作流的步骤不读取返工说明，只能原样重做": "I passaggi di questo workflow non leggono note di correzione. Si possono solo ripetere così come sono."
+  "这个工作流的步骤不读取返工说明，只能原样重做": "I passaggi di questo workflow non leggono note di correzione. Si possono solo ripetere così come sono.",
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": "L’esecuzione è già ai passaggi successivi. Fermala prima di rifare questa parte.",
+  "这个部分已经被后来的结果取代，不能再单独重做": "Un risultato successivo ha sostituito questa parte, che non può più essere rifatta da sola."
 }

@@ -3371,5 +3371,7 @@
   "有附件已经不在了，请重新添加": "Um anexo não está mais disponível. Adicione-o novamente",
   "由 {label} 来画图": "{label} desenha a imagem",
   "超过 {seconds} 秒没有画完": "não terminou em {seconds} segundos",
-  "这个工作流的步骤不读取返工说明，只能原样重做": "As etapas deste fluxo de trabalho não leem notas de correção. Só podem ser refeitas como estão."
+  "这个工作流的步骤不读取返工说明，只能原样重做": "As etapas deste fluxo de trabalho não leem notas de correção. Só podem ser refeitas como estão.",
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": "A execução já está em etapas posteriores. Pare-a antes de refazer esta parte.",
+  "这个部分已经被后来的结果取代，不能再单独重做": "Um resultado posterior substituiu esta parte, por isso ela não pode mais ser refeita separadamente."
 }

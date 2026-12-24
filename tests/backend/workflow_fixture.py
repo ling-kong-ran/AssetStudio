@@ -364,6 +364,28 @@ def _patch_wake_hold() -> None:
     WorkflowRuntime._set = held
 
 
+def _patch_return_holds() -> None:
+    """Hold between the writes of sending one part back: "claimed" (the records know it), "forked_1" (the part has gone back),
+    "forked_2" (so has the run above), "taken" (that run has taken over the first of its parts)."""
+    from core_daemon.workflow.records import Records
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    def after(owner, name, point):
+        original, calls = getattr(owner, name), []
+
+        def held(self, *args, **kwargs):
+            out = original(self, *args, **kwargs)
+            calls.append(1)
+            hold(point.format(len(calls)))
+            return out
+
+        setattr(owner, name, held)
+
+    after(Records, "go_back", "claimed")
+    after(WorkflowRuntime, "_fork", "forked_{}")
+    after(Records, "take_over", "taken")
+
+
 def spawn_driver(mode: str, root: Path, env: dict[str, str], *extra: str) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, __file__, mode, str(root), *extra], env={**os.environ, **env})
 
@@ -389,7 +411,7 @@ def _drive(mode: str, root: Path, extra: list[str]) -> None:
         _patch_wake_hold()
     runtime = WorkflowRuntime(Store(root))
     ids = root / "run_id.txt"
-    if mode in ("start", "rollback"):
+    if mode in ("start", "rollback", "part"):
         run = runtime.start(WORKFLOW, {"login": False})
         ids.write_text(run["run_id"])
     else:
@@ -399,6 +421,12 @@ def _drive(mode: str, root: Path, extra: list[str]) -> None:
         wait_for(lambda: runtime.records.run(run_id)["status"] == "completed")
         os.environ["WF_HOLD"] = extra[0]
         runtime.rollback(run_id, node_id=extra[0])
+        time.sleep(120)
+    if mode == "part":
+        wait_for(lambda: runtime.records.run(run_id)["status"] == "completed" and not runtime._active)
+        _patch_return_holds()
+        os.environ["WF_HOLD"] = extra[0]
+        runtime.rollback(f"{run_id}:part:a", node_id="check")
         time.sleep(120)
     wait_for(lambda: runtime.records.run(run_id)["status"] in ("completed", "failed", "cancelled"), timeout=60)
     (root / "result.json").write_text(json.dumps(runtime.detail(run_id)["digest"]))

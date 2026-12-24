@@ -207,7 +207,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
                 ctx.mark(key)
             while True:
                 decision = _answer(ctx, _stamp(ctx, request, "gate"), key)
-                refused = f"refused:{decision['interruptId']}"
+                refused = f"answer-refused:{decision['interruptId']}"
                 if (known := ctx.records.once_get(ctx.run_id, refused)) is None:
                     try:
                         return apply(state, decision)

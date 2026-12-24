@@ -3295,5 +3295,7 @@
   "有附件已经不在了，请重新添加": "Eklerden biri artık yok. Lütfen yeniden ekleyin",
   "由 {label} 来画图": "Görseli {label} çiziyor",
   "超过 {seconds} 秒没有画完": "{seconds} saniyede bitmedi",
-  "这个工作流的步骤不读取返工说明，只能原样重做": "Bu iş akışının adımları düzeltme notlarını okumaz. Yalnızca olduğu gibi yeniden çalıştırılabilirler."
+  "这个工作流的步骤不读取返工说明，只能原样重做": "Bu iş akışının adımları düzeltme notlarını okumaz. Yalnızca olduğu gibi yeniden çalıştırılabilirler.",
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": "Çalıştırma sonraki adımlarda ilerliyor. Bu parçayı yeniden yapmak için önce onu durdurun.",
+  "这个部分已经被后来的结果取代，不能再单独重做": "Bu parçanın yerini daha sonraki bir sonuç aldı; artık tek başına yeniden yapılamaz."
 }

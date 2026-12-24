@@ -10790,6 +10790,12 @@
       "core_daemon/sound_design/measure.py"
     ]
   },
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": {
+    "text": "整个运行正在做后面的步骤，先停止它才能重做这个部分",
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
     "text": "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节",
     "files": [
@@ -19089,6 +19095,12 @@
     "text": "这个运行还没有装好的模型",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "这个部分已经被后来的结果取代，不能再单独重做": {
+    "text": "这个部分已经被后来的结果取代，不能再单独重做",
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "这个零件不用建模网站：{why}": {
