@@ -4,22 +4,12 @@ import json
 import math
 import os
 import re
-import shutil
-import signal
-import subprocess
-import tempfile
-import threading
-import time
-from collections import deque
-from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 from .i18n import tr
-from .workflow import procs
+from .store import Problem
 
-DEFAULT_AGY_MODEL = (os.environ.get("ASSET_STUDIO_AGY_MODEL") or "gemini-4-neon-high").strip() or "gemini-4-neon-high"
 DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
-MAX_SUBPROCESS_OUTPUT_BYTES = 4 * 1024 * 1024
 MAX_MODEL_OBJECTS = 64
 MIN_MOTION_DURATION = 0.2
 MAX_MOTION_DURATION = 20.0
@@ -29,7 +19,6 @@ ALLOWED_SHAPES = frozenset({"cube", "sphere", "cylinder", "cone", "torus"})
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SAFE_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*\r?\n(.*?)\r?\n?```\s*$", re.DOTALL)
-SANDBOX_FLAG_RE = re.compile(r"(?:^|\s)--sandbox(?:\s|,|=|$)")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
@@ -58,27 +47,14 @@ STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
 )
 
 
-_SANDBOX_CACHE_LOCK = threading.Lock()
-_SANDBOX_SUPPORT_CACHE: dict[str, bool] = {}
+class PlannerValidationError(ValueError):
+    """What a person typed or a model answered does not fit: `user_message` is for the user, `detail` (its text for logs
+    and agents) says why."""
 
-
-class PlannerError(RuntimeError):
     def __init__(self, user_message: str, detail: str = "") -> None:
         super().__init__(detail or user_message)
         self.user_message = user_message
         self.detail = detail
-
-
-class PlannerUnavailableError(PlannerError):
-    pass
-
-
-class PlannerTimeoutError(PlannerError):
-    pass
-
-
-class PlannerValidationError(PlannerError):
-    pass
 
 
 def _reject_non_finite(token: str) -> Any:
@@ -162,342 +138,6 @@ def get_humanoid_joints() -> tuple[str, ...]:
         if items:
             return tuple(items)
     return STANDARD_HUMANOID_JOINTS
-
-
-def kill_process_tree(proc: subprocess.Popen[Any]) -> None:
-    if proc.poll() is not None:
-        return
-    pid = proc.pid
-    if os.name == "nt":
-        try:
-            sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-            taskkill = Path(sys_root) / "System32" / "taskkill.exe"
-            exe = str(taskkill) if taskkill.is_file() else (shutil.which("taskkill") or "taskkill")
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run(
-                [exe, "/F", "/T", "/PID", str(pid)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5.0,
-                check=False,
-                shell=False,
-                creationflags=creationflags,
-            )
-        except Exception:
-            pass
-    else:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except Exception:
-            pass
-    try:
-        if proc.poll() is None:
-            proc.kill()
-    except Exception:
-        pass
-    try:
-        proc.wait(timeout=3.0)
-    except Exception:
-        pass
-
-
-class _End:
-    """The end of a stream. A run says last how it ended and what it used up, and one that prints in a loop must not
-    fill the memory."""
-
-    def __init__(self, limit: int):
-        self.limit, self.size = limit, 0
-        self.pieces: deque[bytes] = deque()
-
-    def add(self, piece: bytes) -> None:
-        self.pieces.append(piece)
-        self.size += len(piece)
-        while self.pieces and self.size - len(self.pieces[0]) >= self.limit:
-            self.size -= len(self.pieces.popleft())
-
-    def kept(self) -> bytes:
-        return b"".join(self.pieces)[-self.limit:] if self.limit else b""
-
-
-# So long a program may still say a last word after `done_event`. What it used up is reported after that word.
-DONE_GRACE_S = 15.0
-
-
-def run_subprocess_bounded(
-    cmd: Sequence[str],
-    *,
-    cwd: Path,
-    stdin_bytes: bytes | None = None,
-    timeout: float = 120.0,
-    env: Mapping[str, str] | None = None,
-    max_output_bytes: int = MAX_SUBPROCESS_OUTPUT_BYTES,
-    stop_on_result_event: bool = False,
-    done_event: threading.Event | None = None,
-    on_stdout_line: Callable[[str], None] | None = None,
-    on_stderr_line: Callable[[str], None] | None = None,
-    cancel_event: threading.Event | None = None,
-) -> tuple[int, bytes, bytes, bool]:
-    """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time.
-
-    Once its work is done it gets a moment to exit by itself and is ended then, which is no failure (exit code 0). That it is done
-    says its output (`stop_on_result_event`), or `done_event`, which is set from outside while the program still has to round off."""
-    popen_kwargs: dict[str, Any] = {
-        "cwd": str(cwd),
-        "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "shell": False,
-        "env": dict(env) if env is not None else None,
-    }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
-    else:
-        popen_kwargs["start_new_session"] = True
-
-    proc = subprocess.Popen(list(cmd), **popen_kwargs)
-    procs.started(proc.pid, str(cmd[0]))
-    out, err = _End(max_output_bytes), _End(max_output_bytes)
-    reader_errors: list[BaseException] = []
-    reader_errors_lock = threading.Lock()
-    result_seen = threading.Event()
-
-    def _record_reader_error(exc: BaseException) -> None:
-        with reader_errors_lock:
-            reader_errors.append(exc)
-
-    def _read_stdout() -> None:
-        assert proc.stdout is not None
-        try:
-            while True:
-                line = proc.stdout.readline()
-                if not line:
-                    break
-                out.add(line)
-                decoded: str | None = None
-                if on_stdout_line is not None:
-                    decoded = line.decode("utf-8", errors="replace")
-                    try:
-                        on_stdout_line(decoded)
-                    except Exception as exc:
-                        _record_reader_error(exc)
-                        break
-                if stop_on_result_event and b"result" in line:
-                    try:
-                        obj = json.loads(decoded if decoded is not None else line.decode("utf-8", errors="replace"))
-                        if isinstance(obj, dict) and obj.get("event") == "result":
-                            result_seen.set()
-                    except ValueError:
-                        pass
-        except (OSError, ValueError):
-            pass
-        except Exception as exc:
-            _record_reader_error(exc)
-        finally:
-            try:
-                proc.stdout.close()
-            except Exception:
-                pass
-
-    def _read_stderr() -> None:
-        assert proc.stderr is not None
-        try:
-            while True:
-                # `read1` hands over what is there. `read` would wait for more from a program that outlives this one.
-                chunk = proc.stderr.readline() if on_stderr_line is not None else proc.stderr.read1(8192)
-                if not chunk:
-                    break
-                err.add(chunk)
-                if on_stderr_line is not None:
-                    try:
-                        on_stderr_line(chunk.decode("utf-8", errors="replace"))
-                    except Exception as exc:
-                        _record_reader_error(exc)
-                        break
-        except (OSError, ValueError):
-            pass
-        except Exception as exc:
-            _record_reader_error(exc)
-        finally:
-            try:
-                proc.stderr.close()
-            except Exception:
-                pass
-
-    t_out = threading.Thread(target=_read_stdout, daemon=True)
-    t_err = threading.Thread(target=_read_stderr, daemon=True)
-    t_out.start()
-    t_err.start()
-
-    def _write_stdin() -> None:
-        if proc.stdin is None:
-            return
-        try:
-            if stdin_bytes:
-                proc.stdin.write(stdin_bytes)
-                proc.stdin.flush()
-        except Exception:
-            pass
-        finally:
-            try:
-                proc.stdin.close()
-            except Exception:
-                pass
-
-    t_in: threading.Thread | None = None
-    if stdin_bytes is not None:
-        t_in = threading.Thread(target=_write_stdin, daemon=True)
-        t_in.start()
-
-    deadline = time.monotonic() + max(1.0, float(timeout))
-    timed_out = finished = False
-    ends_at: float | None = None
-    try:
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                kill_process_tree(proc)
-                break
-            now = time.monotonic()
-            if ends_at is None:
-                if result_seen.is_set():
-                    ends_at = min(deadline, now + 2.0)
-                elif done_event is not None and done_event.is_set():
-                    ends_at = min(deadline, now + DONE_GRACE_S)
-            if ends_at is not None and now >= ends_at:
-                finished = True
-                kill_process_tree(proc)
-                break
-            if now >= deadline:
-                timed_out = True
-                kill_process_tree(proc)
-                break
-            time.sleep(0.05)
-    finally:
-        if proc.poll() is None:
-            kill_process_tree(proc)
-        procs.ended(proc.pid)
-        if t_in is not None:
-            t_in.join(timeout=1.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-
-    if reader_errors:
-        raise reader_errors[0]
-
-    exit_code = 0 if finished else proc.returncode if proc.returncode is not None else -1
-    return (exit_code, out.kept(), err.kept(), timed_out)
-
-
-def find_agy_executable() -> Path:
-    candidates: list[Path] = []
-    for env_key in ("ASSET_STUDIO_AGY", "AGY_BIN"):
-        raw = (os.environ.get(env_key) or "").strip()
-        if raw:
-            p = Path(raw)
-            if p.is_file():
-                return p
-            if p.is_dir():
-                candidates.extend([p / "agy.exe", p / "agy"])
-
-    if os.name == "nt":
-        for name in ("agy.exe", "agy"):
-            found = shutil.which(name)
-            if found:
-                p = Path(found)
-                if p.suffix.lower() == ".exe" and p.is_file():
-                    return p
-                candidates.append(p)
-        home = Path.home()
-        local_app = os.environ.get("LOCALAPPDATA", "")
-        prog_files = os.environ.get("ProgramFiles", "")
-        win_paths = [
-            home / ".local" / "bin" / "agy.exe",
-            home / ".gemini" / "antigravity-cli" / "bin" / "agy.exe",
-            home / ".gemini" / "antigravity" / "bin" / "agy.exe",
-        ]
-        if local_app:
-            la = Path(local_app)
-            win_paths.extend(
-                [
-                    la / "Programs" / "antigravity" / "agy.exe",
-                    la / "Programs" / "Antigravity" / "agy.exe",
-                    la / "Programs" / "agy" / "agy.exe",
-                    la / "Antigravity" / "agy.exe",
-                    la / "antigravity-cli" / "agy.exe",
-                ]
-            )
-        if prog_files:
-            pf = Path(prog_files)
-            win_paths.extend(
-                [
-                    pf / "Antigravity" / "agy.exe",
-                    pf / "Google" / "Antigravity" / "agy.exe",
-                ]
-            )
-        candidates.extend(win_paths)
-    else:
-        found = shutil.which("agy")
-        if found:
-            p = Path(found)
-            if p.is_file():
-                return p
-        candidates.extend([Path.home() / ".local" / "bin" / "agy", Path("/usr/local/bin/agy")])
-
-    for cand in candidates:
-        try:
-            if cand.is_file():
-                if os.name == "nt" and cand.suffix.lower() in {".cmd", ".bat"}:
-                    sibling_exe = cand.with_suffix(".exe")
-                    if sibling_exe.is_file():
-                        return sibling_exe
-                    continue
-                return cand
-        except OSError:
-            continue
-
-    raise PlannerUnavailableError(
-        tr("未找到本地 AGY CLI（agy），请安装 Antigravity CLI 并加入 PATH，或设置 ASSET_STUDIO_AGY 环境变量"),
-        "AGY CLI executable not found",
-    )
-
-
-def _supports_sandbox(agy_exe: Path) -> bool:
-    key = str(agy_exe.resolve())
-    with _SANDBOX_CACHE_LOCK:
-        if key in _SANDBOX_SUPPORT_CACHE:
-            return _SANDBOX_SUPPORT_CACHE[key]
-
-    supported = False
-    with tempfile.TemporaryDirectory(prefix="assetstudio_agy_probe_") as tmp_dir:
-        rc, out, err, timed_out = run_subprocess_bounded(
-            [str(agy_exe), "--help"],
-            cwd=Path(tmp_dir),
-            stdin_bytes=None,
-            timeout=10.0,
-            env=_build_isolated_env(),
-            max_output_bytes=256 * 1024,
-        )
-        if timed_out:
-            raise PlannerUnavailableError(
-                tr("检测本地 AGY CLI 沙箱支持超时"),
-                "AGY CLI --help timed out while probing sandbox support",
-            )
-        if rc in (0, 1, 2):
-            help_text = (out + b"\n" + err).decode("utf-8", errors="replace")
-            supported = bool(SANDBOX_FLAG_RE.search(help_text))
-
-    with _SANDBOX_CACHE_LOCK:
-        _SANDBOX_SUPPORT_CACHE[key] = supported
-    return supported
-
-
-def _build_isolated_env() -> dict[str, str]:
-    env = dict(os.environ)
-    for var in ("PWD", "INIT_CWD", "AGY_WORKSPACE", "AGY_PROJECT_ROOT"):
-        env.pop(var, None)
-    return env
 
 
 def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> dict[str, Any]:
@@ -644,7 +284,7 @@ def plan_motion(
     clean_prompt = validate_prompt(prompt)
     allowed_joints = tuple(joints) if joints else get_humanoid_joints()
     if not _should_use_agy():
-        raise PlannerUnavailableError(tr("文字设计需要已连接的模型，请检查 Agent 设置"))
+        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
     joints_csv = ", ".join(allowed_joints)
     instruction = (
         "You are a humanoid skeletal animation planner. "

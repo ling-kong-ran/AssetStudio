@@ -548,12 +548,12 @@ class Painter:
     """The image channel of the settings."""
 
     def __init__(self, monkeypatch, *pictures):
-        from core_daemon import ai_keys
+        from core_daemon.ai import channels, image_channels
 
         self.pictures, self.prompts = list(pictures), []
-        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: {
+        monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
-        monkeypatch.setattr(ai_keys, "generate_conditioned_image", self.generate)
+        monkeypatch.setattr(image_channels, "generate_conditioned_image", self.generate)
 
     def generate(self, store, prompt, refs, **kwargs):
         self.prompts.append(prompt)
@@ -593,9 +593,9 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     glb = box_glb(tmp_path / "site.glb")
     painter = Painter(monkeypatch, png((10, 20, 30)), png((40, 50, 60)))
     refs = []
-    from core_daemon import ai_keys
+    from core_daemon.ai import image_channels
 
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", lambda store, prompt, given, **kw: (
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", lambda store, prompt, given, **kw: (
         refs.append([Path(p).name for p in given]), painter.generate(store, prompt, given, **kw))[1])
     before = tmp_path / "before.png"
     before.write_bytes(png((1, 2, 3)))
@@ -641,7 +641,7 @@ def test_the_same_fault_found_twice_gets_a_new_picture_each_time(harness, monkey
 
 
 def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it(harness, monkeypatch, tmp_path):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     Painter(monkeypatch)
     harness.online()
@@ -649,7 +649,7 @@ def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it
     state = {**state, "previous": {"glbPath": "x", "singlePath": state["singlePath"]}, "singlePath": None}
     with harness.node("choose") as ctx:
         assert "tripo" in build.gather_facts(ctx, state)["available"]
-        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+        monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
         monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
         assert build.gather_facts(ctx, state)["available"] == ["blender"]
 
@@ -668,9 +668,9 @@ def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, 
 
 
 def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, sites, monkeypatch, tmp_path):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
     with harness.node("picture") as ctx, pytest.raises(Problem) as err:
         build.picture({**site_state(tmp_path), "singlePath": None})

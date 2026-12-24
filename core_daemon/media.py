@@ -14,15 +14,14 @@ import threading
 
 from PIL import Image
 
-from . import agent_cli, ai_keys
+from . import agent_cli, live_turns, mcp_scopes
+from .ai import channels, image_channels
 from .i18n import tr
 from .store import Problem
 
-SCOPES = frozenset({"model_3d", "motion", "vfx", "ui", "scene"})
-
 
 def image_route(store, *, allow_agent=True, cli=None):
-    cfg = ai_keys.get_active_image_config(store)
+    cfg = channels.get_active_image_config(store)
     if cfg:
         return "google_flow" if cfg["protocol"] == "google_flow" else "image_channel"
     if allow_agent:
@@ -44,16 +43,16 @@ def configured_image(store, prompt, refs=(), *, task=None):
     It is asked for once, at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
     `task` names what the picture is for: asked for it again, Google Flow first looks whether it has finished it by now.
     """
-    cfg = ai_keys.get_active_image_config(store)
+    cfg = channels.get_active_image_config(store)
     if not cfg:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
     flow = cfg["protocol"] == "google_flow"
     size = preferred_image_size(cfg)
     try:
         if refs or flow:
-            result = ai_keys.generate_conditioned_image(store, prompt, list(refs), size=size, task_id=task)
+            result = image_channels.generate_conditioned_image(store, prompt, list(refs), size=size, task_id=task)
         else:
-            drawn = ai_keys.generate_image_direct(
+            drawn = image_channels.generate_image_direct(
                 protocol=cfg["protocol"], base_url=cfg["baseUrl"], api_key=cfg["apiKey"],
                 model=cfg["model"], prompt=prompt, size=size)
             encoded = str(drawn.get("imageBase64") or "").split(",", 1)[-1]
@@ -119,7 +118,7 @@ def made(ctx, task):
 def image(ctx, prompt, refs, task, *, channel=None):
     """The picture `task`: the finished one when a run goes on, else a new one from `channel`, by default whoever draws now.
     In the answer, `channel` is who drew it; `warning`: see `configured_image`."""
-    from .flow_media.references import GENERATED, clean_image
+    from .references import GENERATED, clean_image
 
     if (finished := made(ctx, task)) is not None:
         return finished
@@ -165,11 +164,11 @@ class _Turn:
         return self.path
 
     def check_cancelled(self):
-        if (agent_cli.get_live_turn(self.turn_id) or {}).get("status") != "running":
+        if (live_turns.get(self.turn_id) or {}).get("status") != "running":
             raise Problem(409, tr("任务已取消"), code="MEDIA_STOPPED")
 
     def log(self, message):
-        agent_cli.append_turn_event(self.turn_id, "status", message)
+        live_turns.append_event(self.turn_id, "status", message)
 
 
 # Activity follows a single local tool call, independent of any graph context.
@@ -179,12 +178,12 @@ _locks = [threading.Lock() for _ in range(32)]
 
 def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     """Shared by all five local workshop agents. No provider override or arbitrary file reads."""
-    from .flow_media.references import workshop_images
+    from .references import workshop_images
     from . import projects
     scope = caller.get("scope")
     tid = caller.get("turnId")
-    turn = agent_cli.get_live_turn(tid) if tid and not caller.get("isRemote") else None
-    if scope not in SCOPES or not turn or turn["scope"] != scope or turn["status"] != "running":
+    turn = live_turns.get(tid) if tid and not caller.get("isRemote") else None
+    if not mcp_scopes.makes_media(scope) or not turn or turn["scope"] != scope or turn["status"] != "running":
         raise Problem(403, tr("不支持的工坊作用域：{scope}", scope=scope), code="MEDIA_LOCAL_TURN")
     prompt = prompt.strip()
     if kind not in {"image", "video"} or not prompt or len(prompt) > 12000:
@@ -205,7 +204,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
             return previous["value"]
         call = {"kind": kind, "prompt": prompt, **({"seconds": seconds} if kind == "video" else {}),
                 **({"attachments": attachments} if attachments else {})}
-        agent_cli.note_media_call(tid, call)
+        live_turns.note_media_call(tid, call)
         token = active_turn.set(ctx)
         try:
             if kind == "video":
@@ -221,7 +220,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                   "provider": details.get("provider"), "credits": details.get("credits"),
                   **({"warning": result["warning"]} if result.get("warning") else {})}
         ctx.records.once_done(ctx.run_id, "output", output)
-        agent_cli.note_media_call(tid, call, output["path"])
+        live_turns.note_media_call(tid, call, output["path"])
         return output
 
 

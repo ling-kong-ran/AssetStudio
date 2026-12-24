@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .. import installed_browser
 from ..i18n import tr
 from ..presets import store as preset_store
 from ..store import Problem, default_root
@@ -216,13 +217,11 @@ def _refused(reason: str) -> Problem:
 
 def _browser(work):
     """The answer of `work`, which starts a browser. Playwright wants a thread that nothing else of it runs on."""
-    from ..flow_media.browser import FlowError
-
     try:
         with ThreadPoolExecutor(1) as pool:
             return pool.submit(work).result()
     except Exception as exc:
-        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, FlowError) and exc.code == "browser_missing" else str(exc).splitlines()[0][:200]
+        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, installed_browser.BrowserMissing) else str(exc).splitlines()[0][:200]
         raise Problem(502, tr("气体模拟没有完成：{reason}", reason=reason), code="VFX_GAS") from exc
 
 

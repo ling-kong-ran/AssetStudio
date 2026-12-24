@@ -3041,6 +3041,12 @@
   "这个地址不属于该网站": "this address does not belong to the website",
   "那里不能这样操作": "that cannot be done there",
   "那里被别的内容挡住了": "something else covers it",
+  "正在 Google Flow 里找上次提交的结果": "Looking in Google Flow for the result of the last request",
+  "Google Flow 明确表示生成失败": "Google Flow reported that generation failed",
+  "Google Flow 收到了请求，但没有取到结果": "Google Flow received the request, but no result came back",
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "The image model drew the picture, but it could not be downloaded ({reason}). Retrying draws a new one.",
+  "生图渠道出错（{reason}）": "Image channel error ({reason})",
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": "The four views could not be redrawn, so the earlier ones are still in use. {reason}",
   "Agent 停了下来，最后说：{said}": "The agent stopped. Its last words: {said}",
   "{label}：你从 {site} 下载了 {n} 个模型。": "{label}: you downloaded {n} models from {site}.",
   "{name}（{time} 下载）": "{name} (downloaded {time})",
@@ -3053,11 +3059,5 @@
   "用我下载的模型": "Use the model I downloaded",
   "用这个": "Use this one",
   "还没有收到你从 {site} 下载的 GLB 模型": "No GLB model that you downloaded from {site} has arrived yet",
-  "都不是": "None of these",
-  "正在 Google Flow 里找上次提交的结果": "Looking in Google Flow for the result of the last request",
-  "Google Flow 明确表示生成失败": "Google Flow reported that generation failed",
-  "Google Flow 收到了请求，但没有取到结果": "Google Flow received the request, but no result came back",
-  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "The image model drew the picture, but it could not be downloaded ({reason}). Retrying draws a new one.",
-  "生图渠道出错（{reason}）": "Image channel error ({reason})",
-  "重新画四视图没有成功，仍在用之前的那组。{reason}": "The four views could not be redrawn, so the earlier ones are still in use. {reason}"
+  "都不是": "None of these"
 }

@@ -51,13 +51,13 @@ def fields(source: str, table: Any, *names: str) -> None:
 
 def harvest() -> None:
     from core_daemon import (
-        ai_keys,
         commercial,
         mcp_review,
         model_library,
         motion_edit,
         ui_vector,
     )
+    from core_daemon.ai import channels
 
     # Finished assets carry their own translations (asset i18n, docs/PRESET_DELIVERY.md); the UI shows them with the same
     # fallback rules.
@@ -75,10 +75,10 @@ def harvest() -> None:
     fields("commercial.HOSTED_PRICES", commercial.HOSTED_PRICES, "name", "unit")
 
     # AI channels
-    fields("ai_keys.CAPABILITY_GROUPS", ai_keys.CAPABILITY_GROUPS, "label", "desc")
-    fields("ai_keys.CHANNEL_TEMPLATES", ai_keys.CHANNEL_TEMPLATES, "label", "placeholder")
-    fields("ai_keys.DEFAULT_CHANNELS", ai_keys.DEFAULT_CHANNELS, "name", "shortName", "placeholder", "hint")
-    fields("ai_keys._LEGACY_META", ai_keys._LEGACY_META, "name", "shortName", "placeholder", "hint")
+    fields("ai/channels.CAPABILITY_GROUPS", channels.CAPABILITY_GROUPS, "label", "desc")
+    fields("ai/channels.CHANNEL_TEMPLATES", channels.CHANNEL_TEMPLATES, "label", "placeholder")
+    fields("ai/channels.DEFAULT_CHANNELS", channels.DEFAULT_CHANNELS, "name", "shortName", "placeholder", "hint")
+    fields("ai/channels._LEGACY_META", channels._LEGACY_META, "name", "shortName", "placeholder", "hint")
 
     # Motion generation engines (the label of the active one is shown under the prompt)
     from core_daemon import motion_ai

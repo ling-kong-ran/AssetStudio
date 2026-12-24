@@ -248,7 +248,7 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
 def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_path, monkeypatch):
     """Component sheets generated via user-configured API Key or custom Image MCP are server-signed."""
     import io
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels, image_channels
 
     store = Store(tmp_path / "catalog")
 
@@ -258,7 +258,7 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
     fake_png = part_bytes_buf.getvalue()
 
     # 1. Configure a custom Image MCP extension (requires no API key)
-    ai_keys.configure_ai_provider(
+    channels.configure_ai_provider(
         store,
         "mcp_image",
         base_url="http://127.0.0.1:8188/mcp",
@@ -274,7 +274,7 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
         called.append({"refs": len(refs), "prompt": prompt})
         return {"source": "byok", "imageBytes": fake_png, "model": "mcp:draw_component", "channelName": "生图 MCP"}
 
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_conditioned)
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
     source = _sheet(tmp_path / "whole.png")
     job = component_sheets.component_views(
         store, ref_4view_path=source, target_length=2.0, components=[_spec("mcp_part")]
@@ -302,7 +302,7 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
 
 @pytest.mark.parametrize("failure", [TimeoutError("read timed out"), TimeoutError()], ids=["with words", "without words"])
 def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels, image_channels
     from core_daemon.store import Store
 
     store = Store(tmp_path / "studio_lib")
@@ -310,7 +310,7 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
                       for name, color in (("closeup", (210, 140, 40)), ("part", (40, 140, 210))))
 
     def chosen(tool):
-        ai_keys.configure_ai_provider(store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model=tool, enabled=True)
+        channels.configure_ai_provider(store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model=tool, enabled=True)
 
     asked = []
 
@@ -329,7 +329,7 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
         return job
 
     chosen("first_tool")
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", conditioned)
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
     spec = _spec("part", isolate_first=True)
     job = settled(component_sheets.component_views(store, ref_4view_path=_sheet(tmp_path / "whole.png"), target_length=2.0, components=[spec]))
     assert job["stage"] == "incomplete" and len(asked) == 1

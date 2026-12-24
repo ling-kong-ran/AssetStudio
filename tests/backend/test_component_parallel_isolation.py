@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, component_contracts, component_parallel
+from core_daemon import agent_files, component_contracts, component_parallel
 from core_daemon.mcp_compact import MCP_CLIENT_INFO
 from core_daemon.store import Problem, Store
 
@@ -66,7 +66,7 @@ def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> 
 
     cwds = [Path(s["cwd"]).resolve() for s in starts]
     assert len(set(cwds)) == 4
-    scratch_root = agent_cli.agent_scratch_root(store).resolve()
+    scratch_root = agent_files.scratch_root(store).resolve()
 
     for s in starts:
         cid = s["component_id"]
@@ -95,8 +95,8 @@ def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> 
 
 def test_cross_component_path_refused_with_path_outside_job_dir(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
-    dir_a = agent_cli.make_scratch_dir(store, "comp_a_")
-    dir_b = agent_cli.make_scratch_dir(store, "comp_b_")
+    dir_a = agent_files.make_scratch_dir(store, "comp_a_")
+    dir_b = agent_files.make_scratch_dir(store, "comp_b_")
     (dir_b / "sibling_script.py").write_text("x = 1\n", encoding="utf-8")
     (dir_b / "sibling_sheet.png").write_bytes(b"\x89PNG\r\n\x1a\n")
 
@@ -113,12 +113,12 @@ def test_cross_component_path_refused_with_path_outside_job_dir(tmp_path: Path) 
     try:
         for bad_path, field in ((dir_b / "sibling_script.py", "script_path"), (dir_b / "sibling_sheet.png", "image_path")):
             with pytest.raises(Problem) as err:
-                agent_cli.confine_agent_file(store, bad_path, field, assets=True)
+                agent_files.confine(store, bad_path, field, assets=True)
             assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
     finally:
         MCP_CLIENT_INFO.reset(tok)
-        agent_cli._remove_work_dir(dir_a)
-        agent_cli._remove_work_dir(dir_b)
+        agent_files.remove_work_dir(dir_a)
+        agent_files.remove_work_dir(dir_b)
 
 
 def test_unrestricted_cli_refused_unless_explicitly_allowed(tmp_path: Path) -> None:

@@ -134,7 +134,6 @@ def _scan_usage(root: Path) -> tuple[int, dict[str, int]]:
 def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
     """Return every task currently running against this library so moves can refuse cleanly."""
     tasks: list[dict[str, str]] = []
-    store_root_str = str(store.root)
 
     # 1. Production job queue (video-to-motion, retarget, text-to-motion, refine, etc.)
     manager = getattr(getattr(app, "state", None), "_production_job_manager", None) if app is not None else None
@@ -151,19 +150,14 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
                 })
 
     # 2. Live Agent CLI turns
-    from . import agent_cli
-    with agent_cli._LIVE_TURNS_LOCK:
-        for tid, turn in agent_cli._LIVE_TURNS.items():
-            if turn.get("status") != "running":
-                continue
-            if turn.get("_storeRoot") not in (None, store_root_str):
-                continue
-            label = str(turn.get("label") or turn.get("scope") or tid)
-            tasks.append({
-                "kind": "agent_turn",
-                "id": str(tid),
-                "label": tr("Agent 会话 · {label}", label=label),
-            })
+    from . import live_turns
+    for turn in live_turns.running(store):
+        label = str(turn.get("label") or turn.get("scope") or turn["id"])
+        tasks.append({
+            "kind": "agent_turn",
+            "id": turn["id"],
+            "label": tr("Agent 会话 · {label}", label=label),
+        })
 
     # 3. Active Agent 3D modeling jobs
     from . import agent_model_jobs

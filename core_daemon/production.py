@@ -23,12 +23,9 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import blender, damaged_files, frame_notes, motion_doc, scenes, sfx_engine, shared_files
+from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
-    PlannerError,
-    PlannerTimeoutError,
-    PlannerUnavailableError,
     PlannerValidationError,
     get_humanoid_joints,
     plan_motion,
@@ -663,7 +660,7 @@ class ProductionJobManager:
                         error=None,
                         finishedAt=_utc_now_iso(),
                     )
-                except (PlannerError, ProductionError, Problem) as exc:
+                except (PlannerValidationError, ProductionError, Problem) as exc:
                     logger.warning("Production job %s failed: %s", job_id, exc)
                     self._update_record(
                         job_id,
@@ -948,7 +945,9 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
         )
         try:
             t2m_res = motion_t2m.generate_text_motion(t2m_req, provider=body.provider, store=store)
-        except PlannerError as exc:
+        except Problem:
+            raise
+        except PlannerValidationError as exc:
             raise ProductionError(exc.user_message, str(exc)) from exc
         except motion_t2m.T2MProviderError as exc:
             raise ProductionError(str(exc), exc.detail) from exc
@@ -2056,12 +2055,6 @@ async def generate_audio_endpoint(body: SfxGenerateRequest, request: Request) ->
         )
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
     return {"ok": True, "audio": clip}
 
 
@@ -2652,7 +2645,7 @@ class AiKeyConfigRequest(RequestBody):
     capability: Optional[str] = None
     protocol: Optional[str] = None
     cachedModels: Optional[list[str]] = None
-    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai_keys.IMAGE_SIZES, empty for the default.")
+    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai.channels.IMAGE_SIZES, empty for the default.")
 
 
 class AiKeyTestRequest(RequestBody):
@@ -2701,18 +2694,18 @@ class ProceduralModelGenerateRequest(RequestBody):
 
 @router.get("/production/ai/keys")
 async def list_ai_keys_endpoint(request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
-    return await run_in_threadpool(ai_keys.list_ai_providers, _get_store(request))
+    return await run_in_threadpool(channels.list_ai_providers, _get_store(request))
 
 
 @router.post("/production/ai/keys")
 async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.configure_ai_provider,
+            channels.configure_ai_provider,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,
@@ -2733,21 +2726,21 @@ async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) 
 
 @router.delete("/production/ai/keys/{provider_id}")
 async def delete_ai_key_endpoint(provider_id: str, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
-        return await run_in_threadpool(ai_keys.delete_ai_provider, _get_store(request), provider_id)
+        return await run_in_threadpool(channels.delete_ai_provider, _get_store(request), provider_id)
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.post("/production/ai/keys/models")
 async def fetch_ai_key_models_endpoint(body: AiKeyModelsRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.fetch_provider_models,
+            channels.fetch_provider_models,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,
@@ -2760,11 +2753,11 @@ async def fetch_ai_key_models_endpoint(body: AiKeyModelsRequest, request: Reques
 
 @router.post("/production/ai/keys/test")
 async def test_ai_key_endpoint(body: AiKeyTestRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.test_ai_provider,
+            channels.test_ai_provider,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,
@@ -2915,25 +2908,19 @@ async def upload_agent_attachment_endpoint(
 
 @router.get("/production/agent-cli/turns")
 async def agent_cli_turn_list_endpoint(request: Request, scope: str | None = None, limit: int = 50) -> dict[str, Any]:
-    from . import agent_cli
-
-    turns = await run_in_threadpool(agent_cli.list_live_turns, _get_store(request), scope=scope, limit=limit)
+    turns = await run_in_threadpool(live_turns.list_turns, _get_store(request), scope=scope, limit=limit)
     return {"ok": True, "turns": turns}
 
 
 @router.delete("/production/agent-cli/turns")
 async def agent_cli_turn_clear_completed_endpoint(request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    removed = await run_in_threadpool(agent_cli.clear_completed_turns, _get_store(request))
+    removed = await run_in_threadpool(live_turns.clear_completed, _get_store(request))
     return {"ok": True, "removed": removed}
 
 
 @router.get("/production/agent-cli/turns/{turn_id}")
 async def agent_cli_turn_get_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    turn = await run_in_threadpool(agent_cli.get_live_turn, turn_id, store=_get_store(request))
+    turn = await run_in_threadpool(live_turns.get, turn_id, store=_get_store(request))
     if turn is None:
         raise HTTPException(status_code=404, detail=tr("未找到该 Agent 会话记录"))
     return {"ok": True, "turn": turn}
@@ -2941,7 +2928,6 @@ async def agent_cli_turn_get_endpoint(turn_id: str, request: Request) -> dict[st
 
 def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
     """Continue the workflow run a session belongs to. Its step goes on with this same session."""
-    from . import agent_cli
     from .workflow import api as workflow_api
     from .workflow.runtime import RECOVERABLE
 
@@ -2954,7 +2940,7 @@ def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
     svc.runtime.recover(record["run_id"])
     deadline = time.monotonic() + 5  # the step opens the session again; until then the record shows the old outcome
     while time.monotonic() < deadline:
-        now = agent_cli.get_live_turn(turn["id"], store=store)
+        now = live_turns.get(turn["id"], store=store)
         if now is None or now["retryCount"] != turn["retryCount"]:
             return now or turn
         time.sleep(0.1)
@@ -2963,20 +2949,20 @@ def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/production/agent-cli/turns/{turn_id}/retry")
 async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli, studio_agent
+    from . import studio_agent
     from .api import _extract_port_from_host
 
     store = _get_store(request)
     req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
     try:
-        known = await run_in_threadpool(agent_cli.get_live_turn, turn_id, store=store)
+        known = await run_in_threadpool(live_turns.get, turn_id, store=store)
         if known is None:
             raise Problem(404, tr("未找到该 Agent 会话记录"))
         if known["meta"].get("runId"):
             return {"ok": True, "turn": await run_in_threadpool(_continue_run_of_turn, store, known)}
         if not known["canRetry"]:
             raise Problem(409, tr("这条会话来自旧版本或仍在运行，不能重试，请重新发送指令"))
-        turn, raw_ctx, cancel_ev = await run_in_threadpool(agent_cli.reopen_live_turn_for_retry, store, turn_id)
+        turn, raw_ctx, cancel_ev = await run_in_threadpool(live_turns.reopen, store, turn_id)
         studio_agent.retry_studio_agent_turn(
             store, turn_id=turn_id, raw_ctx=raw_ctx, cancel_ev=cancel_ev, mcp_port=req_port,
         )
@@ -2986,16 +2972,15 @@ async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[
 
 
 def _cancel_turn(store, turn_id: str) -> dict[str, Any] | None:
-    from . import agent_cli
     from .workflow import api as workflow_api
 
-    known = agent_cli.get_live_turn(turn_id, store=store)
+    known = live_turns.get(turn_id, store=store)
     run_id = (known or {}).get("meta", {}).get("runId")
     if run_id and known["status"] == "running":
         svc = workflow_api.services(store)
         if svc.records.run(run_id) is not None:
             svc.runtime.cancel(run_id)
-    return agent_cli.cancel_live_turn(turn_id, store=store)
+    return live_turns.cancel(turn_id, store=store)
 
 
 @router.delete("/production/agent-cli/turns/{turn_id}")
@@ -3008,11 +2993,9 @@ async def agent_cli_turn_cancel_endpoint(turn_id: str, request: Request) -> dict
 
 @router.delete("/production/agent-cli/turns/{turn_id}/record")
 async def agent_cli_turn_delete_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
     def delete(store) -> bool:
         _cancel_turn(store, turn_id)  # a run whose session is deleted stops, instead of failing on the missing record
-        return agent_cli.delete_live_turn_record(store, turn_id)
+        return live_turns.delete(store, turn_id)
 
     try:
         removed = await run_in_threadpool(delete, _get_store(request))
@@ -3514,12 +3497,6 @@ async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) 
         planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
     return await run_in_threadpool(
         sfx_engine.synthesize,
         store,
@@ -3587,12 +3564,6 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
         return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
 
 
 @router.post("/production/scene/export-bundle")

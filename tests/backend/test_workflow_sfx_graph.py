@@ -118,9 +118,9 @@ def test_prepare_validates_and_normalizes_inputs(store: Store, monkeypatch: pyte
     assert by_class["category"] == "sfx"
     assert by_class["seed"] == 42
 
-    # Free text without soundClass calls planner.plan_sound; unavailable planner raises PlannerUnavailableError.
+    # Free text without soundClass calls planner.plan_sound; no model is an error.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    with pytest.raises(planner.PlannerUnavailableError):
+    with pytest.raises(Problem, match="需要已连接的模型"):
         DEFN.prepare(store, {"prompt": "heavy stone steps"})
 
     monkeypatch.setattr(

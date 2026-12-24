@@ -98,10 +98,8 @@ def same_process(pid: int, started: float) -> bool:
     return now is not None and abs(now - started) <= _CREATION_TOLERANCE_S
 
 
-def kill_tree(pid: int, started: float) -> bool:
-    """End the process and its children, but only when it is still the process that was recorded."""
-    if not same_process(pid, started):
-        return False
+def end_tree(pid: int) -> None:
+    """Tell the process and its children to end now. Whoever calls knows that `pid` is still the process they mean."""
     if os.name == "nt":
         root = os.environ.get("SystemRoot", r"C:\Windows")
         subprocess.run(
@@ -119,6 +117,13 @@ def kill_tree(pid: int, started: float) -> bool:
                 os.kill(pid, signal.SIGKILL)
         except OSError:
             logger.warning("could not signal process %s", pid, exc_info=True)
+
+
+def kill_tree(pid: int, started: float) -> bool:
+    """End the process and its children, but only when it is still the process that was recorded."""
+    if not same_process(pid, started):
+        return False
+    end_tree(pid)
     deadline = time.monotonic() + 3.0
     while same_process(pid, started) and time.monotonic() < deadline:
         time.sleep(0.02)

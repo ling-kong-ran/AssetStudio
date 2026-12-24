@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_daemon import agent_cli, ai_keys, media, component_sheets
+from core_daemon import agent_cli, media, component_sheets, run_program, live_turns
+from core_daemon.ai import channels
 from core_daemon.flow_media import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -23,7 +24,7 @@ def store(tmp_path):
 @pytest.mark.parametrize("scope", ["model_3d", "ui", "scene", "vfx", "motion"])
 def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scope):
     server = create_compact_mcp(store)
-    turn, _ = agent_cli.create_live_turn("media test", store=store, scope=scope, cli="codex")
+    turn, _ = live_turns.create("media test", store=store, scope=scope, cli="codex")
     records = Records(store)
     records.put_setting(config.KEY, config.Preferences().model_dump())
     records.put_setting(config.KEY + ".connected", True)
@@ -54,15 +55,15 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
         assert calls[0][1] != calls[1][1]
     finally:
         MCP_CLIENT_INFO.reset(token)
-        agent_cli.cancel_live_turn(turn["id"])
+        live_turns.cancel(turn["id"])
 
 
 def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
     from core_daemon.flow_media import editor
 
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
+    monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
     events, calls = [], []
-    monkeypatch.setattr(agent_cli, "append_turn_event", lambda *args: events.append(args))
+    monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
 
     def fetch(store, prompt, *, seconds, task):
         receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite",
@@ -94,7 +95,6 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
 
 def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
     """The session of a retry is a new one. In its own words it would order both videos again."""
-    from core_daemon import planner
     from core_daemon.flow_media import editor
 
     submitted, found = [], []
@@ -114,16 +114,16 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
     monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
     told = []
-    monkeypatch.setattr(planner, "run_subprocess_bounded", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
+    monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
-    turn, _ = agent_cli.create_live_turn("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
+    turn, _ = live_turns.create("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
     caller = {"turnId": turn["id"], "scope": "motion"}
     made = media.workshop(store, caller, "video", "a jump, seen from the side ", seconds=4)
     with pytest.raises(Problem, match="outcome unknown"):
         media.workshop(store, caller, "video", " a kick\nwith \"both\" feet", seconds=8)
-    agent_cli.finish_live_turn(turn["id"], status="failed", error="the CLI ended")
-    agent_cli._LIVE_TURNS.clear()  # the app was started again in between
-    agent_cli.reopen_live_turn_for_retry(store, turn["id"])
+    live_turns.finish(turn["id"], status="failed", error="the CLI ended")
+    live_turns._TURNS.clear()  # the app was started again in between
+    live_turns.reopen(store, turn["id"])
     agent_cli.run_mcp_turn(store, "make them", timeout=30, cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
     finished, waiting = [line for line in told[0].splitlines() if "studio_media" in line and line.startswith("- ")][:2]
     assert finished.startswith("- Finished") and made["path"] in finished and "a jump" in finished
@@ -132,13 +132,13 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     assert call == {"kind": "video", "prompt": 'a kick\nwith "both" feet', "seconds": 8}
     media.workshop(store, caller, **call)
     assert found == [call["prompt"]] and len(submitted) == 2
-    assert [row["path"] is None for row in agent_cli.get_live_turn(turn["id"])["mediaCalls"]] == [False, False]
-    agent_cli.cancel_live_turn(turn["id"])
+    assert [row["path"] is None for row in live_turns.get(turn["id"])["mediaCalls"]] == [False, False]
+    live_turns.cancel(turn["id"])
 
 
 def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
     server = create_compact_mcp(store)
-    turn, _ = agent_cli.create_live_turn("test", store=store, scope="ui")
+    turn, _ = live_turns.create("test", store=store, scope="ui")
     for extra in ({"isRemote": True}, {"scope":"sfx"}, {"turnId":None}, {"scope":"all"}, {"scope":"scene"}):
         caller = {"turnId":turn["id"], "scope":"ui", **extra}
         token = MCP_CLIENT_INFO.set(caller)
@@ -150,7 +150,7 @@ def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
             assert err.value.status == 403
         finally:
             MCP_CLIENT_INFO.reset(token)
-    agent_cli.cancel_live_turn(turn["id"])
+    live_turns.cancel(turn["id"])
 
 
 def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
@@ -163,23 +163,23 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
     rec.put_setting(config.KEY, config.Preferences(imageSource="agent", creditLimit=0).model_dump())
     assert config.preferences(store).videos and not config.preferences(store).images
     assert "creditLimit" not in config.preferences(store).model_dump()
-    assert ai_keys.get_active_image_config(store) is None
+    assert channels.get_active_image_config(store) is None
 
 
 def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(store,monkeypatch):
     providers = [{"id":k, "configured":True, "enabled":True, "shortName":k, "protocol":"mcp_image",
                   "capability":"image", "model":"test","baseUrl":"local", "imageSize":""} for k in ("one","two")]
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda store:{"providers":providers})
-    monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *args:"test-private")
+    monkeypatch.setattr(channels, "list_ai_providers", lambda store:{"providers":providers})
+    monkeypatch.setattr(channels, "get_decrypted_key", lambda *args:"test-private")
     rec = Records(store)
     rec.put_setting(config.KEY, config.Preferences(imageSource="two").model_dump())
-    assert ai_keys.get_active_image_config(store)["id"] == "two"
+    assert channels.get_active_image_config(store)["id"] == "two"
     assert "two" in component_sheets.resolve_image_backend(store)["model"]
     assert media.image_route(store) == "image_channel"
     assert "test-private" not in str(config.status(store))
     providers.pop()
     with pytest.raises(Problem):
-        ai_keys.get_active_image_config(store)
+        channels.get_active_image_config(store)
     with pytest.raises(Problem):
         component_sheets.resolve_image_backend(store)
 
@@ -228,8 +228,8 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
         "protocol": "openai_image", "capability": "image", "model": "gpt-image-1",
         "baseUrl": "https://api.example.invalid/v1", "imageSize": "",
     }]
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda _s: {"providers": list(providers)})
-    monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *_a: "secret-test-key")
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"providers": list(providers)})
+    monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)
 
     app = FastAPI()
@@ -243,7 +243,7 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
     resp = client.put("/workflow/media/google-flow", json={"imageSource": "byok_img", "videoSource": "off"})
     assert resp.status_code == 200
     assert media.image_route(store, allow_agent=False) == "image_channel"
-    assert ai_keys.get_active_image_config(store)["id"] == "byok_img"
+    assert channels.get_active_image_config(store)["id"] == "byok_img"
 
     # Switching back to google_flow selects Flow without touching BYOK.
     resp = client.put("/workflow/media/google-flow", json={"imageSource": "google_flow", "videoSource": "google_flow"})

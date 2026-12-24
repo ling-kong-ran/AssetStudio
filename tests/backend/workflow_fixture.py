@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from core_daemon import planner  # noqa: E402
+from core_daemon import run_program  # noqa: E402
 from core_daemon.workflow import gates, registry  # noqa: E402
 from core_daemon.workflow.types import (  # noqa: E402
     ChildSpec, GraphSpec, NodeSpec, StageSpec, WorkflowDefinition,
@@ -185,7 +185,7 @@ def _grind(state: dict) -> dict:
     bump("grind")
     hold("grind")
     seconds = float(os.environ.get("WF_SLOW_PROC", "0"))
-    code, _, _, _ = planner.run_subprocess_bounded(
+    code, _, _, _ = run_program.run(
         [sys.executable, "-c", f"import time; time.sleep({seconds})"], cwd=ctx.new_dir(), timeout=seconds + 60,
         cancel_event=ctx.cancel,
     )

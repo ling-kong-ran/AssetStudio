@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_skills, i18n, planner, provider_login, website_task
+from core_daemon import agent_cli, agent_skills, i18n, provider_login, run_program, website_task
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
@@ -548,7 +548,7 @@ def test_the_program_gets_the_page_and_nothing_else(rt, monkeypatch, tmp_path) -
     monkeypatch.setattr(agent_cli, "website_cli", lambda store, cli: ("claude", "mock"))
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda *a: pytest.fail("not every program can work on a website"))
     monkeypatch.setattr(agent_cli, "build_mcp_command", command)
-    monkeypatch.setattr(planner, "run_subprocess_bounded", lambda *a, **k: (
+    monkeypatch.setattr(run_program, "run", lambda *a, **k: (
         0, b'{"type":"result","is_error":false,"result":"done"}', b"", False))
     token = gates.set_context(Ctx())
     try:

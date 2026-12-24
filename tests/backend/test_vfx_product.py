@@ -7,6 +7,7 @@ import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
+from core_daemon.ai import net
 from core_daemon.api import create_app
 from core_daemon.store import Store
 from cloud_fixture import served_cloud, sign_in  # noqa: F401
@@ -35,7 +36,7 @@ def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
             return 200, {"candidates": [{"content": {"parts": [{"text": reply}]}}]}, ""
         return 200, {"choices": [{"message": {"content": reply}}]}, ""
 
-    monkeypatch.setattr(vfx_model.ai_keys, "_http_post_json", post)
+    monkeypatch.setattr(net, "post_json", post)
     assert vfx_model.request(cfg, "study", timeout=15, study_png=b"pixels") == {
         "ok": True
     }

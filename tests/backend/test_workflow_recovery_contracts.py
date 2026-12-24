@@ -10,7 +10,8 @@ import pytest
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, ai_keys, blender, sfx_layering
+from core_daemon import agent_model_jobs, blender, run_program, sfx_layering
+from core_daemon.ai import channels
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
@@ -98,7 +99,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monk
     def plan(instruction, *a, **k):
         asked.append(instruction)
         if len(asked) == 1:
-            raise planner.PlannerTimeoutError("no answer")
+            raise Problem(504, "no answer")
         return [{"targetId": "hero", "field": "speed", "op": "set", "value": 2},
                 {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30}}]
 
@@ -112,7 +113,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monk
     monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
     state = {"scene": {"durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}, "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
     monkeypatch.setattr(scene_steps.scenes, "save_scene", lambda *a, **k: None)
-    with pytest.raises(planner.PlannerTimeoutError):
+    with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)
     with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)
@@ -164,7 +165,7 @@ def test_a_lost_image_channel_does_not_hide_the_agent(store, monkeypatch):
     assert caps["available"] is True and caps["componentImageAvailable"] is False
     assert caps["imageGeneration"]["reason"]
     with pytest.raises(Problem):
-        ai_keys.get_active_image_config(store)
+        channels.get_active_image_config(store)
 
 
 def test_deleting_a_channel_resets_only_a_selection_of_that_channel(store):
@@ -193,7 +194,7 @@ def test_a_locked_temporary_file_does_not_hide_the_blender_result(monkeypatch, t
         return real(*args, **kwargs)
 
     monkeypatch.setattr(blender.tempfile, "TemporaryDirectory", folder)
-    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", lambda *a, **k: (0, b"", b"", True))
+    monkeypatch.setattr(run_program, "run", lambda *a, **k: (0, b"", b"", True))
     monkeypatch.setattr(blender, "executable", lambda _store: "blender")
     with pytest.raises(blender.TimedOut):
         blender.run(__file__, [], cwd=tmp_path, what="x", timeout=1)

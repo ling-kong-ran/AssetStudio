@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, agent_model_jobs, agent_skills, component_parallel, planner, skill_store
+from core_daemon import (
+    agent_cli, agent_files, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store,
+)
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
@@ -273,7 +275,7 @@ def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: S
         for path in (*plugin.iterdir(), plugin):
             os.utime(path, (1, 1))
     assert _folder(store, job) == after
-    agent_cli.sweep_stale_scratch_dirs(store)
+    agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
     assert not running.exists() and after.is_dir()
 
 
@@ -393,7 +395,7 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
         seen.append({p.name: _read(p) for p in (Path(cwd) / ".agents" / "skills").iterdir()})
         return 0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False
 
-    monkeypatch.setattr(planner, "run_subprocess_bounded", session)
+    monkeypatch.setattr(run_program, "run", session)
     skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
     try:
         agent_cli.run_mcp_turn(store, "one", session_id="sid_skills")

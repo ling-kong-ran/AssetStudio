@@ -396,7 +396,7 @@ def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> 
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
         model, resolution = "nano-banana-3", "max"
-    from .references import clean_image
+    from ..references import clean_image
 
     safe_files = tuple(clean_image(store, Path(path)) for path in (references or ()))
     return generate(

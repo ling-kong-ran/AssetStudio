@@ -206,10 +206,10 @@ def test_a_failure_reaches_the_user_and_leaves_no_recording(monkeypatch, tmp_pat
 def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monkeypatch):
     from contextlib import contextmanager
 
-    from core_daemon.flow_media.browser import FlowError
+    from core_daemon.installed_browser import BrowserMissing
     from core_daemon.vfx import stage
 
-    answers = [RuntimeError("closed\nlog"), FlowError("browser_missing"), "software only", AssertionError("asked again")]
+    answers = [RuntimeError("closed\nlog"), BrowserMissing(), "software only", AssertionError("asked again")]
 
     class Page:
         def evaluate(self, code, argument):

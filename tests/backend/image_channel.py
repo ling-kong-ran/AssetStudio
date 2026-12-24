@@ -8,9 +8,10 @@ from types import SimpleNamespace
 def channel(monkeypatch, answers, protocol="openai", warning=None):
     """Every request takes the next of `answers`: a picture file, or an exception. Returns the (task, prompt) of each.
     `warning` is what the channel says about its pictures."""
-    from core_daemon import ai_keys, media
+    from core_daemon import media
+    from core_daemon.ai import channels
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store, *a: {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *a: {
         "id": "google_flow" if protocol == "google_flow" else "mine", "name": "My images", "protocol": protocol,
         "model": "m", "baseUrl": "", "apiKey": "k"})
     asked, answers = [], iter(answers)

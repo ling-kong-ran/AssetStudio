@@ -13,19 +13,20 @@ from fastapi.testclient import TestClient
 from core_daemon import (
     agent_cli,
     agent_model_jobs,
-    ai_keys,
     commercial,
     concept_drafts,
     damaged_files,
     editor_updates,
     editors,
     engine_projects,
+    live_turns,
     remote_mcp,
     shared_files,
     single_review,
     skill_store,
     ui_vector,
 )
+from core_daemon.ai import channels
 from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
@@ -52,7 +53,7 @@ def _good_and_bad(store: Store, kind: str):
         _write(root / "turn_aaaaaaaaaaaa" / "turn.json", {
             "id": "turn_aaaaaaaaaaaa", "cli": "claude", "label": "Claude", "prompt": "a crate", "scope": "vfx", "status": "completed", "startedAt": now, "updatedAt": now, "finishedAt": now, "events": [],
             "reply": "", "toolLogs": [], "assetId": None, "createdNewAsset": False, "result": None, "error": None})
-        return lambda: agent_cli.list_live_turns(store), "turn_aaaaaaaaaaaa", root / "turn_bbbbbbbbbbbb" / "turn.json"
+        return lambda: live_turns.list_turns(store), "turn_aaaaaaaaaaaa", root / "turn_bbbbbbbbbbbb" / "turn.json"
     if kind == "single assets":
         root = store.exports / "single_assets"
         return lambda: single_review.recent(store), None, root / ("sa_" + "b" * 20) / "job.json"
@@ -165,8 +166,8 @@ SETTINGS = {
                 lambda s: bool(editors.save_editor_override(s, "godot", None))),
     "skills": (lambda s: skill_store._settings_file(s), lambda s: skill_store.read_settings(s),
                lambda s: skill_store.update_settings(s, {"telemetryEnabled": True})["telemetryEnabled"] is True),
-    "AI keys": (lambda s: ai_keys._keys_file(s), lambda s: ai_keys._read_raw(s),
-                lambda s: bool(ai_keys.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
+    "AI keys": (lambda s: channels._keys_file(s), lambda s: channels._read_raw(s),
+                lambda s: bool(channels.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
     "editor versions": (lambda s: editor_updates._cache_path(s), lambda s: editor_updates.cached_latest(s),
                         lambda s: bool(editor_updates.check_latest(s, ["unreal"]))),
 }

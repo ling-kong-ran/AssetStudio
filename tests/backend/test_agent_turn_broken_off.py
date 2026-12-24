@@ -11,7 +11,9 @@ import time
 
 import pytest
 
-from core_daemon import agent_cli, component_parallel, component_parallel_assembly, component_steps, planner
+from core_daemon import (
+    agent_cli, component_parallel, component_parallel_assembly, component_steps, run_program,
+)
 from core_daemon.store import Problem, Store
 
 HALF = "The hull is built, the turret comes next."
@@ -112,27 +114,27 @@ def test_a_single_answer_that_breaks_off_is_not_taken(store, tmp_path):
         print(json.dumps({"event": "message", "text": json.dumps({"name": "half a plan"})}))
         sys.exit(1)
     """)
-    with pytest.raises(planner.PlannerError) as broke:
+    with pytest.raises(Problem) as broke:
         agent_cli.invoke_json("plan", store=store)
-    assert "half a plan" in broke.value.user_message and "half a plan" in str(broke.value)
+    assert broke.value.status == 502 and "half a plan" in str(broke.value)
 
 
 def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path):
     path = tmp_path / "cli.py"
     path.write_text('import json, time\nprint(json.dumps({"event": "result", "response": "ok"}), flush=True)\ntime.sleep(60)\n', encoding="utf-8")
-    code, out, _, timed_out = planner.run_subprocess_bounded([sys.executable, str(path)], cwd=tmp_path, timeout=50, stop_on_result_event=True)
+    code, out, _, timed_out = run_program.run([sys.executable, str(path)], cwd=tmp_path, timeout=50, stop_on_result_event=True)
     assert (code, timed_out) == (0, False) and b"ok" in out
 
 
 def test_a_program_whose_work_is_accepted_may_finish_speaking_and_is_ended_then(tmp_path, monkeypatch):
-    monkeypatch.setattr(planner, "DONE_GRACE_S", 1.0)
+    monkeypatch.setattr(run_program, "DONE_GRACE_S", 1.0)
     path = tmp_path / "cli.py"
     path.write_text("import sys, time\nprint('working', flush=True)\ntime.sleep(float(sys.argv[1]))\nprint('the last word', flush=True)\n"
                     "time.sleep(float(sys.argv[2]))\n", encoding="utf-8")
 
     def run(*pauses, done):
         began = time.monotonic()
-        code, out, _, timed_out = planner.run_subprocess_bounded(
+        code, out, _, timed_out = run_program.run(
             [sys.executable, str(path), *map(str, pauses)], cwd=tmp_path, timeout=50, done_event=done)
         return code, timed_out, b"the last word" in out, time.monotonic() - began
 
@@ -152,7 +154,7 @@ def test_the_end_of_a_long_output_is_kept(tmp_path, lines_wanted):
         "import sys\nfor n in range(3000):\n    print('out', n, '图' * 20)\n    print('err', n, file=sys.stderr)\n"
         "print('the closing line')\nprint('the last error', file=sys.stderr)\n", encoding="utf-8")
     seen: list[str] = []
-    code, out, err, timed_out = planner.run_subprocess_bounded(
+    code, out, err, timed_out = run_program.run(
         [sys.executable, str(path)], cwd=tmp_path, timeout=50, max_output_bytes=5000, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         **({"on_stdout_line": seen.append, "on_stderr_line": seen.append} if lines_wanted else {}))
     assert (code, timed_out) == (0, False) and len(out) == len(err) == 5000

@@ -18,7 +18,6 @@ from core_daemon import (
     blender,
     agent_model_jobs,
     agent_skills,
-    ai_keys,
     blueprint_vision,
     component_contracts,
     component_steps,
@@ -29,6 +28,7 @@ from core_daemon import (
     stage_quality,
     ui_vector,
 )
+from core_daemon.ai import channels, image_channels, net
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.model3d import agent_step, deliver_steps
@@ -199,31 +199,31 @@ def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_progra
     store, mark = Store(tmp_path / "library"), tmp_path / "started"
     address = f"stdio:{sys.executable} -c \"open(r'{mark}', 'w').close()\""
     asked = {"api_key": "a token", "base_url": address, "protocol": "mcp_image"}
-    for call in (ai_keys.test_ai_provider, ai_keys.fetch_provider_models):
+    for call in (channels.test_ai_provider, channels.fetch_provider_models):
         with pytest.raises(Problem, match="http://"):
             call(store, "mcp_image", **asked)
     with pytest.raises(Problem, match="http://"):
-        ai_keys.configure_ai_provider(store, "mcp_image", base_url=address)
+        channels.configure_ai_provider(store, "mcp_image", base_url=address)
     assert not mark.exists()
-    offered = json.dumps(ai_keys.list_ai_providers(store), ensure_ascii=False)
+    offered = json.dumps(channels.list_ai_providers(store), ensure_ascii=False)
     assert "生图 MCP" in offered and "stdio" not in offered
 
 
 @pytest.mark.parametrize("channel,draws", [("mcp_image", True), ("openai_image", False)])
 def test_a_channel_that_needs_no_key_goes_on_without_it(tmp_path: Path, channel, draws) -> None:
     store = Store(tmp_path / "library")
-    ai_keys.configure_ai_provider(store, channel, api_key="a token", base_url="http://127.0.0.1:8188/mcp")
-    assert ai_keys.get_active_image_config(store)["id"] == channel
-    [row] = [p for p in ai_keys.configure_ai_provider(store, channel, clear_key=True)["providers"] if p["id"] == channel]
+    channels.configure_ai_provider(store, channel, api_key="a token", base_url="http://127.0.0.1:8188/mcp")
+    assert channels.get_active_image_config(store)["id"] == channel
+    [row] = [p for p in channels.configure_ai_provider(store, channel, clear_key=True)["providers"] if p["id"] == channel]
     assert row["configured"] is row["enabled"] is draws
-    assert bool(ai_keys.get_active_image_config(store)) is draws
+    assert bool(channels.get_active_image_config(store)) is draws
 
 
 def test_ai_keys_rejects_invalid_image_size_format(monkeypatch) -> None:
-    monkeypatch.setattr(ai_keys, "_http_post_json", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
+    monkeypatch.setattr(net, "post_json", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
     for bad in ("bad_size", "abcxdef", "0x1024"):
         with pytest.raises(Problem) as err:
-            ai_keys.generate_image_direct(
+            image_channels.generate_image_direct(
                 protocol="gemini_image",
                 base_url="https://generativelanguage.googleapis.com",
                 api_key="fake-key",

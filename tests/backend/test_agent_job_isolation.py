@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from test_single_asset import _sheet
 
-from core_daemon import agent_cli, gltf_guard, single_asset
+from core_daemon import agent_cli, agent_files, gltf_guard, single_asset
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
@@ -60,11 +60,11 @@ def test_own_job_and_app_folders_are_reachable_another_job_is_not(store: Store) 
     export.write_bytes(b"png")
     token = _as_run(mine)
     try:
-        assert agent_cli.confine_agent_file(store, mine / "ref.png", "f") == (mine / "ref.png").resolve()
-        assert agent_cli.confine_agent_file(store, export, "f", assets=True) == export.resolve()
+        assert agent_files.confine(store, mine / "ref.png", "f") == (mine / "ref.png").resolve()
+        assert agent_files.confine(store, export, "f", assets=True) == export.resolve()
         for path in (other / "ref.png", mine / ".." / "am_bbbbbbbbbbbb" / "ref.png"):
             with pytest.raises(Problem) as err:
-                agent_cli.confine_agent_file(store, path, "f", assets=True)
+                agent_files.confine(store, path, "f", assets=True)
             assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
     finally:
         MCP_CLIENT_INFO.reset(token)
@@ -74,7 +74,7 @@ def test_a_workdir_that_is_not_a_job_directory_is_ignored(store: Store, tmp_path
     mine, other = _jobs(store)
     token = _as_run(tmp_path)  # not under any agent folder: falls back to the known job directories, never widens
     try:
-        assert agent_cli.current_work_roots(store) == agent_cli.agent_work_roots(store)
+        assert agent_files.current_work_roots(store) == agent_files.work_roots(store)
     finally:
         MCP_CLIENT_INFO.reset(token)
 

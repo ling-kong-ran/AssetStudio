@@ -138,7 +138,7 @@ def test_mcp_sequence_rows_have_one_name(tmp_path, row):
 
 
 # These read documents other programs write (image services, agent command lines), or the proxy variables of the system.
-FOREIGN = {"core_daemon/ai_keys.py", "core_daemon/agent_cli.py"}
+FOREIGN = {"core_daemon/ai/image_channels.py", "core_daemon/ai_keys.py", "core_daemon/agent_cli.py"}
 
 
 def test_no_reader_accepts_one_name_in_two_spellings():

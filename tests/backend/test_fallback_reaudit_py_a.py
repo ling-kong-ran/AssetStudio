@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import damaged_files
+from core_daemon import agent_files, damaged_files, live_turns, local_secrets, run_program
 from core_daemon.store import Problem, Store
 
 
@@ -29,10 +29,10 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
     turn_dir = store.root / "agent_turns" / "turn_deadbeef01"
     turn_dir.mkdir(parents=True)
     (turn_dir / "turn.json").write_text("{corrupt", encoding="utf-8")
-    assert agent_cli.list_live_turns(store) == []
+    assert live_turns.list_turns(store) == []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(turn_dir / "turn.json")]
     with pytest.raises(Problem) as exc_info:
-        agent_cli.get_live_turn("turn_deadbeef01", store=store)
+        live_turns.get("turn_deadbeef01", store=store)
     assert exc_info.value.status == 500
 
     # Corrupt agent_cli_settings.json raises Problem(500)
@@ -69,7 +69,7 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
         return real_read_text(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", fail_turn_read)
-    assert bool(agent_cli._referenced_by_store(store, turn_dir)) is True
+    assert bool(agent_files._referenced_by_store(store, turn_dir)) is True
     monkeypatch.setattr(Path, "read_text", real_read_text)
 
 
@@ -141,30 +141,30 @@ def test_agent_skills_surfaces_warnings_and_propagates_recovery_problem(tmp_path
 
 
 # ---------------------------------------------------------------------------
-# Group B: ai_keys, cloud_client, commercial, preset_store, paid_export, licence_mark
+# Group B: ai.channels, cloud_client, commercial, preset_store, paid_export, licence_mark
 # ---------------------------------------------------------------------------
 
 def test_ai_keys_corrupt_file_and_dpapi_and_cached_models_warning(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     (store.root / "ai_keys.json").write_text("{broken", encoding="utf-8")
     with pytest.raises(Problem) as exc_info:
-        ai_keys.list_ai_providers(store)
+        channels.list_ai_providers(store)
     assert exc_info.value.status == 500
 
     # DPAPI decryption failure raises Problem(500)
     with pytest.raises(Problem) as exc_info:
-        ai_keys._unprotect_secret({"protectedKey": "AAAA"})
+        local_secrets.unprotect({"protectedKey": "AAAA"})
     assert exc_info.value.status == 500
 
     # DPAPI failure is surfaced as keyError in list_ai_providers rather than silently claiming unconfigured
-    first_id = ai_keys.DEFAULT_CHANNELS[0]["id"]
+    first_id = channels.DEFAULT_CHANNELS[0]["id"]
     (store.root / "ai_keys.json").write_text(
         json.dumps({"providers": {first_id: {"protectedKey": "AAAA"}}}),
         encoding="utf-8",
     )
-    listing = ai_keys.list_ai_providers(store)
+    listing = channels.list_ai_providers(store)
     first_row = next(c for c in listing["providers"] if c["id"] == first_id)
     assert first_row.get("keyError")
 
@@ -457,12 +457,13 @@ def test_remote_mcp_corrupt_config_and_status_warnings(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 def test_blueprint_vision_surfaces_byok_config_error(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, blueprint_vision
+    from core_daemon import blueprint_vision
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "DASHSCOPE_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda _s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")))
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")))
     res, msg = blueprint_vision._call_byok_vlm_critic([], store=store)
     assert res is None
     assert msg.startswith("byok_config_error:")
@@ -531,11 +532,12 @@ def test_component_steps_missing_review_json_raises(tmp_path: Path):
 
 
 def test_concept_drafts_channel_error_and_corrupt_draft_raise(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, concept_drafts
+    from core_daemon import concept_drafts
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     monkeypatch.setattr(
-        ai_keys,
+        channels,
         "get_active_image_config",
         lambda _s: (_ for _ in ()).throw(Problem(500, "bad ai keys")),
     )
@@ -628,10 +630,11 @@ def test_mcp_workflows_reports_unresolved_files(tmp_path: Path, monkeypatch):
 
 
 def test_media_image_route_reraises_invalid_cli(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, media
+    from core_daemon import media
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
     with pytest.raises(Problem) as exc_info:
         media.image_route(store, allow_agent=True, cli="nonexistent_cli_xyz")
     assert exc_info.value.code == "INVALID_AGENT_CLI"
@@ -709,29 +712,18 @@ def test_motion_steps_audit_preserves_video_error_and_warnings(tmp_path: Path, m
     assert rev["data"]["warnings"]
 
 
-def test_planner_reraises_callback_error_and_sandbox_probe_timeout(tmp_path: Path, monkeypatch):
-    from core_daemon import planner
-
+def test_an_error_in_the_line_callback_is_passed_on(tmp_path: Path):
     def bad_stdout(_line: str) -> None:
         raise ValueError("callback exploded")
 
     with pytest.raises(ValueError, match="callback exploded"):
-        planner.run_subprocess_bounded(
+        run_program.run(
             [sys.executable, "-c", "print('hello')"],
             cwd=tmp_path,
             stdin_bytes=None,
             timeout=10.0,
             on_stdout_line=bad_stdout,
         )
-
-    planner._SANDBOX_SUPPORT_CACHE.clear()
-    monkeypatch.setattr(
-        planner,
-        "run_subprocess_bounded",
-        lambda *_a, **_k: (-1, b"", b"", True),
-    )
-    with pytest.raises(planner.PlannerUnavailableError):
-        planner._supports_sandbox(tmp_path / "agy")
 
 
 def test_blender_deliver_usd_pxr_missing_reports_error_and_none(tmp_path: Path, monkeypatch):

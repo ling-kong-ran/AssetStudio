@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli
+from core_daemon import agent_cli, agent_files
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
@@ -138,7 +138,7 @@ def test_app_run_accepts_verified_cli_brain_images_but_blocks_non_images(
     sys_img = sys_dir / "shot.png"
     Image.new("RGB", (64, 64), "white").save(sys_img)
 
-    monkeypatch.setattr(agent_cli, "_cli_image_artifact_roots", lambda: [fake_brain.resolve()])
+    monkeypatch.setattr(agent_files, "_cli_image_artifact_roots", lambda: [fake_brain.resolve()])
     mcp = create_compact_mcp(store)
     token = _as_app_run()
     try:

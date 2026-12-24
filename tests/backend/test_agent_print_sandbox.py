@@ -102,13 +102,12 @@ def store(tmp_path: Path, monkeypatch) -> Store:
 
 @pytest.mark.parametrize("cli", ("opencode", "qwen", "cursor"))
 def test_an_unrestricted_cli_cannot_run_a_text_job_until_switched_on(store: Store, cli: str) -> None:
-    from core_daemon import planner
-
     with pytest.raises(Problem) as err:
         agent_cli.resolve_cli(store, cli)
     assert err.value.code == "AGENT_CLI_UNRESTRICTED"
-    with pytest.raises(planner.PlannerUnavailableError):
+    with pytest.raises(Problem) as err:
         agent_cli.invoke_json("{}", store=store, cli=cli)
+    assert (err.value.status, err.value.code) == (503, "AGENT_CLI_UNRESTRICTED")
     agent_cli.save_cli_settings(store, allow_unrestricted={cli: True})
     assert agent_cli.resolve_cli(store, cli)[0] == cli
 

@@ -3152,6 +3152,12 @@
   "这个地址不属于该网站": "cette adresse n'appartient pas au site",
   "那里不能这样操作": "cette action est impossible à cet endroit",
   "那里被别的内容挡住了": "un autre élément le recouvre",
+  "正在 Google Flow 里找上次提交的结果": "Recherche dans Google Flow du résultat de la dernière demande",
+  "Google Flow 明确表示生成失败": "Google Flow a signalé l’échec de la génération",
+  "Google Flow 收到了请求，但没有取到结果": "Google Flow a reçu la demande, mais aucun résultat n’a été récupéré",
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "L’image dessinée par le modèle n’a pas pu être téléchargée ({reason}). Une nouvelle tentative en dessinera une autre.",
+  "生图渠道出错（{reason}）": "Erreur du canal d'images ({reason})",
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Les quatre vues n'ont pas pu être redessinées, les précédentes restent utilisées. {reason}",
   "Agent 停了下来，最后说：{said}": "L'agent s'est arrêté. Ses derniers mots : {said}",
   "{label}：你从 {site} 下载了 {n} 个模型。": "{label} : vous avez téléchargé {n} modèles depuis {site}.",
   "{name}（{time} 下载）": "{name} (téléchargé à {time})",
@@ -3164,11 +3170,5 @@
   "用我下载的模型": "Utiliser le modèle que j'ai téléchargé",
   "用这个": "Utiliser celui-ci",
   "还没有收到你从 {site} 下载的 GLB 模型": "Aucun modèle GLB téléchargé depuis {site} n'est encore arrivé",
-  "都不是": "Aucun de ceux-ci",
-  "正在 Google Flow 里找上次提交的结果": "Recherche dans Google Flow du résultat de la dernière demande",
-  "Google Flow 明确表示生成失败": "Google Flow a signalé l’échec de la génération",
-  "Google Flow 收到了请求，但没有取到结果": "Google Flow a reçu la demande, mais aucun résultat n’a été récupéré",
-  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "L’image dessinée par le modèle n’a pas pu être téléchargée ({reason}). Une nouvelle tentative en dessinera une autre.",
-  "生图渠道出错（{reason}）": "Erreur du canal d'images ({reason})",
-  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Les quatre vues n'ont pas pu être redessinées, les précédentes restent utilisées. {reason}"
+  "都不是": "Aucun de ceux-ci"
 }

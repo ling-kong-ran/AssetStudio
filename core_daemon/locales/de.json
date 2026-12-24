@@ -3116,6 +3116,12 @@
   "这个地址不属于该网站": "diese Adresse gehört nicht zur Website",
   "那里不能这样操作": "das geht dort nicht",
   "那里被别的内容挡住了": "etwas anderes liegt darüber",
+  "正在 Google Flow 里找上次提交的结果": "In Google Flow wird nach dem Ergebnis der letzten Anfrage gesucht",
+  "Google Flow 明确表示生成失败": "Google Flow hat die Generierung als fehlgeschlagen gemeldet",
+  "Google Flow 收到了请求，但没有取到结果": "Google Flow hat die Anfrage erhalten, aber es kam kein Ergebnis zurück",
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Das vom Bildmodell gezeichnete Bild konnte nicht heruntergeladen werden ({reason}). Ein neuer Versuch zeichnet ein neues Bild.",
+  "生图渠道出错（{reason}）": "Fehler im Bildkanal ({reason})",
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Die vier Ansichten konnten nicht neu gezeichnet werden, die bisherigen werden weiter verwendet. {reason}",
   "Agent 停了下来，最后说：{said}": "Der Agent hat aufgehört. Seine letzten Worte: {said}",
   "{label}：你从 {site} 下载了 {n} 个模型。": "{label}: Sie haben {n} Modelle von {site} heruntergeladen.",
   "{name}（{time} 下载）": "{name} (heruntergeladen {time})",
@@ -3128,11 +3134,5 @@
   "用我下载的模型": "Mein heruntergeladenes Modell verwenden",
   "用这个": "Dieses verwenden",
   "还没有收到你从 {site} 下载的 GLB 模型": "Es ist noch kein GLB-Modell angekommen, das Sie von {site} heruntergeladen haben",
-  "都不是": "Keines davon",
-  "正在 Google Flow 里找上次提交的结果": "In Google Flow wird nach dem Ergebnis der letzten Anfrage gesucht",
-  "Google Flow 明确表示生成失败": "Google Flow hat die Generierung als fehlgeschlagen gemeldet",
-  "Google Flow 收到了请求，但没有取到结果": "Google Flow hat die Anfrage erhalten, aber es kam kein Ergebnis zurück",
-  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Das vom Bildmodell gezeichnete Bild konnte nicht heruntergeladen werden ({reason}). Ein neuer Versuch zeichnet ein neues Bild.",
-  "生图渠道出错（{reason}）": "Fehler im Bildkanal ({reason})",
-  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Die vier Ansichten konnten nicht neu gezeichnet werden, die bisherigen werden weiter verwendet. {reason}"
+  "都不是": "Keines davon"
 }

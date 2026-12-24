@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from links import link_folder
-from core_daemon import agent_cli
+from core_daemon import agent_cli, agent_files
 from core_daemon.store import Store
 
 
@@ -39,9 +39,9 @@ def test_sessions_and_assistant_directories_are_created_in_the_data_directory(st
     entry = agent_cli._get_or_create_session("s1", "claude", store)
     work = Path(entry["workDir"])
     assert work.parent == (store.root / "agent_scratch") and work.name.startswith("assetstudio_session_")
-    assert agent_cli.make_scratch_dir(store, "assetstudio_assistant_").parent == store.root / "agent_scratch"
+    assert agent_files.make_scratch_dir(store, "assetstudio_assistant_").parent == store.root / "agent_scratch"
     assert not list(fake_tmp.iterdir())  # nothing in the system temp directory
-    assert (store.root / "agent_scratch").resolve() in agent_cli.agent_work_roots(store)
+    assert (store.root / "agent_scratch").resolve() in agent_files.work_roots(store)
     assert agent_cli.reset_session("s1") and not work.exists()
 
 
@@ -58,7 +58,7 @@ def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_
     a_file = fake_tmp / "assetstudio_session_file"
     a_file.write_text("not a directory", encoding="utf-8")
 
-    report = agent_cli.cleanup_legacy_temp_dirs(store)
+    report = agent_files.cleanup_legacy_temp_dirs(store, set())
     assert sorted(report["removed"]) == ["assetstudio_cli_plan_zz", "assetstudio_session_abc"]
     assert not mine.exists() and not plan.exists()
     assert other.exists() and similar.exists() and recent.exists()
@@ -67,7 +67,7 @@ def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_
 
     # One time only: a later directory with the old prefix is left alone.
     later = _old(fake_tmp / "assetstudio_session_later")
-    assert agent_cli.cleanup_legacy_temp_dirs(store) == {"removed": [], "moved": [], "kept": [], "skipped": []}
+    assert agent_files.cleanup_legacy_temp_dirs(store, set()) == {"removed": [], "moved": [], "kept": [], "skipped": []}
     assert later.exists()
 
 
@@ -81,7 +81,7 @@ def test_a_link_in_an_old_temp_directory_is_removed_and_never_followed(store: St
     itself = link_folder(fake_tmp / "assetstudio_session_link", outside)
 
     # The age of a link cannot be set everywhere, so everything counts as old enough.
-    report = agent_cli.cleanup_legacy_temp_dirs(store, min_age_s=-60)
+    report = agent_files.cleanup_legacy_temp_dirs(store, set(), min_age_s=-60)
     assert report["removed"] == ["assetstudio_session_withlink"] and not holder.exists()
     assert [s.split(":")[0] for s in report["skipped"]] == ["assetstudio_session_link"] and itself.exists()
     assert (outside / "notes.txt").read_text(encoding="utf-8") == "keep me"
@@ -97,13 +97,13 @@ def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store
     turn.mkdir(parents=True)
     (turn / "turn.json").write_text(json.dumps({"workDir": str(kept)}), encoding="utf-8")
 
-    report = agent_cli.cleanup_legacy_temp_dirs(store)
+    report = agent_files.cleanup_legacy_temp_dirs(store, set())
     assert report["removed"] == ["assetstudio_session_unref"] and not unreferenced.exists()
     assert len(report["moved"]) == 1 and "agent_turns/turn_0123456789ab/turn.json" in report["moved"][0]
     moved = store.root / "agent_scratch" / "legacy_assetstudio_session_ref"
     assert (moved / "model.py").read_text(encoding="utf-8") == "print(1)" and not kept.exists()
     # The startup sweep does not touch what was moved.
-    assert agent_cli.sweep_stale_scratch_dirs(store) == 0 and moved.exists()
+    assert agent_files.sweep_stale_scratch_dirs(store, set()) == 0 and moved.exists()
 
 
 def test_references_inside_nested_json_and_the_catalogue_count_too(store: Store, fake_tmp: Path) -> None:
@@ -122,7 +122,7 @@ def test_references_inside_nested_json_and_the_catalogue_count_too(store: Store,
         assert set(values) <= set(columns)
         db.execute(f"INSERT INTO jobs({', '.join(values)}) VALUES({', '.join('?' * len(values))})", tuple(values.values()))
 
-    report = agent_cli.cleanup_legacy_temp_dirs(store)
+    report = agent_files.cleanup_legacy_temp_dirs(store, set())
     assert report["removed"] == ["assetstudio_session_unrelated"] and not unrelated.exists()
     assert len(report["moved"]) == 2 and not logged.exists() and not catalogued.exists()
     assert (store.root / "agent_scratch" / "legacy_assetstudio_session_logged").is_dir()
@@ -133,7 +133,7 @@ def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path) -> None:
     with agent_cli._SESSIONS_LOCK:
         agent_cli._SESSIONS["live-test"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
     try:
-        report = agent_cli.cleanup_legacy_temp_dirs(store)
+        report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
     finally:
         with agent_cli._SESSIONS_LOCK:
             agent_cli._SESSIONS.pop("live-test", None)
@@ -142,13 +142,13 @@ def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path) -> None:
 
 def test_dry_run_changes_nothing(store: Store, fake_tmp: Path) -> None:
     old = _old(fake_tmp / "assetstudio_assistant_x")
-    report = agent_cli.cleanup_legacy_temp_dirs(store, dry_run=True)
+    report = agent_files.cleanup_legacy_temp_dirs(store, set(), dry_run=True)
     assert report["removed"] == ["assetstudio_assistant_x"] and old.exists()
     assert not (store.root / ".legacy_agent_tmp_cleaned").exists()
 
 
 def test_the_startup_sweep_drops_dead_sessions_but_not_fresh_or_live_ones(store: Store) -> None:
-    root = agent_cli.agent_scratch_root(store)
+    root = agent_files.scratch_root(store)
     dead = _old(root / "assetstudio_session_dead")
     fresh = root / "assetstudio_assistant_fresh"
     fresh.mkdir()
@@ -156,7 +156,7 @@ def test_the_startup_sweep_drops_dead_sessions_but_not_fresh_or_live_ones(store:
     with agent_cli._SESSIONS_LOCK:
         agent_cli._SESSIONS["live-test2"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
     try:
-        assert agent_cli.sweep_stale_scratch_dirs(store) == 1
+        assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1
     finally:
         with agent_cli._SESSIONS_LOCK:
             agent_cli._SESSIONS.pop("live-test2", None)

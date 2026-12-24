@@ -18,7 +18,7 @@ from blender_env import install_stand_in
 from fastapi.testclient import TestClient
 from glb_fixture import sample_glb
 
-from core_daemon import blender, planner
+from core_daemon import blender, run_program
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import _looks_like_gpu_crash, create_compact_mcp
 from core_daemon.store import Problem, ProductionError, Store
@@ -160,8 +160,8 @@ def test_a_result_after_much_output_is_not_cut_off(stand_in, job):
 def test_a_script_that_prints_in_a_loop_does_not_fill_the_memory(stand_in, start, monkeypatch):
     monkeypatch.setattr(blender, "KEPT_OUTPUT_BYTES", 10_000)
     seen = []
-    add = planner._End.add
-    monkeypatch.setattr(planner._End, "add", lambda self, piece: (add(self, piece), seen.append(sum(map(len, self.pieces))))[0])
+    add = run_program._End.add
+    monkeypatch.setattr(run_program._End, "add", lambda self, piece: (add(self, piece), seen.append(sum(map(len, self.pieces))))[0])
     output = start("import sys\nfor n in range(20_000):\n    print('材质', n)\n    print('材质', n, file=sys.stderr)\n"
                    "print('ASTUDIO_RESULT {\"n\": 1}')")
     assert blender.result(output) == {"n": 1} and "材质 19999\n" in output
@@ -356,7 +356,7 @@ def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params,
     def slow(*_args, **_kwargs):
         return -15, b"part 7 of 9\n", b"", True
 
-    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", slow)
+    monkeypatch.setattr(run_program, "run", slow)
     answer = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": action, "params": params, **top}))
     answer = json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)
     assert answer["ok"] is False
@@ -389,7 +389,7 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(blender, "executable", lambda store=None: Path("blender"))
-    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", fails)
+    monkeypatch.setattr(run_program, "run", fails)
     monkeypatch.setattr(os, "unlink", refuse)
     layers = [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal", "color": "#8a5a32",
                "roughness": 0.6, "metallic": 0, "height_strength": 0.0}]

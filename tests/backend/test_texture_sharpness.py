@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, media, single_asset, turnaround, turnaround_draw
+from core_daemon import media, single_asset, turnaround, turnaround_draw
+from core_daemon.ai import channels
 from core_daemon.store import Problem
 
 sys.path.insert(0, str(Path(turnaround.__file__).with_name("scripts")))
@@ -28,7 +29,7 @@ import studio_uv  # noqa: E402
 
 
 def test_nothing_draws_in_place_of_a_missing_image_channel(monkeypatch, tmp_path):
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
     assert turnaround_draw.available(None) is False
     asked = []
     monkeypatch.setattr(media, "configured_image", lambda *args, **kwargs: asked.append(args))

@@ -250,7 +250,7 @@ def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeyp
 def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeypatch):
     from core_daemon import concept_views
 
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     asked = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")], warning="came out smaller")
@@ -261,7 +261,7 @@ def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeyp
     assert _settled(server, jid)["stage"] == "failed"
     monkeypatch.setattr(concept_views, "measure_parts", measure)
     # Nothing is left to draw, so the channel may be gone. Who drew the sheet, and how, stays with the job.
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store, *a: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *a: None)
     assert _call(server, "concept_views", job_id=jid)["ok"]
     job = _settled(server, jid)
     assert job["stage"] == "review" and len(asked) == 1
@@ -269,12 +269,13 @@ def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeyp
 
 
 def test_views_name_the_channel_that_drew_them_and_not_the_one_of_the_failed_try(tmp_path, monkeypatch):
-    from core_daemon import ai_keys, media
+    from core_daemon import media
+    from core_daemon.ai import channels
 
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     names, sheet = iter(["First", "Second"]), Path(_asymmetric_sheet(tmp_path / "drawn.png")).read_bytes()
     chosen = {"name": "First"}
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store, *a: {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *a: {
         "id": "mine", "name": chosen["name"], "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"})
 
     def draws(store, prompt, refs=(), *, task=None):

@@ -112,7 +112,7 @@ def _run_login(store: Store, stop: threading.Event, interactive: bool, resume: b
 
 
 def image_choices(store):
-    from ..ai_keys import list_ai_providers
+    from ..ai.channels import list_ai_providers
     return [{"id": p["id"], "name": p["shortName"]} for p in list_ai_providers(store)["providers"]
             if p["capability"] == "image" and p["configured"]]
 

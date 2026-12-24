@@ -295,7 +295,7 @@ def test_a_short_flash_in_a_reference_video_is_not_missed(tmp_path):
     import cv2
     import numpy as np
 
-    from core_daemon.flow_media.references import video_frames
+    from core_daemon.references import video_frames
 
     def film(name, bright):
         video = cv2.VideoWriter(str(tmp_path / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
@@ -474,7 +474,7 @@ OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
     ("codex", "codex", Cancelled()),  # stopped while Codex was drawing
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels, image_channels
     from core_daemon.flow_media import codex
 
     monkeypatch.undo()
@@ -496,9 +496,9 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
         target.write_bytes(png())
         return target
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
     for name in ("generate_image_direct", "generate_conditioned_image"):
-        monkeypatch.setattr(ai_keys, name, draw)
+        monkeypatch.setattr(image_channels, name, draw)
     monkeypatch.setattr(codex, "picture", picture)
     monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
     run_id = start(runtime)
@@ -515,7 +515,7 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
 
 def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_again(runtime, world, monkeypatch):
     """The channel answers with an address, and the host of the picture is out of reach."""
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     monkeypatch.undo()
     world.__init__()
@@ -533,7 +533,7 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
 
     client = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **options: client(transport=httpx.MockTransport(answer), **options))
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
         **OPENAI, "baseUrl": "https://relay.example.invalid/v1", "apiKey": "k", "id": "relay", "name": "Relay"})
     run_id = start(runtime)
     run = wait(runtime, run_id)
@@ -915,7 +915,7 @@ def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch
 
     def request(config, instruction, **options):
         if "broken brief" in instruction:
-            raise planner.PlannerUnavailableError("gone")
+            raise Problem(503, "gone")
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)
@@ -989,7 +989,7 @@ def test_a_piece_that_was_given_up_stays_so_when_the_one_beside_it_is_tried_agai
 
     def request(config, instruction, **options):
         if "third brief" in instruction and broken[0]:
-            raise planner.PlannerUnavailableError("gone")
+            raise Problem(503, "gone")
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)

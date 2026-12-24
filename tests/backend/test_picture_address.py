@@ -10,7 +10,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, media, turnaround_draw
+from core_daemon import ai_keys, concept_drafts, concept_guide, live_turns, media, turnaround_draw
+from core_daemon.ai import channels, net
 from core_daemon.store import Problem, Store
 
 
@@ -46,13 +47,13 @@ def network(store, monkeypatch):
         return httpx.Response(host or 200, content=b"" if host else DRAWN)
 
     monkeypatch.setattr(httpx, "Client", lambda **options: real(transport=httpx.MockTransport(handle), **options))
-    monkeypatch.setattr(ai_keys, "FETCH_PAUSES", (0, 0))
+    monkeypatch.setattr(net, "FETCH_PAUSES", (0, 0))
     channel(store)
     return seen
 
 
 def channel(store, name="own"):
-    ai_keys.configure_ai_provider(store, name, enabled=True, api_key="sk-test", capability="image", protocol="openai_image", name=name,
+    channels.configure_ai_provider(store, name, enabled=True, api_key="sk-test", capability="image", protocol="openai_image", name=name,
                                   base_url=f"https://{name}.example.invalid/v1", model="painter")
 
 
@@ -67,8 +68,8 @@ def concept(tmp_path):
 def ask(request, store, concept, tmp_path, monkeypatch):
     """Every way a picture is asked for, as a function that asks for the same one each time."""
     monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
-    monkeypatch.setattr(agent_cli, "append_turn_event", lambda *_: None)
+    monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
+    monkeypatch.setattr(live_turns, "append_event", lambda *_: None)
 
     def views():
         sheet = tmp_path / "sheet.png"
@@ -130,7 +131,7 @@ def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, 
 @pytest.mark.parametrize("address", ["file:///etc/passwd", "http://pictures.example.invalid:none/1.png"])
 def test_an_answer_that_is_no_address_is_an_error(network, address):
     with pytest.raises(Problem, match="没有下载下来"):
-        ai_keys.fetch_picture(address)
+        net.fetch_picture(address)
     assert not network.fetched
 
 
@@ -148,7 +149,7 @@ def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, net
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem):
         media.image(turn, "a crate", (), "one")
-    ai_keys.delete_ai_provider(store, "own")
+    channels.delete_ai_provider(store, "own")
     channel(store, "other")
     network.host = None
     assert media.image(turn, "a crate", (), "one")["media"]["provider"] == "other"
@@ -156,8 +157,8 @@ def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, net
 
 
 def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, network, monkeypatch):
-    ai_keys.delete_ai_provider(store, "own")
-    ai_keys.configure_ai_provider(store, "mcp_image", base_url="https://tool.example.invalid/mcp", model="draw", enabled=True)
+    channels.delete_ai_provider(store, "own")
+    channels.configure_ai_provider(store, "mcp_image", base_url="https://tool.example.invalid/mcp", model="draw", enabled=True)
     asked = []
 
     def call(coroutine):

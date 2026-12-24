@@ -19,7 +19,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import ai_keys, blueprint_vision, media, model_critic, studio_agent, vfx_model
+from core_daemon import blueprint_vision, media, model_critic, studio_agent, vfx_model
+from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -45,7 +46,7 @@ SKETCH, DRAWN = picture(32), picture(2048)
 
 @pytest.fixture(autouse=True)
 def no_keys_of_this_computer(monkeypatch):
-    for spec in (*ai_keys.DEFAULT_CHANNELS, *ai_keys._LEGACY_META.values()):
+    for spec in (*channels.DEFAULT_CHANNELS, *channels._LEGACY_META.values()):
         if spec["envKey"]:
             monkeypatch.delenv(spec["envKey"], raising=False)
     for name in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "DASHSCOPE_API_KEY", "OPENROUTER_API_KEY", "OPENAI_BASE_URL"):
@@ -57,11 +58,11 @@ def store(tmp_path):
     return Store(tmp_path / "library")
 
 
-def channels(*capabilities):
+def every_channel(*capabilities):
     """Every channel a person can pick, as (kind, spec): a built-in one, a template, one of the earlier ids."""
-    rows = [("builtin", spec["id"], spec) for spec in ai_keys.DEFAULT_CHANNELS]
-    rows += [("template", spec["templateId"], spec) for spec in ai_keys.CHANNEL_TEMPLATES]
-    rows += [("earlier", name, spec) for name, spec in ai_keys._LEGACY_META.items()]
+    rows = [("builtin", spec["id"], spec) for spec in channels.DEFAULT_CHANNELS]
+    rows += [("template", spec["templateId"], spec) for spec in channels.CHANNEL_TEMPLATES]
+    rows += [("earlier", name, spec) for name, spec in channels._LEGACY_META.items()]
     return [pytest.param(kind, name, id=f"{kind}-{name}") for kind, name, spec in rows
             if spec["capability"] in capabilities and spec["protocol"] != "mcp_image"]
 
@@ -69,13 +70,13 @@ def channels(*capabilities):
 def add(store, kind, name):
     """Saves the channel the way the settings page does when only a key was typed in."""
     if kind == "template":
-        spec = next(t for t in ai_keys.CHANNEL_TEMPLATES if t["templateId"] == name)
-        ai_keys.configure_ai_provider(store, "own", name="Own", capability=spec["capability"], protocol=spec["protocol"],
+        spec = next(t for t in channels.CHANNEL_TEMPLATES if t["templateId"] == name)
+        channels.configure_ai_provider(store, "own", name="Own", capability=spec["capability"], protocol=spec["protocol"],
                                       base_url=spec["baseUrl"], model=spec["model"], api_key="sk-test", enabled=True, set_active=True)
         name = "own"
     else:
-        ai_keys.configure_ai_provider(store, name, api_key="sk-test", enabled=True, set_active=True)
-    return next(p for p in ai_keys.list_ai_providers(store)["providers"] if p["id"] == name)
+        channels.configure_ai_provider(store, name, api_key="sk-test", enabled=True, set_active=True)
+    return next(p for p in channels.list_ai_providers(store)["providers"] if p["id"] == name)
 
 
 @pytest.fixture
@@ -166,7 +167,7 @@ DIALOGUE = {  # model: address, header with the key, provider
 }
 
 
-@pytest.mark.parametrize("kind,name", channels("dialogue"))
+@pytest.mark.parametrize("kind,name", every_channel("dialogue"))
 def test_a_dialogue_channel_talks_calls_a_tool_and_ends(store, provider, monkeypatch, kind, name):
     channel = add(store, kind, name)
     address, (header, key), provider.answer = DIALOGUE[channel["model"]]
@@ -196,7 +197,7 @@ def test_a_dialogue_channel_talks_calls_a_tool_and_ends(store, provider, monkeyp
 
 
 def test_openai_gets_a_picture_the_way_its_responses_take_it():
-    text, shown = ai_keys.user_content("responses", "look", [("image/png", b"pixels")])
+    text, shown = chat.user_content("responses", "look", [("image/png", b"pixels")])
     assert text == {"type": "input_text", "text": "look"}
     assert shown == {"type": "input_image", "image_url": "data:image/png;base64," + base64.b64encode(b"pixels").decode()}
 
@@ -205,10 +206,10 @@ def test_openai_gets_a_picture_the_way_its_responses_take_it():
     ("https://api.openai.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.deepseek.com/v1", False),
     ("https://relay.example.com/api.openai.com/v1", False), ("https://notapi.openai.com.example.com/v1", False), ("", False)])
 def test_only_openai_itself_is_asked_in_its_own_way(address, openai):
-    assert ai_keys.is_openai(address) is openai
+    assert chat.is_openai(address) is openai
 
 
-@pytest.mark.parametrize("kind,name", channels("dialogue"))
+@pytest.mark.parametrize("kind,name", every_channel("dialogue"))
 def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provider, kind, name):
     channel = add(store, kind, name)
 
@@ -221,7 +222,7 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
                 "candidates": [{"content": {"parts": [{"text": text}]}}]}
 
     provider.answer = answer
-    config = ai_keys.get_active_llm_config(store)
+    config = channels.get_active_llm_config(store)
     assert config["id"] == channel["id"]
     assert vfx_model.request(config, "judge this", timeout=5, study_png=picture(), store=store) == {"ok": True}
 
@@ -380,7 +381,7 @@ def draw(request, body):
 
 
 @pytest.mark.parametrize("refs", [0, 1, 2])
-@pytest.mark.parametrize("kind,name", channels("image"))
+@pytest.mark.parametrize("kind,name", every_channel("image"))
 def test_an_image_channel_draws_at_its_automatic_size(store, provider, tmp_path, kind, name, refs):
     channel = add(store, kind, name)
     provider.answer = draw
@@ -422,7 +423,7 @@ def test_a_service_that_answers_with_an_address_is_read_too(store, provider):
 
 
 def test_an_image_channel_without_a_model_says_so_and_sends_nothing(store, provider):
-    ai_keys.configure_ai_provider(store, "own", name="Own", capability="image", protocol="openai_image", api_key="sk-test", enabled=True,
+    channels.configure_ai_provider(store, "own", name="Own", capability="image", protocol="openai_image", api_key="sk-test", enabled=True,
                                   base_url="https://images.example.invalid/v1")
     with pytest.raises(Problem) as stopped:
         media.configured_image(store, "a crate")
@@ -469,17 +470,17 @@ def test_a_channel_key_is_stored_for_its_owner_and_never_shown(store, monkeypatc
 
 
 def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
-    for field, names in (("capability", ai_keys.VALID_CAPABILITIES), ("protocol", ai_keys.VALID_PROTOCOLS)):
+    for field, names in (("capability", channels.VALID_CAPABILITIES), ("protocol", channels.VALID_PROTOCOLS)):
         with pytest.raises(Problem) as refused:
-            ai_keys.configure_ai_provider(store, "own", api_key="sk-test", **{field: "sculpture"})
+            channels.configure_ai_provider(store, "own", api_key="sk-test", **{field: "sculpture"})
         assert refused.value.status == 422 and "sculpture" in str(refused.value) and all(name in str(refused.value) for name in names)
-    assert not ai_keys._keys_file(store).exists()
+    assert not channels._keys_file(store).exists()
 
 
 def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store):
     add(store, "builtin", "vision_reviewer")
     chosen = add(store, "template", "deepseek")
-    file = ai_keys._keys_file(store)
+    file = channels._keys_file(store)
     saved = json.loads(file.read_text(encoding="utf-8"))
     leftover = {"apiKey": "key-of-a-removed-service", "enabled": True, "baseUrl": "https://gone.example.invalid", "model": "m1"}
     custom = {**leftover, "custom": True, "name": "Gone"}
@@ -490,20 +491,20 @@ def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store)
         **saved["providers"],
     }
     file.write_text(json.dumps(saved), encoding="utf-8")
-    listed = ai_keys.list_ai_providers(store)
+    listed = channels.list_ai_providers(store)
     assert not {"gone_api", "own_category", "own_protocol"} & {p["id"] for p in listed["providers"]}
-    assert {p["capability"] for p in listed["providers"]} == set(ai_keys.VALID_CAPABILITIES) == {g["id"] for g in listed["groups"]}
+    assert {p["capability"] for p in listed["providers"]} == set(channels.VALID_CAPABILITIES) == {g["id"] for g in listed["groups"]}
     assert listed["activeLlm"] == chosen["id"] and "key-of-a-removed-service" not in json.dumps(listed)
-    assert ai_keys.get_active_llm_config(store)["apiKey"] == "sk-test"
-    assert ai_keys.get_reviewer_config(store)["id"] == "vision_reviewer"
-    assert ai_keys.get_active_image_config(store) is None
+    assert channels.get_active_llm_config(store)["apiKey"] == "sk-test"
+    assert channels.get_reviewer_config(store)["id"] == "vision_reviewer"
+    assert channels.get_active_image_config(store) is None
     for gone in ("gone_api", "own_category", "own_protocol"):
-        assert ai_keys.get_decrypted_key(store, gone) is None
+        assert channels.get_decrypted_key(store, gone) is None
         with pytest.raises(Problem) as missing:
-            ai_keys.test_ai_provider(store, gone)
+            channels.test_ai_provider(store, gone)
         assert missing.value.status == 404
     # Saving another channel keeps what the file held.
-    ai_keys.configure_ai_provider(store, "openai_image", api_key="sk-image")
+    channels.configure_ai_provider(store, "openai_image", api_key="sk-image")
     assert json.loads(file.read_text(encoding="utf-8"))["providers"]["gone_api"] == leftover
 
 
@@ -529,7 +530,7 @@ def reviewer(monkeypatch):
     return sent
 
 
-@pytest.mark.parametrize("kind,name", channels("dialogue", "multimodal"))
+@pytest.mark.parametrize("kind,name", every_channel("dialogue", "multimodal"))
 def test_the_picture_review_uses_the_channel_that_is_set_up(store, reviewer, tmp_path, kind, name):
     channel = add(store, kind, name)
     sheet = tmp_path / "sheet.png"
@@ -579,28 +580,28 @@ def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, re
 def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
     add(store, "earlier", "anthropic")
     add(store, "builtin", "vision_reviewer")
-    assert ai_keys.get_reviewer_config(store)["id"] == "vision_reviewer"
-    ai_keys.configure_ai_provider(store, "vision_reviewer", enabled=False)
-    assert ai_keys.get_reviewer_config(store)["id"] == "anthropic"
+    assert channels.get_reviewer_config(store)["id"] == "vision_reviewer"
+    channels.configure_ai_provider(store, "vision_reviewer", enabled=False)
+    assert channels.get_reviewer_config(store)["id"] == "anthropic"
 
 
 def test_no_channel_starts_with_a_model_that_is_switched_off():
-    offered = [t["model"] for t in ai_keys.CHANNEL_TEMPLATES if t["protocol"] != "mcp_image"]
-    offered += [c["defaultModel"] for c in (*ai_keys.DEFAULT_CHANNELS, *ai_keys._LEGACY_META.values()) if c["protocol"] != "mcp_image"]
-    assert set(offered) == set(ai_keys.DEFAULT_MODELS.values()) and not RETIRED & set(offered)
+    offered = [t["model"] for t in channels.CHANNEL_TEMPLATES if t["protocol"] != "mcp_image"]
+    offered += [c["defaultModel"] for c in (*channels.DEFAULT_CHANNELS, *channels._LEGACY_META.values()) if c["protocol"] != "mcp_image"]
+    assert set(offered) == set(channels.DEFAULT_MODELS.values()) and not RETIRED & set(offered)
 
 
 def test_a_saved_channel_keeps_its_model(store):
     """New defaults are for new channels. What a person saved is neither rewritten in the file nor read as something else."""
-    path = ai_keys._keys_file(store)
+    path = channels._keys_file(store)
     path.parent.mkdir(parents=True, exist_ok=True)
     saved = {"activeLlm": "openai", "providers": {
         "openai": {"apiKey": "sk-old", "enabled": True, "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o"},
         "openai_image": {"apiKey": "sk-old", "enabled": True, "baseUrl": "https://api.openai.com/v1", "model": "gpt-image-1"}}}
     path.write_text(json.dumps(saved), encoding="utf-8")
-    models = {p["id"]: p["model"] for p in ai_keys.list_ai_providers(store)["providers"]}
+    models = {p["id"]: p["model"] for p in channels.list_ai_providers(store)["providers"]}
     assert models["openai"] == "gpt-4o" and models["openai_image"] == "gpt-image-1"
     assert json.loads(path.read_text(encoding="utf-8")) == saved
-    ai_keys.configure_ai_provider(store, "openai_image", api_key="sk-new")
-    assert ai_keys.get_active_image_config(store)["model"] == "gpt-image-1"
-    assert ai_keys.get_active_llm_config(store)["model"] == "gpt-4o"
+    channels.configure_ai_provider(store, "openai_image", api_key="sk-new")
+    assert channels.get_active_image_config(store)["model"] == "gpt-image-1"
+    assert channels.get_active_llm_config(store)["model"] == "gpt-4o"

@@ -163,8 +163,8 @@ _MANIFEST_LOCK = Lock()
 def resolve_image_backend(store):
     """Use the global channel. A missing explicit provider must not silently select an agent."""
     if store is not None:
-        from . import ai_keys
-        cfg = ai_keys.get_active_image_config(store)
+        from .ai import channels
+        cfg = channels.get_active_image_config(store)
         if cfg is not None:
             is_mcp = str(cfg.get("protocol") or "").lower() == "mcp_image"
             return {

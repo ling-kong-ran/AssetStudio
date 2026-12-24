@@ -9,7 +9,7 @@ import pytest
 
 from core_daemon import agent_cli, planner, provider_login, website_task
 from core_daemon import store as store_module
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
 from website_desktop import Desktop, Page, commands
 
 
@@ -84,7 +84,7 @@ def test_steps_that_ask_together_share_one_answer(store, judge):
     assert out == [True] * 5 and desktop.actions() == ["session", "look"] and len(judge.prompts) == 1
 
 
-@pytest.mark.parametrize("failure", [planner.PlannerTimeoutError("too slow"), {"signedIn": "yes"}, {"answer": True}, {}])
+@pytest.mark.parametrize("failure", [Problem(504, "too slow"), planner.PlannerValidationError("no JSON"), {"signedIn": "yes"}, {"answer": True}, {}])
 def test_a_question_that_was_not_answered_says_nothing(store, judge, failure):
     provider_login.session_ended(store, "tripo", "model")
     judge.answer = failure

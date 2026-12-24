@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .. import installed_browser
 from ..i18n import tr
 from ..store import Problem
 from . import gas
@@ -104,10 +105,8 @@ def _answer(files):
 
 def _which() -> dict:
     """A browser named by the user, else the Edge or Chrome of this computer."""
-    from ..flow_media.browser import _installed_channel
-
     own = os.environ.get("ASSET_STUDIO_BROWSER")
-    return {"executable_path": own} if own else {"channel": _installed_channel()}
+    return {"executable_path": own} if own else {"channel": installed_browser.find()[0]}
 
 
 @contextmanager
@@ -214,7 +213,6 @@ def stage(*, effects=(), actors=(), eye, target, fov=FOV, figures=(), daylight=0
         from playwright.sync_api import Error as BrowserError
     except ImportError as exc:
         raise Problem(503, tr("缺少特效预览组件"), code="VFX_RENDER_MISSING") from exc
-    from ..flow_media.browser import FlowError
 
     files, rows = {}, {"effects": [], "actors": []}
     for kind, things in (("effects", effects), ("actors", actors)):
@@ -272,7 +270,7 @@ def stage(*, effects=(), actors=(), eye, target, fov=FOV, figures=(), daylight=0
         finally:
             with suppress(Exception):
                 _viewport.call(close)
-    except (BrowserError, FlowError, subprocess.SubprocessError, OSError) as exc:
+    except (BrowserError, installed_browser.BrowserMissing, subprocess.SubprocessError, OSError) as exc:
         reason = str(exc).splitlines()[0][:180]
         raise Problem(503, tr("画面没有渲染出来：{reason}", reason=reason), code="VFX_RENDER") from exc
     finally:

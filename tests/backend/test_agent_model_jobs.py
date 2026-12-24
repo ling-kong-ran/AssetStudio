@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, agent_model_jobs
+from core_daemon import agent_cli, agent_model_jobs, live_turns
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -675,11 +675,12 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(tmp_path: Path, m
 
 
 def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import agent_cli, ai_keys, studio_agent
+    from core_daemon import agent_cli, studio_agent
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
-    monkeypatch.setattr(ai_keys, "get_active_llm_config", lambda *a, **k: None)
+    monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: None)
     monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": False})
 
     # No provider/CLI configured -> AGENT_NOT_CONFIGURED (no local_fallback).
@@ -949,7 +950,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
 
     # A single-asset job linked to a local CLI turn stays modeling while the turn is running,
     # and immediately reconciles to failed the moment the turn ends without completing the job.
-    turn_snap, _ = agent_cli.create_live_turn("build fortress", store=store, scope="model")
+    turn_snap, _ = live_turns.create("build fortress", store=store, scope="model")
     sa_linked = "sa_bbbbbbbbbbbbbbbbbbbb"
     sa_linked_dir = store.exports / "single_assets" / sa_linked
     sa_linked_dir.mkdir(parents=True)
@@ -960,7 +961,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
     )
     assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "modeling"
 
-    agent_cli.finish_live_turn(turn_snap["id"], status="failed", error="CLI timed out")
+    live_turns.finish(turn_snap["id"], status="failed", error="CLI timed out")
     assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "failed"
 
     # Same immediate reconciliation for MCP-created am_* task_start jobs bound to a finished turn.

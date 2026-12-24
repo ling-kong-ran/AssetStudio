@@ -6,7 +6,7 @@ import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
-from core_daemon import agent_cli, planner
+from core_daemon import agent_cli, run_program
 from core_daemon.store import Problem
 from core_daemon.workflow.model3d import agent_step
 
@@ -31,7 +31,7 @@ def cli(monkeypatch, tmp_path):
         monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
         monkeypatch.setattr(agent_cli, "build_mcp_command", lambda *a, **k: (["agy"], {}, None))
         monkeypatch.setattr(agent_cli, "build_isolated_env", lambda **k: {})
-        monkeypatch.setattr(planner, "run_subprocess_bounded", run)
+        monkeypatch.setattr(run_program, "run", run)
 
     return outcomes, starts, tmp_path, install
 
@@ -74,7 +74,7 @@ def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter,
 
     monkeypatch.setattr(agent_cli, "resolve_cli", resolve)
     monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
-    monkeypatch.setattr(planner, "run_subprocess_bounded", run)
+    monkeypatch.setattr(run_program, "run", run)
     assert rt.run_step(run_id, "review", lambda: agent_step.run_cli(
         task, work, cli="claude", scope="model_3d", timeout=5, cancel=None, on_event=None)) == "OK"
 
@@ -160,7 +160,7 @@ def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, mon
             kwargs["on_stdout_line"](str(index))
         return 0, b"OK", b"", False
 
-    monkeypatch.setattr(planner, "run_subprocess_bounded", run)
+    monkeypatch.setattr(run_program, "run", run)
     seen = []
     rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
         "hi", work, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=seen.append))

@@ -460,9 +460,9 @@ def test_generate_sfx_uses_planner_for_free_text_and_errors_when_unavailable(tmp
     monkeypatch.setenv(sfx.SOURCES_ENV, "recipe")
     store = Store(tmp_path)
 
-    # Planner unavailable raises PlannerUnavailableError (no guessing fallback).
+    # No model is an error (no guessing fallback).
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    with pytest.raises(planner.PlannerUnavailableError):
+    with pytest.raises(Problem, match="需要已连接的模型"):
         sfx.generate_sfx(store, prompt="heavy stone footstep")
 
     # With planner returning a fixed structured spec, rewording prompt keeps the same soundClass/material/weight.

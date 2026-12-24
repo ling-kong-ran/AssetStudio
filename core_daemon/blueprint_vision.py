@@ -1826,20 +1826,21 @@ def _call_byok_vlm_critic(
     import os
     from urllib import error as url_error, request as url_request
 
-    from . import ai_keys, model_critic
+    from . import model_critic
+    from .ai import channels
 
     try:
-        reviewer = ai_keys.get_reviewer_config(store)
+        reviewer = channels.get_reviewer_config(store)
     except Exception as exc:
         return None, f"byok_config_error:{type(exc).__name__}: {exc}"
     if reviewer is None:
         # Direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
         env_specs = [
-            ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", ai_keys.DEFAULT_MODELS["gemini"]),
-            ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", ai_keys.DEFAULT_MODELS["anthropic"]),
-            ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", ai_keys.DEFAULT_MODELS["dashscope"]),
-            ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", ai_keys.DEFAULT_MODELS["openrouter"]),
-            ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", ai_keys.DEFAULT_MODELS["openai"]),
+            ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", channels.DEFAULT_MODELS["gemini"]),
+            ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", channels.DEFAULT_MODELS["anthropic"]),
+            ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", channels.DEFAULT_MODELS["dashscope"]),
+            ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", channels.DEFAULT_MODELS["openrouter"]),
+            ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", channels.DEFAULT_MODELS["openai"]),
         ]
         reviewer = next(({"id": cid, "name": cid, "protocol": proto, "baseUrl": base, "model": def_model, "apiKey": key.strip()}
                          for cid, proto, base, key, def_model in env_specs if key.strip()), None)

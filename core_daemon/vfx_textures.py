@@ -12,9 +12,9 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from .flow_media.references import archive_once
 from .image_limits import MAX_FILE_BYTES, MAX_PIXELS
 from .i18n import tr
+from .references import archive_once
 from .store import Problem, Store, default_root
 
 

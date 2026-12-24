@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_skills, damaged_files, projects, shared_files
+from . import agent_cli, agent_files, agent_skills, damaged_files, live_turns, projects, shared_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -114,7 +114,7 @@ def _owning_turn_finished(store: Store, turn_id: Any) -> bool:
     tid = str(turn_id or "").strip()
     if not tid:
         return False
-    snap = agent_cli.get_live_turn(tid, store=store)
+    snap = live_turns.get(tid, store=store)
     if snap is None:
         return True
     return str(snap.get("status") or "") != "running"
@@ -469,12 +469,12 @@ def _which_cli(name: str) -> str | None:
 
 
 def _image_generation_info(store: Store) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
-    if hasattr(ai_keys, "get_image_generation_info"):
-        return dict(ai_keys.get_image_generation_info(store))
-    if hasattr(ai_keys, "is_image_generation_configured"):
-        return {"configured": bool(ai_keys.is_image_generation_configured(store))}
+    if hasattr(channels, "get_image_generation_info"):
+        return dict(channels.get_image_generation_info(store))
+    if hasattr(channels, "is_image_generation_configured"):
+        return {"configured": bool(channels.is_image_generation_configured(store))}
     return {"configured": False, "source": "none"}
 
 
@@ -642,7 +642,7 @@ def _build_cli_command(
 ) -> tuple[list[str], dict[str, str], Path | None]:
     return agent_cli.build_mcp_command(
         store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token, custom_cli=custom_cli, scope="model_3d",
-        read_dirs=agent_cli.agent_read_dirs(store),
+        read_dirs=agent_files.read_dirs(store),
     )
 
 
@@ -651,7 +651,7 @@ def _terminate_proc(proc: subprocess.Popen) -> None:
         return
     if os.name == "nt":
         # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
-        from .planner import kill_process_tree
+        from .run_program import kill_process_tree
 
         kill_process_tree(proc)
         return
@@ -1016,8 +1016,6 @@ def estimate_modeling_budget(
             study_png=study_png,
             cli=cli,
         )
-    except Problem:
-        raise
     except Exception as exc:
         raise Problem(502, tr("无法取得智能体预算估算：{exc}", exc=exc)) from exc
 
@@ -2255,7 +2253,7 @@ def model_turn(
     reference = work_dir / "reference.png" if reference_path else None
     if reference is not None:
         shutil.copyfile(str(reference_path), reference)
-    att_lines = agent_cli.format_attachments_lines(store, attachments)
+    att_lines = agent_files.attachment_lines(store, attachments)
 
     lines = [
         "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",

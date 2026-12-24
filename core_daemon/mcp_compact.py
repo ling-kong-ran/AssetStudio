@@ -30,8 +30,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import (
-    agent_skills, blender, frame_notes, mcp_workflows, provider_login, scenes, sfx_engine, turn_work, ui_vector, vfx_library,
-    vfx_textures,
+    agent_skills, blender, frame_notes, live_turns, mcp_scopes, mcp_workflows, provider_login, scenes, sfx_engine,
+    turn_work, ui_vector, vfx_library, vfx_textures,
 )
 from .i18n import use_locale
 from .presets import library
@@ -158,11 +158,11 @@ _PATH_PARAMS = (
 def _confine_run_paths(store, p: dict[str, Any]) -> None:
     if not (MCP_CLIENT_INFO.get() or {}).get("appRun"):
         return
-    from .agent_cli import confine_agent_file
+    from . import agent_files
 
     def one(value: Any, field: str, *, allow_cli_images: bool = False) -> None:
         if isinstance(value, str) and value.strip() and not value.strip().lower().startswith(("data:", "http:", "https:")):
-            confine_agent_file(store, value, f"params.{field}", assets=True, allow_cli_images=allow_cli_images)
+            agent_files.confine(store, value, f"params.{field}", assets=True, allow_cli_images=allow_cli_images)
 
     def walk(value: Any, field: str, *, allow_cli_images: bool = False) -> None:
         if isinstance(value, str):
@@ -203,10 +203,10 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
 
 def _validate_script_file(store, raw_path: Any, field: str) -> Path:
     """A Blender program file the agent names: it must sit in an agent job directory, not anywhere on disk."""
-    from .agent_cli import confine_agent_file
+    from . import agent_files
 
     try:
-        return confine_agent_file(store, raw_path, field)
+        return agent_files.confine(store, raw_path, field)
     except Problem as exc:
         if exc.code == "PATH_OUTSIDE_JOB_DIR":
             raise Problem(422, f"{exc} Or pass the code inline as params.script.", code=exc.code) from exc
@@ -246,18 +246,6 @@ def _sanitize_shots_list(raw_shots: Any) -> list[dict[str, Any]]:
     return out
 
 
-MCP_TOOL_SCOPES: dict[str, frozenset[str] | None] = {
-    "all": None,
-    "model_3d": frozenset({"model_3d", "assets", "studio_info"}),
-    "motion": frozenset({"motion", "character_assembly", "assets", "studio_info"}),
-    "vfx": frozenset({"vfx", "assets", "studio_info"}),
-    "sfx": frozenset({"sfx", "assets", "studio_info"}),
-    "ui": frozenset({"ui", "assets", "studio_info"}),
-    "scene": frozenset({"scene", "vfx", "assets", "studio_info"}),
-    "website": frozenset({"provider_browser"}),  # the text of a page comes from strangers, so its reader can do nothing else
-}
-
-
 # Commands of the app window that change the open workspace (src/commandBus.ts); the others only read, look or move.
 WORKSPACE_EDITS = frozenset({
     "scene.new", "scene.load", "scene.rename", "scene.restore", "scene.environment", "scene.camera",
@@ -273,13 +261,6 @@ def workspace_of(command: dict[str, Any]) -> str:
     kind = str(command["type"])
     staged = kind.startswith(("actor.", "audio.")) or kind in {"scene.load", "scene.environment", "scene.camera"}
     return "scene" if staged or command.get("target") == "scene" else "vfx"
-
-
-def allowed_tools_for_scope(scope: str | None) -> frozenset[str] | None:
-    key = str(scope or "all").strip().lower() or "all"
-    from .media import SCOPES
-    tools = MCP_TOOL_SCOPES.get(key)
-    return tools | {"studio_media"} if tools is not None and key in SCOPES else tools
 
 
 MCP_CLIENT_INFO: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -1313,7 +1294,7 @@ def create_compact_mcp(
     }
 
     def _shape_worker() -> bool:
-        from .agent_cli import workflow_work_dir
+        from .agent_files import workflow_work_dir
         folder = workflow_work_dir(store)
         return bool(folder and folder.parent.parent.name == "shape")
 
@@ -1343,7 +1324,7 @@ def create_compact_mcp(
             count_tool_call=True,
         )
         client_name = str(client_rec.get("name") or "")
-        allowed = allowed_tools_for_scope(req_scope)
+        allowed = mcp_scopes.allowed_tools(req_scope)
         if _shape_worker() and (tool_name, action) != ("model_3d", "blender_build"):
             return _err(tool_name, action, "TOOL_OUT_OF_SCOPE", "This step only builds the assigned part.")
         if allowed is not None and tool_name not in allowed:
@@ -1368,9 +1349,7 @@ def create_compact_mcp(
             client_name=client_name,
         ) if announce else None
         if turn_id:
-            from . import agent_cli
-
-            agent_cli.append_turn_event(
+            live_turns.append_event(
                 turn_id,
                 "tool",
                 f"{tool_name} · {action} …",
@@ -1395,10 +1374,8 @@ def create_compact_mcp(
             asset_id = _extract_asset_id(tool_name, action, res)
             asset_name = _extract_asset_name(res)
             if turn_id:
-                from . import agent_cli
-
                 detail = f" ({asset_name or asset_id})" if (asset_name or asset_id) else (f" · {err_msg[:120]}" if err_msg else "")
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action}{detail}",
@@ -1443,9 +1420,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {str(exc)[:140]}",
@@ -1478,9 +1453,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {str(exc)[:140]}",
@@ -1519,9 +1492,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {reason[:140]}",
@@ -1795,8 +1766,8 @@ def create_compact_mcp(
                 return _ok("studio_info", action, {"providers": provider_login.overview(store)},
                            next_hint="loggedIn null means not known yet. You cannot generate there: the person starts that in the 3D workshop.")
             if action == "ai_providers":
-                from . import ai_keys
-                return _ok("studio_info", action, ai_keys.list_ai_providers(store))
+                from .ai import channels
+                return _ok("studio_info", action, channels.list_ai_providers(store))
             if action == "set_view":
                 cmd: dict[str, Any] = {"type": "workspace.view"}
                 if tab is not None:
@@ -2433,7 +2404,7 @@ def create_compact_mcp(
                 res = await asyncio.to_thread(model_library.generate_asset_variant, store, aid, params=p, name=name)
                 return _ok("model_3d", action, res)
             if action in ("blender_build", "asset_preview"):
-                from .agent_cli import hand_to_workflow, workflow_work_dir
+                from .agent_files import hand_to_workflow, workflow_work_dir
                 from .production import _import_asset, _make_stage_tempdir
 
                 preview_request = p
@@ -2911,7 +2882,7 @@ def create_compact_mcp(
                 enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr"), False)
                 gpu_py: str | None = None
                 if op == "auto_refine_loop" and (enable_gpu_geo or enable_gpu_pbr):
-                    from .gpu_diff_opt import require_gpu_python
+                    from .gpu_diff_opt import require_gpu_python, run_gpu_opt
 
                     gpu_py = await asyncio.to_thread(require_gpu_python)
                 raw_sid = str(p.get("session_id") or job_id or "default_session").strip()
@@ -3234,7 +3205,7 @@ def create_compact_mcp(
                     return bundle
 
                 def _import_baked_export(meta: dict[str, Any], out_glb_p: Path, cap_dir: Path, ts_tag_v: str, ref_4view_v: Any, ref_views_v: Any) -> dict[str, Any]:
-                    from .agent_cli import hand_to_workflow, workflow_work_dir
+                    from .agent_files import hand_to_workflow, workflow_work_dir
 
                     if not out_category:
                         raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
@@ -4178,8 +4149,6 @@ def create_compact_mcp(
                             #               monotonic rollback until >= pass_threshold & 0 violations or converged!
                             # -----------------------------------------------------------------
                             if op == "auto_refine_loop":
-                                import subprocess
-
                                 if not ref_diff_img:
                                     raise Problem(422, "auto_refine_loop requires params.ref_4view_path")
                                 ref_img_str = str(ref_diff_img)
@@ -4227,32 +4196,6 @@ def create_compact_mcp(
                                     if rem < 15.0:
                                         raise Problem(504, f"auto_refine_loop exceeded total_timeout_s={total_budget:.0f}s before {label}")
                                     return min(cap_s, rem)
-
-                                repo_root = Path(__file__).resolve().parent.parent
-
-                                def _run_gpu_opt(mode_g: str, req_payload: dict[str, Any], tag_g: str) -> dict[str, Any]:
-                                    r_p = tmp_dir / f"gpu_req_{tag_g}.json"
-                                    o_p = tmp_dir / f"gpu_out_{tag_g}.json"
-                                    r_p.write_text(json.dumps(req_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-                                    proc = subprocess.run(
-                                        [gpu_py, "-m", "core_daemon.gpu_diff_opt", mode_g, str(r_p), str(o_p)],
-                                        cwd=str(repo_root),
-                                        capture_output=True,
-                                        text=True,
-                                        timeout=max(20.0, _loop_timeout(180.0, f"gpu_{mode_g}")),
-                                    )
-                                    if o_p.is_file():
-                                        try:
-                                            parsed_out = json.loads(o_p.read_text(encoding="utf-8"))
-                                        except (OSError, ValueError) as exc:
-                                            return {
-                                                "ok": False,
-                                                "error": f"gpu_diff_opt({mode_g}) produced unreadable/corrupt JSON ({exc}); exit={proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}",
-                                            }
-                                        if not isinstance(parsed_out, dict):
-                                            return {"ok": False, "error": f"gpu_diff_opt({mode_g}) output JSON was not an object"}
-                                        return parsed_out
-                                    return {"ok": False, "error": f"gpu_diff_opt({mode_g}) exit={proc.returncode}: {(proc.stderr or proc.stdout)[-400:]}"}
 
                                 def _fid_of(aud: dict[str, Any]) -> dict[str, Any]:
                                     f_rep = aud.get("fidelity") if isinstance(aud.get("fidelity"), dict) else {}
@@ -4466,7 +4409,8 @@ def create_compact_mcp(
                                             )
                                             eg_info = eg_meta.get("diffGeoExport") or {}
                                             if eg_info.get("ok") and mesh_npz.is_file():
-                                                g_opt = _run_gpu_opt(
+                                                g_opt = run_gpu_opt(
+                                                    gpu_py,
                                                     "geometry",
                                                     {
                                                         "mesh_npz": str(mesh_npz),
@@ -4479,6 +4423,7 @@ def create_compact_mcp(
                                                         "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp"), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
                                                     },
                                                     f"r{r_idx}_geo",
+                                                    folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_geometry")),
                                                 )
                                                 if g_opt.get("ok") and verts_out_npz.is_file():
                                                     ag_meta = _invoke_runner(
@@ -4609,7 +4554,8 @@ def create_compact_mcp(
                                                 shutil.copy2(blend_p, best_blend_ckpt)
                                             last_uv_layer = gb_info.get("uvLayer") or last_uv_layer
                                             pbr_out_dir = tmp_dir / f"r{r_idx}_opt_pbr"
-                                            pbr_opt = _run_gpu_opt(
+                                            pbr_opt = run_gpu_opt(
+                                                gpu_py,
                                                 "inverse_pbr",
                                                 {
                                                     "gbuf_npz": str(gbuf_npz),
@@ -4626,6 +4572,7 @@ def create_compact_mcp(
                                                     "residual_mode": (r_idx > 1),
                                                 },
                                                 f"r{r_idx}_pbr",
+                                                folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_inverse_pbr")),
                                             )
                                             if pbr_opt.get("ok") and isinstance(pbr_opt.get("maps"), dict):
                                                 ap_meta = _invoke_runner(
@@ -6422,11 +6369,8 @@ def create_compact_mcp(
                     await asyncio.to_thread(sfx_engine.ready, store, eff_src)
                     try:
                         planned = await asyncio.to_thread(planner.plan_sound, clean_prompt, store=store)
-                    except planner.PlannerError as exc:
-                        status = 422 if isinstance(exc, planner.PlannerValidationError) else (
-                            503 if isinstance(exc, planner.PlannerUnavailableError) else 502
-                        )
-                        raise Problem(status, exc.user_message, code="SFX_PLAN") from exc
+                    except planner.PlannerValidationError as exc:
+                        raise Problem(422, exc.user_message, code="SFX_PLAN") from exc
                     eff_cls = planned["soundClass"]
                     eff_mat = eff_mat if eff_mat is not None else planned["material"]
                     eff_wt = eff_wt if eff_wt is not None else planned["weight"]
@@ -6688,11 +6632,8 @@ def create_compact_mcp(
                     payload["instruction"] = instruction
                 try:
                     res = await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload)
-                except planner.PlannerError as exc:
-                    status = 422 if isinstance(exc, planner.PlannerValidationError) else (
-                        503 if isinstance(exc, planner.PlannerUnavailableError) else 502
-                    )
-                    raise Problem(status, exc.user_message, code="SCENE_EDIT_PLAN") from exc
+                except planner.PlannerValidationError as exc:
+                    raise Problem(422, exc.user_message, code="SCENE_EDIT_PLAN") from exc
                 return _ok("scene", action, res)
             if action == "apply_patches":
                 from . import scene_director
@@ -6861,7 +6802,7 @@ def create_compact_mcp(
         wait: up to `seconds` (1-80) until the address, a download or what the page says changes; with `element` only that one instead of the page. For anything that takes time.
         finish: ends the session. Always `reason`; `outcome` model with `asset_id` from `filed`, needs_person with `what`, or failed.
         Skill: provider-browser-3d."""
-        from . import agent_cli, website_task
+        from . import agent_files, website_task
 
         given = {"view": view, "element": element, "x": x, "y": y, "key": key, "text": text, "url": url, "direction": direction,
                  "seconds": seconds, "outcome": outcome, "asset_id": asset_id, "what": what, "reason": reason}
@@ -6870,7 +6811,7 @@ def create_compact_mcp(
         async def _run():
             nonlocal jpeg
             try:
-                reply, jpeg = await website_task.act(store, agent_cli.workflow_work_dir(store), action,
+                reply, jpeg = await website_task.act(store, agent_files.workflow_work_dir(store), action,
                                                      **{name: value for name, value in given.items() if value is not None})
             except Problem as refused:
                 if refused.code is None:
@@ -7210,7 +7151,7 @@ def create_compact_mcp(
             tools = [item for item in tools if item.name != "studio_media"]
         if info.get("scope") != "website":
             tools = [item for item in tools if item.name != "provider_browser"]
-        allowed = allowed_tools_for_scope(info.get("scope"))
+        allowed = mcp_scopes.allowed_tools(info.get("scope"))
         if _shape_worker():
             if allowed is not None and "model_3d" not in allowed:
                 return []

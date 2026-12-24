@@ -13,7 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon import agent_cli, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon.ai import channels, image_channels
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
@@ -246,7 +247,7 @@ def _call_mcp(server, tool_name: str, args: dict) -> dict:
 def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path)
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
     server = create_compact_mcp(store)
 
     res = _call_mcp(
@@ -271,7 +272,7 @@ def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_p
     picture = tmp_path / "crate.png"
     Image.new("RGB", (1024, 1024), "white").save(picture)
     channel = {"value": None}
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: channel["value"])
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: channel["value"])
     draft = concept_drafts.propose(store, description="crate", images=[str(picture)])
     assert "四视图" in draft["viewsWarning"] and "「AI 渠道」" in draft["viewsWarning"]
     channel["value"] = {"id": "mine", "name": "Mine", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
@@ -285,7 +286,7 @@ def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_p
 def test_draft_lifecycle_mcp_cannot_approve_and_user_approval_starts_job(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path)
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
 
     agent_img_1 = tmp_path / "agent_cand_1.png"
     agent_img_2 = tmp_path / "agent_cand_2.png"
@@ -391,7 +392,7 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
     clean_bytes = _png_bytes(_clean_image(1024))
 
     monkeypatch.setattr(
-        ai_keys,
+        channels,
         "get_active_image_config",
         lambda _s: {
             "id": "img-test",
@@ -411,8 +412,8 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
         calls["conditioned"] += 1
         return {"source": "byok", "imageBytes": clean_bytes, "model": "img-1", "channelName": "TestImg"}
 
-    monkeypatch.setattr(ai_keys, "generate_image_direct", fake_direct)
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_conditioned)
+    monkeypatch.setattr(image_channels, "generate_image_direct", fake_direct)
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
 
     # Cap > 4 rejected on propose
     with pytest.raises(Problem) as exc_info:
@@ -629,7 +630,7 @@ def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, mon
 def test_concept_drafts_project_membership(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path)
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
 
     pa = projects.create_project(store, name="ProjA")
     pb = projects.create_project(store, name="ProjB")

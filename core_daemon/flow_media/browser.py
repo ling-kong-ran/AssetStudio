@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .. import installed_browser
 from ..store import user_config_dir
 
 FLOW_HOME = "https://flow.google.com/"
@@ -93,31 +93,11 @@ def flow_page(url: str) -> bool:
         return False
 
 
-def _installed_browser() -> tuple[str, Path]:
-    if sys.platform == "win32":
-        for name, suffix in (
-            ("msedge", "Microsoft/Edge/Application/msedge.exe"),
-            ("chrome", "Google/Chrome/Application/chrome.exe"),
-        ):
-            for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-                if os.environ.get(k) and (exe := Path(os.environ[k]) / suffix).is_file():
-                    return name, exe
-    elif sys.platform == "darwin":
-        for channel, app in (("chrome", "Google Chrome"), ("msedge", "Microsoft Edge")):
-            for base in (Path("/Applications"), Path.home() / "Applications"):
-                exe = base / f"{app}.app/Contents/MacOS/{app}"
-                if exe.is_file():
-                    return channel, exe
-    else:
-        for channel, name in (("chrome", "google-chrome"), ("chrome", "google-chrome-stable"),
-                              ("msedge", "microsoft-edge"), ("msedge", "microsoft-edge-stable")):
-            if exe := shutil.which(name):
-                return channel, Path(exe)
-    raise FlowError("browser_missing")
-
-
-def _installed_channel() -> str:
-    return _installed_browser()[0]
+def _browser() -> tuple[str, Path]:
+    try:
+        return installed_browser.find()
+    except installed_browser.BrowserMissing as exc:
+        raise FlowError("browser_missing") from exc
 
 
 def _alive(pid: int) -> bool:
@@ -223,7 +203,7 @@ def _sign_in(root: Path, stop, status, resume: bool):
         marker = root / "login.pid"
         proc = None
         if not resume and not _native_open(root):
-            channel, exe = _installed_browser()
+            channel, exe = _browser()
             profile = root / channel
             profile.mkdir(mode=0o700, exist_ok=True)
             # No browser driver, debugger, cookie access or injected code during sign-in.
@@ -261,7 +241,7 @@ def session(*, root: Path | None = None):
     with exclusive(root), sync_playwright() as pw:
         if _native_open(root):
             raise FlowError("profile_busy", retry=True)
-        channel = _installed_channel()
+        channel, _ = _browser()
         # Keep this one directory separate from WebView and personal browser profiles.
         profile = root / channel
         profile.mkdir(mode=0o700, exist_ok=True)

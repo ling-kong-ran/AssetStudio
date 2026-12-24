@@ -27,7 +27,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from . import agent_cli
+from . import agent_cli, agent_files
 from .component_contracts import isolated_contract_payload
 from .component_inspection import inspect_component
 from .component_parallel import (
@@ -331,7 +331,7 @@ def _run_fresh_step(
     """Run one post-modeling step in a fresh isolated scratch dir (obeying Binding Constraints #1-#3)."""
     cid = str(contract["id"])
     sid = str(step["id"])
-    work_dir = agent_cli.make_scratch_dir(store, f"step_{job_id}_{cid}_{sid}_")
+    work_dir = agent_files.make_scratch_dir(store, f"step_{job_id}_{cid}_{sid}_")
     try:
         (work_dir / "contract.json").write_text(
             json.dumps(isolated_contract_payload(contract), ensure_ascii=False, indent=2),
@@ -420,7 +420,7 @@ def _run_fresh_step(
         }
     finally:
         # Delete scratch dir BEFORE returning step completion (Binding Constraint #2)
-        agent_cli._remove_work_dir(work_dir)
+        agent_files.remove_work_dir(work_dir)
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, answer, fake_sheet_png, install_cli, run_context
-from core_daemon import ai_keys
+from core_daemon.ai import channels, image_channels
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, sheets
@@ -48,9 +48,9 @@ class Channel:
     def __init__(self, monkeypatch, pictures):
         self.pictures = list(pictures)
         self.prompts: list[str] = []
-        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: {
+        monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
-        monkeypatch.setattr(ai_keys, "generate_conditioned_image", self.generate)
+        monkeypatch.setattr(image_channels, "generate_conditioned_image", self.generate)
 
     def generate(self, store, prompt, refs, **kwargs):
         self.prompts.append(prompt)
@@ -61,7 +61,7 @@ class Channel:
 
 
 def no_channel(monkeypatch):
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
     monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
 
 

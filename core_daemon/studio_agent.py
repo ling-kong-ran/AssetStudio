@@ -22,10 +22,11 @@ except ImportError:
 
 from PIL import Image
 
-from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
-from .flow_media.references import clean_image
+from . import agent_files, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
+from .ai import channels, chat
 from .i18n import tr
 from .presets import library
+from .references import clean_image
 from .store import Problem, Store
 
 
@@ -608,7 +609,7 @@ def _run_openai_loop(
     ]
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": _system_prompt(store, context)},
-        {"role": "user", "content": ai_keys.user_content("openai", _with_history(message, history), pictures)},
+        {"role": "user", "content": chat.user_content("openai", _with_history(message, history), pictures)},
     ]
 
     for _ in range(_ROUNDS):
@@ -655,7 +656,7 @@ def _run_responses_loop(
         "store": False,  # the conversation stays here: every request carries all of it, the model's reasoning included
     }
     items: list[dict[str, Any]] = [
-        {"role": "user", "content": ai_keys.user_content("responses", _with_history(message, history), pictures)}]
+        {"role": "user", "content": chat.user_content("responses", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "input": items})
@@ -698,7 +699,7 @@ def _run_anthropic_loop(
         "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in STUDIO_TOOLS],
     }
     messages: list[dict[str, Any]] = [
-        {"role": "user", "content": ai_keys.user_content("anthropic", _with_history(message, history), pictures)}]
+        {"role": "user", "content": chat.user_content("anthropic", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "messages": messages})
@@ -744,7 +745,7 @@ def _run_gemini_loop(
         "tools": [{"functionDeclarations": declarations}],
     }
     contents: list[dict[str, Any]] = [
-        {"role": "user", "parts": ai_keys.user_content("gemini", _with_history(message, history), pictures)}]
+        {"role": "user", "parts": chat.user_content("gemini", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "contents": contents})
@@ -772,7 +773,7 @@ def _build_local_cli_assistant_prompt(
     context: dict[str, Any],
     earlier: Sequence[str] = (),
 ) -> str:
-    from . import agent_cli, projects
+    from . import projects
 
     summary = context.get("workspaceSummary") or {}
     ctx_lines = [
@@ -781,7 +782,7 @@ def _build_local_cli_assistant_prompt(
     ]
     if project_lines := projects.agent_lines(store):
         ctx_lines.append("\n".join(project_lines))
-    att_lines = agent_cli.format_attachments_lines(store, context.get("attachments"))
+    att_lines = agent_files.attachment_lines(store, context.get("attachments"))
     if att_lines:
         ctx_lines.extend(att_lines)
     recent = [
@@ -816,12 +817,10 @@ def _picture(store: Store, path: Any) -> tuple[str, bytes]:
 def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
     """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
     shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
-    from . import agent_cli
-
     if cfg is None:
-        return agent_cli.format_attachments_lines(store, attachments), []
+        return agent_files.attachment_lines(store, attachments), []
     lines, pictures, unseen = [], [], []
-    for name, _kind, path in agent_cli.attachment_files(store, attachments):
+    for name, _kind, path in agent_files.attachment_files(store, attachments):
         try:
             pictures.append(_picture(store, path))
         except Problem:
@@ -843,10 +842,8 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
     newest first, as many as one message may have. Not those another model has answered to (`shownTo`): this one may take
     no pictures and refuse everything said after them."""
-    from . import agent_cli
-
-    seen = {path for _name, _kind, path in agent_cli.attachment_files(store, attachments)}
-    room = agent_cli.MAX_ATTACHMENTS - len(seen)
+    seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
+    room = agent_files.MAX_ATTACHMENTS - len(seen)
     lines: list[str] = []
     pictures: list[tuple[str, bytes]] = []
     many: list[str] = []
@@ -854,7 +851,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     others: list[str] = []
     unanswered: list[str] = []
     for item in reversed(history[-10:]):
-        for name, _kind, path in agent_cli.attachment_files(store, item.get("attachments"), gone):
+        for name, _kind, path in agent_files.attachment_files(store, item.get("attachments"), gone):
             if path in seen:
                 continue
             seen.add(path)
@@ -879,7 +876,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      "Pictures of earlier messages, shown to you after any above and in this order:")
     notes = []
     if many:
-        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_cli.MAX_ATTACHMENTS, names=", ".join(many)))
+        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_files.MAX_ATTACHMENTS, names=", ".join(many)))
     if gone:
         notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
     if others:
@@ -905,7 +902,7 @@ def run_studio_agent(
     from . import agent_cli
 
     ctx = context or {}
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
     att_lines, pictures = _attached(store, cfg, ctx.get("attachments"))
     clean_msg = message.strip()
     if not clean_msg and not att_lines:
@@ -918,7 +915,7 @@ def run_studio_agent(
     lines_before, pictures_before, notes, unanswered = _attached_before(store, cfg, hist, ctx.get("attachments"))
     if turn_id:
         for note in notes:
-            agent_cli.append_turn_event(turn_id, "status", note)
+            live_turns.append_event(turn_id, "status", note)
     noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
 
     if cfg is None:
@@ -956,9 +953,9 @@ def run_studio_agent(
     att_lines += lines_before
     pictures += pictures_before
     if turn_id:
-        agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
+        live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    if protocol == "openai" and ai_keys.is_openai(cfg["baseUrl"]):
+    if protocol == "openai" and chat.is_openai(cfg["baseUrl"]):
         converse = _run_responses_loop
     elif protocol in ("openai", "ollama"):
         converse = _run_openai_loop
@@ -1005,7 +1002,6 @@ def _spawn_studio_agent_turn_worker(
     resume_id: str | None = None,
 ) -> None:
     import threading
-    from . import agent_cli
     from .i18n import current_locale, use_locale
 
     locale = current_locale()
@@ -1025,7 +1021,7 @@ def _spawn_studio_agent_turn_worker(
                     resume_id_override=resume_id,
                     cancel_event=cancel_ev,
                 )
-                agent_cli.finish_live_turn(
+                live_turns.finish(
                     turn_id,
                     status="completed",
                     reply=res["reply"],
@@ -1034,12 +1030,12 @@ def _spawn_studio_agent_turn_worker(
                 )
             except Problem as exc:
                 status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
-                agent_cli.append_turn_event(turn_id, "error" if status == "failed" else "status", str(exc))
-                agent_cli.finish_live_turn(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
+                live_turns.append_event(turn_id, "error" if status == "failed" else "status", str(exc))
+                live_turns.finish(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
             except Exception as exc:
                 msg = str(exc) or tr("执行出错")
-                agent_cli.append_turn_event(turn_id, "error", msg)
-                agent_cli.finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
+                live_turns.append_event(turn_id, "error", msg)
+                live_turns.finish(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
 
     from . import projects
     threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"studio-agent-turn-{turn_id}").start()
@@ -1059,7 +1055,7 @@ def start_studio_agent_turn(
     from . import agent_cli
 
     clean_msg = str(message or "").strip()
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
     if not _attached(store, cfg, (context or {}).get("attachments"))[0] and not clean_msg:
         raise Problem(422, tr("请输入指令内容"))
     display_msg = clean_msg or tr("处理已附加的文件")
@@ -1082,7 +1078,7 @@ def start_studio_agent_turn(
         "providerId": provider_id,
         "sessionId": session_id,
     }
-    turn_snapshot, cancel_ev = agent_cli.create_live_turn(
+    turn_snapshot, cancel_ev = live_turns.create(
         display_msg,
         store=store,
         scope="all",
