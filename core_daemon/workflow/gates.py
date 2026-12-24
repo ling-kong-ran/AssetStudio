@@ -7,6 +7,8 @@ Rules the construction keeps (they come from how LangGraph re-runs a node after 
   the numbering, so a node remembers (`mark`) that it asked and asks again, whatever the policy says now. A node that
   only asks when something is missing checks `answering()` first: what was missing may be there by now.
 - A "stop" is used up by the stop (`_answer`). A run that is taken up again asks the question anew.
+- An answer the step cannot use is used up too (`_wrap_gate`): the question is asked again and says why. That is remembered,
+  so that the refused answer is not tried once more when the gate runs again with the next one.
 - `interrupt()` stops a node by raising `GraphBubbleUp`. A `try` around it, or around a helper that asks, lets that pass.
 - LangGraph drops keys of an update that the state class does not declare, without a word. `_checked` refuses them.
 """
@@ -24,6 +26,7 @@ from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
 from ..i18n import tr
+from ..store import Problem
 from . import policy as policy_rules
 from .types import (
     Cancelled, ChildResult, ChildSpec, GraphSpec, InterruptRequest, NodeSpec, ResumeDecision, RunContext, State,
@@ -202,12 +205,26 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         if request is not None and (stops or person_only or asked):
             if not asked:
                 ctx.mark(key)
-            decision = _answer(ctx, _stamp(ctx, request, "gate"), key)
-        else:
-            decision = dict(spec.judge(state)) if spec.judge else {"action": "approve"}
-            decision.setdefault("sourceChannel", "autopilot")
-            if decision.get("action") == "abort":
-                raise Aborted()
+            while True:
+                decision = _answer(ctx, _stamp(ctx, request, "gate"), key)
+                refused = f"refused:{decision['interruptId']}"
+                if (known := ctx.records.once_get(ctx.run_id, refused)) is None:
+                    try:
+                        return apply(state, decision)
+                    except Problem as exc:
+                        if exc.status != 422 or decision.get("sourceChannel") == "autopilot":
+                            raise
+                        known = {"value": str(exc)}
+                        ctx.records.once_done(ctx.run_id, refused, known["value"])
+                        ctx.log(known["value"], level="notice")
+                request["problem"] = known["value"]
+        decision = dict(spec.judge(state)) if spec.judge else {"action": "approve"}
+        decision.setdefault("sourceChannel", "autopilot")
+        if decision.get("action") == "abort":
+            raise Aborted()
+        return apply(state, decision)
+
+    def apply(state: State, decision: ResumeDecision) -> Any:
         return _checked(spec.apply(state, decision) if spec.apply else None, state_type, f"gate_{spec.id}")
 
     gate.__name__ = f"gate_{spec.id}"

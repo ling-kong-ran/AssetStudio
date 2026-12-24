@@ -81,4 +81,4 @@ def test_kill_right_after_rollback_recovers_into_the_fork_not_the_old_end(killed
     counts = fx.node_counts(root / "counter.log")
     assert counts["plan"] == 1 and counts["spawn"] == 1
     assert counts["assemble"] == 3 and counts["collect"] == 2 and counts["deliver"] == 2
-    assert len((root / "provider.log").read_text().splitlines()) == 1
+    assert len((root / "provider.log").read_text().splitlines()) == 2, "the step that is done again asks again"

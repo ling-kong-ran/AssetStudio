@@ -505,14 +505,18 @@ def test_every_mode_stops_at_compose_review_and_export(library):
     assert final["output"]["digest"]["passed"] is True
 
 
-def test_a_note_on_a_frame_the_review_did_not_show_fails_with_a_clear_reason(library):
+def test_a_note_on_a_frame_the_review_did_not_show_is_asked_for_again_with_the_reason(library):
     store, model, audio = library
+    said: list[Any] = []
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
-        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}}
+        said.append(item["payload"].get("problem"))
+        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}} if count == 1 else {"action": "approve"}
 
-    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "failed" and "frame_999" in (final.get("error") or "")
+    final, detail, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+    assert final["status"] == "completed", final["error"]
+    assert said[0] is None and "frame_999" in said[1] and len(said) == 2
+    assert {n["id"]: n["times"] for n in detail["nodes"]}["sample"] == 1, "nothing was drawn again for it"
 
 
 def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):

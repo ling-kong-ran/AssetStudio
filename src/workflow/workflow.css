@@ -238,6 +238,7 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-log { overflow-y: auto; font-size: var(--fs-xs); line-height: 18px; color: var(--text-3); padding-left: var(--sp-6); box-shadow: 1px 0 0 var(--line) inset; }
 .wf-log div { display: flex; gap: var(--sp-4); } .wf-log .num { flex: none; } .wf-log .bad { color: var(--danger); } .wf-log .hi { color: var(--text-2); }
 @container wf-desk (max-width: 720px) { .wf-feed-body { grid-template-columns: minmax(0, 1fr); } .wf-log { display: none; } .wf-feed-head .wf-last { visibility: hidden; } }
+.wf-problem { display: block; color: var(--danger); overflow-wrap: anywhere; }
 /* StageApprovalBar */
 .wf-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4) var(--sp-5); padding: var(--sp-5) var(--sp-5) var(--sp-4); min-width: 0; }
 .wf-bar-main { flex: 1 1 260px; min-width: 0; }

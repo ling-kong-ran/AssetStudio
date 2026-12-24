@@ -61,6 +61,8 @@ class InterruptRequest(TypedDict, total=False):
     kind: InterruptKind
     title: str
     summary: str
+    # Filled in by the base when the question is still open after an answer: why that one could not be used.
+    problem: str
     items: list[InterruptItem]
     assetId: str | None
     options: list[InterruptOption]
@@ -114,8 +116,6 @@ class ChildSpec(TypedDict, total=False):
     title: str
     input: dict[str, Any]
     required: bool
-    abandonable: bool  # with `required`: a person who gives this child up settles it, and the parent goes on without it
-    existingRunId: str
 
 
 class ChildResult(TypedDict, total=False):
@@ -204,8 +204,8 @@ class NodeSpec:
     skills: tuple[str, ...] = ()
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
     hidden: bool = False
-    # Pure validation against the state, before the first answer becomes irrevocable (in-app and webhook). Whatever
-    # `apply` would refuse has to be refused here: once an answer is recorded, continuing only repeats it.
+    # Pure validation against the state, before a person's answer is taken: what it refuses is said in reply to the answer
+    # itself. A person's answer that only `apply` refuses, with a 422, is asked for again.
     validate_decision: Callable[[ResumeDecision, State], None] | None = None
     # An evaluated node can expose its decision and evidence for each revision in the shared gallery.
     evaluation: Callable[[State], dict[str, Any] | None] | None = None

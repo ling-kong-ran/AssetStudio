@@ -360,6 +360,65 @@ def test_an_answer_the_state_does_not_allow_is_refused_and_the_question_stays_op
 # ---------------------------------------------------------------- a run is only finished when its last step ran
 
 
+def test_an_answer_the_step_cannot_use_keeps_the_question_open_and_says_why(rt, mini):
+    """Also when the run is stopped at the question in between, and when the same gate runs again with the next answer."""
+    applied = []
+
+    def apply(state, decision):
+        applied.append(decision["note"])
+        if decision["note"] != "right":
+            raise Problem(422, f"there is no {decision['note']}")
+        return {"note": decision["note"]}
+
+    mini.define(mini.step("one", review=lambda s: request(), apply=apply, next="two"), mini.step("two"), stops=("one",))
+    run_id = mini.start(mode="every")
+    assert "problem" not in mini.answer(run_id, note="frame 9")
+    assert mini.question(run_id)["payload"]["problem"] == "there is no frame 9"
+    rt.cancel(run_id)
+    rt.recover(run_id)
+    assert mini.answer(run_id, note="frame 8")["problem"] == "there is no frame 9"
+    asked = mini.question(run_id)["payload"]
+    assert (asked["problem"], asked["summary"], asked["options"]) == ("there is no frame 8", "q", request()["options"])
+    mini.answer(run_id, note="right")
+    assert mini.settled(run_id) == "completed" and mini.ran == ["one", "two"] and mini.state(run_id)["note"] == "right"
+    assert applied == ["frame 9", "frame 8", "right"], "a refused answer is not tried again"
+
+
+@pytest.mark.parametrize("status, by_person", [(500, True), (422, False)])
+def test_what_is_no_wrong_answer_of_a_person_fails_the_run(rt, mini, status, by_person):
+    def apply(state, decision):
+        raise Problem(status, "it broke")
+
+    mini.define(mini.step("one", review=lambda s: request(), judge=lambda s: {"action": "approve"}, apply=apply), stops=("one",))
+    run_id = mini.start(mode="every" if by_person else "auto")
+    if by_person:
+        mini.answer(run_id)
+    assert mini.settled(run_id) == "failed" and "it broke" in rt.records.run(run_id)["error"]
+
+
+def test_a_question_that_could_not_be_decided_automatically_says_so(rt, mini):
+    fails = [True]
+
+    def judge(state):
+        assert gates.context().policy()["mode"] == "auto", "it can ask for the run"
+        if fails:
+            raise Problem(503, "the rules cannot be read")
+        return {"action": "approve", "note": "judged"}
+
+    mini.define(mini.step("one", review=lambda s: request(), judge=judge, apply=lambda s, d: {"note": d["note"]}), stops=("one",))
+    run_id = mini.start(mode="every")
+    mini.question(run_id)
+    before = rt.detail(run_id)["lastSeq"]
+    rt.set_policy(run_id, {"mode": "auto"})
+    wait_for(lambda: "problem" in mini.question(run_id)["payload"])
+    assert "the rules cannot be read" in rt.detail(run_id)["interrupts"][0]["problem"]
+    wait_for(lambda: any(event["kind"] == "doubt" for event in rt.events(run_id, before)))  # the page reads the question again
+    fails.clear()
+    rt.set_policy(run_id, {"mode": "auto"})
+    wait_for(lambda: rt.records.run(run_id)["status"] == "completed")
+    assert mini.state(run_id)["note"] == "judged"
+
+
 @pytest.mark.parametrize("stopped_at", ["one", "two"])
 def test_a_run_stopped_while_a_step_finishes_goes_on_with_the_next_step(rt, mini, stopped_at):
     inside, go = threading.Event(), threading.Event()
@@ -393,12 +452,33 @@ def test_a_failing_route_is_never_taken_for_the_end(rt, mini):
     mini.define(mini.step("one", apply=lambda s, d: {"note": "saved"}, route=route, routes=("two",)), mini.step("two"))
     run_id = mini.start()
     assert mini.settled(run_id) == "failed"
+    for _ in range(2):  # the choice is made again, each time with the result the step saved
+        rt.recover(run_id)
+        assert mini.settled(run_id) == "failed" and mini.ran == ["one"]
+        assert "one" in rt.records.run(run_id)["error"] and "unreadable" in rt.records.run(run_id)["error"]
+    assert [node["status"] for node in rt.detail(run_id)["nodes"]] == ["failed", "pending"]
     broken[0] = False
     rt.recover(run_id)
+    assert mini.settled(run_id) == "completed" and mini.ran == ["one", "two"]
+    assert [node["status"] for node in rt.detail(run_id)["nodes"]] == ["done", "done"]
+    assert mini.state(run_id)["note"] == "saved"
+
+
+def test_a_choice_that_ends_the_run_the_second_time_ends_it(rt, mini):
+    """Of a hidden step, whose own code is followed by the choice. It appends to the state: once, not once more for each try."""
+    broken = [True]
+
+    def route(state):
+        if broken[0]:
+            raise OSError("unreadable")
+        return "__end__" if state["log"] == ["one"] else "two"
+
+    mini.define(mini.step("one", fn=lambda s: {"log": ["one"]}, hidden=True, route=route, routes=("two",)), mini.step("two"))
+    run_id = mini.start()
     assert mini.settled(run_id) == "failed"
-    assert "one" in rt.records.run(run_id)["error"] and mini.ran == ["one"]
-    rt.rollback(run_id, node_id="one")
-    assert mini.settled(run_id) == "completed" and mini.ran == ["one", "one", "two"]
+    broken[0] = False
+    rt.recover(run_id)
+    assert mini.settled(run_id) == "completed" and mini.ran == []
 
 
 def test_a_run_waiting_at_a_step_that_no_longer_exists_says_so(rt, mini):

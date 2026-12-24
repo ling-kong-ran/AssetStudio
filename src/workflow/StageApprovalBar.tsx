@@ -16,6 +16,15 @@ export function GateBar({ title, sub, children, mark, tone }: { title: ReactNode
   );
 }
 
+/** What stands under the title of a question: why the last answer did not settle it, what is asked, how much else waits. */
+export function QuestionText({ request, more, text }: { request: InterruptRequest; more: number; text?: string }) {
+  const t = useT();
+  return <>
+    {request.problem && <span className="wf-problem" role="alert">{request.problem}</span>}
+    {text ?? request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}
+  </>;
+}
+
 export function optionClass(o: InterruptOption, primary: boolean): string {
   if (o.style === "danger") return "btn btn-danger";
   return "btn " + (primary ? "btn-primary" : o.style === "primary" || o.style === "secondary" ? "btn-secondary" : "btn-quiet");
@@ -48,12 +57,12 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   const [zoom, setZoom] = useState<InterruptItem | null>(null);
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
-  const sub = changes
+  const text = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
   const bar = (
     <GateBar title={changes ? (revise?.label ?? t("按批注返工")) : request.title}
-      sub={<>{sub}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</>}>
+      sub={<QuestionText request={request} more={more} text={text} />}>
       {others.map((o) => (
         <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !noteMissing)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>

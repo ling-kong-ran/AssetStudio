@@ -1535,7 +1535,6 @@
   "步骤 {sid} 执行超时": "Step {sid} timed out",
   "步骤 {sid} 未通过": "Step {sid} failed",
   "步骤“{node}”出错：{error}": "Step \"{node}\" failed: {error}",
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": "Step “{node}” failed when it was only partly done. Go back to this step and redo it",
   "步骤消息必须是文本": "The step message must be text",
   "武器资产": "weapon asset",
   "武器骨骼挂装失败: {tail}": "Attaching the weapon to the skeleton failed: {tail}",

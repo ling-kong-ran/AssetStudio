@@ -398,9 +398,9 @@ def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
     ctx.store.asset(asset_id)
     loaded = _run_state(ctx, asset_id) or split_model_nodes(Path(ctx.store.asset_path(asset_id)), folder)
     touch_ups = loaded.pop("touchUps", [])
-    if touch_ups and ctx.records.once_get(ctx.run_id, "source-touch-ups") is None:
+    if touch_ups and not ctx.marked("source-touch-ups"):
         ctx.records.put_edits(ctx.root_run_id, touch_ups)
-        ctx.records.once_done(ctx.run_id, "source-touch-ups", len(touch_ups))
+        ctx.mark("source-touch-ups", lasting=True)  # what the person does with them from now on stays
     chosen = _selected(state, loaded["components"])
     request = str(state.get("prompt") or "").strip()
     if not request:

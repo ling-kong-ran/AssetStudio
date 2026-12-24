@@ -3171,7 +3171,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
     joints_key = f"pack-joints:{delivered['assetId']}"
     if checked_joint_records:
         ctx.store.set_joints(delivered["assetId"], checked_joint_records)
-        ctx.mark(joints_key)
+        ctx.mark(joints_key, lasting=True)
     elif ctx.marked(joints_key):
         ctx.store.set_joints(delivered["assetId"], [])
 

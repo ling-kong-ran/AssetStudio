@@ -623,7 +623,7 @@ class HITLChannelBus:
                 "domain": str(req.get("domain") or domain),
                 "nodeId": req.get("nodeId") or run.get("current_node"),
                 "title": str(req.get("title") or run.get("title") or ""),
-                "summary": str(req.get("summary") or ""),
+                "summary": "\n".join(str(text) for text in (req.get("problem"), req.get("summary")) if text),
                 "link": link,
                 "createdAt": float(req.get("createdAt") or now),
             }

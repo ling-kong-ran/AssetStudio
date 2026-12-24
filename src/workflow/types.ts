@@ -42,6 +42,8 @@ export interface InterruptRequest {
   kind: InterruptKind;
   title: string;
   summary: string;
+  /** Why the last answer could not be used, when the question is open again because of it. */
+  problem?: string;
   items: InterruptItem[];
   assetId: string | null;
   options: InterruptOption[];

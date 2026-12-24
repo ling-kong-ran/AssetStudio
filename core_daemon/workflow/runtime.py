@@ -255,8 +255,10 @@ class RunCtx:
             except FileExistsError:
                 number += 1
 
-    def mark(self, key: str) -> None:
-        self.records.once_begin(self.run_id, key)
+    def mark(self, key: str, *, lasting: bool = False) -> None:
+        """Remember that something happened in this run. `lasting`: also when the run goes back to a step before it, for
+        something outside the run that going back does not undo."""
+        self.records.once_begin(self.run_id, key, lasting=lasting)
 
     def marked(self, key: str) -> bool:
         return self.records.once_get(self.run_id, key) is not None
@@ -274,7 +276,8 @@ class RunCtx:
         return value
 
     def kept(self, key: str, action: Callable[[], Any]) -> Any:
-        """The result of `action`, kept for this run. A try that failed or was cut off left none, so it runs again."""
+        """The result of `action`, kept until the run goes back to this step or an earlier one. A try that failed or was cut
+        off left none, so it runs again."""
         found = self.records.once_get(self.run_id, key)
         if found and found["state"] == "done":
             return found["value"]
@@ -574,6 +577,14 @@ class WorkflowRuntime:
         snap = graph.get_state(cfg)
         if snap.created_at is None:
             return _json_field(run, "input", {})
+        failed = next((task for task in snap.tasks if task.error is not None), None)
+        if failed and not snap.next:
+            # The step has its result, but choosing the next one failed. The choice is made again with the result it saved.
+            saved = graph.checkpointer.get_tuple(cfg).pending_writes or []
+            result = {channel: value for owner, channel, value in saved
+                      if owner == failed.id and not channel.startswith(("__", "branch:"))}
+            graph.update_state(snap.config, result, as_node=failed.name)
+            snap = graph.get_state(cfg)
         if snap.interrupts or not (snap.next or self._unfinished(graph, cfg, snap)):
             return _RECOVER_SETTLE
         return None
@@ -583,15 +594,9 @@ class WorkflowRuntime:
         """Whether a graph with nothing next still has steps to run.
 
         An empty `next` alone does not mean the end. A step whose result was saved, but not yet the checkpoint after it
-        (the run was stopped or the process died in between), leaves it empty too, and so does a step whose route
-        failed or a graph that no longer has the step the run stands on.
+        (the run was stopped or the process died in between), leaves it empty too, and so does a graph that no longer
+        has the step the run stands on.
         """
-        failed = next((task.name for task in snap.tasks if task.error is not None), None)
-        if failed:
-            raise Problem(
-                409, tr("步骤“{node}”只完成了一部分就出错了，请回退到这一步重做", node=failed.removeprefix("gate_")),
-                code="WORKFLOW_STEP_INCOMPLETE",
-            )
         if snap.tasks:
             return True
         saved = graph.checkpointer.get_tuple(cfg)
@@ -727,24 +732,14 @@ class WorkflowRuntime:
         defn = registry.of_run(run)
         spec = defn.graphs[run["graph"]]
         values = snap.values
-        output: dict[str, Any] = {}
-        digest: dict[str, Any] | None = None
-        digest_error: str | None = None
-        try:
-            output = spec.output(values) if spec.output else {}
-            digest = defn.digest(values) if defn.digest and run["graph"] == defn.main else None
-            if digest and digest.get("qualityTarget"):
-                target = digest["qualityTarget"]
-                elapsed = max(0.0, time.time() - run["created_at"])
-                target.update(wallSeconds=round(elapsed, 3), timeMet=elapsed < target["timeLimitSeconds"])
-                target["met"] = target["qualityMet"] and target["timeMet"]
-        except Exception as exc:
-            logger.exception("digest of run %s failed", run["run_id"])
-            digest_error = f"{type(exc).__name__}: {exc}"
-        out_payload: dict[str, Any] = {"output": output, "digest": digest}
-        if digest_error is not None:
-            out_payload["digestError"] = digest_error
-        cols: dict[str, Any] = {"output": out_payload, "current_node": None}
+        output = spec.output(values) if spec.output else {}
+        digest = defn.digest(values) if defn.digest and run["graph"] == defn.main else None
+        if digest and digest.get("qualityTarget"):
+            target = digest["qualityTarget"]
+            elapsed = max(0.0, time.time() - run["created_at"])
+            target.update(wallSeconds=round(elapsed, 3), timeMet=elapsed < target["timeLimitSeconds"])
+            target["met"] = target["qualityMet"] and target["timeMet"]
+        cols: dict[str, Any] = {"output": {"output": output, "digest": digest}, "current_node": None}
         if digest and digest.get("assetId"):
             cols["final_asset_id"] = digest["assetId"]
         if not self._set(run["run_id"], "completed", expect=["running"], error=None, **cols):
@@ -757,23 +752,9 @@ class WorkflowRuntime:
 
     # ------------------------------------------------------------- children
 
-    def _waiting_child(self, run, item, spec):
-        prior = spec.get("existingRunId")
-        if not prior:
-            return self.records.child(item.id, spec["key"])
-        child = self.records.run(prior)
-        if (not child or child["parent_run_id"] != run["run_id"] or child["graph"] != spec["graph"]
-                or child["child_key"] != spec["key"]):
-            raise ValueError("cannot attach an unrelated child to this wait")
-        return child
-
     def _open_children(self, run: dict[str, Any], item: Any) -> list[dict[str, Any]]:
-        children = []
-        for spec in item.value["children"]:
-            child = self._waiting_child(run, item, spec) or self._create_child(run, item.id, spec)
-            if not spec.get("existingRunId"):
-                children.append(child)
-        return children
+        return [self.records.child(item.id, spec["key"]) or self._create_child(run, item.id, spec)
+                for spec in item.value["children"]]
 
     def _create_child(self, parent: dict[str, Any], interrupt_id: str, spec: dict[str, Any]) -> dict[str, Any]:
         base = f"{parent['run_id']}:{spec['graph']}:{spec['key']}"
@@ -801,11 +782,6 @@ class WorkflowRuntime:
         if parent is not None:
             self._maybe_wake(parent)
 
-    def _required(self, spec: dict[str, Any], child: dict[str, Any]) -> bool:
-        """Whether the parent cannot go on without this child."""
-        given_up = spec.get("abandonable") and child["status"] == "cancelled" and self.records.given_up(child["run_id"])
-        return bool(spec.get("required")) and not given_up
-
     def _maybe_wake(self, parent: dict[str, Any]) -> None:
         """Resume a parent when every child it waits for has ended."""
         if parent["status"] != "waiting_children":
@@ -819,10 +795,10 @@ class WorkflowRuntime:
         results = []
         failed = []
         for spec in item.value["children"]:
-            child = self._waiting_child(parent, item, spec)
+            child = self.records.child(item.id, spec["key"])
             if child is None or child["status"] not in TERMINAL_STATUSES:
                 return
-            if self._required(spec, child) and child["status"] != "completed":
+            if spec.get("required") and child["status"] != "completed":
                 failed.append(child)
             output = _json_field(child, "output", {}) or {}
             results.append({
@@ -960,8 +936,10 @@ class WorkflowRuntime:
             # The question stays open for the person, who has to learn why.
             logger.exception("autopilot judge for %s failed", record["interrupt_id"])
             with use_locale(run.get("locale")):
-                ctx.doubt({"what": tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
-                                      reason=str(exc)[:240] or type(exc).__name__)})
+                what = tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
+                          reason=str(exc)[:240] or type(exc).__name__)
+            self.records.note_problem(record["interrupt_id"], what)
+            ctx.doubt({"what": what})  # its event makes the page read the question again
 
     def _signal_stop(self, ids: set[str]) -> None:
         with self._lock:
@@ -1015,8 +993,8 @@ class WorkflowRuntime:
             for item in snapshot.interrupts:
                 if self._is_wait(item):
                     for spec in item.value["children"]:
-                        child = self._waiting_child(run, item, spec)
-                        if child and (self._required(spec, child) or child["status"] not in ("failed", "cancelled")):
+                        child = self.records.child(item.id, spec["key"])
+                        if child and (spec.get("required") or child["status"] not in ("failed", "cancelled")):
                             pending[child["run_id"]] = child
         claimed = (run["status"] in statuses or self._stale(run)) and self._set(
             run["run_id"], "queued", expect=[run["status"]], error=None, finished_at=None)
@@ -1061,6 +1039,9 @@ class WorkflowRuntime:
         if not self._set(run_id, "queued", expect=[run["status"]]):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
         try:
+            # A step that is done again must not get its old result. Before the way back is saved: a crash in between only
+            # makes work anew, the other way round it would bring the old results back.
+            self.records.once_forget(run_id, _iso_to_epoch(target.created_at))
             if values:
                 as_node = lineage[index - 1].next[0] if index > 0 else "__start__"
                 new_cfg = graph.update_state(target.config, values, as_node=as_node)
@@ -1267,7 +1248,7 @@ class WorkflowRuntime:
                     continue
                 lineage = self._flow(member)[0]
                 done = [(before, after) for before, after in zip(lineage, lineage[1:])
-                        if node_id in before.next and after.metadata.get("source") == "loop"]
+                        if node_id in before.next and self._stepped(before, after)]
                 if not done:
                     continue
                 for before, after in (reversed(done) if spec.evaluation else done[-1:]):
@@ -1309,11 +1290,17 @@ class WorkflowRuntime:
             self._flows[run["run_id"]] = (mark, flow)
         return flow
 
+    @staticmethod
+    def _stepped(before: Any, after: Any) -> bool:
+        """Whether `after` holds the result of the step that was next in `before`. Values put into the state for going back
+        to a step leave the same step next."""
+        return after.metadata.get("source") != "update" or after.next != before.next
+
     def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
         lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
         ran: dict[str, int] = {}
         for before, after in zip(lineage, lineage[1:]):
-            if after.metadata.get("source") == "loop":
+            if self._stepped(before, after):
                 for name in before.next:
                     if not name.startswith("gate_"):
                         ran[name] = ran.get(name, 0) + 1
@@ -1322,6 +1309,8 @@ class WorkflowRuntime:
 
     @staticmethod
     def _node_state(run: dict[str, Any], node_id: str, ran: dict[str, int], ahead: set[str]) -> str:
+        if run["status"] == "failed" and not ahead and node_id == run["current_node"]:
+            return "failed"  # after its work: the choice of the next step, or what the run hands on
         if node_id in ahead:
             if run["status"] in ("queued", "running"):
                 return "running"

@@ -1661,7 +1661,6 @@
   "步骤 {sid} 执行超时": "Przekroczono limit czasu kroku {sid}",
   "步骤 {sid} 未通过": "Krok {sid} nie powiódł się",
   "步骤“{node}”出错：{error}": "Błąd w kroku „{node}”: {error}",
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": "Krok „{node}” nie powiódł się, gdy był wykonany tylko częściowo. Wróć do tego kroku i wykonaj go ponownie",
   "步骤消息必须是文本": "Komunikat kroku musi być tekstem",
   "武器资产": "zasób broni",
   "武器骨骼挂装失败: {tail}": "Nie udało się przymocować broni do szkieletu: {tail}",

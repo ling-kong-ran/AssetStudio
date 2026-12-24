@@ -1610,7 +1610,6 @@
   "步骤 {sid} 执行超时": "Timeout durante l'esecuzione del passaggio {sid}",
   "步骤 {sid} 未通过": "Passaggio {sid} non riuscito",
   "步骤“{node}”出错：{error}": "Errore nel passaggio \"{node}\": {error}",
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": "Il passaggio “{node}” non è riuscito quando era completo solo in parte. Torna a questo passaggio e ripetilo",
   "步骤消息必须是文本": "Il messaggio del passaggio deve essere testo",
   "武器资产": "asset arma",
   "武器骨骼挂装失败: {tail}": "Collegamento dell'arma allo scheletro non riuscito: {tail}",

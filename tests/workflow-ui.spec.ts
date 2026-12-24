@@ -286,6 +286,17 @@ test("打回一项并写批注，只提交这一项，建模方式可改", async
   });
 });
 
+for (const kind of ["gallery_review", "viewport_review", "manual_action"] as const)
+  test(`回答用不上时问题还开着，并写明原因（${kind}）`, async ({ page }) => {
+    const problem = "第 90 帧不存在，这一段只有 60 帧";
+    const d = new Daemon("waiting_human", "blueprint", [interrupt(kind, { problem })]);
+    await open(page, d);
+    const asked = page.getByRole("alert").filter({ hasText: problem });
+    await expect(asked).toBeVisible();
+    await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${kind}.png` });
+  });
+
 test("停在确认处时切到无人托管，确认层消失", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
   await open(page, d);

@@ -1610,7 +1610,6 @@
   "步骤 {sid} 执行超时": "El paso {sid} superó el tiempo de espera",
   "步骤 {sid} 未通过": "El paso {sid} falló",
   "步骤“{node}”出错：{error}": "Error en el paso «{node}»: {error}",
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": "El paso «{node}» falló cuando solo estaba hecho en parte. Vuelve a este paso y repítelo",
   "步骤消息必须是文本": "El mensaje del paso debe ser texto",
   "武器资产": "recurso de arma",
   "武器骨骼挂装失败: {tail}": "Error al acoplar el arma al esqueleto: {tail}",

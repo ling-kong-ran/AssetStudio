@@ -580,14 +580,12 @@ class Records:
             )
             return cur.rowcount == 1
 
-    def given_up(self, run_id: str) -> bool:
-        """Whether a person abandoned this run and did not take it back by starting it again from one of its steps."""
-        with closing(self.connect()) as db:
-            row = db.execute(
-                "SELECT decision_json FROM workflow_interrupts WHERE run_id=? AND status='resolved' AND resolved_at > "
-                "COALESCE((SELECT MAX(ts) FROM workflow_events WHERE run_id=? AND kind='rollback'), 0) "
-                "ORDER BY resolved_at DESC LIMIT 1", (run_id, run_id)).fetchone()
-        return bool(row) and (_decode_json(row["decision_json"]) or {}).get("action") == "abort"
+    def note_problem(self, interrupt_id: str, text: str) -> bool:
+        """Say at a question that is still open why the last answer did not settle it."""
+        with self.write() as db:
+            return db.execute(
+                "UPDATE workflow_interrupts SET payload_json=json_set(payload_json, '$.problem', ?) "
+                "WHERE interrupt_id=? AND status='pending'", (text, interrupt_id)).rowcount == 1
 
     def cancel_interrupts(self, run_id: str) -> int:
         now = time.time()
@@ -712,8 +710,8 @@ class Records:
     # Idempotency memo (workflow_once)
     # ------------------------------------------------------------------
 
-    def once_begin(self, run_id: str, key: str) -> Literal["new", "started", "done"]:
-        now = time.time()
+    def once_begin(self, run_id: str, key: str, *, lasting: bool = False) -> Literal["new", "started", "done"]:
+        now = 0.0 if lasting else time.time()  # `once_forget` takes away what is younger than the point it is given
         with self.write() as db:
             cur = db.execute(
                 "INSERT OR IGNORE INTO workflow_once(run_id, key, value_json, state, at) "
@@ -759,6 +757,11 @@ class Records:
         """Forget an action that is known not to have happened, so that it may be tried again."""
         with self.write() as db:
             db.execute("DELETE FROM workflow_once WHERE run_id=? AND key=? AND state='started'", (run_id, key))
+
+    def once_forget(self, run_id: str, since: float) -> int:
+        """Forget what a run began and kept from this moment on."""
+        with self.write() as db:
+            return db.execute("DELETE FROM workflow_once WHERE run_id=? AND at>=?", (run_id, since)).rowcount
 
     def once_get(self, run_id: str, key: str) -> dict[str, Any] | None:
         with closing(self.connect()) as db:

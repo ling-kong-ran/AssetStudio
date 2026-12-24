@@ -69,7 +69,7 @@ class FakeCtx:
         if self.receipts:
             self.records.add_doubt(self.root_run_id, self.run_id, {**doubt, "nodeId": self.node_id})
 
-    def mark(self, key: str) -> None:
+    def mark(self, key: str, *, lasting: bool = False) -> None:
         self.marks.add(key)
 
     def marked(self, key: str) -> bool:

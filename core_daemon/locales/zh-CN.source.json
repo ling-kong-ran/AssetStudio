@@ -13494,15 +13494,6 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": {
-    "text": "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做",
-    "params": [
-      "node"
-    ],
-    "files": [
-      "core_daemon/workflow/runtime.py"
-    ]
-  },
   "步骤消息必须是文本": {
     "text": "步骤消息必须是文本",
     "files": [
