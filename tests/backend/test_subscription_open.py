@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from core_daemon import cloud_client, commercial
+from core_daemon.ai import channels
 from core_daemon.store import Store
 
 
@@ -24,3 +25,7 @@ def test_closing_it_again_reaches_a_client_that_saw_it_open(tmp_path: Path, monk
         monkeypatch.setattr(cloud_client, "call", lambda *a, value=value, **k: {"plans": [], "subscriptionOpen": value})
         cloud_client._plans_from_cloud(store)
         assert commercial.get_commercial_status(store)["subscriptionOpen"] is value
+
+
+def test_every_price_is_for_something_a_channel_can_do() -> None:
+    assert sorted(p["capability"] for p in commercial.HOSTED_PRICES) == sorted(channels.VALID_CAPABILITIES)

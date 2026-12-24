@@ -1,9 +1,4 @@
 {
-  "3D 生成": {
-    "sources": [
-      "core_daemon/commercial.HOSTED_PRICES.name"
-    ]
-  },
   "5 列 × 4 层科技蓝图树": {
     "sources": [
       "core_daemon/ui_vector.UI_TEMPLATES.name"

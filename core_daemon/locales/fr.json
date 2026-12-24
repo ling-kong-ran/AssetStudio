@@ -14,8 +14,6 @@
   "12 帧多角度姿态审计": "Audit de pose multi-angles sur 12 images",
   "12 帧正面和侧面的图、体检报告": "12 images de face et de profil, rapport de contrôle",
   "3D 建模": "Modélisation 3D",
-  "3D 生成": "Génération 3D",
-  "3D 生成请求缺少 prompt": "La requête de génération 3D n'a pas de prompt.",
   "3D模型": "Modèle 3D",
   "48 kHz 标准化母带音频与前后读数": "Audio masterisé et normalisé à 48 kHz avec relevés avant/après",
   "AI 密钥配置文件格式无效": "Le fichier de configuration des clés IA a un format invalide",

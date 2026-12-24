@@ -122,7 +122,6 @@ HOSTED_PRICES: tuple[dict[str, Any], ...] = (
     {"capability": "dialogue", "name": "对话", "nameEn": "Dialogue", "credits": 1, "unit": "次", "unitEn": "call", "enabled": True, "sortOrder": 10},
     {"capability": "multimodal", "name": "多模态", "nameEn": "Multimodal", "credits": 2, "unit": "次", "unitEn": "call", "enabled": True, "sortOrder": 20},
     {"capability": "image", "name": "生图", "nameEn": "Image generation", "credits": 4, "unit": "张", "unitEn": "image", "enabled": True, "sortOrder": 30},
-    {"capability": "model3d", "name": "3D 生成", "nameEn": "3D generation", "credits": 15, "unit": "次", "unitEn": "call", "enabled": True, "sortOrder": 40},
 )
 
 # Hosted capabilities this client can call through the cloud today. Its price list shows only these: a price for

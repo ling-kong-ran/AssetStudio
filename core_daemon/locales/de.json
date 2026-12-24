@@ -14,8 +14,6 @@
   "12 帧多角度姿态审计": "12-Frame-Posenprüfung (Mehrwinkel)",
   "12 帧正面和侧面的图、体检报告": "12 Frames (Front- & Seitenansicht), Prüfbericht",
   "3D 建模": "3D-Modellierung",
-  "3D 生成": "3D-Generierung",
-  "3D 生成请求缺少 prompt": "Der Anfrage zur 3D-Generierung fehlt ein Prompt.",
   "3D模型": "3D-Modell",
   "48 kHz 标准化母带音频与前后读数": "Normalisiertes 48-kHz-Master-Audio mit Vorher/Nachher-Werten",
   "AI 密钥配置文件格式无效": "Die AI-Schlüsselkonfigurationsdatei hat ein ungültiges Format",
