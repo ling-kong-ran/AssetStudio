@@ -37,7 +37,7 @@ _TURNS = threading.BoundedSemaphore(TOGETHER)
 _STATE_LOCK = threading.Lock()
 _LIVE: set[str] = set()
 _CANCELLED: set[str] = set()
-_AT_WORK: set[str] = set()  # the program of these jobs is running
+_AT_WORK: set[str] = set()  # a program of these jobs may be running
 
 _JOB_ID_RE = re.compile(r"am_[a-f0-9]{12}")
 _SINGLE_JOB_ID_RE = re.compile(r"sa_[a-f0-9]{20}")
@@ -711,6 +711,7 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
             if job is None or stopped():
                 return job or {"id": job_id, "stage": "cancelled"}
 
+            _AT_WORK.add(job_id)
             jd = _job_dir(store, job_id)
             log_path = jd / "agent.log"
             broke = timed_out = False
@@ -723,7 +724,6 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
                 job["message"] = tr("{cli_name} 已启动，等待领取任务…", cli_name=cli_name)
                 job["agent"] = {"cli": cli_name, "log": log_path.name, "startedAt": round(time.time(), 3)}
                 _write(store, job)
-                _AT_WORK.add(job_id)
                 agent.run_session(
                     Outside(store, stopped=stopped, program=cli_name), "\n".join([instruction, *projects.agent_lines(store)]), jd,
                     scope="model_3d", skills="all", seconds=eff_timeout, log=log_path)
@@ -737,8 +737,6 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
                     gave_up(tr("启动 agent 失败"), str(exc))
             except Exception as exc:
                 gave_up(tr("运行 agent 异常"), tr("运行 {cli_name} 命令行异常：{exc}", cli_name=cli_name, exc=exc))
-            finally:
-                _AT_WORK.discard(job_id)
 
             # Finalize status if the process exited without calling task_complete / task_fail
             cur = _read_raw(store, job_id)
@@ -776,6 +774,7 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
         finally:
             with _STATE_LOCK:
                 _LIVE.discard(job_id)
+                _AT_WORK.discard(job_id)
                 _CANCELLED.discard(job_id)
 
 
@@ -1197,7 +1196,7 @@ def delete_job(store: Store, job_id: str) -> dict[str, Any]:
     with _STATE_LOCK:
         _CANCELLED.add(job_id)
     until = time.monotonic() + 5
-    while job_id in _AT_WORK and time.monotonic() < until:  # its program still writes into the folder until it has ended
+    while job_id in _AT_WORK and time.monotonic() < until:  # its programs still write into the folder until they have ended
         time.sleep(0.05)
     _delete_job_dir(store, jd)
     return {"ok": True, "deleted": job_id}
@@ -1986,6 +1985,7 @@ def run_component_parallel_job(
     with _STATE_LOCK:
         was_live = job_id in _LIVE
         _LIVE.add(job_id)
+        _AT_WORK.add(job_id)
         raw["stage"] = "modeling"
         raw["parallelDecision"] = decision
         raw["canResumeParallel"] = False
@@ -2040,6 +2040,7 @@ def run_component_parallel_job(
         if not was_live:
             with _STATE_LOCK:
                 _LIVE.discard(job_id)
+                _AT_WORK.discard(job_id)
 
 
 def model_turn(
