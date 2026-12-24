@@ -1,86 +1,141 @@
+"""The tool `provider_browser`: what the agent of a task on a model website sees over MCP, and nobody else."""
+
+from __future__ import annotations
+
 import asyncio
-import base64
 import json
+import re
+import threading
+import typing
+import urllib.parse
 from pathlib import Path
 
+import pytest
+from fastapi.testclient import TestClient
+
+from core_daemon import agent_cli, website_task
+from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
+from core_daemon.website_task import Task
+from test_mcp_workshop_entry import HEADERS, _rpc, _session, _tool_names
+from website_desktop import JPEG, Desktop, Page, model
 
 
-def provider_browser(server, **args):
-    res = asyncio.run(server.call_tool("provider_browser", args))
-    return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+@pytest.fixture
+def store(tmp_path, monkeypatch) -> Store:
+    monkeypatch.setattr(website_task, "POLL_S", 0.005)
+    return Store(tmp_path / "data")
 
 
-def test_provider_browser_routes_to_provider_consumer_only(tmp_path: Path):
-    store = Store(tmp_path)
-    store.submit("bu-1", {"type": "provider.browser", "provider": "tripo", "action": "open"})
-
-    assert store.claim("ui-client", consumer="workspace") is None
-    claimed = store.claim("desktop-provider", consumer="provider")
-    assert claimed is not None
-    assert claimed["id"] == "bu-1"
-    assert claimed["command"]["action"] == "open"
+def app_url(store: Store, scope: str, work_dir: Path | None = None) -> str:
+    url = agent_cli.resolve_mcp_connection(store, 4178, scope=scope)[0].replace("http://127.0.0.1:4178", "")
+    return url + (f"&workdir={urllib.parse.quote(str(work_dir), safe='')}" if work_dir else "")
 
 
-def test_provider_browser_snapshot_archives_screenshot(tmp_path: Path):
-    store = Store(tmp_path)
-    mcp = create_compact_mcp(store)
-
-    fake_jpg = b"\xff\xd8\xff\xe0FAKEJPEG"
-    encoded = base64.b64encode(fake_jpg).decode("ascii")
-
-    async def run():
-        async def desktop_responder():
-            for _ in range(40):
-                job = store.claim("desktop-bu", consumer="provider")
-                if job:
-                    store.ack(job["id"], "desktop-bu", job["lease"], {
-                        "ok": True,
-                        "url": "https://studio.tripo3d.ai/home",
-                        "title": "Tripo Studio",
-                        "elements": [{"index": 0, "tag": "input", "type": "file"}],
-                        "textSummary": "输入图片，一键生成 3D 模型",
-                        "screenshotBase64": encoded,
-                        "screenshotMime": "image/jpeg",
-                        "recentAssets": [],
-                    })
-                    return
-                await asyncio.sleep(0.03)
-
-        worker = asyncio.create_task(desktop_responder())
-        result = await mcp.call_tool("provider_browser", {
-            "action": "snapshot", "provider": "tripo", "params": {"waitSeconds": 4.0}})
-        await worker
-        return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
-
-    envelope = asyncio.run(run())
-    assert envelope["ok"] is True, envelope
-    result = envelope["data"]
-    assert result["ok"] is True
-    assert "screenshotBase64" not in result
-    shot = Path(result["screenshotPath"])
-    assert shot.is_file()
-    assert shot.read_bytes() == fake_jpg
-    assert result["elements"][0]["tag"] == "input"
+@pytest.fixture
+def client(store):
+    with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
+        yield client
 
 
-def test_provider_browser_act_validates_upload_and_tripo_image_path(tmp_path: Path):
-    store = Store(tmp_path)
-    mcp = create_compact_mcp(store)
+class Tool:
+    def __init__(self, client, url):
+        self.client, self.url, self.session = client, url, _session(client, url)
 
-    missing = provider_browser(mcp, action="act", provider="tripo", browser_action="upload",
-                               file_path=str(tmp_path / "missing.png"), params={"waitSeconds": 0.1})
-    assert missing["ok"] is False and "not found" in json.dumps(missing)
-    assert store.claim("desktop-provider", consumer="provider") is None
+    def __call__(self, action, name="provider_browser", **fields):
+        """(the answer, its pictures)"""
+        out = _rpc(self.client, self.url, self.session, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+            "name": name, "arguments": {"action": action, **fields}}})["result"]
+        texts = [c["text"] for c in out["content"] if c["type"] == "text"]
+        assert len(texts) == 1 and (name != "provider_browser" or "structuredContent" not in out)  # said once: views are long
+        return json.loads(texts[0]) if not out.get("isError") else texts[0], [c for c in out["content"] if c["type"] == "image"]
 
-    # An upload source must be in a job directory or the asset store (see test_agent_provider_upload).
-    img = store.exports / "ref.png"
-    img.write_bytes(b"\x89PNG\r\n\x1a\n")
-    out = provider_browser(mcp, action="generate_web", provider="tripo", prompt="", file_path=str(img),
-                           params={"waitSeconds": 0.05})
-    assert out["ok"] is True, out
-    assert out["data"]["job"]["status"] == "queued"
-    claimed = store.claim("desktop-provider", consumer="provider")
-    assert claimed["command"]["type"] == "provider.automate"
-    assert claimed["command"]["imagePath"] == str(img.resolve())
+
+@pytest.fixture
+def session(store):
+    work_dir = Path(store.root) / "workflow_runs" / "run1" / "generate" / "1"
+    task = Task("run1_bell_1_1", "meshy", None, "a bronze bell", "", "Bell")
+    session = website_task.begin(store, task, work_dir, threading.Event(), lambda line: None)
+    yield session
+    website_task.close(session)
+
+
+def test_the_agent_works_on_the_page_with_its_one_tool(store, client, session):
+    with Desktop(store, page := Page()) as desktop:
+        tool = Tool(client, app_url(store, "website", session.work_dir))
+        brief, pictures = tool("task")
+        assert brief["ok"] and brief["data"]["description"] == "a bronze bell" and pictures == []
+        look, pictures = tool("look")
+        assert look["data"]["elements"][2]["name"] == "Make it" and look["data"]["picture"] == {"width": 64, "height": 40}
+        assert [(p["mimeType"], p["data"]) for p in pictures] == [("image/jpeg", JPEG)] and JPEG not in json.dumps(look)
+        clicked, pictures = tool("click", view=look["data"]["view"], element=3)
+        assert clicked["ok"] and clicked["data"]["sent"] is True and len(pictures) == 1
+        page.answers["click"] = lambda command: page.refusal(command, "STALE_VIEW")
+        refused, pictures = tool("click", view="v1", element=3)
+        assert (refused["ok"], refused["error"]["code"]) == (False, "STALE_VIEW")
+        assert refused["data"]["sent"] is False and refused["data"]["view"] and len(pictures) == 1  # with what the page shows now
+        saved = client.post("/assets", params={"source": "meshy", "name": "bell.glb", "task": session.task.id}, content=model(),
+                            headers={"Authorization": "Bearer tok"}).json()
+        for wrong, code in (({"outcome": "model", "asset_id": "glb-0", "reason": "x"}, "MODEL_NOT_FILED"),
+                            ({"outcome": "model", "reason": "x"}, "BAD_COMMAND")):
+            assert tool("finish", **wrong)[0]["error"]["code"] == code
+        assert tool("finish", outcome="model", asset_id=saved["id"], reason="20 credits")[0]["ok"]
+        assert tool("look")[0]["error"]["code"] == "SESSION_OVER"
+        website_task.close(session)
+    assert desktop.actions() == ["look", "click", "click", "release"] and session.outcome.asset_id == saved["id"]
+
+
+def test_the_agent_of_a_page_sees_nothing_else(store, client, session):
+    url = app_url(store, "website", session.work_dir)
+    assert _tool_names(client, url) == ["provider_browser"]
+    tool = Tool(client, url)
+    for name, action in (("assets", "list"), ("studio_info", "overview"), ("model_3d", "list_presets")):
+        assert tool(action, name=name)[0]["error"]["code"] == "TOOL_OUT_OF_SCOPE"
+    listed = _rpc(client, url, tool.session, {"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})
+    assert listed["result"]["resources"] == []
+    read = _rpc(client, url, tool.session, {"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": "assetstudio://guide"}})
+    assert "error" in read
+
+
+def test_nobody_else_sees_or_uses_the_page(store, client, session):
+    for scope in ("all", "model_3d", "vfx"):
+        url = app_url(store, scope, session.work_dir)
+        assert "provider_browser" not in _tool_names(client, url)
+    # A run without a session of its own does not get into the one that is open.
+    elsewhere = Path(store.root) / "workflow_runs" / "run2"
+    elsewhere.mkdir(parents=True)
+    for work_dir in (None, elsewhere, Path(store.root) / "workflow_runs", Path(store.root).parent):
+        answer = Tool(client, app_url(store, "website", work_dir))("look")[0]
+        assert answer["error"]["code"] == "NO_WEBSITE_TASK"
+    # And a program that is not the app's gets the tool `workflow` only, whatever scope it names.
+    assert _tool_names(client, "/mcp?scope=website") == ["workflow"]
+
+
+def test_an_unknown_scope_is_refused(store, client):
+    """It used to become `all`, which has every tool."""
+    start = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    for url, headers in ((app_url(store, "websites"), HEADERS), (app_url(store, "website"), {**HEADERS, "X-AssetStudio-Scope": "web"})):
+        refused = client.post(url, headers=headers, json=start)
+        assert refused.status_code == 400 and "website" in refused.json()["error"]
+
+
+def test_the_tool_offers_what_the_session_understands(store):
+    tool = next(t for t in create_compact_mcp(store)._tool_manager.list_tools() if t.name == "provider_browser")
+    fields = tool.parameters["properties"]
+    allowed = {name: next((kind["enum"] for kind in field.get("anyOf", [field]) if "enum" in kind), None) for name, field in fields.items()}
+    assert tuple(allowed["action"]) == tuple(website_task.ACTIONS)
+    assert tuple(allowed["key"]) == website_task.KEYS and tuple(allowed["direction"]) == website_task.DIRECTIONS
+    assert tuple(allowed["outcome"]) == tuple(website_task.OUTCOMES) and tuple(allowed["what"]) == typing.get_args(website_task.What)
+    assert set(fields) - {"action"} == {name for must, may in website_task.ACTIONS.values() for name in (*must, *may)}
+    assert tool.parameters["required"] == ["action"]
+    skill = Path("core_daemon/presets/bundled/skill/provider-browser-3d/SKILL.md")
+    text = (Path(__file__).resolve().parents[2] / skill).read_text(encoding="utf-8")
+    assert f"1-{website_task.WAIT_MAX_S}" in tool.description and f"Up to {website_task.WAIT_MAX_S} seconds" in text
+    named = {name for row in re.findall(r"^\| (`.+?) \|", text, re.MULTILINE) for name in re.findall(r"`(\w+)`", row)}
+    assert named == set(website_task.ACTIONS)
+
+
+def test_a_call_without_mcp_has_no_task(store):
+    blocks = asyncio.run(create_compact_mcp(store).call_tool("provider_browser", {"action": "look"}))
+    assert json.loads(blocks[0].text)["error"]["code"] == "NO_WEBSITE_TASK"

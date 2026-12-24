@@ -1378,14 +1378,19 @@ def website_cli(store: Store | None, requested: str | None = None) -> tuple[str,
     asked = str(requested or "").strip().lower()
     chosen = asked if asked and asked != "auto" else list_cli_capabilities(store)["activeCli"]
     # Before `resolve_cli`, which would send the person to a permission that does not help here.
-    if chosen in VALID_CLIS and chosen not in WEBSITE_CLIS:
+    if chosen in VALID_CLIS:
+        _require_website_cli(store, chosen)
+    return resolve_cli(store, requested)
+
+
+def _require_website_cli(store: Store | None, cli_name: str) -> None:
+    if cli_name not in WEBSITE_CLIS:
         raise Problem(
             422,
             tr("{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}",
-               label=active_cli_label(store, chosen), names=", ".join(CLI_SPEC_BY_ID[cli]["label"] for cli in WEBSITE_CLIS)),
+               label=active_cli_label(store, cli_name), names=", ".join(CLI_SPEC_BY_ID[cli]["label"] for cli in WEBSITE_CLIS)),
             code="AGENT_CLI_NOT_FOR_WEBSITES",
         )
-    return resolve_cli(store, requested)
 
 
 def active_cli_label(store: Store | None, cli_name: str, *, which_fn: Callable[[str], str | None] | None = None) -> str:
@@ -1769,17 +1774,27 @@ def build_mcp_command(
     workflow_stage: str | None = None,
     output_schema: dict[str, Any] | None = None,
     skills: tuple[str, ...] | None = None,
+    tool_timeout: int | None = None,
 ) -> tuple[list[str], dict[str, str], Path | None]:
     """Build `(cmd, extra_env, temp_config_to_delete)` for an MCP-connected agent CLI run.
 
     `read_dirs` are folders outside the job directory the agent may only read: the tools write the
     previews, rulers and sheets they tell it to look at into the app's export folder.
+    `tool_timeout` is how many seconds one tool call may take, for a CLI whose own limit is short (Codex).
+    The scope `website` leaves the agent its one tool: no files at all, no skills, and that tool's own time limit.
     """
     cli_name = str(cli_name or "").strip().lower()
+    clean_scope = str(scope or "").strip().lower()
+    website = clean_scope == "website"
+    if website:
+        from .website_task import TOOL_S
+
+        _require_website_cli(store, cli_name)
+        read_dirs, tool_timeout = (), TOOL_S
     read_dirs = [Path(d).resolve() for d in read_dirs]
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
-    skills_at = None if workflow_stage else install_native_skills(store, cli_name, work_dir, skills)
+    skills_at = None if workflow_stage or website else install_native_skills(store, cli_name, work_dir, skills)
     if cli_name == "codex" and skills_at is not None:  # it lists the skills with their files, and has no tool left to open one
         instruction = ('To read one of the skills listed for you, call studio_info(action="skill", params={"name": "<skill>"}), with '
                        f'"chapter" for one of its chapters. Their files cannot be opened in this session.\n\n{instruction}')
@@ -1787,7 +1802,6 @@ def build_mcp_command(
     auth_headers: dict[str, str] = {}
     if mcp_token:
         auth_headers["Authorization"] = f"Bearer {mcp_token}"
-    clean_scope = str(scope or "").strip().lower()
     if clean_scope and clean_scope != "all":
         auth_headers["X-AssetStudio-Scope"] = clean_scope
     clean_turn = str(turn_id or "").strip()[:64]
@@ -1825,17 +1839,17 @@ def build_mcp_command(
         # accept-edits approves edits in the workspace only; every other action is decided by the
         # rules below, and an action that would ask is soft-denied in print mode.
         job = str(Path(work_dir).resolve())
-        extra_skill_reads = _ancestor_skills_dirs(work_dir)
+        extra_skill_reads = [] if website else _ancestor_skills_dirs(work_dir)
         rules = {
             "permissions": {
                 "allow": [
                     "mcp(assetstudio/*)",
-                    f"read_file({job})",
-                    f"write_file({job})",
+                    *([] if website else [f"read_file({job})", f"write_file({job})"]),
                     *(f"read_file({d})" for d in read_dirs),
                     *(f"read_file({d})" for d in extra_skill_reads),
                 ],
-                "deny": ["command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", *_agy_deny_temp_dirs(work_dir)],
+                "deny": ["command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)",
+                         *(["read_file(*)", "write_file(*)"] if website else _agy_deny_temp_dirs(work_dir))],
             }
         }
         args = [
@@ -1882,7 +1896,7 @@ def build_mcp_command(
             *(["--plugin-dir", str(skills_at)] if skills_at is not None else []),
             *[a for d in read_dirs for a in ("--add-dir", str(d))],
             "--tools",
-            "Read,Write,Edit,Glob,Grep" + (",Skill" if skills_at is not None else ""),
+            "" if website else "Read,Write,Edit,Glob,Grep" + (",Skill" if skills_at is not None else ""),
             "--disallowedTools",
             "Bash",
             "PowerShell",
@@ -1890,7 +1904,7 @@ def build_mcp_command(
             "WebSearch",
             "--allowedTools",
             "mcp__assetstudio__*",
-            f"Edit({_claude_path_rule(work_dir)}/**)",
+            *([] if website else [f"Edit({_claude_path_rule(work_dir)}/**)"]),
             *([f"Read({_claude_path_rule(skills_at)}/**)"] if skills_at is not None else []),
             "--output-format",
             "stream-json",
@@ -1903,8 +1917,9 @@ def build_mcp_command(
 
     if cli_name == "codex":
         # The sandbox confines writes to the job directory; the command tools, web search, hooks,
-        # plugins and connectors are switched off, and the user's config.toml is not read.
-        disables = [a for f in CODEX_DISABLED_FEATURES for a in ("--disable", f)]
+        # plugins and connectors are switched off, and the user's config.toml is not read. `view_image` opens any picture
+        # on the computer; the pictures of a tool's answer reach the model without it.
+        disables = [a for f in (*CODEX_DISABLED_FEATURES, *(("view_image",) if website else ())) for a in ("--disable", f)]
         use_mcp = not (workflow_stage and workflow_stage != "shape")
         schema_flags: list[str] = []
         if output_schema is not None and not use_mcp:
@@ -1918,20 +1933,21 @@ def build_mcp_command(
             "--ignore-user-config",
             "--ignore-rules",
             "-s",
-            "workspace-write",
+            *(["read-only"] if website else [
+                "workspace-write",
+                "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+            ]),
             *disables,
             "-c",
             'web_search="disabled"',
-            "-c",
-            "sandbox_workspace_write.exclude_slash_tmp=true",
-            "-c",
-            "sandbox_workspace_write.exclude_tmpdir_env_var=true",
             "-C",
             str(work_dir),
             *([] if not use_mcp else [
                 "-c", f'mcp_servers.assetstudio.url="{mcp_url}"',
                 "-c", 'mcp_servers.assetstudio.bearer_token_env_var="ASSETSTUDIO_MCP_TOKEN"',
                 "-c", 'mcp_servers.assetstudio.default_tools_approval_mode="approve"',
+                *(["-c", f"mcp_servers.assetstudio.tool_timeout_sec={tool_timeout}"] if tool_timeout else []),
             ]),
             *schema_flags,
             instruction,
@@ -2675,7 +2691,7 @@ def run_mcp_turn(
 ) -> dict[str, Any]:
     """Run one agentic turn via the user's selected local Agent CLI connected to AssetStudio MCP.
 
-    - Pass `scope` (`"all"`, `"model_3d"`, `"motion"`, `"vfx"`, `"sfx"`, `"ui"`, `"scene"`) to restrict
+    - Pass `scope` (a key of `mcp_compact.MCP_TOOL_SCOPES`) to restrict
       the MCP tools exposed by the AssetStudio server for this run.
     - Pass `session_id` for persistent multi-turn sessions (Global AI Assistant); omit for single-shot
       isolated runs (cleaned up immediately after exit unless `work_dir_override` is caller-managed).
@@ -2782,6 +2798,9 @@ def run_mcp_turn(
             turn_id=turn_id,
             read_dirs=agent_read_dirs(store),
             skills=skills,
+            # A single media job may take much longer than the CLI's default tool timeout.
+            # Keep the outer turn deadline and cancellation.
+            tool_timeout=max(1, int(timeout)) if turn_id and scope in SCOPES else None,
         )
         stdin_bytes = None
         if cli_name == "codex":
@@ -2789,10 +2808,6 @@ def run_mcp_turn(
             # cmd.exe can stop at its first newline or interpret shell metacharacters.
             # Use the same UTF-8 transport as print turns, including on retries.
             stdin_bytes = cmd.pop().encode("utf-8")
-            if turn_id and scope in SCOPES:
-                # A single media job may take much longer than the CLI's default
-                # tool timeout. Keep the outer turn deadline and cancellation.
-                cmd.extend(["-c", f"mcp_servers.assetstudio.tool_timeout_sec={max(1, int(timeout))}"])
             cmd.append("-")
         rc, stdout_bytes, stderr_bytes, timed_out = planner.run_subprocess_bounded(
             cmd,

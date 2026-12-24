@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from .i18n import tr
-from .store import Store
+from .store import PROVIDER_COMMANDS, Store
 
 router = APIRouter(prefix="/storage", tags=["storage"])
 
@@ -22,7 +22,6 @@ router = APIRouter(prefix="/storage", tags=["storage"])
 # catalog.sqlite3, unified_scenes, ui_projects, revisions, publications, or active job state.
 ALWAYS_SAFE_CACHE_DIRS: tuple[str, ...] = (
     "production/mannequin_cache",
-    "browser_captures",
     "ui_captures",
     "drop_previews",
 )
@@ -183,13 +182,13 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
     now = time.time()
     with closing(store.connect()) as db:
         rows = db.execute(
-            """
+            f"""
             SELECT id, status, body FROM jobs
             WHERE (status='queued' OR (status='dispatched' AND until>?))
-              AND json_extract(body, '$.type') IN ('provider.automate', 'provider.browser', 'provider.login')
+              AND json_extract(body, '$.type') IN ({', '.join('?' * len(PROVIDER_COMMANDS))})
             ORDER BY created
             """,
-            (now,),
+            (now, *PROVIDER_COMMANDS),
         ).fetchall()
     for row in rows:
         body = json.loads(row["body"])

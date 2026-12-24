@@ -1,4 +1,4 @@
-"""What an agent turn made or changed, recorded where it is saved.
+"""What an agent turn, or a task on a model website, made or changed, recorded where it is saved.
 
 Several agents and the person work in one library at the same time, so "the newest thing that was not there before"
 says nothing about who made it. While a tool of a turn runs, `CURRENT` holds the turn's id. The jobs it starts copy
@@ -44,13 +44,18 @@ def note(store: Any, kind: str, item_id: str) -> None:
             note_in_tx(db, kind, item_id)
 
 
-def of(store: Any, turn_id: str, kind: str) -> list[str]:
-    """The ids of one kind that a turn made or changed, the latest first."""
+def times(store: Any, turn_id: str, kind: str) -> list[tuple[str, float]]:
+    """What a turn made or changed of one kind and when it last did, the latest first."""
     with closing(store.connect()) as db:
         db.execute(_SCHEMA)
-        rows = db.execute("SELECT itemId FROM turn_work WHERE turnId=? AND kind=? ORDER BY at DESC, rowid DESC",
+        rows = db.execute("SELECT itemId, at FROM turn_work WHERE turnId=? AND kind=? ORDER BY at DESC, rowid DESC",
                           (turn_id, kind)).fetchall()
-    return [str(row[0]) for row in rows]
+    return [(str(row[0]), float(row[1])) for row in rows]
+
+
+def of(store: Any, turn_id: str, kind: str) -> list[str]:
+    """The ids of one kind that a turn made or changed, the latest first."""
+    return [ident for ident, _ in times(store, turn_id, kind)]
 
 
 def forget(store: Any, turn_id: str) -> None:

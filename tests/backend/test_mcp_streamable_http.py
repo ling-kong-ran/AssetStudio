@@ -12,7 +12,7 @@ from core_daemon import agent_cli
 
 from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
-from core_daemon.mcp_compact import SCHEMA_VERSION, create_compact_mcp
+from core_daemon.mcp_compact import MCP_CLIENT_INFO, SCHEMA_VERSION, create_compact_mcp
 from core_daemon.store import Store
 
 
@@ -46,14 +46,13 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
         "frame_notes",
         "model_3d",
         "motion",
-        "provider_browser",
         "scene",
         "sfx",
         "studio_info",
         "ui",
         "vfx",
     ]
-    assert len(tools) == 11
+    assert len(tools) == 10
 
     schema_dump = json.dumps(
         [{"name": t.name, "description": t.description, "inputSchema": t.inputSchema} for t in tools],
@@ -62,6 +61,14 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
     estimated_tokens = len(schema_dump) // 4
     # Must stay well below ~22,000 tokens for 46+ flat tools while giving each tool honest guidance
     assert estimated_tokens <= 8000, f"Schema too large: {estimated_tokens} tokens ({len(schema_dump)} bytes)"
+
+    # `provider_browser` is only listed for a task on a model website. The rules for one tool hold for it as well.
+    website = MCP_CLIENT_INFO.set({"mcp": True, "appRun": True, "scope": "website"})
+    try:
+        tools += asyncio.run(server.list_tools())
+    finally:
+        MCP_CLIENT_INFO.reset(website)
+    assert tools[-1].name == "provider_browser" and len(tools) == 11
 
     # Per-tool description floor (no terse bare verb lists) and per-tool ceilings
     per_tool_desc_ceiling = {"model_3d": 650, "motion": 500}
@@ -109,7 +116,7 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     res = call("studio_info", {"action": "overview"})
     assert res["ok"] is True
     assert res["schemaVersion"] == SCHEMA_VERSION
-    assert len(res["data"]["domains"]) == 11
+    assert len(res["data"]["domains"]) == 10
 
     # 2. vfx list_presets (paginated): what ships with the app; the cloud catalogue is empty when nobody is signed in
     vfx_res = call("vfx", {"action": "list_presets", "limit": 5, "offset": 0})
@@ -324,9 +331,9 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
         # 6. An agent the app started: the workshops' own tools over Streamable HTTP.
         app_url = agent_cli.resolve_mcp_connection(store, mcp_port=4178)[0].replace("http://127.0.0.1:4178", "")
         internal, init = session(app_url)
-        assert "11 tools" in init["instructions"]
+        assert "10 tools" in init["instructions"]
         listed = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        assert len(listed["result"]["tools"]) == 11 and "workflow" not in {t["name"] for t in listed["result"]["tools"]}
+        assert len(listed["result"]["tools"]) == 10 and "workflow" not in {t["name"] for t in listed["result"]["tools"]}
         call_payload = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                                                "params": {"name": "studio_info", "arguments": {"action": "overview"}}})
         inner = json.loads(call_payload["result"]["content"][0]["text"])

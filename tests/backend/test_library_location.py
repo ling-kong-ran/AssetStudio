@@ -353,11 +353,6 @@ def test_agent_turn_retry_and_managed_editor_survive_move(tmp_path: Path):
         encoding="utf-8",
     )
 
-    # Also queue a provider command with an internal imagePath.
-    ref_img_a = root_a / "captures" / "ref.png"
-    _save_png(ref_img_a)
-    store_a.submit("cmd-prov-1", {"type": "provider.automate", "provider": "tripo", "imagePath": str(ref_img_a)})
-
     # Clear in-memory turn cache to simulate daemon restart after library move.
     with agent_cli._LIVE_TURNS_LOCK:
         agent_cli._LIVE_TURNS.pop(tid, None)
@@ -379,11 +374,6 @@ def test_agent_turn_retry_and_managed_editor_survive_move(tmp_path: Path):
     assert Path(saved_eds["godot"]) == ext_godot
     assert editors.is_managed_path(saved_eds["blender"], store_b) is True
     assert editors.is_managed_path(saved_eds["godot"], store_b) is False
-
-    # 3. Queued provider command resolves imagePath under root B.
-    claimed = store_b.claim("worker-1", consumer="provider")
-    assert claimed is not None
-    assert Path(claimed["command"]["imagePath"]) == root_b / "captures" / "ref.png"
 
 
 def test_revision_report_and_storage_http_endpoints_survive_move(tmp_path: Path):
@@ -466,7 +456,6 @@ def test_storage_usage_active_tasks_and_safe_cache_cleanup(tmp_path: Path):
     # Safe caches
     for rel, size in (
         ("production/mannequin_cache/v5_a.glb", 1100),
-        ("browser_captures/tripo-1.png", 1200),
         ("ui_captures/ui-1.png", 1300),
         ("drop_previews/d1_preview.glb", 1400),
         ("editors/.downloads/blender.zip.part", 1500),
@@ -482,10 +471,10 @@ def test_storage_usage_active_tasks_and_safe_cache_cleanup(tmp_path: Path):
     assert by_id["exports"] == 3000
     assert by_id["presets"] == 4000
     assert by_id["editors"] == 5000
-    assert by_id["caches"] == 2000 + 1100 + 1200 + 1300 + 1400 + 1500 + 1600
+    assert by_id["caches"] == 2000 + 1100 + 1300 + 1400 + 1500 + 1600
 
     # With a queued provider command, activeTasks reports it and staging is skipped during cache clear.
-    store.submit("prov-busy-1", {"type": "provider.automate", "provider": "tripo"})
+    store.submit("prov-busy-1", {"type": "provider.browser", "provider": "tripo", "action": "look"})
     busy_tasks = storage.list_active_tasks(store)
     assert any(t["kind"] == "provider_command" and t["id"] == "prov-busy-1" for t in busy_tasks)
 
@@ -493,7 +482,7 @@ def test_storage_usage_active_tasks_and_safe_cache_cleanup(tmp_path: Path):
     assert "staging" in res_busy["skipped"]
     assert (store.stage / "orphan.tmp").is_file()
     assert not (store.root / "production" / "mannequin_cache" / "v5_a.glb").exists()
-    assert not (store.root / "browser_captures" / "tripo-1.png").exists()
+    assert not (store.root / "drop_previews" / "d1_preview.glb").exists()
 
     # Withdraw the command so no tasks remain; now staging is cleared too.
     store.withdraw("prov-busy-1", "done")
@@ -514,7 +503,7 @@ def test_clearing_caches_never_follows_a_link_out_of_the_library(tmp_path: Path)
     (outside / "notes.txt").write_bytes(b"n" * 5000)
     # One cache folder is itself a link, one holds a link beside a real file, one a link further down.
     link_folder(store.root / "ui_captures", outside)
-    held = store.root / "browser_captures"
+    held = store.root / "production" / "mannequin_cache"
     held.mkdir(parents=True, exist_ok=True)
     (held / "shot.png").write_bytes(b"s" * 700)
     link_folder(held / "elsewhere", outside)
@@ -530,4 +519,4 @@ def test_clearing_caches_never_follows_a_link_out_of_the_library(tmp_path: Path)
     assert res["freedBytes"] == 1000 and list(held.iterdir()) == [] and not deep.exists()
     # The one that was left alone is said so, not reported as cleared.
     assert res["ok"] is False and len(res["errors"]) == 1 and "ui_captures" in res["errors"][0]
-    assert "ui_captures" not in res["cleared"] and {"browser_captures", "drop_previews"} <= set(res["cleared"])
+    assert "ui_captures" not in res["cleared"] and {"production/mannequin_cache", "drop_previews"} <= set(res["cleared"])

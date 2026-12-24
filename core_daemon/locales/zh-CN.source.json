@@ -3147,6 +3147,15 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "{site} 的网页正被另一个任务使用，排队等待": {
+    "text": "{site} 的网页正被另一个任务使用，排队等待",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "{stem}_AI风格化.glb": {
     "text": "{stem}_AI风格化.glb",
     "params": [
@@ -3270,6 +3279,16 @@
     ],
     "files": [
       "core_daemon/blender.py"
+    ]
+  },
+  "{what}：没有成功，{why}": {
+    "text": "{what}：没有成功，{why}",
+    "params": [
+      "what",
+      "why"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "{where} 有不认识的字段：{fields}。可用字段：{allowed}。": {
@@ -3563,6 +3582,12 @@
     "text": "一次评估",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "上传参考图": {
+    "text": "上传参考图",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "上传的视频内容为空": {
@@ -6200,6 +6225,18 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "向上滚动": {
+    "text": "向上滚动",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "向下滚动": {
+    "text": "向下滚动",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "含 {n} 类重复实例组件（一次建模多处复用）": {
     "text": "含 {n} 类重复实例组件（一次建模多处复用）",
     "params": [
@@ -6779,6 +6816,15 @@
       "core_daemon/production.py"
     ]
   },
+  "填写“{name}”": {
+    "text": "填写“{name}”",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP": {
     "text": "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP",
     "params": [
@@ -7200,6 +7246,12 @@
     "text": "审片文件不存在",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "密码、验证码和银行卡只能由你自己填写": {
+    "text": "密码、验证码和银行卡只能由你自己填写",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "对照参考再改一轮": {
@@ -8632,6 +8684,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "打开 {url}": {
+    "text": "打开 {url}",
+    "params": [
+      "url"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "托管编辑器清单文件格式无效": {
     "text": "托管编辑器清单文件格式无效",
     "files": [
@@ -9018,6 +9079,21 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "把鼠标移到“{name}”上": {
+    "text": "把鼠标移到“{name}”上",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "把鼠标移到画面上的一处": {
+    "text": "把鼠标移到画面上的一处",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "抽帧审阅": {
     "text": "抽帧审阅",
     "files": [
@@ -9130,6 +9206,15 @@
     ],
     "files": [
       "core_daemon/blueprint_vision.py"
+    ]
+  },
+  "按下 {key} 键": {
+    "text": "按下 {key} 键",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "按你的选择建造": {
@@ -11383,6 +11468,12 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
+  "查看网页": {
+    "text": "查看网页",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "查询参考集只需 job_id": {
     "text": "查询参考集只需 job_id",
     "files": [
@@ -11428,7 +11519,6 @@
   "桌面版一直没有接这个任务": {
     "text": "桌面版一直没有接这个任务",
     "files": [
-      "core_daemon/provider_login.py",
       "core_daemon/workflow/model3d/build.py"
     ]
   },
@@ -11438,10 +11528,25 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "桌面版报告了错误 {code}": {
+    "text": "桌面版报告了错误 {code}",
+    "params": [
+      "code"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "桌面版报告完成，但没有返回模型": {
     "text": "桌面版报告完成，但没有返回模型",
     "files": [
       "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "桌面版没有回应": {
+    "text": "桌面版没有回应",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "桌面版没有在线": {
@@ -12680,6 +12785,21 @@
       "core_daemon/material_process.py",
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "点击“{name}”": {
+    "text": "点击“{name}”",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "点击画面上的一处": {
+    "text": "点击画面上的一处",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "烘焙报告中的网格与交付网格不一致": {
@@ -14068,6 +14188,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "等待网页变化": {
+    "text": "等待网页变化",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "等待超时": {
     "text": "等待超时",
     "files": [
@@ -15182,6 +15308,24 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "网页已经变了": {
+    "text": "网页已经变了",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "网页正被另一个任务使用": {
+    "text": "网页正被另一个任务使用",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "网页没有打开，或窗口被关闭了": {
+    "text": "网页没有打开，或窗口被关闭了",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "翻滚": {
@@ -17090,6 +17234,12 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "这个地址不属于该网站": {
+    "text": "这个地址不属于该网站",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "这个工作流还没有适配当前版本的客户端，暂时不能用": {
     "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
     "files": [
@@ -17493,6 +17643,18 @@
     "text": "遮挡处的薄连接层按支撑框架推断，相同轮廓也可能对应实心层板。",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "那里不能填写或上传": {
+    "text": "那里不能填写或上传",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
+  "那里被别的内容挡住了": {
+    "text": "那里被别的内容挡住了",
+    "files": [
+      "core_daemon/website_task.py"
     ]
   },
   "部件 {name} 缺少有效法线烘焙报告或投射质量未达标": {
