@@ -612,7 +612,7 @@
   "从内容浏览器添加模型、动作、特效或音效": "İçerik tarayıcısından model, hareket, VFX veya SFX ekle",
   "从内容浏览器添加角色，或从动作工坊拖入动作": "İçerik tarayıcısından karakter ekle veya Hareket stüdyosundan hareket sürükle",
   "从动作工坊选择动作，自动重定向到当前角色": "Hareket stüdyosundan bir hareket seç, mevcut karaktere otomatik olarak yeniden hedeflenir",
-  "从动作库选择或用文字编排。": "Hareket kütüphanesinden seç veya metinle tarif et.",
+  "从动作库选择，或用文字描述来生成。": "Hareket kütüphanesinden seçin veya yazıyla tarif ederek oluşturun.",
   "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产": "Referans görselden yüksek poligonlu modülleri paralel oluştur ve montajı inceledikten sonra oyun varlıklarını üret",
   "从场景移除模型": "Modeli sahneden kaldır",
   "从头跑到交付。AI 自己审核、自己返工，没把握的地方最后列给你": "Baştan teslimata kadar çalışır. AI kendi inceler ve yeniden işler; emin olmadığı yerleri sonunda size listeler",
@@ -666,7 +666,7 @@
     "other": "Bakiye {n} kredi"
   },
   "你": "Siz",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Merhaba! AssetStudio Global AI Asistanı olarak tüm atölyelerde çalışabilirim: 3D modelleme, hareket ve yeniden hedefleme, VFX, SFX sentezi, UI vektör ve sahne yönetmenliği.\n\nYerel Agent CLI ile MCP üzerinden bağlıdır; isterseniz AI Kanalları'ndan kendi API Key'inizi ekleyebilirsiniz.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Merhaba! AssetStudio Global AI Asistanı olarak tüm atölyelerde çalışabilirim: 3D modelleme, hareket ve yeniden hedefleme, VFX, SFX sentezi, UI vektör ve sahne yönetmenliği.\n\nYerel Agent CLI ile MCP üzerinden bağlıdır; isterseniz AI Kanalları'ndan kendi API Key'inizi ekleyebilirsiniz.",
   "使用 {n} 次": {
     "one": "{n} kez kullanıldı",
     "other": "{n} kez kullanıldı"
@@ -2192,7 +2192,6 @@
   "文件有外部引用，请检查资源是否齐全。": "Dosyada harici başvurular var. Tüm kaynakların mevcut olduğunu kontrol edin.",
   "文件路径": "Dosya yolları",
   "文字内容": "Metin",
-  "文字编排": "Metin koreografisi",
   "文本": "Metin",
   "斜视": "Eğik",
   "斜视 {score}": "Eğik açı {score}",
@@ -4241,7 +4240,7 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "{size} boşaltıldı. Temizlenmeyenler ({n}): {details}",
   "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Derlemeden önce araçları kurun: Windows’ta Visual Studio’nun C++ araçları, Mac’te Xcode, Linux’ta Unreal’ın resmî clang araç zinciri. Eklenti şimdilik yalnızca Windows’ta test edildi.",
   "内置动作": "Yerleşik hareketler",
-  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Hareket kitaplığınız boş. Bir hareketi yazıyla tarif edin veya yerleşik hareketlerden ekleyin.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Hareket kitaplığınız boş. Bir hareketi yazıyla tarif ederek oluşturun veya yerleşik hareketlerden ekleyin.",
   "当前离线，只能使用已下载到本机的素材。": "Çevrimdışı: yalnızca bu bilgisayara indirilmiş varlıklar kullanılabilir.",
   "绑定邮箱后可以自助重置密码。": "Doğrulanmış bir e-postayla parolanızı kendiniz sıfırlayabilirsiniz.",
   "缺少的组件": "Eksik bileşenler",
