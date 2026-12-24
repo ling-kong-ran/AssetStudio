@@ -11,9 +11,13 @@ import time
 from pathlib import Path
 
 import pytest
+from sound_designs import PLATE
 
-from core_daemon import headless, motion_mocap, motion_t2m
-from core_daemon.sound_design import clips, files
+from core_daemon import headless, media, motion_edit, motion_library, motion_mocap, motion_t2m, scene_compose, scene_director, scenes, vfx_textures
+from core_daemon.motion_design import clips as motions, look
+from core_daemon.presets import paid_export
+from core_daemon.scene_design import camera, schema, sets, skins, terrain
+from core_daemon.sound_design import clips, files, library, make
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, stage
 from core_daemon.workflow import procs
@@ -96,6 +100,77 @@ def test_only_a_refusal_of_ffmpeg_says_something_about_the_file(store, tmp_path,
     with pytest.raises(Problem) as told:
         clips.keep(store, recording(tmp_path))
     assert told.value.status == status, told.value
+
+
+# --------------------------------------------------------------------------------------------- many pieces in a row
+def stops_after_one(monkeypatch, stop, module, name, answer=None):
+    """`module.name` is stopped in its first call. Returns the calls."""
+    calls, real = [], answer or getattr(module, name)
+
+    def once(*args, **options):
+        calls.append(1)
+        stop.set()
+        return real(*args, **options)
+
+    monkeypatch.setattr(module, name, once)
+    return calls
+
+
+def test_a_stop_between_two_takes_of_a_sound_leaves_none_in_the_library(run, store, monkeypatch):
+    calls = stops_after_one(monkeypatch, run[0], make, "take")
+    with pytest.raises(Cancelled):
+        make.save(store, PLATE, {}, name="Tray", category="sfx", takes=[0, 1, 2])
+    assert len(calls) == 1 and library.count(store) == 0
+
+
+def test_a_stop_ends_the_film_of_a_motion(run, monkeypatch):
+    calls = stops_after_one(monkeypatch, run[0], look, "picture")
+    motion = motions.opened(None, {"presetId": "walk_cycle"})["motion"]
+    with pytest.raises(Cancelled):
+        look.film(motion)
+    assert len(calls) == 1
+
+
+def test_a_stop_between_two_clips_of_a_character_leaves_nothing(run, store, monkeypatch):
+    from scene_fixtures import FIGURE
+
+    figure = store.import_path(FIGURE, skeleton_standard="assetstudio_mannequin")["id"]
+    calls = stops_after_one(monkeypatch, run[0], motion_edit, "retarget_motion")
+    with pytest.raises(Cancelled):
+        motion_library.pack_clips_into_glb(store, figure, [{"name": "Walk", "presetId": "walk_cycle"}, {"name": "Punch", "presetId": "punch_jab"}])
+    assert len(calls) == 1 and [row["id"] for row in store.list_assets()] == [figure]
+
+
+def test_a_stop_between_two_pictures_of_a_scene_keeps_the_first(run, store, monkeypatch):
+    from test_scene_compose import _drawn_design
+
+    kept, plan = [], _drawn_design("one", "two")
+    monkeypatch.setattr(media, "image_route", lambda store, **_: "image_channel")
+    calls = stops_after_one(monkeypatch, run[0], vfx_textures, "generate_vfx_texture", lambda *args, **options: {"textureId": "0" * 16})
+    with pytest.raises(Cancelled):
+        scene_compose.compose_scene(store, {"items": [{"id": "a", "assetId": "own", "vfx": plan["graph"], "name": "x", "category": plan["category"], "color": plan["color"]}]},
+                                    name="Glade", keep=lambda items: kept.append(str(items)))
+    assert len(calls) == 1 and len(kept) == 1 and "0" * 16 in kept[0]
+
+
+def test_a_stop_ends_the_building_of_a_set(run, store, monkeypatch):
+    calls = stops_after_one(monkeypatch, run[0], skins, "of")
+    monkeypatch.setattr(terrain, "put", lambda *args: pytest.fail("went on"))
+    sets._floor.cache_clear()
+    with pytest.raises(Cancelled):
+        sets.build(store, schema.blank()["set"])
+    assert calls and not list(sets.folder(store).iterdir())
+
+
+def test_a_stop_before_a_package_counts_ends_the_export(run, store, tmp_path, monkeypatch):
+    from scene_fixtures import FIGURE
+
+    made = scene_compose.compose_scene(store, {"assetIds": [store.import_path(FIGURE)["id"]]}, name="Glade")
+    scene = scenes.get_scene(store, made["sceneId"])["scene"]
+    stops_after_one(monkeypatch, run[0], camera, "bake")
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *args, **options: pytest.fail("counted"))
+    with pytest.raises(Cancelled):
+        scene_director.export_scene_bundle(store, {"scene": scene, "target": "godot"})
 
 
 # ------------------------------------------------------------------------------------------------------ the page

@@ -11,6 +11,7 @@ import numpy as np
 
 from ..i18n import tr
 from ..store import Problem
+from ..workflow import procs
 from . import clips as material
 from . import finish, library, look, measure
 from .files import RATE, encode_wav
@@ -79,10 +80,13 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source]
     numbers = takes or [0]
     if len(set(numbers)) < len(numbers):
         raise Problem(422, tr("{name} 重复", name=f"takes {numbers}"), code="SOUND_DESIGN")
+    rendered = []  # all of them before the first entry, so that whatever goes wrong or is stopped leaves none
+    for number in numbers:
+        procs.check_stop()
+        rendered.append(take(design, clips, seed=seed, number=number))
     lasting, group = material.lasting(store, material.used(design, sources)), uuid.uuid4().hex[:16]
     out = []
-    for i, number in enumerate(numbers, 1):
-        sound, found = take(design, clips, seed=seed, number=number)
+    for i, (number, (sound, found)) in enumerate(zip(numbers, rendered), 1):
         made = {"prompt": prompt, "title": name, "design": design, "clips": lasting, "seed": seed, "take": number, **(made_by or {})}
         out.append(library.add_designed(
             store, wav=file(sound), audio=sound.audio, name=name if len(numbers) == 1 else f"{name} #{i}", prompt=prompt, category=category,

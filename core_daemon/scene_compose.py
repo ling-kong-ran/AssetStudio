@@ -14,6 +14,7 @@ from .presets import library
 from .scene_design import bounds, schema
 from .sound_design import deal, library as sound_library
 from .store import Problem, Store, inspect_glb_meta
+from .workflow import procs
 
 
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
@@ -189,6 +190,7 @@ def _make(store, rows, opened, target, keep):
     _nothing_missing(store, rows, opened, target)
     for row, found in zip(rows, opened):
         if _in_words(row):
+            procs.check_stop()
             points, markers = _names(row)
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
                                    points=points, markers=markers)
@@ -201,6 +203,7 @@ def _make(store, rows, opened, target, keep):
     _nothing_missing(store, rows, opened, target)
     notes, todo = [], [(row, name, prompt, vfx_textures.grid_of(row["vfx"], name)) for row in rows for name, prompt in _undrawn(row).items()]
     for row, name, prompt, grid in todo:
+        procs.check_stop()
         try:
             made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=grid)
         except Exception as exc:
