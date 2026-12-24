@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from core_daemon import ai_keys
-from core_daemon.flow_media import browser, config, editor, provider, references
+from core_daemon import ai_keys, installed_browser, references
+from core_daemon.flow_media import browser, config, editor, provider
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import vfx
@@ -485,16 +485,18 @@ def test_edge_is_used_where_there_is_no_chrome(platform, tmp_path, monkeypatch):
         path.chmod(0o755)
         return path
 
-    monkeypatch.setattr(browser.sys, "platform", platform)
-    monkeypatch.setattr(browser, "Path", lambda p="": tmp_path / str(p).lstrip("/") if str(p) == "/Applications" else Path(p))
-    browser.Path.home = lambda: tmp_path / "home"
+    monkeypatch.setattr(installed_browser.sys, "platform", platform)
+    monkeypatch.setattr(installed_browser, "Path", lambda p="": tmp_path / str(p).lstrip("/") if str(p) == "/Applications" else Path(p))
+    installed_browser.Path.home = lambda: tmp_path / "home"
     monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(installed_browser.BrowserMissing):
+        installed_browser.find()
     with pytest.raises(browser.FlowError, match="browser_missing"):
-        browser._installed_browser()
+        browser._browser()
     edge = install("Microsoft Edge", "microsoft-edge")
-    assert browser._installed_browser() == ("msedge", edge)
+    assert installed_browser.find() == ("msedge", edge)
     chrome = install("Google Chrome", "google-chrome")
-    assert browser._installed_browser() == ("chrome", chrome)
+    assert installed_browser.find() == ("chrome", chrome)
 
 
 def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_path, monkeypatch):
@@ -504,7 +506,7 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
     seen = []
     root = tmp_path / "Flow Profile"
     monkeypatch.setattr(browser, "profile_root", lambda: root)
-    monkeypatch.setattr(browser, "_installed_browser", lambda: ("msedge", Path("msedge.exe")))
+    monkeypatch.setattr(installed_browser, "find", lambda: ("msedge", Path("msedge.exe")))
     class Process:
         pid = os.getpid()
         def poll(self):
@@ -634,7 +636,7 @@ def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, codex
 
 
 def test_a_full_disk_is_not_called_an_unusable_picture(workflow, codex_session, monkeypatch):
-    from core_daemon.flow_media import codex, references
+    from core_daemon.flow_media import codex
 
     codex_session([DREW, ENDED], FIXTURE.read_bytes())
 

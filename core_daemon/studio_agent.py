@@ -23,9 +23,9 @@ except ImportError:
 from PIL import Image
 
 from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
-from .flow_media.references import clean_image
 from .i18n import tr
 from .presets import library
+from .references import clean_image
 from .store import Problem, Store
 
 

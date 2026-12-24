@@ -11,9 +11,9 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from ..i18n import tr
-from ..image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
-from ..store import Problem
+from .i18n import tr
+from .image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
+from .store import Problem
 
 
 def archive_once(path: Path, data: bytes) -> None:

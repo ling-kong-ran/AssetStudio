@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ... import ai_keys, store as store_mod
+from ... import local_secrets, store as store_mod
 from ...i18n import tr
 from .webhook import validate_webhook_url
 
@@ -53,16 +53,16 @@ def _fernet_for_root(root: Path, *, create: bool) -> Any:
 
 def _protect_secret_entry(root: Path, secret: str) -> dict[str, str]:
     clean = secret.strip()
-    protected = ai_keys._protect_secret(clean)
+    protected = local_secrets.protect(clean)
     if protected.get("protectedKey"):
         return protected
-    # Without the Windows data protection ai_keys keeps clear text; a webhook secret is never written like that.
+    # Without the Windows data protection local_secrets keeps clear text; a webhook secret is never written like that.
     return {"fernetKey": _fernet_for_root(root, create=True).encrypt(clean.encode("utf-8")).decode("ascii")}
 
 
 def _unprotect_secret_entry(root: Path, entry: Mapping[str, Any]) -> str | None:
     if entry.get("protectedKey"):
-        return ai_keys._unprotect_secret(dict(entry))
+        return local_secrets.unprotect(dict(entry))
     if not entry.get("fernetKey"):
         return None
     from cryptography.fernet import InvalidToken
@@ -92,7 +92,7 @@ def _mask_secret(secret: str | None) -> str | None:
         return None
     if len(clean) <= 2:
         return "****"
-    return ai_keys.mask_key(clean)
+    return local_secrets.mask(clean)
 
 
 def _read_stored(records: Any) -> dict[str, Any]:

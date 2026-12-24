@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import damaged_files, run_program
+from core_daemon import damaged_files, local_secrets, run_program
 from core_daemon.store import Problem, Store
 
 
@@ -155,7 +155,7 @@ def test_ai_keys_corrupt_file_and_dpapi_and_cached_models_warning(tmp_path: Path
 
     # DPAPI decryption failure raises Problem(500)
     with pytest.raises(Problem) as exc_info:
-        ai_keys._unprotect_secret({"protectedKey": "AAAA"})
+        local_secrets.unprotect({"protectedKey": "AAAA"})
     assert exc_info.value.status == 500
 
     # DPAPI failure is surfaced as keyError in list_ai_providers rather than silently claiming unconfigured

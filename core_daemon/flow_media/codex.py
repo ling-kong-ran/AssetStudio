@@ -16,8 +16,8 @@ from pathlib import Path
 
 from .. import agent_cli
 from ..i18n import tr
+from ..references import GENERATED, clean_image
 from ..store import Problem
-from .references import GENERATED, clean_image
 
 
 def _error(reason):

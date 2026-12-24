@@ -79,7 +79,7 @@ def _overview(store, pictures) -> str | None:
     were taken."""
     if len(pictures) < 2:
         return None
-    from ...flow_media.references import clean_image
+    from ...references import clean_image
 
     rows = [steps.planning.Picture(str(i) if row["seconds"] is None else f"{row['seconds']:g} s", Path(row["path"]).read_bytes())
             for i, row in enumerate(pictures, 1)]
@@ -91,7 +91,7 @@ def _overview(store, pictures) -> str | None:
 
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
-    from ...flow_media.references import workshop_pictures
+    from ...references import workshop_pictures
     from ...vfx import native, schema
 
     unknown = sorted(set(raw) - INPUT)

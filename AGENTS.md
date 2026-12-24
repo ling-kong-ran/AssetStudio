@@ -49,7 +49,8 @@
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |
-| 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，图片大小上限用 `image_limits.py`，占用和清理用 `storage.py` |
+| 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
+| 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
 | 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；前端请求走 `src/coreApi.ts` |
 | 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |

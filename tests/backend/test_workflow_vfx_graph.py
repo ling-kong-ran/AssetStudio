@@ -295,7 +295,7 @@ def test_a_short_flash_in_a_reference_video_is_not_missed(tmp_path):
     import cv2
     import numpy as np
 
-    from core_daemon.flow_media.references import video_frames
+    from core_daemon.references import video_frames
 
     def film(name, bright):
         video = cv2.VideoWriter(str(tmp_path / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))

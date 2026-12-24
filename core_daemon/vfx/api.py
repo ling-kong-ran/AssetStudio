@@ -147,7 +147,7 @@ def words(prompt: str, rows, previous) -> str:
 
 def moments(path) -> list[dict[str, Any]]:
     """The telling moments of a reference video, as rows for `as_pictures`."""
-    from ..flow_media.references import video_frames
+    from ..references import video_frames
 
     found = video_frames(path)
     if found is None:

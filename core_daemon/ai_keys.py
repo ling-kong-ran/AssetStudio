@@ -29,7 +29,7 @@ try:
 except ImportError:
     httpx = None
 
-from . import damaged_files
+from . import damaged_files, local_secrets
 from .i18n import tr
 from .store import Problem, Store, default_root
 
@@ -391,44 +391,6 @@ def _write_raw(store: Store, data: dict[str, Any]) -> None:
         Path(tmp_name).unlink(missing_ok=True)
 
 
-def _protect_secret(secret: str) -> dict[str, str]:
-    raw = secret.strip()
-    if os.name == "nt":
-        try:
-            import win32crypt  # type: ignore
-
-            enc = win32crypt.CryptProtectData(raw.encode("utf-8"), None, None, None, None, 1)
-            return {"protectedKey": base64.b64encode(enc).decode("ascii")}
-        except Exception as exc:
-            raise Problem(500, tr("无法使用本机 DPAPI 加密保存 API Key：{exc}", exc=exc)) from exc
-    return {"apiKey": raw}
-
-
-def _unprotect_secret(entry: dict[str, Any]) -> str | None:
-    if not isinstance(entry, dict):
-        return None
-    if entry.get("protectedKey"):
-        try:
-            import win32crypt  # type: ignore
-
-            enc = base64.b64decode(entry["protectedKey"], validate=True)
-            return win32crypt.CryptUnprotectData(enc, None, None, None, 1)[1].decode("utf-8").strip() or None
-        except Exception as exc:
-            raise Problem(500, tr("当前用户无法解密已保存的 API Key，请重新配置")) from exc
-    val = entry.get("apiKey")
-    return str(val).strip() if isinstance(val, str) and val.strip() else None
-
-
-def mask_key(key: str | None) -> str | None:
-    if not key:
-        return None
-    clean = key.strip()
-    if len(clean) <= 8:
-        return "****" + clean[-2:]
-    prefix = clean[:4] if clean[:3].isalpha() else clean[:2]
-    return f"{prefix}****{clean[-4:]}"
-
-
 def _resolve_spec(provider_id: str, entry: dict[str, Any] | None = None) -> dict[str, Any] | None:
     if provider_id in _BUILTIN_BY_ID:
         return _BUILTIN_BY_ID[provider_id]
@@ -468,7 +430,7 @@ def get_decrypted_key(store: Store | None, provider_id: str) -> str | None:
         env_val = os.getenv(env_name, "").strip()
         if env_val:
             return env_val
-    return _unprotect_secret(entry)
+    return local_secrets.unprotect(entry)
 
 
 def list_ai_providers(store: Store | None) -> dict[str, Any]:
@@ -508,7 +470,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "requiresKey": requires_key,
                 "configured": configured,
                 "enabled": enabled,
-                "maskedKey": mask_key(key),
+                "maskedKey": local_secrets.mask(key),
                 **({"keyError": key_error} if key_error else {}),
                 "baseUrl": base_url,
                 "defaultBaseUrl": spec["defaultBaseUrl"],
@@ -625,7 +587,7 @@ def configure_ai_provider(
             raise Problem(422, tr("API Key 长度无效"))
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
-        entry.update(_protect_secret(clean_key))
+        entry.update(local_secrets.protect(clean_key))
         entry["enabled"] = True
 
     if base_url is not None:
@@ -658,7 +620,7 @@ def configure_ai_provider(
     if set_active and cap_now == "dialogue":
         raw["activeLlm"] = provider_id
     elif cap_now == "dialogue" and not raw.get("activeLlm"):
-        has_secret = bool(_unprotect_secret(entry)) or (not requires_key and entry.get("enabled"))
+        has_secret = bool(local_secrets.unprotect(entry)) or (not requires_key and entry.get("enabled"))
         if has_secret:
             raw["activeLlm"] = provider_id
     elif clear_key and raw.get("activeLlm") == provider_id:

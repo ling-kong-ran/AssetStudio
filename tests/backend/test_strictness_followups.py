@@ -12,12 +12,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, agent_skills, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production, publish, reference_jobs,
-    scene_runtime, scenes, sfx_engine, sfx_sources, skill_store, vfx_textures,
+    agent_cli, agent_skills, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production,
+    publish, reference_jobs, references, scene_runtime, scenes, sfx_engine, sfx_sources, skill_store, vfx_textures,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
-from core_daemon.flow_media import references
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from _skill_versions import install_version

@@ -1,6 +1,6 @@
 """How large a picture file on this computer may be, for everything that reads one.
 
-The app archives generated pictures at the size they were drawn (flow_media.references.GENERATED). Whatever it archives
+The app archives generated pictures at the size they were drawn (references.GENERATED). Whatever it archives
 must be accepted again as a reference, a texture or a component sheet, so writer and readers share these numbers.
 Pictures that arrive inside a request keep their own, smaller limit.
 """

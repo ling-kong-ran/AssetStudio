@@ -119,7 +119,7 @@ def made(ctx, task):
 def image(ctx, prompt, refs, task, *, channel=None):
     """The picture `task`: the finished one when a run goes on, else a new one from `channel`, by default whoever draws now.
     In the answer, `channel` is who drew it; `warning`: see `configured_image`."""
-    from .flow_media.references import GENERATED, clean_image
+    from .references import GENERATED, clean_image
 
     if (finished := made(ctx, task)) is not None:
         return finished
@@ -179,7 +179,7 @@ _locks = [threading.Lock() for _ in range(32)]
 
 def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     """Shared by all five local workshop agents. No provider override or arbitrary file reads."""
-    from .flow_media.references import workshop_images
+    from .references import workshop_images
     from . import projects
     scope = caller.get("scope")
     tid = caller.get("turnId")
