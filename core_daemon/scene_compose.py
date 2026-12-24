@@ -9,7 +9,8 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai_keys, media, planner, scene_director, scenes, sfx_engine, vfx_textures
+from . import media, planner, scene_director, scenes, sfx_engine, vfx_textures
+from .ai import channels
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store, inspect_glb_meta
@@ -212,7 +213,7 @@ def _nothing_missing(store, rows, opened, target):
     from .vfx import design, gas, native
 
     count = sum(len(_undrawn(row)) for row in rows)
-    if count and not ai_keys.get_active_image_config(store):
+    if count and not channels.get_active_image_config(store):
         raise vfx_textures.nobody_draws(count)
     gas.check([name for row, found in zip(rows, opened) if found["graph"] is not None and (target in native.TARGETS or _undrawn(row))
                for name in design.to_simulate(found["graph"])], again=True)

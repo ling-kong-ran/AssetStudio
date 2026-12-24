@@ -17,6 +17,7 @@ from core_daemon import (
     agent_cli, ai_keys, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw,
     vfx_textures,
 )
+from core_daemon.ai import channels, image_channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -69,13 +70,13 @@ def provider(monkeypatch):
             status, parsed, text = answer(data["size"], lambda made: {"data": [{"b64_json": made}]})
             return SimpleNamespace(status_code=status, text=text, json=lambda: parsed)
 
-    monkeypatch.setattr(ai_keys, "_http_post_json", post)
-    monkeypatch.setattr(ai_keys.httpx, "Client", Client)
+    monkeypatch.setattr(net, "post_json", post)
+    monkeypatch.setattr(image_channels.httpx, "Client", Client)
     return seen
 
 
 def channel(store, protocol="openai_image", **settings):
-    ai_keys.configure_ai_provider(store, "own", enabled=True, api_key="sk-test", capability="image", protocol=protocol,
+    channels.configure_ai_provider(store, "own", enabled=True, api_key="sk-test", capability="image", protocol=protocol,
                                   base_url="https://images.example.invalid/v1", model="painter", name="Own", **settings)
 
 
@@ -101,9 +102,9 @@ def test_the_setting_is_kept_with_the_channel_and_only_known_sizes_are_taken(sto
             return next(p for p in listed["providers"] if p["id"] == "own")["imageSize"]
 
         assert save().status_code == 200 and saved() == ""
-        assert media.preferred_image_size(ai_keys.get_active_image_config(store)) == "2048x2048", "the default of such a channel"
+        assert media.preferred_image_size(channels.get_active_image_config(store)) == "2048x2048", "the default of such a channel"
         assert save(imageSize="1024x1024").status_code == 200 and saved() == "1024x1024"
-        assert media.preferred_image_size(ai_keys.get_active_image_config(store)) == "1024x1024"
+        assert media.preferred_image_size(channels.get_active_image_config(store)) == "1024x1024"
         refused = save(imageSize="1000x1000", model="another")
         assert refused.status_code == 422
         assert all(size in refused.text for size in ("1000x1000", "1024x1024", "2048x2048", "4096x4096"))
@@ -145,7 +146,7 @@ def test_a_size_the_provider_refuses_is_asked_for_once_and_the_retry_uses_the_ne
     assert stopped.value.status == 400
     for part in ("2048 × 2048", "AI 模型与密钥", "size is not supported by this model"):
         assert part in str(stopped.value)
-    ai_keys.configure_ai_provider(store, "own", image_size="1024x1024")
+    channels.configure_ai_provider(store, "own", image_size="1024x1024")
     drawn = media.image(ctx, "a crate", (), "one")
     assert provider.sizes == ["2048x2048", "1024x1024"] and not drawn["warning"] and not said
     with Image.open(drawn["path"]) as made:
@@ -164,7 +165,7 @@ def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size
     for part in sheets_.values():
         assert all(text in part["error"] for text in ("2048 × 2048", "AI 模型与密钥", "size is not supported by this model"))
     assert provider.sizes == ["2048x2048"] * 2, "one request for each of the two sheets"
-    ai_keys.configure_ai_provider(store, "own", image_size="1024x1024")
+    channels.configure_ai_provider(store, "own", image_size="1024x1024")
     runtime.recover(rid)
     done = _wait(runtime, rid, _settled)
     assert done["status"] == "completed", done["error"]
@@ -219,7 +220,7 @@ def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(sto
 
     made = tmp_path / "made.png"
     made.write_bytes(base64.b64decode(picture(1024, 1024)))
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"id": "google_flow", "protocol": "google_flow"})
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"id": "google_flow", "protocol": "google_flow"})
     monkeypatch.setattr(flow, "image", lambda *a, **k: SimpleNamespace(path=made, details={"model": "m", "provider": "google_flow"}))
     said = media.configured_image(store, "a crate")["warning"]
     assert "Google Flow" in said and "1024 × 1024" in said and "2048 × 2048" in said and "模型" in said
@@ -293,7 +294,7 @@ def test_a_person_reads_the_whole_reason_of_a_refused_size_and_the_same_turn_can
     turn = workshop.turn()
     (answer,), failed = workshop.run(turn, "a crate")
     assert failed == answer["error"]["message"] and failed.endswith("size is not supported by this model"), "nothing was made"
-    ai_keys.configure_ai_provider(store, "own", image_size="1024x1024")
+    channels.configure_ai_provider(store, "own", image_size="1024x1024")
     (answer,), failed = workshop.run(turn, "a crate")
     assert answer["ok"] and failed is None and provider.sizes == ["2048x2048", "1024x1024"]
 

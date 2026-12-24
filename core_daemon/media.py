@@ -14,13 +14,14 @@ import threading
 
 from PIL import Image
 
-from . import agent_cli, ai_keys, live_turns, mcp_scopes
+from . import agent_cli, live_turns, mcp_scopes
+from .ai import channels, image_channels
 from .i18n import tr
 from .store import Problem
 
 
 def image_route(store, *, allow_agent=True, cli=None):
-    cfg = ai_keys.get_active_image_config(store)
+    cfg = channels.get_active_image_config(store)
     if cfg:
         return "google_flow" if cfg["protocol"] == "google_flow" else "image_channel"
     if allow_agent:
@@ -42,16 +43,16 @@ def configured_image(store, prompt, refs=(), *, task=None):
     It is asked for once, at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
     `task` names what the picture is for: asked for it again, Google Flow first looks whether it has finished it by now.
     """
-    cfg = ai_keys.get_active_image_config(store)
+    cfg = channels.get_active_image_config(store)
     if not cfg:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
     flow = cfg["protocol"] == "google_flow"
     size = preferred_image_size(cfg)
     try:
         if refs or flow:
-            result = ai_keys.generate_conditioned_image(store, prompt, list(refs), size=size, task_id=task)
+            result = image_channels.generate_conditioned_image(store, prompt, list(refs), size=size, task_id=task)
         else:
-            drawn = ai_keys.generate_image_direct(
+            drawn = image_channels.generate_image_direct(
                 protocol=cfg["protocol"], base_url=cfg["baseUrl"], api_key=cfg["apiKey"],
                 model=cfg["model"], prompt=prompt, size=size)
             encoded = str(drawn.get("imageBase64") or "").split(",", 1)[-1]

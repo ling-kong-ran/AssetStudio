@@ -26,57 +26,57 @@
   },
   "Anthropic 对话渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.name"
+      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "Anthropic 接口": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "Anthropic 渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.shortName"
+      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "DeepSeek 官方": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "Gemini 渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.shortName"
+      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "Gemini 生图": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "Google AI Studio 原生图像生成接口，用于绘制白底四视图": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "Google AI Studio 原生接口，支持一键拉取全部 Gemini 模型": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.hint"
+      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "Google Gemini 图像模型": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "Google Gemini 对话渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.name"
+      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "Google Gemini 生图渠道": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "HUD 交互": {
@@ -86,37 +86,37 @@
   },
   "OpenAI / 兼容接口": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "OpenAI 兼容生图渠道（/images/generations）": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "OpenAI 图像接口（/images/generations）": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "OpenAI 官方渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.name"
+      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "OpenAI 渠道": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.shortName"
+      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "OpenAI 生图": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "OpenRouter 聚合": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "《末日生存》全套 4 联画板": {
@@ -136,12 +136,12 @@
   },
   "主对话渠道": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "主对话渠道（兼容 DeepSeek / 通义 / 硅基 / OpenAI 接口）": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "云端 AI 动作大模型 API": {
@@ -181,27 +181,27 @@
   },
   "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.hint"
+      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "原生 Anthropic Messages 协议，支持多步工具调用": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.hint"
+      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "只有文字描述时先绘制白底四视图、概念图与参考素材": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.desc"
     ]
   },
   "可选 Bearer Token（无需鉴权可留空）": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.placeholder"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.placeholder"
     ]
   },
   "可选 Bearer Token（本地无需密钥）": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.placeholder"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.placeholder"
     ]
   },
   "右大腿 (R UpperLeg)": {
@@ -251,7 +251,7 @@
   },
   "图像与四视图生成": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
     ]
   },
   "场景类": {
@@ -266,7 +266,7 @@
   },
   "多模态识图接口（OpenAI 兼容）": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "大道具 / 场景件": {
@@ -401,12 +401,12 @@
   },
   "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "整体尺寸": {
@@ -426,12 +426,12 @@
   },
   "智能对话与导演": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
     ]
   },
   "智谱 GLM": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "暗夜深空底 + 电光青/霓虹品红扫描描边 + 等宽战术读数": {
@@ -451,13 +451,13 @@
   },
   "本地无需密钥": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.placeholder",
-      "core_daemon/ai_keys._LEGACY_META.placeholder"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.placeholder",
+      "core_daemon/ai/channels._LEGACY_META.placeholder"
     ]
   },
   "本地服务无需密钥": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.placeholder"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.placeholder"
     ]
   },
   "本地神经网络 T2M (MoMask / HY-Motion)": {
@@ -467,27 +467,27 @@
   },
   "本机 Ollama": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.shortName"
+      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "本机离线对话（Ollama / LM Studio）": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "本机离线对话（Ollama）": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.name"
+      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "本机离线推理": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "本机离线推理（Ollama / LM Studio）": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "核心界面": {
@@ -557,7 +557,7 @@
   },
   "生图 MCP": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "生存 / 武器 / 农业 / 医疗 / 工具 5 分类 4 阶科技解锁矩阵": {
@@ -567,12 +567,12 @@
   },
   "用于 3D 截图质量审阅、参考图风格解析与多模态辅助": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "用于文字生四视图、概念图与参考素材（支持 OpenAI 兼容图像接口）": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）": {
@@ -587,7 +587,7 @@
   },
   "硅基流动 SiliconFlow": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "确认并继续": {
@@ -622,12 +622,12 @@
   },
   "自定义生图 MCP 扩展": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "自定义生图 MCP 扩展（HTTP）": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "色彩饱和度": {
@@ -647,22 +647,22 @@
   },
   "视觉与多模态扩展": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
     ]
   },
   "视觉多模态": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
     ]
   },
   "视觉审图、外部动作生成或音频合成扩展接口": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.desc"
     ]
   },
   "视觉审图与多模态分析接口": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
   "角色": {
@@ -692,12 +692,12 @@
   },
   "连接本机 Ollama / LM Studio": {
     "sources": [
-      "core_daemon/ai_keys._LEGACY_META.hint"
+      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型": {
     "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+      "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
   "配方筛选列表 + 材料需求进度 + 数量步进与制作 CTA 按钮": {
@@ -712,7 +712,7 @@
   },
   "阿里云通义千问": {
     "sources": [
-      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
   "随身制作与配方台": {
@@ -737,7 +737,7 @@
   },
   "驱动全局 AI 助手、特效与动作规划（未配 Key 时默认走本地 Agent 命令行）": {
     "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+      "core_daemon/ai/channels.CAPABILITY_GROUPS.desc"
     ]
   },
   "骨盆 (Hips)": {

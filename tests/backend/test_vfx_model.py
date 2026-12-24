@@ -6,7 +6,8 @@ import pytest
 from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
-from core_daemon import ai_keys, concept_guide, model_critic, vfx_model
+from core_daemon import concept_guide, model_critic, vfx_model
+from core_daemon.ai import net
 from core_daemon.store import Problem
 
 KEY = "sk-secret-0123456789"
@@ -32,7 +33,7 @@ def provider(monkeypatch):
                 raise body
             text = body if isinstance(body, str) else json.dumps(body)
             return status, json.loads(text), text[:500]
-        monkeypatch.setattr(ai_keys, "_http_post_json", post)
+        monkeypatch.setattr(net, "post_json", post)
     return says
 
 

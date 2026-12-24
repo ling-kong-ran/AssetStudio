@@ -596,13 +596,14 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
     from test_scene_compose import _drawn_design
     from vfx_designs import ramp
 
-    from core_daemon import ai_keys, media
+    from core_daemon import media
+    from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
     store, _, _ = library
     planned, drawn, channel = [], [], [None]
     monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0])
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0])
     monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
         "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
     registry.register(DEFN)

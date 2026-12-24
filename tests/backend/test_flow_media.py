@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from core_daemon import ai_keys, installed_browser, references
+from core_daemon import installed_browser, references
+from core_daemon.ai import channels
 from core_daemon.flow_media import browser, config, editor, provider
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
@@ -172,18 +173,19 @@ def test_settings_are_local_and_persistent(store):
     config._write_login(records, "ready", "masked")
     assert "masked" not in str(config.status(store))
     reopened = Store(store.root)
-    assert ai_keys.get_active_image_config(reopened)["protocol"] == "google_flow"
-    assert ai_keys.get_image_generation_info(reopened)["source"] == "google_flow"
+    assert channels.get_active_image_config(reopened)["protocol"] == "google_flow"
+    assert channels.get_image_generation_info(reopened)["source"] == "google_flow"
     assert not config.preferences(reopened).videos
 
 
 def test_image_channel_precedes_agent_image_capability(store, monkeypatch):
-    from core_daemon import ai_keys, agent_cli, media
+    from core_daemon import agent_cli, media
+    from core_daemon.ai import channels
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("codex", "codex.exe"))
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: None)
     assert media.image_route(store) == "codex_image"
     for protocol in ("mcp_image", "openai_image", "gemini_image", "google_flow"):
-        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"protocol": protocol})
+        monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"protocol": protocol})
         expected = "google_flow" if protocol == "google_flow" else "image_channel"
         assert media.image_route(store) == expected
 

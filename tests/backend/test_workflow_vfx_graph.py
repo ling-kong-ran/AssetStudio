@@ -474,7 +474,7 @@ OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
     ("codex", "codex", Cancelled()),  # stopped while Codex was drawing
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels, image_channels
     from core_daemon.flow_media import codex
 
     monkeypatch.undo()
@@ -496,9 +496,9 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
         target.write_bytes(png())
         return target
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
     for name in ("generate_image_direct", "generate_conditioned_image"):
-        monkeypatch.setattr(ai_keys, name, draw)
+        monkeypatch.setattr(image_channels, name, draw)
     monkeypatch.setattr(codex, "picture", picture)
     monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
     run_id = start(runtime)
@@ -515,7 +515,7 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
 
 def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_again(runtime, world, monkeypatch):
     """The channel answers with an address, and the host of the picture is out of reach."""
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     monkeypatch.undo()
     world.__init__()
@@ -533,7 +533,7 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
 
     client = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **options: client(transport=httpx.MockTransport(answer), **options))
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
         **OPENAI, "baseUrl": "https://relay.example.invalid/v1", "apiKey": "k", "id": "relay", "name": "Relay"})
     run_id = start(runtime)
     run = wait(runtime, run_id)

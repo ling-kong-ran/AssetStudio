@@ -980,7 +980,7 @@ def test_without_an_image_channel_the_job_waits_at_the_drawings(studio, monkeypa
 
 
 def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
     from core_daemon.single_review import recent
 
     store, config = studio
@@ -988,7 +988,7 @@ def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):
     def gone(store_, *a):
         raise Problem(422, "gone", code="MEDIA_SOURCE")
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", gone)
+    monkeypatch.setattr(channels, "get_active_image_config", gone)
     key = single_asset.create(store, config)["id"]
     assert "生图渠道" in recent(store)[0]["waitingFor"]
     with pytest.raises(Problem) as refused:

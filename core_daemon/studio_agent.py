@@ -22,7 +22,8 @@ except ImportError:
 
 from PIL import Image
 
-from . import agent_files, ai_keys, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
+from . import agent_files, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
+from .ai import channels, chat
 from .i18n import tr
 from .presets import library
 from .references import clean_image
@@ -608,7 +609,7 @@ def _run_openai_loop(
     ]
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": _system_prompt(store, context)},
-        {"role": "user", "content": ai_keys.user_content("openai", _with_history(message, history), pictures)},
+        {"role": "user", "content": chat.user_content("openai", _with_history(message, history), pictures)},
     ]
 
     for _ in range(_ROUNDS):
@@ -655,7 +656,7 @@ def _run_responses_loop(
         "store": False,  # the conversation stays here: every request carries all of it, the model's reasoning included
     }
     items: list[dict[str, Any]] = [
-        {"role": "user", "content": ai_keys.user_content("responses", _with_history(message, history), pictures)}]
+        {"role": "user", "content": chat.user_content("responses", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "input": items})
@@ -698,7 +699,7 @@ def _run_anthropic_loop(
         "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in STUDIO_TOOLS],
     }
     messages: list[dict[str, Any]] = [
-        {"role": "user", "content": ai_keys.user_content("anthropic", _with_history(message, history), pictures)}]
+        {"role": "user", "content": chat.user_content("anthropic", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "messages": messages})
@@ -744,7 +745,7 @@ def _run_gemini_loop(
         "tools": [{"functionDeclarations": declarations}],
     }
     contents: list[dict[str, Any]] = [
-        {"role": "user", "parts": ai_keys.user_content("gemini", _with_history(message, history), pictures)}]
+        {"role": "user", "parts": chat.user_content("gemini", _with_history(message, history), pictures)}]
 
     for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "contents": contents})
@@ -901,7 +902,7 @@ def run_studio_agent(
     from . import agent_cli
 
     ctx = context or {}
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
     att_lines, pictures = _attached(store, cfg, ctx.get("attachments"))
     clean_msg = message.strip()
     if not clean_msg and not att_lines:
@@ -954,7 +955,7 @@ def run_studio_agent(
     if turn_id:
         live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    if protocol == "openai" and ai_keys.is_openai(cfg["baseUrl"]):
+    if protocol == "openai" and chat.is_openai(cfg["baseUrl"]):
         converse = _run_responses_loop
     elif protocol in ("openai", "ollama"):
         converse = _run_openai_loop
@@ -1054,7 +1055,7 @@ def start_studio_agent_turn(
     from . import agent_cli
 
     clean_msg = str(message or "").strip()
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
     if not _attached(store, cfg, (context or {}).get("attachments"))[0] and not clean_msg:
         raise Problem(422, tr("请输入指令内容"))
     display_msg = clean_msg or tr("处理已附加的文件")

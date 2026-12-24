@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core_daemon import ai_keys, installed_browser, media
+from core_daemon import installed_browser, media
+from core_daemon.ai import channels
 from core_daemon.flow_media import browser, config, provider
 from core_daemon.store import Problem, Store, default_root
 
@@ -52,7 +53,7 @@ def collect_report(store: Store | None, *, live: bool = False) -> dict:
         prefs = config.preferences(store)
         image_error: str | None = None
         try:
-            active_img = ai_keys.get_active_image_config(store)
+            active_img = channels.get_active_image_config(store)
             resolved_route = media.image_route(store, allow_agent=True)
         except Problem as exc:
             active_img = None

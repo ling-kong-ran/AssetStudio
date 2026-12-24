@@ -2,7 +2,8 @@
 
 import os
 
-from . import ai_keys, planner
+from . import planner
+from .ai import channels, chat, net
 from .i18n import tr
 from .store import Problem
 
@@ -28,7 +29,7 @@ def design_model():
 def active(store):
     if store is None or not planner._should_use_agy():
         return None
-    return ai_keys.get_active_llm_config(store)
+    return channels.get_active_llm_config(store)
 
 
 def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):  # thinking counts too
@@ -54,19 +55,19 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
     if protocol in ("openai", "ollama"):
         url += "/chat/completions"
         headers = {"Authorization": "Bearer " + key} if key else {}
-        body = {"model": model, "messages": [{"role": "user", "content": ai_keys.user_content(protocol, instruction, pictures)}]}
+        body = {"model": model, "messages": [{"role": "user", "content": chat.user_content(protocol, instruction, pictures)}]}
     elif protocol == "anthropic":
         url += "/v1/messages"
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
         body = {
             "model": model,
             "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": ai_keys.user_content(protocol, instruction, pictures)}],
+            "messages": [{"role": "user", "content": chat.user_content(protocol, instruction, pictures)}],
         }
     elif protocol == "gemini":
         url += f"/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": key}
-        body = {"contents": [{"parts": ai_keys.user_content(protocol, instruction, pictures)}]}
+        body = {"contents": [{"parts": chat.user_content(protocol, instruction, pictures)}]}
     else:
         raise Problem(503, "当前模型不支持特效规划", code="CHANNEL_UNUSABLE")
 
@@ -76,7 +77,7 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
         return Problem(503, tr("LLM 接口返回 HTTP {code}：{body}", code=status, body=said[:260]), code="CHANNEL_UNUSABLE")
 
     try:
-        status, response, said = ai_keys._http_post_json(url, body, headers, timeout=timeout)
+        status, response, said = net.post_json(url, body, headers, timeout=timeout)
     except Exception as exc:
         raise Problem(503, tr("无法连接接口：{exc}", exc=str(exc) or type(exc).__name__), code="CHANNEL_UNUSABLE") from exc
     if not 200 <= status < 300:

@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, agent_files, ai_keys, live_turns, studio_agent
+from core_daemon import agent_cli, agent_files, live_turns, studio_agent
+from core_daemon.ai import channels
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
@@ -38,7 +39,7 @@ def model(store, monkeypatch):
     sent = []
 
     def use(protocol, *replies):
-        ai_keys.configure_ai_provider(store, "own", api_key="sk-test", enabled=True, set_active=True, capability="dialogue",
+        channels.configure_ai_provider(store, "own", api_key="sk-test", enabled=True, set_active=True, capability="dialogue",
                                       protocol=protocol, base_url="https://llm.example.invalid", model="talker", name="Own")
         answers = list(replies)
 

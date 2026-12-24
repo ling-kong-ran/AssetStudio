@@ -40,7 +40,7 @@
 |---|---|
 | 成品素材：模型、动作、特效、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
+| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai/`（渠道和模型 `channels.py`、对模型服务的请求 `net.py` 和 `chat.py`、画图的渠道 `image_channels.py`）、`media.py`（图片和视频）。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |

@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_daemon import agent_cli, ai_keys, media, component_sheets, run_program, live_turns
+from core_daemon import agent_cli, media, component_sheets, run_program, live_turns
+from core_daemon.ai import channels
 from core_daemon.flow_media import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -162,23 +163,23 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
     rec.put_setting(config.KEY, config.Preferences(imageSource="agent", creditLimit=0).model_dump())
     assert config.preferences(store).videos and not config.preferences(store).images
     assert "creditLimit" not in config.preferences(store).model_dump()
-    assert ai_keys.get_active_image_config(store) is None
+    assert channels.get_active_image_config(store) is None
 
 
 def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(store,monkeypatch):
     providers = [{"id":k, "configured":True, "enabled":True, "shortName":k, "protocol":"mcp_image",
                   "capability":"image", "model":"test","baseUrl":"local", "imageSize":""} for k in ("one","two")]
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda store:{"providers":providers})
-    monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *args:"test-private")
+    monkeypatch.setattr(channels, "list_ai_providers", lambda store:{"providers":providers})
+    monkeypatch.setattr(channels, "get_decrypted_key", lambda *args:"test-private")
     rec = Records(store)
     rec.put_setting(config.KEY, config.Preferences(imageSource="two").model_dump())
-    assert ai_keys.get_active_image_config(store)["id"] == "two"
+    assert channels.get_active_image_config(store)["id"] == "two"
     assert "two" in component_sheets.resolve_image_backend(store)["model"]
     assert media.image_route(store) == "image_channel"
     assert "test-private" not in str(config.status(store))
     providers.pop()
     with pytest.raises(Problem):
-        ai_keys.get_active_image_config(store)
+        channels.get_active_image_config(store)
     with pytest.raises(Problem):
         component_sheets.resolve_image_backend(store)
 
@@ -227,8 +228,8 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
         "protocol": "openai_image", "capability": "image", "model": "gpt-image-1",
         "baseUrl": "https://api.example.invalid/v1", "imageSize": "",
     }]
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda _s: {"providers": list(providers)})
-    monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *_a: "secret-test-key")
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"providers": list(providers)})
+    monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)
 
     app = FastAPI()
@@ -242,7 +243,7 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
     resp = client.put("/workflow/media/google-flow", json={"imageSource": "byok_img", "videoSource": "off"})
     assert resp.status_code == 200
     assert media.image_route(store, allow_agent=False) == "image_channel"
-    assert ai_keys.get_active_image_config(store)["id"] == "byok_img"
+    assert channels.get_active_image_config(store)["id"] == "byok_img"
 
     # Switching back to google_flow selects Flow without touching BYOK.
     resp = client.put("/workflow/media/google-flow", json={"imageSource": "google_flow", "videoSource": "google_flow"})

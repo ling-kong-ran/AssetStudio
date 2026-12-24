@@ -469,12 +469,12 @@ def _which_cli(name: str) -> str | None:
 
 
 def _image_generation_info(store: Store) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
-    if hasattr(ai_keys, "get_image_generation_info"):
-        return dict(ai_keys.get_image_generation_info(store))
-    if hasattr(ai_keys, "is_image_generation_configured"):
-        return {"configured": bool(ai_keys.is_image_generation_configured(store))}
+    if hasattr(channels, "get_image_generation_info"):
+        return dict(channels.get_image_generation_info(store))
+    if hasattr(channels, "is_image_generation_configured"):
+        return {"configured": bool(channels.is_image_generation_configured(store))}
     return {"configured": False, "source": "none"}
 
 

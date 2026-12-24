@@ -12,7 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import ai_keys, media, vfx_textures
+from core_daemon import media, vfx_textures
+from core_daemon.ai import channels
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -115,7 +116,7 @@ def test_a_channel_that_cannot_be_reached_is_named_with_the_reason(tmp_path, mon
     """Nobody listens at its address, or the connection is closed without an answer."""
     monkeypatch.setattr(media, "configured_image", DRAW)
     with socket.create_server(("127.0.0.1", 0)) as server, TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as client:
-        ai_keys.configure_ai_provider(client.app.state.store, "openai_image", base_url=f"http://127.0.0.1:{server.getsockname()[1]}/v1",
+        channels.configure_ai_provider(client.app.state.store, "openai_image", base_url=f"http://127.0.0.1:{server.getsockname()[1]}/v1",
                                       model="painter", api_key="sk-test-0123456789", enabled=True)
         if answers:
             def close():

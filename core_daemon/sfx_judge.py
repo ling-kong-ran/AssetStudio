@@ -10,7 +10,8 @@ import logging
 import os
 from typing import Any
 
-from . import ai_keys, planner, vfx_model
+from . import planner, vfx_model
+from .ai import net
 from .i18n import tr
 from .store import Problem
 
@@ -77,7 +78,7 @@ def _gemini(config: dict[str, Any]):
         for name, c in zip(names, cands):
             parts += [{"text": name}, {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(c["wav"]).decode()}}]
         url = config["baseUrl"].rstrip("/") + f"/v1beta/models/{config['model']}:generateContent"
-        status, response, _ = ai_keys._http_post_json(url, {"contents": [{"parts": parts}]},
+        status, response, _ = net.post_json(url, {"contents": [{"parts": parts}]},
                                                       {"x-goog-api-key": config.get("apiKey") or ""}, timeout=TIMEOUT)
         if not 200 <= status < 300:
             raise RuntimeError(f"listening judge HTTP {status}")

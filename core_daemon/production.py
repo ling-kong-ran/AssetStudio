@@ -2645,7 +2645,7 @@ class AiKeyConfigRequest(RequestBody):
     capability: Optional[str] = None
     protocol: Optional[str] = None
     cachedModels: Optional[list[str]] = None
-    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai_keys.IMAGE_SIZES, empty for the default.")
+    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai.channels.IMAGE_SIZES, empty for the default.")
 
 
 class AiKeyTestRequest(RequestBody):
@@ -2694,18 +2694,18 @@ class ProceduralModelGenerateRequest(RequestBody):
 
 @router.get("/production/ai/keys")
 async def list_ai_keys_endpoint(request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
-    return await run_in_threadpool(ai_keys.list_ai_providers, _get_store(request))
+    return await run_in_threadpool(channels.list_ai_providers, _get_store(request))
 
 
 @router.post("/production/ai/keys")
 async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.configure_ai_provider,
+            channels.configure_ai_provider,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,
@@ -2726,21 +2726,21 @@ async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) 
 
 @router.delete("/production/ai/keys/{provider_id}")
 async def delete_ai_key_endpoint(provider_id: str, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
-        return await run_in_threadpool(ai_keys.delete_ai_provider, _get_store(request), provider_id)
+        return await run_in_threadpool(channels.delete_ai_provider, _get_store(request), provider_id)
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.post("/production/ai/keys/models")
 async def fetch_ai_key_models_endpoint(body: AiKeyModelsRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.fetch_provider_models,
+            channels.fetch_provider_models,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,
@@ -2753,11 +2753,11 @@ async def fetch_ai_key_models_endpoint(body: AiKeyModelsRequest, request: Reques
 
 @router.post("/production/ai/keys/test")
 async def test_ai_key_endpoint(body: AiKeyTestRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
+    from .ai import channels
 
     try:
         return await run_in_threadpool(
-            ai_keys.test_ai_provider,
+            channels.test_ai_provider,
             _get_store(request),
             body.providerId,
             api_key=body.apiKey,

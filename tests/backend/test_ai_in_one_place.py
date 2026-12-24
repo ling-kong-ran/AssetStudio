@@ -1,12 +1,14 @@
-"""Agent programs, models and picture services are reached in one place.
+"""Agent programs, models and picture services are reached in one place, `core_daemon/ai/`.
 
-A module of the daemon that starts a program or talks to a server stands in one of the two lists below. Whoever adds one
-says here why it does not belong to the shared part for agents, models and pictures.
+Other modules use only what the package exports. A module that starts a program or talks to a server itself stands in a
+list below; whoever adds one says there why it does not belong to the package.
 """
 import ast
 from pathlib import Path
 
 import pytest
+
+from core_daemon import ai
 
 DAEMON = Path(__file__).resolve().parents[2] / "core_daemon"
 
@@ -39,7 +41,28 @@ STAYS = {
     ("skill_store", "httpx"): "downloads skills",
     ("workflow/channels/webhook", "httpx"): "tells the person's own server about a run",
 }
-# These move to core_daemon/ai/ or go. The list only gets shorter.
+# These move to core_daemon/ai/ or go. Both lists only get shorter.
+REACH_INSIDE = {  # (module, the file of the package it uses)
+    ("agent_model_jobs", "channels"),
+    ("ai_keys", "image_channels"),
+    ("ai_keys", "net"),
+    ("blueprint_vision", "channels"),
+    ("component_sheets", "channels"),
+    ("concept_drafts", "channels"),
+    ("flow_media/config", "channels"),
+    ("mcp_compact", "channels"),
+    ("media", "channels"),
+    ("media", "image_channels"),
+    ("production", "channels"),
+    ("scene_compose", "channels"),
+    ("sfx_judge", "net"),
+    ("studio_agent", "channels"),
+    ("studio_agent", "chat"),
+    ("turnaround_draw", "channels"),
+    ("vfx_model", "channels"),
+    ("vfx_model", "chat"),
+    ("vfx_model", "net"),
+}
 STILL_TO_MOVE = {
     ("agent_cli", "core_daemon.run_program"),
     ("agent_cli", "subprocess"),
@@ -47,7 +70,6 @@ STILL_TO_MOVE = {
     ("agent_model_jobs", "subprocess"),
     ("ai_keys", "httpx"),
     ("ai_keys", "mcp.client"),
-    ("ai_keys", "urllib.request"),
     ("blueprint_vision", "subprocess"),
     ("blueprint_vision", "urllib.request"),
     ("component_parallel", "core_daemon.run_program"),
@@ -98,11 +120,34 @@ def outside(source: str, package: str = "core_daemon") -> set[str]:
     return found | {w for w in WATCHED if any(n == w or n.startswith(w + ".") for n in names)}
 
 
+def reached(source: str, package: str = "core_daemon") -> set[str]:
+    """What the text of a module uses of `core_daemon.ai` that the package does not export."""
+    tree, names, bound = ast.parse(source), set(), set()  # bound: the names of the package itself in this module
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+            bound |= {a.asname for a in node.names if a.asname and a.name == "core_daemon.ai"}
+        elif isinstance(node, ast.ImportFrom):
+            module = _resolved(node, package)
+            names |= {f"{module}.{a.name}" for a in node.names}
+            bound |= {a.asname or a.name for a in node.names if f"{module}.{a.name}" == "core_daemon.ai"}
+    names |= {f"core_daemon.ai.{node.attr}" for node in ast.walk(tree)
+              if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in bound}
+    inside = {name.split(".")[2] for name in names if name.startswith("core_daemon.ai.")}
+    return inside - set(ai.__all__) - {"*"}
+
+
 def modules():
     for path in sorted(DAEMON.rglob("*.py")):
         inside = path.relative_to(DAEMON)
-        if inside.parts[0] not in ("scripts", "tests"):
+        if inside.parts[0] not in ("ai", "scripts", "tests"):
             yield inside.with_suffix("").as_posix(), path.read_text(encoding="utf-8"), ".".join(["core_daemon", *inside.parent.parts])
+
+
+def test_only_what_the_package_exports_is_used():
+    found = {(name, used) for name, text, package in modules() for used in reached(text, package)}
+    assert found - REACH_INSIDE == set(), "use a name that core_daemon.ai exports"
+    assert REACH_INSIDE - found == set(), "no longer used: take them off the list"
 
 
 def test_every_way_out_of_the_daemon_is_known():
@@ -127,3 +172,14 @@ def test_every_way_out_of_the_daemon_is_known():
 ])
 def test_every_way_of_writing_it_is_seen(source, package, used):
     assert outside(source, package) == used
+
+
+@pytest.mark.parametrize(("source", "package", "used"), [
+    ("from .ai import channels", "core_daemon", {"channels"}),
+    ("from ...ai.net import post_json", "core_daemon.workflow.model3d", {"net"}),
+    ("import core_daemon.ai.chat", "core_daemon", {"chat"}),
+    ("def f():\n    from .. import ai as shared\n    shared.channels.x()", "core_daemon.vfx", {"channels"}),
+    ("from .. import ai_keys", "core_daemon.vfx", set()),
+])
+def test_every_way_into_the_package_is_seen(source, package, used):
+    assert reached(source, package) == used

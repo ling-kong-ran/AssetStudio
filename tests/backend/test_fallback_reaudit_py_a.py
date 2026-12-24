@@ -141,16 +141,16 @@ def test_agent_skills_surfaces_warnings_and_propagates_recovery_problem(tmp_path
 
 
 # ---------------------------------------------------------------------------
-# Group B: ai_keys, cloud_client, commercial, preset_store, paid_export, licence_mark
+# Group B: ai.channels, cloud_client, commercial, preset_store, paid_export, licence_mark
 # ---------------------------------------------------------------------------
 
 def test_ai_keys_corrupt_file_and_dpapi_and_cached_models_warning(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     (store.root / "ai_keys.json").write_text("{broken", encoding="utf-8")
     with pytest.raises(Problem) as exc_info:
-        ai_keys.list_ai_providers(store)
+        channels.list_ai_providers(store)
     assert exc_info.value.status == 500
 
     # DPAPI decryption failure raises Problem(500)
@@ -159,12 +159,12 @@ def test_ai_keys_corrupt_file_and_dpapi_and_cached_models_warning(tmp_path: Path
     assert exc_info.value.status == 500
 
     # DPAPI failure is surfaced as keyError in list_ai_providers rather than silently claiming unconfigured
-    first_id = ai_keys.DEFAULT_CHANNELS[0]["id"]
+    first_id = channels.DEFAULT_CHANNELS[0]["id"]
     (store.root / "ai_keys.json").write_text(
         json.dumps({"providers": {first_id: {"protectedKey": "AAAA"}}}),
         encoding="utf-8",
     )
-    listing = ai_keys.list_ai_providers(store)
+    listing = channels.list_ai_providers(store)
     first_row = next(c for c in listing["providers"] if c["id"] == first_id)
     assert first_row.get("keyError")
 
@@ -457,12 +457,13 @@ def test_remote_mcp_corrupt_config_and_status_warnings(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 def test_blueprint_vision_surfaces_byok_config_error(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, blueprint_vision
+    from core_daemon import blueprint_vision
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "DASHSCOPE_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(ai_keys, "list_ai_providers", lambda _s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")))
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")))
     res, msg = blueprint_vision._call_byok_vlm_critic([], store=store)
     assert res is None
     assert msg.startswith("byok_config_error:")
@@ -531,11 +532,12 @@ def test_component_steps_missing_review_json_raises(tmp_path: Path):
 
 
 def test_concept_drafts_channel_error_and_corrupt_draft_raise(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, concept_drafts
+    from core_daemon import concept_drafts
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     monkeypatch.setattr(
-        ai_keys,
+        channels,
         "get_active_image_config",
         lambda _s: (_ for _ in ()).throw(Problem(500, "bad ai keys")),
     )
@@ -628,10 +630,11 @@ def test_mcp_workflows_reports_unresolved_files(tmp_path: Path, monkeypatch):
 
 
 def test_media_image_route_reraises_invalid_cli(tmp_path: Path, monkeypatch):
-    from core_daemon import ai_keys, media
+    from core_daemon import media
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
     with pytest.raises(Problem) as exc_info:
         media.image_route(store, allow_agent=True, cli="nonexistent_cli_xyz")
     assert exc_info.value.code == "INVALID_AGENT_CLI"

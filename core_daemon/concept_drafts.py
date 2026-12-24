@@ -13,7 +13,8 @@ from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, concept_guide, damaged_files, media, projects, shared_files, turnaround_draw
+from . import concept_guide, damaged_files, media, projects, shared_files, turnaround_draw
+from .ai import channels
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -95,7 +96,7 @@ def _as_png(source: Path, dest: Path) -> None:
 
 
 def _channel_configured(store: Store) -> dict[str, Any] | None:
-    cfg = ai_keys.get_active_image_config(store)
+    cfg = channels.get_active_image_config(store)
     if not isinstance(cfg, dict):
         return None
     if cfg.get("protocol") not in ("mcp_image","google_flow") and not cfg.get("apiKey"):

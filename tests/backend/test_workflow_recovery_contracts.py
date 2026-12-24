@@ -10,7 +10,8 @@ import pytest
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, ai_keys, blender, run_program, sfx_layering
+from core_daemon import agent_model_jobs, blender, run_program, sfx_layering
+from core_daemon.ai import channels
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
@@ -164,7 +165,7 @@ def test_a_lost_image_channel_does_not_hide_the_agent(store, monkeypatch):
     assert caps["available"] is True and caps["componentImageAvailable"] is False
     assert caps["imageGeneration"]["reason"]
     with pytest.raises(Problem):
-        ai_keys.get_active_image_config(store)
+        channels.get_active_image_config(store)
 
 
 def test_deleting_a_channel_resets_only_a_selection_of_that_channel(store):

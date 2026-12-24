@@ -11,7 +11,8 @@ from urllib import request as url_request
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, blueprint_vision, media
+from core_daemon import blueprint_vision, media
+from core_daemon.ai import channels
 from core_daemon.store import Problem, Store
 
 SERVER = '''
@@ -59,7 +60,7 @@ def painter(store, tmp_path):
         port = free.getsockname()[1]
 
     def choose(tool):
-        ai_keys.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp", model=tool, enabled=True)
+        channels.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp", model=tool, enabled=True)
         return log
 
     with subprocess.Popen([sys.executable, str(script), str(log), str(port)], stderr=subprocess.DEVNULL) as server:
@@ -109,17 +110,17 @@ def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store
         media.configured_image(store, "a crate")
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
-    ai_keys.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
+    channels.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
     with pytest.raises(Problem, match="生图渠道出错（.+）"):
         media.configured_image(store, "a crate")
 
 
 def test_a_channel_that_is_switched_off_draws_nothing(store):
-    ai_keys.configure_ai_provider(store, "own", enabled=False, api_key="sk-test", capability="image", protocol="openai_image", name="Own",
+    channels.configure_ai_provider(store, "own", enabled=False, api_key="sk-test", capability="image", protocol="openai_image", name="Own",
                                   base_url="https://own.example.invalid/v1", model="painter")
-    assert ai_keys.get_active_image_config(store) is None and not ai_keys.is_image_generation_configured(store)
-    ai_keys.configure_ai_provider(store, "own", enabled=True)
-    assert ai_keys.get_active_image_config(store)["id"] == "own"
+    assert channels.get_active_image_config(store) is None and not channels.is_image_generation_configured(store)
+    channels.configure_ai_provider(store, "own", enabled=True)
+    assert channels.get_active_image_config(store)["id"] == "own"
 
 
 @pytest.fixture

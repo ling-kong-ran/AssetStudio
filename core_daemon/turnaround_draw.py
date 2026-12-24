@@ -10,7 +10,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import ai_keys, media
+from . import media
+from .ai import channels
 from .i18n import tr
 from .store import Problem
 
@@ -33,7 +34,7 @@ def _usable(path, concept):
 
 def _channel(store):
     try:
-        return ai_keys.get_active_image_config(store)
+        return channels.get_active_image_config(store)
     except Problem as exc:
         if exc.code != "MEDIA_SOURCE":
             raise

@@ -10,7 +10,6 @@ from urllib.error import URLError
 import pytest
 
 from core_daemon import (
-    ai_keys,
     single_review,
     skill_packages,
     skill_store,
@@ -20,6 +19,7 @@ from core_daemon import (
     ui_engine,
     ui_vector,
 )
+from core_daemon.ai import channels
 from core_daemon import damaged_files
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry, runtime
@@ -244,16 +244,16 @@ def test_store_rejects_corrupt_pointer_meta_json_and_reports_blob_reclaim_warnin
 
 def test_dialogue_and_turnaround_propagate_key_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = Store(tmp_path)
-    ai_keys.configure_ai_provider(store, "local_engine", enabled=True, set_active=True)
+    channels.configure_ai_provider(store, "local_engine", enabled=True, set_active=True)
     monkeypatch.setattr(
-        "core_daemon.ai_keys.get_decrypted_key",
+        "core_daemon.ai.channels.get_decrypted_key",
         lambda s, pid: (_ for _ in ()).throw(Problem(500, "cannot decrypt key")),
     )
     with pytest.raises(Problem, match="cannot decrypt"):
-        ai_keys.get_active_llm_config(store)
+        channels.get_active_llm_config(store)
 
     monkeypatch.setattr(
-        "core_daemon.ai_keys.get_active_image_config",
+        "core_daemon.ai.channels.get_active_image_config",
         lambda s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")),
     )
     with pytest.raises(Problem, match="corrupt ai_keys"):

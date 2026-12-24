@@ -675,11 +675,12 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(tmp_path: Path, m
 
 
 def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import agent_cli, ai_keys, studio_agent
+    from core_daemon import agent_cli, studio_agent
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
-    monkeypatch.setattr(ai_keys, "get_active_llm_config", lambda *a, **k: None)
+    monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: None)
     monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": False})
 
     # No provider/CLI configured -> AGENT_NOT_CONFIGURED (no local_fallback).

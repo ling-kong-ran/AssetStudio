@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from core_daemon import (
     agent_cli,
     agent_model_jobs,
-    ai_keys,
     commercial,
     concept_drafts,
     damaged_files,
@@ -27,6 +26,7 @@ from core_daemon import (
     skill_store,
     ui_vector,
 )
+from core_daemon.ai import channels
 from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
@@ -166,8 +166,8 @@ SETTINGS = {
                 lambda s: bool(editors.save_editor_override(s, "godot", None))),
     "skills": (lambda s: skill_store._settings_file(s), lambda s: skill_store.read_settings(s),
                lambda s: skill_store.update_settings(s, {"telemetryEnabled": True})["telemetryEnabled"] is True),
-    "AI keys": (lambda s: ai_keys._keys_file(s), lambda s: ai_keys._read_raw(s),
-                lambda s: bool(ai_keys.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
+    "AI keys": (lambda s: channels._keys_file(s), lambda s: channels._read_raw(s),
+                lambda s: bool(channels.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
     "editor versions": (lambda s: editor_updates._cache_path(s), lambda s: editor_updates.cached_latest(s),
                         lambda s: bool(editor_updates.check_latest(s, ["unreal"]))),
 }

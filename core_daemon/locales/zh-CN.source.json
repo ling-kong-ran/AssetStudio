@@ -119,7 +119,7 @@
   "AI 密钥配置文件格式无效": {
     "text": "AI 密钥配置文件格式无效",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "AI 建模任务 · {id}": {
@@ -146,7 +146,7 @@
   "API Key 长度无效": {
     "text": "API Key 长度无效",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "Agent CLI 配置文件格式无效": {
@@ -330,7 +330,7 @@
   "Base URL 必须以 http:// 或 https:// 开头": {
     "text": "Base URL 必须以 http:// 或 https:// 开头",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "Blender 4/5：使用 OpenGL (+Y) 法线与 Principled BSDF 贴图，完整保留透射、体积吸收与自发光通道。": {
@@ -794,13 +794,13 @@
       "status"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "Gemini 生图接口未返回图像内容": {
     "text": "Gemini 生图接口未返回图像内容",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "GitHub 发布列表中没有 Godot 4.x 稳定版": {
@@ -1094,7 +1094,7 @@
   "OpenAI 生图响应缺少 b64_json 或 url": {
     "text": "OpenAI 生图响应缺少 b64_json 或 url",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "OpenAI 生图接口失败（HTTP {status}）：{detail}": {
@@ -1104,13 +1104,13 @@
       "status"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "OpenAI 生图接口未返回图像数据": {
     "text": "OpenAI 生图接口未返回图像数据",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "PBR 变体生成": {
@@ -3735,7 +3735,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "不支持的字段类型：{field}": {
@@ -3934,7 +3934,7 @@
       "protocol"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "不支持的渠道类别：{capability}（可选：{allowed}）": {
@@ -3944,7 +3944,7 @@
       "capability"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "不支持的特效类别 {value}，可用 {names}": {
@@ -3966,7 +3966,7 @@
       "proto"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "不支持的画笔工具：{tool}": {
@@ -4039,7 +4039,7 @@
   "不支持的贴图渠道": {
     "text": "不支持的贴图渠道",
     "files": [
-      "core_daemon/ai_keys.py",
+      "core_daemon/ai/channels.py",
       "core_daemon/flow_media/config.py",
       "core_daemon/media.py"
     ]
@@ -5293,7 +5293,7 @@
   "内置默认渠道不可删除，可使用「清除密钥」重置": {
     "text": "内置默认渠道不可删除，可使用「清除密钥」重置",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "再试一次": {
@@ -6511,7 +6511,7 @@
       "reason"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/net.py"
     ]
   },
   "图像模型返回了原始整图，请重写组件描述后再生成": {
@@ -8674,7 +8674,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "成品表面检查未通过": {
@@ -9189,7 +9189,7 @@
       "status"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "拒绝访问非官方来源：{url}": {
@@ -9458,7 +9458,7 @@
       "latency_ms"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值": {
@@ -9968,6 +9968,7 @@
       "size"
     ],
     "files": [
+      "core_daemon/ai/image_channels.py",
       "core_daemon/ai_keys.py"
     ]
   },
@@ -10310,7 +10311,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "无法读取 Agent CLI 配置文件：{exc}": {
@@ -10557,7 +10558,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/ai_keys.py",
+      "core_daemon/ai/channels.py",
       "core_daemon/vfx_model.py"
     ]
   },
@@ -10637,7 +10638,7 @@
       "proto"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "暂不支持稀疏 GLB 访问器": {
@@ -11083,7 +11084,7 @@
   "未找到该渠道配置": {
     "text": "未找到该渠道配置",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "未找到零件「{part}」上的目标棱角「{edge}」，已标记为需重新确认": {
@@ -11269,7 +11270,7 @@
   "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。": {
     "text": "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。": {
@@ -11770,7 +11771,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "模型前后比左右宽得多，正面方向可能选错了。": {
@@ -13238,7 +13239,7 @@
   "生图渠道缺少接口地址或 API Key": {
     "text": "生图渠道缺少接口地址或 API Key",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图超时，未切换其他渠道": {
@@ -14990,7 +14991,7 @@
   "缺少 httpx，无法执行参考图生图请求": {
     "text": "缺少 httpx，无法执行参考图生图请求",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "缺少 httpx，无法连接 HTTP MCP 服务": {
@@ -15487,13 +15488,13 @@
   "自定义接口渠道": {
     "text": "自定义接口渠道",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "自定义渠道": {
     "text": "自定义渠道",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "自定义融合遮罩槽位列表不能为空": {
@@ -16236,13 +16237,13 @@
   "请先填写 API Key 再一键获取模型列表": {
     "text": "请先填写 API Key 再一键获取模型列表",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "请先填写接口地址（Base URL）": {
     "text": "请先填写接口地址（Base URL）",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/channels.py"
     ]
   },
   "请先展开 GPU 实例，再检查交付物": {
@@ -17305,7 +17306,7 @@
   "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": {
     "text": "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "这个确认已经处理过了": {

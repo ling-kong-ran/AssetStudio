@@ -158,7 +158,7 @@ def studio(library, monkeypatch):
     """A design model and an image provider that note what they were asked; `refused` prompts are not drawn."""
     from types import SimpleNamespace
 
-    from core_daemon import ai_keys
+    from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
     seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, said={}, channel={"protocol": "openai"})
@@ -176,7 +176,7 @@ def studio(library, monkeypatch):
         return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture", **seen.said}
 
     monkeypatch.setattr(effects, "planned", plan)
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: seen.channel)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: seen.channel)
     monkeypatch.setattr(media, "configured_image", draw)
     return seen
 
