@@ -2376,23 +2376,6 @@ class StudioAgentChatRequest(RequestBody):
     sessionId: Optional[str] = Field(default=None, max_length=80)
 
 
-class AssetExportRequest(RequestBody):
-    format: Literal["glb", "obj", "blend", "fbx", "usd"] = "glb"
-    engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
-    category: Optional[str] = None
-    platform: Literal["pc", "mobile"] = "pc"
-    expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
-
-
-class AssetBatchExportRequest(RequestBody):
-    """Hands out the stored files. Another format or an engine preset is a conversion of its own: export those one by one."""
-
-    assetIds: list[str] = Field(min_length=1, max_length=64)
-    format: Literal["glb"] = "glb"
-    engine: Literal["generic"] = "generic"
-    expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
-
-
 class ProceduralModelGenerateRequest(RequestBody):
     params: Optional[dict[str, Any]] = None
     name: Optional[str] = None
@@ -2885,80 +2868,6 @@ async def export_preflight_endpoint(body: ExportPreflightRequest, request: Reque
         items=body.items,
         scene_id=(body.sceneId or "").strip() or None,
     )
-
-
-@router.post("/production/assets/{asset_id}/export")
-async def export_model_asset_endpoint(asset_id: str, body: AssetExportRequest, request: Request) -> dict[str, Any]:
-    from . import deliver
-    from .presets import paid_export
-
-    store = _get_store(request)
-    cid = _validate_asset_id(asset_id, tr("模型资产"))
-    asset = _check_existing_asset(store, cid, tr("模型资产"))
-    if body.format == "glb" and body.engine == "generic":
-        export_auth = paid_export.authorize_export(
-            store,
-            target=f"asset_{body.format}",
-            asset_ids=[cid],
-            expected_credits=body.expectedCredits,
-        )
-        lic_fields = export_auth.manifest_fields()
-        out: dict[str, Any] = {
-            "ok": True,
-            "assetId": cid,
-            "format": body.format,
-            "engine": "generic",
-            **lic_fields,
-            "downloadUrl": f"/assets/{cid}/file?export=1",
-        }
-        if not asset.get("protected"):
-            out["path"] = str(store.asset_path(cid))
-        return out
-
-    def _run_deliver() -> dict[str, Any]:
-        with _open_existing_asset(store, cid, tr("模型资产")) as src_path:
-            return deliver.deliver_session(
-                store,
-                f"export_{cid[:16]}",
-                source_path=src_path,
-                source_asset_id=cid,
-                category=body.category,
-                platform=body.platform,
-                engines=[body.engine],
-                formats=[body.format],
-                expected_credits=body.expectedCredits,
-            )
-
-    res = await run_in_threadpool(_run_deliver)
-    lic_fields = {k: res[k] for k in ("licence", "licenceUntil", "accountCode") if res.get(k)}
-    return {"ok": True, "assetId": cid, "format": body.format, "engine": body.engine, **lic_fields, "delivery": res}
-
-
-@router.post("/production/assets/batch-export")
-async def batch_export_assets_endpoint(body: AssetBatchExportRequest, request: Request) -> dict[str, Any]:
-    from .presets import paid_export
-
-    store = _get_store(request)
-    validated: list[tuple[str, dict[str, Any]]] = []
-    for raw_id in body.assetIds:
-        cid = _validate_asset_id(raw_id, tr("模型资产"))
-        asset = _check_existing_asset(store, cid, tr("模型资产"))
-        validated.append((cid, asset))
-    export_auth = paid_export.authorize_export(
-        store,
-        target=f"batch_{body.engine}_{body.format}",
-        asset_ids=[cid for cid, _ in validated],
-        expected_credits=body.expectedCredits,
-    )
-    lic_fields = export_auth.manifest_fields()
-    items = []
-    for cid, asset in validated:
-        row: dict[str, Any] = {"assetId": cid, "format": body.format, "engine": body.engine,
-                               "downloadUrl": f"/assets/{cid}/file?export=1", **lic_fields}
-        if not asset.get("protected"):
-            row["path"] = str(store.asset_path(cid))
-        items.append(row)
-    return {"ok": True, **lic_fields, "count": len(items), "items": items}
 
 
 @router.get("/production/agent-model/jobs")

@@ -115,7 +115,8 @@ def drive(store: Store, data: dict[str, Any], policy: dict[str, Any] | None = No
         run = runtime.records.run(run_id)
         if run["status"] in ("completed", "failed", "cancelled"):
             return run, seen
-        for item in runtime.records.pending_interrupts(run_id):
+        # The question is recorded a moment before the run says that it waits.
+        for item in runtime.records.pending_interrupts(run_id) if run["status"] == "waiting_human" else ():
             if item["interrupt_id"] not in {one["interrupt_id"] for one in seen}:
                 seen.append(item)
                 runtime.resume(run_id, {"interruptId": item["interrupt_id"], **answer(len(seen))}, "in_app")

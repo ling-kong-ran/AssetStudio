@@ -26,17 +26,26 @@ def is_completed(raw: dict[str, Any], request: frozenset[str], worked_out: froze
     return completed
 
 
+def kept_file(store: Any, path: Any) -> Path:
+    """A file that the input of an earlier run names, as long as it is still in the archive of the inputs."""
+    folder = (Path(store.root) / "workflow_inputs").resolve()
+    try:
+        found = store.resolve(path).resolve()
+        if found.is_file() and found.is_relative_to(folder):
+            return found
+    except (TypeError, ValueError, OSError):
+        pass
+    raise Problem(422, tr("有附件已经不在了，请重新添加"), code="WORKFLOW_BAD_INPUT")
+
+
 def kept_pictures(store: Any, rows: Any) -> list[dict[str, Any]]:
     """The pictures of an earlier run, as long as they are still there."""
-    folder = (Path(store.root) / "workflow_inputs").resolve()
     kept = []
     try:
         for row in rows:
-            path, seconds = store.resolve(row["path"]).resolve(), row["seconds"]
-            if not path.is_file() or not path.is_relative_to(folder):
-                raise ValueError(path)
+            path, seconds = kept_file(store, row["path"]), row["seconds"]
             kept.append({"path": str(path), "seconds": None if seconds is None else float(seconds)})
-    except (KeyError, TypeError, ValueError, OSError) as exc:
+    except (KeyError, TypeError, ValueError) as exc:
         raise Problem(422, tr("有附件已经不在了，请重新添加"), code="WORKFLOW_BAD_INPUT") from exc
     return kept
 

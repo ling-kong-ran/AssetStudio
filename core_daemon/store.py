@@ -528,6 +528,18 @@ class Store:
         row = db.execute("SELECT origin_presets FROM assets WHERE id=?", (rev["asset"],)).fetchone()
         return rev["id"], _parse_origin_presets(row["origin_presets"] if row else None)
 
+    def _origins(self, ident: str, parent_id: str | None, named: Sequence[str] | None) -> tuple[list[str], bool]:
+        """The paid presets a file belongs to: those named, those of its parent and, when this very file lies here
+        already, those it has. Also whether that one simply stays as it is, because this copy comes without any origin."""
+        with closing(self.connect()) as db:
+            _, inherited = self._parent_origins(db, parent_id)
+            row = db.execute("SELECT sha256, storage_mode, origin_presets FROM assets WHERE id=?", (ident,)).fetchone()
+        mode = row["storage_mode"] if row else "plain"
+        had = _parse_origin_presets(row["origin_presets"]) if mode != "plain" else []
+        given = {*(str(p).strip() for p in named or () if str(p).strip()), *inherited}
+        intact = bool(had) and (mode == "preset_ref" or (self.objects / (row["sha256"] + ".asenc")).is_file())
+        return sorted(given | {*had}), intact and not given
+
     def _write_encrypted_object(self, digest: str, enc_blob: bytes) -> Path:
         dest = self.objects / (digest + ".asenc")
         fd, tmp_name = tempfile.mkstemp(dir=self.stage, prefix=".enc-", suffix=".tmp")
@@ -621,13 +633,10 @@ class Store:
         tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
         target_project = projects.resolve_write_project(self)
         # Check inherited protection before sealing so we can encrypt outside the write lock if needed.
-        explicit_origins = [str(p).strip() for p in (origin_presets or []) if str(p).strip()]
-        with closing(self.connect()) as rdb:
-            _, inherited = self._parent_origins(rdb, parent_id)
-        origins = sorted(set(inherited) | set(explicit_origins))
+        origins, kept = self._origins(ident, parent_id, origin_presets)
         enc_blob: bytes | None = None
         origin_versions: dict[str, str] = {}
-        if origins:
+        if origins and not kept:
             enc_blob, origin_versions = preset_store.seal_derivative(origins, temp.read_bytes(), ident)
         with self.write() as db:
             parent, _ = self._parent_origins(db, parent_id)
@@ -635,8 +644,8 @@ class Store:
             op = canonical(operation)
             revision = hashlib.sha256(canonical([parent, ident, filename, source, operation]).encode()).hexdigest()
             if origins:
-                assert enc_blob is not None
-                self._write_encrypted_object(digest, enc_blob)
+                if enc_blob is not None:
+                    self._write_encrypted_object(digest, enc_blob)
                 temp.unlink(missing_ok=True)
                 mode = "encrypted"
             else:
@@ -655,7 +664,7 @@ class Store:
                 (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, mode, skel_std, mot_cat),
             )
             if not was_new:
-                if origins:
+                if origins and not kept:
                     db.execute(
                         "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
                         (origins_json, versions_json, ident),
@@ -715,26 +724,24 @@ class Store:
 
         if len(data) > MAX_GLB_BYTES:
             raise Problem(413, tr("模型超过 128 MiB"))
-        explicit_origins = [str(p).strip() for p in (origin_presets or []) if str(p).strip()]
-        with closing(self.connect()) as rdb:
-            _, inherited = self._parent_origins(rdb, parent_id)
-        origins = sorted(set(inherited) | set(explicit_origins))
+        digest = hashlib.sha256(data).hexdigest()
+        ident = "glb-" + digest
+        origins, kept = self._origins(ident, parent_id, origin_presets)
         if origins:
             inspect_glb_bytes_meta(data)
-            digest = hashlib.sha256(data).hexdigest()
-            ident = "glb-" + digest
             filename = name.strip()[:160] or tr("模型.glb")
             size = len(data)
             cat = normalize_category(category) or "uncategorized"
             tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
             target_project = projects.resolve_write_project(self)
-            enc_blob, origin_versions = preset_store.seal_derivative(origins, data, ident)
+            enc_blob, origin_versions = (None, {}) if kept else preset_store.seal_derivative(origins, data, ident)
             with self.write() as db:
                 parent, _ = self._parent_origins(db, parent_id)
                 operation = operation if operation is not None else {"type": "import"}
                 op = canonical(operation)
                 revision = hashlib.sha256(canonical([parent, ident, filename, source, operation]).encode()).hexdigest()
-                self._write_encrypted_object(digest, enc_blob)
+                if enc_blob is not None:
+                    self._write_encrypted_object(digest, enc_blob)
                 now = time.time()
                 was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
                 origins_json = json.dumps(origins, ensure_ascii=False)
@@ -746,10 +753,11 @@ class Store:
                     (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, skel_std, mot_cat),
                 )
                 if not was_new:
-                    db.execute(
-                        "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
-                        (origins_json, versions_json, ident),
-                    )
+                    if not kept:
+                        db.execute(
+                            "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
+                            (origins_json, versions_json, ident),
+                        )
                     if skel_std:
                         db.execute("UPDATE assets SET skeleton_standard=? WHERE id=?", (skel_std, ident))
                     if mot_cat:
@@ -1096,6 +1104,10 @@ class Store:
         if (command["type"] in PROVIDER_COMMANDS) != provider:
             raise Problem(422, tr("命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}",
                                   type=command["type"], workflow="model_3d.website"))
+        if command["type"] == "item.update":
+            from . import scenes
+
+            scenes.refuse_origin(command.get("patch"))
         try:
             plain_body = canonical(command)
         except (TypeError, ValueError):

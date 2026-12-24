@@ -208,7 +208,7 @@ open(sys.argv[-1], "w", encoding="utf-8").write(json.dumps(metrics))
 def test_cycles_bakes_match_shapes_with_known_values(tmp_path: Path):
     script, output = tmp_path / "bakes.py", tmp_path / "metrics.json"
     script.write_text(BAKE_SCRIPT, encoding="utf-8")
-    blender.run(script, [SCRIPTS_DIR, output], cwd=tmp_path, what="bakes", writes=[output], timeout=180)
+    blender.run(script, [SCRIPTS_DIR, output], cwd=tmp_path, what="bakes", writes=[output], timeout=900)  # 130 s with nothing else running
     m = json.loads(output.read_text(encoding="utf-8"))
     assert m["tinyPassed"] is False
     assert m["edgeCurvature"] > m["flatCurvature"] + 0.15, m

@@ -91,6 +91,12 @@ def _scene_counts(scene: dict[str, Any]) -> dict[str, int]:
     return {"models": len(actors), "vfx": len(items), "audio": len(audio)}
 
 
+def _opened(state: State) -> dict[str, Any]:
+    """The scene to work with in memory. The state keeps the designs of paid effects sealed; one that the account cannot open
+    now stays so and says why."""
+    return scenes._unprotect_scene_for_load(copy.deepcopy(state["scene"]))
+
+
 def _write_scene_snapshot(folder: Path, scene: dict[str, Any]) -> Path:
     target = folder / "scene.json"
     target.write_text(scenes.stored_scene_json(scene), encoding="utf-8")
@@ -175,6 +181,7 @@ def compose(state: State) -> dict[str, Any]:
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     elif mode == "raw":
         raw_scene = copy.deepcopy(state["scene"])
+        scenes.unseal_items(raw_scene["items"])
         saved = scenes.save_scene(
             ctx.store,
             name=name,
@@ -196,13 +203,14 @@ def compose(state: State) -> dict[str, Any]:
         effects = "compose-items:" + gates.task_id()
         if made := ctx.records.once_get(ctx.run_id, effects):
             params["items"] = made["value"]
+        scenes.unseal_items(params.get("items"))
         composed = scene_compose.compose_scene(
             ctx.store,
             params,
             name=name,
             asset_id=state.get("assetId"),
             audio_id=state.get("audioId"),
-            keep=lambda items: ctx.records.once_done(ctx.run_id, effects, items),
+            keep=lambda items: ctx.records.once_done(ctx.run_id, effects, scenes._protect_scene_for_storage({"items": items})["items"]),
         )
         scene_id = composed["sceneId"]
         name = composed["sceneName"]
@@ -219,7 +227,7 @@ def compose(state: State) -> dict[str, Any]:
     return {
         "sceneId": scene_id,
         "name": name,
-        "scene": scene_data,
+        "scene": scenes._protect_scene_for_storage(scene_data),  # every checkpoint keeps it
         "scenePath": scene_path,
         "counts": counts,
         "composeWarnings": compose_warnings,
@@ -405,7 +413,7 @@ def sample(state: State) -> dict[str, Any]:
     """Sample key frames from the current scene, render PNGs, and collect existing check reports."""
     ctx: Any = gates.context()
     ctx.check_cancelled()
-    scene = copy.deepcopy(state["scene"])
+    scene = _opened(state)
     opened: list[str] = []
     if "effects" in scene_director.without(scene, state["target"]):
         items: list[dict[str, Any]] = []  # the pictures show what the package will hold
@@ -468,7 +476,7 @@ def sample(state: State) -> dict[str, Any]:
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {
-        "scene": scene,
+        "scene": scenes._protect_scene_for_storage(scene),
         "frames": sampled,
         "frameChecks": frame_checks,
         "history": [{
@@ -785,7 +793,7 @@ def edit_frames(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
     pending = list(state.get("pendingEdits") or [])
-    scene = copy.deepcopy(state.get("scene") or {})
+    scene = _opened(state)
     duration = scene["frames"]
 
     results: list[dict[str, Any]] = []
@@ -865,7 +873,7 @@ def edit_frames(state: State) -> dict[str, Any]:
     failed = sum(1 for r in results if not r.get("ok"))
     ctx.log(f"edit_frames: applied={applied} failed={failed}")
     return {
-        "scene": scene,
+        "scene": scenes._protect_scene_for_storage(scene),
         "scenePath": scene_path,
         "counts": counts,
         "pendingEdits": [],

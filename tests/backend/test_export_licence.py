@@ -84,6 +84,22 @@ def test_the_client_shows_plans_when_the_cloud_says_so(tmp_path, monkeypatch):
     assert commercial.paid_offered(store) is True
 
 
+def test_without_an_answer_of_the_cloud_there_are_no_plans_no_packs_and_no_figures(tmp_path, monkeypatch):
+    """A price or an allowance the app brings along would be shown as an offer the moment subscriptions open."""
+    store = Store(tmp_path / "data")
+    for shown in (commercial.get_commercial_status(store), commercial.get_catalog_metrics(store)):
+        assert shown["plans"] == [] and shown["creditPacks"] == [] and shown["subscriptionOpen"] is False
+    assert commercial.get_commercial_status(store)["entitlements"]["creditDiscount"] == 1.0
+    assert commercial.compute_entitlements("commercial")["creditDiscount"] == 1.0
+
+    plan, pack = {"id": "p", "commercial": True, "priceUsd": 3}, {"id": "k", "credits": 5}
+    for plans, packs in (([plan], [pack]), ([plan], []), ([], [])):  # the last answer counts, also when it takes things away
+        monkeypatch.setattr(cloud_client, "call", lambda *a, sent=(plans, packs), **k: {"plans": sent[0], "creditPacks": sent[1]})
+        assert cloud_client._plans_from_cloud(store) is None
+        for shown in (commercial.get_commercial_status(store), commercial.get_catalog_metrics(store)):
+            assert (shown["plans"], shown["creditPacks"]) == (plans, packs)
+
+
 def test_the_export_quota_says_when_it_is_old_or_unknown(tmp_path, monkeypatch):
     store = Store(tmp_path / "data")
 
