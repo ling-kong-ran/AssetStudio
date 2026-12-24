@@ -3,19 +3,22 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
-from ai_stand_ins import WAIT_S, Work, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import live_turns, media
+from ai_stand_ins import WAIT_S, Work, draws, good, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
+from core_daemon import agent_cli, live_turns, media
 from core_daemon.ai import image_channels, pictures
 from core_daemon.ai.flow import provider as flow
 from core_daemon.ai.work import Outside
+from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem
 from core_daemon.workflow import gates
 from image_channel import flow as flow_draws, step
@@ -153,6 +156,66 @@ def test_an_mcp_server_is_left_when_nobody_wants_the_picture_any_more(store, pla
     stop.set()
     assert call.gone.wait(WAIT_S)
     assert work.result().code == "TURN_CANCELLED"
+
+
+# ------------------------------------------------------------------------------------------------ an agent program, without a channel
+
+
+@pytest.fixture
+def no_painter(store, place, programs):
+    """No image channel. Claude is the program the person has chosen, and the others are there too."""
+    programs("claude", "codex", "gemini")
+    engines.programs_allowed(store, "claude")
+    return place
+
+
+UNABLE = '{"problem": "I have no tool that makes pictures."}'
+
+
+def says_why(text, label):
+    return all(words in text for words in (label, "I have no tool that makes pictures.", "「AI 渠道」"))
+
+
+@needs_programs
+def test_a_run_tells_why_its_program_drew_nothing_and_another_one_can_go_on(runs, no_painter):
+    no_painter.answer = in_turn(UNABLE, draws)
+    run = runs.start(lambda _part: engines.picture_of_a_run("a crate", "crate"), cli="gemini")
+    wait_for(lambda: runs.status(run) == "failed", WAIT_S)
+    assert says_why(runs.error(run), "Gemini CLI") and runs.results[run] == []
+    runs.runtime.recover(run, cli="codex")
+    wait_for(lambda: runs.status(run) == "completed", WAIT_S)
+    assert len(runs.results[run]) == 1 and [call.name for call in no_painter.of("program")] == ["gemini", "codex"]
+
+
+@needs_programs
+def test_the_program_of_a_turn_draws_for_its_tool_and_the_person_reads_why_it_did_not(store, no_painter, tmp_path):
+    """One session orders the picture with our tool, and a second one of the same program draws it meanwhile."""
+    server, drawing, ordered = create_compact_mcp(store), in_turn(UNABLE, draws), []
+    turn = live_turns.create("a crate", store=store, scope="vfx", cli="gemini")[0]["id"]
+
+    def order():
+        token = MCP_CLIENT_INFO.set({"scope": "vfx", "turnId": turn, "isRemote": False})
+        try:
+            answer = asyncio.run(server.call_tool("studio_media", {"kind": "image", "prompt": "a crate"}))
+        finally:
+            MCP_CLIENT_INFO.reset(token)
+        ordered.append(json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text))
+        return "I have done what I could."
+
+    no_painter.answer = lambda call: drawing(call) if draws(call) else order()
+
+    def work():
+        return agent_cli.workshop_turn(store, prompt="a crate", turn_id=turn, scope="vfx", context={}, attachments=[], cli="gemini",
+                                       cancel_event=threading.Event(), work_dir=tmp_path / "job")
+
+    with pytest.raises(Problem) as failed:
+        work()
+    assert says_why(ordered[0]["error"]["message"], "Gemini CLI") and says_why(str(failed.value), "Gemini CLI")
+    assert work()["reply"] == "I have done what I could."
+    made = ordered[1]["data"]
+    assert made["provider"] == "Gemini CLI" and Path(made["path"]).is_file()
+    assert [call.name for call in no_painter.of("program")] == ["gemini"] * 4
+    live_turns.cancel(turn)
 
 
 # ------------------------------------------------------------------------------------------------ the same call twice

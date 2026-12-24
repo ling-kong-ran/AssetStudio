@@ -77,10 +77,14 @@ class Asking:
         self.store, self.runs, self.tmp_path, self.found, self.cli = store, runs, tmp_path, found, cli
         (tmp_path / "given.png").write_bytes(png())
 
-    def _part(self):
-        folder = self.tmp_path / f"part-{len(list(self.tmp_path.iterdir()))}"
+    def _folder(self):
+        """One of its own for each session: next to it lies the library, whose files come and go."""
+        folder = self.tmp_path / f"session-{len(list(self.tmp_path.iterdir()))}"
         folder.mkdir()
-        return engines.part_of_old_job(self.store, "do it", folder, self.found[self.cli], cli=self.cli, cancel=engines.stop_event(), limit=LIMIT)
+        return folder
+
+    def _part(self):
+        return engines.part_of_old_job(self.store, "do it", self._folder(), self.found[self.cli], cli=self.cli, cancel=engines.stop_event(), limit=LIMIT)
 
     def __call__(self, what):
         cli, store, picture = self.cli, self.store, self.tmp_path / "given.png"
@@ -88,7 +92,7 @@ class Asking:
         return {
             "a session in a workshop": (LIMIT, lambda: engines.workshop_session(store, "do it", cli=cli, limit=LIMIT)),
             "the assistant with a program": (LIMIT, lambda: engines.assistant_session(store, "do it", cli=cli, talk="talk", limit=LIMIT)),
-            "a session on a website": (LIMIT, step(lambda: engines.website_session("do it", self.tmp_path, cli=cli, limit=LIMIT))),
+            "a session on a website": (LIMIT, step(lambda: engines.website_session("do it", self._folder(), cli=cli, limit=LIMIT))),
             "a session that builds a model": (LIMIT, step(lambda: engines.model_session("do it", cli=cli, limit=LIMIT))),
             "a 3D question": (LIMIT, step(lambda: engines.model_question("do it", cli=cli, limit=LIMIT))),
             "a question to a program": (LIMIT, lambda: engines.program_question(store, "do it", cli=cli, limit=LIMIT)),

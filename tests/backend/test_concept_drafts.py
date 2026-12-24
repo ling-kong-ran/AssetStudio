@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import io
 import json
 
@@ -12,12 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
-from core_daemon.ai import channels, image_channels
+from core_daemon import concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon.ai import channels
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
-from image_channel import channel, flow
+from image_channel import channel, flow, painter
+from other_programs import installed
 
 WARM, BLUE = (190, 92, 54), (62, 112, 174)
 
@@ -74,10 +74,6 @@ def _png_bytes(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
-
-
-def _data_uri(image: Image.Image) -> str:
-    return "data:image/png;base64," + base64.b64encode(_png_bytes(image)).decode("ascii")
 
 
 def _call_mcp(server, **args) -> dict:
@@ -229,17 +225,12 @@ def test_the_channel_draws_one_candidate_at_a_time_up_to_a_limit(store, tmp_path
     calls = []
     config = {"id": "img-test", "name": "TestImg", "protocol": "openai_image", "baseUrl": "https://example.invalid/v1", "apiKey": "sk-test", "model": "img-1"}
 
-    def direct(**kwargs):
-        calls.append("direct")
-        return {"imageBase64": _data_uri(_clean_image()), "model": "img-1", "protocol": "openai_image"}
+    def draw(prompt, references):
+        calls.append("conditioned" if references else "direct")
+        return _png_bytes(_clean_image())
 
-    def conditioned(st, prompt, refs, **kwargs):
-        calls.append("conditioned")
-        return {"source": "byok", "imageBytes": _png_bytes(_clean_image()), "model": "img-1", "channelName": "TestImg"}
-
-    monkeypatch.setattr(channels, "get_active_image_config", lambda _store: config)
-    monkeypatch.setattr(image_channels, "generate_image_direct", direct)
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _store, *_: config)
+    painter(monkeypatch, draw)
 
     with pytest.raises(Problem) as error:
         concept_drafts.propose(store, description="crate", count=5)
@@ -295,8 +286,8 @@ def drawn(tmp_path):
     return path
 
 
-def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(store, drawn, monkeypatch):
-    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(store, drawn, monkeypatch, agent_draws):
+    installed(monkeypatch)
     draft = concept_drafts.propose(store, description="crate", images=[str(drawn)])
     assert "四视图" in draft["viewsWarning"] and "「AI 渠道」" in draft["viewsWarning"]
     config = {"id": "mine", "name": "Mine", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}

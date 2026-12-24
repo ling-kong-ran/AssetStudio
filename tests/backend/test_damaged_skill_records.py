@@ -7,11 +7,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, agent_skills, damaged_files, skill_store
+from core_daemon import agent_skills, damaged_files, skill_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
 from _skill_versions import install_version
+from other_programs import command
 
 TOKEN = "t" * 43
 UI, SFX = "assetstudio-ui", "assetstudio-sfx"
@@ -33,8 +34,7 @@ def pane(store: Store):
 def _session(store: Store, tmp_path: Path) -> dict[str, dict[str, str]]:
     """Start a session of the assistant or of a modelling job, which get every skill as files."""
     job = tmp_path / "job"
-    job.mkdir(exist_ok=True)
-    agent_cli.build_mcp_command(store, "codex", "codex", "do it", job, "http://127.0.0.1:1/mcp", "tok")
+    command("codex", job, store=store)
     return {d.name: {f.name: f.read_text(encoding="utf-8") for f in d.iterdir()} for d in (job / ".agents/skills").iterdir()}
 
 

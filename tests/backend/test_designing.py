@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import pytest
 
+import ai_engines as engines
 from _workflow_model3d_helpers import run_context
+from ai_engines import runs, store  # noqa: F401
+from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, programs  # noqa: F401
 from core_daemon import designing, planner
 from core_daemon.ai import reading
 from core_daemon.formats import SpecError, check_fields, number, text
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
+from workflow_fixture import wait_for
 
 GOOD = '{"name": "Tide", "size": 3}'
 FIELDS = {"name": text(20, ""), "size": number(0, 10, ""), "note": text(20, "", optional=True)}
@@ -74,3 +78,40 @@ def test_a_step_tried_again_after_a_refused_design_asks_anew(step):
         designing.ask(None, "Draw a tide.", _checked, study=None, invoke=model)
     assert designing.ask(None, "Draw a tide.", _checked, study=None, invoke=model) == ({"name": "Tide", "size": 3}, 1)
     assert asked[3] == "Draw a tide."
+
+
+# ------------------------------------------------------------------------------------------------ with the request that is really sent
+
+
+@pytest.fixture(params=["a channel", pytest.param("a program", marks=needs_programs)])
+def model(request, store, place, programs):
+    """Whoever designs: a dialogue channel, or the agent program without one."""
+    if request.param == "a channel":
+        engines.channel(store, "own", place.at("own"), protocol="anthropic")
+    else:
+        programs("claude")
+        engines.programs_allowed(store, "claude")
+    return lambda: place.of("chat", "program")
+
+
+def test_only_the_loop_of_designing_sends_an_answer_back(store, place, model):
+    """A bracket is missing: `ai.ask` would first ask about that place alone, and each of its questions would be asked three times."""
+    place.text = '{"name": "Tide", "size": 3, "note": ["a"}'
+    with pytest.raises(planner.PlannerValidationError):
+        designing.ask(store, "Draw a tide.", _checked, study=None)
+    assert len(model()) == 1 + designing.CORRECTIONS
+    assert all("Draw a tide." in call for call in model()) and ["# Correction" in call for call in model()] == [False, True, True]
+
+
+def test_a_stopped_run_that_goes_on_asks_only_for_the_answer_that_did_not_come(runs, store, place, model):
+    place.answer = in_turn('{"name": "Tide", "size": 11}', GOOD)
+    held = place.hold("# Correction")
+    run = runs.start(lambda _part: designing.ask(store, "Draw a tide.", _checked, study=None))
+    (second,) = held.wait(1)
+    runs.runtime.cancel(run)
+    assert second.gone.wait(WAIT_S) and runs.status(run) == "cancelled"
+    held.release()
+    runs.runtime.recover(run)
+    wait_for(lambda: runs.status(run) == "completed", WAIT_S)
+    assert runs.results[run] == [({"name": "Tide", "size": 3}, 2)]
+    assert ["# Correction" in call for call in model()] == [False, True, True], "the first answer was kept"

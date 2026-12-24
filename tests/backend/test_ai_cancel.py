@@ -90,6 +90,21 @@ def test_cancelling_a_run_ends_what_works_for_it(runs, ready, place, what):
     ended(calls["the first"])
 
 
+def test_cancelling_a_run_ends_the_program_that_draws_for_it(runs, store, ready, place):
+    """Without an image channel that is the program the run was started with, whichever the person has chosen since."""
+    engines.no_channel(store, "painter")
+    first, second = (runs.start(lambda _part, text=text: engines.picture_of_a_run(text, "picture"), cli=cli)
+                     for text, cli in (("the first", "gemini"), ("the second", "codex")))
+    calls = at_work(place, 2)
+    assert {call.name for call in place.of("program")} == {"gemini", "codex"}
+    runs.runtime.cancel(first)
+    ended(calls["the first"])
+    untouched(calls["the second"])
+    place.go_on.set()
+    wait_for(lambda: runs.status(second) == "completed", WAIT_S)
+    assert runs.status(first) == "cancelled" and runs.results[first] == [] and len(place.of("program")) == 2
+
+
 def test_cancelling_a_run_ends_all_its_parts(runs, ready, place):
     first = runs.start(lambda _part: OF_A_RUN["a 3D question"]("the first"), parts=3)
     second = runs.start(lambda _part: OF_A_RUN["a session that builds a model"]("the second"))
@@ -232,11 +247,11 @@ def test_stopping_the_assistant_with_a_channel(store, ready, place):
 def test_a_picture_ends_with_the_session_that_ordered_it(store, ready, place, painter):
     if painter == "a program":
         engines.no_channel(store, "painter")
-        engines.programs_allowed(store, "codex")
     held = place.hold()
     turn = live_turns.create("a turn", store=store, scope="vfx", cli="codex")[0]["id"]
     order = Work(lambda: engines.ordered_picture(store, turn, "the first"))
-    held.wait(1)
+    (asked,) = held.wait(1)
+    assert asked.name == ("painter" if painter == "the channel" else "codex"), "the program of the turn, not the chosen one"
     live_turns.cancel(turn)
     try:
         ended(held.calls)
