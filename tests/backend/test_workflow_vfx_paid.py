@@ -195,6 +195,21 @@ def test_without_the_right_to_use_it_nothing_starts_and_nothing_goes_on(shop, st
     assert not list((store.root / "workflow_runs").rglob("*.zip")) and leaks(store, runtime, waiting, graph) == []
 
 
+def test_a_run_started_again_opens_the_sealed_design_of_the_first(shop, store, runtime, web):
+    graph = vfx_library.design("paid_dome")["graph"]
+    first, _ = drive(runtime, hand_over(runtime, graph, "vfx.paid_dome", engines=["godot"]))
+    again, _ = drive(runtime, runtime.start_again(first["run_id"])["run_id"])
+    assert again["status"] == "completed", again["error"]
+    row, path = delivered(store, runtime, again["run_id"])
+    result = web.post("/production/vfx/source", json=json.loads(path.read_text(encoding="utf-8"))).json()
+    assert row["originPreset"] == result["originPreset"] == "vfx.paid_dome" and result["graph"] == graph
+    assert leaks(store, runtime, first["run_id"], graph) == leaks(store, runtime, again["run_id"], graph) == []
+    lapse(shop, store)
+    with pytest.raises(Problem) as err:
+        runtime.start_again(first["run_id"])
+    assert err.value.code == "NOT_ENTITLED" and len(runtime.records.runs()) == 2
+
+
 @pytest.mark.parametrize("origin", [None, "vfx.free_dome"])
 def test_a_design_of_ones_own_or_of_a_free_preset_goes_through_as_before(store, runtime, web, origin):
     graph = vfx_library.design("free_dome")["graph"] if origin else marked(OWN)

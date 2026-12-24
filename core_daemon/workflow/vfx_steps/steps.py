@@ -224,11 +224,11 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
         if card:
             ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
 
+    origin = (state.get("effect") or {}).get("originPreset")  # what is made from a paid effect stays one
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
-                         revision=change, previous=current, pictures=references,
+                         revision=change, previous=current, origin=origin, pictures=references,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
                          measured=_measured(state), view=view, filmed=filmed, on_call=asked)
-    origin = (state.get("effect") or {}).get("originPreset")  # what is made from a paid effect stays one
     graph, drawn = pack(ctx.store, result["graph"]) if origin is None else (result["graph"], {})
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
