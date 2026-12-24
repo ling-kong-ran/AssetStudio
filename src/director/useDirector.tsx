@@ -1180,7 +1180,8 @@ export function useDirector(input: DirectorInput) {
     [studio, t],
   );
 
-  // An edit that a model planned and whose sound then failed: the same request again uses that plan and pays for no other.
+  // An edit that a model planned and whose sound then failed: the same request again goes on with that plan. Planned
+  // once more, it could turn out another edit.
   const plannedEditRef = useRef<{ request: string; patches: unknown } | null>(null);
   const executeAiFrameEdit = useCallback(
     async (targetFrame: number, instruction: string, alsoRecordNote: boolean, screenshotDataUrl?: string) => {

@@ -44,9 +44,10 @@ def pipeline(tmp_path, monkeypatch):
 
     backend = {"source": "channel_redraw", "model": "test-image-model"}
 
-    def redraw(_store, _backend, source, output, prompt, seed, **_options):
+    def redraw(_store, source, output, prompt, seed, **_options):
         generated.append((file_digest(source), prompt, seed))
         _sheet(output, 170 + (seed % 37))
+        return {**backend, "warning": None}
 
     monkeypatch.setattr(component_sheets, "resolve_image_backend", lambda _store: backend)
     monkeypatch.setattr(component_sheets, "_redraw_via_channel", redraw)

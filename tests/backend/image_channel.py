@@ -20,16 +20,11 @@ def channel(monkeypatch, answers, protocol="openai", warning=None):
         answer = next(answers)
         if isinstance(answer, BaseException):
             raise answer
-        return {"imageBytes": Path(answer).read_bytes(), "channelName": "My images", "model": "m", **({"warning": warning} if warning else {})}
+        return {"source": "google_flow" if protocol == "google_flow" else "byok", "imageBytes": Path(answer).read_bytes(),
+                "channelName": "My images", "model": "m", **({"warning": warning} if warning else {})}
 
     monkeypatch.setattr(media, "configured_image", configured_image)
     return asked
-
-
-def turned_down(exc):
-    """The provider turned the request down, so nothing was drawn."""
-    exc.media_not_submitted = True
-    return exc
 
 
 def flow(monkeypatch, store, picture):

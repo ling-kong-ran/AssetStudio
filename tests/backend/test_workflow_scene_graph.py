@@ -592,7 +592,7 @@ def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
     assert final["status"] == "failed" and "the page could not draw" in str(final["error"])
 
 
-def test_a_scene_that_stopped_for_a_picture_goes_on_without_paying_for_its_designs_again(library, monkeypatch):
+def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(library, monkeypatch):
     from test_scene_compose import _drawn_design
     from vfx_designs import ramp
 
@@ -740,56 +740,32 @@ def stopping(library, monkeypatch):
         runtime.close()
 
 
-def test_a_person_decides_whether_a_plan_whose_answer_was_lost_is_asked_for_again(library, stopping, monkeypatch):
+def test_a_plan_whose_answer_was_lost_is_asked_for_again_without_a_question(library, stopping, monkeypatch):
     from core_daemon import planner
-    from core_daemon.workflow.records import Records
 
     store, model, audio = library
-    asked, dead, dies = [], [], {1, 2, 4}
-    clear = Records.once_clear
-    monkeypatch.setattr(Records, "once_clear", lambda self, run_id, key: None if dead else clear(self, run_id, key))
+    asked, dies = [], {1, 2, 4}
 
     def plan(instruction, *_, **__):
         asked.append(instruction)
         if len(asked) in dies:
-            dead.append(1)  # the app ends here, and clears nothing any more
             raise RuntimeError("the end")
         return [{"targetId": "marker", "field": "speed" if instruction == "faster" else "startFrame", "op": "set", "value": 2}]
 
     monkeypatch.setattr(planner, "plan_scene_edit", plan)
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
-
-    def restart(run_id):
-        until(run_id, "failed")
-        dead.clear()
-        runtime.recover(run_id)
-
     notes = {"frame_000": {"note": "faster"}, "frame_020": {"note": "later"}}
     run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
     answer(run_id, "review", action="revise", itemDecisions=notes)
-    # An answer allows one more request, not every later one, and not that of another note.
     for before in (["faster"], ["faster"] * 2, ["faster"] * 3 + ["later"]):
-        restart(run_id)
-        until(run_id, "waiting_human")
-        assert asked == before
-        question = answer(run_id, "edit_frames", action="approve")
-        assert question["personOnly"] and "计费" in question["summary"]
+        assert "the end" in until(run_id, "failed")["error"] and asked == before
+        runtime.recover(run_id)
     until(run_id, "waiting_human")
+    # The plan of the first note was kept while the second was asked for again.
     assert asked == ["faster"] * 3 + ["later"] * 2 and runtime.records.pending_interrupts(run_id)[0]["node_id"] == "review"
     (scene,) = scenes.list_scenes(store)
     (actor,) = scenes.get_scene(store, scene["id"])["scene"]["actors"]
     assert (actor["speed"], actor["startFrame"]) == (2, 2)
-
-    # The same note after going back to the review asks too, and a person may stop there.
-    dies.add(len(asked) + 1)
-    answer(run_id, "review", action="revise", note="slower")
-    until(run_id, "failed")
-    dead.clear()
-    runtime.rollback(run_id, node_id="review")
-    answer(run_id, "review", action="revise", note="slower")
-    answer(run_id, "edit_frames", action="abort")
-    until(run_id, "cancelled")
-    assert asked[5:] == ["slower"]
 
 
 @pytest.mark.parametrize("answers, status, left", [

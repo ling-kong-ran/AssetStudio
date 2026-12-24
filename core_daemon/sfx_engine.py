@@ -368,7 +368,7 @@ def usable_sources(source: str | None = None) -> tuple[str, ...]:
 
 def ready(store: Store, source: str | None = None) -> None:
     """An error when no source may make a sound here, or when the judge that is switched on cannot listen to it. Asked
-    before a model is paid to plan the sound."""
+    before a model plans the sound."""
     from . import sfx_judge
 
     usable_sources(source)

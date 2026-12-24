@@ -280,7 +280,7 @@ def _sink(ctx: Any) -> Callable[[dict[str, Any]], None]:
 
 def make(state: State) -> dict[str, Any]:
     """The agent's session. It belongs to this execution of the step: continuing after a stop or a crash goes on with
-    it, and one that finished is not paid for twice."""
+    it, and one that finished does not run twice."""
     ctx: Any = gates.context()
     store, shop = ctx.store, WORKSHOPS[ctx.domain]
     turn_id = "turn_" + hashlib.sha256(f"{ctx.run_id}:{gates.task_id()}".encode()).hexdigest()[:12]

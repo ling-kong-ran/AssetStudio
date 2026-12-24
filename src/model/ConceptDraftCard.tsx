@@ -53,8 +53,6 @@ export interface ConceptDraft {
   channelMessage?: string;
   /** Why the picture that was asked for last is missing, empty when none is. */
   drawError: string;
-  /** The request that `drawError` says may be charged again: sent back when the person asks for another picture. */
-  lostPicture: string | null;
   /** Why the job would stop at the four views, for as long as the drawing is not approved. */
   viewsWarning: string | null;
   candidates: ConceptCandidate[];
@@ -446,7 +444,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/another`,
-        post({ lostPicture: draft.lostPicture }),
+        post({}),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);

@@ -48,8 +48,8 @@ test("没有生图渠道时，单图任务说明停在四视图以及去哪里�
   await expect(watch.getByRole("status")).toHaveCount(0);
 });
 
-test("缺评审和丢失的四视图同时存在时，两条说明分段显示", async ({ page }) => {
-  const both = ["第 1 版还缺模型评审：" + noReviewer, "画四视图的请求没有收到结果：连接超时。图可能已经画出并计费，重试后再画一次会再次计费。"].join("\n\n");
+test("缺评审和没画出来的四视图同时存在时，两条说明分段显示", async ({ page }) => {
+  const both = ["第 1 版还缺模型评审：" + noReviewer, "四视图没有画出来：连接超时"].join("\n\n");
   const watch = await openJob(page, () => job({ waitingFor: both, revisions: [revision(1, 95, missing)] }));
   await expect(watch.getByRole("status")).toBeVisible();
   expect(await watch.getByRole("status").innerText()).toBe(both);
@@ -111,7 +111,7 @@ const candidate = (id: string) => ({ id, source: "agent_tool", round: 1, check: 
 const draft = (extra: object) => ({
   id: "cd_1", description: "一个旧木箱", state: "waiting", createdAt: 1, updatedAt: 1, currentRound: 1, roundCandidateCount: 1,
   maxCandidatesPerRound: 4, selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
-  channelAvailable: true, viewsWarning: null, drawError: "", lostPicture: null, candidates: [candidate("c1")], ...extra,
+  channelAvailable: true, viewsWarning: null, drawError: "", candidates: [candidate("c1")], ...extra,
 });
 
 async function openDraft(page: Page, read: () => object) {
@@ -123,19 +123,19 @@ async function openDraft(page: Page, read: () => object) {
 }
 
 test("概念图没有画出来时，草稿说明原因，重试后继续", async ({ page }) => {
-  const lost = "画概念图的请求没有收到结果：连接超时。图可能已经画出并计费，重试后再画一次会再次计费。";
+  const silent = "概念图没有画出来：连接超时";
   const refused = "概念图没有画出来：额度不足";
-  let state = draft({ drawError: lost, lostPicture: "request-1", candidates: [], roundCandidateCount: 0, selectedCandidateId: null });
+  let state = draft({ drawError: silent, candidates: [], roundCandidateCount: 0, selectedCandidateId: null });
   const card = await openDraft(page, () => state);
-  await expect(card.getByRole("alert")).toHaveText(lost);
+  await expect(card.getByRole("alert")).toHaveText(silent);
   await expect(card).not.toContainText("等待概念图");
   await expect(card.getByRole("button", { name: "用这张建模" })).toHaveCount(0);
-  await shot(page, "6-draft-lost");
+  await shot(page, "6-draft-failed");
   const sent: unknown[] = [];
   await page.route("**/__studio/api/concept-drafts/cd_1/another", r => {
     sent.push(r.request().postDataJSON());
     if (sent.length === 1) {
-      state = { ...state, drawError: refused, lostPicture: null };
+      state = { ...state, drawError: refused };
       return r.fulfill({ status: 402, json: { detail: refused } });
     }
     state = draft({});
@@ -148,8 +148,7 @@ test("概念图没有画出来时，草稿说明原因，重试后继续", async
   await expect(card.getByRole("alert")).toHaveCount(0);
   await expect(card.getByRole("button", { name: "用这张建模" })).toBeEnabled();
   await expect(card.getByRole("button", { name: "重试" })).toHaveCount(0);
-  // The request that the person read about goes with the click: it is their consent to a second charge.
-  expect(sent).toEqual([{ lostPicture: "request-1" }, { lostPicture: null }]);
+  expect(sent).toEqual([{}, {}]);
 });
 
 test("没有核对过的概念图不显示为符合出图建议，说明没有核对和原因", async ({ page }) => {

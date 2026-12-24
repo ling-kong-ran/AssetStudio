@@ -1,5 +1,5 @@
-"""A provider may answer with the address of the picture instead of the picture. It is made and billed by then: whatever happens
-to the download, nothing is ordered a second time without a person.
+"""A provider may answer with the address of the picture instead of the picture. The same call tries the download a few times.
+After that the picture has failed like any other: the reason is told, and a retry has a new one drawn.
 
 Nothing leaves this computer: an HTTP client that never connects stands in for the network.
 """
@@ -31,14 +31,14 @@ def store(tmp_path):
 
 @pytest.fixture
 def network(store, monkeypatch):
-    """`paid`: the orders. `host`: what the host of the pictures does, an exception, a status or None for the picture."""
-    seen = SimpleNamespace(paid=[], fetched=[], host=None)
+    """`drawn`: the pictures asked for. `host`: what the host of the pictures does, an exception, a status or None for the picture."""
+    seen = SimpleNamespace(drawn=[], fetched=[], host=None)
     real = httpx.Client
 
     def handle(request):
         if request.method == "POST":
-            seen.paid.append(str(request.url))
-            return httpx.Response(200, json={"data": [{"url": f"https://pictures.example.invalid/{len(seen.paid)}.png"}]})
+            seen.drawn.append(str(request.url))
+            return httpx.Response(200, json={"data": [{"url": f"https://pictures.example.invalid/{len(seen.drawn)}.png"}]})
         seen.fetched.append(str(request.url))
         host = seen.host.pop(0) if isinstance(seen.host, list) else seen.host
         if isinstance(host, BaseException):
@@ -63,17 +63,16 @@ def concept(tmp_path):
     return path
 
 
-@pytest.fixture(params=["a step", "a step with a reference", "a workshop", "four views", "a concept draft", "a caller without a receipt"])
+@pytest.fixture(params=["a step", "a step with a reference", "a workshop", "four views", "a concept draft", "a single picture"])
 def ask(request, store, concept, tmp_path, monkeypatch):
     """Every way a picture is asked for, as a function that asks for the same one each time."""
     monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
     monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
     monkeypatch.setattr(agent_cli, "append_turn_event", lambda *_: None)
-    kept = [None]
 
     def views():
         sheet = tmp_path / "sheet.png"
-        turnaround_draw.draw(store, concept, "four views", sheet, kept[0], lambda asked, drawn: kept.__setitem__(0, asked), project=None)
+        turnaround_draw.draw(store, concept, "four views", sheet, task="job")
         return sheet.read_bytes()
 
     def draft():
@@ -91,80 +90,69 @@ def ask(request, store, concept, tmp_path, monkeypatch):
             return made.read()
 
     return {"a step": step, "a step with a reference": lambda: step(concept), "a workshop": workshop, "four views": views,
-            "a concept draft": draft, "a caller without a receipt": lambda: media.configured_image(store, "a crate")["imageBytes"],
+            "a concept draft": draft, "a single picture": lambda: media.configured_image(store, "a crate")["imageBytes"],
             }[request.param]
 
 
 @pytest.mark.parametrize("away", AWAY, ids=repr)
-def test_a_picture_that_cannot_be_downloaded_now_is_fetched_by_the_retry(network, ask, away):
+def test_a_picture_that_cannot_be_downloaded_is_an_error_and_the_retry_draws_a_new_one(network, ask, away):
     network.host = away
-    for tries in (3, 6):
-        with pytest.raises(Problem, match="不会再次计费") as stopped:
+    reason = f"HTTP {away}" if isinstance(away, int) else str(away)
+    for tries in (1, 2):
+        with pytest.raises(Problem, match=f"没有下载下来（{reason}）"):
             ask()
-        assert stopped.value.code == "PICTURE_WAITING" and len(network.fetched) == tries
+        assert len(network.drawn) == tries and len(network.fetched) == 3 * tries
     network.host = None
     assert Image.open(io.BytesIO(ask())).size == (2048, 2048)
-    assert len(network.paid) == 1 and set(network.fetched) == {"https://pictures.example.invalid/1.png"}
+    assert len(network.drawn) == 3 and network.fetched[-1] == "https://pictures.example.invalid/3.png"
 
 
 def test_a_short_interruption_of_the_download_stops_nothing(network, ask):
     network.host = [httpx.ConnectError("no route"), 502, None]
-    assert ask() and len(network.paid) == 1 and len(network.fetched) == 3
+    assert ask() and len(network.drawn) == 1 and len(network.fetched) == 3
 
 
 def test_a_picture_that_is_here_is_not_handed_out_again(store, network):
     """The same words a second time ask for another picture."""
     for number in (1, 2):
         media.configured_image(store, "a crate")
-        assert len(network.paid) == number
+        assert len(network.drawn) == number
 
 
 @pytest.mark.parametrize("status", [403, 404, 410])
-def test_a_picture_whose_address_is_refused_for_good_is_left_to_the_person(store, network, concept, tmp_path, status):
+def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, status):
     network.host = status
-    turn = media._Turn(store, "turn", "digest")
-    with pytest.raises(Problem, match=f"HTTP {status}.*再次计费") as stopped:
-        media.image(turn, "a crate", (), "one")
-    assert stopped.value.code == "PICTURE_LOST" and len(network.fetched) == 1, "asking such an address again is no use"
-    assert media.lost(turn, "image_channel", "one"), "a step asks the person before it draws again"
-    with pytest.raises(Problem) as again:
-        media.image(turn, "a crate", (), "one")
-    assert again.value.code == "MEDIA_PENDING" and len(network.paid) == 1
-
-    kept = [None]
-    for _ in range(2):
-        with pytest.raises(Problem, match="再次计费") as unknown:
-            turnaround_draw.draw(store, concept, "four views", tmp_path / "sheet.png", kept[0], lambda asked, drawn: kept.__setitem__(0, asked),
-                                 project=None)
-        assert unknown.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(network.paid) == 2
+    with pytest.raises(Problem, match=f"HTTP {status}"):
+        media.configured_image(store, "a crate")
+    assert len(network.fetched) == 1
 
 
-def test_a_step_that_was_cut_off_while_downloading_fetches_the_picture(store, network):
-    """The computer went off: nobody is asked about a picture whose address is known."""
+@pytest.mark.parametrize("address", ["file:///etc/passwd", "http://pictures.example.invalid:none/1.png"])
+def test_an_answer_that_is_no_address_is_an_error(network, address):
+    with pytest.raises(Problem, match="没有下载下来"):
+        ai_keys.fetch_picture(address)
+    assert not network.fetched
+
+
+def test_a_step_that_was_cut_off_while_downloading_asks_again(store, network):
     turn = media._Turn(store, "turn", "digest")
     network.host = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
         media.image(turn, "a crate", (), "one")
-    assert media.asked(turn, "image_channel", "one") and not media.lost(turn, "image_channel", "one")
     network.host = None
-    assert media.image(turn, "a crate", (), "one") and len(network.paid) == 1
+    assert media.image(turn, "a crate", (), "one") and len(network.drawn) == 2
 
 
-def test_another_channel_ends_the_wait_for_a_host_that_never_answers(store, network):
-    """A relay may answer with an address nobody can reach. The retry still looks for the picture first."""
+def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, network):
     turn = media._Turn(store, "turn", "digest")
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem):
         media.image(turn, "a crate", (), "one")
     ai_keys.delete_ai_provider(store, "own")
     channel(store, "other")
-    with pytest.raises(Problem) as stopped:
-        media.image(turn, "a crate", (), "one")
-    assert stopped.value.code == "PICTURE_LOST" and media.lost(turn, "image_channel", "one") and len(network.paid) == 1
-    media.forget(turn, "image_channel", "one")  # a person agreed
     network.host = None
-    assert media.image(turn, "a crate", (), "one")
-    assert [address.split("/")[2] for address in network.paid] == ["own.example.invalid", "other.example.invalid"]
+    assert media.image(turn, "a crate", (), "one")["media"]["provider"] == "other"
+    assert [address.split("/")[2] for address in network.drawn] == ["own.example.invalid", "other.example.invalid"]
 
 
 def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, network, monkeypatch):
@@ -180,9 +168,8 @@ def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, 
 
     monkeypatch.setattr(ai_keys, "_run_coro_sync", call)
     network.host = httpx.ConnectError("no route")
-    with pytest.raises(Problem) as stopped:
+    with pytest.raises(Problem, match="没有下载下来（no route）"):
         media.configured_image(store, "a crate")
-    assert stopped.value.code == "PICTURE_WAITING"
     network.host = None
     made = media.configured_image(store, "a crate")
-    assert made["imageBytes"] == DRAWN and made["model"] == "mcp:draw" and asked == ["draw"]
+    assert made["imageBytes"] == DRAWN and made["model"] == "mcp:draw" and asked == ["draw", "draw"]

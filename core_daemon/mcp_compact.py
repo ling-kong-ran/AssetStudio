@@ -1496,8 +1496,9 @@ def create_compact_mcp(
             return err_res
         except Exception as exc:
             elapsed = (time.monotonic() - t0) * 1000.0
+            reason = str(exc) or type(exc).__name__
             # An agent corrects its script from Blender's log.
-            text = exc.detail if isinstance(exc, blender.BlenderError) else str(exc)
+            text = exc.detail if isinstance(exc, blender.BlenderError) else reason
             if tool_name == "model_3d" and action in ("asset_preview", "blender_build") and "Expected a unique ASCII node name:" in text:
                 err_res = _err(tool_name, action, "INVALID_PART_NAME", text,
                                "Use unique names matching [A-Za-z_][A-Za-z0-9_]* ignoring case. Replace minus signs, spaces and punctuation. Match inventory keys to the corrected names and retry the same job.")
@@ -1512,7 +1513,8 @@ def create_compact_mcp(
                 agent_cli.append_turn_event(
                     turn_id,
                     "tool",
-                    f"{tool_name} · {action} · {str(exc)[:140]}",
+                    f"{tool_name} · {action} · {reason[:140]}",
+                    reason=reason,
                     tool=f"{tool_name}.{action}",
                     ok=False,
                 )
@@ -1522,7 +1524,7 @@ def create_compact_mcp(
                 action=action,
                 ok=False,
                 duration_ms=elapsed,
-                error=str(exc),
+                error=reason,
                 client_ip=cip,
                 is_remote=is_remote,
                 source=source,
@@ -1662,7 +1664,7 @@ def create_compact_mcp(
         """Generate one requested original image or reference video via the studio's global settings.
         Only available in an active local workshop turn. Use returned path directly with the workshop
         tools. Image references are optional uploaded attachments [{path: ...}]. Video is text-only,
-        4, 6 or 8 seconds. Do not choose a provider or retry a failed paid submission with a new prompt.
+        4, 6 or 8 seconds. Do not choose a provider. After an error the same call simply asks again.
         """
         from .media import workshop
 
@@ -2133,8 +2135,8 @@ def create_compact_mcp(
                     elif draft["drawError"]:
                         hint = (
                             f"The picture is missing: {draft['drawError']} The desktop app shows this to the user with a button to try again. "
-                            "Tell the user and wait, or attach a picture from your own image tool with "
-                            f"concept_draft(job_id='{did}', params={{images:['/path/to/image.png']}})."
+                            f"concept_draft(job_id='{did}', operation='propose') asks for it again. You can also attach a picture from your "
+                            f"own image tool with concept_draft(job_id='{did}', params={{images:['/path/to/image.png']}}), or tell the user and wait."
                         )
                     elif not draft["candidates"] and not draft["channelAvailable"]:
                         hint = (
@@ -2283,10 +2285,8 @@ def create_compact_mcp(
                                                   _require_str(job_id, "job_id"), replacements=edits)
                 stage = job["stage"]
                 hint = {"review": "Show viewPaths and conceptWarnings to the user. Wait for review before concept_approve.",
-                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. With data.errorCode "
-                                  "IMAGE_OUTCOME_UNKNOWN the picture may already be charged, and this job does not draw it again. A new job draws, and is "
-                                  "charged, once more: ask the user first, and start one with concept_views and the picture only if they agree. After any other "
-                                  "error call concept_views with this job_id and no reference once the cause is dealt with: it goes on with this job.",
+                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. Call "
+                                  "concept_views with this job_id and no reference once the cause is dealt with: it goes on with this job.",
                         "completed": "Use data.assetId in scene(compose) params.assetIds."}.get(
                             stage, "Poll concept_status with job_id=data.id.")
                 return _ok("model_3d", action, job, next_hint=hint)

@@ -32,11 +32,6 @@ def nobody():
     return tr("没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。")
 
 
-def unanswered(reason):
-    """What a person reads when the drawing request got no answer. Nobody retries these jobs in the app."""
-    return tr("画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。", reason=reason)
-
-
 def sheet_of(job_dir):
     """The picture the image model draws all views on."""
     return job_dir / "turnaround" / "sheet.png"
@@ -44,22 +39,18 @@ def sheet_of(job_dir):
 
 def _turnaround_views(store, src, job_dir, job, save):
     """Views an image model drew from the concept: their files and whether they agree with each other."""
-    from . import projects, turnaround, turnaround_draw
+    from . import turnaround, turnaround_draw
 
     sheet = sheet_of(job_dir)
     work = sheet.parent
     work.mkdir(exist_ok=True)
     if not sheet.is_file():  # one that was drawn before a later step failed is not drawn again
-        job["drawnBy"] = turnaround_draw.require(store, nobody)["name"]
-
-        def record(asked, _drawn):
-            job["asked"] = asked
-            save()
-
-        job["drawingWarning"] = turnaround_draw.draw(
-            store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, job.get("asked"), record,
-            project=projects.owner(store, "reference_job", job["id"]), unanswered=unanswered)
-        save()
+        turnaround_draw.require(store, nobody)
+        fresh = work / "drawn.png"
+        drawn = turnaround_draw.draw(store, src, turnaround.prompt(turnaround.key_colour(src)), fresh, task=job["id"])
+        job.update(drawnBy=drawn["channelName"], drawingWarning=drawn.get("warning"))
+        save()  # before the sheet counts as drawn: whoever goes on with it says who drew it
+        fresh.replace(sheet)
     try:
         result = turnaround.ingest(work, sheet=sheet)
     except (Problem, ValueError, IndexError) as exc:
@@ -76,7 +67,7 @@ def _turnaround_views(store, src, job_dir, job, save):
 
 
 def prepare_concept(store, source_path: Path, job_dir: Path, job: dict, save, *, target_length=None) -> dict:
-    """`job` keeps the request for the drawings and who made them, `save` writes it down."""
+    """`job` keeps who made the drawings, `save` writes it down."""
     src = local_file(source_path, image=True)
     job_dir = job_dir.resolve()
     job_dir.mkdir(parents=True, exist_ok=True)

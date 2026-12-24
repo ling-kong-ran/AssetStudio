@@ -35,26 +35,10 @@ The local licence token has expired.
 - Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
 
 ## IMAGE_GEN_NOT_CONFIGURED
-AssetStudio has no image channel, so it cannot draw. Nothing was drawn or charged.
+AssetStudio has no image channel, so it cannot draw. Nothing was drawn.
 - **`asset_views`**: the job stays at this step. If you have an image tool of your own, draw the sheet from `turnaround.prompt` with `conceptPath` attached and pass it as `params.sheet_path`. Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply four drawings. Once either exists, call `asset_views` again with the same `job_id`.
 - **`concept_views`**: this action only takes a channel, not drawings from you or the user. Stop and tell the user to set one up in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
 - Do not go on without the drawings and do not make them from crops, outlines or renders.
-
-## IMAGE_OUTCOME_UNKNOWN
-A picture was asked for and no answer came back. It may exist and may have been charged, so the request is not sent again on its own.
-- **`asset_views`**: report it and stop. The message is shown in the app, and the user's own retry there has the picture drawn, and charged, once more. No parameter does that. The job also goes on with drawings that you made with your own image tool or that the user supplies: pass them as `params.sheet_path` or `params.images`.
-- **`concept_draft`**: stop as well. The draft shows the message with a button for the user.
-- **`concept_views`**: this job does not draw the picture again. A new job from the same picture draws, and is charged, once more. Ask the user first, and start one only if they agree.
-
-## PICTURE_WAITING
-The picture is drawn, but its file could not be downloaded. Its address is kept.
-- Repeat the same call later, with the same words and references: it fetches that picture and orders nothing.
-- If it keeps failing, tell the user. They can check the connection or set up another image channel.
-
-## PICTURE_LOST
-The picture was drawn and may have been charged, but its file can no longer be fetched.
-- Tell the user that, and ask whether to draw again at the risk of a second charge.
-- In a turn that the app started, no other picture is drawn until the user sends a new message. Elsewhere, repeat the call only if they agree.
 
 ## REVIEW_UNAVAILABLE
 The independent review could not run, so this revision is not delivered. The model and the previews are kept.

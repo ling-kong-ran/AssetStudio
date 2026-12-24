@@ -174,8 +174,8 @@ def _actors(store, rows):
 
 @contextmanager
 def _handing_back(rows, kept):
-    """An error says what there is by now: the effects as far as they were made, as `items` (sent again, nothing of it is
-    paid for twice), and what was put into `kept`."""
+    """An error says what there is by now: the effects as far as they were made, as `items` (sent again, the next
+    try goes on from there), and what was put into `kept`."""
     given = [dict(row) for row in rows]
     try:
         yield
@@ -208,7 +208,7 @@ def _undrawn(row) -> dict[str, str]:
 
 def _nothing_missing(store, rows, opened, target):
     """Stops the request while nobody draws its pictures, or while this computer cannot simulate a gas that a picture is
-    paid beside or that goes into the bundle. Nothing takes the place of either."""
+    drawn beside or that goes into the bundle. Nothing takes the place of either."""
     from .vfx import design, gas, native
 
     count = sum(len(_undrawn(row)) for row in rows)
@@ -221,7 +221,7 @@ def _nothing_missing(store, rows, opened, target):
 def _make(store, rows, opened, target, keep):
     """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
     themselves. Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
-    every part that was paid for. Returns the notes about pictures that came out smaller than they should be."""
+    every part that was made. Returns the notes about pictures that came out smaller than they should be."""
     from .vfx import api as vfx_api, design
 
     _nothing_missing(store, rows, opened, target)
@@ -393,7 +393,7 @@ def _effects(store, rows, shown, actors, fps, target, keep):
         graph = None if item["vfx"] is None else vfx_item.source(scenes.bake_item(item), item["id"])["graph"]
         return scene_director.check_point_bindings(item, graph, known)
 
-    # Whatever is wrong with a row stops the request before anything is paid for.
+    # Whatever is wrong with a row stops the request before anything is made.
     opened, closed = [], []
     for row in rows:
         if _in_words(row):
@@ -462,7 +462,7 @@ def _audio(store, row):
 def compose_scene(store: Store, params: dict, *, name: str | None = None,
                   asset_id: str | None = None, audio_id: str | None = None, keep=None) -> dict:
     """Resolve references, save under a fresh ID, then optionally export. Never load a UI draft. `keep` gets the `items` as
-    far as they are, after every design and picture that was paid for. When the export fails the scene stays, and the error
+    far as they are, after every design and picture that was made. When the export fails the scene stays, and the error
     names it in `sceneId`."""
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))

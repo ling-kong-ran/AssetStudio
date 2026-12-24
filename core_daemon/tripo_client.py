@@ -159,7 +159,7 @@ class TripoClient:
                                 "texture_quality": texture_quality}
         if face_limit:
             spec["face_limit"] = int(face_limit)
-        # A lost response may still have created (and billed) the task, so transport errors are not retried
+        # A lost response may still have created the task, so transport errors are not retried
         # here; 429 / 503 are, because Tripo rejected those requests before creating anything.
         data = self._request("POST", "/generation/image-to-model", body=json.dumps(spec).encode("utf-8"),
                              content_type="application/json")

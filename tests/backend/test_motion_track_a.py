@@ -1,7 +1,7 @@
 """Comprehensive unit, integration, and counterexample tests for Track A (A1 / A2 / A3).
 
 Follows AGENTS.md: verifies general kinematic/protocol contracts, explicit provider/backend
-errors (zero silent fallback, zero duplicate billing), prompt-name invariance, real
+errors (zero silent fallback), prompt-name invariance, real
 Draco/Meshopt decompression, foot-contact IK, weapon socket constraints, and unrelated
 non-humanoid rigs (quadruped + tail, mechanical crane).
 """
@@ -306,7 +306,7 @@ def test_a1_a_real_path_is_captured_or_refused_before_the_capture(tmp_path: Path
         motion_engine.video_motion_glb(video, root_motion_mode="world")
     assert empty.value.status_code == 502 and "rootMotionMode" in str(empty.value)
 
-    # Set up when the run began and gone when it reaches the step that pays for the video.
+    # Set up when the run began and gone when it reaches the step that makes the video.
     started = motion_graph.prepare(store, {"videoPrompt": "a run", "rootMotionMode": "world"})
     monkeypatch.delenv("ASSET_STUDIO_GVHMR_CMD")
     with run_context(store), pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_DIR") as stopped:

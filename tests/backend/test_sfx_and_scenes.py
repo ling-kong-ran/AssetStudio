@@ -75,7 +75,7 @@ def test_audio_generate_explicit_and_planner_backed(tmp_path, monkeypatch):
     (None, {sfx_judge.MODE_ENV: "model"}, "SFX_JUDGE_FAILED", "Gemini"),
 ])
 def test_a_sound_is_planned_only_when_it_can_be_made_and_heard_here(tmp_path, monkeypatch, source, env, code, says):
-    """The model is paid for the plan, so everything that would stop the sound afterwards is asked before."""
+    """Everything that would stop the sound after the plan is found before the model is asked for one."""
     for name in (sfx_engine.SOURCES_ENV, sfx_judge.MODE_ENV, sfx_layering.LIBRARY_ENV):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
@@ -119,7 +119,7 @@ def test_a_scene_edit_is_not_planned_while_its_sounds_could_not_be_made(tmp_path
 
 @pytest.mark.parametrize("cause", [Problem(503, "the judge gave no answer", code="SFX_JUDGE_FAILED"), OSError("disk full")])
 def test_a_planned_scene_edit_comes_back_when_its_sound_fails(tmp_path, monkeypatch, cause):
-    """Sent again with the plan, the edit is not paid for twice."""
+    """Sent again with the plan, the edit is not planned once more: that could give another one."""
     planned = []
     monkeypatch.delenv(sfx_judge.MODE_ENV, raising=False)
     monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: planned.append(1) or [

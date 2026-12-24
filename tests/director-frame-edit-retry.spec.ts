@@ -6,7 +6,7 @@ import { design, fields } from "./fixtures/vfxDesigns";
 const DRAFT = "asset-studio.v1.scene-director-draft";
 const NOTE = "亮一点，再加一声挥剑";
 
-/* The planner was paid when the sound after it failed: the same click again brings its plan along, another request does not. */
+/* The edit was planned when the sound after it failed: the same click again goes on with that plan, another request does not. */
 test("规划好的修改在音效失败后再点一次时带着原来的方案，换了指令才重新规划", async ({ page }) => {
   const stored = new Map<string, string>();
   const bus = new WorkspaceBus({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }, { draftKey: DRAFT });

@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-dir", type=Path, default=None, help="AssetStudio data root (defaults to active library)")
     ap.add_argument("--live", action="store_true", help="Open Flow lobby read-only in headless browser to verify selectors")
-    ap.add_argument("--prune-receipts", action="store_true", help="Prune expired completed standalone Flow receipts")
+    ap.add_argument("--prune-receipts", action="store_true", help="Prune old standalone Flow receipts")
     args = ap.parse_args(argv)
     store: Store | None = None
     if args.data_dir is not None:

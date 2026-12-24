@@ -501,7 +501,7 @@ def nobody_draws(monkeypatch):
 
 def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, concept, monkeypatch):
     seen = image_channel.channel(monkeypatch, [concept], warning="smaller than asked")
-    for _ in (1, 2):  # the process ended before the step was recorded: the picture is not paid for twice
+    for _ in (1, 2):  # the process ended before the step was recorded: the picture that is there is used
         with run_context(catalog, receipts=True) as ctx:
             update = plan.intake(TEXT)
         assert update["inputKind"] == "text" and Image.open(update["conceptPath"]).size == (300, 200)
@@ -509,15 +509,15 @@ def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, conc
         assert [d["what"] for d in ctx.doubts] == (["smaller than asked"] if _ == 1 else [])
 
 
-def test_a_concept_request_without_an_answer_is_only_repeated_after_asking(catalog, concept, monkeypatch):
-    seen, asked = image_channel.channel(monkeypatch, [TimeoutError("late"), concept]), []
-    monkeypatch.setattr(gates, "ask_person", lambda request: asked.append(request) or {"action": "approve"})
+@pytest.mark.parametrize("ending", [TimeoutError("late"), KeyboardInterrupt()], ids=repr)
+def test_a_concept_request_without_an_answer_is_repeated_without_a_question(catalog, concept, monkeypatch, ending):
+    seen = image_channel.channel(monkeypatch, [ending, concept])
+    monkeypatch.setattr(gates, "ask_person", lambda request: pytest.fail("nobody is asked"))
     with run_context(catalog, receipts=True):
-        with pytest.raises(TimeoutError):
+        with pytest.raises(type(ending)):
             plan.intake(TEXT)
-        assert not asked
         assert Path(plan.intake(TEXT)["conceptPath"]).is_file()
-    assert len(seen) == 2 and [q["title"] for q in asked] == ["上次出图中断"] and "概念图" in asked[0]["summary"]
+    assert len(seen) == 2
 
 
 def test_text_without_image_channel_fails_readably_when_unattended(catalog, monkeypatch):

@@ -312,13 +312,6 @@ def item_project_map(store: Store, kind: str) -> tuple[str, set[str], dict[str, 
     return default_id, valid_ids, mapping
 
 
-def owner(store: Store, kind: str, item_id: str) -> str:
-    """The project an item belongs to."""
-    default_id, valid_ids, mapping = item_project_map(store, kind)
-    mapped = mapping.get(str(item_id))
-    return mapped if mapped in valid_ids else default_id
-
-
 def filter_items(
     store: Store,
     kind: str,

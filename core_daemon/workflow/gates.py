@@ -37,8 +37,7 @@ class Aborted(Exception):
 
 
 class Unsure(Exception):
-    """A paid action was started earlier and nobody knows whether it went through. The node must look the task up
-    (or ask a person), never repeat the action silently."""
+    """An action was started earlier and nobody knows whether it went through. The node looks up what became of it."""
 
     def __init__(self, key: str):
         super().__init__(key)
@@ -109,8 +108,8 @@ def ask_person(request: InterruptRequest) -> ResumeDecision:
 
 def answering() -> bool:
     """True when this step already stopped for a person or for children and now runs again from its start. It then has
-    to reach the same question without repeating what it did before: paid work would be billed twice, and a condition
-    that has changed since would leave the answer unread."""
+    to reach the same question without repeating what it did before: that would keep the person waiting, and a
+    condition that has changed since would leave the answer unread."""
     return context().marked(f"inner:{task_id()}")
 
 

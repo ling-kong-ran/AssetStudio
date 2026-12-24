@@ -110,14 +110,10 @@ def warn_undrawn(ctx: Any, state: State) -> None:
 
 
 def ask_picture(ctx: Any, state: State, name: str, prompt: str, refs: list[Path], nobody: Problem) -> tuple[Path, str]:
-    """One picture of this part and the key it was asked for under. The channel, the receipt and what is asked after a
-    request that was cut off are the same for a sheet and for the single view a model website needs."""
+    """One picture of this part and the key it was asked for under."""
     comp = state["component"]
     task = pictures.task_for(ctx, name)
-    channel = pictures.settled(
-        ctx, [task], nobody,
-        lambda _: tr("{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", label=comp.get("label") or comp["id"]),
-        cli=state.get("cli"))
+    channel = pictures.drawer(ctx, [task], nobody, cli=state.get("cli"))
     ctx.check_cancelled()
     drawn = media.image(ctx, prompt, refs, task, channel=channel)
     media.tell(ctx, task, drawn.get("warning"), componentId=comp["id"])

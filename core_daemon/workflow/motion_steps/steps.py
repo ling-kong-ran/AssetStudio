@@ -8,7 +8,7 @@ import json
 import logging
 import math
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import HTTPException
 from PIL import Image
@@ -60,17 +60,6 @@ def _max_rework() -> int:
         return DEFAULT_MAX_REWORK
 
 
-def _once(ctx: Any, key: str, action: Callable[[], Any]) -> Any:
-    """`ctx.once` for local, free steps: when a crash left the step half done there is nothing to look up, so it
-    simply runs again."""
-    try:
-        return ctx.once(key, action)
-    except gates.Unsure:
-        value = action()
-        ctx.records.once_done(ctx.run_id, key, value)
-        return value
-
-
 def _inputs(*parts: Any) -> str:
     """What a step works on, for its key: a rollback resets the counters, so they alone would match an old result."""
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -119,19 +108,19 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
                 motion_category=res.motion_category,
             )
 
-        made = _once(ctx, f"source:{_digest_text(prompt, state.get('style'), provider, root_mode)}", _make_text)
+        made = ctx.kept(f"source:{_digest_text(prompt, state.get('style'), provider, root_mode)}", _make_text)
         return {"motion": _asset(made, "text")}
     if kind == "preset":
         from ...presets import store as preset_store
 
         preset_store.check(f"motion.{state['presetId']}")
-        made = _once(ctx, f"source:preset:{state['presetId']}", lambda: motion_library.generate_preset_motion(
+        made = ctx.kept(f"source:preset:{state['presetId']}", lambda: motion_library.generate_preset_motion(
             store, state["presetId"], target_model_id=None)["asset"])
         return {"motion": _asset(made, "preset")}
     if kind == "generated_video":
         from ... import media, motion_mocap
 
-        try:  # before the video is paid for
+        try:  # before the video is made
             capture = motion_mocap.resolve_backend(state.get("mocapBackend") or "auto", state.get("rootMotionMode") or "auto")
         except motion_mocap.MocapBackendError as exc:
             raise Problem(exc.status_code, str(exc), code="MOCAP_BACKEND") from exc
@@ -167,7 +156,7 @@ def _from_video(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         )
 
     key = f"source:video:v2:{digest}:{backend}:{root_mode}:{int(foot_lock)}"
-    return {"motion": _asset(_once(ctx, key, make), "video")}
+    return {"motion": _asset(ctx.kept(key, make), "video")}
 
 
 # ---------------------------------------------------------------- clean
@@ -242,7 +231,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
         return {"record": record, "report": report}
 
     key = f"clean:{_inputs(motion['assetId'], root_mode, max_ang, smooth_win, foot_ik, loop_blend)}"
-    res = _once(ctx, key, make)
+    res = ctx.kept(key, make)
     return {
         "motion": _asset(res["record"], "clean"),
         "cleaned": res["report"],
@@ -303,7 +292,7 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
         record["category"] = "character_anim"
         return record
 
-    record = _once(ctx, f"retarget:{attempt}:{_inputs(motion['assetId'], model_id, options)}", make)
+    record = ctx.kept(f"retarget:{attempt}:{_inputs(motion['assetId'], model_id, options)}", make)
     return {"rigged": {**_asset(record, "retarget"), "retargeted": True, "params": options}, "attempt": attempt + 1}
 
 
@@ -573,7 +562,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             motion_doc.copy_rig_profile(store, motion["assetId"], rec["id"])
             return {"record": rec, "report": report}
 
-        res = _once(ctx, f"fix:clean:{round_no}:{_inputs(motion['assetId'])}", run_clean)
+        res = ctx.kept(f"fix:clean:{round_no}:{_inputs(motion['assetId'])}", run_clean)
         update["motion"] = _asset(res["record"], "clean")
         update["cleaned"] = res["report"]
     if plan.get("edit"):
@@ -605,7 +594,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             motion_doc.copy_rig_profile(store, motion["assetId"], rec["id"])
             return rec
 
-        update["motion"] = _asset(_once(ctx, f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
+        update["motion"] = _asset(ctx.kept(f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
     if plan.get("repair") and state.get("modelId"):
         def repair() -> dict[str, Any]:
             try:
@@ -615,7 +604,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             except Exception as exc:
                 raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
 
-        update["modelId"] = _once(ctx, f"fix:repair:{round_no}:{_inputs(state['modelId'])}", repair)["id"]
+        update["modelId"] = ctx.kept(f"fix:repair:{round_no}:{_inputs(state['modelId'])}", repair)["id"]
         update["repaired"] = True
     return update
 
@@ -661,7 +650,7 @@ def pack(state: dict[str, Any]) -> dict[str, Any]:
             raise ProductionError(tr("多 Clip 打包失败"), str(exc)) from exc
         return {**made["asset"], "clips": made["clips"]}
 
-    record = _once(ctx, f"pack:{_inputs(model_id, specs, state.get('packName'))}", make)
+    record = ctx.kept(f"pack:{_inputs(model_id, specs, state.get('packName'))}", make)
     return {"packed": {"assetId": record["id"], "name": record.get("name"), "clips": record.get("clips") or []}}
 
 

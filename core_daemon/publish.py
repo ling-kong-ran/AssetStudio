@@ -1174,7 +1174,7 @@ def _delivered_model(store: Store, target: str, receipt: dict) -> tuple[Path, bo
 
 
 def _check_tools(store: Store, ident: str, target: str, project: Path, folder: Path, *, named: bool, replaces: str | None) -> None:
-    """What a delivery runs is installed. Looked at before anything is paid for it."""
+    """What a delivery runs is installed. Looked at before anything is made for it."""
     if target == "unreal" and named:
         unreal_target(project, store)
     if replaces is None:

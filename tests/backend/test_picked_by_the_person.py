@@ -91,30 +91,28 @@ def test_the_chosen_tool_draws(store, painter, reference):
 
 def test_a_tool_that_is_not_there_is_not_replaced_by_one_that_sounds_right(store, painter):
     log = painter("generate_image")
-    with pytest.raises(Problem, match="没有叫「generate_image」的工具.*render_image, sketch, broken") as stopped:
+    with pytest.raises(Problem, match="没有叫「generate_image」的工具.*render_image, sketch, broken"):
         media.configured_image(store, "a crate")
-    assert not log.exists() and stopped.value.media_not_submitted, "nothing was made, so nobody is asked about paying again"
+    assert not log.exists()
 
 
 def test_a_reference_is_not_dropped_when_the_tool_takes_none(store, painter, reference):
     log = painter("render_image")
-    with pytest.raises(Problem, match="「render_image」不收参考图") as stopped:
+    with pytest.raises(Problem, match="「render_image」不收参考图"):
         media.configured_image(store, "a crate", [reference])
-    assert not log.exists() and stopped.value.media_not_submitted
+    assert not log.exists()
     assert media.configured_image(store, "a crate")["imageBytes"]
 
 
-def test_a_tool_that_refuses_is_heard_and_a_server_that_is_not_there_drew_nothing(store, painter):
+def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store, painter):
     painter("broken")
-    with pytest.raises(Problem, match="生图 MCP 工具返回错误.*4K is not possible") as stopped:
+    with pytest.raises(Problem, match="生图 MCP 工具返回错误.*4K is not possible"):
         media.configured_image(store, "a crate")
-    assert not stopped.value.media_not_submitted, "it may have drawn before it failed"
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     ai_keys.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
-    with pytest.raises(httpx.ConnectError) as away:
+    with pytest.raises(httpx.ConnectError):
         media.configured_image(store, "a crate")
-    assert away.value.media_not_submitted
 
 
 def test_a_channel_that_is_switched_off_draws_nothing(store):

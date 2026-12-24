@@ -1227,7 +1227,7 @@ def judge_partreview(state: dict[str, Any]) -> ResumeDecision:
     return {"action": "revise", "note": _feedback(faults, targets[:1]), "formValues": {"goto": targets[0]}}
 
 
-def _import_asset(ctx: Any, state: dict[str, Any], part: dict[str, Any]) -> str | None:
+def _import_asset(ctx: Any, state: dict[str, Any], part: dict[str, Any]) -> str:
     def action() -> str:
         record = ctx.store.import_path(
             Path(part["glbPath"]),
@@ -1236,12 +1236,7 @@ def _import_asset(ctx: Any, state: dict[str, Any], part: dict[str, Any]) -> str 
         )
         return str(record["id"])
 
-    try:
-        return ctx.once(f"import:{part.get('sha256') or file_digest(Path(part['glbPath']))}", action)
-    except gates.Unsure:
-        logger.warning("importing %s was interrupted; the part is delivered without an asset id", part["glbPath"])
-        ctx.log(f"surface: importing {Path(part['glbPath']).name} was interrupted; delivered without asset id")
-        return None
+    return ctx.kept(f"import:{part.get('sha256') or file_digest(Path(part['glbPath']))}", action)
 
 
 def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:

@@ -75,9 +75,8 @@ def _use_drawer(monkeypatch, draw):
     """Stand in for the user's configured image channel: `draw(src, out, prompt, seed, **options)` writes the sheet."""
     backend = {"source": "channel_redraw", "model": "test-image-model"}
 
-    def channel(store, active, src, out, prompt, seed, **options):
-        assert active == backend
-        return draw(src, out, prompt, seed, **{k: v for k, v in options.items() if v is not None})
+    def channel(store, src, out, prompt, seed, **options):
+        return {**backend, "warning": draw(src, out, prompt, seed, **{k: v for k, v in options.items() if v is not None})}
 
     monkeypatch.setattr(component_sheets, "resolve_image_backend", lambda store: backend)
     monkeypatch.setattr(component_sheets, "_redraw_via_channel", channel)
@@ -299,6 +298,44 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
     with pytest.raises(Exception) as exc_info:
         component_sheets.verify_origin(forged, job["sourceSha256"], store=store)
     assert getattr(exc_info.value, "status", None) == 409
+
+
+def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch):
+    from core_daemon import ai_keys
+    from core_daemon.store import Store
+
+    store = Store(tmp_path / "studio_lib")
+    closeup, sheet = (Path(_sheet(tmp_path / f"{name}.png", color=color)).read_bytes()
+                      for name, color in (("closeup", (210, 140, 40)), ("part", (40, 140, 210))))
+
+    def chosen(tool):
+        ai_keys.configure_ai_provider(store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model=tool, enabled=True)
+
+    asked = []
+
+    def conditioned(st, prompt, refs, *, size, task_id=None):
+        asked.append(len(refs))
+        if len(asked) == 1:
+            raise TimeoutError("read timed out")
+        chosen("second_tool")  # the person picks another one while the close-up is drawn
+        return {"source": "byok", "imageBytes": closeup if len(asked) == 2 else sheet, "model": "m", "channelName": "x"}
+
+    def settled(job):
+        until = time.monotonic() + 60
+        while job["stage"] == "generating" and time.monotonic() < until:
+            time.sleep(0.05)
+            job = component_sheets.component_views(store, job_id=job["id"])
+        return job
+
+    chosen("first_tool")
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", conditioned)
+    spec = _spec("part", isolate_first=True)
+    job = settled(component_sheets.component_views(store, ref_4view_path=_sheet(tmp_path / "whole.png"), target_length=2.0, components=[spec]))
+    assert job["stage"] == "incomplete" and "read timed out" in job["errors"][0]["message"] and len(asked) == 1
+    job = settled(component_sheets.component_views(store, job_id=job["id"], components=[spec]))
+    row = _rows(job)["part"]
+    assert len(asked) == 3 and "second_tool" in row["generation"]["model"] and "first_tool" not in row["generation"]["model"]
+    component_sheets.verify_origin(row, job["sourceSha256"], store=store)
 
 
 def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call, tmp_path):

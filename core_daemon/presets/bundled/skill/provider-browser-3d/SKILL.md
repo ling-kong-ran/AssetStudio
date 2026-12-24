@@ -5,7 +5,7 @@ description: Operate a provider only for an assigned isolated online component o
 
 # AssetStudio 3D Provider Browser-Use & Best Practices (Tripo / Meshy)
 
-Use only for an explicitly assigned provider task. Login and shape category do not authorize submission. Verify the isolated single view and task identity. If a receipt is uncertain, recover it before any retry. Ordinary planning, sheet generation, Blender, materials and review stay inside their own workflow.
+Use only for an explicitly assigned provider task. Login and shape category do not authorize submission. Verify the isolated single view and task identity. Ordinary planning, sheet generation, Blender, materials and review stay inside their own workflow.
 
 > **Why browser-use instead of hardcoded selectors?**  
 > Tripo Studio and Meshy frequently redesign their web UI. AssetStudio exposes the generic authenticated `provider_browser` MCP tool operating directly on the desktop app's logged-in `WebContentsView` (`persist:tripo-studio` / `persist:meshy-studio`) with **automatic GLB download interception & SQLite asset archiving**.

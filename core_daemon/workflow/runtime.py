@@ -253,12 +253,22 @@ class RunCtx:
         return self.records.once_get(self.run_id, key) is not None
 
     def once(self, key: str, action: Callable[[], Any]) -> Any:
-        """Run `action` at most once for this run. A crash between its start and its result raises `Unsure`."""
+        """Run `action` at most once for this run. A crash between its start and its result raises `Unsure`, for a caller
+        that can look up what became of it. Everything else uses `kept`."""
         state = self.records.once_begin(self.run_id, key)
         if state == "done":
             return self.records.once_get(self.run_id, key)["value"]
         if state == "started":
             raise gates.Unsure(key)
+        value = action()
+        self.records.once_done(self.run_id, key, value)
+        return value
+
+    def kept(self, key: str, action: Callable[[], Any]) -> Any:
+        """The result of `action`, kept for this run. A try that failed or was cut off left none, so it runs again."""
+        found = self.records.once_get(self.run_id, key)
+        if found and found["state"] == "done":
+            return found["value"]
         value = action()
         self.records.once_done(self.run_id, key, value)
         return value

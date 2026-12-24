@@ -870,26 +870,20 @@
       "core_daemon/flow_media/provider.py"
     ]
   },
-  "Google Flow 已保存提交记录，恢复时只检查结果，不重复提交": {
-    "text": "Google Flow 已保存提交记录，恢复时只检查结果，不重复提交",
-    "files": [
-      "core_daemon/flow_media/provider.py"
-    ]
-  },
   "Google Flow 提示词或参考图数量无效": {
     "text": "Google Flow 提示词或参考图数量无效",
     "files": [
       "core_daemon/flow_media/provider.py"
     ]
   },
-  "Google Flow 明确表示生成失败；恢复运行会重新提交一次，并再次消耗点数": {
-    "text": "Google Flow 明确表示生成失败；恢复运行会重新提交一次，并再次消耗点数",
+  "Google Flow 收到了请求，但没有取到结果": {
+    "text": "Google Flow 收到了请求，但没有取到结果",
     "files": [
       "core_daemon/flow_media/provider.py"
     ]
   },
-  "Google Flow 正在恢复下载，不会再次提交": {
-    "text": "Google Flow 正在恢复下载，不会再次提交",
+  "Google Flow 明确表示生成失败": {
+    "text": "Google Flow 明确表示生成失败",
     "files": [
       "core_daemon/flow_media/provider.py"
     ]
@@ -902,12 +896,6 @@
     ],
     "files": [
       "core_daemon/media.py"
-    ]
-  },
-  "Google Flow 里没有找到这张图": {
-    "text": "Google Flow 里没有找到这张图",
-    "files": [
-      "core_daemon/picture_request.py"
     ]
   },
   "HTTP {code}（{hostname}）": {
@@ -2738,15 +2726,6 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
-  "{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
-    "text": "{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
   "{label} 的这些细节复核时看不清，请过目：{items}": {
     "text": "{label} 的这些细节复核时看不清，请过目：{items}",
     "params": [
@@ -3675,28 +3654,6 @@
     "text": "上传的视频内容为空",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "上次修改场景中断": {
-    "text": "上次修改场景中断",
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "上次出图中断": {
-    "text": "上次出图中断",
-    "files": [
-      "core_daemon/workflow/pictures.py"
-    ]
-  },
-  "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。": {
-    "text": "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。",
-    "params": [
-      "before",
-      "now"
-    ],
-    "files": [
-      "core_daemon/workflow/pictures.py"
     ]
   },
   "上轮未完成 {n} 套，本轮未重试。": {
@@ -4644,9 +4601,8 @@
     "files": [
       "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
-      "core_daemon/concept_guide.py",
-      "core_daemon/media.py",
-      "core_daemon/picture_request.py"
+      "core_daemon/concept_drafts.py",
+      "core_daemon/concept_guide.py"
     ]
   },
   "任务已修订，请重新装配": {
@@ -5100,7 +5056,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
-      "core_daemon/workflow/pictures.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
@@ -6582,6 +6537,15 @@
       "core_daemon/single_asset.py"
     ]
   },
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": {
+    "text": "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "图像模型返回了原始整图，请重写组件描述后再生成": {
     "text": "图像模型返回了原始整图，请重写组件描述后再生成",
     "files": [
@@ -6626,34 +6590,10 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。": {
-    "text": "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。",
-    "files": [
-      "core_daemon/media.py"
-    ]
-  },
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": {
-    "text": "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/media.py"
-    ]
-  },
-  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": {
-    "text": "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/media.py"
     ]
   },
   "图片短边为 {px} 像素，建议至少 1024 像素以保留更清晰的轮廓与材质细节。": {
@@ -8035,12 +7975,6 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "已换回，接着取": {
-    "text": "已换回，接着取",
-    "files": [
-      "core_daemon/workflow/pictures.py"
     ]
   },
   "已排队，等待启动 {cli_name} 命令行…": {
@@ -10859,16 +10793,6 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
-  "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
-    "text": "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "有两段动作都叫 {name}，每个名字和用途只能用一次": {
     "text": "有两段动作都叫 {name}，每个名字和用途只能用一次",
     "params": [
@@ -11723,12 +11647,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
-    "text": "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
   "概念图主体描述不能为空": {
     "text": "概念图主体描述不能为空",
     "files": [
@@ -12026,16 +11944,16 @@
       "core_daemon/vfx/gas.py"
     ]
   },
+  "正在 Google Flow 里找上次提交的结果": {
+    "text": "正在 Google Flow 里找上次提交的结果",
+    "files": [
+      "core_daemon/flow_media/provider.py"
+    ]
+  },
   "正在下载…": {
     "text": "正在下载…",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "正在从本次生图会话恢复贴图": {
-    "text": "正在从本次生图会话恢复贴图",
-    "files": [
-      "core_daemon/flow_media/codex.py"
     ]
   },
   "正在启动本地 {cli_name} 命令行…": {
@@ -13415,15 +13333,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": {
-    "text": "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/turnaround_draw.py"
-    ]
-  },
   "画四视图需要一张概念图": {
     "text": "画四视图需要一张概念图",
     "files": [
@@ -13460,24 +13369,6 @@
     "text": "画板名称无效",
     "files": [
       "core_daemon/ui_vector.py"
-    ]
-  },
-  "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": {
-    "text": "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": {
-    "text": "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/concept_views.py"
     ]
   },
   "画笔不透明度必须在 0 到 1 之间": {
@@ -16551,12 +16442,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "请模型规划这处修改的请求上次发出后没有收到结果，可能已经计费。重新规划会再次计费。": {
-    "text": "请模型规划这处修改的请求上次发出后没有收到结果，可能已经计费。重新规划会再次计费。",
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
   "请求不符合接口约定：{problems}": {
     "text": "请求不符合接口约定：{problems}",
     "params": [
@@ -17984,22 +17869,10 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "重新画": {
-    "text": "重新画",
-    "files": [
-      "core_daemon/workflow/pictures.py"
-    ]
-  },
   "重新编排并保存场景": {
     "text": "重新编排并保存场景",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "重新规划": {
-    "text": "重新规划",
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "重新评估当前变体": {

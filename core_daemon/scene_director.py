@@ -320,7 +320,7 @@ def apply_scene_frame_patches(
             )["audio"]
         except Exception as exc:
             if not isinstance(exc, Problem) or exc.code != "SFX_NO_SOURCE":
-                # A model may have been paid to plan these: sent again as `patches`, nothing is planned once more.
+                # Sent again as `patches`, the edit is not planned once more: that could give another one.
                 problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}"[:400])
                 problem.extra = {**problem.extra, "patches": normalized_patches}
                 raise problem from exc.__cause__ if problem is exc else exc
@@ -348,7 +348,7 @@ def apply_scene_frame_patches(
 
 def ai_edit_scene_frame(store: Store, payload: dict[str, Any], *, once: Callable[[Callable[[], Any]], Any] = lambda ask: ask()) -> dict[str, Any]:
     """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results. `once`
-    runs the call of the model: a workflow keeps the answer, so that what fails after it is not paid for again."""
+    runs the call of the model: a workflow keeps the answer, so that what fails after it goes on from there."""
     scenes.check_scene_fields(payload, extra=EDIT_FIELDS)
     duration = _require_duration_frames(payload)
     end = duration - 1
@@ -376,7 +376,7 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any], *, once: Callable
         if payload.get(k)
     }
     # The answer may add a sound. Without a source it stays an empty marker; a wrong list of sources or a judge that cannot
-    # listen would lose the whole edit, so that is found before the model is paid.
+    # listen would lose the whole edit, so that is found before the model is asked.
     sfx_engine.enabled_sources()
     sfx_judge.available(store)
     patches = once(lambda: planner.plan_scene_edit(

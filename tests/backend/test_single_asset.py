@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from image_channel import channel, flow, flow_model, turned_down
+from image_channel import channel, flow, flow_model
 from PIL import Image, ImageDraw
 from playwright.sync_api import Error as BrowserError
 from test_engine_lods import _box
@@ -682,17 +682,12 @@ def test_user_accepts_a_revision_below_the_bar(studio, monkeypatch, tmp_path):
     assert launched["stage"] == "completed" and launched["assetId"] == "box"
 
 
-def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies, lost=None):
-    """A measured job whose outline matches and review replies come in order. Returns preview(number) and the key.
-    `lost` ends a drawing request before the sheet is handed over."""
+def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies):
+    """A measured job whose outline matches and review replies come in order. Returns preview(number) and the key."""
     from core_daemon import model_critic, turnaround_check, vfx_model
 
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
-    if lost:
-        channel(monkeypatch, [lost])
-        with pytest.raises((Problem, KeyboardInterrupt)):
-            single_asset.run(store, "asset_views", key, {"generate": True})
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
     model = tmp_path / "box.glb"
     _box(model, 4)
@@ -1001,147 +996,56 @@ def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):
     assert refused.value.code == "IMAGE_GEN_NOT_CONFIGURED"
 
 
-def _lost(store, key):
-    return _turnaround(store, key)["asked"]["task"]
+def _turnaround(store, key):
+    return single_asset.run(store, "asset_status", key, {})["turnaround"]
 
 
-def test_a_drawing_without_an_answer_is_paid_again_only_when_a_person_agrees(studio, monkeypatch, tmp_path):
+@pytest.mark.parametrize("failure", [TimeoutError("read timed out"), Problem(402, "read timed out")])
+def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypatch, tmp_path, failure):
+    from core_daemon import agent_model_jobs as jobs
     from core_daemon.single_review import recent
 
     store, config = studio
-    key = single_asset.create(store, config)["id"]
-    asked = channel(monkeypatch, [TimeoutError("read timed out"), _sheet(tmp_path / "drawn.png")])
-
-    def views():
-        return single_asset.run(store, "asset_views", key, {"generate": True})
-
-    for _ in range(2):  # the second call is stopped before it reaches the provider
-        with pytest.raises(Problem, match="read timed out.*再次计费") as unknown:
-            views()
-        assert unknown.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
-    assert "再次计费" in recent(store)[0]["waitingFor"]
-    single_asset.consent(store, key, _lost(store, key))
-    done = views()
-    assert len(asked) == 2 and asked[0][0] != asked[1][0]
-    # The lost picture may have been charged too.
-    assert done["turnaround"]["status"] == "ready" and done["usage"]["imageCalls"] == 2
+    key = single_asset.create(store, dict(config, quality="quick"))["id"]
+    asked = channel(monkeypatch, [failure, failure, _sheet(tmp_path / "drawn.png")])
+    for number in (1, 2):
+        with pytest.raises(Problem, match="^四视图没有画出来：read timed out$"):
+            single_asset.run(store, "asset_views", key, {"generate": True})
+        # What brought no picture is not counted, and the reason stays with the job until the next try.
+        state = single_asset.run(store, "asset_status", key, {})
+        assert len(asked) == number and state["usage"]["imageCalls"] == 0
+        assert state["turnaround"]["problem"] == "四视图没有画出来：read timed out"
+    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    assert "read timed out" in recent(store)[0]["waitingFor"] and jobs.get_job(store, key)["error"] == recent(store)[0]["waitingFor"]
+    done = single_asset.run(store, "asset_views", key, {"generate": True})
+    assert done["turnaround"]["status"] == "ready" and done["usage"]["imageCalls"] == 1 and "problem" not in done["turnaround"]
     assert recent(store)[0]["waitingFor"] is None
 
 
-def test_repeated_requests_without_an_answer_use_up_the_picture_budget(studio, monkeypatch):
+def test_the_picture_budget_counts_the_sheets_that_were_drawn(studio, monkeypatch, tmp_path):
     store, config = studio
     key = single_asset.create(store, dict(config, quality="premium"))["id"]
-    asked = channel(monkeypatch, [TimeoutError("read timed out") for _ in range(20)])
-    stops = []
-    for _ in range(12):
-        with pytest.raises(Problem) as stopped:
+    asked = channel(monkeypatch, [_sheet(tmp_path / f"{number}.png") for number in range(9)])
+    drawn = 0
+    with pytest.raises(Problem, match="Image budget exhausted"):
+        for _ in range(9):
             single_asset.run(store, "asset_views", key, {"generate": True})
-        stops.append(stopped.value.code or str(stopped.value))
-        if stops[-1] == "IMAGE_OUTCOME_UNKNOWN":
-            single_asset.consent(store, key, _lost(store, key))
+            drawn += 1
     state = single_asset.run(store, "asset_status", key, {})
-    # One request for each picture of the budget, and the one a person may still agree to.
-    assert len(asked) == state["maxImageCalls"] + 1 and state["usage"]["imageCalls"] == state["maxImageCalls"]
-    assert "Image budget exhausted" in stops[-1]
+    assert drawn == len(asked) == state["maxImageCalls"] == state["usage"]["imageCalls"]
 
 
-def test_an_agent_has_no_way_to_agree_to_a_second_charge(studio, monkeypatch, tmp_path):
-    from test_mcp_workshop_entry import _rpc, _session
-
-    store, config = studio
-    key = single_asset.create(store, dict(config, quality="premium"))["id"]
-    asked = channel(monkeypatch, [TimeoutError("read timed out")])
-    url = agent_cli.resolve_mcp_connection(store, 4178, scope="model_3d")[0].replace("http://127.0.0.1:4178", "")
-    with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
-        session = _session(client, url)
-
-        def views(**params):
-            out = _rpc(client, url, session, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                "name": "model_3d", "arguments": {"action": "asset_views", "job_id": key, "params": params}}})
-            return json.loads(out["result"]["content"][0]["text"])
-
-        lost = views(generate=True)
-        assert lost["error"]["details"]["code"] == "IMAGE_OUTCOME_UNKNOWN" and "charge_again" not in json.dumps(lost)
-        refused = views(generate=True, charge_again=True)
-    assert "Unknown parameters ['charge_again']" in refused["error"]["message"] and len(asked) == 1
-
-
-@pytest.mark.parametrize("lost", [TimeoutError("read timed out"), KeyboardInterrupt()])
-def test_a_handed_over_sheet_settles_a_lost_one(studio, monkeypatch, tmp_path, lost):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
-    store, _ = studio
-    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"),), lost)
-    preview(1)
-    # What the person reads is what is really missing.
-    waits = recent(store)[0]["waitingFor"]
-    assert "第 1 版" in waits and "计费" not in waits
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
-    assert jobs.get_job(store, key)["error"] == waits
-
-
-@pytest.mark.parametrize("match, reason", [(95.0, "第 1 版还缺模型评审"), (80.0, "重合率 80.0%")])
-def test_a_lost_redraw_does_not_hide_what_else_is_missing(studio, monkeypatch, tmp_path, match, reason):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
-    store, config = studio
-    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (_score(9, proof="111111"),))
-    preview(1)
-    channel(monkeypatch, [TimeoutError("read timed out")])
-
-    def redraw():
-        with pytest.raises(Problem, match="read timed out"):
-            single_asset.run(store, "asset_views", key, {"generate": True})
-
-    _agent(monkeypatch, (redraw,))
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
-    task = jobs.retry_job(store, key, run_async=False)
-    error = jobs.get_job(store, task["id"])["error"]
-    assert reason in error and error.count("再次计费") == 1
-    if match > 90:
-        waits = recent(store)[0]["waitingFor"]
-        assert reason in waits and "再次计费" in waits and jobs.get_job(store, key)["error"] == waits
-
-
-def test_an_undecided_redraw_is_shown_beside_the_sheet_it_should_replace(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
+def test_a_failed_redraw_leaves_the_sheet_it_should_replace(studio, monkeypatch, tmp_path):
     from core_daemon.single_review import recent
 
     store, config = studio
     key = single_asset.create(store, dict(config, quality="premium"))["id"]
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "own.png")})
-    asked = channel(monkeypatch, [TimeoutError("read timed out"), _sheet(tmp_path / "drawn.png")])
+    channel(monkeypatch, [TimeoutError("read timed out")])
     with pytest.raises(Problem, match="read timed out"):
         single_asset.run(store, "asset_views", key, {"generate": True})
-    assert "再次计费" in recent(store)[0]["waitingFor"]
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
-    shown = jobs.get_job(store, key)["error"]
-    assert "read timed out" in shown and "再次计费" in shown
-    # Somebody who read about another request did not agree to pay, turning the drawings does not either.
-    single_asset.consent(store, key, "another request")
-    single_asset.run(store, "asset_views", key, {"swap_front_rear": True})
-    with pytest.raises(Problem) as unknown:
-        single_asset.run(store, "asset_views", key, {"generate": True})
-    assert unknown.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
-    _agent(monkeypatch, (lambda: single_asset.run(store, "asset_views", key, {"generate": True}),))
-    jobs.retry_job(store, key, run_async=False)
-    assert len(asked) == 2 and recent(store)[0]["waitingFor"] is None
-
-
-def test_a_refused_drawing_may_be_asked_for_again(studio, monkeypatch, tmp_path):
-    store, config = studio
-    key = single_asset.create(store, dict(config, quality="quick"))["id"]
-    asked = channel(monkeypatch, [turned_down(Problem(402, "no credit left")), _sheet(tmp_path / "drawn.png")])
-    with pytest.raises(Problem, match="no credit left") as refused:
-        single_asset.run(store, "asset_views", key, {"generate": True})
-    assert refused.value.status == 402
-    # Nothing was made, so nothing is counted, and the reason stays with the job until the next try.
-    state = single_asset.run(store, "asset_status", key, {})
-    assert state["usage"]["imageCalls"] == 0 and "no credit left" in state["turnaround"]["problem"]
-    done = single_asset.run(store, "asset_views", key, {"generate": True})
-    assert len(asked) == 2 and "problem" not in done["turnaround"]
+    held = _turnaround(store, key)
+    assert held["status"] == "ready" and "read timed out" in held["problem"] and recent(store)[0]["waitingFor"] is None
 
 
 def _flow_job(studio, monkeypatch, tmp_path, quality="quick"):
@@ -1159,139 +1063,60 @@ def _flow_job(studio, monkeypatch, tmp_path, quality="quick"):
     return store, key, seen, views
 
 
-def _turnaround(store, key):
-    return single_asset.run(store, "asset_status", key, {})["turnaround"]
-
-
-def test_flow_is_only_asked_for_the_picture_it_has(studio, monkeypatch, tmp_path):
+def test_a_retry_takes_the_picture_flow_has_by_then(studio, monkeypatch, tmp_path):
     store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
     seen.loses = "download_unavailable"
     assert views() == "FLOW_DOWNLOAD_UNAVAILABLE" and seen.submitted == 1
     seen.signs_in = "login_required"  # Flow was not even reached: signing in still finds the picture
     assert views() == "FLOW_LOGIN_REQUIRED"
-    assert "reason" not in _turnaround(store, key)["asked"]
+    flow_model(store, "nano-banana-2.1")
     seen.signs_in = seen.loses = None
     assert views() is None
     assert seen.submitted == 1 and _turnaround(store, key)["status"] == "ready"
 
 
-def test_a_paid_sheet_is_fetched_before_the_one_with_other_words_is_drawn(studio, monkeypatch, tmp_path):
-    from core_daemon.flow_media import editor
-
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path, "balanced")
-    fetched, collect = [], editor.collect
-    monkeypatch.setattr(editor, "collect", lambda page, project, req, *a, **k: (collect(page, project, req, *a, **k), fetched.append(req.prompt)))
-    seen.loses = "outcome_unknown"
-    assert views() == "FLOW_OUTCOME_UNKNOWN"
-    seen.loses = "download_unavailable"  # nothing new is ordered while the first one is still to be fetched
-    assert views(notes="a round handle") == "FLOW_DOWNLOAD_UNAVAILABLE" and seen.submitted == 1
-    seen.loses = None
-    assert views(notes="a round handle") is None and seen.submitted == 2
-    assert ["a round handle" in words for words in fetched] == [False, True]
-    state = single_asset.run(store, "asset_status", key, {})
-    assert state["usage"]["imageCalls"] == 2 and state["turnaround"]["asked"] is None
-
-
-def test_a_paid_sheet_that_uses_up_the_budget_is_kept_and_the_caller_told(studio, monkeypatch, tmp_path):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-    seen.loses = "outcome_unknown"
-    assert views() == "FLOW_OUTCOME_UNKNOWN"
-    seen.loses = None
-    with pytest.raises(Problem, match="Image budget exhausted. Use the sheet you have"):
-        single_asset.run(store, "asset_views", key, {"generate": True, "notes": "a round handle"})
-    assert seen.submitted == 1 and _turnaround(store, key)["status"] == "ready"
-
-
-def test_a_request_flow_never_submitted_is_dropped(studio, monkeypatch, tmp_path):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-    seen.refuses = "model_unavailable"
-    assert views() == "FLOW_MODEL_UNAVAILABLE" and _turnaround(store, key)["asked"] is None
-    flow_model(store, "nano-banana-2.1")
-    seen.refuses = None
-    assert views() is None and seen.submitted == 1
-
-
-def test_a_request_flow_never_submitted_does_not_hold_up_another_channel(studio, monkeypatch, tmp_path):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-
-    def cut_off(*_a, **_k):
-        raise KeyboardInterrupt  # the program ended before the request went out
-
-    with monkeypatch.context() as broken:
-        from core_daemon.flow_media import browser
-
-        broken.setattr(browser, "lobby", cut_off)
-        with pytest.raises(KeyboardInterrupt):
-            views()
-    assert _turnaround(store, key)["asked"] and seen.submitted == 0
-    asked = channel(monkeypatch, [_sheet(tmp_path / "other.png")])
-    assert views() is None and len(asked) == 1
-
-
-@pytest.mark.parametrize("trouble", ["download_unavailable", "project_changed", BrowserError("net::ERR_NETWORK_CHANGED")])
-def test_a_failed_look_does_not_give_up_a_picture_flow_has(studio, monkeypatch, tmp_path, trouble):
+@pytest.mark.parametrize("ending", [
+    "outcome_unknown", "ambiguous_result", "account_changed", "platform_restricted", BrowserError("net::ERR_NETWORK_CHANGED")])
+def test_a_retry_draws_what_flow_does_not_have(studio, monkeypatch, tmp_path, ending):
     store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
     seen.loses = "outcome_unknown"
     assert views() == "FLOW_OUTCOME_UNKNOWN" and seen.submitted == 1
-    seen.loses = trouble
-    for _ in range(2):
-        assert views().startswith("FLOW_")
-        assert "reason" not in _turnaround(store, key)["asked"]
-    seen.loses = None
-    assert views() is None and seen.submitted == 1
-
-
-def test_other_flow_settings_still_find_the_picture_that_was_ordered(studio, monkeypatch, tmp_path):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-    seen.loses = "outcome_unknown"
-    assert views() == "FLOW_OUTCOME_UNKNOWN"
-    flow_model(store, "nano-banana-2.1")
-    seen.loses = "download_unavailable"
-    assert views() == "FLOW_DOWNLOAD_UNAVAILABLE"
-    seen.loses = None
-    assert views() is None and seen.submitted == 1
-
-
-@pytest.mark.parametrize("ending", ["outcome_unknown", "ambiguous_result", "account_changed", "platform_restricted"])
-def test_a_picture_flow_does_not_have_is_left_to_the_person(studio, monkeypatch, tmp_path, ending):
-    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path, "premium")
-    seen.loses = "outcome_unknown"
-    assert views() == "FLOW_OUTCOME_UNKNOWN"
     if ending == "account_changed":
-        seen.account = "somebody else"
+        seen.account, seen.loses = "somebody else", None
     else:
         seen.loses = ending
-    for _ in range(2):
-        assert views() == "IMAGE_OUTCOME_UNKNOWN" and seen.submitted == 1
-    held = _turnaround(store, key)
-    assert ending.upper() in held["asked"]["reason"] and "再次计费" in held["problem"]
-    seen.loses = None
-    single_asset.consent(store, key, _lost(store, key))
+        assert views().startswith("FLOW_") and seen.submitted == 2, "the next one failed as well"
+        seen.loses = None
     assert views() is None and seen.submitted == 2
 
 
-def test_flow_finds_the_picture_under_the_project_of_the_job(studio, monkeypatch, tmp_path):
-    from core_daemon import projects
-
-    store, _ = studio
-    mine, other = (projects.create_project(store, name=name)["id"] for name in ("Mine", "Other"))
-    with projects.use_project(mine):
-        store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
-    seen.loses = "download_unavailable"
-    with projects.use_project(other):  # the agent works in another project than the job
-        assert views() == "FLOW_DOWNLOAD_UNAVAILABLE"
-    assert _turnaround(store, key)["asked"]["project"] == mine
+def test_other_words_are_drawn_without_waiting_for_the_sheet_before(studio, monkeypatch, tmp_path):
+    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path)
+    seen.loses = "outcome_unknown"
+    assert views() == "FLOW_OUTCOME_UNKNOWN"
     seen.loses = None
-    projects.move_items(store, other, "single_asset", [key])  # it stays findable where it was asked for
-    with projects.use_project(other):
-        assert views() is None and seen.submitted == 1
+    assert views(notes="a round handle") is None and seen.submitted == 2
+    assert single_asset.run(store, "asset_status", key, {})["usage"]["imageCalls"] == 1
+
+
+def test_a_request_flow_refused_holds_up_neither_another_model_nor_another_channel(studio, monkeypatch, tmp_path):
+    store, key, seen, views = _flow_job(studio, monkeypatch, tmp_path, "premium")
+    seen.refuses = "model_unavailable"
+    assert views() == "FLOW_MODEL_UNAVAILABLE"
+    flow_model(store, "nano-banana-2.1")
+    seen.refuses = None
+    assert views() is None and seen.submitted == 1
+    seen.loses = "outcome_unknown"
+    assert views() == "FLOW_OUTCOME_UNKNOWN"
+    asked = channel(monkeypatch, [_sheet(tmp_path / "other.png")])
+    assert views() is None and len(asked) == 1
 
 
 def test_the_whole_answer_of_the_provider_is_kept(studio, monkeypatch):
     store, config = studio
     key = single_asset.create(store, config)["id"]
     words = "the picture size is explained first. " * 20 + "account suspended"
-    channel(monkeypatch, [turned_down(Problem(403, words)), TimeoutError(words)])
+    channel(monkeypatch, [Problem(403, words), TimeoutError(words)])
     for _ in range(2):
         with pytest.raises(Problem, match="account suspended"):
             single_asset.run(store, "asset_views", key, {"generate": True})
@@ -1480,17 +1305,16 @@ def test_one_retry_draws_again_after_the_app_closed_while_it_was_drawing(studio,
     ended.wait()
     (store.exports / "single_assets" / key / "active").write_text(str(ended.pid), "ascii")  # nobody took the lock away
     monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
-    # The panel and the task both say it before anybody retries.
-    assert "再次计费" in recent(store)[0]["waitingFor"] and "再次计费" in jobs.get_job(store, key)["error"]
+    # Drawings are missing, and somebody could draw them: that needs no decision, only a retry.
+    assert recent(store)[0]["waitingFor"] is None and "任务已中断" in jobs.get_job(store, key)["error"]
     _agent(monkeypatch, (_draws(store, key),))
     assert jobs.retry_job(store, key, run_async=False)["singleAssetId"] == key
     assert len(asked) == 2 and _turnaround(store, key)["status"] == "ready"
 
 
-@pytest.mark.parametrize("changed", ["cancelled", "language"])
-def test_the_retry_of_a_task_agrees_to_the_request_it_told_about(studio, monkeypatch, tmp_path, changed):
+@pytest.mark.parametrize("cancelled", [True, False])
+def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypatch, tmp_path, cancelled):
     from core_daemon import agent_model_jobs as jobs
-    from core_daemon.i18n import use_locale
 
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
@@ -1499,21 +1323,18 @@ def test_the_retry_of_a_task_agrees_to_the_request_it_told_about(studio, monkeyp
 
     def draw_and_stop():
         draw()
-        if changed == "cancelled":
+        if cancelled:
             [running] = [job for job in jobs.list_jobs(store) if job["stage"] == "queued"]
             jobs.cancel_job(store, running["id"])
 
     _agent(monkeypatch, (draw_and_stop, draw))
     monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
     first = jobs.retry_job(store, key, run_async=False)
-    assert first["stage"] == ("cancelled" if changed == "cancelled" else "failed") and len(asked) == 1
-    with use_locale("de" if changed == "language" else "zh-CN"):
-        shown = jobs.get_job(store, first["id"])
-        assert "read timed out" in shown["error"] and shown["lostPicture"] == _lost(store, key)
-        jobs.retry_job(store, first["id"], run_async=False)
+    assert first["stage"] == ("cancelled" if cancelled else "failed") and len(asked) == 1 and "lostPicture" not in first
+    if not cancelled:
+        assert "read timed out" in jobs.get_job(store, first["id"])["error"]
+    jobs.retry_job(store, first["id"], run_async=False)
     assert len(asked) == 2 and _turnaround(store, key)["status"] == "ready"
-    # The older task has nothing to say about it any more.
-    assert "read timed out" not in (jobs.get_job(store, first["id"])["error"] or "")
 
 
 def test_a_retry_repeats_only_the_missing_review(studio, monkeypatch, tmp_path):

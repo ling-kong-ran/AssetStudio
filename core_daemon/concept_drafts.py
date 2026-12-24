@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, concept_guide, damaged_files, picture_request, projects, shared_files, turnaround_draw
+from . import ai_keys, concept_guide, damaged_files, media, projects, shared_files, turnaround_draw
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -53,48 +53,36 @@ def _failed(reason: str) -> str:
     return tr("概念图没有画出来：{reason}", reason=reason)
 
 
-def _unanswered(reason: str) -> str:
-    return tr("画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。", reason=reason)
-
-
-def _undecided(state: dict[str, Any]) -> bool:
-    """A request has no known outcome, and the person was told: another one is up to them."""
-    return bool((state.get("asked") or {}).get("reason"))
-
-
-def _settled(store: Store, folder: Path, state: dict[str, Any]) -> dict[str, Any]:
+def _settled(folder: Path, state: dict[str, Any]) -> dict[str, Any]:
     """The draft, for whoever holds its folder. One that still says it is being drawn was cut off: it says so and waits
     for the person, like one whose picture was refused."""
     if state["state"] != "generating":
         return state
-    asked, reason = state.get("asked"), picture_request.interrupted()
-    if lost := picture_request.undecided(store, asked):
-        state["asked"] = {**asked, "reason": lost}
     for row in state["candidates"]:
         row["check"] = row["check"] or concept_guide.check(folder / row["file"], use_vision=False)
-    state.update(state="waiting", updatedAt=time.time(), drawError=_failed(reason) if state.get("toDraw", 1) else "")
+    state.update(state="waiting", updatedAt=time.time(), drawError=_failed(tr("任务已中断")) if state.get("toDraw", 1) else "")
     _save(folder, state)
     return state
 
 
-def _load(store: Store, folder: Path) -> dict[str, Any]:
+def _load(folder: Path) -> dict[str, Any]:
     state = _read(folder)
     held = shared_files.lease(folder) if state["state"] == "generating" else None
     if held is None:
         return state
     with closing(held):
-        return _settled(store, folder, _read(folder))
+        return _settled(folder, _read(folder))
 
 
 @contextmanager
-def _working(store: Store, folder: Path):
-    """The draft, for whoever changes it. Nobody else does meanwhile, least of all while a picture is being paid for."""
+def _working(folder: Path):
+    """The draft, for whoever changes it. Nobody else does meanwhile."""
     _read(folder)
     held = shared_files.lease(folder)
     if held is None:
         raise Problem(409, tr("正在生成概念图，请等它完成"))
     with closing(held):
-        yield _settled(store, folder, _read(folder))
+        yield _settled(folder, _read(folder))
 
 
 def _as_png(source: Path, dest: Path) -> None:
@@ -184,9 +172,7 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         "prompt": state.get("prompt") or "",
         "candidates": cands_out,
         "rounds": list(state.get("rounds") or []),
-        # Why a picture is missing: the channel's reason, and whether another try may be charged again.
-        "drawError": _unanswered(state["asked"]["reason"]) if _undecided(state) else state.get("drawError") or "",
-        "lostPicture": state["asked"]["task"] if _undecided(state) else None,
+        "drawError": state.get("drawError") or "",  # why a picture is missing
         "channelAvailable": turnaround_draw.available(store),
         # Modelling starts with drawings of the approved picture: said before the approval, not after it.
         "viewsWarning": turnaround_draw.missing(store) if state["state"] != "approved" else None,
@@ -213,7 +199,7 @@ def candidate_image_path(store: Store, draft_id: str, candidate_id: str) -> tupl
 
 
 def get_draft(store: Store, draft_id: str, *, include_paths: bool = False) -> dict[str, Any]:
-    return _project_for_ui(store, _load(store, _folder(store, draft_id)), include_paths=include_paths)
+    return _project_for_ui(store, _load(_folder(store, draft_id)), include_paths=include_paths)
 
 
 def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) -> list[dict[str, Any]]:
@@ -227,7 +213,7 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
             if not isinstance(state, dict) or state.get("id") != jf.parent.name:
                 raise ValueError(tr("概念草图记录 {name} 格式无效", name=jf.parent.name))
             if state.get("state") == "generating":
-                state = _load(store, jf.parent)
+                state = _load(jf.parent)
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as exc:
@@ -249,20 +235,17 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     return out
 
 
-def _candidate(state: dict[str, Any], source: str, model: dict[str, Any], late: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A new candidate of the current round. `late`: the earlier request it answers, with the words of its own round."""
+def _candidate(state: dict[str, Any], source: str, model: dict[str, Any]) -> dict[str, Any]:
+    """A new candidate of the current round."""
     ident = _next_candidate_id(state)
-    entry, prompt = (state["rounds"][late["entry"]], late["text"]) if late else (state["rounds"][-1], state["prompt"])
-    return {"id": ident, "file": f"{ident}.png", "source": source, "round": entry["round"], "createdAt": time.time(),
-            "prompt": prompt, "model": model.get("model") or None, "channelName": model.get("channelName") or None, "check": None}
+    return {"id": ident, "file": f"{ident}.png", "source": source, "round": state["rounds"][-1]["round"], "createdAt": time.time(),
+            "prompt": state["prompt"], "model": model.get("model") or None, "channelName": model.get("channelName") or None, "check": None}
 
 
-def _add(state: dict[str, Any], candidate: dict[str, Any], late: dict[str, Any] | None = None) -> None:
+def _add(state: dict[str, Any], candidate: dict[str, Any]) -> None:
     state["candidates"].append(candidate)
-    state["rounds"][late["entry"] if late else -1]["candidateIds"].append(candidate["id"])
-    state.update(selectedCandidateId=candidate["id"], channelMessage=None, updatedAt=time.time())
-    if not late:
-        state["declineNote"] = ""
+    state["rounds"][-1]["candidateIds"].append(candidate["id"])
+    state.update(selectedCandidateId=candidate["id"], channelMessage=None, declineNote="", updatedAt=time.time())
 
 
 def _need_room(state: dict[str, Any], round_num: int, count: int) -> None:
@@ -285,39 +268,30 @@ def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, no
     state["rounds"].append({"round": round_num, "at": time.time(), "action": action, "note": note, "candidateIds": []})
 
 
-def _draw(store: Store, folder: Path, state: dict[str, Any], channel: dict[str, Any], count: int) -> None:
+def _draw(store: Store, folder: Path, state: dict[str, Any], count: int) -> None:
     """`count` candidates from the image channel, each kept as it arrives. Without a picture the draft waits for the person
-    and says why; a request whose outcome is unknown is never repeated by itself. A picture that Flow still has for other
-    words is paid for: it is fetched first and kept with the round that asked for it, and does not answer this one."""
+    and says why."""
     refs = [folder / state["sourceImage"]] if state["sourceImage"] else []
-    project = projects.owner(store, "concept_draft", state["id"])
-
-    def record(asked: dict[str, Any] | None, _drawn: bool) -> None:
-        state.update(asked=asked and {"entry": len(state["rounds"]) - 1, **asked}, updatedAt=time.time())
-        _save(folder, state)
-
-    state.update(state="generating", drawError="", toDraw=count)
+    state.update(state="generating", drawError="", toDraw=count, updatedAt=time.time())
+    _save(folder, state)
     try:
         while state["toDraw"]:
-            asked = state.get("asked")
-            late = asked if asked and asked["text"] != state["prompt"] and picture_request.standing(store, asked) == "open" else None
-            row = _candidate(state, "image_channel", {}, late)
+            try:
+                drawn = media.configured_image(store, state["prompt"], refs, task=state["id"])
+            except Exception as exc:
+                raise media.not_drawn(exc, _failed) from exc
+            row = _candidate(state, "image_channel", drawn)
             picture = folder / row["file"]
-            drawn = picture_request.draw(store, channel, state["prompt"], refs, picture, asked, record,
-                                         project=project, failed=_failed, unanswered=_unanswered)
+            picture.write_bytes(drawn["imageBytes"])
             try:
                 _as_png(picture, picture)
             except (OSError, ValueError, SyntaxError) as exc:
                 picture.unlink()
                 raise Problem(502, _failed(tr("图像模型返回的图片不能用"))) from exc
-            row.update(model=drawn.get("model") or None, channelName=drawn.get("channelName") or None)
-            _add(state, row, late)
-            if not late:
-                state["toDraw"] -= 1
+            _add(state, row)
+            state["toDraw"] -= 1
             _save(folder, state)
             row["check"] = _checked(store, picture, drawn)
-            if late:
-                _need_room(state, _current_round(state), state["toDraw"])
     except Exception as exc:
         state["drawError"] = str(exc) or type(exc).__name__
         if isinstance(exc, Problem):
@@ -392,7 +366,7 @@ def propose(
     channel = None if pictures else _channel_configured(store)
     folder = _folder(store, draft_id) if draft_id else _create(store, redraw_from=redraw_from, source_job_id=source_job_id, turn_id=turn_id)
 
-    with _working(store, folder) as state:
+    with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("该概念图草稿已确认并开始建模，请新建草稿"))
         state.update({key: value for key, value in given.items() if value})
@@ -405,12 +379,10 @@ def propose(
                 row["check"] = concept_guide.check(folder / row["file"], store=store)
                 _add(state, row)
             state["drawError"] = ""
-            if _undecided(state):
-                state["asked"] = None  # there is a picture now, so nobody has to decide about the lost one
         elif channel is None:
             state["channelMessage"] = tr("当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。")
         else:
-            _draw(store, folder, state, channel, count)
+            _draw(store, folder, state, count)
         state.update(state="waiting", updatedAt=time.time())
         _save(folder, state)
         return _project_for_ui(store, state, include_paths=True)
@@ -434,7 +406,7 @@ def approve(
     from . import single_asset
 
     folder = _folder(store, draft_id)
-    with _working(store, folder) as state:
+    with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("该概念图草稿已经确认过了"))
         candidates = state.get("candidates") or []
@@ -489,7 +461,7 @@ def approve(
 def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
     """User declines the current candidates with feedback; draft stays open for the agent's next round."""
     folder = _folder(store, draft_id)
-    with _working(store, folder) as state:
+    with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("已确认开始建模的草稿不能再退回"))
         clean_note = str(note or "").strip()[:1000]
@@ -513,22 +485,18 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
         return _project_for_ui(store, state, include_paths=False)
 
 
-def another(store: Store, draft_id: str, *, notes: str | None = None, lost: str | None = None) -> dict[str, Any]:
-    """User asks for one more candidate in the current round (capped at 4 per round). `lost` is the `lostPicture` their screen
-    tells them about: they agree to pay for another one."""
-    channel = _channel_configured(store)
-    if channel is None:
+def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[str, Any]:
+    """User asks for one more candidate in the current round (capped at 4 per round)."""
+    if _channel_configured(store) is None:
         raise Problem(
             422,
             tr("未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。"),
             code="IMAGE_GEN_NOT_CONFIGURED",
         )
     folder = _folder(store, draft_id)
-    with _working(store, folder) as state:
+    with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("已确认开始建模的草稿不能再追加候选图"))
         _begin(store, folder, state, action="another", note=str(notes or "").strip()[:1000] or state["notes"], count=1)
-        if _undecided(state) and state["asked"]["task"] == lost:
-            state["asked"] = None
-        _draw(store, folder, state, channel, 1)
+        _draw(store, folder, state, 1)
         return _project_for_ui(store, state, include_paths=False)

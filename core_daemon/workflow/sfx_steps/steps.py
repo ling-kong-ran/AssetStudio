@@ -678,11 +678,7 @@ def synthesize(state: State) -> dict[str, Any]:
             ensure_ascii=False,
         )
         once_key = f"sfx_synth:{hashlib.sha256(once_payload.encode('utf-8')).hexdigest()[:20]}"
-        try:
-            res = ctx.once(once_key, _run_synthesize)
-        except gates.Unsure:
-            res = _run_synthesize()
-            ctx.records.once_done(ctx.run_id, once_key, res)
+        res = ctx.kept(once_key, _run_synthesize)
     else:
         res = _run_synthesize()
 
@@ -796,12 +792,7 @@ def _run_judge_once(ctx: Any, judge: Any, variants: list[dict[str, Any]], want: 
         return sfx_judge.listen(judge, cands, want)
 
     ctx.tool("sfx_judge", f"{len(variants)} variants (round {round_no})")
-    try:
-        return ctx.once(once_key, _invoke)
-    except gates.Unsure:
-        scores = _invoke()
-        ctx.records.once_done(ctx.run_id, once_key, scores)
-        return scores
+    return ctx.kept(once_key, _invoke)
 
 
 def audition(state: State) -> dict[str, Any]:

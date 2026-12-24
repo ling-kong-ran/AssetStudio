@@ -55,9 +55,9 @@ class Channel:
     def generate(self, store, prompt, refs, **kwargs):
         self.prompts.append(prompt)
         picture = self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0]
-        if isinstance(picture, Exception):
+        if isinstance(picture, BaseException):
             raise picture
-        return {"imageBytes": picture, "channelName": "fake", "model": "fake"}
+        return {"source": "byok", "imageBytes": picture, "channelName": "fake", "model": "fake"}
 
 
 def no_channel(monkeypatch):
@@ -135,8 +135,8 @@ def test_cli_receives_only_this_parts_feedback_plus_common_note(store, concept, 
     monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: ("codex", "mock"))
     calls = []
 
-    def draws(ctx, prompt, refs, task):
-        calls.append((prompt, refs, task))
+    def draws(ctx, prompt, refs):
+        calls.append((prompt, refs))
         target = ctx.new_dir() / "sheet.png"
         target.write_bytes(fake_sheet_png(SIZE))
         return target
@@ -198,7 +198,7 @@ def test_draw_keeps_complex_tiny_online_and_reviewed_parts(store, concept, monke
     assert len(channel.prompts) == 1 and not update["sheet"].get("direct")
 
 
-def test_a_drawn_sheet_is_not_paid_for_again_when_the_step_runs_again(store, concept, monkeypatch):
+def test_a_drawn_sheet_is_used_again_when_the_step_runs_again(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
@@ -228,19 +228,17 @@ def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, conce
     assert len(channel.prompts) == 2
 
 
-def test_a_drawing_with_an_unknown_outcome_is_put_to_the_person_and_never_counts_as_a_sheet(store, concept, monkeypatch):
-    channel = Channel(monkeypatch, [TimeoutError("cut off"), fake_sheet_png(SIZE)])
-    asked = ask(monkeypatch, "approve")
+@pytest.mark.parametrize("ending", [TimeoutError("cut off"), KeyboardInterrupt("cut off")], ids=repr)
+def test_a_drawing_that_was_cut_off_is_asked_for_again_without_a_question(store, concept, monkeypatch, ending):
+    channel = Channel(monkeypatch, [ending, ending, fake_sheet_png(SIZE)])
+    asked = ask(monkeypatch)
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
-        with pytest.raises(TimeoutError):
-            sheets.draw(state)
-        assert not asked
+        for _ in range(2):
+            with pytest.raises(type(ending), match="cut off"):
+                sheets.draw(state)
         update = sheets.draw(state)
-    (question,) = asked
-    assert question["personOnly"] and "可能已经计费" in question["summary"] and "Tower" in question["summary"]
-    assert [o["action"] for o in question["options"]] == ["approve", "abort"]
-    assert Path(update["sheet"]["path"]).is_file() and len(channel.prompts) == 2
+    assert not asked and Path(update["sheet"]["path"]).is_file() and len(channel.prompts) == 3
 
 
 def test_nobody_to_draw_stops_the_part_and_makes_no_sheet(store, concept, monkeypatch):
@@ -311,8 +309,8 @@ def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, mo
     monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli, "mock"))
     calls = []
 
-    def draws(ctx, prompt, refs, task):
-        calls.append((prompt, refs, task))
+    def draws(ctx, prompt, refs):
+        calls.append((prompt, refs))
         target = ctx.new_dir() / "sheet.png"
         target.write_bytes(fake_sheet_png(SIZE))
         return target
@@ -323,7 +321,7 @@ def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, mo
                               "sheet": {"feedback": "fix the door"}, "round": 1})
     assert len(calls) == 1 and "fix the door" in calls[0][0]
     assert calls[0][1][0] == Path(concept) and len(calls[0][1]) == 2
-    assert calls[0][2] == "sheet:tower:2:0"
+    assert sheets.media.made(ctx, "sheet:tower:2:0") is not None
     assert update["sheet"]["check"]["ok"] is True
     assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
     assert sheets.route_draw(update) is None

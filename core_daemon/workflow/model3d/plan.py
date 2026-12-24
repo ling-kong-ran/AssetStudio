@@ -167,16 +167,17 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     # Of this execution: running the step again is how the person gets another concept.
     task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
-    nobody = media.image_route(ctx.store, cli=state.get("cli")) == pictures.NOBODY and media.made(ctx, task) is None
+    drawer = media.image_route(ctx.store, cli=state.get("cli"))
+    nobody = drawer == pictures.NOBODY and media.made(ctx, task) is None
     # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
     if not ctx.marked(asked) and (ctx.unattended() or not nobody):
-        channel = pictures.settled(ctx, [task], Problem(
-            422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"), code="WORKFLOW_NO_CONCEPT",
-        ), lambda _: tr("概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。"), cli=state.get("cli"))
+        if nobody:
+            raise Problem(422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
+                          code="WORKFLOW_NO_CONCEPT")
         drawn = media.image(ctx, (
             f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
             "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-        ), [], task, channel=channel)
+        ), [], task, channel=drawer)
         media.tell(ctx, task, drawn.get("warning"))
         return save_concept(Path(drawn["path"]), folder)
     ctx.mark(asked)

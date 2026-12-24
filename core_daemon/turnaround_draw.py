@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import ai_keys, media, picture_request
+from . import ai_keys, media
 from .i18n import tr
 from .store import Problem
 
@@ -66,20 +66,19 @@ def require(store, text=nobody) -> dict:
     return channel
 
 
-def unanswered(reason) -> str:
-    return tr("画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。", reason=reason)
-
-
 def _failed(reason) -> str:
     return tr("四视图没有画出来：{reason}", reason=reason)
 
-def draw(store, concept, text, out, asked, record, *, project, unanswered=unanswered) -> str | None:
-    """Have the configured channel draw the sheet to `out`, see `picture_request.draw`. Returns what a person should know
-    about it: that it came out smaller than asked for."""
-    channel = require(store)
-    drawn = picture_request.draw(store, channel, text, [concept], out, asked, record, project=project,
-                                 failed=_failed, unanswered=unanswered)
+
+def draw(store, concept, text, out, *, task) -> dict:
+    """Have the configured channel draw the sheet to `out`, for `task` (see `media.configured_image`, whose answer it
+    returns). A picture that cannot be used is an error too, but stays in `out`."""
+    require(store)
+    try:
+        drawn = media.configured_image(store, text, [Path(concept)], task=task)
+    except Exception as exc:
+        raise media.not_drawn(exc, _failed) from exc
+    Path(out).write_bytes(drawn["imageBytes"])
     if not _usable(out, concept):
-        Path(out).unlink()
         raise Problem(502, _failed(tr("图像模型返回的图片不能用")))
-    return drawn.get("warning")
+    return drawn

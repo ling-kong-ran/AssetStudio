@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import threading
 import types
-import urllib.error
 
 import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, ai_keys, blender, media, sfx_layering
+from core_daemon import agent_model_jobs, ai_keys, blender, sfx_layering
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import applied_edits, gates
+from core_daemon.workflow import applied_edits
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.motion_steps import steps as motion_steps
 from core_daemon.workflow.records import Records
@@ -33,68 +32,31 @@ def ctx(store):
     """A run context whose once-records are the real ones."""
     with run_context(store) as ctx:
         ctx.records = Records(store)
-        ctx.once = types.MethodType(RunCtx.once, ctx)
+        ctx.once, ctx.kept = (types.MethodType(method, ctx) for method in (RunCtx.once, RunCtx.kept))
         yield ctx
 
 
-# ------------------------------------------------------------- paid requests
+# ------------------------------------------------------------- results that are kept
 
-REFUSED = [Problem(401, "key"), Problem(429, "limit"), ConnectionRefusedError("off"),
-           urllib.error.URLError(ConnectionRefusedError("off"))]
-UNKNOWN = [Problem(504, "gateway"), Problem(408, "timeout"), TimeoutError("slow"),
-           urllib.error.URLError(TimeoutError("slow"))]
-
-
-@pytest.fixture
-def channel(monkeypatch):
-    cfg = {"id": "one", "name": "one", "protocol": "openai", "baseUrl": "local", "apiKey": "x", "model": "m"}
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: cfg)
-    answers = []
-
-    def draw(**kwargs):
-        answer = answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return {"imageBase64": "data:image/png;base64,QUJD", "model": "m"}
-
-    monkeypatch.setattr(ai_keys, "generate_image_direct", draw)
-    return answers
-
-
-def ask(ctx):
-    return media.once(ctx, "k", lambda: media.configured_image(ctx.store, "p")["model"])
-
-
-@pytest.mark.parametrize("failure", REFUSED, ids=repr)
-def test_a_refused_picture_request_can_be_sent_again(ctx, channel, failure):
-    channel += [failure, "ok"]
-    with pytest.raises(type(failure)):
-        ask(ctx)
-    assert ask(ctx) == "m" and not channel
-
-
-@pytest.mark.parametrize("failure", UNKNOWN, ids=repr)
-def test_a_picture_request_with_an_unknown_end_is_never_paid_twice(ctx, channel, failure):
-    channel += [failure, "ok"]
-    with pytest.raises(type(failure)):
-        ask(ctx)
-    with pytest.raises(gates.Unsure):
-        ask(ctx)
-    assert channel == ["ok"]
-
-
-def test_a_failure_after_the_picture_arrived_stays_unresolved(ctx, channel):
-    channel += ["ok", "ok"]
+@pytest.mark.parametrize("ending", [Problem(504, "gateway"), TimeoutError("slow"), KeyboardInterrupt()], ids=repr)
+def test_a_try_without_a_result_runs_again_and_a_result_is_kept(ctx, ending):
+    endings = [ending, ending]
 
     def action():
-        media.configured_image(ctx.store, "p")
-        raise Problem(422, "the picture cannot be used")
+        if endings:
+            raise endings.pop()
+        return {"made": True}
 
-    with pytest.raises(Problem):
-        media.once(ctx, "k", action)
-    with pytest.raises(gates.Unsure):
-        media.once(ctx, "k", action)
-    assert channel == ["ok"]
+    for _ in range(2):
+        with pytest.raises(type(ending)):
+            ctx.kept("k", action)
+    assert ctx.kept("k", action) == {"made": True}
+    assert ctx.kept("k", lambda: pytest.fail("it is there already")) == {"made": True}
+
+
+def test_what_an_earlier_version_began_and_never_finished_runs_again(ctx):
+    ctx.records.once_begin(ctx.run_id, "k")
+    assert ctx.kept("k", lambda: "made") == "made"
 
 
 # ------------------------------------------------------------- rollback
@@ -127,7 +89,7 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
 
 
 def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monkeypatch):
-    """The model is paid once, however often what follows it has to be tried."""
+    """The model is asked once, however often what follows it has to be tried."""
     from core_daemon import planner, sfx_engine
 
     asked, made = [], []

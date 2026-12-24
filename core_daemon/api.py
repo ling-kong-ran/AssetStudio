@@ -97,7 +97,6 @@ class ConceptDraftDeclineRequest(RequestBody):
 
 class ConceptDraftAnotherRequest(RequestBody):
     notes: str | None = Field(default=None, max_length=1000)
-    lostPicture: str | None = None  # of the draft on the screen: a person who read that a retry may be charged again agrees to it
 
 
 _LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
@@ -649,7 +648,7 @@ def create_app(
         """User-only route: request one additional candidate in the current round (max 4)."""
         from . import concept_drafts
         req = body or ConceptDraftAnotherRequest()
-        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes, lost=req.lostPicture)
+        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes)
         return {"ok": True, "draft": draft}
 
     @app.post("/mcp/config", dependencies=auth)

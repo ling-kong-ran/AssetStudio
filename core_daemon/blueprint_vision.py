@@ -1820,7 +1820,7 @@ def _call_byok_vlm_critic(
     critic_model: str | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Tier 1: the reviewer with an API key: the vision channel, else the active dialogue model, else a key from the environment.
-    Only one is asked, since every request may be billed."""
+    Only that one is asked: when it does not answer, nobody takes its place."""
     import base64
     import json
     import os

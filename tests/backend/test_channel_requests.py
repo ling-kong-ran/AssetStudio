@@ -496,7 +496,7 @@ def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp
 ], ids=["timeout", "refused"])
 @pytest.mark.parametrize("vision", [True, False])
 def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, reviewer, tmp_path, monkeypatch, vision, fails, reason):
-    """Every request may be billed: nobody else is asked after a failure, not even with a key in the environment."""
+    """Only the reviewer that is set up gives the score: nobody else is asked after a failure, not even with a key in the environment."""
     monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
     for name in ("openai", "gemini", "anthropic"):  # the last one is the active dialogue model
         add(store, "earlier", name)

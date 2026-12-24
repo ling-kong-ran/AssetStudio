@@ -23,7 +23,7 @@ class FakeStore:
 
 class FakeCtx:
     """What `gates.context()` gives a node, with the effects kept for the test to look at. `receipts` gives it the real
-    record of what was already done (and paid for)."""
+    record of what was already done."""
 
     def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2, receipts: bool = False):
         self.store = store
@@ -44,8 +44,8 @@ class FakeCtx:
         self.receipts = receipts
         if receipts:
             self.records = Records(store)
-            self.once, self.mark, self.marked = (
-                functools.partial(method, self) for method in (RunCtx.once, RunCtx.mark, RunCtx.marked))
+            self.once, self.kept, self.mark, self.marked = (
+                functools.partial(method, self) for method in (RunCtx.once, RunCtx.kept, RunCtx.mark, RunCtx.marked))
 
     def check_cancelled(self) -> None:
         pass
@@ -92,6 +92,8 @@ class FakeCtx:
 
     def once(self, key: str, action: Callable[[], Any]) -> Any:
         return action()
+
+    kept = once
 
 
 @contextlib.contextmanager

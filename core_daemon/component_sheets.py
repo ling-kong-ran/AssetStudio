@@ -237,9 +237,10 @@ def sheet_prompt(prompt, *, has_draft=False, isolate_only=False, top_front="left
     return prefix + prompt
 
 
-def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, redraw_views=None,
+def _redraw_via_channel(store, src, out, prompt, seed, *, draft=None, redraw_views=None,
                         redraw_boxes=None, isolate=None, top_front="left"):
-    """Draws the sheet into `out`. Returns what `media` says about a picture that came out smaller than asked for."""
+    """Draws the sheet into `out`. Returns the channel that drew it, with what `media` says about a picture that came out
+    smaller than asked for as `warning`."""
     from .media import configured_image
 
     t0 = time.monotonic()
@@ -260,6 +261,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
     elif draft is not None:
         refs.append(Path(draft))
 
+    backend = resolve_image_backend(store)  # it may have changed since the sheet was queued
     res = configured_image(
         store,
         sheet_prompt(prompt, has_draft=draft is not None, top_front=top_front),
@@ -286,7 +288,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
     events = [json.dumps({"stage": "sampling"}) for _ in range(calls)]
     events.append(json.dumps({"stage": "complete", "elapsed": elapsed, "model": backend["model"], "seed": seed}))
     log_path.write_text("\n".join(events) + "\n", encoding="utf-8")
-    return res.get("warning") or smaller
+    return {**backend, "warning": res.get("warning") or smaller}
 
 
 def _vector(value, key):
@@ -883,17 +885,14 @@ def _check_locked_views(draft, out, selected, boxes=None):
     return issues
 
 
-def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=None, backend=None):
+def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=None):
     description, details, seed = (
         spec["description"],
         spec["details"],
         spec.get("seed", 42),
     )
-    if backend is None:
+    if resolve_image_backend(store) is None:
         raise Problem(422, tr("没有可用的图像模型。请在「AI 渠道」配置图像模型（图像 API Key 或生图 MCP 扩展），或由 Agent 用自己的出图工具画好每件的四视图，通过 sheet_path 传入。组件生成已停止，不会裁图或绕过生图通道。"))
-    src_kind = backend["source"]
-    model_name = backend["model"]
-
     prompt = (
         description.strip() + "。逐项保留这些可见细节：" + "、".join(details) + "。"
     )
@@ -939,25 +938,25 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("修订所依据的生成图已被外部修改，请从整图重新生成"))
             if selected:
-                smaller = _redraw_via_channel(
-                    store, backend, source, out, prompt, seed,
+                drawn = _redraw_via_channel(
+                    store, source, out, prompt, seed,
                     draft=draft, redraw_views=selected, redraw_boxes=spec.get("redraw_boxes"), **orientation,
                 )
                 edge_issues = _check_locked_views(draft, out, selected, spec.get("redraw_boxes"))
             else:
-                smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, draft=draft, **orientation)
+                drawn = _redraw_via_channel(store, source, out, prompt, seed, draft=draft, **orientation)
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("生成过程中上版参考被修改，请重新生成"))
         elif spec.get("isolate_first"):
             iso_desc = description.strip() + "，" + "、".join(details)
-            smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, isolate=iso_desc, **orientation)
+            drawn = _redraw_via_channel(store, source, out, prompt, seed, isolate=iso_desc, **orientation)
             portrait = out.with_name("isolation.png")
             if not portrait.is_file() or file_digest(portrait) in {source_sha, file_digest(out)}:
                 raise ValueError(tr("独立特写缺失或重复，请重新生成"))
             item["isolationPath"] = str(portrait)
             guidance["isolationSha256"] = file_digest(portrait)
         else:
-            smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, **orientation)
+            drawn = _redraw_via_channel(store, source, out, prompt, seed, **orientation)
         if file_digest(source) != source_sha:
             raise ValueError(tr("生成期间原图已变化，请重建参考集"))
         check = _sheet_check(out, views, radial, spec.get("size_y_up"), spec.get("landmarks"), top_front=top_front)
@@ -995,7 +994,7 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             first_sha = file_digest(first)
             prior = {
                 "sheetSha256": first_sha,
-                "views": {k: {"source": src_kind, "seed": seed, "sheetSha256": first_sha} for k in VIEWS},
+                "views": {k: {"source": drawn["source"], "seed": seed, "sheetSha256": first_sha} for k in VIEWS},
             }
             selected = retry_views
             guidance.update(draftSha256=first_sha, redrawViews=selected, autoCorrection=True)
@@ -1021,8 +1020,8 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             )
     if edge_issues:
         check["repairEdges"] = edge_issues
-    if smaller:
-        item["warnings"].append(smaller)
+    if drawn["warning"]:
+        item["warnings"].append(drawn["warning"])
     if check["requiresRegeneration"]:
         item["warnings"].append(tr("{reason}，需重新生成对应视角", reason=_failure_reason(check)))
     for key, row in check.get("radialCounts", {}).items():
@@ -1031,6 +1030,7 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
                 tr("{view}无法可靠计数，需核对是否有 {expected} 个重复单元", view=_ortho_label(key), expected=row["expected"])
             )
     digest = file_digest(out)
+    src_kind, model_name = drawn["source"], drawn["model"]
     gen_meta = dict(
         model=model_name,
         description=description,
@@ -1106,7 +1106,7 @@ def _ingest_agent_sheet(item, spec, source_sha, views, out):
     item["warnings"].append(tr("Agent 生图工具生成，遮挡面为推断。请逐件核对数量、方向、材质和细节"))
 
 
-def _make(folder, spec, views, source_sha, rows, prior, *, store=None, backend=None):
+def _make(folder, spec, views, source_sha, rows, prior, *, store=None):
     key = spec["id"]
     dest = folder / "parts" / key
     dest.mkdir(parents=True, exist_ok=False)
@@ -1168,7 +1168,7 @@ def _make(folder, spec, views, source_sha, rows, prior, *, store=None, backend=N
     elif "sheet_path" in spec:
         _ingest_agent_sheet(item, spec, source_sha, views, out)
     else:
-        _generate_sheet(item, spec, source, source_sha, views, out, prior, store=store, backend=backend)
+        _generate_sheet(item, spec, source, source_sha, views, out, prior, store=store)
     for field, prop in (
         ("centerYUp", "center_y_up"),
         ("sizeYUp", "size_y_up"),
@@ -1312,7 +1312,7 @@ def _inherited_usage(store, parent):
     return result
 
 
-def _generate_rows(folder, data, views, keep, *, store=None, backend=None):
+def _generate_rows(folder, data, views, keep, *, store=None):
     rows = data["components"]
     plan = data["generationPlan"]
     # Checkpoint reused sheets before starting slow generation, even when the
@@ -1327,7 +1327,7 @@ def _generate_rows(folder, data, views, keep, *, store=None, backend=None):
         try:
             row = _make(
                 folder, spec, views, data["sourceSha256"], rows, keep.get(spec["id"]),
-                store=store, backend=backend,
+                store=store,
             )
             is_alias = bool(row.get("mirrorOf") or row.get("instanceOf"))
             if (
@@ -1392,9 +1392,9 @@ def _interrupt(folder, data, message):
     _finish(folder, data)
 
 
-def _generate(folder, data, views, keep, store=None, backend=None):
+def _generate(folder, data, views, keep, store=None):
     try:
-        _generate_rows(folder, data, views, keep, store=store, backend=backend)
+        _generate_rows(folder, data, views, keep, store=store)
         _finish(folder, data, review=True, store=store)
     except Exception as exc:  # noqa: BLE001 - background exceptions must reach the polling client
         _interrupt(folder, data, tr("生成任务中断，{reason}", reason=exc))
@@ -1703,16 +1703,16 @@ def component_views(
         if not data["imageRedrawAvailable"]:
             # Fail fast with a per-component diagnostic while keeping valid
             # items in a mixed revision immediately available for inspection.
-            return _generate(folder, data, views, keep, store=store, backend=backend)
+            return _generate(folder, data, views, keep, store=store)
         snapshot = deepcopy(_summary(data))
         try:
             from . import projects
             locale = current_locale()
             ctx = projects.copy_project_context(store)
-            future = _QUEUE.submit(ctx.run, _in_locale, locale, _generate, folder, data, views, keep, store, backend)
+            future = _QUEUE.submit(ctx.run, _in_locale, locale, _generate, folder, data, views, keep, store)
         except RuntimeError as exc:
             _interrupt(folder, data, tr("生成任务未能加入队列，{reason}", reason=exc))
             return _summary(data)
         future.add_done_callback(lambda done: _in_locale(locale, _queue_done, done, folder, data))
         return snapshot
-    return _generate(folder, data, views, keep, store=store, backend=backend)
+    return _generate(folder, data, views, keep, store=store)

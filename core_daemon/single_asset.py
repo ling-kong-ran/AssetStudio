@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image
 
-from . import concept_guide, picture_request, shared_files
+from . import concept_guide, shared_files
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, file_digest
@@ -365,27 +365,8 @@ def review_again(public):
             "runs the review again without a preview. If it still cannot run, stop and tell the user the reason.")
 
 
-def lost_sheet(store, state):
-    """The request for a sheet that may have been charged without an answer: its id and what the person reads, or None. The
-    retry of a person who read it agrees to pay for the next one."""
-    from .turnaround_draw import unanswered
-
-    asked = state["turnaround"].get("asked")
-    if state["stage"] == "completed" or not (reason := picture_request.undecided(store, asked)):
-        return None
-    return asked["task"], unanswered(reason)
-
-
-def waiting_for(store, state, undrawn):
+def waiting_for(state, undrawn):
     """What the person has to know before the job can go on, or None. `undrawn()` says why nobody draws views here."""
-    lost = lost_sheet(store, state)
-    if lost and state["turnaround"]["status"] != "ready":
-        return lost[1]  # that is why there are no drawings
-    return "\n\n".join(filter(None, (lacks(state, undrawn), lost and lost[1]))) or None
-
-
-def lacks(state, undrawn):
-    """What the job cannot go on without, apart from a decision about a lost sheet, or None."""
     from .model_critic import localize_reason
 
     if state["stage"] == "completed":
@@ -397,22 +378,6 @@ def lacks(state, undrawn):
         return tr("第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
                   revision=row["revision"], reason=localize_reason(row["check"]["review"]["reason"]))
     return None
-
-
-def _write_off(block):
-    """Nobody waits for the lost sheet any more. It may have been charged, so it counts with the next one."""
-    block["asked"] = None
-    block["lost"] = block.get("lost", 0) + 1
-
-
-def consent(store, key, lost):
-    """The person retries after reading that the sheet of the request `lost` is drawn, and charged, once more."""
-    root = _folder(store, key)
-    with _editing(root) as state:
-        block = state["turnaround"]
-        if (block.get("asked") or {}).get("task") == lost:
-            _write_off(block)
-            _save(root, state)
 
 
 def reopen(store, key):
@@ -610,7 +575,7 @@ def _refuse_repeats(concept, images):
 
 
 def _views(store, root, state, p):
-    from . import projects, turnaround, turnaround_draw
+    from . import turnaround, turnaround_draw
 
     _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "notes", "size"))
     sources = [k for k in ("sheet_path", "images", "generate", "swap_front_rear") if p.get(k)]
@@ -619,7 +584,7 @@ def _views(store, root, state, p):
     notes = p.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 600:
         raise Problem(422, "notes is up to 600 characters of design guidance for the image model")
-    sheet, images, crops, source, warning, late = None, None, None, "provided", None, False
+    sheet, images, crops, source, warning = None, None, None, "provided", None
     usage = state["usage"]
     block = state["turnaround"]
     block.pop("problem", None)
@@ -636,29 +601,18 @@ def _views(store, root, state, p):
         if usage["imageCalls"] >= state["maxImageCalls"]:
             raise Problem(409, "Image budget exhausted. Use the sheet you have or pass your own sheet_path.")
         sheet = root / f"sheet-{usage['imageCalls'] + 1}.png"
-        text = turnaround.prompt(block["background"], notes)
-        asked = block.get("asked")
-        # Flow still has the sheet of an earlier call with other words. It is paid for, so it is fetched and registered first.
-        late = bool(asked) and asked["text"] != text and picture_request.standing(store, asked) == "open"
-
-        def record(asked, drawn):
-            # A refused request leaves the budget as it was. One that was lost counts when its repeat may be charged too.
-            block["asked"] = asked
-            usage["imageCalls"] += drawn
-            if drawn or asked and asked.get("reason"):
-                usage["imageCalls"] += block.pop("lost", 0)
-            _save(root, state)
-
+        _save(root, state)  # when this is cut off, the reason of an earlier failure is not the one to read
         start = time.monotonic()
         try:
-            warning = turnaround_draw.draw(store, root / "concept.png", text, sheet, asked, record,
-                                           project=projects.owner(store, "single_asset", state["id"]))
+            warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
+                                           task=state["id"]).get("warning")
             source = "generated_channel"
         except Problem as exc:
             if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown
                 block["problem"] = str(exc)
             raise
         finally:
+            usage["imageCalls"] += sheet.is_file()  # a request that brought no picture leaves the budget as it was
             usage["imageSeconds"] = round(usage["imageSeconds"] + time.monotonic() - start, 2)
             _save(root, state)
     elif p.get("sheet_path"):
@@ -684,8 +638,6 @@ def _views(store, root, state, p):
         before = block["consistency"].get("repairs", [])
         result["consistency"]["repairs"] = ([name for name in before if name != "front_rear_swapped"]
                                             if "front_rear_swapped" in before else [*before, "front_rear_swapped"])
-    if not crops and picture_request.undecided(store, block.get("asked")):
-        _write_off(block)  # there are new drawings, so nobody has to decide about the lost ones
     state["turnaround"] = {
         **block,
         **result,
@@ -696,8 +648,6 @@ def _views(store, root, state, p):
         "provenance": "Inferred views. They guide construction and texture, they are not observations.",
     }
     _save(root, state)
-    if late:
-        _views(store, root, state, p)  # now the sheet this call asks for
 
 
 def _structure(glb, inventory):

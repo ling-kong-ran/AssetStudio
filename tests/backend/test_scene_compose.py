@@ -237,7 +237,7 @@ def test_an_effect_that_cannot_be_opened_stops_the_scene_before_another_one_is_p
     mine = _drawn_design("star")
     own = {"id": "own", "assetId": "own", **{key: mine[key] for key in ("name", "category", "color")}, "vfx": mine["graph"]}
     named = {"assetId": "forest_fireflies", "name": "Fireflies"}
-    for items in ([{"prompt": "x"}, named], [own, named]):  # a design to pay for, a picture to pay for
+    for items in ([{"prompt": "x"}, named], [own, named]):  # a design to make, a picture to draw
         with pytest.raises(Problem) as stopped:
             compose_scene(studio.store, {"items": items})
         assert stopped.value.code == "AUTH_REQUIRED" and stopped.value.status == 401 and "Fireflies" in str(stopped.value)
@@ -631,7 +631,7 @@ def test_nothing_is_designed_while_a_design_that_is_there_already_cannot_be_fini
             compose_scene(studio.store, {"items": [{"prompt": "x"}, own], **({"target": target} if target else {})})
         assert stopped.value.code == code and not studio.planned and not studio.drawn
 
-    # Without a picture to pay for and without a bundle the scene is made, and says what this computer cannot show.
+    # Without a picture to draw and without a bundle the scene is made, and says what this computer cannot show.
     for items in ([steam], [{**steam, "id": "again"}, {"prompt": "x"}]):
         made = compose_scene(studio.store, {"items": items})
         assert [(note["status"], note["code"]) for note in made["effects"]] == [("unsimulated", "VFX_GAS_NO_CARD")]

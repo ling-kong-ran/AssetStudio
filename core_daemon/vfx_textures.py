@@ -147,8 +147,7 @@ def too_small(drawn: dict, width: int, height: int) -> str | None:
     return drawn.get("warning") if max(width, height) < PATTERN_SIDE else None
 
 
-def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None, media_task: str | None = None,
-                         reference_paths: tuple[Path, ...] = (), channel: str | None = None) -> dict:
+def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None) -> dict:
     from . import media as shared_media
     from .planner import PlannerValidationError, validate_prompt
 
@@ -156,7 +155,7 @@ def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = 
         prompt = validate_prompt(prompt)
     except PlannerValidationError as exc:
         raise Problem(422, exc.user_message) from exc
-    result = shared_media.configured_image(store, texture_prompt(prompt, grid or [1, 1]), reference_paths, task=media_task, expected=channel)
+    result = shared_media.configured_image(store, texture_prompt(prompt, grid or [1, 1]))
     png, width, height = process_texture_bytes(result["imageBytes"])
     texture = archive_texture_png(store, png, source=result["source"], prompt=prompt)
     if warning := too_small(result, width, height):

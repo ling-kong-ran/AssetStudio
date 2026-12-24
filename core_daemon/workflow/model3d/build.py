@@ -280,24 +280,21 @@ def _sessions(ctx: Any, cid: str, attempt: int) -> tuple[Path, list[Path]]:
     """The folder for this session and the earlier ones of the same attempt, oldest first.
 
     A node is run again from its start after a crash and nothing it wrote is in the state then, so every session
-    folder is recorded with `once` before the CLI starts. A crashed session is found again here and handed to the
-    new one as `resume_dir`.
+    folder is recorded before the CLI starts. A crashed session is found again here and handed to the new one as
+    `resume_dir`.
     """
-    prefix = f"shape-session:{cid}:{attempt}"
-    count = 0
-    while ctx.marked(f"{prefix}:{count}"):
-        count += 1
-    earlier = []
-    for index in range(count):
-        try:
-            earlier.append(Path(ctx.once(f"{prefix}:{index}", lambda: "")))
-        except gates.Unsure:
-            continue
-    earlier = [p for p in earlier if p.is_dir()]
+    known: list[Path] = []
+
+    def folder() -> Path:
+        return Path(ctx.kept(f"shape-session:{cid}:{attempt}:{len(known)}", lambda: str(ctx.new_dir())))
+
+    while ctx.marked(f"shape-session:{cid}:{attempt}:{len(known)}"):
+        known.append(folder())
+    earlier = [p for p in known if p.is_dir()]
     if (earlier and not ctx.marked(_gave_nothing(earlier[-1]))
             and any((earlier[-1] / f).is_file() for f in ("done.json", ".builds/latest.json"))):
         return earlier[-1], earlier[:-1]
-    return Path(ctx.once(f"{prefix}:{count}", lambda: str(ctx.new_dir()))), earlier
+    return folder(), earlier
 
 
 def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:

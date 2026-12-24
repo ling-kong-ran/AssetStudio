@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import shutil
 import sys
 from dataclasses import replace
@@ -237,7 +236,7 @@ def workflow(store, monkeypatch):
         gates.reset_context(token)
 
 
-def test_process_loss_after_intent_is_read_only_on_resume(store, workflow, monkeypatch):
+def test_a_request_that_was_cut_off_is_found_in_flow_by_the_next_try(store, workflow, monkeypatch):
     calls = []
     monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
 
@@ -254,7 +253,7 @@ def test_process_loss_after_intent_is_read_only_on_resume(store, workflow, monke
     second = provider.Receipt(store, REQ, "form0")
     assert second.read()["status"] == "intent"
     assert second.data["project"] == PROJECT
-    monkeypatch.setattr(editor, "prepare", lambda *a: pytest.fail("repeat order"))
+    monkeypatch.setattr(editor, "prepare", lambda *a: pytest.fail("Flow has the picture already"))
     monkeypatch.setattr(
         editor, "collect", lambda page, expected, req, path, *a, **k: shutil.copyfile(FIXTURE, path)
     )
@@ -264,20 +263,82 @@ def test_process_loss_after_intent_is_read_only_on_resume(store, workflow, monke
     assert third.existing().details == saved.details
     assert third.existing().image()["imageBase64"].startswith("data:image/png;base64,")
     saved.path.write_bytes(b"corrupt")
-    with pytest.raises(browser.FlowError, match="receipt_mismatch"):
-        third.existing()
+    assert third.existing() is None, "a file that was changed since is no result"
 
 
-def test_rejects_changed_request_or_account(store, workflow, monkeypatch):
-    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other")
-    receipt = provider.Receipt(store, REQ, "form0")
-    receipt.read()
-    with pytest.raises(browser.FlowError, match="account_changed"):
-        receipt.run_browser(None)
-    other = editor.MediaRequest("image", "different", "auto", "1:1", "1K")
-    with pytest.raises(browser.FlowError, match="request_changed"):
-        provider.Receipt(store, other, "form0").read()
-    assert provider.Receipt(store, other, "form1").read() == {}
+def test_other_words_are_another_request(store, workflow):
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1")
+    assert provider.Receipt(store, REQ, "form0").read()["intent"] == 1
+    assert provider.Receipt(store, replace(REQ, prompt="different"), "form0").read() == {}
+    assert provider.Receipt(store, REQ, "form1").read() == {}
+
+
+@pytest.fixture
+def flow_draws(monkeypatch):
+    """Flow makes whatever is submitted. `lost` has what became of the requests sent before."""
+    seen = SimpleNamespace(submitted=0, looked=[], lost=None)
+    monkeypatch.setattr(browser, "session", lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
+
+    def submit(page, expected, mark):
+        mark()
+        seen.submitted += 1
+
+    def collect(page, expected, req, path, *a, timeout, **k):
+        if not seen.submitted:
+            seen.looked.append(timeout)
+            if seen.lost:
+                raise browser.FlowError(seen.lost)
+        shutil.copyfile(FIXTURE, path)
+
+    monkeypatch.setattr(editor, "submit", submit)
+    monkeypatch.setattr(editor, "collect", collect)
+    return seen
+
+
+@pytest.mark.parametrize("in_a_run", [True, False])
+@pytest.mark.parametrize("lost", ["outcome_unknown", "generation_failed", "project_closed"])
+def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_draws, lost, in_a_run):
+    if not in_a_run:
+        gates.set_context(None)
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
+                                              selection={"credits": 0, "model": "nano-banana-3"})
+    flow_draws.lost = lost
+    made = provider.generate(store, REQ, "form0")
+    assert made.path.is_file() and flow_draws.submitted == 1
+    assert flow_draws.looked == [provider.LOOK_S], "a request of long ago is not waited for as long as a new one"
+
+
+def test_a_retry_with_another_account_draws_there(store, workflow, flow_draws):
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other",
+                                              selection={"credits": 0, "model": "nano-banana-3"})
+    assert provider.generate(store, REQ, "form0").path.is_file()
+    assert flow_draws.submitted == 1 and not flow_draws.looked
+
+
+def test_a_retry_without_a_sign_in_draws_nothing_and_keeps_what_was_sent(store, workflow, flow_draws, monkeypatch):
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1",
+                                              selection={"credits": 0, "model": "nano-banana-3"})
+
+    def signed_out(*a, **k):
+        raise browser.FlowError("login_required")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(browser, "lobby", signed_out)
+        with pytest.raises(Problem, match="连接 Google Flow"):
+            provider.generate(store, REQ, "form0")
+    assert provider.generate(store, REQ, "form0").path.is_file()
+    assert flow_draws.submitted == 0 and len(flow_draws.looked) == 1, "Flow still had it"
+
+
+def test_outside_a_run_the_same_words_are_another_picture_once_the_first_was_handed_over(store, workflow, flow_draws):
+    gates.set_context(None)
+    for number in (1, 2):
+        assert provider.generate(store, REQ, "draft").path.is_file() and flow_draws.submitted == number
+    gates.set_context(workflow)
+    flow_draws.submitted = 0
+    for _ in (1, 2):
+        assert provider.generate(store, REQ, "step").path.is_file() and flow_draws.submitted == 1
 
 
 def test_a_submitted_picture_is_looked_for_with_the_settings_it_was_made_with(store, workflow, monkeypatch):
@@ -477,125 +538,81 @@ def test_failed_login_does_not_change_global_channels(store, monkeypatch):
     assert not config.status(store)["configured"]
 
 
-def test_a_stated_generation_failure_is_submitted_again_only_by_the_next_run_of_the_step(store, workflow, monkeypatch):
-    submitted = []
-    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
-    monkeypatch.setattr(editor, "submit", lambda page, expected, mark: (mark(), submitted.append(expected)))
-    monkeypatch.setattr(browser, "session", lambda: contextlib.nullcontext(None))
-    outcomes = ["generation_failed"]
+def test_a_stated_generation_failure_is_told_and_the_next_try_submits_again(store, workflow, flow_draws, monkeypatch):
+    def refused(page, expected, req, path, *a, **k):
+        raise browser.FlowError("generation_failed")
 
-    def collect(page, expected, req, path, *a, **k):
-        raise browser.FlowError(outcomes[0])
-
-    monkeypatch.setattr(editor, "collect", collect)
-
-    def attempt():
-        with pytest.raises(browser.FlowError, match=outcomes[0]):
-            provider.Receipt(store, REQ, "form0").execute()
-
-    assert not provider.submitted(workflow, "image", "form0")
-    attempt()
-    assert len(submitted) == 1, "the same run of the step never orders twice"
-    assert not provider.submitted(workflow, "image", "form0"), "Flow says that it made nothing"
-    outcomes[0] = "outcome_unknown"
-    attempt()
-    assert len(submitted) == 2
-    attempt()
-    assert len(submitted) == 2, "an unknown end is only looked up"
-    assert provider.submitted(workflow, "image", "form0") and not provider.submitted(workflow, "image", "form1")
-
-
-@pytest.mark.parametrize("ending, again", [
-    ("sys.exit(1)", True),  # no login, no quota
-    ("print(json.dumps({'type': 'item.completed', 'item': {'id': 'i', 'type': 'image_generation'}}), flush=True); sys.exit(1)", False),
-    # Some builds only report the tool call around the picture.
-    ("print(json.dumps({'type': 'item.started', 'item': {'id': 'e', 'type': 'tool_call', 'tool': 'exec'}}), flush=True); sys.exit(1)", False),
-    ("os.kill(os.getpid(), 9)", False),
-    ("print(json.dumps({'type': 'turn.completed'}), flush=True)", True),  # it answered without a picture
-])
-def test_codex_is_asked_again_only_if_it_gave_up_before_its_picture(workflow, tmp_path, monkeypatch, ending, again):
-    from core_daemon.flow_media import codex
-
-    script, runs = tmp_path / "codex.py", tmp_path / "runs"
-    script.write_text(f"""import json, os, sys
-sys.stdin.read()
-open({str(runs)!r}, "a").write("x")
-print(json.dumps({{"type": "thread.started", "thread_id": "t"}}), flush=True)
-print(json.dumps({{"type": "error", "message": "image_generation is not available"}}), flush=True)
-{ending}
-""", encoding="utf-8")
-    workflow.new_dir = lambda: tmp_path  # as for an agent of a workshop, which gets the same folder every time
-    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
+    monkeypatch.setattr(editor, "collect", refused)
     for number in (1, 2):
-        with pytest.raises(Problem) as failed:
-            codex.picture(workflow, "a crack", (), "sign")
-        assert failed.value.code == "CODEX_VFX_IMAGE"
-        assert codex.submitted(workflow, "sign") is codex.lost(workflow, "sign") is not again
-    assert len(runs.read_text()) == (2 if again else 1)
-    codex.forget(workflow, "sign")  # a person agreed
-    with pytest.raises(Problem):
-        codex.picture(workflow, "a crack", (), "sign")
-    assert len(runs.read_text()) == (3 if again else 2)
+        with pytest.raises(Problem, match="明确表示生成失败"):
+            provider.generate(store, REQ, "form0")
+        assert flow_draws.submitted == number
 
 
-@pytest.mark.parametrize("left, usable", [(None, False), (b"cut off", False), (FIXTURE.read_bytes(), True)])
-def test_a_finished_codex_session_without_a_picture_to_open_is_lost(workflow, tmp_path, monkeypatch, left, usable):
-    """Every retry would open the same session again and end the same way."""
+@pytest.fixture
+def codex_session(workflow, tmp_path, monkeypatch):
+    """Runs a stand-in for Codex that prints `events`, leaves `picture` and ends with the code `ending`. Returns its calls."""
     from core_daemon.flow_media import codex
 
     thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
     script, runs, home = tmp_path / "codex.py", tmp_path / "runs", tmp_path / "home"
-    folder = home / "generated_images" / thread
-    folder.mkdir(parents=True)
-    events = [{"type": "thread.started", "thread_id": thread},
-              {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}, {"type": "turn.completed"}]
-    script.write_text(f"""import json, pathlib, sys
+    (home / "generated_images" / thread).mkdir(parents=True)
+    runs.write_text("")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
+    workflow.new_dir = lambda: tmp_path  # as for an agent of a workshop, which gets the same folder every time
+
+    def set_up(events, picture=None, ending="sys.exit(0)"):
+        events = [{"type": "thread.started", "thread_id": thread}, *events]
+        script.write_text(f"""import json, os, pathlib, sys
 sys.stdin.read()
 open({str(runs)!r}, "a").write("x")
-if {left!r} is not None:
-    pathlib.Path({str(folder / "drawn.png")!r}).write_bytes({left!r})
+if {picture!r} is not None:
+    pathlib.Path({str(home / "generated_images" / thread / "drawn.png")!r}).write_bytes({picture!r})
 for event in {events!r}:
     print(json.dumps(event), flush=True)
+{ending}
 """, encoding="utf-8")
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    workflow.new_dir = lambda: tmp_path
-    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
-    for _ in (1, 2):
-        if usable:
-            assert codex.picture(workflow, "a crack", (), "sign").is_file()
-        else:
-            with pytest.raises(Problem) as failed:
-                codex.picture(workflow, "a crack", (), "sign")
-            assert failed.value.code in ("CODEX_VFX_IMAGE", "MEDIA_REFERENCE")
-        assert codex.submitted(workflow, "sign") and codex.lost(workflow, "sign") is not usable
-    assert len(runs.read_text()) == 1, "Codex draws again only after a person agreed"
+        return runs
+
+    return set_up
 
 
-def test_a_full_disk_does_not_make_the_picture_of_codex_look_lost(workflow, tmp_path, monkeypatch):
+DREW = {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}
+ENDED = {"type": "turn.completed"}
+
+
+@pytest.mark.parametrize("events, picture, ending", [
+    ([], None, "sys.exit(1)"),  # no login, no quota
+    ([DREW], None, "sys.exit(1)"),
+    ([], None, "os.kill(os.getpid(), 9)"),
+    ([ENDED], None, "sys.exit(0)"),  # it answered without a picture
+    ([DREW, ENDED], None, "sys.exit(0)"),
+    ([DREW, ENDED], b"cut off", "sys.exit(0)"),
+])
+def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, codex_session, events, picture, ending):
+    from core_daemon.flow_media import codex
+
+    runs = codex_session(events, picture, ending)
+    for number in (1, 2):
+        with pytest.raises(Problem) as failed:
+            codex.picture(workflow, "a crack", ())
+        assert failed.value.code in ("CODEX_VFX_IMAGE", "MEDIA_REFERENCE") and len(runs.read_text()) == number
+    codex_session([DREW, ENDED], FIXTURE.read_bytes())
+    assert codex.picture(workflow, "a crack", ()).is_file()
+
+
+def test_a_full_disk_is_not_called_an_unusable_picture(workflow, codex_session, monkeypatch):
     from core_daemon.flow_media import codex, references
 
-    folder = tmp_path / "home" / "generated_images" / "0199a213-81c0-7800-8aa1-bbab2a035a53"
-    folder.mkdir(parents=True)
-    shutil.copyfile(FIXTURE, folder / "drawn.png")
-    journal = tmp_path / "session.jsonl"
-    journal.write_text("\n".join(json.dumps(event) for event in (
-        {"type": "thread.started", "thread_id": folder.name},
-        {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}, {"type": "turn.completed"})), encoding="utf-8")
-    workflow.records.once_done(workflow.run_id, codex.RECEIPT + "sign", {"start": 0, "journal": str(journal)})
-    workflow.new_dir = lambda: tmp_path
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: ["/unused"])
-    archive = references.archive_once
+    codex_session([DREW, ENDED], FIXTURE.read_bytes())
 
     def full(path, data):
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(references, "archive_once", full)
-    assert not codex.lost(workflow, "sign"), "the person would be asked to pay for it again"
     with pytest.raises(OSError, match="No space left"):
-        codex.picture(workflow, "a crack", (), "sign")
-    monkeypatch.setattr(references, "archive_once", archive)
-    assert codex.picture(workflow, "a crack", (), "sign").is_file()
+        codex.picture(workflow, "a crack", ())
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):
@@ -668,7 +685,7 @@ def test_login_pid_marker_detects_pid_reuse_and_cleans_stale_file(tmp_path, monk
     assert not marker.exists()
 
 
-def test_prune_standalone_receipts_preserves_unresolved_and_recent(store):
+def test_prune_standalone_receipts_keeps_the_recent_ones(store):
     records = Records(store)
     records.put_setting(config.KEY, config.Preferences().model_dump())
 
@@ -676,14 +693,12 @@ def test_prune_standalone_receipts_preserves_unresolved_and_recent(store):
     old_ready = "google-flow:" + "a" * 64
     recent_ready = "google-flow:" + "b" * 64
     excess_ready = "google-flow:" + "c" * 64
-    old_unresolved = "google-flow:" + "d" * 64
     old_intent = "google-flow:" + "e" * 64
 
     for key, payload in (
         (old_ready, {"status": "ready", "updatedAt": now - 10 * 86400}),
         (recent_ready, {"status": "ready", "updatedAt": now - 60}),
         (excess_ready, {"status": "ready", "updatedAt": now - 120}),
-        (old_unresolved, {"status": "unresolved", "intent": now - 30 * 86400, "updatedAt": now - 30 * 86400}),
         (old_intent, {"status": "intent", "intent": now - 30 * 86400, "updatedAt": now - 30 * 86400}),
     ):
         records.put_setting(key, payload)
@@ -692,16 +707,15 @@ def test_prune_standalone_receipts_preserves_unresolved_and_recent(store):
         (folder / "source.image").write_bytes(b"data")
 
     removed = provider.prune_standalone_receipts(store, max_age_seconds=7 * 86400, keep_latest=1, now=now)
-    assert removed == 2
+    assert removed == 3
     assert records.get_setting(old_ready) is None
     assert records.get_setting(excess_ready) is None
     assert not (store.root / "generated_media" / "google_flow" / ("a" * 64)).exists()
     assert not (store.root / "generated_media" / "google_flow" / ("c" * 64)).exists()
-    # Recent completed receipt, unresolved/in-flight receipts, and unrelated settings are untouched.
+    assert records.get_setting(old_intent) is None, "nobody comes back for a request of last month"
+    # The newest receipt and unrelated settings are untouched.
     assert records.get_setting(recent_ready)["status"] == "ready"
     assert (store.root / "generated_media" / "google_flow" / ("b" * 64) / "source.image").is_file()
-    assert records.get_setting(old_unresolved)["status"] == "unresolved"
-    assert records.get_setting(old_intent)["status"] == "intent"
     assert records.get_setting(config.KEY) is not None
 
 

@@ -179,7 +179,7 @@ def _persist_turn_locked(turn: dict[str, Any]) -> None:
                     raise
                 time.sleep(0.02 * (attempt + 1))
     except OSError as exc:
-        # The record on disk is a copy: the running turn, and what it has already paid for, must not end because of it.
+        # The record on disk is a copy: the running turn, and what it has already made, must not end because of it.
         if not turn.get("_persistFailed"):
             turn["_persistFailed"] = True
             events = turn["events"]
@@ -1513,10 +1513,8 @@ def _build_retry_context_prefix(
             if not outcome["ok"]:
                 lines.append(
                     f"- Incomplete operation {name}. The tool returned an error, not a result. "
-                    "This explicit user retry resumes the unfinished step. Call studio_media once "
-                    "with the EXACT original arguments, including the original prompt and duration. "
-                    "The provider recovers existing submissions without sending a second order. "
-                    "Do not change the prompt, retry again, or use a different provider."
+                    "This explicit user retry resumes the unfinished step: call studio_media again "
+                    "with the original arguments, including the original prompt and duration."
                 )
         last_errs = [
             str(ev.get("text") or "").strip()[:160]

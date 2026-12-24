@@ -35,7 +35,7 @@ def noise():
 def provider(monkeypatch):
     calls = []
 
-    def draw(store, instruction, refs, **options):
+    def draw(store, instruction, refs=(), **options):
         calls.append(instruction)
         return {"imageBytes": noise(), "source": "fixture"}
 

@@ -57,14 +57,12 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
         agent_cli.cancel_live_turn(turn["id"])
 
 
-def test_same_turn_recovers_original_video_even_when_cli_rephrases_it(store, monkeypatch):
+def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
     from core_daemon.flow_media import editor
 
-    current = {"status":"running", "scope":"motion", "retryCount":0}
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: current)
-    events = []
+    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
+    events, calls = [], []
     monkeypatch.setattr(agent_cli, "append_turn_event", lambda *args: events.append(args))
-    calls = []
 
     def fetch(store, prompt, *, seconds, task):
         receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite",
@@ -83,21 +81,15 @@ def test_same_turn_recovers_original_video_even_when_cli_rephrases_it(store, mon
     with pytest.raises(InterruptedError):
         media.workshop(store, caller, "video", "original", seconds=4)
     assert media.active_turn.get() is None
-    with pytest.raises(Problem) as exc:
-        media.workshop(store, caller, "video", "accidental new request", seconds=8)
-    assert exc.value.code == "MEDIA_REQUEST_CHANGED"
-    current["retryCount"] += 1
-    output = media.workshop(store, caller, "video", "paraphrase", seconds=6)
-    assert media.workshop(store, caller, "video", "paraphrase", seconds=6) == output
-    assert calls == [(calls[0][0], "original", 4)] * 2
+    output = media.workshop(store, caller, "video", "original", seconds=4)
+    assert calls == [(calls[0][0], "original", 4)] * 2, "Flow is asked for what it has of the same request"
+    assert media.workshop(store, caller, "video", "original", seconds=4) == output and len(calls) == 2
     assert [e[-1] for e in events] == ["probe","probe"] and media.active_turn.get() is None
-    current["retryCount"] += 1
-    assert media.workshop(store, caller, "video", "different rewrite") == output
-    assert len(calls) == 2
-    # A new explicit turn can request another result, even for the exact same prompt.
-    with pytest.raises(InterruptedError):
-        media.workshop(store, dict(caller, turnId="motion-b"), "video", "original", seconds=4)
-    assert calls[-1][0] != calls[0][0]
+    # Other words, another length and another turn each ask for another video, and nothing is refused.
+    for turn, prompt, seconds in (("motion-a", "other words", 4), ("motion-a", "original", 8), ("motion-b", "original", 4)):
+        with pytest.raises(InterruptedError):
+            media.workshop(store, dict(caller, turnId=turn), "video", prompt, seconds=seconds)
+    assert len({task for task, _, _ in calls}) == 4
 
 
 def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):

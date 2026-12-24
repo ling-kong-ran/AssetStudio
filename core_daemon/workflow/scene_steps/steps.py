@@ -203,9 +203,9 @@ def compose(state: State) -> dict[str, Any]:
         params = copy.deepcopy(state.get("composeParams") or {})
         # Export happens in the dedicated `export` node after keyframe review, not during compose.
         params.pop("target", None)
-        # The effects that an earlier try of this very step paid for. After a rollback it is another one: that asks for new effects.
-        paid = "compose-items:" + gates.task_id()
-        if made := ctx.records.once_get(ctx.run_id, paid):
+        # The effects that an earlier try of this very step made. After a rollback it is another one: that asks for new effects.
+        effects = "compose-items:" + gates.task_id()
+        if made := ctx.records.once_get(ctx.run_id, effects):
             params["items"] = made["value"]
         composed = scene_compose.compose_scene(
             ctx.store,
@@ -213,7 +213,7 @@ def compose(state: State) -> dict[str, Any]:
             name=name,
             asset_id=state.get("assetId"),
             audio_id=state.get("audioId"),
-            keep=lambda items: ctx.records.once_done(ctx.run_id, paid, items),
+            keep=lambda items: ctx.records.once_done(ctx.run_id, effects, items),
         )
         scene_id = composed["sceneId"]
         name = composed["sceneName"]
@@ -852,45 +852,18 @@ def _apply_edit_patches(scene: dict[str, Any], result: dict[str, Any]) -> None:
 
 def _ask_edit(ctx: Any, request: str, payload: dict[str, Any]) -> dict[str, Any]:
     """The edit that a note asks for, or why it was refused. `request` names it: a rollback resets the rework count, so it
-    carries the whole payload too, and another instruction or scene is another edit."""
-    done = ctx.records.once_get(ctx.run_id, f"scene-edit:{request}")
-    if done:
-        return done["value"]
-
-    def plan(ask: Any) -> Any:
-        key = f"scene-plan:{request}"
-
-        def guarded() -> Any:
-            try:
-                return ask()
-            except Exception:
-                ctx.records.once_clear(ctx.run_id, key)  # there is no answer to keep, so it may be asked for again
+    carries the whole payload too, and another instruction or scene is another edit. The plan is kept by itself: when a
+    sound it asks for cannot be made, the next try goes on from there."""
+    def ask() -> dict[str, Any]:
+        try:
+            return {"edited": scene_director.ai_edit_scene_frame(
+                ctx.store, payload, once=lambda plan: ctx.kept(f"scene-plan:{request}", plan))}
+        except Problem as exc:
+            if exc.status != 422:
                 raise
+            return {"error": str(exc)}
 
-        while True:
-            try:
-                return ctx.once(key, guarded)
-            except gates.Unsure:  # the app ended while the model was planning
-                answer = gates.ask_person({
-                    "kind": "form_confirm", "title": tr("上次修改场景中断"), "personOnly": True, "items": [], "assetId": None,
-                    "summary": tr("请模型规划这处修改的请求上次发出后没有收到结果，可能已经计费。重新规划会再次计费。"),
-                    "options": [{"action": "approve", "label": tr("重新规划"), "style": "primary"},
-                                {"action": "abort", "label": tr("停止"), "style": "danger"}],
-                })
-                # LangGraph gives this step its earlier answers again. Each allows one more request.
-                used = f"plan-again:{answer['interruptId']}"
-                if not ctx.marked(used):
-                    ctx.mark(used)
-                    ctx.records.once_clear(ctx.run_id, key)
-
-    try:
-        answer = {"edited": scene_director.ai_edit_scene_frame(ctx.store, payload, once=plan)}
-    except Problem as exc:
-        if exc.status != 422:
-            raise
-        answer = {"error": str(exc)}
-    ctx.records.once_done(ctx.run_id, f"scene-edit:{request}", answer)
-    return answer
+    return ctx.kept(f"scene-edit:{request}", ask)
 
 
 def edit_frames(state: State) -> dict[str, Any]:

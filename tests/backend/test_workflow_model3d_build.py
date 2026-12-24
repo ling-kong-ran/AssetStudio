@@ -577,7 +577,7 @@ class Painter:
         picture = self.pictures.pop(0)
         if isinstance(picture, Exception):
             raise picture
-        return {"imageBytes": picture, "channelName": "fake", "model": "fake"}
+        return {"source": "byok", "imageBytes": picture, "channelName": "fake", "model": "fake"}
 
 
 def png(color) -> bytes:
@@ -669,16 +669,15 @@ def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it
 
 def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, monkeypatch, tmp_path):
     painter = Painter(monkeypatch, Problem(402, "quota used up"), b"no picture", png((10, 20, 30)))
+    asked = ask(monkeypatch)
     state, ctx = {**provider_state(tmp_path), "singlePath": None}, harness.ctx("picture")
     with harness.node("picture", ctx), pytest.raises(Problem, match="quota used up"):
         build.picture(state)
     with harness.node("picture", ctx), pytest.raises(Problem):
         build.picture(state)
-    asked = ask(monkeypatch, "approve")  # that answer came, so it may have been billed
-    monkeypatch.setattr(gates, "task_id", lambda: "t")
     with harness.node("picture", ctx):
         assert Path(build.picture(state)["singlePath"]).is_file()
-    assert len(painter.prompts) == 3 and "可能已经计费" in asked[0]["summary"] and jobs(harness) == []
+    assert len(painter.prompts) == 3 and not asked and jobs(harness) == []
 
 
 def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, monkeypatch, tmp_path):

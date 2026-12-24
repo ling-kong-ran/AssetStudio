@@ -7,7 +7,7 @@ import socket
 import time
 
 import numpy as np
-from image_channel import channel, flow, turned_down
+from image_channel import channel
 from PIL import Image, ImageDraw
 import pytest
 
@@ -189,8 +189,7 @@ def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
     result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"), out, job,
                                            lambda: kept.append(copy.deepcopy(job)), target_length=1.0)
     assert len(asked) == 1 and "turnaround" in asked[0][1]
-    # The request is kept before it goes out and dropped once the picture is here.
-    assert kept[0]["asked"]["task"] == asked[0][0] and kept[-1]["asked"] is None
+    assert kept[-1]["drawnBy"] == "My images"
     assert set(result["views"]) == {"front", "right", "top"} and isinstance(result["parts"], list)
     assert all(Path(p).parent == out.resolve() and Path(p).is_file() for p in result["views"].values())
     assert Path(result["sheetPath"]).is_file()
@@ -229,60 +228,26 @@ def test_concept_views_are_refused_without_an_image_channel(tmp_path):
     assert str(later.value) == message and later.value.code == "IMAGE_GEN_NOT_CONFIGURED"
 
 
-def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", [Problem(402, "no credit left"), TimeoutError("no credit left")])
+def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch, failure):
     store = Store(tmp_path / "catalog")
     server = create_compact_mcp(store)
-    asked = channel(monkeypatch, [turned_down(Problem(402, "no credit left")), _asymmetric_sheet(tmp_path / "drawn.png")])
+    asked = channel(monkeypatch, [failure, failure, _asymmetric_sheet(tmp_path / "drawn.png")])
     jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
                                                 "material_plan": MAT})["data"]["id"]
-    failed = _settled(server, jid)
-    assert failed["stage"] == "failed" and "no credit left" in failed["error"] and "viewPaths" not in failed
-    assert _call(server, "concept_views", job_id=jid)["ok"]
+    for number in (1, 2):
+        failed = _settled(server, jid)
+        assert failed["stage"] == "failed" and failed["error"] == "四视图没有画出来：no credit left" and "viewPaths" not in failed
+        hint = _call(server, "concept_status", job_id=jid)["nextHint"]
+        assert "it goes on with this job" in hint and "ask the user" not in hint and len(asked) == number
+        assert _call(server, "concept_views", job_id=jid)["ok"]
     job = _settled(server, jid)
-    assert job["stage"] == "review" and job["id"] == jid and len(asked) == 2 and not job["error"]
+    assert job["stage"] == "review" and job["id"] == jid and len(asked) == 3 and not job["error"]
     # Only a failed job runs again.
-    assert not _call(server, "concept_views", job_id=jid)["ok"] and len(asked) == 2
+    assert not _call(server, "concept_views", job_id=jid)["ok"] and len(asked) == 3
 
 
-def test_a_concept_job_whose_picture_was_lost_ends_and_only_a_new_one_draws(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from test_mcp_workshop_entry import _rpc, _session
-
-    from core_daemon import agent_cli
-    from core_daemon.api import create_app
-
-    store = Store(tmp_path / "catalog")
-    asked = channel(monkeypatch, [TimeoutError("read timed out"), _asymmetric_sheet(tmp_path / "drawn.png")])
-    picture = {"ref_image_path": str(_concept(tmp_path / "input.png")), "material_plan": MAT}
-    monkeypatch.setattr(agent_cli, "confine_agent_file", lambda *a, **k: None)
-    url = agent_cli.resolve_mcp_connection(store, 4178, scope="model_3d")[0].replace("http://127.0.0.1:4178", "")
-    with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
-        session = _session(client, url)
-
-        def call(action, **arguments):
-            out = _rpc(client, url, session, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                "name": "model_3d", "arguments": {"action": action, **arguments}}})
-            return json.loads(out["result"]["content"][0]["text"])
-
-        def ended(answer):
-            until = time.monotonic() + 30
-            while (shown := call("concept_status", job_id=answer["data"]["id"]))["data"]["stage"] == "preparing" and time.monotonic() < until:
-                time.sleep(.1)
-            return shown
-
-        first = call("concept_views", params=picture)
-        for _ in range(2):  # going on with this job never pays
-            shown = ended(first)
-            assert shown["data"]["errorCode"] == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
-            assert "read timed out" in shown["data"]["error"] and "新建任务会重新画，并再次计费" in shown["data"]["error"]
-            assert "ask the user first" in shown["nextHint"] and "charge_again" not in json.dumps(shown)
-            assert call("concept_views", job_id=first["data"]["id"])["ok"]
-        ended(first)
-        assert "takes no params" in call("concept_views", job_id=first["data"]["id"], params={"charge_again": True})["error"]["message"]
-        assert ended(call("concept_views", params=picture))["data"]["stage"] == "review" and len(asked) == 2
-
-
-def test_a_drawn_sheet_is_not_paid_for_again_after_a_later_step_failed(tmp_path, monkeypatch):
+def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeypatch):
     from core_daemon import concept_views
 
     from core_daemon import ai_keys
@@ -303,24 +268,48 @@ def test_a_drawn_sheet_is_not_paid_for_again_after_a_later_step_failed(tmp_path,
     assert any("My images" in w for w in job["conceptWarnings"]) and "came out smaller" in job["conceptWarnings"]
 
 
-def test_flow_views_are_looked_for_under_the_project_of_the_job(tmp_path, monkeypatch):
-    from core_daemon import projects, reference_jobs
+def test_views_name_the_channel_that_drew_them_and_not_the_one_of_the_failed_try(tmp_path, monkeypatch):
+    from core_daemon import ai_keys, media
 
-    store = Store(tmp_path / "catalog")
-    seen = flow(monkeypatch, store, _asymmetric_sheet(tmp_path / "drawn.png"))
-    seen.refuses = "model_unavailable"
-    mine, other = (projects.create_project(store, name=name)["id"] for name in "AB")
-    with projects.use_project(mine):
-        job = reference_jobs.start_concept(store, source_path=_concept(tmp_path / "concept.png"), material_plan=MAT)
-    assert job["stage"] == "failed" and job["asked"] is None
-    seen.refuses, seen.loses = None, "sign_in"
-    with projects.use_project(other):
-        job = reference_jobs.rerun_concept(store, job["id"])
-    assert job["stage"] == "failed" and job["asked"]["project"] == mine
-    seen.loses = None
-    job = reference_jobs.rerun_concept(store, job["id"])
-    assert job["stage"] == "review", job["error"]
-    assert seen.submitted == 1
+    server = create_compact_mcp(Store(tmp_path / "catalog"))
+    names, sheet = iter(["First", "Second"]), Path(_asymmetric_sheet(tmp_path / "drawn.png")).read_bytes()
+    chosen = {"name": "First"}
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store, *a: {
+        "id": "mine", "name": chosen["name"], "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"})
+
+    def draws(store, prompt, refs=(), *, task=None):
+        name = next(names)
+        if name == "First":
+            raise TimeoutError("read timed out")
+        chosen["name"] = "Third"  # the person changes it while the picture is drawn
+        return {"source": "byok", "imageBytes": sheet, "channelName": name, "model": "m"}
+
+    monkeypatch.setattr(media, "configured_image", draws)
+    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
+                                                "material_plan": MAT})["data"]["id"]
+    assert _settled(server, jid)["stage"] == "failed"
+    chosen["name"] = "Second"
+    assert _call(server, "concept_views", job_id=jid)["ok"]
+    job = _settled(server, jid)
+    told = " ".join(job["conceptWarnings"])
+    assert job["stage"] == "review" and "Second" in told and "First" not in told and "Third" not in told
+
+
+def test_views_cut_off_after_the_drawing_are_drawn_again_rather_than_left_without_a_name(tmp_path, monkeypatch):
+    from core_daemon import concept_views
+
+    sheet = _asymmetric_sheet(tmp_path / "drawn.png")
+    asked = channel(monkeypatch, [sheet, sheet])
+    store, out, job = Store(tmp_path / "catalog"), tmp_path / "job", {"id": "r3d_0123456789ab"}
+
+    def cut_off():
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        concept_views.prepare_concept(store, _concept(tmp_path / "concept.png"), out, job, cut_off)
+    job = {"id": job["id"]}  # as it was written down
+    result = concept_views.prepare_concept(store, tmp_path / "concept.png", out, job, lambda: None)
+    assert len(asked) == 2 and any("My images" in warning for warning in result["warnings"])
 
 
 def test_a_sheet_that_cannot_be_split_fails_the_job_and_is_drawn_again(tmp_path, monkeypatch):

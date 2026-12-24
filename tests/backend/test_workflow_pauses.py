@@ -115,7 +115,7 @@ def test_the_search_finds_a_swallowed_pause(tmp_path, handler, caught):
 
 def test_an_answered_question_is_not_replaced_by_what_became_possible_meanwhile(rt, monkeypatch, tmp_path):
     """The person was asked for a picture because no image channel was set up. One that is set up before they answer must
-    neither be billed for a picture nor win over the one they gave."""
+    neither draw a picture nor win over the one they gave."""
     routes = ["default"]
     monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
     monkeypatch.setattr(media, "image", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))

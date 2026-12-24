@@ -136,7 +136,7 @@ def _item(store, root, raw, undrawn):
         else None,
     }
     item["busy"] = _is_single_asset_lock_live(root)
-    item["waitingFor"] = None if item["busy"] else waiting_for(store, raw, undrawn)
+    item["waitingFor"] = None if item["busy"] else waiting_for(raw, undrawn)
     item["downloads"] = [
         k
         for k, (key, _) in _DOWNLOADS.items()

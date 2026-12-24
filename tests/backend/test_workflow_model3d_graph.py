@@ -104,7 +104,7 @@ def test_alternative_entries_and_return_routes():
     assert [build_entry({"start": st, **had}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
     part = {sp.id: sp for sp in DEFN.graphs["build"].nodes}
     assert part["choose"].route({"backend": "tripo"}) == "ready" and part["choose"].route({"backend": "blender"}) == "shape"
-    # Nothing is paid for before the website can take the task.
+    # Nothing is drawn before the website can take the task.
     assert part["ready"].route({"backend": "tripo", "ready": True}) == "picture" and part["picture"].next == "submit"
 
 
@@ -145,7 +145,7 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
         {"prompt": "x", "assetType": "rigid_assembly", "platform": "console"},
         {"prompt": "x", "assetType": "rigid_assembly", "engines": ["quake"]},
         {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 12, "category": "small_prop"},
-        # The low-poly step needs the category for textures and LODs: without it the run would fail there, after paid work.
+        # The low-poly step needs the category for textures and LODs: without it the run would fail there, after most of the work.
         {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 9000},
         {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 9000, "category": "castle"},
         {"prompt": "x", "assetType": "rigid_assembly", "category": "small_prop"},
@@ -405,7 +405,7 @@ def _parts(runtime, rid, graph):
     return {c["child_key"]: c for c in runtime.records.children(rid) if c["graph"] == graph}
 
 
-def test_a_drawing_that_fails_stops_the_run_and_the_retry_pays_for_that_one_only(flow, monkeypatch):
+def test_a_drawing_that_fails_stops_the_run_and_the_retry_draws_that_one_only(flow, monkeypatch):
     from _workflow_model3d_helpers import fake_sheet_png
     from core_daemon import ai_keys
 
@@ -416,7 +416,7 @@ def test_a_drawing_that_fails_stops_the_run_and_the_retry_pays_for_that_one_only
         drawn.append(part)
         if part in refuse:
             raise Problem(402, "quota used up")
-        return {"imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+        return {"source": "byok", "imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
 
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", generate)
     runtime, rid = flow(draw=None)
@@ -542,7 +542,7 @@ def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow
     assert built.count("gate") == 1 and _parts(runtime, rid, "build")["gate"]["status"] == "completed"
 
 
-def test_a_drawing_that_was_cut_off_is_asked_about_again_after_a_stop(flow, monkeypatch):
+def test_a_drawing_that_was_cut_off_is_drawn_when_the_run_goes_on(flow, monkeypatch):
     from _workflow_model3d_helpers import fake_sheet_png
     from core_daemon import ai_keys
 
@@ -554,18 +554,14 @@ def test_a_drawing_that_was_cut_off_is_asked_about_again_after_a_stop(flow, monk
         if part in silent:
             silent.remove(part)
             raise TimeoutError("no answer")
-        return {"imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+        return {"source": "byok", "imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
 
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", generate)
     runtime, rid = flow(draw=None)
-    assert _wait(runtime, rid, _settled)["status"] == "failed"
-    for action in ("abort", "approve"):
-        runtime.recover(rid)
-        item = _question(runtime, rid)
-        assert item["payload"]["title"] == "上次出图中断" and sorted(drawn) == ["Gate", "Wall"]
-        _answer(runtime, item, action)
-        _wait(runtime, rid, _settled)
-    assert runtime.records.run(rid)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert _wait(runtime, rid, _settled)["status"] == "failed" and sorted(drawn) == ["Gate", "Wall"]
+    assert "no answer" in _parts(runtime, rid, "sheet")["wall"]["error"]
+    runtime.recover(rid)
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
     assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 

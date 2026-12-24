@@ -8,8 +8,7 @@ Supports explicit dispatch across:
 
 Strict rules (per AGENTS.md):
 - Never select or override providers by guessing words in the prompt.
-- Never silently fall back to another provider or auto-retry failed cloud API requests
-  (prevents hidden degraded output and duplicate billing).
+- Never silently fall back to another provider: a failed request is an error for the caller.
 """
 from __future__ import annotations
 
@@ -427,7 +426,6 @@ class CloudAPIT2MAdapter:
             body["extra"] = dict(req.extra)
 
         try:
-            # Exactly one POST call: never auto-retry on 5xx/timeout to avoid double billing.
             with httpx.Client(timeout=timeout_s) as client:
                 resp = client.post(endpoint, json=body, headers=headers)
         except httpx.TimeoutException as exc:

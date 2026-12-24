@@ -1273,6 +1273,8 @@ def _call_mcp_image_direct(
             reference_b64s=reference_b64s,
         )
     )
+    if "address" in drawn:  # fetched outside of the session with the tool
+        drawn = {"imageBase64": _picture_uri(fetch_picture(drawn["address"]))}
     return {
         **drawn,
         "model": f"mcp:{selected_name}",
@@ -1303,7 +1305,7 @@ def user_content(protocol: str, text: str, pictures: Sequence[tuple[str, bytes]]
             *({"type": "image_url", "image_url": {"url": f"data:{kind};base64,{data}"}} for kind, data in encoded)]
 
 
-# One picture. OpenAI names up to two minutes for a complex one, and one that is given up on may still be billed.
+# One picture. OpenAI names up to two minutes for a complex one.
 IMAGE_TIMEOUT = 300.0
 
 
@@ -1316,25 +1318,32 @@ FETCH_PAUSES = (2.0, 6.0)  # before the second and the third try
 
 
 def fetch_picture(address: str) -> bytes:
-    """The picture a provider made and answered with an address. `PICTURE_LOST`: the address is refused for good.
-    `PICTURE_WAITING`: the picture may still be there, so it can be fetched later."""
+    """The picture a provider made and answered with an address. An address that is refused for good is not tried again."""
     if not re.match(r"^https?://", address, re.I):
-        raise Problem(502, address[:80], code="PICTURE_LOST")
+        raise _not_fetched(address[:80])
     for pause in (*FETCH_PAUSES, None):
         try:
             with httpx.Client(timeout=60.0, follow_redirects=True) as client:
                 answer = client.get(address)
-        except Exception as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             reason = str(exc) or type(exc).__name__
         else:
             if 200 <= answer.status_code < 300:
                 return answer.content
             reason = f"HTTP {answer.status_code}"
             if answer.status_code in (403, 404, 410):
-                raise Problem(502, reason, code="PICTURE_LOST")
+                break
         if pause is not None:
             time.sleep(pause)
-    raise Problem(502, reason[:200], code="PICTURE_WAITING")
+    raise _not_fetched(reason[:200])
+
+
+def _not_fetched(reason: str) -> Problem:
+    return Problem(502, tr("图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。", reason=reason))
+
+
+def _picture_uri(data: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
 def generate_image_direct(
@@ -1350,8 +1359,7 @@ def generate_image_direct(
     """Execute a direct image-generation (or reference-conditioned edit) call via `openai_image`, `gemini_image`, or `mcp_image`.
 
     The picture is asked for at `size` once. A provider that does not draw it answers with its own error, code
-    IMAGE_REFUSED when the size may be the reason. One that answers with the `address` of the picture is told apart from
-    one that answers with the picture: it is made and may be billed, and `fetch_picture` gets it."""
+    IMAGE_REFUSED when the size may be the reason."""
     proto = str(protocol or "openai_image").strip().lower()
     url_base = str(base_url or "").strip().rstrip("/")
     key = str(api_key or "").strip()
@@ -1419,7 +1427,7 @@ def generate_image_direct(
         item = data_arr[0] if isinstance(data_arr[0], dict) else {}
         b64 = item.get("b64_json")
         if not b64 and item.get("url"):
-            return {"address": str(item["url"]), "model": mdl, "protocol": "openai_image"}
+            return {"imageBase64": _picture_uri(fetch_picture(str(item["url"]))), "model": mdl, "protocol": "openai_image"}
         if not b64:
             raise Problem(502, tr("OpenAI 生图响应缺少 b64_json 或 url"))
         return {"imageBase64": f"data:image/png;base64,{b64}", "model": mdl, "protocol": "openai_image"}
@@ -1520,7 +1528,7 @@ def generate_conditioned_image(
     b64 = data_uri.split(",", 1)[1] if "," in data_uri else data_uri
     return {
         "source": "byok",
-        **({"address": res["address"]} if res.get("address") else {"imageBytes": base64.b64decode(b64)}),
+        "imageBytes": base64.b64decode(b64),
         "model": str(res.get("model") or cfg.get("model") or "image-model"),
         "channelName": str(cfg.get("name") or cfg.get("id") or "BYOK"),
     }

@@ -30,12 +30,12 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
-TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
+TOGETHER = 4  # pictures under way at once: more run into the limits of the usual accounts
 
 
 def _side_by_side(tasks) -> list[Any]:
     """Runs the tasks at the same time and returns their results in order. After a failure or a stop no further one begins,
-    and the first failure is raised once those under way are finished: what was paid for is kept for the next try."""
+    and the first failure is raised once those under way are finished: what they made is kept for the next try."""
     failed = threading.Event()
 
     def run(task):
@@ -232,12 +232,10 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
         key = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0))
         todo.append((name, prompt, pictures.task_for(ctx, key)))
-    # What stops the step does so before a picture is paid for.
-    tasks, names = [task for _, _, task in todo], planning.to_simulate(graph)
+    # What stops the step does so before a picture is asked for.
+    names = planning.to_simulate(graph)
     gas.check(names, again=True)
-    channel = pictures.settled(
-        ctx, tasks, vfx_textures.nobody_draws(len(todo)),
-        lambda n: tr("有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", n=n)) if todo else None
+    channel = pictures.drawer(ctx, [task for _, _, task in todo], vfx_textures.nobody_draws(len(todo))) if todo else None
     turns = threading.Semaphore(TOGETHER)
 
     def draw(name, prompt, key):

@@ -1,7 +1,7 @@
 """Media provider for the existing workflow, usable from any local workshop.
 
-Workflow checkpoints own recovery. A receipt describes only the remote side
-effect and the verified local file. It is written through before the click.
+Workflow checkpoints own recovery. A receipt says which project a request went to and which verified local file came of
+it, so that a retry finds a result that Flow finished meanwhile. When Flow does not have it, the retry asks for a new one.
 """
 
 from __future__ import annotations
@@ -30,9 +30,8 @@ from .config import _write_login, preferences
 
 _browser_lock = threading.Lock()
 LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
-# How a search of Flow ends that shows it does not have what was ordered. After any other error it may still have it.
-NOT_THERE = {"outcome_unknown", "ambiguous_result", "account_changed", "platform_restricted", "unexpected_resolution",
-             "unexpected_aspect", "unexpected_duration"}
+WAIT_S = {"image": 300, "video": 720}  # for a result, from the click on
+LOOK_S = 45  # at least this long for the page of an earlier request to show what it has
 
 
 def _context(store):
@@ -114,28 +113,6 @@ class MediaResult:
         }
 
 
-def _key(ctx, kind: str, name: str) -> str:
-    return "google-flow:" + _hash([ctx.project_id if ctx else projects.current_project(), ctx.run_id if ctx else None,
-                                   ctx.node_id if ctx else None, kind, name])
-
-
-def _made(data) -> bool:
-    """Whether Flow was told to generate. What Flow itself reported as failed was not made."""
-    return "intent" in data and data.get("reason") != "generation_failed"
-
-
-def submitted(ctx, kind: str, task: str) -> bool:
-    """Whether the current step had Flow make `task`."""
-    return _made((ctx.records.once_get(ctx.run_id, _key(ctx, kind, task)) or {}).get("value") or {})
-
-
-def outcome(store: Store, kind: str, task: str) -> str | None:
-    """What became of `task`, asked for outside a workflow run and under the current project: None when nothing was made
-    of it, "open" while asking for it again finds it, "lost" when it was looked for and Flow does not have it."""
-    data = Records(store).get_setting(_key(None, kind, task), {})
-    return None if not _made(data) else "lost" if data.get("lost") else "open"
-
-
 class Receipt:
     """Keep durable per-run state in the same database as the graph checkpoint."""
 
@@ -147,15 +124,17 @@ class Receipt:
         self.activity = ctx or active_turn.get()
         self.records = ctx.records if ctx else Records(store)
         self.req = req
-        # Model and format come from the settings. What a submitted request was made with is in its `selection`.
-        ordered = [req.kind, req.prompt, req.seconds, [sha256(p.read_bytes()).hexdigest() for p in req.references]]
-        self.request_hash = _hash(ordered)
         self.run = ctx.run_id if ctx else None
-        self.key = _key(ctx, req.kind, task or (
-            _hash([ordered, req.model, req.aspect, req.resolution]) if ctx else uuid4().hex))
+        # The same `task` with other words or references is another request. Model and format come from the settings: what
+        # an earlier request was made with is in its `selection`.
+        self.key = "google-flow:" + _hash([
+            ctx.project_id if ctx else projects.current_project(), self.run, ctx.node_id if ctx else None,
+            task or ([req.model, req.aspect, req.resolution] if ctx else uuid4().hex),
+            req.kind, req.prompt, req.seconds, [sha256(p.read_bytes()).hexdigest() for p in req.references]])
         self.home = store.root / "generated_media" / "google_flow" / self.key.split(":")[1]
         self.data: dict = {}
-        self.searched = False  # whether this attempt got as far as looking for the result
+        self.looking = False  # for the result of a request that an earlier try sent
+        self.signed_in = False
         self.output = self.home / ("source.mp4" if req.kind == "video" else "source.image")
 
     def read(self):
@@ -163,12 +142,10 @@ class Receipt:
             self.data = (self.records.once_get(self.run, self.key) or {}).get("value") or {}
         else:
             self.data = self.records.get_setting(self.key, {})
-        if self.data and self.data.get("requestHash") != self.request_hash:
-            raise FlowError("request_changed")
         return self.data
 
     def set(self, **updates):
-        self.data = {**self.data, **updates, "requestHash": self.request_hash, "updatedAt": time.time()}
+        self.data = {**self.data, **updates, "updatedAt": time.time()}
         if self.run:
             self.records.once_done(self.run, self.key, self.data)
         else:
@@ -191,22 +168,20 @@ class Receipt:
 
     def existing(self):
         data = self.read()
-        if data.get("status") == "ready" and self.output.is_file():
-            if sha256(self.output.read_bytes()).hexdigest() != data["file"]["sha256"]:
-                raise FlowError("receipt_mismatch")
+        if (data.get("status") == "ready" and self.output.is_file()
+                and sha256(self.output.read_bytes()).hexdigest() == data["file"]["sha256"]):
             return self.result()
         return None
 
     def run_browser(self, context):
         req, state = self.req, self.data
-        self.searched = False
         self.check()
         home = browser.lobby(context, stop=getattr(self.ctx, "cancel", None))
         identity = browser.account_fingerprint(home)
         if not identity:
             raise FlowError("account_unverified")
+        self.signed_in = True
         if state.get("account") and identity != state["account"]:
-            self.searched = True
             raise FlowError("account_changed")
         _write_login(self.records, "ready", identity)
         self.check()
@@ -224,8 +199,7 @@ class Receipt:
         expected = editor.project_url(page.url)
         if not self.data.get("project"):
             remember(expected)
-        # From intent onward a retry may only inspect/download. A failed or
-        # ambiguous result must never cause another billed click.
+        wait = WAIT_S[req.kind]
         if "intent" not in self.data:
             if editor.media(page, req.kind):
                 raise FlowError("project_not_empty")
@@ -255,20 +229,19 @@ class Receipt:
             editor.submit(page, expected, mark)
             self.set(status="collecting")
         else:
-            # The settings may have changed since: look for what was chosen and paid for.
+            # The settings may have changed since: look for what was chosen then.
             chosen = state["selection"]
             req = replace(req, aspect=chosen.get("aspect") or req.aspect, resolution=chosen.get("resolution") or req.resolution)
-            self.log(tr("Google Flow 正在恢复下载，不会再次提交"))
+            if self.looking:
+                wait = max(LOOK_S, wait - (time.time() - state["intent"]))
+            self.log(tr("正在 Google Flow 里找上次提交的结果"))
         self.home.mkdir(exist_ok=True, parents=True)
         partial = self.home / ("pending.mp4" if req.kind == "video" else "pending.image")
-        self.searched = True
-        editor.collect(page, expected, req, partial, self.check, timeout=720 if req.kind == "video" else 300)
+        editor.collect(page, expected, req, partial, self.check, timeout=wait)
         details = _verify(partial, req)
         self.check()
-        if self.data.get("file") and self.data["file"]["sha256"] != details["sha256"]:
-            raise FlowError("receipt_mismatch")
         partial.replace(self.output)
-        self.set(status="ready", file=details, reason=None, lost=False)
+        self.set(status="ready", file=details)
         if not self.run:
             try:
                 prune_standalone_receipts(self.store)
@@ -285,62 +258,71 @@ class Receipt:
 
     def execute(self):
         if (ready := self.existing()) is not None:
-            return ready
-        if self.ctx and self.data.get("reason") == "generation_failed":
-            # Flow itself said that generation failed, and this step only runs again because a person resumed the
-            # run: submit once more, in a new project. Every other outcome stays tied to its first submission.
-            self.data = {"account": self.data.get("account")}
-            self.set(status="resubmitting")
-        again = "intent" in self.data
+            if self.run:
+                return ready
+            self.restart()  # it was handed over: outside of a run, asking again is asking for another one
+        self.looking = "intent" in self.data
         while not _browser_lock.acquire(timeout=0.5):
             self.check()
         try:
-            for attempt in range(2):
+            if self.looking:
                 try:
-                    with browser.session() as context:
-                        if (ready := self.existing()) is not None:
-                            return ready
-                        return self.run_browser(context)
-                except FlowError as exc:
-                    error = exc
-                    lost = again and self.searched and exc.code in NOT_THERE
-                except Exception as exc:
-                    from playwright.sync_api import Error as BrowserError
-
-                    if not isinstance(exc, BrowserError):
-                        raise
-                    # Playwright errors can contain account names, prompts and signed links.
-                    # Expose only a known operation and a fixed classification to the workflow.
-                    import traceback
-                    frames = [f for f in traceback.extract_tb(exc.__traceback__)
-                              if Path(f.filename).name in {"editor.py", "browser.py", "provider.py"}]
-                    frame = frames[-1] if frames else None
-                    location = "/".join(f"{f.name}@{f.lineno}" for f in frames[-3:]) if frame else "browser"
-                    reason = next((code for phrase, code in (
-                        ("strict mode violation", "multiple_matches"), ("Timeout", "timeout"),
-                        ("Target closed", "closed"), ("not attached", "detached"),
-                        ("Execution context was destroyed", "navigation"),
-                        ("has been closed", "closed"), ("intercepts pointer events", "covered"),
-                        ("not an HTML", "element_type"), ("not a valid selector", "selector"),
-                        ("InvalidSelectorError", "selector"), ("Invalid regular expression", "pattern"), ("not editable", "read_only")
-                    ) if phrase in str(exc)), "browser_error")
-                    self.log(f"Flow · {location} · {reason}")
-                    lost = False
-                    error = FlowError(
-                        "outcome_unknown" if "intent" in self.data else "layout_unknown",
-                        retry="intent" in self.data,
-                    )
-                if error.code == "login_required":
-                    _write_login(self.records, error.code)
-                if "intent" in self.data:
-                    self.set(status="unresolved", reason=error.code, lost=lost)
-                if not error.retry or attempt or error.code == "profile_busy":
-                    raise error
-                self.check()
-                time.sleep(1.0)
-            raise FlowError("outcome_unknown")
+                    return self.attempts()
+                except FlowError:
+                    if not self.signed_in:
+                        raise  # nobody could look
+                self.looking = False
+                self.restart()
+            return self.attempts()
         finally:
             _browser_lock.release()
+
+    def restart(self):
+        self.data = {}
+        self.set(status="new")
+
+    def attempts(self):
+        for attempt in range(2):
+            try:
+                with browser.session() as context:
+                    if (ready := self.existing()) is not None:
+                        return ready
+                    return self.run_browser(context)
+            except FlowError as exc:
+                error = exc
+            except Exception as exc:
+                from playwright.sync_api import Error as BrowserError
+
+                if not isinstance(exc, BrowserError):
+                    raise
+                # Playwright errors can contain account names, prompts and signed links.
+                # Expose only a known operation and a fixed classification to the workflow.
+                import traceback
+                frames = [f for f in traceback.extract_tb(exc.__traceback__)
+                          if Path(f.filename).name in {"editor.py", "browser.py", "provider.py"}]
+                frame = frames[-1] if frames else None
+                location = "/".join(f"{f.name}@{f.lineno}" for f in frames[-3:]) if frame else "browser"
+                reason = next((code for phrase, code in (
+                    ("strict mode violation", "multiple_matches"), ("Timeout", "timeout"),
+                    ("Target closed", "closed"), ("not attached", "detached"),
+                    ("Execution context was destroyed", "navigation"),
+                    ("has been closed", "closed"), ("intercepts pointer events", "covered"),
+                    ("not an HTML", "element_type"), ("not a valid selector", "selector"),
+                    ("InvalidSelectorError", "selector"), ("Invalid regular expression", "pattern"), ("not editable", "read_only")
+                ) if phrase in str(exc)), "browser_error")
+                self.log(f"Flow · {location} · {reason}")
+                error = FlowError(
+                    "outcome_unknown" if "intent" in self.data else "layout_unknown",
+                    retry="intent" in self.data,
+                )
+            if error.code == "login_required":
+                _write_login(self.records, error.code)
+            if error.code == "generation_failed":
+                self.restart()  # Flow made nothing, so the next try has nothing to look for
+            if not error.retry or attempt or error.code == "profile_busy":
+                raise error
+            self.check()
+            time.sleep(1.0)
 
 
 STANDALONE_RECEIPT_MAX_AGE = 7 * 86400
@@ -354,22 +336,22 @@ def prune_standalone_receipts(
     keep_latest: int = STANDALONE_RECEIPT_KEEP_LATEST,
     now: float | None = None,
 ) -> int:
-    """Prune expired completed standalone Flow receipts. Never deletes unresolved or in-flight receipts."""
+    """Prune standalone Flow receipts with their files: the old ones, and all but the newest. One in use is new."""
     if not (store.root / "workflows.db").is_file():
         return 0
     records = Records(store)
     cutoff = (time.time() if now is None else float(now)) - max(0.0, float(max_age_seconds))
-    ready: list[tuple[float, str]] = []
+    receipts: list[tuple[float, str]] = []
     for key, value in records.settings_with_prefix("google-flow:"):
-        if not isinstance(value, dict) or value.get("status") != "ready":
+        if not isinstance(value, dict):
             continue
         updated = value.get("updatedAt")
         stamp = float(updated) if isinstance(updated, (int, float)) else 0.0
-        ready.append((stamp, key))
-    ready.sort(key=lambda item: item[0], reverse=True)
+        receipts.append((stamp, key))
+    receipts.sort(key=lambda item: item[0], reverse=True)
     removed = 0
     media_root = (store.root / "generated_media" / "google_flow").resolve()
-    for idx, (stamp, key) in enumerate(ready):
+    for idx, (stamp, key) in enumerate(receipts):
         if idx < max(0, int(keep_latest)) and stamp >= cutoff:
             continue
         if records.delete_setting(key):
@@ -391,15 +373,13 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
     except FlowError as exc:
         if exc.code in ("login_required", "account_unverified", "profile_busy"):
             reason = tr("请在「设置 → AI 模型与密钥」连接 Google Flow")
-        elif receipt.ctx and receipt.data.get("reason") == "generation_failed":
-            reason = tr("Google Flow 明确表示生成失败；恢复运行会重新提交一次，并再次消耗点数")
+        elif exc.code == "generation_failed":
+            reason = tr("Google Flow 明确表示生成失败")
         elif "intent" in receipt.data:
-            reason = tr("Google Flow 已保存提交记录，恢复时只检查结果，不重复提交")
+            reason = tr("Google Flow 收到了请求，但没有取到结果")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        problem = Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper())
-        problem.submitted = "intent" in receipt.data and receipt.data.get("reason") != "generation_failed"
-        raise problem from exc
+        raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
 
 
 def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> MediaResult:

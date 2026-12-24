@@ -7,7 +7,7 @@ Thank you for your interest in contributing to **AssetStudio**!
 Please read [`AGENTS.md`](./AGENTS.md) before submitting a pull request. In brief:
 
 1. **General capabilities only** — never hardcode prompt-keyword regexes, asset-name heuristics, or case-specific patches into production code, skills, or exporters.
-2. **Explicit structured contracts** — dispatch on explicit types, schemas, or user choices; return clear actionable errors when required inputs are missing; never silently degrade or double-bill.
+2. **Explicit structured contracts** — dispatch on explicit types, schemas, or user choices; return clear actionable errors when required inputs are missing; never silently degrade.
 3. **Counterexample tests** — every PR touching creative/workflow routing or solvers must include counterexample tests (e.g., renaming/negating prompts cannot change structured outputs).
 
 ## Local Checks Before Opening a PR
