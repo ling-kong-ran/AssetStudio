@@ -367,9 +367,14 @@ def test_codex_on_a_website_cannot_write_and_waits_for_the_tool(tmp_path: Path) 
 
     work, cmd, _env, _cfg = _website("codex", tmp_path)
     assert _flag(cmd, "-s") == "read-only" and not any("sandbox_workspace_write" in arg for arg in cmd)
-    assert {"shell_tool", "unified_exec", "view_image"} <= set(_values(cmd, "--disable")) and list(work.iterdir()) == []
+    assert {"shell_tool", "unified_exec"} <= set(_values(cmd, "--disable")) and list(work.iterdir()) == []
+    # Its own tools that need no command: pictures of this computer or drawn on the account, further agents, going on by itself.
+    limits = {"features.view_image=false", "features.image_generation=false", "features.multi_agent=false", "agents.enabled=false",
+              "features.goals=false", "features.sleep_tool=false"}
+    assert limits <= set(_values(cmd, "-c"))
     assert f"mcp_servers.assetstudio.tool_timeout_sec={TOOL_S}" in _values(cmd, "-c") and TOOL_S > WAIT_S
-    assert not any("tool_timeout_sec" in arg for arg in _build("codex", tmp_path / "other")[0])
+    elsewhere = _build("codex", tmp_path / "other")[0]
+    assert not any("tool_timeout_sec" in arg for arg in elsewhere) and not limits & set(_values(elsewhere, "-c"))
 
 
 @pytest.mark.parametrize("cli", sorted(({*RESTRICTED, *UNRESTRICTED}) - set(agent_cli.WEBSITE_CLIS)))

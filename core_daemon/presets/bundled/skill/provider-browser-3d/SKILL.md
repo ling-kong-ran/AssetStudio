@@ -13,17 +13,22 @@ answers with the page as it is afterwards. Nobody wrote down how this site works
 | Action | What you get, and what to know |
 | --- | --- |
 | `task` | What is wanted, in the person's words (`description`) and in those of whoever uses the model next (`good`); the picture of the task; the name its file has on the site (`file`); `now` and when the task `began`; how its `earlier` sessions ended; the `models` downloaded for it so far. |
-| `look` | A view: its name (`view`), `url`, `title`, the visible `text`, the `elements` with number, role, name, state and value, and a picture. Every action below answers with a new view, so you rarely need this one. |
-| `click`, `hover` | With `element`, or with `x` and `y` in pixels of the picture when what you want is not in the list. Some menus only open under the mouse, and it stays where `hover` left it. A list of the system does not open: click one of its entries, which have the role `option`. |
-| `type` | Replaces what the field holds. |
+| `look` | A view: its name (`view`), `url`, `title`, the visible `text`, the `elements` with number, role, name, state and value, and a picture. `cut` names what does not fit in and is left out: scroll to see it. Every action below answers with a new view, so you rarely need this one. |
+| `click`, `hover` | Some menus only open under the mouse, and it stays where `hover` left it. A list of the system does not open: click one of its entries, which have the role `option`. |
+| `type` | Replaces what the field holds. At a point it clicks there first. |
 | `press` | Enter or Escape, for whatever has the focus. |
-| `scroll` | Over the middle of the page, or over an element that scrolls by itself. The list only has what is visible. |
+| `scroll` | Over the middle of the page, or over a place in a part that scrolls by itself: any element or point inside that part will do. The list only has what is visible. |
 | `go` | An address on this site. The `address` of the task is where the site starts. |
 | `upload` | Puts the picture of the task into a field with the role `file`, or into whatever opens a file dialog. You cannot choose another file. |
-| `wait` | Up to 80 seconds. Returns early when the address, a download, or the `element` you name changes. Use it for everything that takes time, again if needed. |
+| `wait` | Up to 80 seconds, for everything that takes time, again if needed. Returns early when the address or a download changes, and when there is something else to read on the page or the site has answered; numbers that count up or down do not end it. With `element` only that one counts instead of the whole page: name something that stays as it is until the work is done. |
 | `finish` | Ends the session. |
 
+Every action on a place takes `view` and either `element`, or `x` and `y` in pixels of the picture. A point works for whatever you see,
+also when it is not in the list or keeps changing.
+
 `view` always names the latest view. If the page changed since, nothing is done and you get a new view: decide again from that one.
+`unanswered` counts what the page has asked its site for because of your last action and has no answer to yet. As long as it is not 0, a
+page that looks the same does not mean that your action had no effect.
 A refusal has a `code` and a reason. `sent: false` means that the page received nothing. `NO_ANSWER` without it means that your
 action may have arrived: look before you repeat it. `NO_PAGE` means that the window is gone, and the next `look` opens the site
 again. If its reason says that the page waits for the person to answer a box of the system, only they can go on.

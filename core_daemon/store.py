@@ -1089,9 +1089,13 @@ class Store:
             sealed_item["vfxProtected"]["plainHash"] = plain_hash
         return sealed_item, plain_hash
 
-    def submit(self, ident: str, command: dict):
+    def submit(self, ident: str, command: dict, *, provider: bool = False):
+        """Queue a command. `provider`: it is one for the pages of the model websites, which `website_task` alone sends."""
         if not ident or len(ident) > 128 or not isinstance(command.get("type"), str):
             raise Problem(422, tr("命令需要 id 与 type"))
+        if (command["type"] in PROVIDER_COMMANDS) != provider:
+            raise Problem(422, tr("命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}",
+                                  type=command["type"], workflow="model_3d.website"))
         try:
             plain_body = canonical(command)
         except (TypeError, ValueError):

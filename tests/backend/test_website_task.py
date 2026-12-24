@@ -139,7 +139,7 @@ def test_a_click_nobody_took_is_gone_after_a_restart(store):
 
 def test_the_start_of_the_daemon_counts_what_was_still_waiting(store):
     for n in range(3):
-        store.submit(f"c{n}", {"type": "provider.browser", "provider": "meshy", "task": "t", "action": "look", "n": n})
+        store.submit(f"c{n}", {"type": "provider.browser", "provider": "meshy", "task": "t", "action": "look", "n": n}, provider=True)
     done, running = (store.claim("desktop", consumer="provider") for _ in range(2))
     store.ack(done["id"], "desktop", done["lease"], {"ok": True})
     assert website_task.withdraw_leftovers(store) == 1
@@ -399,11 +399,13 @@ def test_every_action_becomes_a_command_of_the_contract(store, tmp_path):
     wanted = [
         ("look", {}), ("click", {"element": 3}), ("click", {"x": 5, "y": 7}), ("hover", {"x": 0, "y": 0}), ("hover", {"element": 1}),
         ("press", {"key": "Escape"}), ("type", {"element": 2, "text": "a bronze bell"}), ("scroll", {"direction": "down"}),
-        ("scroll", {"direction": "up", "element": 2}), ("go", {"url": "https://example.test/list"}), ("upload", {"element": 1}),
+        ("scroll", {"direction": "up", "element": 2}), ("scroll", {"direction": "up", "x": 9, "y": 7}),
+        ("type", {"x": 30, "y": 20, "text": "a gong"}), ("upload", {"x": 5, "y": 5}),
+        ("go", {"url": "https://example.test/list"}), ("upload", {"element": 1}),
     ]
     with Desktop(store) as desktop, Agent(store, task(picture=drawing)) as agent:
         for action, fields in wanted:
-            if "element" in fields or action in ("click", "hover", "press"):
+            if {"element", "x", "key"} & set(fields):
                 fields["view"] = f"v{desktop.page.count}"
             answer, jpeg = asyncio.run(website_task.act(store, agent.work_dir, action, **fields))
             assert answer["ok"] and jpeg.startswith(b"\xff\xd8") and "screenshot" not in answer
@@ -430,7 +432,10 @@ def test_a_page_that_gives_no_picture(store):
     ("click", {}), ("click", {"view": "v1"}), ("click", {"view": "v1", "x": 3}), ("click", {"element": 1}),
     ("click", {"view": "v1", "element": 1, "x": 3, "y": 4}), ("hover", {"view": "v1", "y": 4}),
     ("press", {"view": "v1", "key": "Tab"}), ("press", {"view": "v1"}), ("type", {"view": "v1", "element": 2}),
-    ("scroll", {"direction": "left"}), ("scroll", {"direction": "up", "element": 1}), ("go", {}), ("look", {"url": "https://example.test"}),
+    ("scroll", {"direction": "left"}), ("scroll", {"direction": "up", "element": 1}), ("scroll", {"direction": "up", "x": 1, "y": 1}),
+    ("scroll", {"direction": "up", "view": "v1", "x": 1}), ("type", {"view": "v1", "text": "a"}),
+    ("type", {"view": "v1", "text": "a", "element": 2, "x": 1, "y": 1}), ("upload", {"view": "v1"}), ("upload", {"view": "v1", "y": 1}),
+    ("go", {}), ("look", {"url": "https://example.test"}),
     ("upload", {"view": "v1", "element": 1, "file": "/etc/passwd"}), ("upload", {"view": "v1", "element": 1}),  # this task has no picture
     ("wait", {}), ("wait", {"seconds": 5}), ("wait", {"seconds": 0}), ("wait", {"seconds": 500}),
     ("state", {"view": "v1", "seconds": 5}), ("session", {}), ("release", {}), ("open", {}),
@@ -479,12 +484,8 @@ def test_waiting_ends_in_time_and_when_the_page_moved_on(store):
 def test_a_session_ends_with_a_model_that_was_downloaded_for_it(store):
     with Desktop(store):
         with Agent(store, task()) as agent:
-            before = time.time()
             stray = store.import_bytes(model(4), "someone_else.glb")["id"]
             first, second = download(store, agent.task.id, 1), download(store, agent.task.id, 2, "bell_2.glb")
-            assert website_task.filed(store, agent.task) == [second, first]
-            assert website_task.filed(store, agent.task, since=before) == [second, first]
-            assert website_task.filed(store, agent.task, since=time.time()) == []
             assert [(m["assetId"], m["name"]) for m in agent.act("task")["models"]] == [(first, "bell.glb"), (second, "bell_2.glb")]
             for asset in (stray, "glb-0", ""):
                 assert agent.refused("finish", outcome="model", asset_id=asset, reason="the bell") in ("MODEL_NOT_FILED", "BAD_COMMAND")
@@ -497,26 +498,45 @@ def test_a_session_ends_with_a_model_that_was_downloaded_for_it(store):
         store = restart(store)
         assert website_task.delivered(store, agent.task) == done
         store.delete_asset(first)
-        assert website_task.delivered(store, agent.task) is None and website_task.filed(store, agent.task) == [second]
+        assert website_task.delivered(store, agent.task) is None
 
 
 def test_the_same_file_downloaded_for_a_second_task(store):
-    """One model is the result of one task, also when the site hands out the same file again."""
+    """For an agent one model is the result of one task, also when the site hands out the same file again. The person may use it twice."""
     one, two = task("t1"), task("t2")
     asset = download(store, "t1")
     website_task.deliver(store, one, asset, "the first")
     assert download(store, "t2") == asset
-    assert website_task.filed(store, two) == [asset]
     with pytest.raises(Problem) as taken:
         website_task.deliver(store, two, asset)
     assert taken.value.code == "MODEL_NOT_FILED" and website_task.delivered(store, two) is None
     website_task.deliver(store, one, asset, "again")  # a step that is run again after a restart
     assert website_task.delivered(store, one) == Outcome("model", asset, None, "again")
+    assert download(store, website_task.by_hand(two.site)) == asset
+    website_task.choose(store, two, asset, "mine")
+    assert website_task.delivered(store, two) == Outcome("model", asset, None, "mine")
+    assert website_task.delivered(store, one) == Outcome("model", asset, None, "again")
+
+
+def test_what_the_person_downloads_belongs_to_no_task_until_they_say_so(store):
+    since, hand = time.time(), website_task.by_hand("meshy")
+    first, second = download(store, hand, 1), download(store, hand, 2, "bell_2.glb")
+    assert [(m["assetId"], m["name"]) for m in website_task.fetched(store, "meshy", since)] == [(second, "bell_2.glb"), (first, "bell.glb")]
+    assert website_task.fetched(store, "tripo", since) == [] == website_task.fetched(store, "meshy", time.time())
+    with Desktop(store), Agent(store, task()) as agent:
+        assert agent.act("task")["models"] == []
+        assert agent.refused("finish", outcome="model", asset_id=first, reason="the bell") == "MODEL_NOT_FILED"
+    website_task.choose(store, task(), first, "mine")
+    assert website_task.delivered(store, task()) == Outcome("model", first, None, "mine")
+    assert [m["assetId"] for m in website_task.fetched(store, "meshy", since)] == [second], "it is taken only once"
+    store.delete_asset(second)
+    assert website_task.fetched(store, "meshy", since) == []
 
 
 def test_a_file_that_was_in_the_library_before_counts_as_downloaded(store):
     asset = store.import_bytes(model(), "bell.glb")["id"]
-    assert download(store, "t1") == asset and website_task.filed(store, task("t1")) == [asset]
+    assert download(store, "t1") == asset
+    website_task.deliver(store, task("t1"), asset)
 
 
 def test_models_are_filed_under_the_turn_that_made_them(store):
@@ -562,7 +582,7 @@ def test_a_model_proves_that_nothing_is_in_the_way(store):
         with Agent(store, task("t1")) as agent:
             agent.act("finish", outcome="needs_person", what="sign_in", reason="Signed out.")
         assert provider_login.known(store, "meshy")[0] is False
-        website_task.deliver(store, task("t1"), download(store, "t1"))  # the person did it by hand meanwhile
+        website_task.deliver(store, task("t1"), download(store, "t1"))
     assert provider_login.known(store, "meshy")[0] is True and website_task.wall(store, "meshy") is None
 
 

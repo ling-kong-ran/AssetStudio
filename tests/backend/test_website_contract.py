@@ -48,10 +48,10 @@ def check_command(command: dict) -> None:
     fields = set(command) - ENVELOPE
     assert command["type"] in PROVIDER_COMMANDS and command["provider"] in provider_login.SITES
     assert set(must) <= fields <= {*must, *may}, command
-    if command["action"] in ("click", "hover"):
-        assert fields - set(must) in ({"element"}, {"x", "y"}), command
-    elif "element" in fields:
-        assert "view" in fields, command
+    if place := fields & set(website_task.PLACE):
+        assert place in ({"element"}, {"x", "y"}) and "view" in fields, command
+    else:
+        assert "x" not in may or command["action"] == "scroll", command
     assert "task" in command or command["action"] in ("session", "look")
     assert command.get("key", "Enter") in website_task.KEYS
     assert command.get("direction", "up") in website_task.DIRECTIONS
@@ -120,7 +120,7 @@ def test_the_queue_carries_every_example(tmp_path):
     store = Store(tmp_path / "store")
     examples = [*CONTRACT["commands"], *CONTRACT["refusals"], *CONTRACT["faults"]]
     for number, example in enumerate(examples):
-        store.submit(f"example_{number}", example["command"])
+        store.submit(f"example_{number}", example["command"], provider=True)
         assert store.claim("window", consumer="workspace") is None
         job = store.claim("desktop", consumer="provider")
         assert job["command"] == example["command"]

@@ -60,7 +60,7 @@ DEFINITION = WorkflowDefinition(
     graphs={"main": GraphSpec(name="main", state=WebsiteState, entry="generate", nodes=(NodeSpec(
         id="generate", label=tr("在网站上生成"), stage="make", by="paid", fn=generate, saves=tr("模型"), redo=tr("重新生成一个"),
         writes=("assetId",)),))},
-    stages=(StageSpec("make", tr("制作")),), needs=(("agentCli",),),
+    stages=(StageSpec("make", tr("制作")),), needs=(("modelWebsites",),),
     options={"site": "Required. The website to use: " + ", ".join(
         f"{site} ({row['label']})" for site, row in provider_login.SITES.items()) + "."},
     prepare=prepare, digest=digest,

@@ -335,6 +335,28 @@ test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => 
   await expect.poll(() => lastCall(d, "/recover")).toBeTruthy();
 });
 
+test("停止后写出没有它也会接着进行的事", async ({ page }) => {
+  const d = new Daemon("cancelled", "shape");
+  d.run.error = "Meshy 上已经开始的生成会接着做完，可以在网站上找到。";
+  await open(page, d);
+  await expect(page.getByRole("group", { name: "已停止，进度都在" })).toContainText("Meshy 上已经开始的生成会接着做完");
+});
+
+test("自己下载了几个模型时选一个用", async ({ page }) => {
+  const d = new Daemon("waiting_human", "shape", [interrupt("form_confirm", {
+    nodeId: "shape", title: "用哪一个模型", summary: "一只铜铃：你从 Meshy 下载了 2 个模型。", items: [],
+    options: [{ action: "approve", label: "用这个", style: "primary" }, { action: "retain", label: "都不是", style: "secondary" }, { action: "abort", label: "停止", style: "danger" }],
+    data: { componentId: "", fields: [{ id: "model", type: "select", label: "模型", value: "a2",
+      options: [{ id: "a2", label: "bell-2.glb（10:42 下载）" }, { id: "a1", label: "bell.glb（10:31 下载）" }] }] },
+  })]);
+  await open(page, d);
+  const asked = page.getByRole("dialog", { name: "用哪一个模型" });
+  await asked.getByLabel("模型", { exact: true }).selectOption("a1");
+  await expect(asked.getByRole("button", { name: "都不是" })).toBeVisible();
+  await asked.getByRole("button", { name: "用这个" }).click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ interruptId: "i1", action: "approve", formValues: { model: "a1" } });
+});
+
 // A fortress split into two dozen parts: the part list scrolls inside the feed instead of spilling over the input.
 test("零件很多时运行进度的零件列表在面板里滚动，不压住输入框", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");

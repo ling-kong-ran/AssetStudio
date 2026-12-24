@@ -595,7 +595,9 @@ class McpActivityLog:
         skill_delivered: str | None = None,
         skill_inlined: bool | None = None,
         job_key: str | None = None,
+        announce: bool = True,
     ) -> dict[str, Any]:
+        """Record a call. `announce`: tell the open window about it, not only its list of calls."""
         label = _ACTION_LABELS.get((tool, action)) or f"{tool}.{action}"
         if asset_name:
             label = f"{label}「{asset_name[:40]}」"
@@ -628,8 +630,9 @@ class McpActivityLog:
             if call_id:
                 self._active.pop(call_id, None)
             self._total_calls += 1
-            self._seq += 1
-            entry["seq"] = self._seq
+            if announce:
+                self._seq += 1
+                entry["seq"] = self._seq
             self._entries.appendleft(entry)
         return entry
 
@@ -780,7 +783,7 @@ class McpActivityLog:
         with self._lock:
             changed = self._seq > since_seq
             recent = list(self._entries)[:cap]
-            new_events = [e for e in recent if int(e.get("seq") or 0) > since_seq] if since_seq > 0 else recent[:3]
+            new_events = [e for e in recent if e.get("seq", 0) > since_seq][:None if since_seq > 0 else 3]
             pending_review = None
             if self._pending_review_id:
                 pr = self._reviews.get(self._pending_review_id)
@@ -1354,6 +1357,8 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             return denied
+        # Every step on a website is a line of its task already, and a notice for each would lie over what the person works on.
+        announce = req_scope != "website"
         call_id = telemetry.begin(
             tool=tool_name,
             action=action,
@@ -1361,7 +1366,7 @@ def create_compact_mcp(
             is_remote=is_remote,
             source=source,
             client_name=client_name,
-        )
+        ) if announce else None
         if turn_id:
             from . import agent_cli
 
@@ -1418,6 +1423,7 @@ def create_compact_mcp(
                 skill_delivered=sref,
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
+                announce=announce,
             )
             return res
         except Problem as exc:
@@ -1462,6 +1468,7 @@ def create_compact_mcp(
                 skill_delivered=sref,
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
+                announce=announce,
             )
             return err_res
         except ValueError as exc:
@@ -1495,6 +1502,7 @@ def create_compact_mcp(
                 skill_delivered=sref,
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
+                announce=announce,
             )
             return err_res
         except Exception as exc:
@@ -1536,6 +1544,7 @@ def create_compact_mcp(
                 skill_delivered=sref,
                 skill_inlined=sinlined if sref else None,
                 job_key=sjob,
+                announce=announce,
             )
             return err_res
 
@@ -1923,7 +1932,7 @@ def create_compact_mcp(
         asset_id: str | None = None,
         asset_ids: list[str] | None = None,
         path: str | None = None,
-        source: Literal["local", "tripo", "meshy", "mcp"] | None = None,
+        source: str | None = None,
         category: str | None = None,
         tag: str | None = None,
         query: str | None = None,
@@ -1943,6 +1952,8 @@ def create_compact_mcp(
         Actions: list (paginated library query filtered by category, tag, source, query, or project='all'|id), get (full metadata and local GLB path), import_glb (archive a local GLB file), history (revision chain for an asset), tag (rename or update category/tags), delete (remove one or more asset IDs), publish (export and wire asset into blender, godot, unity, or unreal project; unreal: project_path has to hold a .uproject and needs the editor on this computer, without project_path the result is a UE5 bundle to import by hand; except for blender, replaces=<delivered asset id> puts it in the place of that version and keeps the project's references), deliveries (target godot, unity or unreal: other versions of asset_id already in the project, usable as replaces).
         Skill: assetstudio-game-delivery."""
         async def _run():
+            if source:
+                provider_login.check_source(source)
             if action == "list":
                 rows = store.list_assets(category=category, tag=tag, query=query, project=project)
                 if source:
@@ -6844,11 +6855,10 @@ def create_compact_mcp(
         """Work on the page of a model website until your task has its model. Use it only when you were started for such a task; it does not open other websites.
         task: what is wanted, its picture, how earlier sessions of this task ended, models downloaded so far. Start here.
         look: the page as it is: `view`, text, numbered elements, a picture. Every action below answers with a new view.
-        click, hover: `view` and `element`, or `view` and the point `x`, `y` of its picture.
-        type: replaces what the field `element` of `view` holds with `text`. press: `key` in `view`.
-        scroll: `direction`, over `element` of `view` if given. go: `url` on this site.
-        upload: puts the picture of the task into `element` of `view`.
-        wait: up to `seconds` (1-80) until the page, a download, or `element` changes. For anything that takes time.
+        click, hover, type, upload: `view` and its place there: `element`, or the point `x`, `y` of the picture.
+        type: `text` replaces what the field holds. upload: the picture of the task. press: `key` in `view`.
+        scroll: `direction`, over a place in `view` if given. go: `url` on this site.
+        wait: up to `seconds` (1-80) until the address, a download or what the page says changes; with `element` only that one instead of the page. For anything that takes time.
         finish: ends the session. Always `reason`; `outcome` model with `asset_id` from `filed`, needs_person with `what`, or failed.
         Skill: provider-browser-3d."""
         from . import agent_cli, website_task

@@ -39,7 +39,7 @@ async function launch() {
   for (const name of ['ELECTRON_RUN_AS_NODE', 'ASSET_STUDIO_TOKEN', 'CLAUDE_CONFIG_DIR']) delete env[name];
   try {
     const child = spawn(require('electron'), ['--disable-background-networking', '--disable-gpu', '--no-proxy-server', script], {cwd: root, env, stdio: 'inherit'});
-    const watchdog = setTimeout(() => { console.error('Electron took more than four minutes'); child.kill(); }, 240_000);
+    const watchdog = setTimeout(() => { console.error('Electron took more than six minutes'); child.kill(); }, 360_000);
     const [code, signal] = await once(child, 'exit');
     clearTimeout(watchdog);
     assert.ok(code === 0 && fs.existsSync(path.join(dir, 'passed')), `the Electron part failed (${signal ?? code})`);
@@ -58,19 +58,18 @@ if (process.versions.electron) {
   for (const [name, value] of Object.entries(standIns.switches)) app.commandLine.appendSwitch(name, value);
   app.setPath('userData', path.join(run, 'profile'));
   // The app has to quit like one that a person closes: only then does it stop its daemon.
-  const failed = why => { console.error(why); process.exitCode = 1; app.quit(); };
+  // Its exit code is 0 then, whatever happened, so the file `passed` tells whether all went well, up to its last moment.
+  const passed = path.join(run, 'passed');
+  const failed = why => { console.error(why); fs.rmSync(passed, {force: true}); app.quit(); };
   dialog.showErrorBox = (title, text) => failed(title + '\n' + text);
   require('../../desktop/main.cjs');
-  app.whenReady().then(() => exercise(standIns, websites)).then(() => {
-    fs.writeFileSync(path.join(run, 'passed'), '');
-    app.quit();
-  }).catch(failed);
+  app.whenReady().then(() => exercise(standIns, websites)).catch(failed);
 } else {
   await launch();
 }
 
 async function exercise({audit, lastModel}, websites) {
-  const {BrowserWindow, nativeImage} = require('electron');
+  const {app, BrowserWindow, nativeImage} = require('electron');
   const picture = nativeImage.createFromBitmap(Buffer.alloc(256 * 192 * 4, 0xb0), {width: 256, height: 192}).toDataURL();
   async function until(what, check, seconds = 60) {
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await delay(150)) {
@@ -160,12 +159,14 @@ async function exercise({audit, lastModel}, websites) {
   for (const line of ['上传参考图', '点击“Fire it”', '点击“GLB”']) assert.ok(lines.includes(line), line + ' in\n' + lines.join('\n'));
   console.log('PASS: question, sign-in by the person, picture and text to the first site, its model in the library');
 
-  // ---------------------------------------------------------------- the other site
+  // ---------------------------------------------------------------- the other site, with a program that does not exit
   await signIn('meshy');
+  fs.writeFileSync(path.join(run, 'stay'), '');
   const rabbit = await start('meshy', 'うさぎの壺', {imageBase64: picture});
   await delivered('meshy', 'garden', await reaches(rabbit, 'completed'), await logOf(rabbit));
   assert.deepEqual(audit.started.garden.map(({text: wish, picture: given}) => [wish, Boolean(given)]), [['うさぎの壺', true]]);
-  console.log('PASS: the same steps on a site with another layout and language');
+  fs.rmSync(path.join(run, 'stay'));
+  console.log('PASS: the same steps on a site with another layout and language, and a program that stays after its model is accepted');
 
   // ---------------------------------------------------------------- the program dies after it has started a generation
   fs.writeFileSync(path.join(run, 'linger'), '');
@@ -186,4 +187,23 @@ async function exercise({audit, lastModel}, websites) {
   assert.equal(taken.digest.summary, '一覧にあった作品です');
   assert.ok(log.some(line => line.includes('没有做完')), log.join('\n'));
   console.log('PASS: a killed agent program is followed by a session that takes the finished model from the site');
+
+  // ---------------------------------------------------------------- the person stops a run, then closes the app in the middle of one
+  const lingering = async wish => {
+    const from = told().length;
+    fs.writeFileSync(path.join(run, 'linger'), '');
+    const id = await start('meshy', wish);
+    await until('the agent to start a generation', () => told().slice(from).find(({lingers}) => lingers));
+    return id;
+  };
+  const stopped = await lingering('古い皿 2');
+  await ask('/workflow/runs/' + encodeURIComponent(stopped) + '/cancel', 'POST');
+  await until('the stopped run to say that the site goes on', async () =>
+    (await ask('/workflow/runs/' + encodeURIComponent(stopped))).run.error?.includes('会接着做完'));
+  await lingering('星の皿');
+  assert.ok(windowOf('meshy'), 'the site is open for the agent');
+  console.log('PASS: a stopped run says what goes on without it');
+  fs.writeFileSync(path.join(run, 'passed'), '');
+  studio.close();  // an error on the way out shows a box, which makes this program fail
+  await once(app, 'quit');
 }

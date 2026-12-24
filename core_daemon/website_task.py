@@ -37,15 +37,17 @@ logger = logging.getLogger(__name__)
 # {"type": "provider.browser", "provider": <site>, "task": <Task.id>, "action": ..., ...}
 # `task` may be missing only with `session` and `look`: that is the sign-in check, which never takes the page.
 
-# action -> (the fields each command has, the fields it may have). The place of a click or hover is either `element`, or `x` and `y`.
+# Where in a view: either `element`, or `x` and `y`, a point of its picture.
+PLACE = ("element", "x", "y")
+# action -> (the fields each command has, the fields it may have). What may have a place has one, only `scroll` can do without.
 COMMANDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "look": ((), ()),
-    "click": (("view",), ("element", "x", "y")),
-    "hover": (("view",), ("element", "x", "y")),
+    "click": (("view",), PLACE),
+    "hover": (("view",), PLACE),
     "press": (("view", "key"), ()),
-    "type": (("view", "element", "text"), ()),        # replaces what the field holds
-    "upload": (("view", "element", "file"), ()),      # `file` is a full path, filled in by the daemon alone
-    "scroll": (("direction",), ("view", "element")),  # over the element, which then needs `view`; else over the middle of the page
+    "type": (("view", "text"), PLACE),              # replaces what the field there holds
+    "upload": (("view", "file"), PLACE),            # `file` is a full path, filled in by the daemon alone
+    "scroll": (("direction",), ("view", *PLACE)),   # over the place, which then needs `view`; else over the middle of the page
     "go": (("url",), ()),
     "state": (("view", "seconds"), ("element",)),     # answers when something differs from that view, or after `seconds`
     "session": ((), ()),
@@ -99,6 +101,7 @@ class Refused(TypedDict):
 class Page(TypedDict):
     url: str
     title: str
+    unanswered: int         # what the page asked the site for because of the last action and has no answer to yet
     downloading: int        # downloads that still run
     filed: list[Filed]      # since the task took the page, oldest first
     refused: list[Refused]
@@ -114,8 +117,9 @@ class Picture(TypedDict):
 
 class View(Page):
     view: str                   # the name of this view; only the latest one of a page can be acted on
-    text: str                   # the first 1,800 characters of the visible text
+    text: str                   # at most 1,800 characters of the visible text, those on top of everything first
     elements: list[Element]     # at most 140
+    cut: list[Literal["text", "elements"]]  # what of these is not complete
     screenshot: Picture | None  # None when the page gave no picture; then only elements can be clicked
 
 
@@ -125,11 +129,11 @@ ERRORS: dict[str, str] = {
     "PAGE_CHANGED": "The page is no longer what that view showed: another address, scrolled, resized, or the element is gone or different.",
     "NOT_IN_VIEW": "That view has no element with this number, or the point lies outside its picture.",
     "COVERED": "Something else lies over the element, or there is a frame: at that point, or holding the focus.",
-    "WRONG_ELEMENT": "The element takes no text, or no file, or is a list of the system: its entries are clicked, not the list.",
+    "WRONG_ELEMENT": "What is there takes no text, or no file, or is a list of the system: its entries are clicked, not the list.",
     "PROTECTED_FIELD": "A password, a one-time code or card data. Only the person types these.",
     "OFF_SITE": "The address does not belong to the site.",
     "BUSY": "Another task has the page.",
-    "NO_PAGE": "The page did not load, crashed, or its window was closed.",
+    "NO_PAGE": "The page did not load, crashed or closed itself, or its window was closed.",
     "BAD_COMMAND": "An unknown site or action, or a field that is missing, unknown or of the wrong kind.",
 }
 WITHOUT_VIEW = ("BUSY", "NO_PAGE", "BAD_COMMAND")
@@ -180,6 +184,7 @@ class Session:
     cancel: threading.Event
     log: Callable[[str], None]
     outcome: Outcome | None = None  # what the agent said with an accepted `finish`
+    finished: threading.Event = field(default_factory=threading.Event)  # set with it: the program has nothing more to do
 
 
 class Earlier(TypedDict):
@@ -202,7 +207,7 @@ class Brief(TypedDict):
     now: float              # the agent has no clock of its own, and sites write "5 minutes ago"
     began: float            # when the first session of the task began
     earlier: list[Earlier]  # the sessions before this one, oldest first
-    models: list[Filed]     # downloaded for the task so far, by earlier sessions and by the person too
+    models: list[Filed]     # downloaded for the task so far
 
 
 # How long a command is waited for: one for the other site may be running, or the page may be busy with one that got no answer.
@@ -219,7 +224,7 @@ WAIT_MAX_S = int(WAIT_S - ANSWER_S)  # the most the agent can ask `wait` for
 ACTIONS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "task": ((), ()),
     **{action: COMMANDS[action] for action in ("look", "click", "hover", "press", "type", "scroll", "go")},
-    "upload": (("view", "element"), ()),
+    "upload": (("view",), PLACE),
     "wait": (("seconds",), ("element",)),
     "finish": (("outcome", "reason"), ("asset_id", "what")),
 }
@@ -238,10 +243,12 @@ def _check(action: str, fields: dict[str, Any]) -> None:
         raise _bad(f"{action} needs {', '.join(missing)}.")
     if unknown := [name for name in fields if name not in must + may]:
         raise _bad(f"{action} takes no {', '.join(unknown)}.")
-    if action in ("click", "hover") and set(fields) - {"view"} not in ({"element"}, {"x", "y"}):
-        raise _bad(f"{action} needs either element, or x and y.")
-    if action == "scroll" and "element" in fields and "view" not in fields:
-        raise _bad("scroll over an element needs its view.")
+    if "x" in may:
+        place = set(fields) & set(PLACE)
+        if place not in ({"element"}, {"x", "y"}) and (place or action != "scroll"):
+            raise _bad(f"{action} needs either element, or x and y.")
+        if place and "view" not in fields:
+            raise _bad("element, x and y need the view they are from.")
     for name, allowed in (("key", KEYS), ("direction", DIRECTIONS), ("outcome", tuple(OUTCOMES)), ("what", get_args(What))):
         if name in fields and fields[name] not in allowed:
             raise _bad(f"{name} must be one of: {', '.join(allowed)}.")
@@ -323,12 +330,12 @@ def _send(store: Any, command: dict[str, Any], stop: Callable[[], bool], within:
     ident = f"web_{uuid.uuid4().hex}"
     body = {"type": "provider.browser", **command}
     if session is None:
-        store.submit(ident, body)
+        store.submit(ident, body, provider=True)
         return _reply(store, ident, stop, within)
     with session.lock:  # `close` takes back what is waiting, and nothing is added after that
         if _over(session):
             raise Problem(409, "This session is over. Stop here.", code="SESSION_OVER")
-        store.submit(ident, body)
+        store.submit(ident, body, provider=True)
         session.waiting.add(ident)
     try:
         return _reply(store, ident, stop, within)
@@ -374,10 +381,15 @@ def _write(store: Any, task: Task, record: dict[str, Any]) -> None:
     Records(store).put_setting(_task_key(task), record)
 
 
-def _models(store: Any, task: Task) -> list[Filed]:
-    """Downloaded for the task and still in the library, latest first."""
+def by_hand(site: str) -> str:
+    """Whose the models are that the person downloads from a site while no agent has its page, in `turn_work`."""
+    return f"website:{site}"
+
+
+def _models(store: Any, whose: str) -> list[Filed]:
+    """Downloaded for a task or `by_hand` and still in the library, latest first."""
     found = []
-    for ident, at in turn_work.times(store, task.id, "asset"):
+    for ident, at in turn_work.times(store, whose, "asset"):
         try:
             found.append(Filed(assetId=ident, name=store.asset(ident)["name"], at=at))
         except Problem as gone:
@@ -441,14 +453,15 @@ def _free_from_the_last(found: _Open, task: Task, cancel: threading.Event) -> No
     records.put_setting(key, task.id)
 
 
-def close(session: Session) -> Outcome:
-    """End the session and free the page; to be called in `finally`. "broke_off" when the agent never finished.
+def close(session: Session, last: str = "") -> Outcome:
+    """End the session and free the page; to be called in `finally`. "broke_off" when the agent never finished, with `last` as its
+    reason: what the agent said last, or what stopped it. The next session is told, and so is the person when they are asked.
 
     Commands nobody has taken yet are withdrawn, and nothing the agent still asks for reaches the page.
     """
     folder = Path(session.work_dir).resolve()
     found = _opened.get(folder)
-    outcome = session.outcome or Outcome("broke_off")
+    outcome = session.outcome or Outcome("broke_off", reason=last)
     if found is None or found.session is not session:
         return outcome  # closed before
     store, task = found.store, session.task
@@ -544,7 +557,7 @@ def _brief(found: _Open) -> Brief:
     return Brief(
         address=provider_login.SITES[task.site]["url"], file=found.upload.name if found.upload else None,
         description=task.description, good=task.good, now=time.time(), began=sessions[0]["began"], earlier=sessions[:-1],
-        models=_models(found.store, task)[::-1],
+        models=_models(found.store, task.id)[::-1],
     )
 
 
@@ -566,6 +579,7 @@ def _finish(found: _Open, outcome: Any, reason: str, asset_id: str | None = None
         if outcome == "model":
             deliver(found.store, found.session.task, asset_id, reason.strip())
         found.session.outcome = Outcome(outcome, asset_id, what, reason.strip())
+    found.session.finished.set()
     return {"ok": True}
 
 
@@ -618,30 +632,45 @@ def _why(reply: dict[str, Any]) -> str:
 
 # ---------------------------------------------------------------- the result
 
-def filed(store: Any, task: Task, since: float = 0.0) -> list[str]:
-    """The models that were downloaded for the task after `since`, latest first, also those the person downloaded by hand."""
-    return [model["assetId"] for model in _models(store, task) if model["at"] > since]
+def _is_filed(store: Any, task: Task, asset_id: str) -> bool:
+    return any(model["assetId"] == asset_id for model in _models(store, task.id))
 
 
 def deliver(store: Any, task: Task, asset_id: str, reason: str = "") -> None:
-    """This model is the task's result. An accepted `finish` does it too.
+    """An agent says that this model is the task's result.
 
     Problem `MODEL_NOT_FILED` when the model was not downloaded for this task or is already the result of another one.
     """
-    if asset_id not in filed(store, task):
+    if not _is_filed(store, task, asset_id):
         raise Problem(409, "This model was not downloaded for your task. `filed` and `models` list those that were.", code="MODEL_NOT_FILED")
     records, owner = Records(store), f"website_model:{asset_id}"
     records.default_setting(owner, task.id)
     if records.get_setting(owner) != task.id:
         raise Problem(409, "This model is already the result of another task.", code="MODEL_NOT_FILED")
+    _accept(store, task, asset_id, reason)
+
+
+def _accept(store: Any, task: Task, asset_id: str, reason: str) -> None:
     _write(store, task, {**_read(store, task), "result": {"assetId": asset_id, "reason": reason}})
     provider_login.session_ended(store, task.site, "model")
+
+
+def fetched(store: Any, site: str, since: float) -> list[Filed]:
+    """What the person downloaded from the site after `since` and has not chosen for a task yet, latest first."""
+    return [model for model in _models(store, by_hand(site)) if model["at"] > since]
+
+
+def choose(store: Any, task: Task, asset_id: str, reason: str) -> None:
+    """The person says that this model of `fetched` is the task's result. It may be that of another task as well: they decide."""
+    turn_work.hand_over(store, by_hand(task.site), task.id, "asset", asset_id)
+    Records(store).default_setting(f"website_model:{asset_id}", task.id)
+    _accept(store, task, asset_id, reason)
 
 
 def delivered(store: Any, task: Task) -> Outcome | None:
     """The result, also after a restart. None without one, and when the model is no longer in the library."""
     result = _read(store, task)["result"]
-    if result is None or result["assetId"] not in filed(store, task):
+    if result is None or not _is_filed(store, task, result["assetId"]):
         return None
     return Outcome("model", result["assetId"], None, result["reason"])
 

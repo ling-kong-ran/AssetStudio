@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, website_task
+from core_daemon import agent_cli, provider_login, website_task
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
@@ -84,6 +84,38 @@ def test_the_agent_works_on_the_page_with_its_one_tool(store, client, session):
         assert tool("look")[0]["error"]["code"] == "SESSION_OVER"
         website_task.close(session)
     assert desktop.actions() == ["look", "click", "click", "release"] and session.outcome.asset_id == saved["id"]
+
+
+def test_the_steps_on_a_page_are_listed_but_not_announced(store, client, session):
+    """The open window shows a notice for a call of an agent. On a website there is one every few seconds, over what the person works on."""
+    def live(**since):
+        return client.get("/mcp/live", params=since, headers={"Authorization": "Bearer tok"}).json()
+
+    before = live()
+    seen = []
+    with Desktop(store, page := Page()):
+        page.answers["look"] = lambda command: seen.append(live(since=before["seq"])) or {"ok": True, **page.view()}
+        assert Tool(client, app_url(store, "website", session.work_dir))("look")[0]["ok"]
+    for now in (*seen, live(since=before["seq"])):
+        assert (now["seq"], now["changed"], now["active"], now["newEvents"]) == (before["seq"], False, [], [])
+    listed = client.get("/mcp/activity", headers={"Authorization": "Bearer tok"}).json()["items"]
+    assert [(row["tool"], row["action"]) for row in listed] == [("provider_browser", "look")]
+    Tool(client, app_url(store, "model_3d"))("overview", name="studio_info")
+    assert live(since=before["seq"])["changed"], "any other call is announced"
+
+
+@pytest.mark.parametrize("site", list(provider_login.SITES))
+def test_a_file_from_a_site_belongs_to_its_task_or_to_the_person(store, client, site):
+    def upload(number, **query):
+        return client.post("/assets", params={"name": f"m{number}.glb", **query}, content=model(number), headers={"Authorization": "Bearer tok"})
+
+    task = Task("run1_bell_1_1", site, None, "", "", "Bell")
+    theirs, mine = upload(1, source=site).json()["id"], upload(2, source=site, task=task.id).json()["id"]
+    upload(3, source="local")
+    assert [row["assetId"] for row in website_task.fetched(store, site, 0)] == [theirs]
+    website_task.deliver(store, task, mine)
+    refused = upload(4, source="elsewhere")
+    assert refused.status_code == 422 and all(name in refused.json()["detail"] for name in ("local", "mcp", *provider_login.SITES))
 
 
 def test_the_agent_of_a_page_sees_nothing_else(store, client, session):

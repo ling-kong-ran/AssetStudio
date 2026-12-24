@@ -7,6 +7,7 @@ import os
 import sys
 import textwrap
 import threading
+import time
 
 import pytest
 
@@ -121,6 +122,26 @@ def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path)
     path.write_text('import json, time\nprint(json.dumps({"event": "result", "response": "ok"}), flush=True)\ntime.sleep(60)\n', encoding="utf-8")
     code, out, _, timed_out = planner.run_subprocess_bounded([sys.executable, str(path)], cwd=tmp_path, timeout=50, stop_on_result_event=True)
     assert (code, timed_out) == (0, False) and b"ok" in out
+
+
+def test_a_program_whose_work_is_accepted_may_finish_speaking_and_is_ended_then(tmp_path, monkeypatch):
+    monkeypatch.setattr(planner, "DONE_GRACE_S", 1.0)
+    path = tmp_path / "cli.py"
+    path.write_text("import sys, time\nprint('working', flush=True)\ntime.sleep(float(sys.argv[1]))\nprint('the last word', flush=True)\n"
+                    "time.sleep(float(sys.argv[2]))\n", encoding="utf-8")
+
+    def run(*pauses, done):
+        began = time.monotonic()
+        code, out, _, timed_out = planner.run_subprocess_bounded(
+            [sys.executable, str(path), *map(str, pauses)], cwd=tmp_path, timeout=50, done_event=done)
+        return code, timed_out, b"the last word" in out, time.monotonic() - began
+
+    done = threading.Event()
+    done.set()
+    code, timed_out, spoke, took = run(0.1, 60, done=done)
+    assert (code, timed_out, spoke) == (0, False, True) and took < 20
+    assert run(0.1, 0, done=done)[:3] == (0, False, True)
+    assert run(1.5, 0, done=threading.Event())[:3] == (0, False, True), "nothing is ended before its work is accepted"
 
 
 @pytest.mark.parametrize("lines_wanted", [False, True])

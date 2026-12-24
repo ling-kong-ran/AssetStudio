@@ -474,7 +474,7 @@ def test_storage_usage_active_tasks_and_safe_cache_cleanup(tmp_path: Path):
     assert by_id["caches"] == 2000 + 1100 + 1300 + 1400 + 1500 + 1600
 
     # With a queued provider command, activeTasks reports it and staging is skipped during cache clear.
-    store.submit("prov-busy-1", {"type": "provider.browser", "provider": "tripo", "action": "look"})
+    store.submit("prov-busy-1", {"type": "provider.browser", "provider": "tripo", "action": "look"}, provider=True)
     busy_tasks = storage.list_active_tasks(store)
     assert any(t["kind"] == "provider_command" and t["id"] == "prov-busy-1" for t in busy_tasks)
 

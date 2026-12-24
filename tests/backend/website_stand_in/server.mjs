@@ -57,7 +57,7 @@ const WORDS = {
 
 /**
  * `hosts` maps a host name to 'kiln' or 'garden'. `pages` adds pages of a test, {'/path': html}, to both of them;
- * null is an address that never answers.
+ * null is an address that never answers, {html, seconds} one that takes its time.
  * `seconds` is how long a model takes. Every host name has to lead to `port` (see `rules`), so nothing real is reached.
  */
 export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
@@ -96,7 +96,9 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
       return send('text/html; charset=utf-8', '<title>Elsewhere</title>Another website');
     }
     if (pages[url.pathname] === null) return undefined;
-    if (pages[url.pathname]) return send('text/html; charset=utf-8', pages[url.pathname]);
+    const page = pages[url.pathname];
+    if (page?.seconds) return setTimeout(send, page.seconds * 1000, 'text/html; charset=utf-8', page.html);
+    if (page) return send('text/html; charset=utf-8', page);
     if (url.pathname === '/check') return send('text/html; charset=utf-8', '<label><input type=checkbox>?</label>');
     if (url.pathname === '/enter' && req.method === 'POST') {
       return res.writeHead(302, {location: '/', 'set-cookie': 'seat=1; Max-Age=86400; Path=/; Secure; HttpOnly; SameSite=Lax'}).end();
@@ -129,9 +131,9 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
       return res.writeHead(302, {location: `https://${FILES}/${ident}?name=${encodeURIComponent('作品.glb')}`}).end();
     }
     if (url.pathname === '/garden.js') return send('text/javascript; charset=utf-8', garden);
-    const page = site === 'kiln' ? fs.readFileSync(path.join(here, 'kiln.html'), 'utf8')
+    const own = site === 'kiln' ? fs.readFileSync(path.join(here, 'kiln.html'), 'utf8')
       : `<!doctype html><meta charset=utf-8><title>${words.title}</title><div id=root></div><script src=/garden.js></script>`;
-    return send('text/html; charset=utf-8', page.replace('<script', () => `<script>const WORDS = ${JSON.stringify(words)}, FILES = ${JSON.stringify(FILES)};</script><script`));
+    return send('text/html; charset=utf-8', own.replace('<script', () => `<script>const WORDS = ${JSON.stringify(words)}, FILES = ${JSON.stringify(FILES)};</script><script`));
   }
 
   const server = https.createServer({key, cert}, (req, res) => {

@@ -10,13 +10,14 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import itertools
+import threading
 import time
 from typing import Any, Callable, TypeVar
 
 from .. import agent_cli, agent_skills, provider_login, website_task
 from ..i18n import current_locale, tr
-from ..store import Problem
-from ..website_task import Outcome, Task
+from ..store import PROVIDER_SEEN_WINDOW_S, Problem
+from ..website_task import Filed, Outcome, Task
 from . import gates
 from .model3d import agent_step
 from .types import Cancelled, InterruptOption, ResumeDecision
@@ -60,6 +61,7 @@ class _Question:
     about: str
     why: str
     at: float = dataclasses.field(default_factory=time.time)
+    models: list[Filed] = dataclasses.field(default_factory=list)  # the person downloaded several since `at`: which one is it
 
 
 def task_id(run_id: str, part: str, attempt: int | str, tries: int) -> str:
@@ -73,9 +75,24 @@ def _name(site: str) -> str:
     return provider_login.SITES[site]["label"]
 
 
-def hindrance(store: Any, cli: str | None = None) -> str | None:
-    """What keeps an agent from working on any of the websites now; None when nothing does. `cli`: the program the run is set to."""
-    if not store.provider_worker()["online"]:
+_first_asked: dict[str, float] = {}  # library -> when a step asked for the desktop app for the first time
+
+
+def _app_online(store: Any, cancel: threading.Event | None) -> bool:
+    """Runs go on as soon as the daemon is there, and the desktop app asks it for work a little later. With `cancel` an app that
+    was never there gets that time once."""
+    app = store.provider_worker()
+    if cancel is not None and app["lastSeenS"] is None:
+        until = _first_asked.setdefault(str(store.root), time.monotonic()) + PROVIDER_SEEN_WINDOW_S
+        while app["lastSeenS"] is None and time.monotonic() < until and not cancel.wait(0.1):
+            app = store.provider_worker()
+    return app["online"]
+
+
+def hindrance(store: Any, cli: str | None = None, *, cancel: threading.Event | None = None) -> str | None:
+    """What keeps an agent from working on any of the websites now; None when nothing does. `cli`: the program the run is set to.
+    `cancel`: of the run that asks, which can wait a moment."""
+    if not _app_online(store, cancel):
         return tr("桌面版没有在线")
     try:
         agent_cli.website_cli(store, cli)
@@ -94,7 +111,8 @@ def _wall(ctx: Any, site: str) -> website_task.Wall | None:
 
 def _not_ready(ctx: Any, site: str) -> _Question | None:
     """Why no session can start now. None when one can, or when only trying will tell."""
-    if why := hindrance(ctx.store, agent_step.run_input(ctx).get("cli")):
+    if why := hindrance(ctx.store, agent_step.run_input(ctx).get("cli"), cancel=ctx.cancel):
+        ctx.check_cancelled()
         return _Question("not_ready", why)
     if wall := _wall(ctx, site):
         return _Question(wall.what, wall.reason)
@@ -113,7 +131,7 @@ def _session(ctx: Any, task: Task) -> Outcome:
     if session is None:
         raise Cancelled()
     ctx.log(tr("Agent 开始在 {site} 上操作", site=_name(task.site)))
-    why = ""
+    last = ""
     events = agent_step._event_sink(ctx)
     try:
         # The session that had the page before may have met something while this one waited.
@@ -121,20 +139,22 @@ def _session(ctx: Any, task: Task) -> Outcome:
             session.outcome = Outcome("needs_person", what=wall.what, reason=wall.reason)
         else:
             skill = agent_skills.files_in_effect(ctx.store, SKILL)["SKILL.md"].decode("utf-8")
-            agent_step.run_cli(
+            said = agent_step.run_cli(
                 INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
                 work_dir, cli=None, scope="website", timeout=website_task.SESSION_S, cancel=ctx.cancel,
                 # website_task writes one line for every action already.
-                on_event=lambda item: None if item.get("kind") == "tool" else events(item),
+                on_event=lambda item: None if item.get("kind") == "tool" else events(item), done=session.finished,
             )
+            if said.strip():
+                last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split())[:300])
     except Cancelled:
-        ctx.log(tr("已停止。{site} 上已经开始的生成会接着做完，可以在网站上找到", site=_name(task.site)))
-        raise
+        last = tr("任务被停止了")
+        raise Cancelled(tr("{site} 上已经开始的生成会接着做完，可以在网站上找到。", site=_name(task.site))) from None
     except Problem as exc:
-        why = str(exc)  # what the session reached before that still counts
+        last = str(exc)  # what the session reached before that still counts
     finally:
-        outcome = website_task.close(session)
-    return dataclasses.replace(outcome, reason=why) if outcome.kind == "broke_off" and why else outcome
+        outcome = website_task.close(session, last)
+    return outcome
 
 
 def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome] | _Question:
@@ -164,8 +184,30 @@ def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome]
     raise AssertionError("unreachable")
 
 
-def _ask(ctx: Any, site: str, label: str, part: str, question: _Question, instead: str | None) -> ResumeDecision:
-    name, about = _name(site), question.about
+def _which(wanted: Task, part: str, question: _Question) -> ResumeDecision:
+    """The person said that they made it themselves, and downloaded more than one."""
+    names = [{"id": row["assetId"], "label": tr("{name}（{time} 下载）", name=row["name"], time=time.strftime("%H:%M", time.localtime(row["at"])))}
+             for row in question.models]
+    return gates.ask_person({
+        "kind": "form_confirm", "personOnly": True, "title": tr("用哪一个模型"), "items": [], "assetId": None,
+        "summary": tr("{label}：你从 {site} 下载了 {n} 个模型。", label=wanted.label, site=_name(wanted.site), n=len(names)),
+        "options": [
+            {"action": "approve", "label": tr("用这个"), "style": "primary"},
+            {"action": "retain", "label": tr("都不是"), "style": "secondary"},
+            {"action": "abort", "label": tr("停止"), "style": "danger"},
+        ],
+        "data": {"componentId": part,
+                 "fields": [{"id": "model", "type": "select", "label": tr("模型"), "value": names[0]["id"], "options": names}]},
+    })
+
+
+def _ask(wanted: Task, part: str, question: _Question, instead: str | None) -> ResumeDecision:
+    if question.models:
+        return _which(wanted, part, question)
+    site, name, about = wanted.site, _name(wanted.site), question.about
+    # Whether something can be made at all is asked before there is a task that could take a model.
+    takes_theirs = bool(wanted.id) and about in ("payment", "other", "failed", "broke_off", "unusable")
+    theirs = tr("用我下载的模型")
     button = tr("再试一次") if about in ("failed", "broke_off", "unusable") else tr("已处理，继续")
     title = {
         "sign_in": tr("需要登录 {site}", site=name),
@@ -177,15 +219,16 @@ def _ask(ctx: Any, site: str, label: str, part: str, question: _Question, instea
         "broke_off": tr("在 {site} 上的操作没有做完", site=name),
         "unusable": tr("从 {site} 下载的模型不能用", site=name),
     }[about]
-    lines = [tr("{label}：{why}", label=label, why=question.why)]
+    lines = [tr("{label}：{why}", label=wanted.label, why=question.why)]
     if about in ("sign_in", "human_check", "payment", "other"):
         lines.append(tr("请打开 {site} 的窗口处理，然后点「{button}」。", site=name, button=button))
-    if about in ("payment", "other", "failed", "broke_off", "unusable"):
-        lines.append(tr("也可以自己在 {site} 的窗口里做好并下载一个 GLB，再点「{button}」，就用你下载的这个。", site=name, button=button))
+    if takes_theirs:
+        lines.append(tr("也可以自己在 {site} 的窗口里做好并下载一个 GLB，然后点「{button}」。", site=name, button=theirs))
     return gates.ask_person({
         "kind": "manual_action", "personOnly": True, "title": title, "summary": "\n".join(lines), "items": [], "assetId": None,
         "options": [
             {"action": "approve", "label": button, "style": "primary"},
+            *([{"action": "retain", "label": theirs, "style": "secondary"}] if takes_theirs else []),
             *([{"action": "fallback", "label": instead, "style": "secondary"}] if instead else []),
             {"action": "abort", "label": tr("停止"), "style": "danger"},
         ],
@@ -194,19 +237,33 @@ def _ask(ctx: Any, site: str, label: str, part: str, question: _Question, instea
     })
 
 
-def _dealt_with(ctx: Any, wanted: Task, question: _Question) -> None:
-    """The person says that they did their part. One model that arrived since the question is what they made themselves."""
+def _dealt_with(ctx: Any, wanted: Task, question: _Question, answer: ResumeDecision) -> _Question | None:
+    """The person says that they did their part, or that the model they downloaded is the one. What to ask next, if anything."""
     website_task.clear_wall(ctx.store, wanted.site)
-    made = website_task.filed(ctx.store, wanted, since=question.at) if wanted.id else []
-    if len(made) == 1:
-        website_task.deliver(ctx.store, wanted, made[0], tr("你自己在网站上做的模型"))
+    if question.models:
+        if answer["action"] == "retain":
+            return dataclasses.replace(question, models=[])
+        chosen = (answer.get("formValues") or {}).get("model")
+        if chosen not in [row["assetId"] for row in question.models]:
+            return question
+    elif answer["action"] != "retain":
+        return None
+    else:
+        found = website_task.fetched(ctx.store, wanted.site, question.at)
+        if not found:
+            return dataclasses.replace(question, why=tr("还没有收到你从 {site} 下载的 GLB 模型", site=_name(wanted.site)))
+        if len(found) > 1:
+            return dataclasses.replace(question, models=found)
+        chosen = found[0]["assetId"]
+    website_task.choose(ctx.store, wanted, chosen, tr("你自己在网站上做的模型"))
+    return None
 
 
 def _until(work: Callable[[], T | _Question], wanted: Task, part: str, instead: str | None) -> T:
     """The result of `work`. Whenever it has a question instead, the person is asked and `work` runs again."""
     ctx: Any = gates.context()
     for number in itertools.count():
-        key = f"website:{gates.task_id()}:{number}"
+        key, following = (f"website:{gates.task_id()}:{n}" for n in (number, number + 1))
         # A question that was asked before comes first again, so that the recorded answers meet their questions.
         asked = ctx.records.once_get(ctx.run_id, key)
         if asked is None:
@@ -217,10 +274,12 @@ def _until(work: Callable[[], T | _Question], wanted: Task, part: str, instead: 
             question = found
         else:
             question = _Question(**asked["value"])
-        if _ask(ctx, wanted.site, wanted.label, part, question, instead)["action"] == "fallback":
+        answer = _ask(wanted, part, question, instead)
+        if answer["action"] == "fallback":
             raise GivenUp(question.why)
         if not ctx.marked(f"{key}:answered"):  # once: the step runs from its start again after every later question
-            _dealt_with(ctx, wanted, question)
+            if more := _dealt_with(ctx, wanted, question, answer):
+                ctx.records.once_done(ctx.run_id, following, dataclasses.asdict(more))
             ctx.mark(f"{key}:answered")
     raise AssertionError("unreachable")
 

@@ -127,7 +127,8 @@ class ChildResult(TypedDict, total=False):
 
 
 class Cancelled(Exception):
-    """Raised inside a node when its run was cancelled."""
+    """Raised inside a node when its run was cancelled. A text says what the person should know about it: something that goes on
+    without the run, for instance. It is kept as the `error` of the run."""
 
 
 class RunContext(Protocol):

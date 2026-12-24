@@ -14,7 +14,9 @@ const {pageTools} = require('./pageTools.cjs');
 const ANSWER_MS = 18_000;   // everything but `state` is answered within 20 s, the way to the daemon and back included
 const VIEW_MS = 5_000;      // of these, what is kept for looking at the page at the end
 const OPENING_MS = 10_000;  // the most that is spent on waiting for a new document to be there
-const REACTING_MS = 3_000;  // the same after something was done to the page
+const REACTING_MS = 3_000;  // the most that is spent on what the page does after something was done to it
+const CAUSED_MS = 400;      // what the page asks its site for within this time after an action, it asks because of the action
+const FOLLOW_MS = 100;      // and what it asks for this soon after an answer to that belongs to it too
 const HOLD_MS = 5 * 60_000; // a task that says nothing for so long is over: its daemon has died
 const PICTURE_WIDTH = 1280;
 
@@ -27,13 +29,16 @@ const oneOf = (...allowed) => Object.assign(value => allowed.includes(value), {a
 const KINDS = {view: isName, element: isIndex, x: isPlace, y: isPlace, text: isText, file: isName,
   url: value => isText(value) && URL.canParse(value), key: oneOf('Enter', 'Escape'), direction: oneOf('up', 'down'),
   seconds: value => isPlace(value) && value >= 0 && value <= 5};
+const PLACE = ['element', 'x', 'y'];  // where in the view: an element, or a point of its picture
 // action -> [the fields it must have, the fields it may have], as in website_task.COMMANDS
 const ACTIONS = {
-  look: [[], []], click: [['view'], ['element', 'x', 'y']], hover: [['view'], ['element', 'x', 'y']], press: [['view', 'key'], []],
-  type: [['view', 'element', 'text'], []], upload: [['view', 'element', 'file'], []], scroll: [['direction'], ['view', 'element']],
+  look: [[], []], click: [['view'], PLACE], hover: [['view'], PLACE], press: [['view', 'key'], []],
+  type: [['view', 'text'], PLACE], upload: [['view', 'file'], PLACE], scroll: [['direction'], ['view', ...PLACE]],
   go: [['url'], []], state: [['view', 'seconds'], ['element']], session: [[], []], release: [[], []],
 };
 const SENDS = new Set(['click', 'hover', 'press', 'type', 'upload']);
+// Kinds of requests that say nothing about an action: reports to the site, and what never ends.
+const APART = new Set(['Ping', 'EventSource', 'WebSocket', 'Media']);
 const WITHOUT_TASK = new Set(['session', 'look']);
 
 /** What is wrong with a command, or null. */
@@ -50,10 +55,11 @@ function flaw(command, sites) {
     if (!KINDS[name](value)) return KINDS[name].allowed ? name + ' must be ' + KINDS[name].allowed + '.' : name + ' is not valid.';
   }
   const has = name => Object.hasOwn(fields, name);
-  if (action === 'click' || action === 'hover') {
-    if (has('x') !== has('y') || has('element') === has('x')) return action + ' needs either element, or x and y.';
+  if (may.includes('x')) {
+    const placed = PLACE.some(has);
+    if (placed ? has('x') !== has('y') || has('element') === has('x') : action !== 'scroll') return action + ' needs either element, or x and y.';
+    if (placed && !has('view')) return 'element, x and y need view.';
   }
-  if (action === 'scroll' && has('element') && !has('view')) return 'element needs view.';
   return null;
 }
 
@@ -68,8 +74,10 @@ const isOver = error => error instanceof Refusal || error.fault === true;
 class Page {
   constructor(record, end) {
     this.record = record;
-    this.client = record.view.webContents.debugger;
+    if (record.wc.isDestroyed()) throw new Refusal('NO_PAGE', record.ended);
+    this.client = record.wc.debugger;
     this.end = end;
+    this.frame = this.world = null;  // the frame of the page itself, and the world of its document that pageTools runs in
     this.opening = false;  // on the way to the start of the site
     this.stuck = new Promise((_resolve, reject) => { this.stop = reject; });
     this.stuck.catch(() => {});
@@ -77,7 +85,7 @@ class Page {
   left() { return this.end - Date.now(); }
   /** The outcome of something the page does, unless it closes or the time is over first. */
   async race(promise) {
-    const {window} = this.record;
+    const {window, wc} = this.record;
     let timer, closed;
     const over = new Promise((_resolve, reject) => {
       timer = setTimeout(() => reject(new Refusal('NO_PAGE', 'The page does not answer.')), Math.max(this.left(), 0));
@@ -87,6 +95,10 @@ class Page {
     });
     try {
       return await Promise.race([promise, over, this.stuck]);
+    } catch (error) {
+      // What was under way fails with a text of its own when the page goes, a moment before its window is closed.
+      if (error instanceof Refusal || !await gone(wc)) throw error;
+      throw new Refusal('NO_PAGE', this.record.ended);
     } finally {
       clearTimeout(timer);
       window.off('closed', closed);
@@ -95,34 +107,77 @@ class Page {
   send(method, params) { return this.race(this.client.sendCommand(method, params)); }
   async evaluate(expression, asObject = false) {
     const {frameTree} = await this.send('Page.getFrameTree');
-    const {executionContextId} = await this.send('Page.createIsolatedWorld', {frameId: frameTree.frame.id, worldName: 'assetstudio'});
-    const {result, exceptionDetails} = await this.send('Runtime.evaluate',
-      {expression, contextId: executionContextId, awaitPromise: true, returnByValue: !asObject});
+    this.frame = frameTree.frame.id;
+    ({executionContextId: this.world} = await this.send('Page.createIsolatedWorld', {frameId: this.frame, worldName: 'assetstudio'}));
+    return this.outcome(await this.send('Runtime.evaluate',
+      {expression, contextId: this.world, awaitPromise: true, returnByValue: !asObject}), asObject);
+  }
+  outcome({result, exceptionDetails}, asObject) {
     if (exceptionDetails) throw Object.assign(Error(exceptionDetails.exception?.description ?? exceptionDetails.text), {fault: true});
     return asObject ? result.objectId : result.value;
   }
-  call(name, ...args) {
-    return this.evaluate(`(globalThis.assetstudio ??= (${pageTools})()).${name}(...${JSON.stringify(args)})`);
+  call(name, ...args) { return this.evaluate(toolCall(name, args)); }
+  /** The same with something of the page as the first argument, after `call`. */
+  async callWith(objectId, name, args = [], asObject = false) {
+    return this.outcome(await this.send('Runtime.callFunctionOn', {objectId, arguments: args.map(value => ({value})), returnByValue: !asObject,
+      functionDeclaration: `function(...args) { return globalThis.assetstudio.${name}(this, ...args); }`}), asObject);
+  }
+  /** An object of the page by the number the protocol has for its node. */
+  async objectOf(backendNodeId) {
+    return (await this.send('DOM.resolveNode', {backendNodeId, executionContextId: this.world})).object.objectId;
   }
   /** Ask before acting. */
-  async ask(name, ...args) {
-    const answer = await this.call(name, ...args).catch(error => {
+  ask(name, ...args) { return this.checked(this.call(name, ...args)); }
+  async checked(question) {
+    const answer = await question.catch(error => {
       if (isOver(error)) throw error;
       throw new Refusal('PAGE_CHANGED', 'The page loaded another document.');
     });
-    if (answer.problem) throw new Refusal(answer.problem.code, answer.problem.error);
+    if (answer?.problem) throw new Refusal(answer.problem.code, answer.problem.error);
     return answer;
+  }
+  /** `spot`, unless a frame lies there. No script of a page can see one in a closed shadow tree, but the protocol can. */
+  async unframed(spot) {
+    const {cssLayoutViewport: {pageX, pageY}} = await this.checked(this.send('Page.getLayoutMetrics'));  // it counts from the top of the document
+    const {backendNodeId, frameId} = await this.checked(this.send('DOM.getNodeForLocation',
+      {x: Math.floor(spot.x + pageX), y: Math.floor(spot.y + pageY)}));
+    if (frameId !== this.frame) throw new Refusal('COVERED', 'There is a frame at this point.');
+    await this.checked(this.objectOf(backendNodeId).then(node => this.callWith(node, 'outside')));
+    return spot;
+  }
+  /** What has the focus, in closed shadow trees too, or null; never a frame. */
+  async focused() {
+    let found = null, next = await this.checked(this.evaluate(toolCall('focused'), true));
+    while (next) {
+      found = next;
+      const {node} = await this.checked(this.send('DOM.describeNode', {objectId: found}));
+      const tree = node.shadowRoots?.find(({shadowRootType}) => shadowRootType === 'closed');
+      next = tree && await this.checked(this.objectOf(tree.backendNodeId).then(root => this.callWith(root, 'focused', [], true)));
+    }
+    if (found) await this.checked(this.callWith(found, 'outside'));
+    return found;
   }
   mouse(type, {x, y}, more) { return this.send('Input.dispatchMouseEvent', {type, x, y, ...more}); }
 }
 
+const toolCall = (name, args = []) => `(globalThis.assetstudio ??= (${pageTools})()).${name}(...${JSON.stringify(args)})`;
+
+/** What the page asks its site for from now until `until`: all of it, and what has no answer yet. */
+const newCalls = until => ({all: new Set(), open: new Set(), until});
+
+/** Whether the page is destroyed, or will be in a moment. */
+async function gone(wc) {
+  for (let i = 0; i < 10 && !wc.isDestroyed(); i++) await delay(20);
+  return wc.isDestroyed();
+}
+
 /**
- * `sites` maps a site to {url, domain}. `windows` is the live map site -> {window, view, page, checking, ended}, which
- * `openPage` adds to; `ended` says why the window is gone. `onHold` is told when a task takes a page or lets go of it.
+ * `sites` maps a site to {url, domain}. `windows` is the live map site -> {window, wc, page, checking, ended}, which
+ * `openPage` adds to; `ended` says why the page is gone. `onHold` is told when a task takes a page or lets go of it.
  */
 function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies, onHold = () => {}, holdMs = HOLD_MS}) {
-  // site -> {task, held, opened, filed, refused, running, timer}: the last task that had the page. It stays the owner of
-  // the downloads after it let go, because the person may fetch by hand what the agent could not.
+  // site -> {task, held, opened, filed, refused, running, timer}: the last task that had the page. What it has downloaded is
+  // kept, because it may come back.
   const owners = new Map();
   const start = randomBytes(2).toString('hex');  // views of an earlier run of the app must not be taken for new ones
   let views = 0;
@@ -153,8 +208,8 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
     onHold(kind);
   }
 
-  function detach({view: {webContents: wc}, window}) {
-    if (window.isDestroyed() || !wc.debugger.isAttached()) return;
+  function detach({wc, window}) {
+    if (window.isDestroyed() || wc.isDestroyed() || !wc.debugger.isAttached()) return;
     wc.debugger.removeAllListeners('message');
     wc.debugger.detach();
   }
@@ -167,8 +222,10 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
     }
     page.client.attach('1.3');
     record.box = null;
+    record.calls = newCalls(0);
     page.client.on('message', (_event, method, params) => {
-      if (method === 'Page.fileChooserOpened') record.asked?.(params);
+      follow(record.calls, method, params);
+      if (method === 'Page.fileChooserOpened') record.chooser?.(params);
       if (method === 'Page.javascriptDialogClosed') record.box = null;
       if (method !== 'Page.javascriptDialogOpening') return;
       // alert() or confirm(): a box of the system in front of the person. Until it is answered nothing in the page runs.
@@ -179,23 +236,37 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
       await page.send('Page.enable');
       if (!mine) return page;
       await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
+      await page.send('Network.enable', {maxTotalBufferSize: 0, maxResourceBufferSize: 0});  // no content is read here
       await page.send('Emulation.setFocusEmulationEnabled', {enabled: true});
     } catch (error) {
       detach(record);  // the next command starts over, so that none works without what is set here
       throw error;
     }
     // The person may have left the page at a sign-in service, where no task may work.
-    const address = record.view.webContents.getURL();
+    const address = record.wc.getURL();
     page.opening = Boolean(address) && !onSite(address, sites.get(kind).domain);
     if (page.opening) go(record, sites.get(kind).url);
     return page;
   }
   // Its failure is reported by the window (providerView.cjs); a download or a second address in between is none.
-  function go(record, url) { record.view.webContents.loadURL(url).catch(() => {}); }
+  function go(record, url) { record.wc.loadURL(url).catch(() => {}); }
+  /** Keep in `calls.open` what the page asks its site for until `calls.until`, as long as there is no answer. The start of an answer
+   *  counts: a page need not read the rest. */
+  function follow(calls, method, {requestId, type, frame}) {
+    if (method === 'Network.requestWillBeSent') {
+      if (Date.now() <= calls.until && !APART.has(type)) for (const ids of [calls.all, calls.open]) ids.add(requestId);
+    } else if (['Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed'].includes(method)) {
+      calls.open.delete(requestId);
+      if (calls.all.has(requestId)) calls.until = Math.max(calls.until, Date.now() + FOLLOW_MS);
+    } else if (method === 'Page.frameNavigated' && !frame.parentId) {  // nobody waits for the answers to the document before
+      for (const id of calls.open) if (id !== frame.loaderId) calls.open.delete(id);
+    }
+  }
 
-  /** Until the page has stopped changing for a moment, or has had its time. A new document has to show some text as well. */
+  /** Until the page has stopped changing for a moment and its site has answered it, or it has had its time. A new document has to
+   *  show some text as well, and what it still loads does not count. */
   async function settle(page, opening) {
-    const wc = page.record.view.webContents;
+    const {wc, calls} = page.record;
     const begin = Date.now(), last = page.end - VIEW_MS;
     let mark = null, since = begin;
     await page.race(delay(opening ? 200 : 400));
@@ -206,12 +277,13 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
       const pulse = await Promise.race([page.call('pulse').catch(error => { if (isOver(error)) throw error; return null; }),
         delay(last - now, null)]);
       if (!pulse || pulse.mark !== mark || wc.isWaitingForResponse()) { mark = pulse?.mark ?? null; since = Date.now(); }
-      else if (Date.now() - since >= (opening ? 1200 : 300) && (pulse.text || !opening)) return;
+      else if (Date.now() - since >= (opening ? 1200 : 300) && (opening ? pulse.text : !calls.open.size)) return;
       await page.race(delay(150));
     }
   }
 
-  const facts = mine => ({downloading: mine?.running ?? 0, filed: [...mine?.filed ?? []], refused: [...mine?.refused ?? []]});
+  const facts = (mine, record) => ({unanswered: record.calls.open.size, downloading: mine?.running ?? 0,
+    filed: [...mine?.filed ?? []], refused: [...mine?.refused ?? []]});
 
   /** What is visible, or null. */
   async function photograph(page) {
@@ -248,7 +320,7 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
     const {width, height, ...rest} = shown;
     if (image?.getSize().width > PICTURE_WIDTH) image = image.resize({width: PICTURE_WIDTH, quality: 'good'});
     const size = image?.getSize();
-    const now = facts(mine);
+    const now = facts(mine, record);
     record.latest = {view, url: rest.url, elements: rest.elements.length, facts: now,
       picture: size && {...size, toPage: ({x, y}) => ({x: (x + 0.5) * width / size.width, y: (y + 0.5) * height / size.height})}};
     return {view, ...rest, ...now, screenshot: size ? {...size, jpeg: image.toJPEG(80).toString('base64')} : null};
@@ -256,7 +328,7 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
 
   async function waitForChange(page, mine, {view, seconds, element}) {
     const until = Date.now() + seconds * 1000;
-    const wc = page.record.view.webContents;
+    const {wc} = page.record;
     const before = page.record.latest?.view === view ? page.record.latest : null;
     if (before && element > before.elements) throw new Refusal('NOT_IN_VIEW', 'This view has ' + before.elements + ' elements.');
     for (;;) {
@@ -264,9 +336,10 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
         if (isOver(error)) throw error;
         return {same: false, url: wc.getURL(), title: wc.getTitle()};  // it is going to another document
       });
-      const now = facts(mine);
+      const now = facts(mine, page.record);
       const changed = !before || !shown.same || shown.url !== before.url || now.downloading !== before.facts.downloading ||
-        now.filed.length !== before.facts.filed.length || now.refused.length !== before.facts.refused.length;
+        now.filed.length !== before.facts.filed.length || now.refused.length !== before.facts.refused.length ||
+        (!element && before.facts.unanswered > 0 && !now.unanswered);
       if (changed || Date.now() >= until) return {ok: true, changed, url: shown.url, title: shown.title, ...now};
       await page.race(delay(Math.min(250, Math.max(until - Date.now(), 0))));
     }
@@ -281,8 +354,9 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
       go(page.record, url);
       return true;
     },
-    async scroll({direction, view, element}, {page}) {
-      const {x, y, span} = await page.ask('wheel', view ?? null, element ?? 0);
+    async scroll({direction, ...place}, trip) {
+      const {page} = trip;
+      const {x, y, span} = await page.ask('wheel', place.view ? await aim(place, trip) : null);
       await page.mouse('mouseWheel', {x, y}, {deltaX: 0, deltaY: Math.round(span * 0.8) * (direction === 'down' ? 1 : -1)});
     },
     async hover(command, trip) {
@@ -297,55 +371,60 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
         await trip.page.ask('choose', command.view, command.element);
         return;
       }
-      if (spot.list) throw new Refusal('WRONG_ELEMENT', 'This is a list of the system. Its entries are elements of the view: click one of them.');
       await pressAt(spot, trip);
     },
     async press({view, key}, trip) {
       await trip.page.ask('keys', view);
+      await trip.page.focused();
       trip.sent = true;
       const code = key === 'Enter' ? 13 : 27;
       const event = {key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code};
       await trip.page.send('Input.dispatchKeyEvent', {type: 'keyDown', ...event, ...(key === 'Enter' ? {text: '\r'} : {})});
       await trip.page.send('Input.dispatchKeyEvent', {type: 'keyUp', ...event});
     },
-    async type({view, element, text}, trip) {
-      await trip.page.ask('field', view, element, !text);
-      trip.sent = true;
-      if (text) await trip.page.send('Input.insertText', {text});
-    },
-    async upload({view, element, file}, trip) {
+    async type({text, ...place}, trip) {
       const {page} = trip;
-      const target = await page.ask('upload', view, element);
-      if (target.field) {
-        const objectId = await page.evaluate('globalThis.assetstudio.fileField()', true);
+      if (place.element) await page.ask('enter', place.view, place.element);
+      else await pressAt(await aim(place, trip), trip);
+      const field = await page.focused();
+      if (!field) throw new Refusal('WRONG_ELEMENT', 'Nothing there takes the focus.');
+      await page.checked(page.callWith(field, 'write', [place.element ?? 0, !text]));
+      trip.sent = true;
+      if (text) await page.send('Input.insertText', {text});
+    },
+    async upload({file, ...place}, trip) {
+      const {page} = trip;
+      if (place.element && (await page.ask('upload', place.view, place.element)).field) {
+        const objectId = await page.evaluate(toolCall('fileField'), true);
         trip.sent = true;
         await page.send('DOM.setFileInputFiles', {files: [file], objectId});
         return;
       }
-      const spot = await page.ask('place', view, element);
-      const asked = new Promise(resolve => { page.record.asked = resolve; });
+      const spot = await aim(place, trip);
+      const asked = new Promise(resolve => { page.record.chooser = resolve; });
       try {
         await pressAt(spot, trip);
         const chooser = await page.race(Promise.race([asked, delay(2500, null)]));
-        if (!chooser?.backendNodeId) throw new Refusal('WRONG_ELEMENT', 'Element ' + element + ' was clicked, but it asked for no file.');
+        if (!chooser?.backendNodeId) throw new Refusal('WRONG_ELEMENT', 'It was clicked, but it asked for no file.');
         await page.send('DOM.setFileInputFiles', {files: [file], backendNodeId: chooser.backendNodeId});
       } finally {
-        page.record.asked = null;
+        page.record.chooser = null;
       }
     },
   };
   /** The middle of an element or a point of the picture, in pixels of the page. */
-  function aim({view, element, x, y}, {page}) {
-    if (element) return page.ask('place', view, element);
+  async function aim({view, element, x, y}, {page}) {
+    if (element) return page.unframed(await page.ask('place', view, element));
     const {picture} = page.record.latest;
     if (!picture) throw new Refusal('NOT_IN_VIEW', 'This view has no picture.');
     if (x < 0 || y < 0 || x >= picture.width || y >= picture.height) {
       throw new Refusal('NOT_IN_VIEW', 'The picture is ' + picture.width + ' x ' + picture.height + ' pixels.');
     }
     const spot = picture.toPage({x, y});
-    return page.ask('point', view, spot.x, spot.y);
+    return page.unframed(await page.ask('point', view, spot.x, spot.y));
   }
   async function pressAt(spot, trip) {
+    if (spot.list) throw new Refusal('WRONG_ELEMENT', 'This is a list of the system. Its entries are elements of the view: click one of them.');
     trip.sent = true;
     await trip.page.mouse('mouseMoved', spot);
     await delay(60);
@@ -369,7 +448,10 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
         if (command.view !== undefined && command.view !== record.latest?.view) {
           throw new Refusal('STALE_VIEW', command.view + ' is not the latest view of this page.');
         }
-        await settle(page, await act[command.action](command, trip));
+        if (command.action !== 'look') record.calls = newCalls(Infinity);
+        const {calls} = record;
+        const opening = await act[command.action](command, trip).finally(() => { calls.until = Math.min(calls.until, Date.now() + CAUSED_MS); });
+        await settle(page, opening);
       } catch (error) {
         if (!(error instanceof Refusal) || error.code === 'NO_PAGE') throw error;
         problem = {code: error.code, error: error.message};
@@ -410,7 +492,9 @@ function createProviderBrowserUse({sites, windows, openPage, onSite, hasCookies,
     }
   }
 
-  return {execute, held, owner: kind => owners.get(kind) ?? null};
+  /** The task that the downloads of a site belong to now: what the person fetches while none has the page is theirs. */
+  const owner = kind => held(kind) ? owners.get(kind) : null;
+  return {execute, held, owner};
 }
 
 module.exports = {createProviderBrowserUse, flaw};

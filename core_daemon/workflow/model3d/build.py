@@ -113,7 +113,7 @@ def _attempt_scores(state: dict[str, Any]) -> list[dict[str, Any]]:
 def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     """What can build this part. A website counts when an agent can work on it and the user is signed in there, whichever of them it is."""
     store = ctx.store
-    hindrance = website_steps.hindrance(store, agent_step.run_input(ctx).get("cli"))
+    hindrance = website_steps.hindrance(store, agent_step.run_input(ctx).get("cli"), cancel=ctx.cancel)
     if hindrance:
         ctx.log(tr("这个零件不用建模网站：{why}", why=hindrance))
     # The changed part needs a new picture, which somebody has to draw.

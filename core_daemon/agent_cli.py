@@ -1657,6 +1657,14 @@ def _claude_skill_plugin(store: Store, skills: dict[str, dict[str, bytes]]) -> P
 CODEX_DISABLED_FEATURES: tuple[str, ...] = (
     "shell_tool", "unified_exec", "hooks", "plugins", "apps", "computer_use", "browser_use",
 )
+# On a website the program works with the tool for that page alone, so these go too: opening any picture on the computer, drawing
+# pictures on the person's account, a goal that keeps it going after its last word, waiting without the page, further agents.
+# What is left of its own (seen with 0.169.1) changes and reads nothing: a script that calls these tools, a clock, a patch that
+# the sandbox refuses, the lists of MCP resources.
+CODEX_WEBSITE_LIMITS: tuple[str, ...] = (
+    "features.view_image=false", "features.image_generation=false", "features.goals=false", "features.sleep_tool=false",
+    "features.multi_agent=false", "agents.enabled=false",
+)
 
 
 # Keywords Codex's strict response format refuses (OpenAI structured outputs).
@@ -1928,9 +1936,10 @@ def build_mcp_command(
 
     if cli_name == "codex":
         # The sandbox confines writes to the job directory; the command tools, web search, hooks,
-        # plugins and connectors are switched off, and the user's config.toml is not read. `view_image` opens any picture
-        # on the computer; the pictures of a tool's answer reach the model without it.
-        disables = [a for f in (*CODEX_DISABLED_FEATURES, *(("view_image",) if website else ())) for a in ("--disable", f)]
+        # plugins and connectors are switched off, and the user's config.toml is not read.
+        disables = [a for f in CODEX_DISABLED_FEATURES for a in ("--disable", f)]
+        if website:  # a version that does not know one of these features starts all the same, unlike with `--disable`
+            disables += [a for limit in CODEX_WEBSITE_LIMITS for a in ("-c", limit)]
         use_mcp = not (workflow_stage and workflow_stage != "shape")
         schema_flags: list[str] = []
         if output_schema is not None and not use_mcp:

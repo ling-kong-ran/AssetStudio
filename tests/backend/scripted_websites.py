@@ -44,9 +44,15 @@ class Visit:
 
 
 def download(store: Store, task: website_task.Task, glb: Path) -> str:
-    """A GLB arrives while this task was the last to have the page, whoever pressed the button. `POST /assets` files it like this."""
+    """A GLB arrives while this task has the page. `POST /assets` files it like this."""
     with turn_work.use(task.id):
         return store.import_path(glb, source=task.site)["id"]
+
+
+def fetch(store: Store, site: str, glb: Path) -> str:
+    """The person downloads a GLB while no task has the page. `POST /assets` files it like this."""
+    with turn_work.use(website_task.by_hand(site)):
+        return store.import_path(glb, source=site)["id"]
 
 
 class Websites:
@@ -63,8 +69,8 @@ class Websites:
         self._desktop: Desktop | None = None
         close = website_task.close
 
-        def closes(session: Session) -> Outcome:
-            outcome = close(session)
+        def closes(session: Session, last: str = "") -> Outcome:
+            outcome = close(session, last)
             self.ended.append((session.task.id, outcome))
             return outcome
 
@@ -83,7 +89,7 @@ class Websites:
         desktop, self._desktop = self._desktop, None
         if desktop is not None:
             desktop.__exit__()
-            store_module._PROVIDER_SEEN.pop(str(desktop.store.root), None)
+            store_module._PROVIDER_SEEN[str(desktop.store.root)] = 1.0  # it was there, a long time ago
 
     def _page(self) -> Page:
         def session(command: dict[str, Any]) -> dict[str, Any]:
@@ -97,7 +103,7 @@ class Websites:
         (site,) = (site for site, row in provider_login.SITES.items() if row["domain"] in prompt)
         return {"signedIn": self.signed[site]}
 
-    def _run_cli(self, instruction, work_dir, *, cli, scope, timeout, cancel, on_event) -> str:
+    def _run_cli(self, instruction, work_dir, *, cli, scope, timeout, cancel, on_event, done=None) -> str:
         if scope != "website":
             return self.others(instruction, work_dir, cli=cli, scope=scope, timeout=timeout, cancel=cancel, on_event=on_event)
         self.told.append({"instruction": instruction, "timeout": timeout, "cli": cli})
@@ -105,8 +111,9 @@ class Websites:
         self.visits.append(visit)
         on_event({"kind": "tool", "tool": "provider_browser", "text": "click"})
         on_event({"kind": "message", "text": "The page is open."})
-        self.script.pop(0)(visit)
-        return "done"
+        said = self.script.pop(0)(visit)
+        assert done is visit.session.finished, "the program is ended when its work is accepted"
+        return said if isinstance(said, str) else ""
 
 
 def _unexpected(instruction, *_args, **_options) -> str:
