@@ -238,7 +238,11 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     filtered = projects.filter_items(store, "concept_draft", raw_rows, id_key="id", project=project)
     out = []
     for row in filtered[: max(1, min(int(limit), 50))]:
-        proj = _project_for_ui(store, row, include_paths=False)
+        try:
+            proj = _project_for_ui(store, row, include_paths=False)
+        except (KeyError, TypeError) as exc:  # not a record this version writes
+            damaged_files.skipped(store, _folder(store, row["id"]) / "draft.json", exc)
+            continue
         if "projectId" in row:
             proj["projectId"] = row["projectId"]
         out.append(proj)

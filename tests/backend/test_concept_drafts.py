@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, media, projects, single_asset, vfx_model
+from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
@@ -507,6 +507,18 @@ def test_an_attached_picture_settles_a_lost_one(tmp_path: Path, monkeypatch):
     draft = concept_drafts.propose(store, draft_id=lost.value.extra["draftId"], images=[str(picture)])
     assert draft["drawError"] == "" and len(draft["candidates"]) == 1 and len(asked) == 1
     assert len(concept_drafts.another(store, draft["id"])["candidates"]) == 2
+
+
+def test_a_draft_that_cannot_be_shown_is_named_and_the_others_are_listed(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    good, bad = (concept_drafts.propose(store, description="a crate", images=[str(_picture(tmp_path))])["id"] for _ in range(2))
+    record = concept_drafts._folder(store, bad) / "draft.json"
+    state = json.loads(record.read_text("utf-8"))
+    del state["candidates"][0]["check"]["vision"]
+    record.write_text(json.dumps(state), "utf-8")
+    assert [row["id"] for row in concept_drafts.list_drafts(store)] == [good]
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(record)]
 
 
 @pytest.mark.parametrize("sent", [False, True])

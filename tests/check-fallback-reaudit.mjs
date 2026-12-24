@@ -278,8 +278,11 @@ test("src/audioEngine.ts propagates HTTP errors in loadBuffer, audition, and sch
   }
 });
 
-test("private/src/admin/opsApi.ts rejects invalid JSON on HTTP 200 instead of returning {}", async () => {
-  const { opsRequest } = await import("../private/src/admin/opsApi.ts");
+const opsApi = new URL("../private/src/admin/opsApi.ts", import.meta.url);
+test("private/src/admin/opsApi.ts rejects invalid JSON on HTTP 200 instead of returning {}", {
+  skip: !fs.existsSync(opsApi) && "needs the closed cloud server checked out as private/",
+}, async () => {
+  const { opsRequest } = await import(opsApi.href);
   const origFetch = globalThis.fetch;
   const origSession = globalThis.sessionStorage;
   globalThis.sessionStorage = { getItem: () => null };
