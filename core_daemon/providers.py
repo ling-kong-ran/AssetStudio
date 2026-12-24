@@ -73,6 +73,12 @@ def _key(store: Store | None) -> str | None:
     return _validated_key(value) if value is not None else None
 
 
+def _model(store: Store) -> str:
+    """The model the settings choose for the channel."""
+    from . import ai_keys
+    return next(p["model"] for p in ai_keys.list_ai_providers(store)["providers"] if p["id"] == "meshy_api")
+
+
 def list_providers(store: Store | None, *, blender_available: bool | None = None) -> list[dict]:
     _ = blender_available
     try:
@@ -264,13 +270,14 @@ def generate_meshy_glb(store: Store, prompt: str, art_style: str | None = None,
     if len(styled) > 800:
         raise Problem(422, tr("Meshy 提示词和风格描述合计最多 800 个字符"))
     deadline = time.monotonic() + MESHY_TIMEOUT_SECONDS
-    preview = {"mode": "preview", "prompt": styled, "target_formats": ["glb"]}
+    preview = {"mode": "preview", "ai_model": _model(store), "prompt": styled, "target_formats": ["glb"]}
     preview_id, task = _run_task(key, preview, deadline)
     operation = {"kind": "model", "provider": "meshy_api", "prompt": prompt,
                  **({"artStyle": clean_style} if clean_style else {}),
                  "endpoint": MESHY_TEXT_TO_3D_URL, "refine": refine, "previewTaskId": preview_id}
     stages = [(preview_id, preview, task)]
     if refine:
+        # Without `ai_model` Meshy textures with the model that belongs to the one of the preview.
         texture = {"mode": "refine", "preview_task_id": preview_id, "target_formats": ["glb"], "enable_pbr": True}
         refine_id, task = _run_task(key, texture, deadline)
         operation["refineTaskId"] = refine_id

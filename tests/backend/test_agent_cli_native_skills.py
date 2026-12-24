@@ -227,6 +227,16 @@ def test_every_cli_gets_the_chapter_as_the_user_changed_it(store: Store, job: Pa
     assert _read(there / "assetstudio-motion") == _bundled("assetstudio-motion")
 
 
+def test_codex_is_told_how_to_read_the_skills_it_lists(store: Store, job: Path) -> None:
+    """It lists them with the path of their files, and the tools that could open a file are switched off."""
+    def told(cli: str, **kwargs) -> str:
+        return " ".join(agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", **kwargs)[0])
+
+    assert 'studio_info(action="skill"' in told("codex", skills=(SFX,))
+    assert "studio_info" not in told("codex", workflow_stage="shape"), "no skill is installed for it"
+    assert "studio_info" not in told("claude", skills=(SFX,)), "it reads the files itself"
+
+
 def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store, job: Path) -> None:
     """Skills in the job directory stay unseen: no setting source is read. Checked with the program itself, see docs/AGENT_SKILLS.md 3a."""
     def flag(name: str) -> str:

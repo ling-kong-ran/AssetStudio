@@ -1762,6 +1762,9 @@ def build_mcp_command(
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
     skills_at = None if workflow_stage else install_native_skills(store, cli_name, work_dir, skills)
+    if cli_name == "codex" and skills_at is not None:  # it lists the skills with their files, and has no tool left to open one
+        instruction = ('To read one of the skills listed for you, call studio_info(action="skill", params={"name": "<skill>"}), with '
+                       f'"chapter" for one of its chapters. Their files cannot be opened in this session.\n\n{instruction}')
     instruction = f"{UNTRUSTED_CONTENT_NOTICE}\n\n{instruction}"
     auth_headers: dict[str, str] = {}
     if mcp_token:

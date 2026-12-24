@@ -1035,8 +1035,6 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
             provider_id = flow.imageSource
     listing = list_ai_providers(store)
     candidates = [p for p in listing["providers"] if p["capability"] == "image" and p["configured"] and p["enabled"]]
-    if not candidates:
-        candidates = [p for p in listing["providers"] if p["capability"] == "image" and p["configured"]]
     if provider_id:
         chosen = next((p for p in listing["providers"] if p["id"] == provider_id
                        and p["capability"] == "image" and p["configured"]), None)
@@ -1087,6 +1085,11 @@ def _run_coro_sync(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
+def _tool_problem(text: str) -> Problem:
+    """What the tool of the channel lacks, found before it is asked for anything."""
+    return Problem(422, text, code="IMAGE_TOOL")
+
+
 async def _mcp_image_session_call(
     endpoint: str,
     api_key: str,
@@ -1112,16 +1115,12 @@ async def _mcp_image_session_call(
         names = [str(getattr(tool, "name", "") or "") for tool in tools if getattr(tool, "name", None)]
         if action == "list":
             return names
-        chosen = None
-        if tool_name:
-            chosen = next((tool for tool in tools if getattr(tool, "name", "") == tool_name), None)
-        if chosen is None and tools:
-            chosen = next(
-                (tool for tool in tools if any(k in str(getattr(tool, "name", "")).lower() for k in ("image", "draw", "gen", "edit", "render"))),
-                tools[0],
-            )
+        if not names:
+            raise _tool_problem(tr("生图 MCP 服务未暴露任何可用工具"))
+        chosen = next((tool for tool in tools if getattr(tool, "name", "") == tool_name), None)
         if chosen is None:
-            raise Problem(502, tr("生图 MCP 服务未暴露任何可用工具"))
+            raise _tool_problem(tr("生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}",
+                                   name=tool_name, names=", ".join(names)))
         selected_name = str(chosen.name)
         schema = getattr(chosen, "inputSchema", None) or {}
         props = schema.get("properties") if isinstance(schema, dict) else {}
@@ -1168,6 +1167,8 @@ async def _mcp_image_session_call(
                     call_args["images"] = ref_paths
                 elif "image" in props:
                     call_args["image"] = ref_paths[0]
+                else:
+                    raise _tool_problem(tr("生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。", name=selected_name))
 
             reply = await session.call_tool(selected_name, call_args)
             return selected_name, _extract_mcp_image(reply)
@@ -1175,10 +1176,16 @@ async def _mcp_image_session_call(
     if httpx is None:
         raise Problem(500, tr("缺少 httpx，无法连接 HTTP MCP 服务"))
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    async with httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(180.0, connect=20.0)) as client:
-        async with streamable_http_client(ep, http_client=client) as (reader, writer, _get_sid):
-            async with ClientSession(reader, writer) as session:
-                return await _interact(session)
+    try:
+        async with httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(IMAGE_TIMEOUT, connect=20.0)) as client:
+            async with streamable_http_client(ep, http_client=client) as (reader, writer, _get_sid):
+                async with ClientSession(reader, writer) as session:
+                    return await _interact(session)
+    except BaseExceptionGroup as group:  # the client wraps whatever goes wrong in it, also our own errors
+        reason: BaseException = group
+        while isinstance(reason, BaseExceptionGroup):
+            reason = reason.exceptions[0]
+        raise reason from group
 
 
 def _extract_mcp_image(reply) -> dict[str, str]:

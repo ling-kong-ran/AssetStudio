@@ -1585,11 +1585,6 @@ _CRITIC_PROMPT = (
     '"geometryFix": "<exact Blender Python geometry/modifier fix in Chinese>"}]}'
 )
 
-_OLLAMA_VISION_HINTS = (
-    "qwen2.5vl", "qwen2-vl", "qwen3-vl", "llama3.2-vision", "minicpm-v",
-    "gemma3", "llava", "pixtral", "internvl", "bakllava", "moondream", "vl",
-)
-
 
 def _extract_json_dict(raw_txt: str) -> dict[str, Any] | None:
     import json
@@ -1941,31 +1936,36 @@ def _call_ollama_vlm_critic(
     critic_model: str | None = None,
     timeout_sec: float = 90.0,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Tier 2: Call 100% local, free, offline Ollama Vision model (e.g. qwen2.5vl / llama3.2-vision / minicpm-v / gemma3)."""
+    """Tier 2: Call 100% local, free, offline Ollama Vision model: `critic_model`, or the only one that is installed. Ollama itself
+    says which models see pictures."""
     import base64
     import json
     from urllib import request as url_request
 
+    root = "http://127.0.0.1:11434"
+
+    def sees(model: str) -> bool:
+        asked = url_request.Request(f"{root}/api/show", data=json.dumps({"model": model}).encode(),
+                                    headers={"Content-Type": "application/json"}, method="POST")
+        with url_request.urlopen(asked, timeout=10.0) as answer:
+            return "vision" in (json.loads(answer.read().decode("utf-8")).get("capabilities") or ())
+
     try:
-        with url_request.urlopen("http://127.0.0.1:11434/api/tags", timeout=1.2) as r:
+        with url_request.urlopen(f"{root}/api/tags", timeout=1.2) as r:
             tags = json.loads(r.read().decode("utf-8"))
+        models = [str(m.get("name") or "") for m in (tags.get("models") or []) if m.get("name")]
+        if critic_model:  # Ollama takes a name without a tag for its `latest`
+            models = [m for m in models if m == (critic_model if ":" in critic_model else f"{critic_model}:latest")]
+            if not models:
+                return None, f"ollama_model_not_installed:{critic_model}"
+        seeing = [m for m in models if sees(m)]
     except Exception as exc:
         return None, f"ollama_not_running:{exc}"
-
-    models = [str(m.get("name") or "") for m in (tags.get("models") or []) if m.get("name")]
-    picked = None
-    if critic_model and any(critic_model.lower() in m.lower() for m in models):
-        picked = next(m for m in models if critic_model.lower() in m.lower())
-    else:
-        for hint in _OLLAMA_VISION_HINTS:
-            for m in models:
-                if hint in m.lower():
-                    picked = m
-                    break
-            if picked:
-                break
-    if not picked:
-        return None, f"ollama_no_vision_model_installed(available={len(models)})"
+    if not seeing:
+        return None, f"ollama_no_vision_model:{', '.join(models)}"
+    if len(seeing) > 1:
+        return None, f"ollama_several_vision_models, name one in critic_model:{', '.join(seeing)}"
+    picked = seeing[0]
 
     b64_imgs = [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths if p.is_file()]
     body = json.dumps({
@@ -1977,7 +1977,7 @@ def _call_ollama_vlm_critic(
     }).encode("utf-8")
     try:
         req = url_request.Request(
-            "http://127.0.0.1:11434/api/chat",
+            f"{root}/api/chat",
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -2014,7 +2014,7 @@ def _call_claude_cli_critic(
         + _CRITIC_PROMPT
     )
     cmd = [claude_bin, "-p", "--output-format", "text", "--allowedTools", "Read"]
-    if critic_model and "claude" in critic_model.lower():
+    if critic_model:
         cmd.extend(["--model", critic_model])
 
     env = os.environ.copy()
