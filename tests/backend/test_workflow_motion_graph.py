@@ -292,10 +292,13 @@ def test_a_person_can_send_a_frame_back_to_an_edit(store, assets, blender):
     assert len(animations(store, digest["assetId"])[1]) == 1
 
 
-def test_an_edit_that_lacks_something_fails_the_run_and_says_what(store, assets, blender):
-    run, _ = drive(store, assets, {"mode": "key"},
-                   lambda nth: {"action": "revise", "formValues": {"fix": {"edit": {"joint": "RightUpperArm"}}}})
-    assert run["status"] == "failed" and "rotation" in run["error"]
+def test_an_edit_that_lacks_something_is_asked_for_again_and_says_what(store, assets, blender):
+    lacking = {"action": "revise", "formValues": {"fix": {"edit": {"joint": "RightUpperArm"}}}}
+    run, seen = drive(store, assets, {"mode": "key"}, lambda nth: lacking if nth == 1 else {"action": "approve"})
+    done((run, seen))
+    assert [item["node_id"] for item in seen] == ["audit", "audit"]
+    assert "problem" not in seen[0]["payload"] and "rotation" in seen[1]["payload"]["problem"]
+    assert operations(store, "motion_edit") == []
 
 
 def test_without_a_character_the_clip_is_shown_on_the_body_that_was_named_and_delivered_as_it_is(store, assets, blender):

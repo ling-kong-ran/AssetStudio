@@ -130,44 +130,55 @@ def part_pictures(input: dict[str, Any] | None, output: dict[str, Any] | None, f
     return {"preview": preview, "hint": hint}
 
 
-_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
-_MODEL_EXT = {".glb", ".gltf", ".fbx", ".obj", ".blend", ".usdz"}
+# What a file can be. A step says it with `{"type": "sound", "path": "..."}`; of a plain path the ending says it.
+_ENDINGS = {
+    "picture": (".png", ".jpg", ".jpeg", ".webp"),
+    "model": (".glb", ".gltf", ".fbx", ".obj", ".blend", ".usdz"),
+    "sound": (".wav", ".mp3", ".ogg", ".flac"),
+    "video": (".mp4", ".webm", ".mov"),
+    "table": (".csv", ".tsv"),
+    "file": (),  # none of these, or one whose kind says nothing; only found when a step says it
+}
+_KIND_OF = {ending: kind for kind, endings in _ENDINGS.items() for ending in endings}
 
 
 def found_files(value: Any, folder: Path) -> list[dict[str, Any]]:
-    """Pictures and models a step's output points at, each once, with the key it sits under. Pictures become paths
-    the run's file route serves; a model outside the run folder is named but not copied (it can be large)."""
+    """The files a step's output points at, each once, with what it is and the key it sits under. `src` is a path the run's
+    file route serves. Pictures from elsewhere are copied for that; any other file outside the run folder is only named."""
     found: list[dict[str, Any]] = []
     seen: set[str] = set()
+
+    def add(kind: str, item: str, key: str) -> None:
+        path = Path(item) if os.path.isabs(item) else folder / item
+        if not path.is_file():
+            return
+        ident = str(path.resolve())
+        if ident in seen:
+            return
+        seen.add(ident)
+        if kind == "picture":
+            src = portable_ref(str(path), folder) or None
+        else:
+            try:
+                src = path.resolve().relative_to(folder.resolve()).as_posix()
+            except ValueError:
+                src = None
+        found.append({"src": src, "name": path.name, "kind": kind, "key": key})
 
     def walk(item: Any, key: str, depth: int) -> None:
         if depth > 6:
             return
         if isinstance(item, dict):
+            if isinstance(kind := item.get("type"), str) and kind in _ENDINGS and isinstance(item.get("path"), str):
+                add(kind, item["path"], key)
             for k, v in item.items():
                 walk(v, f"{key}.{k}" if key else str(k), depth + 1)
         elif isinstance(item, (list, tuple)):
             for v in item[:200]:
                 walk(v, key, depth + 1)
         elif isinstance(item, str) and 3 < len(item) < 1000 and "\n" not in item:
-            ext = os.path.splitext(item)[1].lower()
-            if ext not in _IMAGE_EXT and ext not in _MODEL_EXT:
-                return
-            path = Path(item) if os.path.isabs(item) else folder / item
-            if not path.is_file():
-                return
-            ident = str(path.resolve())
-            if ident in seen:
-                return
-            seen.add(ident)
-            if ext in _IMAGE_EXT:
-                src = portable_ref(str(path), folder) or None
-            else:
-                try:
-                    src = path.resolve().relative_to(folder.resolve()).as_posix()
-                except ValueError:
-                    src = None
-            found.append({"src": src, "name": path.name, "kind": "image" if ext in _IMAGE_EXT else "model", "key": key})
+            if kind := _KIND_OF.get(os.path.splitext(item)[1].lower()):
+                add(kind, item, key)
 
     walk(value, "", 0)
     return found

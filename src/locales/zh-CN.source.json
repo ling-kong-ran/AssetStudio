@@ -1794,6 +1794,16 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{n} 个文件": {
+    "text": "{n} 个文件",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
   "{n} 个来源": {
     "text": "{n} 个来源",
     "params": [
@@ -2067,6 +2077,26 @@
     "plural": true,
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "{n} 段声音": {
+    "text": "{n} 段声音",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
+  "{n} 段视频": {
+    "text": "{n} 段视频",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "{n} 点": {
@@ -26039,7 +26069,6 @@
     ],
     "plural": true,
     "files": [
-      "src/workflow/InterruptOverlay.tsx",
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
@@ -26273,6 +26302,12 @@
     "text": "这个文件打不开，请用 PNG、JPG 或 WebP。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "这个文件读不出来": {
+    "text": "这个文件读不出来",
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "这个模型打不开。": {

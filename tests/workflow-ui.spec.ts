@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type {
-  InterruptRequest, WorkflowEvent, WorkflowNode, WorkflowPolicy, WorkflowRunDetail,
+  InterruptRequest, OutputFile, WorkflowEvent, WorkflowNode, WorkflowPolicy, WorkflowRunDetail,
 } from "../src/workflow/types";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -59,6 +59,8 @@ function interrupt(kind: InterruptRequest["kind"], extra: Partial<InterruptReque
 class Daemon {
   run: WorkflowRunDetail;
   events: WorkflowEvent[] = [];
+  /** What the step "budget" has made. */
+  files: OutputFile[] = [];
   down = false;
   calls: Array<{ method: string; path: string; body: any }> = [];
   eventPolls = 0;
@@ -141,11 +143,11 @@ class Daemon {
       const label = (id: string) => NODE_DEFS.find((n) => n[0] === id)?.[1] ?? id;
       const sheets = ["指挥塔", "城墙与角炮", "冰晶基座"].map((title, i) => ({
         runId: `r1:sheet:p${i}`, title, status: "completed", componentId: `p${i}`, at: 1, times: i === 1 ? 2 : 1,
-        files: [{ src: `refs/p${i}_sheet.png`, name: "sheet.png", kind: "image", key: "sheet.path" }, { src: `draw/p${i}/1/crop.png`, name: "crop.png", kind: "image", key: "sheet.cropPath" }],
+        files: [{ src: `refs/p${i}_sheet.png`, name: "sheet.png", kind: "picture", key: "sheet.path" }, { src: `draw/p${i}/1/crop.png`, name: "crop.png", kind: "picture", key: "sheet.cropPath" }],
         values: { sheet: { attempts: 1, path: `C:/x/p${i}/sheet.png` } },
       }));
       const items = (id: string) => id === "draw" ? sheets
-        : id === "budget" ? [{ runId: "r1", title: "冰霜磁轨要塞", status: "running", componentId: null, at: 1, times: 1, files: [], values: { budget: { triangles: 8000 } } }] : [];
+        : id === "budget" ? [{ runId: "r1", title: "冰霜磁轨要塞", status: "running", componentId: null, at: 1, times: 1, files: this.files, values: { budget: { triangles: 8000 } } }] : [];
       return json({ outputs: Object.fromEntries(nodes.map((id) => [id, { nodeId: id, label: label(id), items: items(id) }])) });
     }
     if (action === "events") {
@@ -286,6 +288,17 @@ test("打回一项并写批注，只提交这一项，建模方式可改", async
   });
 });
 
+for (const kind of ["gallery_review", "viewport_review", "manual_action"] as const)
+  test(`回答用不上时问题还开着，并写明原因（${kind}）`, async ({ page }) => {
+    const problem = "第 90 帧不存在，这一段只有 60 帧";
+    const d = new Daemon("waiting_human", "blueprint", [interrupt(kind, { problem })]);
+    await open(page, d);
+    const asked = page.getByRole("alert").filter({ hasText: problem });
+    await expect(asked).toBeVisible();
+    await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${kind}.png` });
+  });
+
 test("停在确认处时切到无人托管，确认层消失", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
   await open(page, d);
@@ -327,6 +340,16 @@ test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => 
   await expect(bar).toContainText("指挥塔 · 停在建外形");
   await bar.getByRole("button", { name: "接着做" }).click();
   await expect.poll(() => lastCall(d, "/recover")).toBeTruthy();
+});
+
+test("应用几次在它做完一步之前退出后不再自动继续，恢复条写明原因", async ({ page }) => {
+  const why = "应用已经连续 3 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做";
+  const d = new Daemon("interrupted", "blueprint");
+  d.run.error = why;
+  await open(page, d);
+  const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
+  await expect(bar).toContainText(why);
+  await expect(bar.getByRole("button", { name: "接着做" })).toBeEnabled();
 });
 
 test("停止后写出没有它也会接着进行的事", async ({ page }) => {
@@ -460,6 +483,26 @@ test("在流程图里点节点、在进度条上点阶段都能看到产出，�
   await expect(planned.getByRole("region", { name: "预算评估" })).toContainText("冰霜磁轨要塞");
   await planned.getByText("数据").click();
   await expect(planned.locator("pre")).toContainText("8000");
+});
+
+test("产出里的声音和视频能播放，表格和其他文件列出名字", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.nodes.forEach((n) => { if (n.id === "budget") n.status = "done"; });
+  d.files = [
+    { src: "takes/jump.wav", name: "jump.wav", kind: "sound", key: "takes" }, { src: "takes/walk.webm", name: "walk.webm", kind: "video", key: "clip" },
+    { src: "frames.csv", name: "frames.csv", kind: "table", key: "timing" }, { src: null, name: "body.glb", kind: "model", key: "model" },
+  ];
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  await page.locator('[data-node="budget"]').click();
+  const strip = page.getByLabel(/的产出$/);
+  await expect(strip).toContainText("1 个模型 · 1 段声音 · 1 段视频 · 1 个文件");
+  await strip.getByRole("button", { name: "查看全部产出" }).click();
+  const gallery = page.getByRole("dialog");
+  await expect(gallery.locator("audio")).toHaveAttribute("src", /^blob:/);
+  await expect(gallery.locator("video")).toHaveAttribute("src", /^blob:/);
+  for (const name of ["jump.wav", "walk.webm", "frames.csv", "body.glb"]) await expect(gallery.getByText(name, { exact: true })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-files.png` });
 });
 
 test("高模定版条：选中部件并写意见后主按钮变成按批注返工", async ({ page }) => {

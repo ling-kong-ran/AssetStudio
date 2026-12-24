@@ -6871,7 +6871,7 @@
   "只能删除整个运行": {
     "text": "只能删除整个运行",
     "files": [
-      "core_daemon/workflow/api.py"
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "只能替换该任务已有的视图": {
@@ -9265,6 +9265,15 @@
       "core_daemon/component_parallel.py"
     ]
   },
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": {
+    "text": "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做",
+    "params": [
+      "count"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "应用抽帧修改": {
     "text": "应用抽帧修改",
     "files": [
@@ -10899,6 +10908,12 @@
     "text": "整个声音是静音",
     "files": [
       "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "整个运行正在做后面的步骤，先停止它才能重做这个部分": {
+    "text": "整个运行正在做后面的步骤，先停止它才能重做这个部分",
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
@@ -13609,15 +13624,6 @@
     "text": "步骤“{node}”出错：{error}",
     "params": [
       "error",
-      "node"
-    ],
-    "files": [
-      "core_daemon/workflow/runtime.py"
-    ]
-  },
-  "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做": {
-    "text": "步骤“{node}”只完成了一部分就出错了，请回退到这一步重做",
-    "params": [
       "node"
     ],
     "files": [
@@ -19133,6 +19139,12 @@
       "core_daemon/workflow/package/build.py"
     ]
   },
+  "这个工作流的步骤不读取返工说明，只能原样重做": {
+    "text": "这个工作流的步骤不读取返工说明，只能原样重做",
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "这个工作流还没有适配当前版本的客户端，暂时不能用": {
     "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
     "files": [
@@ -19261,6 +19273,12 @@
     "text": "这个运行还没有装好的模型",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "这个部分已经被后来的结果取代，不能再单独重做": {
+    "text": "这个部分已经被后来的结果取代，不能再单独重做",
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "这个零件不用建模网站：{why}": {

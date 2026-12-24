@@ -79,7 +79,8 @@ export const workflowApi = {
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/policy", put(policy)).then((r) => r.run),
   recover: (id: string) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/recover", post({})).then((r) => r.run),
-  rollback: (id: string, target: { nodeId?: string; checkpointId?: string }) =>
+  /** `said`: what should be different this time. A workflow whose steps do not read that refuses it. */
+  rollback: (id: string, target: { nodeId?: string; checkpointId?: string; said?: { note?: string; items?: { key: string; note?: string }[] } }) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/rollback", post(target)).then((r) => r.run),
   cancel: (id: string) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/cancel", post({})).then((r) => r.run),

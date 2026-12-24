@@ -4389,9 +4389,6 @@
   "打开 {name}": "Apri {name}",
   "正在开始…": "Avvio…",
   "请先安装或配置本地 Agent 命令行。": "Installa o configura prima una CLI Agent locale.",
-  "从动作库选择，或用文字描述来生成。": "Seleziona dalla libreria dei movimenti o descrivilo a parole per generarlo.",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Ciao! Sono l'assistente IA globale di AssetStudio: modellazione 3D, animazioni e retargeting, VFX, sintesi SFX, vettori UI e regia di scena.\n\nCollegato al tuo CLI agent locale tramite MCP, oppure configura la tua API Key in Canali IA.",
-  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "La libreria dei movimenti è vuota. Descrivi un movimento a parole per generarlo o aggiungine uno integrato.",
   "云端动作": "Movimenti nel cloud",
   "云端动作没有读出来：{reason}": "Impossibile caricare i movimenti dal cloud: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "È stata fatta con un’altra versione del flusso di lavoro e il suo input non è adatto a questa versione: non si può né riprendere né ricominciare. Avvia una nuova esecuzione dal campo di immissione",
@@ -5302,5 +5299,12 @@
   "跳过": "Salta",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Contiene il plugin C++ AssetStudioVfx, già compilato per Unreal Engine {version} su Windows: lì basta aprire il progetto. Su Mac, su Linux o con un’altra versione del motore, lascia che l’editor lo compili alla prima apertura del progetto. Anche per creare il pacchetto del gioco come programma autonomo serve la compilazione.",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "Contiene il plugin C++ AssetStudioVfx: lascia che l’editor lo compili alla prima apertura del progetto.",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "Tieni premuto {key} per trascinare in un altro pannello, {esc} annulla"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "Tieni premuto {key} per trascinare in un altro pannello, {esc} annulla",
+  "{n} 段声音": "{n} suoni",
+  "{n} 段视频": "{n} video",
+  "{n} 个文件": "{n} file",
+  "这个文件读不出来": "Impossibile leggere questo file.",
+  "从动作库选择，或用文字描述来生成。": "Seleziona dalla libreria dei movimenti o descrivilo a parole per generarlo.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Ciao! Sono l'assistente IA globale di AssetStudio: modellazione 3D, animazioni e retargeting, VFX, sintesi SFX, vettori UI e regia di scena.\n\nCollegato al tuo CLI agent locale tramite MCP, oppure configura la tua API Key in Canali IA.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "La libreria dei movimenti è vuota. Descrivi un movimento a parole per generarlo o aggiungine uno integrato."
 }

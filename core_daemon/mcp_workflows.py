@@ -287,8 +287,9 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     out.update({key: digest[key] for key in ("reply", "reasons", "resultId") if digest.get(key)})
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
-        out["waitingFor"] = [{"title": (p.get("payload") or {}).get("title") or "",
-                              "summary": (p.get("payload") or {}).get("summary") or ""} for p in pending]
+        # `problem`: why the last answer could not be used, when the question is still open because of it.
+        out["waitingFor"] = [{"title": p["payload"].get("title") or "", "summary": p["payload"].get("summary") or "",
+                              **({"problem": p["payload"]["problem"]} if p["payload"].get("problem") else {})} for p in pending]
     if state == "failed" and (parts := failed_parts(svc.records, record["run_id"])):
         out["failedParts"] = parts
     if state == "interrupted":
@@ -380,7 +381,7 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
         stages.append({"label": stage["label"], "seconds": stage["seconds"], "steps": steps})
     parts = [{"title": c["title"], "status": c["status"], "step": c["currentLabel"], "error": c["error"],
               "picture": resolve(c.get("preview"))} for c in d["children"]]
-    reviews = [{"title": r.get("title") or "", "summary": r.get("summary") or "",
+    reviews = [{"title": r.get("title") or "", "summary": r.get("summary") or "", "problem": r.get("problem"),
                 "items": [{"label": item.get("label") or "", "status": item.get("status"),
                            "picture": resolve(item.get("imageUrl"))} for item in r.get("items") or []]}
                for r in d["interrupts"]]

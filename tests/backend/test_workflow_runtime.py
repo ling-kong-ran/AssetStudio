@@ -142,60 +142,6 @@ def test_required_child_recovery_rejoins_only_after_its_checkpoint_finishes(rt, 
     assert after["assemble"] == 1 and after["draw"] == 2
 
 
-def _parts_a_person_may_give_up(monkeypatch):
-    from core_daemon.workflow import gates
-    wait = gates.wait_children
-    monkeypatch.setattr(gates, "wait_children", lambda jobs: wait([{**j, "required": True, "abandonable": True} for j in jobs]))
-
-
-def _part_statuses(rt, run_id):
-    return {key: status for key, status, _ in json.loads(rt.detail(run_id)["digest"]["summary"])["parts"]}
-
-
-def _give_up_b(rt, run_id):
-    child = f"{run_id}:part:b"
-    wait_for(lambda: rt.records.pending_interrupts(run_id))
-    ((question,)) = rt.records.pending_interrupts(run_id)
-    rt.resume(child, {"interruptId": question["interrupt_id"], "action": "abort"}, "in_app")
-    wait_for(lambda: rt.records.run(child)["status"] == "cancelled" and child not in rt._active)
-    return child
-
-
-def test_a_part_that_a_person_gave_up_stays_so_when_the_one_beside_it_is_tried_again(rt, monkeypatch):
-    def fail_a(run_id):
-        if run_id.endswith(":a"):
-            raise RuntimeError("child a broke")
-
-    _parts_a_person_may_give_up(monkeypatch)
-    fx.hooks["fin"] = fail_a
-    run_id = rt.start("demo.standard", {"login": True})["run_id"]
-    _give_up_b(rt, run_id)
-    assert "part a" in finish(rt, run_id, "failed")["error"]
-    fx.hooks.clear()
-    rt.recover(run_id)
-    finish(rt, run_id)
-    assert _part_statuses(rt, run_id) == {"a": "completed", "b": "cancelled"}
-
-
-def test_a_part_that_was_given_up_and_taken_back_is_needed_again(rt, monkeypatch):
-    release = threading.Event()
-    _parts_a_person_may_give_up(monkeypatch)
-    fx.hooks["fin"] = lambda run_id: release.wait(20) if run_id.endswith(":a") else None
-    run_id = rt.start("demo.standard", {"login": True})["run_id"]
-    child = _give_up_b(rt, run_id)
-    rt.rollback(child, node_id="draw")
-    wait_for(lambda: rt.records.pending_interrupts(run_id))
-    release.set()
-    rt.cancel(run_id)
-    finish(rt, run_id, "cancelled")
-    wait_for(lambda: not rt._active)
-    rt.recover(run_id)
-    ((question,)) = wait_for(lambda: rt.records.pending_interrupts(run_id))
-    rt.resume(child, {"interruptId": question["interrupt_id"], "action": "approve"}, "in_app")
-    finish(rt, run_id)
-    assert _part_statuses(rt, run_id) == {"a": "completed", "b": "completed"}
-
-
 def test_only_the_parts_that_made_the_run_fail_are_named(rt, monkeypatch):
     from core_daemon.workflow import gates
     from core_daemon.workflow.channels.base import failed_parts
@@ -408,27 +354,26 @@ def test_rollback_reruns_from_node_on(rt, counter, node):
     now = {c["run_id"] for c in rt.records.children(run_id)}
     assert (len(now - old_children) == 2) == children_again
     assert all(c.endswith(".2") for c in now - old_children)
-    assert len(fx.provider_tasks()) == 1
+    # A step that is done again asks again; what an earlier step got stays.
+    assert len(fx.provider_tasks()) == (2 if index <= fx.MAIN_NODES.index("submit") else 1)
     assert rt.detail(run_id)["digest"] is not None
     assert [n["status"] for n in rt.detail(run_id)["nodes"] if n["id"] in fx.MAIN_NODES and not n["id"] in
             ("spawn", "submit")] == ["done"] * 5
     assert len(rt.detail(run_id)["children"]) == 2
 
 
-def test_rollback_with_values_and_busy_refusal(rt):
+def test_a_run_that_is_at_work_does_not_go_back(rt):
     entered, release = threading.Event(), threading.Event()
     run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     fx.hooks["collect"] = lambda r: (entered.set(), release.wait(20))
-    rt.rollback(run_id, node_id="collect", values={"job": "forced"})
+    rt.rollback(run_id, node_id="collect")
     assert entered.wait(20)
     with pytest.raises(Problem) as busy:
         rt.rollback(run_id, node_id="plan")
     assert busy.value.status == 409
     release.set()
     finish(rt, run_id)
-    graph = rt._graph({"workflow_id": "demo.standard", "graph": "main"})
-    assert graph.get_state(rt._config(run_id)).values["job"] == "forced"
 
 
 def test_rollback_claims_parent_before_cancelling_last_child(rt, counter):

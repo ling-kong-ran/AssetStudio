@@ -797,7 +797,7 @@ def test_a_failed_texture_leaves_the_others_as_they_are(runtime, world, monkeypa
 
 def test_a_smaller_texture_is_named_once_and_again_after_going_back(runtime, world, monkeypatch, simulated):
     """The page of the run lists what somebody should look at. Trying the step again adds nothing to it. Going back to the step
-    clears its lines, and the kept pictures are used once more, so they have to be named once more."""
+    clears its lines and makes the textures anew, which names them once more."""
     world.graph, broken = signs(2), ["number 1"]
 
     def image(ctx, prompt, refs, task, *, cli=None):

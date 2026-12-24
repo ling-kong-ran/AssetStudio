@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from .. import agent_cli, projects, provider_login
 from ..i18n import tr
+from ..request_body import RequestBody
 from ..store import Problem
 from . import applied_edits
 from . import policy as policy_rules
@@ -49,6 +50,24 @@ CALLBACK_FIELDS = ("action", "note", "itemDecisions", "formValues", "selectedPar
 TESTABLE = ("desktop_os", "webhook")
 JsonBody = Annotated[dict[str, Any], Body()]
 LAYER_NAME = re.compile(r"layer_[0-9a-f]{16}\.png")
+
+
+class SaidOfItem(RequestBody):
+    key: str
+    note: str = ""
+
+
+class Said(RequestBody):
+    """What a person wants different when a step is done again, about all of it and about single entries of its result."""
+
+    note: str = ""
+    items: list[SaidOfItem] = []
+
+
+class GoBack(RequestBody):
+    nodeId: str | None = None
+    checkpointId: str | None = None
+    said: Said | None = None
 
 
 class Services:
@@ -154,12 +173,12 @@ def _dict_body(body: JsonBody) -> dict[str, Any]:
 
 def _definition_shape(defn) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
-    main = defn.graphs[defn.main]
     children = {}
     for child in defn.graphs.values():
         if child.parent_node:
             children.setdefault(child.parent_node, []).append(child)
     specs = {graph.name: {n.id: n for n in graph.nodes} for graph in defn.graphs.values()}
+    above = {name: graph for graph in defn.graphs.values() for name in specs[graph.name]}
     # Replace a hidden fan-out with the entry of its subgraph. The exits of the
     # subgraph connect to the node that the parent resumes at after the join.
     def destinations(graph, spec):
@@ -167,8 +186,8 @@ def _definition_shape(defn) -> dict[str, Any]:
         for target in targets:
             if not target or target == "__end__":
                 if graph.parent_node and (not spec.hidden or not spec.routes or target == "__end__"):
-                    yield from destinations(main, specs[main.name][graph.parent_node])
-            elif graph is main and target in children:
+                    yield from destinations(above[graph.parent_node], specs[above[graph.parent_node].name][graph.parent_node])
+            elif target in children:
                 for child in children[target]:
                     yield child, child.entry
             else:
@@ -397,9 +416,6 @@ def create_router(store) -> APIRouter:
 
     @router.delete("/runs/{run_id}")
     def delete_run(run_id: str):
-        run = runtime._need(run_id)
-        if run["parent_run_id"]:
-            raise Problem(409, tr("只能删除整个运行"), code="WORKFLOW_RUN_BUSY")
         runtime.delete(run_id)
         return {"ok": True}
 
@@ -429,10 +445,9 @@ def create_router(store) -> APIRouter:
         return detail(run_id)
 
     @router.post("/runs/{run_id}/rollback")
-    def rollback(run_id: str, body: JsonBody):
-        data = _dict_body(body)
-        runtime.rollback(run_id, node_id=data.get("nodeId"), checkpoint_id=data.get("checkpointId"),
-                         values=data.get("values"))
+    def rollback(run_id: str, body: GoBack):
+        runtime.rollback(run_id, node_id=body.nodeId, checkpoint_id=body.checkpointId,
+                         said=body.said.model_dump() if body.said else None)
         return detail(run_id)
 
     @router.get("/runs/{run_id}/outputs")

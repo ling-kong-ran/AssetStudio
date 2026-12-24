@@ -68,8 +68,29 @@ def test_files_in_a_step_output_are_found_with_where_they_sit(tmp_path: Path) ->
     value = {"sheet": {"path": sheet, "cropPath": str(folder / "gone.png"), "notes": "a.png is mentioned"},
              "model": {"glb": "build/wall/part.glb"}, "copies": [sheet]}
     assert found_files(value, folder) == [
-        {"src": "draw/wall/1/sheet.png", "name": "sheet.png", "kind": "image", "key": "sheet.path"},
+        {"src": "draw/wall/1/sheet.png", "name": "sheet.png", "kind": "picture", "key": "sheet.path"},
         {"src": "build/wall/part.glb", "name": "part.glb", "kind": "model", "key": "model.glb"},
+    ]
+
+
+def test_a_step_says_what_a_file_is_and_an_ending_only_counts_where_it_does_not(tmp_path: Path) -> None:
+    folder = tmp_path / "workflow_runs" / "r1"
+    folder.mkdir(parents=True)
+    for name in ("a.png", "loop.webp", "steps", "cloth.png", "take.wav", "walk.mp4", "frames.csv", "notes.txt"):
+        (folder / name).write_bytes(b"x")
+    outside = tmp_path / "far.wav"
+    outside.write_bytes(b"x")
+    value = {
+        "keys": [{"type": "picture", "path": "a.png"}, {"type": "picture", "path": "gone.png"}],
+        "clip": {"type": "video", "path": "loop.webp"}, "timing": {"type": "table", "path": str(folder / "steps")},
+        "weights": {"type": "file", "path": "cloth.png"}, "layer": {"type": "cloth", "path": "notes.txt"},
+        "plain": ["take.wav", "walk.mp4", "frames.csv", "notes.txt", str(outside)],
+    }
+    assert [(row["kind"], row["src"], row["name"], row["key"]) for row in found_files(value, folder)] == [
+        ("picture", "a.png", "a.png", "keys"), ("video", "loop.webp", "loop.webp", "clip"), ("table", "steps", "steps", "timing"),
+        ("file", "cloth.png", "cloth.png", "weights"), ("sound", "take.wav", "take.wav", "plain"),
+        ("video", "walk.mp4", "walk.mp4", "plain"), ("table", "frames.csv", "frames.csv", "plain"),
+        ("sound", None, "far.wav", "plain"),
     ]
 
 
