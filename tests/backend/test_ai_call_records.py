@@ -45,7 +45,8 @@ def here(store, tmp_path, monkeypatch, place, programs):
     def written(call, limit=None):
         plain = records.Plain({call.cwd: "<folder>", str(store.root): "<library>", str(tmp_path): "<home of the test>",
                                str(records.REPO): "<app>", read_token(store.root): "<token>", f":{place.port}": ":<port>"})
-        return records.of_program(call, plain, limit=limits[-1] if limits else limit)
+        started = len(place.of("program"))  # `call` is the first of these, which may have been followed by others
+        return records.of_program(call, plain, limit=limits[-started] if limits else limit)
 
     def record(case, *, limit=None):
         """The one program that was started. `limit` for an engine that does not start it with `run_program`: test_ai_failures.py
@@ -308,7 +309,7 @@ def test_a_channel_as_critic_of_the_older_3d_family(store, place, asked, protoco
 
 def test_ollama_as_critic_of_the_older_3d_family(store, place, asked, tmp_path):
     """It is asked what it has, what that can do, and then for its opinion."""
-    place.answer = lambda call: '{"criticScore": 88, "defects": [], "verdict": "good"}' if call.path.endswith("/chat") else None
+    place.answer = lambda call: '{"criticScore": 88, "defects": [], "verdict": "good"}' if call.path.endswith("/chat/completions") else None
     (tmp_path / "sheet.png").write_bytes(PICTURE)
     assert engines.critic(store, tmp_path / "sheet.png", who="ollama")["vlmRawScore"] == 88
     asked("critic/ollama")

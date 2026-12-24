@@ -6,20 +6,22 @@ import pytest
 from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import concept_guide, model_critic, vfx_model
 from core_daemon.ai import net
 from core_daemon.store import Problem
 
 KEY = "sk-secret-0123456789"
+CHANNEL = {"id": "own", "name": "Own", "baseUrl": "https://llm.example.invalid", "model": "talker", "apiKey": KEY}
 REFUSED = json.dumps({"error": {"message": f"this model does not support image input (key {KEY})"}})
 DONE = {
-    "openai": {"choices": [{"message": {"content": '{"a": 1}'}}]},
-    "anthropic": {"content": [{"type": "text", "text": '{"a": 1}'}]},
-    "gemini": {"candidates": [{"content": {"parts": [{"text": '{"a": 1}'}]}}]},
+    "openai": {"choices": [{"finish_reason": "stop", "message": {"content": '{"a": 1}'}}]},
+    "anthropic": {"content": [{"type": "text", "text": '{"a": 1}'}], "stop_reason": "end_turn"},
+    "gemini": {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": '{"a": 1}'}]}}]},
 }
 # A 200 without an answer, each as its provider words it.
 EMPTY = {
-    "openai": {"choices": [{"message": {"content": None, "refusal": "not something I can help with"}}]},
+    "openai": {"choices": [{"finish_reason": "stop", "message": {"content": None, "refusal": "not something I can help with"}}]},
     "anthropic": {"content": [], "stop_reason": "refusal"},
     "gemini": {"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}},
 }
@@ -27,18 +29,20 @@ EMPTY = {
 
 @pytest.fixture
 def provider(monkeypatch):
-    def says(status, body):
-        def post(url, sent, headers, timeout=0):
-            if isinstance(body, Exception):
-                raise body
-            text = body if isinstance(body, str) else json.dumps(body)
-            return status, json.loads(text), text[:500]
-        monkeypatch.setattr(net, "post_json", post)
-    return says
+    answer = {}
+
+    def handle(request):
+        if isinstance(answer["body"], Exception):
+            raise answer["body"]
+        return httpx.Response(answer["status"], text=answer["body"] if isinstance(answer["body"], str) else json.dumps(answer["body"]))
+
+    in_place_of_the_network(monkeypatch, handle)
+    monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
+    return lambda status, body: answer.update(status=status, body=body)
 
 
 def ask(protocol):
-    return vfx_model.request({"protocol": protocol, "baseUrl": "https://llm.example.invalid", "model": "talker", "apiKey": KEY}, "x", timeout=5)
+    return vfx_model.request({**CHANNEL, "protocol": protocol}, "x", timeout=5)
 
 
 @pytest.mark.parametrize("protocol", DONE)
@@ -59,8 +63,7 @@ def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, proto
 
 
 def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, monkeypatch):  # noqa: F811
-    config = {"protocol": "openai", "baseUrl": "https://llm.example.invalid", "model": "talker", "apiKey": KEY}
-    monkeypatch.setattr(vfx_model, "active", lambda store: config)
+    monkeypatch.setattr(vfx_model, "active", lambda store: {**CHANNEL, "protocol": "openai"})
     provider(400, REFUSED)
     review = model_critic.review(None, *critic_model)
     assert review["available"] is False and "does not support image input" in review["reason"]

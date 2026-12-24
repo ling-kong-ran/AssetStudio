@@ -6,11 +6,12 @@ import socket
 import subprocess
 import sys
 import time
-from urllib import request as url_request
 
+import httpx
 import pytest
 from PIL import Image
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import blueprint_vision, media
 from core_daemon.ai import channels
 from core_daemon.store import Problem, Store
@@ -129,18 +130,16 @@ def ollama(monkeypatch):
     def install(**models):
         shown = []
 
-        def answer(request, timeout=0):
-            url, body = (request, None) if isinstance(request, str) else (request.full_url, json.loads(request.data))
-            if url.endswith("/api/tags"):
-                said = {"models": [{"name": name.replace("__", ":")} for name in models]}
-            elif url.endswith("/api/show"):
-                said = {"capabilities": models[body["model"].replace(":", "__")]}
-            else:
-                shown.append(body["model"])
-                said = {"message": {"content": json.dumps({"criticScore": 90})}}
-            return io.BytesIO(json.dumps(said).encode())
+        def answer(request):
+            path, body = request.url.path, json.loads(request.content or "null")
+            if path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": name.replace("__", ":")} for name in models]})
+            if path == "/api/show":
+                return httpx.Response(200, json={"capabilities": models[body["model"].replace(":", "__")]})
+            shown.append(body["model"])
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"criticScore": 90})}}]})
 
-        monkeypatch.setattr(url_request, "urlopen", answer)
+        in_place_of_the_network(monkeypatch, answer)
         return shown
 
     return install

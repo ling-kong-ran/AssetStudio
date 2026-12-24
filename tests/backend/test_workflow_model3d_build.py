@@ -1,6 +1,6 @@
 """The part build graph (owner C): choose, shape, ready + picture + website, uv, mat, maps, partcheck, partreview.
 
-Only the agent CLI (`agent_step.run_cli`) and the desktop app (scripted_websites.py) are faked. Stores, records, runtime, GLB
+Only the agent CLI (`ai.agent.run_session`) and the desktop app (scripted_websites.py) are faked. Stores, records, runtime, GLB
 files, the program checks and (where it is installed) Blender are real.
 """
 
@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from _workflow_model3d_helpers import said
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
 from scripted_websites import Websites, websites  # noqa: F401  (fixture)
@@ -100,7 +101,7 @@ def harness(tmp_path, sites):
 
 
 class FakeAgent:
-    """Stands in for `agent_step.run_cli`: the first rule whose needle is in the instruction answers."""
+    """Stands in for `ai.agent.run_session`: the first rule whose needle is in the instruction answers."""
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
@@ -109,12 +110,13 @@ class FakeAgent:
     def when(self, needle: str, *replies) -> None:
         self.rules.append((needle, list(replies)))
 
-    def __call__(self, instruction, work_dir, *, cli, scope, timeout, question=False, guided=True, output_schema=None) -> str:
+    def __call__(self, ctx, instruction, work_dir, *, program=None, **_options):
         work_dir = Path(work_dir)
+        (work_dir / "result.json").unlink(missing_ok=True)
         call = {
             "instruction": instruction,
             "dir": work_dir,
-            "cli": cli,
+            "cli": program,
             "files": sorted(p.name for p in work_dir.iterdir()),
         }
         self.calls.append(call)
@@ -125,8 +127,8 @@ class FakeAgent:
                     reply = reply(call)
                 if isinstance(reply, dict):
                     (work_dir / "result.json").write_text(json.dumps(reply), encoding="utf-8")
-                    return json.dumps(reply)
-                return reply or ""
+                    return said(work_dir, None)
+                return said(work_dir, reply)
         raise AssertionError(f"no rule for: {instruction[:120]}")
 
     def asked(self, needle: str) -> list[dict]:
@@ -263,7 +265,9 @@ def test_no_rule_by_shape_exists(harness, agent, tmp_path):
     agent.when("Decide how the 3D part", choose_reply("blender"))
     with harness.node("choose"):
         build.choose(part_state(tmp_path))
-    texts = [agent.calls[0]["instruction"]]
+    guidance, step, text = agent.calls[0]["instruction"].partition("Decide how the 3D part")
+    assert step  # the guidance before it is a chapter of a skill
+    texts = [text]
     texts += [Path(build.__file__).read_text(encoding="utf-8"), Path(surface.__file__).read_text(encoding="utf-8")]
     for text in texts:
         assert "organic" not in text.lower() and "hard surface" not in text.lower()

@@ -21,11 +21,6 @@
   "AI 密钥配置文件格式无效": "O arquivo de configuração de chaves de IA tem formato inválido",
   "AI 建模任务 · {id}": "Tarefa de modelagem com IA · {id}",
   "AI 画面评审不可用：{reason}": "Revisão visual por IA indisponível: {reason}",
-  "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "many": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida ({name}). Último problema: {problem}",
-    "one": "A IA retornou uma resposta inutilizável {n} vez seguida e foi interrompida ({name}). Último problema: {problem}",
-    "other": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida ({name}). Último problema: {problem}"
-  },
   "API Key 长度无效": "O comprimento da API Key é inválido.",
   "Agent CLI 配置文件格式无效": "O arquivo de configuração do Agent CLI tem formato inválido",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "Configuração componentParallelConcurrency do Agent CLI inválida: {val}",
@@ -2279,13 +2274,8 @@
   "装配文件超过高模资源安全上限": "O arquivo de montagem excede o limite seguro de recursos para modelos de alta resolução.",
   "装配清单缺少资产类别 category": "O manifesto de montagem não contém a categoria do ativo (category)",
   "规划拆件": "Planejar peças",
-  "规划服务未返回有效文本内容": "O serviço de planejamento não retornou texto utilizável",
   "规划服务未返回有效结果": "O planejador não retornou um resultado válido",
-  "规划服务返回为空，请重试": "O serviço de planejamento retornou vazio. Tente novamente",
   "规划结果 JSON 解析失败，请重试": "Não foi possível analisar o JSON do plano. Tente novamente",
-  "规划结果不是有效的 JSON 对象": "O plano não é um objeto JSON válido",
-  "规划结果包含多余的 JSON 内容": "O plano contém conteúdo JSON excedente",
-  "规划结果顶层必须是 JSON 对象": "O nível superior do plano deve ser um objeto JSON",
   "视口截帧超过 8 MiB": "A captura da viewport excede 8 MiB",
   "视口截帧需要 PNG 的 base64 data URL": "A captura da viewport deve ser uma data URL base64 de PNG",
   "视图几何一致性 {score}": "Consistência geométrica das vistas {score}",
@@ -3077,7 +3067,6 @@
   "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": "A variável de ambiente {env} contém fontes de som desconhecidas: {names}. Permitidas: {allowed}.",
   "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": "O projeto de um efeito pago não é entregue a um agente, e o efeito com o id {id} está sem ele nestes dados de cena. Ele só pode ser devolvido ao efeito com o mesmo id na cena de onde foi lido: salve e exporte com o scene_id dessa cena e o id original, ou abra a cena original no aplicativo e trabalhe lá",
   "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。": "Estes efeitos estavam na cena como prévia e agora foram substituídos pelo projeto completo. As alterações feitas na prévia não estão incluídas: {names}.",
-  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": "O modelo de conversa não terminou a resposta ({reason}), então este turno acaba aqui. Reformule o pedido ou divida-o em etapas e envie de novo.",
   "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": "Este canal de imagens está sem modelo. Informe um em Configurações → Modelos de IA e chaves e tente novamente.",
   "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "Este turno esgotou as chamadas de ferramentas (no máximo {n}) e o pedido não está concluído. O que já foi feito fica; envie “continue” para prosseguir.",
   "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "{names}, de mensagens anteriores, não puderam ser abertos e não foram enviados desta vez. Adicione-os novamente se precisar.",
@@ -3169,5 +3158,14 @@
   "{seconds} 秒内没有收到接口的答复": "A API não respondeu em {seconds} segundos",
   "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": "O canal de diálogo escolhido não existe mais. Escolha outro em Canais de IA",
   "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": "O canal de diálogo escolhido “{name}” não tem chave. Informe-a em Canais de IA ou escolha outro canal",
-  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "O canal de diálogo escolhido “{name}” está desativado. Ative-o em Canais de IA ou escolha outro canal"
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "O canal de diálogo escolhido “{name}” está desativado. Ative-o em Canais de IA ou escolha outro canal",
+  "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}": {
+    "many": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida. Último problema: {problem}",
+    "one": "A IA retornou uma resposta inutilizável {n} vez seguida e foi interrompida. Último problema: {problem}",
+    "other": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida. Último problema: {problem}"
+  },
+  "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Resposta recusada ({n} de {total}): {reason}",
+  "还没有设置对话渠道，请在「AI 渠道」里添加": "Nenhum canal de diálogo foi configurado ainda. Adicione um em Canais de IA",
+  "只能给模型看图片或听声音，{name} 两者都不是": "Só é possível mostrar imagens ou tocar sons para um modelo; {name} não é nenhum dos dois",
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "O modelo não terminou a resposta ({reason}). Reformule o pedido ou divida-o em etapas e tente de novo."
 }

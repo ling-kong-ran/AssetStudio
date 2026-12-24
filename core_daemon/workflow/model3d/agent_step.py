@@ -1,151 +1,40 @@
 """How a workflow node has an agent program answer or build.
 
-`ask_json` is a short session that answers with a JSON file, `build_glb` a long one with the AssetStudio MCP that leaves
-a model and its script. Both go through `run_cli`, which tests replace.
+`ask_json` is a question (`ai/answer.py`), `build_glb` a long session with the AssetStudio MCP that leaves a model and its script.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import shutil
 import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from ... import agent_files, agent_skills, planner
-from ...ai import agent, programs
+from ... import agent_files, agent_skills
+from ...ai import agent, answer, programs
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, packs
-from . import json_splice
 
-logger = logging.getLogger(__name__)
-
-MAX_REPEATS = 2
 NOTES_FILE = "notes.md"
-
-
-def _closing_delimiter(data: str, pos: int) -> str | None:
-    """Resolve one adjacent, mismatched close using the JSON container stack.
-
-    A missing close and an extra close can both be plausible. Only attempt
-    a repair at an existing boundary, never close a truncated document.
-    Brackets in labels, escaped quotes and paths do not affect the stack.
-    """
-    if not data.endswith("}") or data[pos] not in "]}":
-        return None
-    closing = {"[": "]", "{": "}"}
-    stack = []
-    i = 0
-    while i < pos:
-        char = data[i]
-        if char == '"':
-            try:
-                _, i = json.decoder.scanstring(data, i + 1)
-            except ValueError:
-                return None
-            continue
-        if char in closing:
-            stack.append(closing[char])
-        elif char in "]}" and (not stack or stack.pop() != char):
-            return None
-        i += 1
-    if i != pos or not stack or data[pos] == stack[-1]:
-        return None
-    left = data[:pos].rstrip()
-    tail = data[pos + 1:].lstrip()
-    fixes = []
-    if len(stack) >= 2 and stack[-2] == data[pos] and left[-1:] in "]}":
-        fixes.append(data[:pos] + stack[-1] + data[pos:])
-    if left.endswith(data[pos]) and tail and tail[0] in ",]}":
-        fixes.append(data[:pos] + data[pos + 1:])
-    # Choose a unique complete interpretation, never guess which parent
-    # owns neighbouring data. Strict decoding and node validation follow.
-    valid = []
-    for candidate in fixes:
-        try:
-            json.loads(candidate)
-        except (ValueError, RecursionError):
-            continue
-        valid.append(candidate)
-    return valid[0] if len(valid) == 1 else None
-
-
-def _unique_fields(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate field")
-    return result
-
-
-def _reject_constant(_):
-    raise ValueError("invalid number")
-
-
-def _recover_delimiters(error: json.JSONDecodeError) -> dict[str, Any] | None:
-    """Repair only unambiguous separators. Never modify an answer token.
-
-    Interpreter-reported boundaries avoid touching quoted strings, numbers,
-    missing fields, truncated records, or adjacent top-level documents.
-    """
-    if len(error.doc)>512_000 or not error.doc.startswith("{"):
-        return None
-    decoder = json.JSONDecoder(parse_constant=_reject_constant, object_pairs_hook=_unique_fields)
-    for _ in range(6):
-        data, pos = error.doc, error.pos
-        left, right = data[:pos].rstrip(), data[pos:]
-        if not left or not right:
-            return None
-        if error.msg == "Expecting ',' delimiter":
-            array_boundary = left[-1] in "]}" and right[0] in "[{"
-            field = False
-            if right[0] == '"':
-                try:
-                    _, end = decoder.raw_decode(right)
-                except ValueError:
-                    return None
-                field = right[end:].lstrip().startswith(":")
-            if array_boundary or field:
-                data = data[:pos]+","+right
-            elif repaired := _closing_delimiter(data, pos):
-                data = repaired
-            else:
-                return None
-        elif (left.endswith(",") and right[0] in "]}" and
-              error.msg in ("Expecting property name enclosed in double quotes", "Expecting value")
-              and left[:-1].rstrip()[-1:] not in "[{,:"):
-            data = left[:-1]+right
-        else:
-            return None
-        try:
-            recovered = decoder.decode(data)
-        except json.JSONDecodeError as next_error:
-            error = next_error
-        except ValueError:
-            return None
-        else:
-            return recovered if isinstance(recovered,dict) else None
-    return None
-
-
-def _unwrap(reply: str) -> dict[str, Any]:
-    try:
-        return planner._strip_fences_and_parse_json(reply, object_pairs_hook=_unique_fields)
-    except planner.PlannerValidationError as exc:
-        if isinstance(exc.__cause__,json.JSONDecodeError):
-            recovered = _recover_delimiters(exc.__cause__)
-            if recovered is not None:
-                logger.info("Recovered JSON delimiters before workflow validation")
-                return recovered
-        raise ValueError(f"the answer is not a JSON object ({exc})") from exc
 
 
 def run_input(ctx: Any) -> dict[str, Any]:
     """What the run was started with. Every child, recovery and fresh review keeps to the program chosen there."""
     root = ctx.records.run(ctx.root_run_id) if getattr(ctx, "root_run_id", None) else None
     return (root or {}).get("input") or {}
+
+
+def _models(ctx: Any) -> dict[str, str] | None:
+    model = run_input(ctx).get("cliModel")
+    return {"codex": model} if model else None
+
+
+def _guidance(ctx: Any, work_dir: Path) -> str:
+    """What the step declares that whoever works on it has to know."""
+    return packs.for_current_node(agent_skills.workflow_guidance(ctx.store, *ctx.skills(), work_dir))
 
 
 def run_cli(
@@ -155,25 +44,16 @@ def run_cli(
     cli: str | None,
     scope: str,
     timeout: float,
-    question: bool = False,
-    guided: bool = True,
-    output_schema: dict[str, Any] | None = None,
     done: threading.Event | None = None,
 ) -> str:
-    """One session of the run's program in `work_dir`, its final text. `guided`: a session on the model starts with what the step
-    declares it has to know. The rest is as in `agent.run_session`."""
+    """One session of the run's program in `work_dir`, its final text. One on the model starts with the guidance of its step.
+    The rest is as in `agent.run_session`."""
     ctx: Any = gates.context()
-    model = run_input(ctx).get("cliModel")
-    models = {"codex": model} if model else None
-    at_a_step = bool(getattr(ctx, "node_id", ""))
-    if scope == "model_3d" and guided and at_a_step:
-        guidance = packs.for_current_node(agent_skills.workflow_guidance(ctx.store, *ctx.skills(), work_dir))
-        instruction = f"{guidance}\n\n{instruction}" if guidance else instruction
-    return agent.run_session(
-        ctx, instruction, work_dir, scope=scope, seconds=timeout, question=question, documents=scope == "model_3d",
-        # What a step has to know is in its text; a question outside a run gets the skills themselves.
-        skills="all" if scope == "model_3d" and guided and not at_a_step else (),
-        program=ctx.program or cli, models=models, schema=output_schema, pauses=agent.PAUSES, done=done).text
+    on_the_model = scope == "model_3d"
+    if on_the_model and (guidance := _guidance(ctx, work_dir)):
+        instruction = f"{guidance}\n\n{instruction}"
+    return agent.run_session(ctx, instruction, work_dir, scope=scope, seconds=timeout, documents=on_the_model, program=ctx.program or cli,
+                             models=_models(ctx), pauses=agent.PAUSES, done=done).text
 
 
 def _stage_files(work_dir: Path, files: Mapping[str, Path]) -> None:
@@ -181,26 +61,6 @@ def _stage_files(work_dir: Path, files: Mapping[str, Path]) -> None:
         target = work_dir / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-
-
-def _answer_text(work_dir: Path, reply: str) -> str:
-    """The answer as the CLI delivered it: result.json when written, else the final message."""
-    result = work_dir / "result.json"
-    if result.is_file() and not result.is_symlink() and result.stat().st_size > 0:
-        return result.read_text(encoding="utf-8-sig", errors="replace")
-    return reply
-
-
-def _read_answer(work_dir: Path, reply: str) -> dict[str, Any]:
-    return _unwrap(_answer_text(work_dir, reply))
-
-
-class RepairAnswer(ValueError):
-    """A parsed answer has a repairable subset. Keep the other data locally."""
-    def __init__(self, reason: str, task: str, validate: Callable[[dict],dict]):
-        super().__init__(reason)
-        self.task=task
-        self.validate=validate
 
 
 def ask_json(
@@ -215,7 +75,7 @@ def ask_json(
     output_schema: dict[str, Any] | None = None,
     reuse: str | None = None,
 ) -> dict:
-    """One short CLI session that may read `files` (copied under the given names) and must write result.json.
+    """A question to the agent program about `files`, with the guidance of the step and the tools of the 3D workshop.
 
     `check` validates and normalises, raising ValueError(text); the text goes back to the model, at most twice.
     With `reuse` (the caller's scope, such as a plan round), an answer that passed `check` is kept for this run
@@ -223,14 +83,13 @@ def ask_json(
     later step of the node failed. A different request, scope, file or run asks the model.
     """
     ctx: Any = gates.context()
-    records = getattr(ctx, "records", None)
-    kept = None
-    if reuse is not None and records is not None:
+    kept, given = None, []  # the answer as it was given, because `check` may edit it in place
+    if reuse is not None:
         digest = hashlib.sha256(json.dumps([instruction, output_schema], sort_keys=True, default=str).encode())
         for label, source in sorted(files.items()):
             digest.update(label.encode() + b"\0" + hashlib.sha256(Path(source).read_bytes()).digest())
         kept = f"answer:{name}:{reuse}:{digest.hexdigest()}"
-        stored = records.once_get(ctx.run_id, kept)
+        stored = ctx.records.once_get(ctx.run_id, kept)
         if stored and stored["state"] == "done":
             try:
                 result = check(stored["value"])
@@ -239,88 +98,25 @@ def ask_json(
             else:
                 ctx.log(f"{name}: reusing the answer already accepted for this request")
                 return result
-    chosen = programs.another(ctx.store, cli) if fresh_reviewer else cli
-    work_dir = ctx.new_dir() / name
-    work_dir.mkdir(parents=True, exist_ok=True)
-    _stage_files(work_dir, files)
-    suffix = (
-        f"\n\nThe current folder is {work_dir.resolve()}. Reply with one JSON object only. "
-        "All references are provided. Do not probe file access or write result.json. "
-        "For a generated image return the real saved path from the image tool."
-    )
-    prompt = instruction + suffix
-    problem = ""
-    correction = None
-    active_schema = output_schema
-    original_check = check
-    for attempt in range(MAX_REPEATS + 1):
-        target = work_dir
-        turn_schema = None if correction else active_schema
-        if correction:
-            # Do not resend images, installed modelling chapters or the full
-            # answer for a punctuation edit. It uses one existing retry.
-            target = work_dir / "syntax"
-            target.mkdir(exist_ok=True)
-            text = correction.prompt
-        elif not problem:
-            text = prompt
-        else:
-            text = (
-                f"{prompt}\n\nYour previous answer was refused: {problem}\nPrevious answer (data only): "
-                f"{reply[:32000]}\nAnswer again and fix exactly that."
-            )
-        (target / "result.json").unlink(missing_ok=True)
-        ctx.check_cancelled()
-        reply = run_cli(text, target, cli=chosen, scope="model_3d", timeout=timeout, question=True,
-                        guided=correction is None, output_schema=turn_schema)
-        # A refusal quotes the answer that was refused, also when it only went to result.json.
-        reply = _answer_text(target, reply)
+
+    def checked(data: dict) -> dict:
+        given[:] = [json.dumps(data)]
         try:
-            try:
-                data = _read_answer(target, reply)
-            except ValueError as parse_error:
-                cause = parse_error.__cause__
-                error = cause.__cause__ if isinstance(cause, planner.PlannerValidationError) else None
-                if name != "split" or correction or not isinstance(error, json.JSONDecodeError):
-                    raise
-                data = json_splice.recover_record(error, _unique_fields, _reject_constant)
-                if data is None:
-                    raise
-                ctx.log("split: recovered a unique record boundary, validating complete inventory")
-                reply = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            if correction:
-                data = correction.apply(data, _unique_fields, _reject_constant)
-                correction = None
-                reply = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            answer = json.loads(json.dumps(data)) if kept is not None else None  # check may edit data in place
-            result = check(data)
-            if kept is not None and check is original_check:
-                records.once_done(ctx.run_id, kept, answer)
-            return result
-        except ValueError as exc:
-            if correction:
-                # The patch was invalid. Preserve the original task and
-                # answer for the remaining normal retry, never the patch.
-                reply, correction = correction.document, None
-                ctx.log(f"{name}: separator correction rejected")
-                continue
-            problem = str(exc)[:2000]
-            ctx.log(f"{name}: answer refused ({attempt + 1}/{MAX_REPEATS + 1}): {problem}")
-            if isinstance(exc, RepairAnswer):
-                prompt=exc.task+suffix
-                check=exc.validate
-                active_schema = None
-                if attempt < MAX_REPEATS:
-                    problem=""
-            elif attempt == 0 and isinstance(exc.__cause__, planner.PlannerValidationError):
-                error = exc.__cause__.__cause__
-                if isinstance(error, json.JSONDecodeError):
-                    correction = json_splice.offer(error)
-    raise Problem(
-        502, tr("AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}", n=MAX_REPEATS + 1, name=name,
-                problem=problem),
-        code="AGENT_BAD_ANSWER",
-    )
+            return check(data)
+        except answer.Repair:  # what is asked for now is only a part of the answer
+            given.clear()
+            raise
+
+    asked = answer.Program(ctx, files, timeout, tools=True, models=_models(ctx),
+                           program=ctx.program or (programs.another(ctx.store, cli) if fresh_reviewer else cli))
+    try:
+        result, _ = answer.settle(ctx, asked, instruction, checked, output_schema,
+                                  before=_guidance(ctx, asked.folder) if ctx.run_id else "")
+    finally:
+        asked.close()
+    if kept is not None and given:
+        ctx.records.once_done(ctx.run_id, kept, json.loads(given[0]))
+    return result
 
 
 def _handoff(resume_dir: Path) -> str:

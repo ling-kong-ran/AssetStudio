@@ -114,7 +114,7 @@ def repair_fields(raw, lists, validate_full):
     No inferred Y or missing-item padding. A new negative finding must be
     explained and is additive to the original reviewer findings.
     """
-    from .agent_step import RepairAnswer
+    from ...ai import Repair
 
     if not isinstance(raw.get("parts"), dict) or not isinstance(raw.get("issues", []), list):
         return
@@ -201,7 +201,7 @@ def repair_fields(raw, lists, validate_full):
             + json.dumps(problems, ensure_ascii=False, separators=(",", ":"))
         )
     missing = [*problems, *axes] + (["score"] if shape_missing else [])
-    raise RepairAnswer("incomplete review fields: " + ", ".join(missing), request, restore)
+    raise Repair("incomplete review fields: " + ", ".join(missing), request, restore)
 
 
 def validate(raw, verdict, lists):

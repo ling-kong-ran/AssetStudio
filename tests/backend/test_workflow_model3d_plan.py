@@ -44,7 +44,7 @@ def test_invalid_json_goes_back_with_the_reason_and_stops_after_two_repeats(stor
     assert "refused" not in cli.calls[0]["instruction"]
     assert "Your previous answer was refused" in cli.calls[1]["instruction"]
     assert "JSON" in cli.calls[1]["instruction"]
-    assert err.value.code == "AGENT_BAD_ANSWER"
+    assert err.value.code == "ANSWER_REFUSED"
 
 
 def test_schema_error_is_sent_back_and_a_fixed_answer_is_accepted(store, monkeypatch):
@@ -75,7 +75,7 @@ def test_large_response_can_correct_only_a_separator_in_an_isolated_retry(store,
     assert calls == [{"notes": note, "part": result}]
     first, fix = cli.calls
     assert first["files"] == ["concept.png"] and not fix["files"]
-    assert fix["syntaxOnly"] and "gap 6" in fix["instruction"] and "make a plan" not in fix["instruction"]
+    assert "gap 6" in fix["instruction"] and "make a plan" not in fix["instruction"]
     assert fix["dir"] != first["dir"] and len(fix["instruction"]) < len(broken)
 
 
@@ -86,7 +86,7 @@ def test_invalid_correction_cannot_change_values_or_consume_extra_attempts(store
     with run_context(store):
         assert ask(lambda data: data) == {"full": True}
     first, correction, retry = cli.calls
-    assert correction["syntaxOnly"] and broken in retry["instruction"]
+    assert "gap 6" in correction["instruction"] and broken in retry["instruction"]
     assert first["dir"] == retry["dir"]
 
 
@@ -293,9 +293,9 @@ def test_replanning_hands_the_measured_deviations_to_the_model(store, concept, m
     assert "wall is 30% too low" in cli.calls[0]["instruction"]
 
 
-def test_split_review_and_replan_route():
+def test_split_review_and_replan_route(store):
     state = {"order": ["a"], "components": {"a": {"label": "A", "placements": [{"id": "a1", "sizeYUp": [1, 2, 3]}], "inferred": ["top"]}}}
-    with run_context(FakeStore(Path("."))):
+    with run_context(store):
         request = plan.review_split(state)
     assert request["kind"] == "gallery_review" and request["items"][0]["status"] == "warning"
     assert plan.route_split(state) is None
@@ -900,19 +900,6 @@ def test_split_card_carries_size_qty_warnings_and_the_concept(store, tmp_path):
     assert outside["data"]["referenceUrl"] == str((tmp_path / "other.png").resolve())
 
 
-class _Kept:
-    """The run's once records, in memory."""
-
-    def __init__(self):
-        self.rows = {}
-
-    def once_get(self, run_id, key):
-        return self.rows.get((run_id, key))
-
-    def once_done(self, run_id, key, value):
-        self.rows[(run_id, key)] = {"state": "done", "value": json.loads(json.dumps(value))}
-
-
 def _bad_extra(pid):
     return {"id": pid, "label": pid, "description": "a small fin", "details": ["fin"], "inferred": "back",
             "placements": [{"centerYUp": [0, 1, 0], "sizeYUp": [0.2, 0.2, 0.2]}]}
@@ -922,18 +909,15 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     first = fortress_parts()
     first["parts"].pop(5)
     first["visibleKinds"] = 13
-    kept = _Kept()
     bad = answer({"missing": [_bad_extra("fin")]})
     cli = install_cli(monkeypatch, [answer(first), bad, bad, bad])
-    with run_context(store) as ctx:
-        ctx.records = kept
+    with run_context(store):
         with pytest.raises(Problem):
             plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(cli.calls) == 4
     # The recovered node asks only the second look again.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
     with run_context(store) as ctx:
-        ctx.records = kept
         update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 13 and len(cli.calls) == 1
     assert "Look again" in cli.calls[0]["instruction"]
@@ -944,8 +928,7 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     for state in ({"conceptPath": concept, "planRound": 1, "assetType": "rigid_assembly"},
                   {"conceptPath": str(other), "assetType": "rigid_assembly"}):
         cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
-        with run_context(store) as ctx:
-            ctx.records = kept
+        with run_context(store):
             plan.split(state)
         assert len(cli.calls) == 2 and "Look again" not in cli.calls[0]["instruction"]
 

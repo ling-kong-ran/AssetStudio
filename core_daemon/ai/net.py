@@ -114,15 +114,17 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
 
     In a run every try has `seconds`. Elsewhere they cover everything, and `ask` is told how many are left. `name`: who is
     asked, for the line that says why it takes longer."""
-    ends = None if ctx.run_id else time.monotonic() + seconds
+    ends, left = None if ctx.run_id else time.monotonic() + seconds, seconds
     for pause in (*(SHORT_PAUSES if ends else PAUSES), None):
         try:
-            return ask(max(1.0, ends - time.monotonic()) if ends else seconds)
+            return ask(left)
         except Passing as exc:
             if pause is None or ends and time.monotonic() + pause >= ends:
                 raise
             ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=str(exc)[:120], seconds=int(pause)))
             wait(ctx, pause)
+        if ends:
+            left = max(1.0, ends - time.monotonic())
     raise AssertionError
 
 

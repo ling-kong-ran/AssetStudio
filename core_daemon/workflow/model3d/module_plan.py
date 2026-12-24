@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+from ...ai import Repair
 from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
 
@@ -264,7 +265,7 @@ def repair_rows(raw, verify, error):
     """Recover a small invalid subset without asking the lead to redraw the entire layout."""
     from copy import deepcopy
 
-    from . import agent_step, plan
+    from . import plan
 
     length = raw.get("targetLength")
     if type(length) not in (float, int) or not 0.001 <= length <= 10000:
@@ -326,7 +327,7 @@ def repair_rows(raw, verify, error):
         "Use member IDs for mounts, embeds and joint parents. Do not repeat the full plan. "
         + compact({"targetLength": length, "finishIds": list(palette), "inventory": list(index), "repair": failed})
     )
-    return agent_step.RepairAnswer(str(error), prompt, restore)
+    return Repair(str(error), prompt, restore)
 
 
 def detail_additions(raw, parts, plan):

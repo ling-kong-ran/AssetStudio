@@ -21,10 +21,6 @@
   "AI 密钥配置文件格式无效": "AI key configuration file has invalid format",
   "AI 建模任务 · {id}": "AI modeling job · {id}",
   "AI 画面评审不可用：{reason}": "AI visual review unavailable: {reason}",
-  "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "one": "AI returned an unusable answer {n} time in a row and stopped ({name}). Last issue: {problem}",
-    "other": "AI returned unusable answers {n} times in a row and stopped ({name}). Last issue: {problem}"
-  },
   "API Key 长度无效": "The API key length is invalid.",
   "Agent CLI 配置文件格式无效": "Agent CLI configuration file has invalid format",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "Invalid Agent CLI setting componentParallelConcurrency: {val}",
@@ -2178,14 +2174,9 @@
   "规划拆件": "Plan & break down",
   "规划服务执行出错，请稍后重试": "The planning service hit an error. Try again later",
   "规划服务执行失败，请检查 AGY CLI 登录与网络状态": "The planning service failed. Check the AGY CLI login and the network",
-  "规划服务未返回有效文本内容": "The planning service returned no usable text",
   "规划服务未返回有效结果": "Planner returned no valid result",
   "规划服务未返回结果事件，请重试": "The planning service returned no result event. Try again",
-  "规划服务返回为空，请重试": "The planning service returned nothing. Try again",
   "规划结果 JSON 解析失败，请重试": "The plan JSON could not be parsed. Try again",
-  "规划结果不是有效的 JSON 对象": "The plan is not a valid JSON object",
-  "规划结果包含多余的 JSON 内容": "The plan contains extra JSON content",
-  "规划结果顶层必须是 JSON 对象": "The top level of the plan must be a JSON object",
   "视口截帧超过 8 MiB": "The viewport capture exceeds 8 MiB",
   "视口截帧需要 PNG 的 base64 data URL": "A viewport capture must be a PNG base64 data URL",
   "视图几何一致性 {score}": "View geometry consistency {score}",
@@ -2966,7 +2957,6 @@
   "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": "The environment variable {env} names unknown sound sources: {names}. Allowed: {allowed}.",
   "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": "The design of a paid effect is not given to an agent, and the effect with the id {id} comes without it in this scene data. It can only be put back into the effect with the same id in the scene it was read from: save and export with that scene's scene_id and the original id, or open the original scene in the app and work there",
   "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。": "These effects were placed in the scene as previews and have now been replaced by the full design. Changes made to the preview are not included: {names}.",
-  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": "The chat model did not finish its answer ({reason}), so this turn ends here. Rephrase the request or split it into steps, then send it again.",
   "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": "This image channel has no model set. Enter one for it in Settings → AI models & keys, then try again.",
   "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "This turn has used up its tool calls (at most {n}), and the request is not finished. What is done stays; send “continue” to go on.",
   "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "{names} from earlier messages could not be opened and were not sent this time. Add them again if you need them.",
@@ -3058,5 +3048,13 @@
   "{seconds} 秒内没有收到接口的答复": "The API did not answer within {seconds} seconds",
   "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": "The selected dialogue channel no longer exists. Choose another one in AI Channels",
   "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": "The selected dialogue channel \"{name}\" has no key. Enter one in AI Channels or choose another channel",
-  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "The selected dialogue channel \"{name}\" is turned off. Turn it on in AI Channels or choose another channel"
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "The selected dialogue channel \"{name}\" is turned off. Turn it on in AI Channels or choose another channel",
+  "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}": {
+    "one": "AI returned an unusable answer {n} time in a row and stopped. Last issue: {problem}",
+    "other": "AI returned unusable answers {n} times in a row and stopped. Last issue: {problem}"
+  },
+  "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Answer refused ({n} of {total}): {reason}",
+  "还没有设置对话渠道，请在「AI 渠道」里添加": "No dialogue channel is set up yet. Add one in AI Channels",
+  "只能给模型看图片或听声音，{name} 两者都不是": "A model can only be shown pictures or played sounds; {name} is neither",
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "The model did not finish its answer ({reason}). Rephrase the request or split it into steps, then try again."
 }

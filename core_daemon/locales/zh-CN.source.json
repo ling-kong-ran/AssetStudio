@@ -131,16 +131,15 @@
       "core_daemon/storage.py"
     ]
   },
-  "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "text": "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}",
+  "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}": {
+    "text": "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}",
     "params": [
       "n",
-      "name",
       "problem"
     ],
     "plural": true,
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/answer.py"
     ]
   },
   "API Key 长度无效": {
@@ -945,14 +944,13 @@
       "code"
     ],
     "files": [
-      "core_daemon/studio_agent.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "LLM 返回结果为空": {
     "text": "LLM 返回结果为空",
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "LOD 三角面预算需要正整数": {
@@ -3963,7 +3961,7 @@
       "protocol"
     ],
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "不支持的模型格式 {ext}，支持 GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND": {
@@ -4631,8 +4629,7 @@
     "files": [
       "core_daemon/agent_model_jobs.py",
       "core_daemon/ai/work.py",
-      "core_daemon/media.py",
-      "core_daemon/studio_agent.py"
+      "core_daemon/media.py"
     ]
   },
   "任务已更改，请获取最新版本": {
@@ -6189,6 +6186,15 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "只能给模型看图片或听声音，{name} 两者都不是": {
+    "text": "只能给模型看图片或听声音，{name} 两者都不是",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "只重写材质": {
     "text": "只重写材质",
     "files": [
@@ -7356,15 +7362,6 @@
     "params": [
       "model",
       "names"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
-  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": {
-    "text": "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。",
-    "params": [
-      "reason"
     ],
     "files": [
       "core_daemon/studio_agent.py"
@@ -8561,6 +8558,7 @@
   "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型": {
     "text": "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型",
     "files": [
+      "core_daemon/ai/answer.py",
       "core_daemon/sfx_judge.py"
     ]
   },
@@ -9741,6 +9739,7 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
+      "core_daemon/ai/answer.py",
       "core_daemon/ai/work.py",
       "core_daemon/planner.py",
       "core_daemon/vfx_model.py"
@@ -10606,8 +10605,7 @@
     ],
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/ai/net.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/net.py"
     ]
   },
   "无法连接账号服务，请检查网络后重试": {
@@ -11890,6 +11888,15 @@
     "text": "模型没有体积，无法绑骨",
     "files": [
       "core_daemon/auto_rig_shape.py"
+    ]
+  },
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": {
+    "text": "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
     ]
   },
   "模型用 MSFT_lod 扩展保存多级细节，自动绑骨不支持。请使用只含最高精度的模型。": {
@@ -14219,6 +14226,18 @@
       "core_daemon/website_task.py"
     ]
   },
+  "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": {
+    "text": "答案不能用（第 {n} 次，最多 {total} 次）：{reason}",
+    "params": [
+      "n",
+      "reason",
+      "total"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ai/answer.py"
+    ]
+  },
   "简化丢失了材质图元": {
     "text": "简化丢失了材质图元",
     "files": [
@@ -15791,44 +15810,14 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "规划服务未返回有效文本内容": {
-    "text": "规划服务未返回有效文本内容",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "规划服务未返回有效结果": {
     "text": "规划服务未返回有效结果",
     "files": [
       "core_daemon/agent_cli.py"
     ]
   },
-  "规划服务返回为空，请重试": {
-    "text": "规划服务返回为空，请重试",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "规划结果 JSON 解析失败，请重试": {
     "text": "规划结果 JSON 解析失败，请重试",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果不是有效的 JSON 对象": {
-    "text": "规划结果不是有效的 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果包含多余的 JSON 内容": {
-    "text": "规划结果包含多余的 JSON 内容",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果顶层必须是 JSON 对象": {
-    "text": "规划结果顶层必须是 JSON 对象",
     "files": [
       "core_daemon/planner.py"
     ]
@@ -17204,6 +17193,12 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "还没有设置对话渠道，请在「AI 渠道」里添加": {
+    "text": "还没有设置对话渠道，请在「AI 渠道」里添加",
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "这一步": {
     "text": "这一步",
     "files": [
@@ -17256,7 +17251,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {

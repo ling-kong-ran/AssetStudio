@@ -49,22 +49,25 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("agent_model_jobs", "channels"),
     ("ai_keys", "image_channels"),
     ("ai_keys", "net"),
+    ("blueprint_vision", "answer"),
     ("blueprint_vision", "channels"),
+    ("blueprint_vision", "chat"),
+    ("blueprint_vision", "net"),
     ("component_sheets", "channels"),
     ("concept_drafts", "channels"),
     ("flow_media/config", "channels"),
     ("mcp_compact", "channels"),
     ("media", "channels"),
     ("media", "image_channels"),
+    ("planner", "reading"),
     ("production", "channels"),
     ("scene_compose", "channels"),
     ("sfx_judge", "net"),
     ("studio_agent", "channels"),
-    ("studio_agent", "chat"),
     ("turnaround_draw", "channels"),
+    ("vfx_model", "answer"),
     ("vfx_model", "channels"),
-    ("vfx_model", "chat"),
-    ("vfx_model", "net"),
+    ("workflow/model3d/agent_step", "answer"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {
         "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
@@ -79,14 +82,10 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
 STILL_TO_MOVE = {
     ("ai_keys", "httpx"),
     ("ai_keys", "mcp.client"),
-    ("blueprint_vision", "subprocess"),
-    ("blueprint_vision", "urllib.request"),
     ("flow_media/browser", "playwright"),
     ("flow_media/browser", "subprocess"),
     ("flow_media/codex", "subprocess"),
     ("flow_media/provider", "playwright"),
-    ("studio_agent", "httpx"),
-    ("studio_agent", "urllib.request"),
 }
 
 

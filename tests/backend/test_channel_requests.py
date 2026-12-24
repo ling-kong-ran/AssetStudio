@@ -12,7 +12,6 @@ import os
 import stat
 import threading
 from types import SimpleNamespace
-from urllib.error import HTTPError
 
 import httpx
 import pytest
@@ -20,7 +19,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision, mcp_workflows, media, model_critic, studio_agent, vfx_model
+from core_daemon import blueprint_vision, mcp_workflows, media, studio_agent, vfx_model
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -92,10 +91,18 @@ def provider(monkeypatch):
         body = json.loads(request.content) if kind.startswith("application/json") else form(kind, request.content)
         seen.requests.append(request)
         seen.bodies.append(body)
-        return httpx.Response(200, json=seen.answer(request, body))
+        answered = seen.answer(request, body)
+        return answered if isinstance(answered, httpx.Response) else httpx.Response(200, json=answered)
 
     in_place_of_the_network(monkeypatch, handle)
     return seen
+
+
+def said(text):
+    """A finished answer, for whichever protocol asked."""
+    return {"choices": [{"finish_reason": "stop", "message": {"content": text}}],
+            "stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]}
 
 
 def form(kind, content):
@@ -125,6 +132,8 @@ def responses(request, body):
     reasoning = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed"}
     call = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "add_vfx", "arguments": '{"assetId": "spark"}'}
     if len(body["input"]) == 1:
+        words, shown = body["input"][0]["content"]
+        assert words["type"] == "input_text" and shown["type"] == "input_image" and shown["image_url"].startswith("data:image/png;base64,iVBOR")
         return {"status": "completed", "output": [reasoning, call]}
     assert body["input"][1:] == [reasoning, call, {"type": "function_call_output", "call_id": "c1", "output": '{"ok": true}'}]
     return {"status": "completed", "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "placed"}]}]}
@@ -196,12 +205,6 @@ def test_a_dialogue_channel_talks_calls_a_tool_and_ends(store, provider, monkeyp
         assert part in said
 
 
-def test_openai_gets_a_picture_the_way_its_responses_take_it():
-    text, shown = chat.user_content("responses", "look", [("image/png", b"pixels")])
-    assert text == {"type": "input_text", "text": "look"}
-    assert shown == {"type": "input_image", "image_url": "data:image/png;base64," + base64.b64encode(b"pixels").decode()}
-
-
 @pytest.mark.parametrize("address,openai", [
     ("https://api.openai.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.deepseek.com/v1", False),
     ("https://relay.example.com/api.openai.com/v1", False), ("https://notapi.openai.com.example.com/v1", False), ("", False)])
@@ -218,8 +221,7 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
         if "max_tokens" in body:
             assert request.url.host == "api.anthropic.com" and body["max_tokens"] >= 16000, "thinking counts too"
         text = '{"ok": true}'
-        return {"choices": [{"message": {"content": text}}], "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
-                "candidates": [{"content": {"parts": [{"text": text}]}}]}
+        return said(text)
 
     provider.answer = answer
     config = channels.get_active_llm_config(store)
@@ -250,7 +252,8 @@ def test_an_answer_that_was_cut_off_runs_no_tool_and_is_an_error(store, provider
     monkeypatch.setattr(studio_agent, "_exec_tool", lambda *a: pytest.fail("a tool call that may be cut off"))
     with pytest.raises(Problem) as stopped:
         studio_agent.run_studio_agent(store, message="put a spark here")
-    assert stopped.value.status == 502 and reason in str(stopped.value) and len(provider.requests) == 1
+    assert (stopped.value.status, stopped.value.code) == (502, "ANSWER_CUT_OFF")
+    assert reason in str(stopped.value) and len(provider.requests) == 1
 
 
 @pytest.mark.parametrize("name,answer", [
@@ -264,7 +267,7 @@ def test_an_empty_answer_is_not_reported_as_done(store, provider, name, answer):
     provider.answer = lambda request, body: answer
     with pytest.raises(Problem, match="返回结果为空") as stopped:
         studio_agent.run_studio_agent(store, message="put a spark here")
-    assert stopped.value.status == 502
+    assert (stopped.value.status, stopped.value.code) == (503, "CHANNEL_UNUSABLE")
 
 
 CALL = {"name": "add_vfx", "arguments": '{"assetId": "spark"}'}
@@ -508,38 +511,20 @@ def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store)
     assert json.loads(file.read_text(encoding="utf-8"))["providers"]["gone_api"] == leftover
 
 
-@pytest.fixture
-def reviewer(monkeypatch):
-    """The provider behind the picture review, which sends with urllib. `fails`: what it raises instead of an answer."""
-    class Sent(list):
-        fails = None
-
-    sent = Sent()
-
-    class Opener:
-        def open(self, request, timeout):
-            assert timeout == model_critic.TIMEOUT, "the models think before they answer"
-            sent.append((request, json.loads(request.data)))
-            if sent.fails:
-                raise sent.fails
-            text = '{"criticScore": 80, "verdict": "ok", "defects": []}'
-            return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}], "content": [{"type": "text", "text": text}],
-                                          "candidates": [{"content": {"parts": [{"text": text}]}}]}).encode())
-
-    monkeypatch.setattr("urllib.request.build_opener", lambda *_: Opener())
-    return sent
+SCORE = '{"criticScore": 80, "verdict": "ok", "defects": []}'
 
 
 @pytest.mark.parametrize("kind,name", every_channel("dialogue", "multimodal"))
-def test_the_picture_review_uses_the_channel_that_is_set_up(store, reviewer, tmp_path, kind, name):
+def test_the_picture_review_uses_the_channel_that_is_set_up(store, provider, tmp_path, kind, name):
     channel = add(store, kind, name)
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
-    hit, said = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
-    assert said == "ok" and hit["criticModel"] == f"{channel['id']}:{channel['model']}"
-    [(request, body)] = reviewer
-    assert request.full_url.startswith(channel["baseUrl"]) and "sk-test" not in request.full_url
-    assert "sk-test" in " ".join(request.headers.values())
+    provider.answer = lambda request, body: said(SCORE)
+    hit, why = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
+    assert why == "ok" and hit["criticModel"] == f"{channel['id']}:{channel['model']}"
+    [request], [body] = provider.requests, provider.bodies
+    assert str(request.url).startswith(channel["baseUrl"]) and "sk-test" not in str(request.url)
+    assert "sk-test" in " ".join(request.headers.values()) and base64.b64encode(picture()).decode() in json.dumps(body)
     assert set(body) <= {"model", "messages", "contents", "max_tokens"}
     assert body.get("max_tokens", 16000) >= 16000 and ("max_tokens" in body) == (channel["protocol"] == "anthropic")
 
@@ -547,8 +532,9 @@ def test_the_picture_review_uses_the_channel_that_is_set_up(store, reviewer, tmp
 @pytest.mark.parametrize("variable,model", [("GEMINI_API_KEY", "gemini-helium"), ("ANTHROPIC_API_KEY", "claude-opus-5-6"),
                                             ("DASHSCOPE_API_KEY", "qwen3.7-plus"), ("OPENROUTER_API_KEY", "anthropic/claude-opus-5.6"),
                                             ("OPENAI_API_KEY", "gpt-6-luna")])
-def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp_path, monkeypatch, variable, model):
+def test_the_picture_review_with_a_key_from_the_environment(store, provider, tmp_path, monkeypatch, variable, model):
     monkeypatch.setenv(variable, "sk-test")
+    provider.answer = lambda request, body: said(SCORE)
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     hit, _ = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
@@ -556,24 +542,30 @@ def test_the_picture_review_with_a_key_from_the_environment(store, reviewer, tmp
 
 
 @pytest.mark.parametrize("fails,reason", [
-    (lambda: TimeoutError("timed out"), "timed out"),
-    (lambda: HTTPError("https://x.invalid", 400, "Bad Request", {}, io.BytesIO(b"this model takes no pictures")), "this model takes no pictures"),
+    (httpx.ReadTimeout("timed out"), "180 秒内没有收到接口的答复"),
+    (httpx.Response(400, text="this model takes no pictures"), "this model takes no pictures"),
 ], ids=["timeout", "refused"])
 @pytest.mark.parametrize("vision", [True, False])
-def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, reviewer, tmp_path, monkeypatch, vision, fails, reason):
+def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, provider, tmp_path, monkeypatch, vision, fails, reason):
     """Only the reviewer that is set up gives the score: nobody else is asked after a failure, not even with a key in the environment."""
     monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
     for name in ("openai", "gemini", "anthropic"):  # the last one is the active dialogue model
         add(store, "earlier", name)
     if vision:
         add(store, "builtin", "vision_reviewer")
-    reviewer.fails = fails()
+
+    def answer(request, body):
+        if isinstance(fails, Exception):
+            raise fails
+        return fails
+
+    provider.answer = answer
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     with pytest.raises(Problem) as stopped:
         blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="byok", store=store)
-    [(request, body)] = reviewer
-    assert request.host == ("openrouter.ai" if vision else "api.anthropic.com")
+    [request], [body] = provider.requests, provider.bodies
+    assert request.url.host == ("openrouter.ai" if vision else "api.anthropic.com")
     assert stopped.value.code == "CRITIC_NO_SCORE" and reason in str(stopped.value) and body["model"] in str(stopped.value)
 
 

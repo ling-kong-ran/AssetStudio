@@ -13,6 +13,7 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from core_daemon import agent_cli, provider_login, run_program, store as store_module, turn_work, website_task
+from core_daemon.ai import agent
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.store import Store
 from core_daemon.website_task import Outcome, Session
@@ -69,8 +70,8 @@ class Websites:
         self.ended: list[tuple[str, Outcome]] = []  # (task id, outcome) of every session, those without a program too
         self.signed: dict[str, bool | None] = {site: True for site in provider_login.SITES}  # what the pages show
         self.checked: list[str] = []                # the sites whose page was asked who is signed in
-        self.others: Callable[..., str] = _unexpected  # `agent_step.run_cli` in any other scope
-        self._session, self._start = agent_step.run_cli, run_program.run
+        self.others: Callable[..., agent.Said] = _unexpected  # `ai.agent.run_session` in any other scope
+        self._session, self._start = agent.run_session, run_program.run
         self._desktop: Desktop | None = None
         close = website_task.close
 
@@ -83,7 +84,7 @@ class Websites:
         monkeypatch.setattr(website_task, "POLL_S", 0.01)
         installed(monkeypatch, "claude")
         monkeypatch.setattr(agent_cli, "invoke_json", self._judge)
-        monkeypatch.setattr(agent_step, "run_cli", self._run_cli)
+        monkeypatch.setattr(agent, "run_session", self._run_session)
         monkeypatch.setattr(run_program, "run", self._run)
 
     def online(self, store: Store) -> None:
@@ -109,8 +110,8 @@ class Websites:
         (site,) = (site for site, row in provider_login.SITES.items() if row["domain"] in prompt)
         return {"signedIn": self.signed[site]}
 
-    def _run_cli(self, instruction, work_dir, *, scope, **options) -> str:
-        return (self._session if scope == "website" else self.others)(instruction, work_dir, scope=scope, **options)
+    def _run_session(self, ctx, instruction, work_dir, *, scope, **options) -> agent.Said:
+        return (self._session if scope == "website" else self.others)(ctx, instruction, work_dir, scope=scope, **options)
 
     def _run(self, argv, *, cwd=None, timeout=None, done_event=None, on_stdout_line=None, **options):
         """In place of the process of Claude Code on a website. Any other program is started."""
@@ -135,7 +136,7 @@ class Websites:
         return 0, "".join(lines).encode(), b"", False
 
 
-def _unexpected(instruction, *_args, **_options) -> str:
+def _unexpected(_ctx, instruction, *_args, **_options) -> agent.Said:
     raise AssertionError(f"no agent is expected here: {instruction[:120]}")
 
 

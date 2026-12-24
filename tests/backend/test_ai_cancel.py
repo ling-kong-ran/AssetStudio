@@ -216,23 +216,21 @@ def test_cancelling_a_run_that_waits_for_a_picture(runs, ready, place):
         assert runs.status(first) == "cancelled"
 
 
-@goes_on_today(f"vfx_model.request, with a channel: {ANSWERS_FIRST}")
 def test_cancelling_the_design_of_an_effect(runs, ready, place):
     registry.load_builtin()
     held = place.hold()
-    first, second = (runs.runtime.start("vfx.standard", {"prompt": text})["run_id"] for text in ("the first", "the second"))
-    held.wait(2)
+    first, second = (runs.runtime.start("vfx.standard", {"prompt": text})["run_id"] for text in ("effect number one", "effect number two"))
+    held.wait(2)  # the words of a run: the guidance in every call speaks of a first and a second, too
     runs.runtime.cancel(first)
-    untouched([call for call in held.calls if "the second" in call])
+    untouched([call for call in held.calls if "effect number two" in call])
     assert runs.status(first) == "cancelled" and runs.status(second) == "running"
     try:
-        ended([call for call in held.calls if "the first" in call])
+        ended([call for call in held.calls if "effect number one" in call])
     finally:
         runs.runtime.cancel(second)
         held.release()
 
 
-@goes_on_today(f"studio_agent.run_studio_agent, with a channel: {ANSWERS_FIRST}")
 def test_stopping_the_assistant_with_a_channel(store, ready, place):
     held, stop = place.hold(), engines.stop_event()
     talk = Work(lambda: engines.conversation(store, "the first", cancel=stop))

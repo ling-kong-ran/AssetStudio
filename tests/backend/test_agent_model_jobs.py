@@ -14,6 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
@@ -25,6 +26,7 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ai_stand_ins import in_place_of_the_network  # noqa: E402
 from joint_fixtures import chest  # noqa: E402
 from other_programs import command, installed, started_instead  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
@@ -691,7 +693,7 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
     )
     assert good_sfx["ok"] is True and good_sfx["audio"]["id"]
 
-    # Unparseable tool-call JSON in OpenAI loop returns a tool error result instead of running with {}.
+    # Arguments that are no JSON are told to the model as an error of the tool instead of running it with {}.
     replies = iter([
         {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "tool_calls": [
             {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
@@ -700,23 +702,17 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
     ])
     captured_payloads: list[dict] = []
 
-    def fake_post(url, headers, payload):
-        captured_payloads.append(json.loads(json.dumps(payload)))
-        return next(replies)
+    def provider(request):
+        captured_payloads.append(json.loads(request.content))
+        return httpx.Response(200, json=next(replies))
 
-    monkeypatch.setattr(studio_agent, "_http_post_json", fake_post)
-    loop_cmds, loop_logs = [], []
-    reply = studio_agent._run_openai_loop(
-        store,
-        {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"},
-        "place actor",
-        [],
-        {},
-        loop_cmds,
-        loop_logs,
-    )
-    assert reply == "noted" and not loop_cmds
-    assert loop_logs and loop_logs[0]["ok"] is False and "Invalid JSON" in loop_logs[0]["summary"]
+    in_place_of_the_network(monkeypatch, provider)
+    channel = {"id": "own", "name": "Own", "protocol": "openai", "baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}
+    monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: channel)
+    answer = studio_agent.run_studio_agent(store, message="place actor")
+    assert answer["reply"] == "noted" and not answer["workspaceCommands"]
+    [log] = answer["toolLogs"]
+    assert log["ok"] is False and "Invalid JSON" in log["summary"]
     tool_msg = [m for m in captured_payloads[1]["messages"] if m.get("role") == "tool"][0]
     assert json.loads(tool_msg["content"])["ok"] is False
 
@@ -739,16 +735,14 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
         res = studio_agent._exec_tool(store, "scene_control", bad_args, {}, [], [])
         assert res["ok"] is False
 
-    # Empty LLM choices/candidates raise Problem(502) instead of silently returning success.
+    # An answer without an answer in it is an error, not a success.
     monkeypatch.setattr(studio_agent.library, "rows", lambda _family: [])
-    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"choices": []})
-    with pytest.raises(Problem) as exc_oai:
-        studio_agent._run_openai_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
-    assert exc_oai.value.status == 502
-    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"candidates": []})
-    with pytest.raises(Problem) as exc_gem:
-        studio_agent._run_gemini_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
-    assert exc_gem.value.status == 502
+    for protocol, empty in (("openai", {"choices": []}), ("gemini", {"candidates": []})):
+        replies = iter([empty])
+        monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, protocol=protocol, **k: {**channel, "protocol": protocol})
+        with pytest.raises(Problem) as nothing:
+            studio_agent.run_studio_agent(store, message="hi")
+        assert (nothing.value.status, nothing.value.code) == (503, "CHANNEL_UNUSABLE")
 
 
 def test_mcp_tool_scope_filtering_and_dispatch_guard(tmp_path: Path) -> None:

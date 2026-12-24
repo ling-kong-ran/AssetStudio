@@ -14,7 +14,7 @@ import pytest
 from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, sfx_judge, studio_agent, vfx_model,
 )
-from core_daemon.ai import agent, channels, image_channels, programs
+from core_daemon.ai import agent, channels, image_channels, net, programs
 from core_daemon.flow_media import codex
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
@@ -122,6 +122,7 @@ def models_of(store, provider) -> dict[str, Any]:
 # ------------------------------------------------------------------------------------------------ numbers an engine keeps to
 
 SESSION_PAUSES = (agent, "PAUSES")  # before another start of a program whose service has hiccuped
+OUTSIDE_PAUSES = (net, "SHORT_PAUSES")  # before a question that belongs to no run is asked again
 
 
 # ------------------------------------------------------------------------------------------------ settings, as the settings page makes them

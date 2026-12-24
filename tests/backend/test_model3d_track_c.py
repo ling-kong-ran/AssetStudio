@@ -27,7 +27,7 @@ from core_daemon import (
     solid_surfaces,
     stage_quality,
 )
-from core_daemon.ai import commands
+from core_daemon.ai import Repair, commands
 from core_daemon.motion_edit import _load_glb, _read_accessor
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
@@ -528,28 +528,18 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
     assert "--output-schema" not in cmd_claude
     assert env_claude["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work_claude / "schema.json")
 
-    # ask_json passes output_schema to run_cli, reads result.json if present, and clears schema on RepairAnswer.
-    seen_schemas: list[Any] = []
-
-    def fake_run_cli(instruction, work_dir, *, output_schema, **_options):
-        seen_schemas.append(output_schema)
-        if len(seen_schemas) == 1:
-            return '{"bad": 1}'
-        (work_dir / "result.json").write_text('{"buildFrom": "mat"}', encoding="utf-8")
-        return "ignored prose"
-
-    monkeypatch.setattr(agent_step, "run_cli", fake_run_cli)
+    # ask_json passes the schema on, but not with the question for a part of the answer.
+    cli = install_cli(monkeypatch, ['{"bad": 1}', '{"buildFrom": "mat"}'])
 
     def check_with_repair(raw):
         if raw.get("bad"):
-            raise agent_step.RepairAnswer("fix", "repair now", lambda d: plan._check_build_from(d))
+            raise Repair("fix", "repair now", lambda d: plan._check_build_from(d))
         return plan._check_build_from(raw)
 
     with run_context(FakeStore(tmp_path)):
         ans = agent_step.ask_json("build_from", "pick", check=check_with_repair, output_schema=schema)
     assert ans == {"buildFrom": "mat"}
-    assert seen_schemas[0] == schema
-    assert seen_schemas[1] is None  # cleared on RepairAnswer retry!
+    assert [call["schema"] for call in cli.calls] == [schema, None]
 
 
 def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):

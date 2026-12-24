@@ -21,10 +21,6 @@
   "AI 密钥配置文件格式无效": "Die AI-Schlüsselkonfigurationsdatei hat ein ungültiges Format",
   "AI 建模任务 · {id}": "KI-Modellierungsauftrag · {id}",
   "AI 画面评审不可用：{reason}": "KI-Bildprüfung nicht verfügbar: {reason}",
-  "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "one": "Die KI hat {n} unbrauchbare Antwort in Folge geliefert und wurde gestoppt ({name}). Letztes Problem: {problem}",
-    "other": "Die KI hat {n} unbrauchbare Antworten in Folge geliefert und wurde gestoppt ({name}). Letztes Problem: {problem}"
-  },
   "API Key 长度无效": "Die Länge des API Key ist ungültig.",
   "Agent CLI 配置文件格式无效": "Die Agent-CLI-Konfigurationsdatei hat ein ungültiges Format",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "Ungültige Agent-CLI-Einstellung componentParallelConcurrency: {val}",
@@ -2247,14 +2243,9 @@
   "规划拆件": "Teileplanung",
   "规划服务执行出错，请稍后重试": "Fehler beim Ausführen des Planungsdienstes. Später erneut versuchen",
   "规划服务执行失败，请检查 AGY CLI 登录与网络状态": "Planungsdienst fehlgeschlagen. AGY-CLI-Anmeldung und Netzwerk prüfen",
-  "规划服务未返回有效文本内容": "Der Planungsdienst hat keinen gültigen Text zurückgegeben",
   "规划服务未返回有效结果": "Planungsdienst hat kein gültiges Ergebnis geliefert",
   "规划服务未返回结果事件，请重试": "Der Planungsdienst hat kein Ergebnisereignis zurückgegeben. Erneut versuchen",
-  "规划服务返回为空，请重试": "Der Planungsdienst hat eine leere Antwort zurückgegeben. Erneut versuchen",
   "规划结果 JSON 解析失败，请重试": "JSON des Planungsergebnisses konnte nicht geparst werden. Erneut versuchen",
-  "规划结果不是有效的 JSON 对象": "Das Planungsergebnis ist kein gültiges JSON-Objekt",
-  "规划结果包含多余的 JSON 内容": "Das Planungsergebnis enthält überzählige JSON-Inhalte",
-  "规划结果顶层必须是 JSON 对象": "Die oberste Ebene des Planungsergebnisses muss ein JSON-Objekt sein",
   "视口截帧超过 8 MiB": "Die Viewport-Aufnahme überschreitet 8 MiB",
   "视口截帧需要 PNG 的 base64 data URL": "Eine Viewport-Aufnahme muss eine Base64-Data-URL im PNG-Format sein",
   "视图几何一致性 {score}": "Geometriekonsistenz der Ansichten {score}",
@@ -3041,7 +3032,6 @@
   "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": "Die Umgebungsvariable {env} nennt unbekannte Klangquellen: {names}. Erlaubt: {allowed}.",
   "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": "Der Entwurf eines kostenpflichtigen Effekts wird nicht an einen Agenten gegeben, und dem Effekt mit der id {id} fehlt er in diesen Szenendaten. Er lässt sich nur in den Effekt mit derselben id in der Szene zurücksetzen, aus der er gelesen wurde: Speichere und exportiere mit der scene_id dieser Szene und der ursprünglichen id, oder öffne die ursprüngliche Szene in der App und arbeite dort",
   "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。": "Diese Effekte waren nur als Vorschau in der Szene und wurden jetzt durch den vollständigen Entwurf ersetzt. Änderungen an der Vorschau sind nicht enthalten: {names}.",
-  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": "Das Chatmodell hat seine Antwort nicht beendet ({reason}), dieser Durchgang endet hier. Formulieren Sie die Anfrage um oder teilen Sie sie in Schritte auf und senden Sie sie erneut.",
   "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": "Für diesen Bildkanal ist kein Modell eingetragen. Tragen Sie unter Einstellungen → KI-Modelle & Schlüssel eines ein und versuchen Sie es erneut.",
   "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "In diesem Durchgang sind alle Werkzeugaufrufe verbraucht (höchstens {n}), die Anfrage ist noch nicht fertig. Was fertig ist, bleibt erhalten; senden Sie „weiter“, um fortzufahren.",
   "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": "{names} aus früheren Nachrichten lassen sich nicht öffnen und wurden diesmal nicht gesendet. Fügen Sie sie bei Bedarf erneut hinzu.",
@@ -3133,5 +3123,13 @@
   "{seconds} 秒内没有收到接口的答复": "Die API hat innerhalb von {seconds} Sekunden nicht geantwortet",
   "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": "Der gewählte Dialogkanal existiert nicht mehr. Wähle unter „KI-Kanäle“ einen anderen",
   "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": "Der gewählte Dialogkanal „{name}“ hat keinen Schlüssel. Trage ihn unter „KI-Kanäle“ ein oder wähle einen anderen Kanal",
-  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "Der gewählte Dialogkanal „{name}“ ist ausgeschaltet. Schalte ihn unter „KI-Kanäle“ ein oder wähle einen anderen Kanal"
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "Der gewählte Dialogkanal „{name}“ ist ausgeschaltet. Schalte ihn unter „KI-Kanäle“ ein oder wähle einen anderen Kanal",
+  "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}": {
+    "one": "Die KI hat {n} unbrauchbare Antwort in Folge geliefert und wurde gestoppt. Letztes Problem: {problem}",
+    "other": "Die KI hat {n} unbrauchbare Antworten in Folge geliefert und wurde gestoppt. Letztes Problem: {problem}"
+  },
+  "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Antwort abgelehnt ({n} von {total}): {reason}",
+  "还没有设置对话渠道，请在「AI 渠道」里添加": "Es ist noch kein Dialogkanal eingerichtet. Füge unter „KI-Kanäle“ einen hinzu",
+  "只能给模型看图片或听声音，{name} 两者都不是": "Einem Modell lassen sich nur Bilder zeigen oder Töne vorspielen; {name} ist keins von beidem",
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "Das Modell hat seine Antwort nicht beendet ({reason}). Formuliere die Anfrage um oder teile sie in Schritte auf und versuche es erneut."
 }

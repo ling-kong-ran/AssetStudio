@@ -2,8 +2,7 @@
 
 The tables say it per way of asking: "good" for a result, else the status and the code of the error; "x3" when the program was started
 or the provider was asked three times. A row that changes on purpose is changed here together with the code. Known to be wanted
-otherwise: a session without a word is told as a success, an answer that was cut off is only noticed where it is no JSON any more,
-and a connection that breaks during a talk with the assistant is no error of the app's own.
+otherwise: a judgement of a sound that was cut off is only noticed where it is no JSON any more.
 """
 from __future__ import annotations
 
@@ -61,12 +60,12 @@ OUTCOMES = {
     "the assistant with a program":  (FAILED, FAILED, SILENT, "good", "good", FAILED, FAILED),
     "a session on a website":        (FAILED, FAILED, "good", "good", "good", FAILED, f"{FAILED} x7"),
     "a session that builds a model": (FAILED, FAILED, *("502 AGENT_NO_MODEL",) * 3, FAILED, f"{FAILED} x7"),
-    "a 3D question":                 (FAILED, FAILED, *("502 AGENT_BAD_ANSWER x3",) * 3, FAILED, f"{FAILED} x7"),
+    "a 3D question":                 (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x7"),
     "a question to a program":       (FAILED, FAILED, SILENT, "PlannerValidationError", "PlannerValidationError", FAILED, FAILED),
     "a picture of Codex":            ("503 CODEX_VFX_IMAGE",) * 7,
     "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
-    "a critic":                      ("502 CRITIC_NO_SCORE",) * 7,
+    "a critic":                      (*("502 CRITIC_NO_SCORE",) * 2, *("502 CRITIC_NO_SCORE x3",) * 3, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
 }
 LIMIT = 600.0  # where the caller says how long a program may take; the others keep their own
 
@@ -106,7 +105,8 @@ def asking(store, runs, tmp_path, programs, monkeypatch):
         engines.programs_allowed(store, cli)
         return Asking(store, runs, tmp_path, found, cli)
 
-    monkeypatch.setattr(*engines.SESSION_PAUSES, (0,) * len(getattr(*engines.SESSION_PAUSES)))
+    for pauses in (engines.SESSION_PAUSES, engines.OUTSIDE_PAUSES):
+        monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
     found = programs(*PROGRAMS)
     return made
 
@@ -184,6 +184,7 @@ def test_a_step_starts_a_program_again_only_when_it_has_done_nothing(asking, pla
 
 def test_the_pauses_before_a_program_is_started_again():
     assert getattr(*engines.SESSION_PAUSES) == (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
+    assert getattr(*engines.OUTSIDE_PAUSES) == (5.0, 15.0), "somebody is waiting there"
 
 
 # ------------------------------------------------------------------------------------------------ providers
@@ -229,17 +230,17 @@ PROVIDER = {
     "asks to wait": error(429, "Rate limit reached"),
     "is overloaded": error(503, "Overloaded"),
 }
-UNUSABLE, NO_SCORE, NOT_HEARD = "503 CHANNEL_UNUSABLE", "502 CRITIC_NO_SCORE", "503 SFX_JUDGE_FAILED"
+UNUSABLE, CUT_OFF, NO_SCORE, NOT_HEARD = "503 CHANNEL_UNUSABLE", "502 ANSWER_CUT_OFF", "502 CRITIC_NO_SCORE", "503 SFX_JUDGE_FAILED"
 # (name of the way of asking, protocols that behave alike): what comes of each of the above
 PROVIDED = {
     ("a question", ("openai", "anthropic", "gemini", "ollama")):
-        (UNUSABLE, UNUSABLE, UNUSABLE, UNUSABLE, "PlannerValidationError", "good", UNUSABLE, UNUSABLE, UNUSABLE, UNUSABLE),
+        (*(f"{UNUSABLE} x3",) * 2, UNUSABLE, UNUSABLE, *(CUT_OFF,) * 3, UNUSABLE, *(f"{UNUSABLE} x3",) * 2),
     ("the assistant", ("openai", "anthropic", "gemini", "ollama")):
-        ("RemoteProtocolError", "RemoteProtocolError", "502", "ReadTimeout", *("502",) * 6),
+        (*(UNUSABLE,) * 4, *(CUT_OFF,) * 3, *(UNUSABLE,) * 3),
     ("the assistant", ("responses",)):  # its refusal comes with words, and these are the reply
-        ("RemoteProtocolError", "RemoteProtocolError", "502", "ReadTimeout", "502", "502", "good", "502", "502", "502"),
+        (*(UNUSABLE,) * 4, CUT_OFF, CUT_OFF, "good", *(UNUSABLE,) * 3),
     ("listening", ("gemini",)): (*(NOT_HEARD,) * 5, "good", *(NOT_HEARD,) * 4),
-    ("a critic", ("openai", "anthropic", "gemini")): (*(NO_SCORE,) * 5, "good", *(NO_SCORE,) * 4),
+    ("a critic", ("openai", "anthropic", "gemini")): (*(f"{NO_SCORE} x3",) * 2, *(NO_SCORE,) * 6, *(f"{NO_SCORE} x3",) * 2),
     ("a picture", ("openai_image", "gemini_image")): (*("502",) * 6, "400 IMAGE_REFUSED", "401", "429", "502 IMAGE_REFUSED"),
     ("a picture", ("mcp_image",)): ("502", "waits for ever", *("502",) * 8),
     ("the list of models", ("openai", "anthropic", "gemini")): ("failed", "failed", "good", "failed", "good", "good", *("failed",) * 4),
@@ -252,6 +253,7 @@ ADDRESS = {"openai": "/v1", "openai_image": "/v1", "mcp_image": "/mcp"}
 def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypatch):
     """`ask(way, protocol)` sets up the channel and gives the function that asks it."""
     monkeypatch.setenv("ASSET_STUDIO_SFX_JUDGE", "model")
+    monkeypatch.setattr(*engines.OUTSIDE_PAUSES, (0,) * len(getattr(*engines.OUTSIDE_PAUSES)))
     programs()
     (tmp_path / "given.png").write_bytes(png())
 
@@ -273,7 +275,7 @@ def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypat
 
 @pytest.mark.parametrize("way, protocol", WAYS)
 def test_a_provider_that_fails(ask_provider, place, only_this_computer, way, protocol):
-    """Whatever it is, it is told at once: no provider is asked a second time today."""
+    """A question is asked again when the service broke off, is overloaded or asks to wait. Everything else is told at once."""
     ask, found = ask_provider(way, protocol), {}
     wanted = dict(zip(PROVIDER, next(row for (name, protocols), row in PROVIDED.items() if name == way and protocol in protocols)))
     for how, says in PROVIDER.items():
@@ -318,7 +320,7 @@ SHOWN = pytest.mark.xfail(strict=True, raises=KeyShown, reason="the refusal of a
 
 
 @pytest.mark.parametrize("way, protocol", [
-    ("a question", "openai"), pytest.param("the assistant", "openai", marks=SHOWN), pytest.param("a critic", "openai", marks=SHOWN),
+    ("a question", "openai"), ("the assistant", "openai"), ("a critic", "openai"),
     pytest.param("a picture", "openai_image", marks=SHOWN), pytest.param("a picture", "gemini_image", marks=SHOWN),
     ("the list of models", "openai")])
 def test_no_error_carries_the_key(ask_provider, place, way, protocol):

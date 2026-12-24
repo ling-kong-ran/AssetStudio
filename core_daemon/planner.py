@@ -5,6 +5,8 @@ import math
 import os
 import re
 from typing import Any, Mapping, Sequence
+
+from .ai import reading
 from .i18n import tr
 from .store import Problem
 
@@ -18,7 +20,6 @@ MAX_MOTION_POSES = 240
 ALLOWED_SHAPES = frozenset({"cube", "sphere", "cylinder", "cone", "torus"})
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SAFE_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
-FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*\r?\n(.*?)\r?\n?```\s*$", re.DOTALL)
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
@@ -55,10 +56,6 @@ class PlannerValidationError(ValueError):
         super().__init__(detail or user_message)
         self.user_message = user_message
         self.detail = detail
-
-
-def _reject_non_finite(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
 def _is_real_number(value: Any) -> bool:
@@ -140,39 +137,11 @@ def get_humanoid_joints() -> tuple[str, ...]:
     return STANDARD_HUMANOID_JOINTS
 
 
-def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> dict[str, Any]:
-    if not isinstance(raw_text, str):
-        raise PlannerValidationError(tr("规划服务未返回有效文本内容"))
-    text = raw_text.lstrip("\ufeff").strip()
-    if not text:
-        raise PlannerValidationError(tr("规划服务返回为空，请重试"))
-
-    match = FENCE_RE.match(text)
-    if match:
-        text = match.group(1).strip()
-    elif text.startswith("```"):  # handle single-line or slightly malformed outer fences
-        lines = text.splitlines()
-        if len(lines) >= 2 and lines[-1].strip() == "```":
-            text = "\n".join(lines[1:-1]).strip()
-
-    decoder = json.JSONDecoder(parse_constant=_reject_non_finite, object_pairs_hook=object_pairs_hook)
+def _strip_fences_and_parse_json(raw_text: str) -> dict[str, Any]:
     try:
-        parsed = decoder.decode(text)
-    except Exception:
-        start = text.find("{")
-        if start < 0:
-            raise PlannerValidationError(tr("规划结果不是有效的 JSON 对象"))
-        try:
-            parsed, end_idx = decoder.raw_decode(text, start)
-        except Exception as exc:
-            raise PlannerValidationError(tr("规划结果 JSON 解析失败，请重试"), str(exc)) from exc
-        trailing = text[end_idx:].strip()
-        if trailing and trailing.startswith("{"):
-            raise PlannerValidationError(tr("规划结果包含多余的 JSON 内容"))
-
-    if not isinstance(parsed, dict):
-        raise PlannerValidationError(tr("规划结果顶层必须是 JSON 对象"))
-    return parsed
+        return reading.read(raw_text)
+    except reading.Unreadable as exc:
+        raise PlannerValidationError(tr("规划结果 JSON 解析失败，请重试"), str(exc)) from exc
 
 
 def _invoke_agy_json(
