@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "單手劍斜劈斬擊",
+      "description": "單手劍蓄勢跨步大幅斜劈斬擊並自然收招回防",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "近戰格鬥",
+        "揮劍",
+        "斬擊",
+        "單手劍",
+        "近戰",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Diagonaler Schwerthieb",
       "description": "Ausholbewegung mit dem Einhandschwert, weiter diagonaler Hieb im Vorwärtsschritt und flüssige Rückkehr in die Deckung.",

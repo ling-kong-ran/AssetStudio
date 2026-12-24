@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "戰敗倒地終結",
+      "description": "失衡跪倒並重重癱倒在地的完整戰敗倒地動作（非循環）",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "閃避受擊",
+        "戰敗",
+        "倒地",
+        "死亡",
+        "非循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Niederlagen-Sturz",
       "description": "Vollständige Niederlage: verliert das Gleichgewicht, sinkt auf die Knie und bricht schwer zusammen (keine Schleife).",

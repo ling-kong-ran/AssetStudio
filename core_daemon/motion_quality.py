@@ -194,129 +194,96 @@ def _q_mul_batch(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     )
 
 
-def _compute_angular_velocity_stats(
-    times: np.ndarray,
-    quats: dict[str, np.ndarray],
-    spike_deg_per_sec: float,
-) -> dict[str, Any]:
-    if len(times) < 2 or not quats:
-        return {
-            "maxAngularVelocityDegPerSec": 0.0,
-            "p95AngularVelocityDegPerSec": 0.0,
-            "worstJoint": None,
-            "angularSpikeFrames": [],
-            "angularSpikeCount": 0,
-        }
-    dts = np.maximum(np.diff(times), 1e-4)
-    all_speeds: list[np.ndarray] = []
-    worst_joint: str | None = None
-    worst_speed = 0.0
-    spike_frames: set[int] = set()
+# What the recorded clips that ship with the app stay within, with some room.
+FAST = 3800.0  # degrees per second a joint may turn
+SNAP = 3000.0  # degrees per second one frame may turn faster than both of its neighbours: more is a flip, not a swing
+NEAR = 0.03  # metres above its rest height at which a joint of the foot still touches the ground
+SLIDE = 0.35  # metres per second of a foot that carries the body
+SLID_S = 0.2  # seconds a slide lasts before anyone sees it
 
+
+def _compute_angular_velocity_stats(times: np.ndarray, quats: dict[str, np.ndarray]) -> dict[str, Any]:
+    speeds: dict[str, np.ndarray] = {}
+    dts = np.maximum(np.diff(times), 1e-4)
     for joint, raw_q in quats.items():
         arr = np.asarray(raw_q, dtype=np.float64)
-        if arr.ndim != 2 or arr.shape[0] != len(times) or arr.shape[1] != 4:
+        if len(times) < 2 or arr.shape != (len(times), 4):
             continue
-        norms = np.linalg.norm(arr, axis=1, keepdims=True)
-        q = arr / np.maximum(norms, 1e-8)
-        dots = np.clip(np.abs(np.sum(q[1:] * q[:-1], axis=1)), 0.0, 1.0)
-        angles_deg = np.degrees(2.0 * np.arccos(dots))
-        speeds = angles_deg / dts
-        all_speeds.append(speeds)
-        j_max = float(speeds.max()) if len(speeds) else 0.0
-        if j_max > worst_speed:
-            worst_speed = j_max
-            worst_joint = joint
-        for idx in np.flatnonzero(speeds > spike_deg_per_sec):
-            spike_frames.add(int(idx + 1))
-
-    if not all_speeds:
-        return {
-            "maxAngularVelocityDegPerSec": 0.0,
-            "p95AngularVelocityDegPerSec": 0.0,
-            "worstJoint": None,
-            "angularSpikeFrames": [],
-            "angularSpikeCount": 0,
-        }
-    stacked = np.concatenate(all_speeds)
-    sorted_spikes = sorted(spike_frames)
+        q = arr / np.maximum(np.linalg.norm(arr, axis=1, keepdims=True), 1e-8)
+        speeds[joint] = np.degrees(2.0 * np.arccos(np.clip(np.abs(np.sum(q[1:] * q[:-1], axis=1)), 0.0, 1.0))) / dts
+    spikes: set[int] = set()
+    for speed in speeds.values():
+        lone = speed - np.maximum(np.r_[speed[1:], 0.0], np.r_[0.0, speed[:-1]])
+        spikes.update(int(i + 1) for i in np.flatnonzero((speed > FAST) | (lone > SNAP)))
+    worst = max(speeds, key=lambda joint: speeds[joint].max(), default=None)
     return {
-        "maxAngularVelocityDegPerSec": round(float(worst_speed), 2),
-        "p95AngularVelocityDegPerSec": round(float(np.quantile(stacked, 0.95)), 2),
-        "worstJoint": worst_joint,
-        "angularSpikeFrames": sorted_spikes[:32],
-        "angularSpikeCount": len(sorted_spikes),
+        "maxAngularVelocityDegPerSec": round(float(speeds[worst].max()), 2) if worst else 0.0,
+        "p95AngularVelocityDegPerSec": round(float(np.quantile(np.concatenate(list(speeds.values())), 0.95)), 2) if worst else 0.0,
+        "worstJoint": worst,
+        "angularSpikeFrames": sorted(spikes)[:32],
+        "angularSpikeCount": len(spikes),
     }
+
+
+def _belt(roots: np.ndarray, steps: list[np.ndarray], low: list[np.ndarray]) -> np.ndarray:
+    """(x, z) speed of the ground under a clip that walks on the spot: that of its planted feet."""
+    if float(np.ptp(roots[:, 0]) + np.ptp(roots[:, 2])) >= 0.18 or not any(on.any() for on in low):
+        return np.zeros(2)
+    return np.median(np.concatenate([step[on] for step, on in zip(steps, low)]), axis=0)
 
 
 def _compute_foot_and_root_metrics(
     times: np.ndarray,
     roots: np.ndarray | None,
-    foot_positions: dict[str, np.ndarray],
+    feet: dict[str, list[tuple[np.ndarray, float]]],
     *,
-    floor_y: float,
-    sole_offset: float,
-    contact_height_eps: float,
-    skating_speed_mps: float,
+    standing: float,
 ) -> dict[str, Any]:
+    """`feet`: the joints of every foot, each with its places and its height when the foot is flat on the ground.
+    `standing`: the height of the root at rest."""
     n = len(times)
-    dts = np.maximum(np.diff(times), 1e-4) if n >= 2 else np.array([], dtype=np.float64)
+    dts = np.maximum(np.diff(times), 1e-4)
+    # A foot goes under the ground with its lowest joint.
+    under = np.zeros(n)
+    heights = np.full(n, np.inf)
+    for joints in feet.values():
+        above = np.min([pos[:, 1] for pos, _ in joints], axis=0) - min(rest for _, rest in joints)
+        under, heights = np.maximum(under, -above), np.minimum(heights, above)
 
-    max_skating = 0.0
-    stance_speeds: list[float] = []
-    total_slip = 0.0
-    skating_frames: set[int] = set()
+    # Of all joints on the ground one stands still, or the body slides. Someone who lies down is carried by more than feet.
+    joints = [joint for rows in feet.values() for joint in rows]
+    slide = np.zeros(max(n - 1, 0))
+    on_ground = np.zeros(max(n - 1, 0), bool)
+    if n >= 2 and joints:
+        low = [(pos[1:, 1] < rest + NEAR) & (pos[:-1, 1] < rest + NEAR) for pos, rest in joints]
+        steps = [np.diff(pos[:, [0, 2]], axis=0) / dts[:, None] for pos, _ in joints]
+        belt = _belt(roots, steps, low) if roots is not None else np.zeros(2)
+        stillest = np.min([np.where(on, np.linalg.norm(step - belt, axis=1), np.inf) for step, on in zip(steps, low)], axis=0)
+        on_ground = np.isfinite(stillest)
+        if roots is not None:
+            on_ground &= roots[1:, 1] > 0.5 * standing
+        slide = np.where(on_ground, stillest, 0.0)
+    bad = np.zeros(len(slide), bool)
+    edges = np.flatnonzero(np.diff(np.r_[0, (slide > SLIDE).astype(int), 0]))
+    for a, b in zip(edges[::2], edges[1::2]):
+        bad[a:b] = times[b] - times[a] >= SLID_S - 1e-6
 
-    max_pen = 0.0
-    pen_depths: list[float] = []
-    pen_frames: set[int] = set()
-
-    for _, pos in foot_positions.items():
-        if pos.shape != (n, 3):
-            continue
-        sole_y = pos[:, 1] - sole_offset
-        pen = np.maximum(0.0, floor_y - sole_y)
-        if len(pen):
-            max_pen = max(max_pen, float(pen.max()))
-            for idx in np.flatnonzero(pen > 0.005):
-                pen_frames.add(int(idx))
-                pen_depths.append(float(pen[idx]))
-
-        if n >= 2:
-            stance = sole_y <= (floor_y + contact_height_eps)
-            both_stance = stance[1:] & stance[:-1]
-            dxz = np.linalg.norm(pos[1:, [0, 2]] - pos[:-1, [0, 2]], axis=1)
-            vxz = dxz / dts
-            for idx in np.flatnonzero(both_stance):
-                spd = float(vxz[idx])
-                stance_speeds.append(spd)
-                if spd > max_skating:
-                    max_skating = spd
-                if spd > skating_speed_mps:
-                    total_slip += float(dxz[idx])
-                    skating_frames.add(int(idx + 1))
-
-    root_disp = 0.0
-    max_root_jump = 0.0
-    if roots is not None and len(roots) >= 2:
-        root_disp = float(np.linalg.norm(roots[-1, [0, 2]] - roots[0, [0, 2]]))
-        step_dists = np.linalg.norm(np.diff(roots, axis=0), axis=1)
-        max_root_jump = float(step_dists.max()) if len(step_dists) else 0.0
-
-    sorted_skate = sorted(skating_frames)
-    sorted_pen = sorted(pen_frames)
+    skating = [int(i + 1) for i in np.flatnonzero(bad)]
+    sunk = [int(i) for i in np.flatnonzero(under > 0.005)]
+    moved = np.linalg.norm(np.diff(roots, axis=0), axis=1) if roots is not None and n >= 2 else np.zeros(0)
     return {
-        "maxFootSkatingMps": round(float(max_skating), 4),
-        "meanFootSkatingMps": round(float(np.mean(stance_speeds)) if stance_speeds else 0.0, 4),
-        "totalFootSlipMeters": round(float(total_slip), 4),
-        "skatingFrames": sorted_skate[:32],
-        "skatingFrameCount": len(sorted_skate),
-        "maxGroundPenetrationMeters": round(float(max_pen), 4),
-        "meanGroundPenetrationMeters": round(float(np.mean(pen_depths)) if pen_depths else 0.0, 4),
-        "penetrationFrames": sorted_pen[:32],
-        "penetrationFrameCount": len(sorted_pen),
-        "rootHorizontalDisplacementMeters": round(float(root_disp), 4),
-        "maxRootStepMeters": round(float(max_root_jump), 4),
+        "maxFootSkatingMps": round(float(slide[bad].max()) if bad.any() else 0.0, 4),
+        "meanFootSkatingMps": round(float(slide[on_ground].mean()) if on_ground.any() else 0.0, 4),
+        "totalFootSlipMeters": round(float((slide * dts)[bad].sum()) if bad.any() else 0.0, 4),
+        "skatingFrames": skating[:32],
+        "skatingFrameCount": len(skating),
+        "maxGroundPenetrationMeters": round(float(under.max()) if n else 0.0, 4),
+        "meanGroundPenetrationMeters": round(float(under[sunk].mean()) if sunk else 0.0, 4),
+        "penetrationFrames": sunk[:32],
+        "penetrationFrameCount": len(sunk),
+        "lowestFootHeightMeters": round(float(heights.min()), 4) if feet and n else 0.0,
+        "rootHorizontalDisplacementMeters": round(float(np.linalg.norm(roots[-1, [0, 2]] - roots[0, [0, 2]])), 4) if len(moved) else 0.0,
+        "maxRootStepMeters": round(float(moved.max()), 4) if len(moved) else 0.0,
     }
 
 
@@ -326,11 +293,6 @@ def evaluate_kinematics(
     quats: dict[str, np.ndarray],
     *,
     joints: dict[str, dict[str, Any]] | None = None,
-    floor_y: float = 0.0,
-    sole_offset: float | None = None,
-    contact_height_eps: float = 0.05,
-    skating_speed_mps: float = 0.15,
-    spike_deg_per_sec: float = 720.0,
 ) -> dict[str, Any]:
     """Compute physical kinematics metrics on canonical skeleton trajectories."""
     from . import motion_engine
@@ -339,7 +301,6 @@ def evaluate_kinematics(
     r_arr = np.asarray(roots, dtype=np.float64).reshape(-1, 3)
     n = len(t_arr)
     joint_spec = joints or motion_engine.JOINTS
-    eff_sole = motion_engine._FOOT_SOLE_H if sole_offset is None else float(sole_offset)
 
     # Vectorized FK for foot joints
     world_pos: dict[str, np.ndarray] = {}
@@ -360,22 +321,9 @@ def evaluate_kinematics(
             world_pos[j] = world_pos[p] + _q_rot_batch(world_rot[p], off)
             world_rot[j] = _q_mul_batch(world_rot[p], qj)
 
-    feet: dict[str, np.ndarray] = {}
-    for fk in ("LeftFoot", "RightFoot"):
-        if fk in world_pos:
-            feet[fk] = world_pos[fk]
-
-    foot_root = _compute_foot_and_root_metrics(
-        t_arr,
-        r_arr,
-        feet,
-        floor_y=floor_y,
-        sole_offset=eff_sole,
-        contact_height_eps=contact_height_eps,
-        skating_speed_mps=skating_speed_mps,
-    )
-    ang = _compute_angular_velocity_stats(t_arr, quats, spike_deg_per_sec)
-    return {**foot_root, **ang, "frameCount": int(n)}
+    feet = {fk: [(world_pos[fk], motion_engine._FOOT_SOLE_H)] for fk in ("LeftFoot", "RightFoot") if fk in world_pos}
+    return {**_compute_foot_and_root_metrics(t_arr, r_arr, feet, standing=float(motion_engine._HIPS_REST[1])),
+            **_compute_angular_velocity_stats(t_arr, quats), "frameCount": int(n)}
 
 
 def evaluate_glb_kinematics(
@@ -383,10 +331,6 @@ def evaluate_glb_kinematics(
     *,
     clip_index: int = 0,
     fps: float = 30.0,
-    floor_y: float | None = None,
-    contact_height_eps: float = 0.05,
-    skating_speed_mps: float = 0.15,
-    spike_deg_per_sec: float = 720.0,
     store: Any | None = None,
     asset_id: str | None = None,
     rig_profile: dict[str, Any] | None = None,
@@ -399,25 +343,9 @@ def evaluate_glb_kinematics(
     doc = glb_or_path if isinstance(glb_or_path, motion_edit._GLBDocument) else motion_edit._load_glb(glb_or_path)
     anims = doc.gltf.get("animations") or []
     if not anims:
-        return {
-            "frameCount": 0,
-            "maxFootSkatingMps": 0.0,
-            "meanFootSkatingMps": 0.0,
-            "totalFootSlipMeters": 0.0,
-            "skatingFrames": [],
-            "skatingFrameCount": 0,
-            "maxGroundPenetrationMeters": 0.0,
-            "meanGroundPenetrationMeters": 0.0,
-            "penetrationFrames": [],
-            "penetrationFrameCount": 0,
-            "rootHorizontalDisplacementMeters": 0.0,
-            "maxRootStepMeters": 0.0,
-            "maxAngularVelocityDegPerSec": 0.0,
-            "p95AngularVelocityDegPerSec": 0.0,
-            "worstJoint": None,
-            "angularSpikeFrames": [],
-            "angularSpikeCount": 0,
-        }
+        none = np.zeros(0)
+        return {**_compute_foot_and_root_metrics(none, None, {}, standing=0.0), **_compute_angular_velocity_stats(none, {}),
+                "frameCount": 0}
 
     clip = motion_edit._SampledClip(
         doc,
@@ -432,28 +360,12 @@ def evaluate_glb_kinematics(
     )
     world = clip.world()
 
-    # Identify foot/paw contact effectors generically (humanoid + quadruped)
-    foot_keys = (
-        "left_foot", "right_foot", "left_toes", "right_toes",
-        "left_front_paw", "right_front_paw", "left_hind_paw", "right_hind_paw",
-    )
-    rest_ys = [float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys if k in clip.rig]
-    if floor_y is None:
-        eff_floor = min(rest_ys) if rest_ys else 0.0
-    else:
-        eff_floor = float(floor_y)
-
-    foot_positions: dict[str, np.ndarray] = {}
-    for side in ("left", "right"):
-        if f"{side}_foot" in clip.rig:
-            f_pos = world[clip.rig[f"{side}_foot"]][:, :3, 3].copy()
-            if f"{side}_toes" in clip.rig:
-                t_pos = world[clip.rig[f"{side}_toes"]][:, :3, 3]
-                f_pos[:, 1] = np.minimum(f_pos[:, 1], t_pos[:, 1])
-            foot_positions[f"{side}_foot"] = f_pos
-    for paw in ("left_front_paw", "right_front_paw", "left_hind_paw", "right_hind_paw"):
-        if paw in clip.rig:
-            foot_positions[paw] = world[clip.rig[paw]][:, :3, 3].copy()
+    feet: dict[str, list[tuple[np.ndarray, float]]] = {}
+    for foot, parts in (("left_foot", ("left_foot", "left_toes")), ("right_foot", ("right_foot", "right_toes")),
+                        *((paw, (paw,)) for paw in ("left_front_paw", "right_front_paw", "left_hind_paw", "right_hind_paw"))):
+        joints = [(world[clip.rig[part]][:, :3, 3], float(clip.rest_world[clip.rig[part]][1, 3])) for part in parts if part in clip.rig]
+        if joints:
+            feet[foot] = joints
 
     root_idx = clip.rig.get("hips")
     if root_idx is None and clip.resolved_rig.root_bone:
@@ -471,14 +383,8 @@ def evaluate_glb_kinematics(
             name = str(nodes[node_idx].get("name") or f"Node_{node_idx}")
             quats[name] = clip.track(node_idx, "rotation")
 
-    foot_root = _compute_foot_and_root_metrics(
-        clip.times,
-        roots,
-        foot_positions,
-        floor_y=eff_floor,
-        sole_offset=0.0,
-        contact_height_eps=contact_height_eps,
-        skating_speed_mps=skating_speed_mps,
-    )
-    ang = _compute_angular_velocity_stats(clip.times, quats, spike_deg_per_sec)
-    return {**foot_root, **ang, "frameCount": int(len(clip.times))}
+    # The ground lies where the lowest joint of the feet is at rest.
+    ground = min((rest for joints in feet.values() for _, rest in joints), default=0.0)
+    standing = float(clip.rest_world[root_idx][1, 3]) - ground if roots is not None else 0.0
+    return {**_compute_foot_and_root_metrics(clip.times, roots, feet, standing=standing),
+            **_compute_angular_velocity_stats(clip.times, quats), "frameCount": int(len(clip.times))}

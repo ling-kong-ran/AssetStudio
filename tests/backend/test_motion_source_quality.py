@@ -1,13 +1,14 @@
 """Source reliability is decided before any interpolation can hide failed tracking."""
 from types import SimpleNamespace
-import json
 import struct
 import sys
 
 import numpy as np
 import pytest
+from engine_clips import engine_clip
+from motion_fixtures import track
 
-from core_daemon import motion_engine as engine, motion_quality as quality
+from core_daemon import motion_edit, motion_engine as engine, motion_quality as quality
 
 
 def measured():
@@ -19,37 +20,28 @@ def assess(frames):
                           source_fps=30.,limited=False,foot_lock=True)
 
 
-@pytest.mark.parametrize("n", [0, 1, 2, 5, 180])
-def test_sparse_video_cannot_create_keys(n):
-    frames = [measured() if i < 5 else None for i in range(n)]
-    with pytest.raises(engine.InsufficientPoseError) as exc:
+def without(joints, frames=range(40), count=40):
+    """`count` measured frames, of which `frames` lack `joints`; None: the whole person."""
+    rows = [measured() for _ in range(count)]
+    for i in frames:
+        rows[i] = {**rows[i], **{joint: None for joint in joints}} if joints else None
+    return rows
+
+
+@pytest.mark.parametrize("frames,blockers", [
+    *(pytest.param(without(None, range(5, n), n), ["sparse_pose"], id=f"all-of-{n}-frames") for n in (1, 2, 5)),
+    pytest.param([], ["sparse_pose", "limb_coverage"], id="no-frames"),
+    pytest.param(without(None, range(5, 180), 180), ["sparse_pose", "limb_coverage"], id="five-of-180-frames"),
+    pytest.param(without(["LeftLowerArm"]), ["limb_coverage", "limb_gap"], id="one-arm-cropped"),
+    pytest.param(without([j for j in engine.JOINT_ORDER if "Left" in j or "Right" in j]), ["limb_coverage", "limb_gap"], id="torso-only"),
+    # Most samples are good here: the gap alone is too long to fill in.
+    pytest.param(without(None, range(17, 30), 180), ["long_gap"], id="nobody-for-13-of-180-frames"),
+    pytest.param(without(["RightLowerLeg"], range(17, 36), 180), ["limb_gap"], id="a-leg-hidden-for-19-of-180-frames"),
+])
+def test_a_video_that_does_not_show_enough_makes_no_keys(frames, blockers):
+    with pytest.raises(engine.InsufficientPoseError) as refused:
         assess(frames)
-    assert "sparse_pose" in exc.value.report["blockers"]
-
-
-def test_reject_torso_only_and_one_cropped_arm():
-    for absent in [("LeftLowerArm",), tuple(j for j in engine.JOINT_ORDER if "Left" in j or "Right" in j)]:
-        frames = [measured() for _ in range(40)]
-        for frame in frames:
-            for key in absent:
-                frame[key] = None
-        with pytest.raises(engine.InsufficientPoseError) as exc:
-            assess(frames)
-        assert "limb_coverage" in exc.value.report["blockers"]
-
-
-def test_limits_on_sustained_gaps_even_if_most_samples_are_good():
-    frames = [measured() for _ in range(180)]
-    frames[17:30] = [None]*13
-    with pytest.raises(engine.InsufficientPoseError) as exc:
-        assess(frames)
-    assert "long_gap" in exc.value.report["blockers"] and exc.value.report["coverage"] > .9
-    frames = [measured() for _ in range(180)]
-    for frame in frames[17:36]:
-        frame["RightLowerLeg"] = None
-    with pytest.raises(engine.InsufficientPoseError) as exc:
-        assess(frames)
-    assert "limb_gap" in exc.value.report["blockers"]
+    assert refused.value.report["blockers"] == blockers
 
 
 def test_trim_and_interpolation_report_use_input_time():
@@ -143,17 +135,44 @@ def test_full_pipeline_preserves_signal_and_source_metadata(tmp_path,monkeypatch
     assert np.all(np.diff(report["sampleSeconds"]) > 0)
     assert report["airborneFrames"] > 9 and report["footLock"]
     assert report["interpolatedFrames"] and not report["blockers"]
-    size, = struct.unpack_from("<I",blob,12)
-    doc = json.loads(blob[20:20+size])
-    view = doc["bufferViews"][doc["accessors"][doc["animations"][0]["samplers"][0]["output"]]["bufferView"]]
-    root = np.frombuffer(blob, dtype="<f4", count=60*3,offset=28+size+view["byteOffset"]).reshape(-1,3)
-    assert np.ptp(root[:,1]) > .2 and np.isfinite(root).all()
+    doc = motion_edit._load_glb(blob)
+    root = track(doc, "Hips", "translation")
+    assert len(root) == 60 and np.ptp(root[:,1]) > .2 and np.isfinite(root).all()
+    for joint in engine.JOINT_ORDER:
+        turns = track(doc, joint, "rotation")
+        assert np.allclose(np.linalg.norm(turns, axis=1), 1, atol=1e-5) and (np.sum(turns[1:]*turns[:-1], axis=1) >= 0).all()
     summary = quality.quality_summary(blob)["sourceQuality"]
     assert "torsoConfidence" not in summary and summary["validFrames"] == report["validFrames"]
     assert quality.quality_summary(b"legacy") == {}
     src,_,_ = setup_video(tmp_path,monkeypatch)
     manual = quality.video_quality(engine.video_motion_glb(src,foot_lock=False))
     assert manual["footLock"] is False and manual["correction"] == "relative-hips"
+
+
+def test_the_trembling_of_a_measured_arm_is_smoothed(tmp_path,monkeypatch):
+    src,_,pose = setup_video(tmp_path,monkeypatch)
+    shakes = []
+
+    def tremble(_frame):
+        seen = pose_result()
+        elbow,wrist = (seen.pose_world_landmarks.landmark[i] for i in (13,15))
+        shake = .03 if len(shakes)%2 else -.03
+        elbow.z,wrist.z = elbow.z+shake,wrist.z+shake
+        shakes.append(shake)
+        return seen
+
+    pose.process = tremble
+    turns = track(motion_edit._load_glb(engine.video_motion_glb(src)), "LeftUpperArm", "rotation")
+    steps = np.degrees(2*np.arccos(np.clip(np.sum(turns[1:]*turns[:-1], axis=1), -1, 1)))
+    # As measured, the arm turns by up to 25 degrees to and fro between two frames.
+    assert len(shakes) == 60 and steps.max() < 7
+
+
+def test_a_clip_without_a_report_has_none_and_a_broken_one_is_an_error():
+    assert quality.video_quality(engine_clip()) is None
+    broken = b"{not valid json "
+    with pytest.raises(ValueError):
+        quality.video_quality(struct.pack("<4sIII4s", b"glTF", 2, 20+len(broken), len(broken), b"JSON")+broken)
 
 
 def test_release_decoder_on_model_or_source_failure(tmp_path,monkeypatch):

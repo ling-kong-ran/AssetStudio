@@ -16,6 +16,19 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "原地起跳騰空",
+      "description": "蓄力下蹲爆發蹬地起跳動作，自然銜接空中滯空狀態",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "起跳",
+        "縱跳",
+        "騰空",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Standsprung",
       "description": "Hockt sich zum Aufladen ab und stößt sich explosiv in einen Sprung ab, der nahtlos in die Luftphase übergeht.",

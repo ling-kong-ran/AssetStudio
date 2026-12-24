@@ -1,0 +1,52 @@
+{
+  "seconds": 1.5,
+  "loop": false,
+  "beats": [
+    {"t": 0, "name": "guard", "shows": "feet planted, both hands low"},
+    {"t": 0.42, "name": "raised", "shows": "hands high behind the head"},
+    {"t": 0.7, "name": "through", "shows": "hands low in front"},
+    {"t": 1.5, "name": "guard", "shows": "as it began"}
+  ],
+  "hips": [
+    {"t": 0, "move": [0, -0.05, 0], "turn": [0, -20, 0]},
+    {"t": 0.45, "move": [0.05, -0.08, -0.1], "turn": [-4, -45, 0]},
+    {"t": 0.68, "move": [0, -0.18, 0.12], "turn": [12, 25, 0], "ease": "hit"},
+    {"t": 0.95, "move": [0, -0.2, 0.14], "turn": [14, 32, 0]},
+    {"t": 1.5, "move": [0, -0.05, 0], "turn": [0, -20, 0]}
+  ],
+  "chest": [
+    {"t": 0, "turn": [5, -15, 0]},
+    {"t": 0.42, "turn": [-12, -60, 0]},
+    {"t": 0.66, "turn": [28, 35, 0], "ease": "hit"},
+    {"t": 0.95, "turn": [32, 45, 0]},
+    {"t": 1.5, "turn": [5, -15, 0]}
+  ],
+  "gaze": [
+    {"t": 0, "at": [0, 1.4, 3], "in": "world"},
+    {"t": 1.5, "at": [0, 1.4, 3], "in": "world"}
+  ],
+  "rightHand": [
+    {"t": 0, "at": [-0.22, 1.05, 0.3], "in": "path", "thumb": [0.2, 1, 0.3], "curl": 1},
+    {"t": 0.42, "at": [-0.3, 1.75, -0.12], "in": "path", "elbow": 20, "thumb": [0, 0.4, -1], "curl": 1},
+    {"t": 0.6, "at": [-0.12, 1.5, 0.55], "in": "path", "thumb": [0, 0.6, 0.8], "curl": 1},
+    {"t": 0.7, "at": [0.18, 0.75, 0.55], "in": "path", "thumb": [0.4, -0.5, 0.8], "curl": 1, "ease": "hit"},
+    {"t": 0.95, "at": [0.28, 0.68, 0.45], "in": "path", "thumb": [0.5, -0.7, 0.6], "curl": 1},
+    {"t": 1.5, "at": [-0.22, 1.05, 0.3], "in": "path", "thumb": [0.2, 1, 0.3], "curl": 1}
+  ],
+  "leftHand": [
+    {"t": 0, "at": [0, -0.1, 0], "in": "rightHand", "curl": 1},
+    {"t": 0.42, "at": [0.02, -0.11, 0], "in": "rightHand", "curl": 1},
+    {"t": 1.5, "at": [0, -0.1, 0], "in": "rightHand", "curl": 1}
+  ],
+  "leftFoot": [
+    {"type": "stand", "from": 0, "to": 0.4, "at": [0.12, 0, 0.12], "yaw": 5},
+    {"type": "stand", "from": 0.62, "to": 1.15, "at": [0.14, 0, 0.55], "yaw": 5, "roll": [15, 10]},
+    {"type": "stand", "from": 1.42, "to": 1.5, "at": [0.12, 0, 0.12], "yaw": 5}
+  ],
+  "rightFoot": [
+    {"type": "stand", "from": 0, "to": 1.5, "at": [-0.14, 0, -0.22], "yaw": -45}
+  ],
+  "lines": [
+    {"in": "rightHand", "from": [0, -0.15, 0], "to": [0, 0.9, 0]}
+  ]
+}

@@ -1,9 +1,8 @@
 """Motion AI backend availability reporting and adapter status.
 
-Keyword-based catalog splicing has been retired: custom motions are authored explicitly
-by the Agent (IK/FK keyframes via ``keyframe_build``), selected by explicit ``presetId`` /
-``sequence``, generated through pluggable T2M adapters (``motion_t2m``), or extracted from
-reference videos via pluggable 3D mocap backends (``motion_mocap``).
+Motions are designed by the workshop's model (``motion_design``), selected by explicit ``presetId`` / ``sequence``,
+generated through pluggable T2M adapters (``motion_t2m``), or extracted from reference videos via pluggable 3D mocap
+backends (``motion_mocap``).
 """
 from __future__ import annotations
 

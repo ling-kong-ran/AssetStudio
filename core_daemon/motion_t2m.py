@@ -1,7 +1,7 @@
 """Pluggable Text-to-Motion (T2M) adapter protocol and provider registry.
 
 Supports explicit dispatch across:
-- ``agent_ik``: LLM motion keyframe planner + procedural FK/IK GLB compiler.
+- ``design``: the workshop's model designs the motion, a solver makes the body do it.
 - ``local_neural``: local neural T2M adapter (e.g. HY-Motion / MoMask) via
   ``ASSET_STUDIO_LOCAL_T2M_DIR`` or ``ASSET_STUDIO_LOCAL_T2M_CMD``.
 - ``cloud_api``: external HTTP T2M API endpoint via ``ASSET_STUDIO_T2M_ENDPOINT``.
@@ -28,7 +28,7 @@ import httpx
 import numpy as np
 
 from .i18n import tr
-from .store import Store
+from .store import Problem, Store
 
 RootMotionMode = Literal["world", "in_place"]
 
@@ -65,7 +65,6 @@ class T2MResult:
 
 class TextToMotionAdapter(Protocol):
     id: str
-    label: str
 
     def status(self, store: Store | None = None) -> tuple[bool, str]:
         ...
@@ -187,34 +186,36 @@ def _compile_structured_motion_payload(
     return glb, clip_name, {"kinematics": kin, "skeletonStandard": "assetstudio_engine"}
 
 
-class AgentIKAdapter:
-    """Default structured planner + FK/IK GLB compiler."""
+class DesignAdapter:
+    """The model of the workshop designs the motion and the solver makes the body do it (``motion_design``)."""
 
-    id = "agent_ik"
-    label = "Agent IK 关键帧编排"
+    id = "design"
 
     def status(self, store: Store | None = None) -> tuple[bool, str]:
-        _ = store
-        return True, tr("已就绪")
+        from . import designing, vfx_model
+
+        try:
+            vfx_model.require_model()
+            designing.channel(store)
+            return True, tr("已就绪")
+        except Problem as exc:
+            return False, str(exc)
 
     def generate(self, req: T2MRequest, *, store: Store | None = None) -> T2MResult:
-        from . import motion_engine, motion_quality, planner
+        from .motion_design import make, rig
 
-        prompt = planner.validate_prompt(req.prompt)
-        plan = planner.plan_motion(prompt, joints=planner.get_humanoid_joints(), store=store)
-        if req.duration is not None and req.duration > 0:
-            plan = {**plan, "duration": float(req.duration)}
-        if req.fps and req.fps > 0:
-            plan = {**plan, "fps": float(req.fps)}
-        glb = motion_engine.text_motion_glb(plan)
-        kin = motion_quality.evaluate_glb_kinematics(glb, skeleton_standard="assetstudio_engine")
+        given = [name for name, left_out in (("duration", None), ("seed", None), ("fps", 30.0), ("extra", {})) if getattr(req, name) != left_out]
+        if given:
+            raise T2MProviderError(tr("模型设计的动作不接受这些参数：{names}，请写进动作描述", names=", ".join(given)), provider=self.id, status_code=422)
+        made = make.from_words(store, req.prompt, in_place=req.root_motion_mode == "in_place")
         return T2MResult(
-            glb_bytes=glb,
-            name=str(plan.get("name") or "agent_ik_motion"),
+            glb_bytes=rig.write_clip(made["solved"].motion, made["name"]),
+            name=made["name"],
             provider=self.id,
-            metadata={"plan": plan, "kinematics": kin},
-            skeleton_standard="assetstudio_engine",
-            motion_category=plan.get("motionCategory"),
+            metadata={"operation": make.operation(made["design"], {}, prompt=req.prompt, title=made["name"], planner=made["planner"], model=made["model"]),
+                      "problems": [str(one) for one in made["found"]]},
+            skeleton_standard=rig.STANDARD,
+            motion_category=made["category"],
         )
 
 
@@ -222,7 +223,6 @@ class LocalNeuralT2MAdapter:
     """Local neural T2M inference adapter (HY-Motion / MoMask / compatible CLI)."""
 
     id = "local_neural"
-    label = "本地神经网络 T2M (MoMask / HY-Motion)"
 
     def _resolve_command(self) -> tuple[list[str] | None, str]:
         cmd_env = (os.environ.get("ASSET_STUDIO_LOCAL_T2M_CMD") or "").strip()
@@ -383,7 +383,6 @@ class CloudAPIT2MAdapter:
     """External HTTP T2M API adapter (single request, zero silent retry/fallback)."""
 
     id = "cloud_api"
-    label = "云端 AI 动作大模型 API"
 
     def status(self, store: Store | None = None) -> tuple[bool, str]:
         _ = store
@@ -499,35 +498,23 @@ class CloudAPIT2MAdapter:
 # ---------------------------------------------------------------------------
 
 _ADAPTERS: dict[str, TextToMotionAdapter] = {
-    AgentIKAdapter.id: AgentIKAdapter(),
+    DesignAdapter.id: DesignAdapter(),
     LocalNeuralT2MAdapter.id: LocalNeuralT2MAdapter(),
     CloudAPIT2MAdapter.id: CloudAPIT2MAdapter(),
 }
-
-
-def register_adapter(adapter: TextToMotionAdapter) -> None:
-    _ADAPTERS[adapter.id] = adapter
-
-
-def unregister_adapter(provider_id: str) -> None:
-    _ADAPTERS.pop(provider_id, None)
-
-
-def get_adapter(provider_id: str) -> TextToMotionAdapter | None:
-    return _ADAPTERS.get(provider_id)
 
 
 def resolve_provider_id(provider: str = "auto") -> str:
     choice = (provider or "auto").strip().lower()
     if choice == "auto":
         env_choice = (os.environ.get("ASSET_STUDIO_T2M_PROVIDER") or "").strip().lower()
-        return env_choice if env_choice else AgentIKAdapter.id
+        return env_choice if env_choice else DesignAdapter.id
     return choice
 
 
 def get_registry_status(store: Store | None = None) -> dict[str, Any]:
-    _label_tr = {
-        AgentIKAdapter.id: tr("Agent IK 关键帧编排"),
+    labels = {
+        DesignAdapter.id: tr("模型设计，程序求解身体"),
         LocalNeuralT2MAdapter.id: tr("本地神经网络 T2M (MoMask / HY-Motion)"),
         CloudAPIT2MAdapter.id: tr("云端 AI 动作大模型 API"),
     }
@@ -536,17 +523,12 @@ def get_registry_status(store: Store | None = None) -> dict[str, Any]:
         ok, reason = adapter.status(store)
         entry: dict[str, Any] = {
             "id": pid,
-            "label": _label_tr.get(pid, adapter.label),
+            "label": labels[pid],
             "available": ok,
+            "reason": reason,
         }
-        if pid != AgentIKAdapter.id:
-            entry["reason"] = reason
         providers.append(entry)
-
-    active = resolve_provider_id("auto")
-    if active not in _ADAPTERS or not _ADAPTERS[active].status(store)[0]:
-        active = AgentIKAdapter.id
-    return {"active": active, "providers": providers}
+    return {"active": resolve_provider_id("auto"), "providers": providers}
 
 
 def generate_text_motion(

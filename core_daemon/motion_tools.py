@@ -6,6 +6,7 @@ Provides:
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import tempfile
@@ -24,6 +25,7 @@ _BLENDER_AUDIT_SCRIPT = r"""
 import json, math, sys
 from pathlib import Path
 import bpy
+import numpy as np
 from mathutils import Vector
 
 cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
@@ -33,18 +35,29 @@ out_dir.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
-bpy.ops.import_scene.gltf(filepath=cfg["glbPath"])
+bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
 
-scene.render.engine = "BLENDER_WORKBENCH"
-res_w = int(cfg.get("frameWidth", 400))
-res_h = int(cfg.get("frameHeight", 400))
-scene.render.resolution_x = res_w
-scene.render.resolution_y = res_h
+scene.render.engine = cfg["engine"]
+scene.render.resolution_x = int(cfg.get("frameWidth", 400))
+scene.render.resolution_y = int(cfg.get("frameHeight", 400))
 scene.render.image_settings.file_format = "PNG"
-scene.display.shading.light = "STUDIO"
-scene.display.shading.color_type = "TEXTURE"
 scene.world = bpy.data.worlds.new("AuditWorld")
 scene.world.color = (0.10, 0.11, 0.14)
+if cfg["engine"] == "BLENDER_WORKBENCH":
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "TEXTURE"
+else:
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 8
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 1
+    scene.render.use_persistent_data = True
+    scene.world.use_nodes = True
+    scene.world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.45, 0.48, 0.55, 1.0)
+    sun = bpy.data.objects.new("AuditSun", bpy.data.lights.new("AuditSun", "SUN"))
+    sun.data.energy = 3.0
+    sun.rotation_euler = (0.7, 0.0, 0.6)
+    scene.collection.objects.link(sun)
 
 start_f, end_f = 0, 60
 actions = list(bpy.data.actions)
@@ -52,35 +65,45 @@ if actions:
     fr = actions[0].frame_range
     start_f = int(round(fr[0]))
     end_f = max(start_f + 1, int(round(fr[1])))
-scene.frame_set(start_f)
 
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
 body_meshes = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)] or meshes
-pts = []
-deps = bpy.context.evaluated_depsgraph_get()
-for obj in body_meshes:
-    ev = obj.evaluated_get(deps)
-    me = ev.to_mesh()
-    mw = ev.matrix_world
-    for v in me.vertices:
-        pts.append(mw @ v.co)
-    ev.to_mesh_clear()
 
-if pts:
-    min_x = min(p.x for p in pts); max_x = max(p.x for p in pts)
-    min_y = min(p.y for p in pts); max_y = max(p.y for p in pts)
-    min_z = min(p.z for p in pts); max_z = max(p.z for p in pts)
-    cx = 0.5 * (min_x + max_x)
-    cy = 0.5 * (min_y + max_y)
-    cz = min_z + 0.54 * (max_z - min_z)
-    h = max(0.2, max_z - min_z)
-else:
-    cx, cy, cz, min_z, h = 0.0, 0.0, 0.9, 0.0, 1.8
+num_sheet = max(4, min(16, int(cfg.get("numFrames", 12))))
+sheet_frames = [
+    int(round(start_f + (end_f - start_f) * i / max(1, num_sheet - 1)))
+    for i in range(num_sheet)
+]
+video_range = list(range(start_f, end_f + 1, max(1, math.ceil(max(1, end_f - start_f) / 90)))) if cfg.get("makeMp4", True) else []
 
-bpy.ops.mesh.primitive_plane_add(size=h * 3.5, location=(cx, cy, min_z - 0.002))
+def body_box(frame):
+    scene.frame_set(frame)
+    deps = bpy.context.evaluated_depsgraph_get()
+    low, high = np.full(3, np.inf), np.full(3, -np.inf)
+    for obj in body_meshes:
+        ev = obj.evaluated_get(deps)
+        me = ev.to_mesh()
+        at = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", at)
+        at = at.reshape(-1, 3) @ np.array(ev.matrix_world.to_3x3()).T + np.array(ev.matrix_world.translation)
+        ev.to_mesh_clear()
+        if len(at):
+            low, high = np.minimum(low, at.min(0)), np.maximum(high, at.max(0))
+    return (low, high) if np.isfinite(low).all() else (np.array([-0.5, -0.5, 0.0]), np.array([0.5, 0.5, 1.8]))
+
+# One scale for the whole motion; the camera goes along with the body, and the ground stays where it is.
+boxes = {f: body_box(f) for f in sorted({*sheet_frames, *video_range})}
+lows, highs = np.array([b[0] for b in boxes.values()]), np.array([b[1] for b in boxes.values()])
+min_z, max_z = min(0.0, float(lows[:, 2].min())), float(highs[:, 2].max())
+h = max(0.2, max_z - min_z, float((highs - lows)[:, :2].max()))
+middle, reach = (lows.min(0) + highs.max(0)) / 2, float((highs.max(0) - lows.min(0))[:2].max())
+
+bpy.ops.mesh.primitive_plane_add(size=reach + h * 3.5, location=(float(middle[0]), float(middle[1]), -0.002))
 floor = bpy.context.active_object
 floor_mat = bpy.data.materials.new("AuditFloor")
 floor_mat.diffuse_color = (0.18, 0.21, 0.26, 1.0)
+floor_mat.use_nodes = True
+floor_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.18, 0.21, 0.26, 1.0)
 floor.data.materials.append(floor_mat)
 
 cam_data = bpy.data.cameras.new("AuditCam")
@@ -88,44 +111,28 @@ cam = bpy.data.objects.new("AuditCam", cam_data)
 scene.collection.objects.link(cam)
 scene.camera = cam
 
-dist = h * 2.15
-target = Vector((cx, cy, cz))
+dist = h * 1.8
 
-def aim_cam(loc: Vector):
-    cam.location = loc
-    cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
+def shoot(frame, across, back, up, path):
+    low, high = boxes[frame]
+    target = Vector((float(low[0] + high[0]) / 2, float(low[1] + high[1]) / 2, (min_z + max_z) / 2))
+    cam.location = target + Vector((dist * across, dist * back, h * up))
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
 
-num_sheet = max(4, min(16, int(cfg.get("numFrames", 12))))
-sheet_frames = [
-    int(round(start_f + (end_f - start_f) * i / max(1, num_sheet - 1)))
-    for i in range(num_sheet)
-]
 for i, f in enumerate(sheet_frames):
     scene.frame_set(f)
-    aim_cam(Vector((cx + dist * 0.38, cy - dist * 0.92, min_z + h * 0.68)))
-    scene.render.filepath = str(out_dir / f"front_{i:02d}_f{f:03d}.png")
-    bpy.ops.render.render(write_still=True)
-
-    aim_cam(Vector((cx + dist * 0.98, cy - dist * 0.14, min_z + h * 0.62)))
-    scene.render.filepath = str(out_dir / f"side_{i:02d}_f{f:03d}.png")
-    bpy.ops.render.render(write_still=True)
+    shoot(f, 0.38, -0.92, 0.14, out_dir / f"front_{i:02d}_f{f:03d}.png")
+    shoot(f, 0.98, -0.14, 0.08, out_dir / f"side_{i:02d}_f{f:03d}.png")
 
 video_frames = []
-if cfg.get("makeMp4", True):
-    total_span = max(1, end_f - start_f)
-    stride = max(1, math.ceil(total_span / 90))
-    for f in range(start_f, end_f + 1, stride):
-        scene.frame_set(f)
-        aim_cam(Vector((cx + dist * 0.36, cy - dist * 0.93, min_z + h * 0.68)))
-        pf = out_dir / f"vid_front_{f:04d}.png"
-        scene.render.filepath = str(pf)
-        bpy.ops.render.render(write_still=True)
-
-        aim_cam(Vector((cx + dist * 0.98, cy - dist * 0.14, min_z + h * 0.62)))
-        ps = out_dir / f"vid_side_{f:04d}.png"
-        scene.render.filepath = str(ps)
-        bpy.ops.render.render(write_still=True)
-        video_frames.append([f, str(pf), str(ps)])
+for f in video_range:
+    scene.frame_set(f)
+    pf, ps = out_dir / f"vid_front_{f:04d}.png", out_dir / f"vid_side_{f:04d}.png"
+    shoot(f, 0.36, -0.93, 0.14, pf)
+    shoot(f, 0.98, -0.14, 0.08, ps)
+    video_frames.append([f, str(pf), str(ps)])
 
 # Optional 4-frame evenly spaced hand close-up tiles using the explicit hand bone from rig map
 hand_frames = []
@@ -244,11 +251,6 @@ def resolve_audit_glb_with_rig(
     return glb_path, asset_id, meta.get("skeletonStandard")
 
 
-def resolve_audit_glb(store: Store, asset_id: str, tmp_dir: Path, *, mannequin: str | None = None) -> Path:
-    glb_path, _, _ = resolve_audit_glb_with_rig(store, asset_id, tmp_dir, mannequin=mannequin)
-    return glb_path
-
-
 def render_motion_audit(
     store: Store,
     asset_id: str,
@@ -264,7 +266,7 @@ def render_motion_audit(
     from . import motion_edit
 
     blender.executable(store)  # before the retargeting, which takes long and would be for nothing
-    audit_root = store.root / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
+    audit_root = store.exports / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
     audit_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage, ignore_cleanup_errors=True) as tmp_str:
@@ -291,26 +293,29 @@ def render_motion_audit(
                 hand_bone_name = str(nm) if isinstance(nm, str) and nm else None
 
         frames_dir = tmp / "frames"
+        cfg = {
+            "glbPath": str(glb_path),
+            "outDir": str(frames_dir),
+            "numFrames": max(4, min(16, int(num_frames))),
+            "makeMp4": bool(make_mp4),
+            "includeHandCloseup": bool(include_hand_closeup),
+            "handBoneName": hand_bone_name,
+            "fps": int(fps),
+            "frameWidth": 400,
+            "frameHeight": 400,
+        }
         meta_path = frames_dir / "audit_meta.json"
-        blender.run_source(
-            _BLENDER_AUDIT_SCRIPT,
-            {
-                "glbPath": str(glb_path),
-                "outDir": str(frames_dir),
-                "numFrames": max(4, min(16, int(num_frames))),
-                "makeMp4": bool(make_mp4),
-                "includeHandCloseup": bool(include_hand_closeup),
-                "handBoneName": hand_bone_name,
-                "fps": int(fps),
-                "frameWidth": 400,
-                "frameHeight": 400,
-            },
-            cwd=tmp,
-            what=tr("动作审片"),
-            writes=[meta_path],
-            timeout=180,
-            store=store,
-        )
+        draw = functools.partial(blender.run_source, _BLENDER_AUDIT_SCRIPT, cwd=tmp, what=tr("动作审片"), writes=[meta_path], store=store)
+        warnings: list[str] = []
+        # Workbench needs a working graphics driver, which remote and virtual machines lack; the processor draws the same.
+        try:
+            draw({**cfg, "engine": "BLENDER_WORKBENCH"}, timeout=180)
+        except blender.TimedOut:
+            raise
+        except blender.BlenderError as exc:
+            warnings.append(tr("这台电脑的显卡画不了审片图，改用处理器画，会慢一些") + f" ({exc.user_message})")
+            draw({**cfg, "engine": "CYCLES"}, timeout=900)
+
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         sheet_frames: list[int] = meta.get("sheetFrames", [])
         front_files = [frames_dir / f"front_{i:02d}_f{f:03d}.png" for i, f in enumerate(sheet_frames)]
@@ -335,7 +340,6 @@ def render_motion_audit(
 
         mp4_path: Path | None = None
         video_error: str | None = None
-        warnings: list[str] = []
         vid_entries = meta.get("videoFrames", [])
         if make_mp4 and vid_entries:
             try:
@@ -391,10 +395,6 @@ def render_motion_audit(
         "sideSheetPath": str(side_sheet),
         "handSheetPath": str(hand_sheet) if hand_sheet else None,
         "videoPath": str(mp4_path) if mp4_path else None,
-        "frontSheetUrl": f"/production/motion/audit-file/{audit_root.name}/front34_sheet.png",
-        "sideSheetUrl": f"/production/motion/audit-file/{audit_root.name}/side_sheet.png",
-        "handSheetUrl": f"/production/motion/audit-file/{audit_root.name}/hand_closeup_sheet.png" if hand_sheet else None,
-        "videoUrl": f"/production/motion/audit-file/{audit_root.name}/motion_audit.mp4" if mp4_path else None,
         "linter": linter_report,
     }
     if video_error:

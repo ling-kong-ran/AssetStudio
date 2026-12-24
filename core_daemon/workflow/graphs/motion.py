@@ -3,7 +3,6 @@ angles, let a person judge clipping and footwork, then pack the clips into the l
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from ... import character_set
@@ -16,7 +15,7 @@ from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
 DOMAIN = "motion"
 SOURCES = ("motion", "text", "preset", "video", "generated_video")
-T2M_PROVIDERS = ("auto", "agent_ik", "local_neural", "cloud_api")
+T2M_PROVIDERS = ("auto", "design", "local_neural", "cloud_api")
 MOCAP_BACKENDS = ("auto", "mediapipe_3d_savgol", "gvhmr")
 ROOT_MOTION_MODES = ("auto", "world", "in_place", "relative_hips")
 
@@ -31,6 +30,7 @@ def _spec(node_id: str, label: str, stage: str, *, saves: str, redo: str, next: 
         id=node_id, label=label, stage=stage, fn=getattr(steps, node_id), saves=saves, redo=redo, next=next,
         routes=routes, review=getattr(steps, f"review_{node_id}", None), judge=getattr(steps, f"judge_{node_id}", None),
         apply=getattr(steps, f"apply_{node_id}", None), route=getattr(steps, f"route_{node_id}", None),
+        validate_decision=getattr(steps, f"validate_{node_id}", None),
         reads=reads, writes=writes,
     )
 
@@ -130,7 +130,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     elif kind == "preset":
         data["presetId"] = str(data["presetId"]).strip()
     else:
-        path = Path(str(data["videoPath"])).expanduser()
+        path = store.resolve(str(data["videoPath"])).expanduser()
         if not path.is_file():
             raise _fail(tr("找不到参考视频：{path}", path=str(data["videoPath"])))
         data["videoPath"] = str(path.resolve())
@@ -185,7 +185,7 @@ def digest(state: State) -> dict[str, Any]:
     if not passed:
         summary += tr("（审片未达标）")
     return {"assetId": asset_id, "passed": passed, "summary": summary,
-            "healthScore": (state.get("audit") or {}).get("healthScore")}
+            "issues": (state.get("audit") or {}).get("issues") or []}
 
 
 DEFINITION = WorkflowDefinition(
@@ -194,6 +194,7 @@ DEFINITION = WorkflowDefinition(
     starts="action",
     default=True,
     label=tr("动作体检与导出"),
+    summary=tr("检查当前动作，套到角色上逐帧审片，通过后入库并导出"),
     graphs={"main": GraphSpec(name="main", state=MotionState, entry="source", nodes=NODES)},
     stages=STAGES,
     key_stops=KEY_STOPS,

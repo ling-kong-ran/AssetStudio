@@ -1,4 +1,4 @@
-"""Skeletal motion core for text-plan and monocular video to GLB 2.0.
+"""Skeletal motion core for monocular video to GLB 2.0.
 
 Monocular video limitations: MediaPipe Pose world landmarks are hip-centered
 and cannot recover absolute metric camera-space root translation without depth
@@ -50,8 +50,6 @@ JOINTS: dict[str, dict[str, Any]] = {
 _Q_ID = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
 _HIPS_REST = np.asarray(JOINTS["Hips"]["offset"], dtype=np.float64)
 _FOOT_SOLE_H = 0.05
-_MAX_TEXT_DURATION = 120.0
-_MAX_TEXT_FRAMES = 1800
 _MAX_VIDEO_SECONDS = 30.0
 _MAX_VIDEO_FPS = 30.0
 _MAX_VIDEO_FRAMES = 900
@@ -123,14 +121,6 @@ def _q_from_mat(r: np.ndarray) -> np.ndarray:
         s = math.sqrt(max(1e-12, 1.0 + r[2, 2] - r[0, 0] - r[1, 1])) * 2.0
         q = [(r[0, 2] + r[2, 0]) / s, (r[1, 2] + r[2, 1]) / s, 0.25 * s, (r[1, 0] - r[0, 1]) / s]
     return _q_norm(np.array(q, dtype=np.float64))
-
-
-def _q_from_euler_deg(rx: float, ry: float, rz: float) -> np.ndarray:
-    hx, hy, hz = math.radians(rx) * 0.5, math.radians(ry) * 0.5, math.radians(rz) * 0.5
-    qx = np.array([math.sin(hx), 0.0, 0.0, math.cos(hx)], dtype=np.float64)
-    qy = np.array([0.0, math.sin(hy), 0.0, math.cos(hy)], dtype=np.float64)
-    qz = np.array([0.0, 0.0, math.sin(hz), math.cos(hz)], dtype=np.float64)
-    return _q_norm(_q_mul(_q_mul(qz, qy), qx))
 
 
 def _q_slerp(q0: np.ndarray, q1: np.ndarray, t: float) -> np.ndarray:
@@ -249,36 +239,6 @@ def _interp_quats(times: np.ndarray, raw: list[np.ndarray | None]) -> list[np.nd
     return out
 
 
-def _interp_vec3(times: np.ndarray, raw: list[np.ndarray | None], default: np.ndarray) -> np.ndarray:
-    valid = [i for i, v in enumerate(raw) if v is not None]
-    if not valid:
-        return np.tile(default, (len(raw), 1))
-    out = np.empty((len(raw), 3), dtype=np.float64)
-    out[: valid[0] + 1] = raw[valid[0]]
-    out[valid[-1] :] = raw[valid[-1]]
-    for idx in range(len(valid) - 1):
-        a, b = valid[idx], valid[idx + 1]
-        va, vb = raw[a], raw[b]
-        out[a] = va
-        dt = max(float(times[b] - times[a]), 1e-9)
-        for i in range(a + 1, b):
-            al = float(times[i] - times[a]) / dt
-            out[i] = (1.0 - al) * va + al * vb  # type: ignore[operator]
-    return out
-
-
-def _parse_vec3(val: Any, *, field_name: str) -> np.ndarray:
-    if not isinstance(val, (list, tuple)) or len(val) != 3:
-        raise ValueError(tr("{field} 必须包含 3 个数值", field=field_name))
-    try:
-        nums = [float(x) for x in val]
-    except (TypeError, ValueError) as exc:
-        raise ValueError(tr("{field} 包含无效数值", field=field_name)) from exc
-    if not all(math.isfinite(x) for x in nums):
-        raise ValueError(tr("{field} 必须为有限数值", field=field_name))
-    return np.array(nums, dtype=np.float64)
-
-
 def _build_glb(name: str, times: np.ndarray, roots: np.ndarray, quats: dict[str, np.ndarray],
                *, quality: dict | None = None) -> bytes:
     """Build a pure-skeleton GLB 2.0 motion clip (no placeholder geometry; previews retarget onto mannequin/characters)."""
@@ -373,140 +333,6 @@ def _build_glb(name: str, times: np.ndarray, roots: np.ndarray, quats: dict[str,
         jbytes += b" " * jpad
     total = 12 + 8 + len(jbytes) + 8 + len(buf)
     return struct.pack("<III", 0x46546C67, 2, total) + struct.pack("<II", len(jbytes), 0x4E4F534A) + jbytes + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf)
-
-
-def text_motion_glb(plan: dict) -> bytes:
-    """Compile a normalized text-driven keyframe plan into a self-contained GLB 2.0."""
-    if not isinstance(plan, dict):
-        raise ValueError(tr("动作方案必须为字典对象（dict）"))
-    name = str(plan.get("name") or "text_motion").strip() or "text_motion"
-    try:
-        fps = float(plan.get("fps", 30.0))
-    except (TypeError, ValueError) as exc:
-        raise ValueError(tr("动作方案的 fps 必须为有效数值")) from exc
-    if not math.isfinite(fps) or fps <= 0.0:
-        raise ValueError(tr("动作方案的 fps 必须为正的有限数值"))
-    fps = max(1.0, min(120.0, fps))
-    dur_raw = plan.get("duration")
-    dur_opt: float | None = None
-    if dur_raw is not None:
-        try:
-            dur_opt = float(dur_raw)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(tr("动作方案的 duration 必须为有效数值")) from exc
-        if not math.isfinite(dur_opt) or dur_opt <= 0.0:
-            raise ValueError(tr("动作方案的 duration 必须为正的有限数值"))
-
-    poses = plan.get("poses")
-    if not isinstance(poses, list) or not poses:
-        raise ValueError(tr("动作方案缺少非空的 poses 关键帧列表"))
-
-    parsed: list[tuple[float, int, np.ndarray | None, dict[str, np.ndarray], str]] = []
-    for idx, p in enumerate(poses):
-        if not isinstance(p, dict):
-            raise ValueError(tr("第 {idx} 个关键帧必须为字典对象", idx=idx))
-        try:
-            t = float(p["time"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError(tr("第 {idx} 个关键帧缺少有效的 time 数值", idx=idx)) from exc
-        if not math.isfinite(t) or t < -1e-6:
-            raise ValueError(tr("第 {idx} 个关键帧的 time 必须为非负有限数值", idx=idx))
-        raw_rots = p.get("rotations")
-        if raw_rots is None:
-            rots_in: dict[str, Any] = {}
-        elif isinstance(raw_rots, dict):
-            rots_in = raw_rots
-        else:
-            raise ValueError(tr("第 {idx} 个关键帧的 rotations 必须为字典对象", idx=idx))
-        rots: dict[str, np.ndarray] = {}
-        for j, raw_v in rots_in.items():
-            if j not in JOINTS:
-                raise ValueError(
-                    tr("第 {idx} 个关键帧包含未知骨骼 {joint}", idx=idx, joint=str(j))
-                )
-            if raw_v is None:
-                continue
-            v = _parse_vec3(raw_v, field_name=f"poses[{idx}].rotations.{j}")
-            rots[j] = _q_from_euler_deg(float(v[0]), float(v[1]), float(v[2]))
-        raw_ease = p.get("ease")
-        ease_mode = "smooth" if raw_ease is None or str(raw_ease).strip() == "" else str(raw_ease).strip().lower()
-        if ease_mode not in ("smooth", "snap_in", "snap_out", "linear"):
-            raise ValueError(
-                tr(
-                    "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear",
-                    idx=idx,
-                    ease=ease_mode,
-                )
-            )
-        raw_root = p.get("root")
-        root_vec = _parse_vec3(raw_root, field_name=f"poses[{idx}].root") if raw_root is not None else None
-        parsed.append((max(0.0, t), idx, root_vec, rots, ease_mode))
-
-    parsed.sort(key=lambda item: (item[0], item[1]))
-    k_times: list[float] = []
-    k_roots: list[np.ndarray | None] = []
-    k_eases: list[str] = []
-    k_rots: dict[str, list[np.ndarray | None]] = {j: [] for j in JOINT_ORDER}
-    for t, _, root, rots, ease_mode in parsed:
-        if k_times and abs(t - k_times[-1]) < 1e-6:
-            if root is not None:
-                k_roots[-1] = root
-            k_eases[-1] = ease_mode
-            for j, q in rots.items():
-                k_rots[j][-1] = q
-        else:
-            k_times.append(t)
-            k_roots.append(root)
-            k_eases.append(ease_mode)
-            for j in JOINT_ORDER:
-                k_rots[j].append(rots.get(j))
-
-    kt = np.asarray(k_times, dtype=np.float64)
-    kr = _interp_vec3(kt, k_roots, np.zeros(3, dtype=np.float64)) + _HIPS_REST
-    kq = {j: _interp_quats(kt, k_rots[j]) for j in JOINT_ORDER}
-
-    duration = min(_MAX_TEXT_DURATION, max(float(kt[-1]), dur_opt or 0.0, 1.0 / fps))
-    n_frames = max(2, min(_MAX_TEXT_FRAMES, int(round(duration * fps)) + 1))
-    times = np.linspace(0.0, duration, n_frames, dtype=np.float64)
-    roots = np.empty((n_frames, 3), dtype=np.float64)
-    quats: dict[str, np.ndarray] = {j: np.empty((n_frames, 4), dtype=np.float64) for j in JOINT_ORDER}
-    for fi, t in enumerate(times):
-        pos = int(np.searchsorted(kt, t, side="right")) - 1
-        if pos < 0:
-            roots[fi] = kr[0]
-            for j in JOINT_ORDER:
-                quats[j][fi] = kq[j][0]
-        elif pos >= len(kt) - 1:
-            roots[fi] = kr[-1]
-            for j in JOINT_ORDER:
-                quats[j][fi] = kq[j][-1]
-        else:
-            al = float(t - kt[pos]) / max(float(kt[pos + 1] - kt[pos]), 1e-9)
-            ease = k_eases[pos + 1]
-            if ease == "linear":
-                al_s = al
-            elif ease == "snap_in":
-                al_s = al * al * al
-            elif ease == "snap_out":
-                inv = 1.0 - al
-                al_s = 1.0 - inv * inv * inv
-            else:
-                al_s = al * al * (3.0 - 2.0 * al)
-            roots[fi] = (1.0 - al_s) * kr[pos] + al_s * kr[pos + 1]
-            for j in JOINT_ORDER:
-                quats[j][fi] = _q_slerp(kq[j][pos], kq[j][pos + 1], al_s)
-    for j in JOINT_ORDER:
-        quats[j] = _align_track([quats[j][i] for i in range(n_frames)])
-
-    # Ground feet cleanly so rotating Hips/legs never sinks boots into the floor
-    if plan.get("ground_feet", True):
-        for fi in range(n_frames):
-            lf, rf = _fk_feet(quats, fi)
-            min_y = min(float(lf[1]), float(rf[1]))
-            floor_y = _FOOT_SOLE_H - min_y
-            if roots[fi, 1] < floor_y:
-                roots[fi, 1] = floor_y
-    return _build_glb(name, times, roots, quats)
 
 
 def _solve_frame(pts: np.ndarray, vis: np.ndarray) -> dict[str, np.ndarray | None]:

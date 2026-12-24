@@ -219,13 +219,6 @@ def load_rig_profile(store: Store, model_id: str) -> dict[str, Any] | None:
     }
 
 
-def load_bone_map(store: Store, model_id: str) -> dict[str, str]:
-    profile = load_rig_profile(store, model_id)
-    if not profile:
-        return {}
-    return dict(profile.get("slotMap") or {})
-
-
 def recorded_loop(operation: Any) -> bool | None:
     """Whether the operation that made a motion says that it loops; None when it does not say. The engine importers
     loop a clip only on this mark, never on its name."""

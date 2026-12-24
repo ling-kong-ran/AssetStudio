@@ -18,6 +18,21 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "坐姿休閒交談",
+      "description": "標準坐姿配自然手勢交流的過場與生活休閒循環",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "互動演繹",
+        "坐姿",
+        "坐下",
+        "交談",
+        "劇情",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Gespräch im Sitzen",
       "description": "Sitzendes Gespräch mit natürlichen Gesten, für Zwischensequenzen und Alltags-Idle-Loops",

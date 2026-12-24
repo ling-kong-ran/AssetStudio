@@ -16,10 +16,6 @@ from .store import Problem, Store
 
 
 # ---------------------------------------------------------------------------
-# Minimal Legacy IK Pose Helpers (kept for backward compatibility with
-# unmigrated callers such as test_motion_upgrade.py)
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
 # 1. Motion presets
 # ---------------------------------------------------------------------------
 # What `meta` of a motion in the catalogue has to say.
@@ -92,7 +88,7 @@ def generate_preset_motion(
             parent_id=target_model_id,
             operation={
                 "kind": "preset_retarget",
-                "loop": bool(preset["loop"]),
+                "loop": preset["loop"],
                 "presetId": preset_id,
                 "sourceClip": preset["sourceClip"],
                 "license": preset["license"],
@@ -125,7 +121,7 @@ def generate_preset_motion(
     )
     op_doc = {
         "kind": "cc0_preset",
-        "loop": bool(preset["loop"]),
+        "loop": preset["loop"],
         "presetId": preset_id,
         "sourceClip": preset["sourceClip"],
         "license": preset["license"],
@@ -514,7 +510,6 @@ def pack_clips_into_glb(
             raw_right = spec.get("rightHandPose")
             left_hp = motion_edit.validate_hand_pose(raw_left, f"clips[{idx}].leftHandPose") if raw_left is not None else None
             right_hp = motion_edit.validate_hand_pose(raw_right, f"clips[{idx}].rightHandPose") if raw_right is not None else None
-            loop_frames = 6
             source_asset_id: str | None = None
             source_skeleton_standard: str | None = None
             if spec.get("presetId"):
@@ -528,8 +523,7 @@ def pack_clips_into_glb(
                     left_hp = motion_edit.validate_hand_pose(cat_hp[0], f"clips[{idx}].defaultHandPoses[0]")
                 if raw_right is None and cat_hp:
                     right_hp = motion_edit.validate_hand_pose(cat_hp[1], f"clips[{idx}].defaultHandPoses[1]")
-                loop_frames = 6 if preset["loop"] else 0
-                clip_loops[clip_name] = bool(preset["loop"])
+                clip_loops[clip_name] = preset["loop"]
             elif spec.get("assetId"):
                 source_asset_id = str(spec["assetId"])
                 origins.update(store.origin_presets(source_asset_id))
@@ -539,13 +533,13 @@ def pack_clips_into_glb(
                 raise AssertionError("check_clips asks for one of the two")
             if role:
                 clip_loops[clip_name] = role in character_set.LOOPING
-                loop_frames = 6 if clip_loops[clip_name] else 0
             retargeted_bytes = motion_edit.retarget_motion(
                 src_p,
                 rig_path,
                 align_rest_pose=True,
                 ground_feet=True,
-                loop_blend_frames=loop_frames,
+                # Only the end of a motion that repeats is led back to its start.
+                loop_blend_frames=6 if clip_loops.get(clip_name) else 0,
                 left_hand_pose=left_hp,
                 right_hand_pose=right_hp,
                 anti_clip=True,

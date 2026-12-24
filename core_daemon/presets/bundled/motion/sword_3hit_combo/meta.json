@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "單手劍三連斬",
+      "description": "行雲流水的輕劍三段連續劈砍連招，節奏起伏分明",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "近戰格鬥",
+        "三連斬",
+        "劍連招",
+        "連擊",
+        "單手劍",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Schwert-Dreifachkombo",
       "description": "Fließende Dreifach-Kombo mit leichtem Schwert und klarem Rhythmus.",

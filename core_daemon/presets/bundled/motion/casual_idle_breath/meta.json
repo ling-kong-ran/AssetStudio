@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "休閒自然待機呼吸",
+      "description": "真實動捕自然站立待機循環，含細膩肩胸呼吸起伏與重心微調",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "待機",
+        "呼吸",
+        "休閒",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Entspanntes Idle",
       "description": "Motion-Capture-Idle-Loop im natürlichen Stand mit subtiler Schulter- und Brustatmung sowie leichten Gewichtsverlagerungen",

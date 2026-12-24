@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
-import re
 import struct
 from typing import Any
 
@@ -390,10 +389,6 @@ class GlbBytes(bytes):
         obj = super().__new__(cls, data)
         obj.stem = stem
         return obj
-
-
-def _stem(source: Path | bytes) -> str:
-    return getattr(source, "stem", "") if isinstance(source, (bytes, bytearray)) else Path(source).stem
 
 
 def _load_glb(path: Path | bytes, *, allow_decompress: bool = True) -> _GLBDocument:
@@ -3486,15 +3481,14 @@ def _apply_foot_contact_ik(
     clip: _SampledClip,
     contacts: Sequence[ContactInterval],
     *,
-    root_motion_mode: str = "in_place",
     blend: float = 1.0,
     blend_frames: int = 3,
     stabilize_ankle: bool = True,
 ) -> int:
     """Single & dual-stance analytical 2-bone leg IK + ankle leveling on a ``_SampledClip``.
 
-    - In ``root_motion`` / ``world`` mode, locks stance feet in XZ + Y to the contact anchor.
-    - In ``in_place`` treadmill mode, locks Y to the rest floor without fighting treadmill XZ glide.
+    - Locks stance feet to the contact anchor. In a walk on the spot the planted foot glides back under the body, so
+      there only its height is locked.
     - Stabilizes ankle orientation by compensating the world-space pitch/roll induced by leg IK.
     """
     n_frames = len(clip.times)
@@ -3503,7 +3497,7 @@ def _apply_foot_contact_ik(
     world = clip.world()
     positions = _positions(clip, world)
     treadmill = _is_treadmill_locomotion(positions)
-    lock_xz = (root_motion_mode in ("root_motion", "world")) or (not treadmill)
+    lock_xz = not treadmill
 
     rest_foot_ys = [
         float(clip.rest_world[clip.rig[k]][1, 3])
@@ -3939,14 +3933,6 @@ def _extract_rig_profile_full(
                 if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
                     slot_map[k.strip()] = v.strip()
     return slot_map, direct_pairs, root_bone, chains, rig_type, skeleton_standard
-
-
-def _extract_rig_profile(
-    bone_map: dict[str, Any] | None,
-    rig_profile: dict[str, Any] | None = None,
-) -> tuple[dict[str, str], dict[str, str], str | None, list[list[str]], str | None]:
-    slot_map, direct_pairs, root_bone, chains, rig_type, _ = _extract_rig_profile_full(bone_map, rig_profile)
-    return slot_map, direct_pairs, root_bone, chains, rig_type
 
 
 def inspect_target_rig(
@@ -5167,9 +5153,8 @@ class _SampledClip:
                 world[node] = local if parent is None else visit(parent) @ local
             return world[node]
 
-        for name in (*_MASS_JOINTS, "left_toes", "right_toes"):
-            if name in self.rig:
-                visit(self.rig[name])
+        for node in self.rig.values():
+            visit(node)
         return world
 
     def bake(self) -> bytes:
@@ -5196,7 +5181,6 @@ _MASS_GROUPS = (
     (0.10, tuple(f"{side}_{part}" for side in ("left", "right") for part in ("upper_arm", "lower_arm", "hand"))),
     (0.32, tuple(f"{side}_{part}" for side in ("left", "right") for part in ("upper_leg", "lower_leg", "foot"))),
 )
-_MASS_JOINTS = tuple(name for _, names in _MASS_GROUPS for name in names)
 _EFFECTORS = ("left_hand", "right_hand", "left_foot", "right_foot")
 
 
@@ -5496,7 +5480,6 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
     _apply_foot_contact_ik(
         clip,
         contacts,
-        root_motion_mode=doc.rootMotionMode,
         blend=blend,
         stabilize_ankle=True,
     )
@@ -6004,6 +5987,8 @@ def stylize_motion(
         clip.set_track(hips_idx, "translation", ht)
 
     # 4. Root Motion Mode ("in_place" vs "root_motion")
+    from . import motion_quality
+
     hips_idx = clip.rig["hips"]
     world = clip.world()
     positions = _positions(clip, world)
@@ -6020,41 +6005,37 @@ def stylize_motion(
             clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
     else:
         net_xz = float(np.linalg.norm(w_hips[-1, [0, 2]] - w_hips[0, [0, 2]]))
-        foot_keys = ["left_foot", "right_foot"]
         if net_xz <= 0.25 and len(clip.times) >= 2:
             n_f = len(clip.times)
-            contacts = _detect_contacts(clip, positions)
-            stance: dict[str, np.ndarray] = {k: np.zeros(n_f, dtype=bool) for k in foot_keys}
-            for c in contacts:
-                if c.effector in stance:
-                    lo = max(0, c.startFrame)
-                    hi = min(n_f, c.endFrame + 1)
-                    stance[c.effector][lo:hi] = True
-
-            steps = np.zeros((n_f, 2), dtype=np.float64)
-            valid_mask = np.zeros(n_f, dtype=bool)
-            hips_pos = positions["hips"]
-            for i in range(1, n_f):
-                active_deltas: list[np.ndarray] = []
-                for fk in foot_keys:
-                    if stance[fk][i - 1] and stance[fk][i]:
-                        rel_prev = positions[fk][i - 1, [0, 2]] - hips_pos[i - 1, [0, 2]]
-                        rel_curr = positions[fk][i, [0, 2]] - hips_pos[i, [0, 2]]
-                        active_deltas.append(-(rel_curr - rel_prev))
-                if active_deltas:
-                    steps[i] = np.mean(active_deltas, axis=0)
-                    valid_mask[i] = True
-
-            valid_idx = np.flatnonzero(valid_mask)
-            if len(valid_idx) > 0:
-                all_idx = np.arange(1, n_f)
-                for axis_i in (0, 1):
-                    steps[1:, axis_i] = np.interp(all_idx, valid_idx, steps[valid_idx, axis_i])
-                if n_f >= 4:
-                    for _ in range(2):
-                        sm = steps.copy()
-                        sm[1:-1] = 0.25 * steps[:-2] + 0.5 * steps[1:-1] + 0.25 * steps[2:]
-                        steps[1:] = sm[1:]
+            dts = np.maximum(np.diff(clip.times), 1e-4)[:, None]
+            hips_xz = positions["hips"][:, [0, 2]]
+            # How fast each joint of the feet goes under the hips, and whether it is on the ground for more than an instant.
+            speeds, low = [], []
+            for key in ("left_foot", "right_foot", "left_toes", "right_toes"):
+                if key in clip.rig:
+                    place = world[clip.rig[key]][:, :3, 3]
+                    down = place[:, 1] < float(clip.rest_world[clip.rig[key]][1, 3]) + motion_quality.NEAR
+                    held = np.zeros(n_f - 1, bool)
+                    for a, b in _spans(down[1:] & down[:-1]):
+                        held[a:b] = b - a >= 3
+                    speeds.append(-np.diff(place[:, [0, 2]] - hips_xz, axis=0) / dts)
+                    low.append(held)
+            speeds, low = np.array(speeds), np.array(low)
+            grounded = np.flatnonzero(low.any(axis=0))
+            if len(grounded):
+                # One joint carries the body at a time: of those on the ground, the one that goes with the walk as a whole.
+                walk = np.median(speeds[low], axis=0)
+                off = np.where(low, np.linalg.norm(speeds - walk, axis=2), np.inf)
+                foot = speeds[off.argmin(axis=0), np.arange(n_f - 1)][grounded]
+                # The steadiest speed of the body at which that joint does not slide; in the air it carries on.
+                body = np.stack([np.interp(np.arange(n_f - 1), grounded, foot[:, k]) for k in (0, 1)], axis=1)
+                room = motion_quality.SLIDE / 2
+                for _ in range(24 if n_f > 3 else 0):
+                    body[1:-1] = 0.25 * body[:-2] + 0.5 * body[1:-1] + 0.25 * body[2:]
+                    apart = body[grounded] - foot
+                    far = np.linalg.norm(apart, axis=1, keepdims=True)
+                    body[grounded] = foot + apart * np.minimum(1.0, room / np.maximum(far, 1e-9))
+                steps = np.concatenate([np.zeros((1, 2)), body * dts])
                 accum = np.cumsum(steps, axis=0)
                 w_hips[:, 0] = w_hips[0, 0] + accum[:, 0]
                 w_hips[:, 2] = w_hips[0, 2] + accum[:, 1]
@@ -6166,104 +6147,113 @@ def clean_motion_clip(
     if foot_contact_ik:
         req_slots.extend(["left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg"])
 
-    doc = _load_glb(source)
-    before = motion_quality.evaluate_glb_kinematics(doc, clip_index=clip_index, fps=fps, **rig_kwargs)
-    clip = _SampledClip(doc, clip_index=clip_index, fps=fps, required_slots=req_slots, **rig_kwargs)
-    n_frames = len(clip.times)
-    spikes_fixed = 0
+    before = motion_quality.evaluate_glb_kinematics(_load_glb(source), clip_index=clip_index, fps=fps, **rig_kwargs)
 
-    if n_frames >= 3:
-        dts = np.maximum(np.diff(clip.times), 1e-4)
-        for node_idx, path in list(clip.channels):
-            if path != "rotation":
-                continue
-            qs = _align_quat_hemisphere(clip.track(node_idx, "rotation").copy())
-            modified = False
-            # 1) Detect and interpolate isolated angular-velocity spikes
-            for fi in range(1, n_frames - 1):
-                dot_prev = min(1.0, abs(float(np.dot(qs[fi], qs[fi - 1]))))
-                dot_next = min(1.0, abs(float(np.dot(qs[fi + 1], qs[fi]))))
-                v_prev = math.degrees(2.0 * math.acos(dot_prev)) / float(dts[fi - 1])
-                v_next = math.degrees(2.0 * math.acos(dot_next)) / float(dts[fi])
-                if v_prev > max_angular_vel_deg_s and v_next > max_angular_vel_deg_s:
-                    qs[fi] = _quat_slerp(qs[fi - 1], qs[fi + 1], 0.5)
-                    spikes_fixed += 1
+    def attempt(smooth_legs: bool, lock: bool) -> tuple[bytes, dict[str, Any]]:
+        clip = _SampledClip(_load_glb(source), clip_index=clip_index, fps=fps, required_slots=req_slots, **rig_kwargs)
+        n_frames = len(clip.times)
+        spikes_fixed = 0
+        legs = {clip.rig[k] for k in ("hips", *(f"{side}_{part}" for side in ("left", "right")
+                                                for part in ("upper_leg", "lower_leg", "foot"))) if k in clip.rig}
+
+        if n_frames >= 3:
+            dts = np.maximum(np.diff(clip.times), 1e-4)
+            for node_idx, path in list(clip.channels):
+                if path != "rotation":
+                    continue
+                qs = _align_quat_hemisphere(clip.track(node_idx, "rotation").copy())
+                modified = False
+                # 1) A frame that jumps away and back lies further from its neighbours than they from each other. A fast
+                # movement passes through it and stays as it is.
+                def turn(one: int, other: int) -> float:
+                    return math.degrees(2.0 * math.acos(min(1.0, abs(float(np.dot(qs[one], qs[other]))))))
+
+                for fi in range(1, n_frames - 1):
+                    to, on = turn(fi - 1, fi), turn(fi, fi + 1)
+                    fast = min(to / float(dts[fi - 1]), on / float(dts[fi])) > max_angular_vel_deg_s
+                    if fast and turn(fi - 1, fi + 1) < min(to, on):
+                        qs[fi] = _quat_slerp(qs[fi - 1], qs[fi + 1], 0.5)
+                        spikes_fixed += 1
+                        modified = True
+                # 2) Gentle binomial smoothing window when requested
+                passes = max(0, (int(smooth_window) - 1) // 2) if smooth_legs or node_idx not in legs else 0
+                if passes > 0:
+                    sm = qs.copy()
+                    for _ in range(passes):
+                        nxt = sm.copy()
+                        for fi in range(1, n_frames - 1):
+                            mid = _quat_slerp(sm[fi - 1], sm[fi + 1], 0.5)
+                            nxt[fi] = _quat_slerp(sm[fi], mid, 0.35)
+                        sm = nxt
+                    qs = _align_quat_hemisphere(sm)
                     modified = True
-            # 2) Gentle binomial smoothing window when requested
-            passes = max(0, (int(smooth_window) - 1) // 2)
-            if passes > 0:
-                sm = qs.copy()
-                for _ in range(passes):
-                    nxt = sm.copy()
-                    for fi in range(1, n_frames - 1):
-                        mid = _quat_slerp(sm[fi - 1], sm[fi + 1], 0.5)
-                        nxt[fi] = _quat_slerp(sm[fi], mid, 0.35)
-                    sm = nxt
-                qs = _align_quat_hemisphere(sm)
-                modified = True
-            if modified:
-                clip.set_track(node_idx, "rotation", qs)
+                if modified:
+                    clip.set_track(node_idx, "rotation", qs)
 
-    # 3) Root mode normalization + ground floor clamp + analytical 2-bone foot-contact IK
-    contacts_locked = 0
-    hips = clip.rig["hips"]
-    if n_frames >= 2:
-        if root_motion_mode == "in_place" and (hips, "translation") in clip.channels:
-            ht = clip.track(hips, "translation").copy()
-            ht[:, 0] = ht[0, 0]
-            ht[:, 2] = ht[0, 2]
-            clip.set_track(hips, "translation", ht)
+        # 3) Root mode normalization + ground floor clamp + analytical 2-bone foot-contact IK
+        contacts_locked = 0
+        hips = clip.rig["hips"]
+        if n_frames >= 2:
+            if root_motion_mode == "in_place" and (hips, "translation") in clip.channels:
+                ht = clip.track(hips, "translation").copy()
+                ht[:, 0] = ht[0, 0]
+                ht[:, 2] = ht[0, 2]
+                clip.set_track(hips, "translation", ht)
 
-        world = clip.world()
-        positions = _positions(clip, world)
-        foot_keys = [k for k in ("left_foot", "right_foot", "left_toes", "right_toes") if k in clip.rig]
-        rest_floor = min(float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys)
-        min_y = np.min(np.stack([world[clip.rig[k]][:, 1, 3] for k in foot_keys], axis=0), axis=0)
-        pen_lift = np.maximum(0.0, rest_floor - min_y)
-        if np.any(pen_lift > 1e-4):
-            lift_w = np.zeros((n_frames, 3), dtype=np.float64)
-            lift_w[:, 1] = pen_lift
-            p = clip.parents.get(hips)
-            if p is not None:
-                lift_local = (np.linalg.pinv(world[p][:, :3, :3]) @ lift_w[:, :, None])[:, :, 0]
-            else:
-                lift_local = lift_w
-            clip.set_track(hips, "translation", clip.track(hips, "translation") + lift_local)
-
-        if foot_contact_ik:
             world = clip.world()
             positions = _positions(clip, world)
-            detected = _detect_contacts(clip, positions)
-            contacts_locked = _apply_foot_contact_ik(
-                clip,
-                detected,
-                root_motion_mode=root_motion_mode,
-                blend=1.0,
-                stabilize_ankle=True,
+            foot_keys = [k for k in ("left_foot", "right_foot", "left_toes", "right_toes") if k in clip.rig]
+            rest_floor = min(float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys)
+            min_y = np.min(np.stack([world[clip.rig[k]][:, 1, 3] for k in foot_keys], axis=0), axis=0)
+            pen_lift = np.maximum(0.0, rest_floor - min_y)
+            if np.any(pen_lift > 1e-4):
+                lift_w = np.zeros((n_frames, 3), dtype=np.float64)
+                lift_w[:, 1] = pen_lift
+                p = clip.parents.get(hips)
+                if p is not None:
+                    lift_local = (np.linalg.pinv(world[p][:, :3, :3]) @ lift_w[:, :, None])[:, :, 0]
+                else:
+                    lift_local = lift_w
+                clip.set_track(hips, "translation", clip.track(hips, "translation") + lift_local)
+
+            if lock:
+                world = clip.world()
+                positions = _positions(clip, world)
+                detected = _detect_contacts(clip, positions)
+                contacts_locked = _apply_foot_contact_ik(
+                    clip,
+                    detected,
+                    blend=1.0,
+                    stabilize_ankle=True,
+                )
+
+        cleaned = clip.bake()
+        if loop_blend_frames > 0:
+            cleaned = trim_and_loop_motion(
+                cleaned,
+                clip_index=clip_index,
+                start_frame=0,
+                end_frame=None,
+                loop_blend_frames=loop_blend_frames,
+                preserve_root_motion=(root_motion_mode in ("world", "root_motion")),
+                **rig_kwargs,
             )
+        return cleaned, {
+            "before": before,
+            "after": motion_quality.evaluate_glb_kinematics(cleaned, clip_index=clip_index, fps=fps, **rig_kwargs),
+            "spikesFixed": spikes_fixed,
+            "footContactsLocked": contacts_locked,
+            "rootMotionMode": root_motion_mode,
+        }
 
-    cleaned = clip.bake()
-    if loop_blend_frames > 0:
-        cleaned = trim_and_loop_motion(
-            cleaned,
-            clip_index=clip_index,
-            start_frame=0,
-            end_frame=None,
-            loop_blend_frames=loop_blend_frames,
-            preserve_root_motion=(root_motion_mode in ("world", "root_motion")),
-            **rig_kwargs,
-        )
-    after = motion_quality.evaluate_glb_kinematics(cleaned, clip_index=clip_index, fps=fps, **rig_kwargs)
-    return cleaned, {
-        "before": before,
-        "after": after,
-        "spikesFixed": spikes_fixed,
-        "footContactsLocked": contacts_locked,
-        "rootMotionMode": root_motion_mode,
-    }
+    # Smoothing the legs or locking a foot can make the feet slide more than they did: then the legs stay as they were.
+    tried = []
+    for smooth_legs, lock in dict.fromkeys(((True, foot_contact_ik), (False, foot_contact_ik), (False, False))):
+        tried.append(attempt(smooth_legs, lock))
+        if tried[-1][1]["after"]["totalFootSlipMeters"] <= before["totalFootSlipMeters"]:
+            return tried[-1]
+    return min(tried, key=lambda result: result[1]["after"]["totalFootSlipMeters"])
 
-
-Retarget_motion = retarget_motion
 
 __all__ = [
     "HAND_POSE_PRESETS",

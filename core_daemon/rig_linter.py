@@ -3,7 +3,7 @@
 Uses explicit rig-map bone sets to check:
   1. Cross-region skinning weight bleed (arm/hand bones bleeding onto lower-body bones)
   2. Unskinned root meshes (reported for inspection, never deleted by name)
-  3. Ground-contact errors (floating or sinking feet across animation frames)
+  3. Feet that slide or sink, and joints that flip from one frame to the next
   4. Weapon-to-torso clipping collisions across frames
   5. A-pose vs T-pose rest-arm slope from the mapped upper-arm bone
 """
@@ -43,17 +43,6 @@ _LOWER_BLEED_SLOTS: tuple[str, ...] = (
     "right_toes",
 )
 
-_FOOT_AUDIT_SLOTS: tuple[str, ...] = (
-    "left_foot",
-    "right_foot",
-    "left_toes",
-    "right_toes",
-    "left_front_paw",
-    "right_front_paw",
-    "left_hind_paw",
-    "right_hind_paw",
-)
-
 _SPINE_AUDIT_SLOTS: tuple[str, ...] = ("spine", "chest", "upper_chest")
 
 
@@ -80,7 +69,6 @@ def _resolve_rig_sets(
             "armBones": [],
             "lowerBones": [],
             "fallbackLowerBone": None,
-            "footBones": [],
             "spineBones": [],
         }
 
@@ -107,7 +95,6 @@ def _resolve_rig_sets(
     arm_bones = [bn for s in _ARM_BLEED_SLOTS if (bn := _bname(s))]
     lower_bones = [bn for s in _LOWER_BLEED_SLOTS if (bn := _bname(s))]
     fallback_lower = _bname("hips") or _bname("left_upper_leg") or _bname("right_upper_leg")
-    foot_bones = [bn for s in _FOOT_AUDIT_SLOTS if (bn := _bname(s))]
     spine_bones = [bn for s in _SPINE_AUDIT_SLOTS if (bn := _bname(s))]
 
     return {
@@ -120,7 +107,6 @@ def _resolve_rig_sets(
         "armBones": arm_bones,
         "lowerBones": lower_bones,
         "fallbackLowerBone": fallback_lower,
-        "footBones": foot_bones,
         "spineBones": spine_bones,
     }
 
@@ -136,7 +122,7 @@ rig_sets = cfg.get("rigSets") or {}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
-bpy.ops.import_scene.gltf(filepath=cfg["glbPath"])
+bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
 
 armatures = [o for o in scene.objects if o.type == "ARMATURE"]
 meshes = [o for o in scene.objects if o.type == "MESH"]
@@ -147,13 +133,13 @@ helper_meshes = [
     o.name for o in unskinned_meshes
     if o.parent is None and skinned_meshes
 ]
-attached_weapons = [o for o in unskinned_meshes if o.parent is not None and o.parent_type == "BONE"]
+# What hangs on the trunk itself lies against it.
+trunk = {*(rig_sets.get("spineBones") or []), rig_sets.get("hipsBone")}
+attached_weapons = [o for o in unskinned_meshes if o.parent is not None and o.parent_type == "BONE" and o.parent_bone not in trunk]
 
 issues = []
-score = 100
 
 if helper_meshes:
-    score -= 10
     issues.append({
         "severity": "warning",
         "code": "STRAY_HELPER_MESH",
@@ -165,7 +151,6 @@ bone_names = [b.name for b in armatures[0].data.bones] if armatures else []
 is_humanoid_rig = bool(armatures and rig_sets.get("isHumanoid"))
 if not armatures:
     skeleton_kind = "none"
-    score -= 35
     issues.append({
         "severity": "error",
         "code": "NO_ARMATURE",
@@ -175,12 +160,14 @@ if not armatures:
 else:
     skeleton_kind = f"{rig_sets.get('skeletonKind') or 'unknown'} ({len(bone_names)} 骨)"
 
-# Measure skinned character body height and ground Z at frame 0
+# The body's height and where it stands, as it was modelled: a motion may begin lying down or in the air.
 start_f, end_f = 0, 0
 if bpy.data.actions:
     fr = bpy.data.actions[0].frame_range
     start_f = int(round(fr[0]))
     end_f = max(start_f, int(round(fr[1])))
+for arm in armatures:
+    arm.data.pose_position = "REST"
 scene.frame_set(start_f)
 deps = bpy.context.evaluated_depsgraph_get()
 
@@ -197,16 +184,18 @@ for obj in body_targets:
         xs.append(wp.x)
     ev.to_mesh_clear()
 
+for arm in armatures:
+    arm.data.pose_position = "POSE"
+
 min_z = min(zs) if zs else 0.0
 max_z = max(zs) if zs else 1.8
 char_h = max(0.05, max_z - min_z)
 
 if abs(min_z) > 0.05 * char_h:
-    score -= 8
     issues.append({
         "severity": "warning",
         "code": "GROUND_OFFSET",
-        "message": f"角色脚底未对齐地面（初始偏移 {min_z:+.3f}m），建议归零接地",
+        "message": f"角色脚底未对齐地面（偏移 {min_z:+.3f}m），建议归零接地",
         "autoFixable": True,
     })
 
@@ -257,8 +246,6 @@ if armatures and arm_bone_set and lower_bone_set:
                     bleed_bones.add(bn)
 
 if bleed_verts > 0:
-    penalty = min(30, 10 + bleed_verts // 40)
-    score -= penalty
     issues.append({
         "severity": "error" if bleed_verts > 50 else "warning",
         "code": "SKIRT_ARM_WEIGHT_BLEED",
@@ -266,30 +253,16 @@ if bleed_verts > 0:
         "autoFixable": True,
     })
 
-# 3) Per-frame animation audit: foot grounding stability + weapon-torso clipping using rig-map bones
-max_foot_drift = 0.0
-foot_drift_frames = []
+# 3) Every frame: does a held object go through the trunk
 weapon_clip_frames = []
 sample_frames = []
-foot_name_set = set(rig_sets.get("footBones") or [])
 spine_name_set = set(rig_sets.get("spineBones") or [])
 if armatures and end_f > start_f:
     arm = armatures[0]
-    foot_bones = [pb for pb in arm.pose.bones if pb.name in foot_name_set]
     sample_frames = list(range(start_f, end_f + 1))
-    base_min_foot_z = None
     spine_bones = [pb for pb in arm.pose.bones if pb.name in spine_name_set]
     for f in sample_frames:
         scene.frame_set(f)
-        if foot_bones:
-            fz = min((arm.matrix_world @ pb.head).z for pb in foot_bones)
-            if base_min_foot_z is None:
-                base_min_foot_z = fz
-            drift = abs(fz - base_min_foot_z)
-            if drift > max_foot_drift:
-                max_foot_drift = drift
-            if drift > 0.035 * char_h:
-                foot_drift_frames.append(f)
         if attached_weapons and spine_bones:
             torso_pts = [arm.matrix_world @ pb.head for pb in spine_bones]
             torso_r = 0.085 * char_h
@@ -312,15 +285,6 @@ if armatures and end_f > start_f:
             if clipped:
                 weapon_clip_frames.append(f)
 
-if foot_drift_frames:
-    score -= min(18, 6 + len(foot_drift_frames) * 2)
-    issues.append({
-        "severity": "warning",
-        "code": "FOOT_FLOAT_OR_SINK",
-        "message": f"检测到 {len(foot_drift_frames)} 帧脚底浮空或穿地（最大偏移 {max_foot_drift / char_h * 100:.1f}% 身高，如 F{foot_drift_frames[0]}）",
-        "autoFixable": True,
-    })
-
 weapon_local_bounds = []
 for w in attached_weapons:
     bb = [Vector(c) for c in w.bound_box]
@@ -338,19 +302,17 @@ for w in attached_weapons:
         })
 
 if weapon_clip_frames:
-    score -= min(20, 8 + len(weapon_clip_frames) * 3)
     issues.append({
-        "severity": "warning",
+        "severity": "error",
         "code": "WEAPON_TORSO_CLIP",
+        "frames": weapon_clip_frames[:32],
         "message": f"检测到武器杆身在 {len(weapon_clip_frames)} 帧接近/穿插躯干（如 F{weapon_clip_frames[0]}），建议调整握姿或 IK 目标",
         "autoFixable": bool(weapon_local_bounds),
     })
 
-score = max(0, min(100, int(score)))
 report = {
     "ok": True,
-    "healthScore": score,
-    "pass": score >= 80 and not any(i["severity"] == "error" for i in issues),
+    "pass": not any(i["severity"] == "error" for i in issues),
     "skeletonKind": skeleton_kind,
     "rigType": rig_sets.get("rigType") or "unknown",
     "isHumanoid": is_humanoid_rig,
@@ -365,8 +327,6 @@ report = {
     "strayHelperMeshes": helper_meshes,
     "attachedWeapons": [w.name for w in attached_weapons],
     "weaponLocalBounds": weapon_local_bounds,
-    "maxFootDriftRatio": round(max_foot_drift / max(char_h, 1e-4), 4),
-    "footDriftFrames": foot_drift_frames[:8],
     "weaponClipFrames": weapon_clip_frames[:8],
     "issues": issues,
 }
@@ -384,7 +344,7 @@ rig_sets = cfg.get("rigSets") or {}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.fps = int(cfg.get("fps", 30))
-bpy.ops.import_scene.gltf(filepath=cfg["glbPath"])
+bpy.ops.import_scene.gltf(filepath=cfg["glbPath"], disable_bone_shape=True)
 
 armatures = [o for o in scene.objects if o.type == "ARMATURE"]
 meshes = [o for o in list(scene.objects) if o.type == "MESH"]
@@ -496,55 +456,29 @@ def _augment_with_kinematics(
     if int(kin.get("frameCount") or 0) < 2:
         return report
 
-    issues = list(report.get("issues") or [])
-    score = int(report.get("healthScore", 100))
-
-    max_skate = float(kin.get("maxFootSkatingMps") or 0.0)
-    total_slip = float(kin.get("totalFootSlipMeters") or 0.0)
-    skate_frames = list(kin.get("skatingFrames") or [])
-    if max_skate > 0.35 and total_slip > 0.08 and skate_frames:
-        score -= min(14, 4 + len(skate_frames))
-        issues.append({
-            "severity": "warning",
-            "code": "FOOT_SKATING",
-            "message": f"检测到足部滑步（峰值 {max_skate:.2f} m/s，累计滑移 {total_slip:.2f} m，如 F{skate_frames[0]}）",
-            "frames": skate_frames[:8],
-            "autoFixable": True,
-        })
-
-    max_pen = float(kin.get("maxGroundPenetrationMeters") or 0.0)
-    pen_frames = list(kin.get("penetrationFrames") or [])
-    if max_pen > 0.035 and pen_frames:
-        score -= min(14, 4 + len(pen_frames))
-        issues.append({
-            "severity": "warning",
-            "code": "GROUND_PENETRATION",
-            "message": f"检测到脚底穿地（最大深度 {max_pen * 100:.1f} cm，共 {len(pen_frames)} 帧，如 F{pen_frames[0]}）",
-            "frames": pen_frames[:8],
-            "autoFixable": True,
-        })
-
-    max_ang = float(kin.get("maxAngularVelocityDegPerSec") or 0.0)
-    spike_frames = list(kin.get("angularSpikeFrames") or [])
-    if max_ang > 900.0 and len(spike_frames) >= 2:
-        score -= min(12, 4 + len(spike_frames))
-        worst = kin.get("worstJoint") or "unknown"
-        issues.append({
-            "severity": "warning",
-            "code": "ANGULAR_VELOCITY_SPIKE",
-            "message": f"检测到关节角速度突跳（{worst} 峰值 {max_ang:.0f}°/s，如 F{spike_frames[0]}）",
-            "frames": spike_frames[:8],
-            "autoFixable": True,
-        })
-
-    report["issues"] = issues
-    report["skatingFrames"] = skate_frames[:8]
-    report["penetrationFrames"] = pen_frames[:8]
-    report["angularSpikeFrames"] = spike_frames[:8]
-    if issues != (report.get("issues") or []) or score != int(report.get("healthScore", 100)):
-        report["healthScore"] = max(0, min(100, score))
-        report["pass"] = report["healthScore"] >= 80 and not any(i.get("severity") == "error" for i in issues)
+    report["issues"] = [*(report.get("issues") or []), *motion_issues(kin)]
+    report["pass"] = not any(i["severity"] == "error" for i in report["issues"])
     return report
+
+
+def motion_issues(kin: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the measurements of motion_quality say is wrong with a motion."""
+    issues = []
+
+    def add(code: str, frames: list[int], message: str) -> None:
+        issues.append({"severity": "error", "code": code, "message": message, "frames": frames, "autoFixable": True})
+
+    if frames := kin["skatingFrames"]:
+        add("FOOT_SKATING", frames, tr("踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）", speed=f"{kin['maxFootSkatingMps']:.2f}",
+                                       slip=f"{kin['totalFootSlipMeters']:.2f}", frame=frames[0]))
+    if kin["maxGroundPenetrationMeters"] > 0.035:
+        frames = kin["penetrationFrames"]
+        add("GROUND_PENETRATION", frames, tr("脚低于地面（最深 {n} 厘米，共 {count} 帧，从第 {frame} 帧起）", n=f"{kin['maxGroundPenetrationMeters'] * 100:.1f}",
+                                             count=kin["penetrationFrameCount"], frame=frames[0]))
+    if frames := kin["angularSpikeFrames"]:
+        add("ANGULAR_VELOCITY_SPIKE", frames, tr("关节在一帧里突然转动（{joint} 最快每秒 {speed}°，第 {frame} 帧）", joint=kin["worstJoint"],
+                                                 speed=f"{kin['maxAngularVelocityDegPerSec']:.0f}", frame=frames[0]))
+    return issues
 
 
 def diagnose_asset(

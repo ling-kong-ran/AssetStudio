@@ -11,10 +11,10 @@ test("动作库是空的也能看到人偶走路，内置动作可以筛选和�
   await page.goto("/");
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
   expect((await sample).status()).toBe(200);
-  await expect(page.locator(".mo-empty")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator(".mo-empty")).toHaveCount(0);
 
   const library = page.locator(".mo-lib");
-  await expect(library.locator(".mo-lib-builtin")).toContainText("内置动作");
+  await expect(library.locator(".mo-lib-builtin").first()).toContainText("内置动作");
   const rows = library.locator(".mo-lib-row");
   const all = await rows.count();
   expect(all).toBeGreaterThan(10);
@@ -41,7 +41,7 @@ test("没登录也能把内置动作加入动作库", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
   await rows.first().hover();
   await rows.first().getByRole("button", { name: "删除此动作" }).click();
-  await expect(rows).toHaveCount(1, { timeout: 60_000 });
+  await expect(rows).toHaveCount(1);
 });
 
 test("播放动作时，浏览器每一帧最多画一次舞台", async ({ page }) => {

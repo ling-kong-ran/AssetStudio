@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "快速刺拳突擊",
+      "description": "乾脆利落的試探性快速前手刺拳與迅速回防護頜",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "近戰格鬥",
+        "刺拳",
+        "快拳",
+        "拳擊",
+        "格鬥",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Schneller Jab",
       "description": "Schneller, präziser Führhand-Jab mit rascher Rückkehr in die Kinndeckung.",

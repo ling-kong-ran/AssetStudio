@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "敏捷慢跑循環",
+      "description": "流暢敏捷的前傾慢跑循環，步幅協調且落地彈性自然",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "奔跑",
+        "跑步",
+        "慢跑",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Jogging-Schleife",
       "description": "Flüssiger, agiler Jogging-Loop mit leichter Vorlage, gleichmäßiger Schrittlänge und federndem Aufsetzen",

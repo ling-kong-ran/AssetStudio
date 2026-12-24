@@ -682,18 +682,6 @@ _BACKENDS: dict[str, VideoMocapBackend] = {
 }
 
 
-def register_backend(backend: VideoMocapBackend) -> None:
-    _BACKENDS[backend.id] = backend
-
-
-def unregister_backend(backend_id: str) -> None:
-    _BACKENDS.pop(backend_id, None)
-
-
-def get_backend(backend_id: str) -> VideoMocapBackend | None:
-    return _BACKENDS.get(backend_id)
-
-
 def list_backends() -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for bid, backend in _BACKENDS.items():

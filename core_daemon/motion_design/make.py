@@ -1,0 +1,118 @@
+"""A motion design as something to look at and as an entry of the library."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .. import designing, motion_doc, motion_edit, planner, production
+from ..i18n import tr
+from ..store import Problem, inspect_glb_bytes_meta
+from . import clips as library
+from . import design as planning
+from . import look, measure
+from .rig import FPS, STANDARD, Motion, write_clip
+from .schema import problems
+from .solve import Solved, solve
+
+SHOWN = 8  # pictures of a motion with fewer beats
+KIND = "motion_design"  # what made an asset that carries its design
+
+
+def checked(design: Any, sources: dict[str, library.Source], store: Any) -> tuple[Solved, list[measure.Finding]]:
+    """The design as a motion, and what the measurements say. `sources`: its clips beside those that ship with the app. A design that breaks the format is refused with every place."""
+    clips = library.open_all(store, design, sources)
+    wrong = problems(design, {name: {"seconds": (clip["motion"].frames - 1) / FPS, "loop": clip["loop"]} for name, clip in clips.items()})
+    if wrong:
+        raise Problem(422, tr("动作方案不符合格式：{problem}", problem="；".join(map(str, wrong[:20]))), code="MOTION_DESIGN")
+    solved = solve(design, clips)
+    return solved, measure.findings(design, solved)
+
+
+def moments(design: dict | None, motion: Motion) -> list[tuple[float, str]]:
+    """The beats, and between them further moments where the gaps are widest."""
+    end = (motion.frames - 1) / FPS
+    rows = {round(min(beat["t"], end), 3): beat["name"] for beat in (design or {}).get("beats") or []}
+    for edge in (0.0, round(end, 3)):
+        rows.setdefault(edge, "")
+    while len(rows) < min(SHOWN, motion.frames):
+        times = sorted(rows)
+        wide, at = max((b - a, a) for a, b in zip(times, times[1:]))
+        if wide < 2 / FPS:
+            break
+        rows[round(at + wide / 2, 3)] = ""
+    return sorted(rows.items())
+
+
+def pictures(design: dict | None, solved_or_motion: Solved | Motion, folder: Path, name: str) -> dict[str, Any]:
+    """The motion as a film, its moments one by one for the model, and all of them on one sheet for a person."""
+    solved = solved_or_motion if isinstance(solved_or_motion, Solved) else None
+    motion = solved.motion if solved else solved_or_motion
+    rods = look.lines(design, solved) if solved else None
+    times = moments(design, motion)
+    rows = []
+    for i, ((seconds, said), image) in enumerate(zip(times, look.moments(motion, [at for at, _ in times], rods=rods))):
+        path = folder / f"{name}_{i:02d}.png"
+        image.save(path)
+        rows.append({"seconds": seconds, "name": said, "path": str(path)})
+    film, sheet = folder / f"{name}.webp", folder / f"{name}_sheet.png"
+    film.write_bytes(look.film(motion, rods=rods))
+    sheet.write_bytes(designing.sheet([designing.Picture(f"{row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes()) for row in rows]))
+    return {"filmPath": str(film), "sheetPath": str(sheet), "moments": rows, "seconds": round((motion.frames - 1) / FPS, 2)}
+
+
+def from_words(store: Any, prompt: str, *, in_place: bool = False) -> dict[str, Any]:
+    """A new motion in one go: designed, looked at once by the model, and measured."""
+    made = planning.plan(store, prompt)
+    solved, found = checked(made["design"], {}, store)
+    with tempfile.TemporaryDirectory(prefix="motion_") as folder:
+        shown = pictures(made["design"], solved, Path(folder), "motion")
+        looked = planning.plan(
+            store, prompt, previous=made["design"], change=planning.LOOK, looking=True, found=[str(one) for one in found],
+            pictures=[designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes()) for row in shown["moments"]])
+    if not looked["kept"]:
+        made = {**looked, "name": made["name"]}
+    if in_place:
+        made["design"] = {**made["design"], "inPlace": True}
+    solved, found = checked(made["design"], {}, store)
+    return {**made, "solved": solved, "found": found}
+
+
+def operation(design: dict[str, Any], sources: dict[str, library.Source], *, prompt: str, title: str, **more: Any) -> dict[str, Any]:
+    """The record of a designed motion, from which a later change goes on."""
+    return {"kind": KIND, "prompt": prompt, "title": title, "design": design, "clips": library.used(design, sources), "loop": design["loop"], **more}
+
+
+def save(store: Any, design: dict[str, Any], sources: dict[str, library.Source], *, solved: Solved, name: str, category: str | None,
+         prompt: str = "", model_id: str | None = None, parent_id: str | None = None, made_by: dict[str, Any] | None = None,
+         source: str = "motion") -> dict[str, Any]:
+    """The motion in the library, on the skeleton of `model_id` when there is one. It carries its design, so that a later
+    change goes on from there."""
+    made = operation(design, sources, prompt=prompt, title=name, **({"modelId": model_id} if model_id else {}), **(made_by or {}))
+    data = write_clip(solved.motion, name)
+    standard, own_name = STANDARD, name
+    if model_id:
+        target = store.asset(model_id)
+        # Hips and feet fit the proportions of the character, arms keep clear of its body.
+        with store.open_asset_path(model_id) as path:
+            data = motion_edit.retarget_motion(data, path, store=store, target_asset_id=model_id, source_skeleton_standard=STANDARD)
+        standard, own_name = target.get("skeletonStandard"), planner.sanitize_name(f"{Path(target['name']).stem[:32]}_{name}", name, max_len=60)
+    origins = store.combined_origin_presets(model_id, *(row["assetId"] for row in made["clips"].values() if "assetId" in row))
+    record = store.import_bytes(
+        data, f"{own_name}.glb", source=source, parent_id=parent_id or model_id, operation=made,
+        category="character_anim" if inspect_glb_bytes_meta(data)["mesh_count"] else "motion_clip", origin_presets=origins or None,
+        skeleton_standard=standard, motion_category=category)
+    motion_doc.copy_rig_profile(store, model_id, record["id"])
+    return record
+
+
+def of_asset(store: Any, ident: str) -> dict[str, Any] | None:
+    """The design an asset was made from, with its clips; None for one that was not designed."""
+    made = store.operation(ident)
+    return made if isinstance(made, dict) and made.get("kind") == KIND else None
+
+
+def filmed(store: Any, video: Path, name: str) -> dict[str, Any]:
+    """The movement of the person in a video as a clip of the library."""
+    return production.import_video_motion(store, video, name=planner.sanitize_name(name, "video_motion", max_len=60), foot_lock=True)

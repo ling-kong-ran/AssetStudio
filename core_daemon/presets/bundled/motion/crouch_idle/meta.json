@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "蹲姿警戒待機",
+      "description": "壓低重心的掩體蹲姿戒備待機循環，適合潛行與伏擊狀態",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "下蹲",
+        "蹲姿",
+        "潛行待機",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Geduckter Wach-Idle",
       "description": "Geduckte Wachsamkeits-Idle-Schleife hinter Deckung mit tiefem Schwerpunkt, für Schleich- und Hinterhaltsszenen.",

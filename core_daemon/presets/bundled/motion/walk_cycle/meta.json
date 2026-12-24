@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "自然行走循環",
+      "description": "真實動捕標準步行循環，骨盆扭轉、擺臂與腳掌滾轉自然貼地",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "行走",
+        "走路",
+        "步態",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Geh-Loop",
       "description": "Motion-Capture-Standard-Geh-Loop mit natürlicher Beckendrehung, Armschwung und sauberem Abrollen der Füße",

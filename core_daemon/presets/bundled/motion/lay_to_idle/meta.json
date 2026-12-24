@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "躺地起身恢復站立",
+      "description": "從仰臥倒地狀態撐地翻身順暢站起的起身/復活演出",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "互動演繹",
+        "起身",
+        "爬起",
+        "復活",
+        "醒來",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Vom Boden aufstehen",
       "description": "Stützt sich aus der Rückenlage ab, dreht sich um und steht flüssig auf. Für Aufsteh- oder Wiederbelebungsszenen.",

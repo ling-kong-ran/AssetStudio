@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "前滾翻戰術閃避",
+      "description": "真實動捕抱團肩滾翻閃避並順勢起身回防，無四肢穿模",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "閃避受擊",
+        "翻滾",
+        "前滾翻",
+        "閃避",
+        "戰術",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Taktische Vorwärtsrolle",
       "description": "Motion-Capture-Ausweichrolle über die Schulter mit flüssigem Aufstehen in die Deckung, ohne Gliedmaßen-Clipping",

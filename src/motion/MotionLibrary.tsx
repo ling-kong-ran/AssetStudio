@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Footprints, Hand, MoveUp, PersonStanding, Plus, Search, Sparkle, Swords, Trash2, Wind, X } from "lucide-react";
 import { contentIncludes, formatNumber, useT } from "../i18n";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import type { ProductionAsset } from "../useProduction";
-import { presetDescription, presetName, presetTagLabels } from "../presets";
+import { PresetMeter, PresetPrice, presetBlockLabel, presetDescription, presetName, presetStateHint, presetTagLabels } from "../presets";
 import { classifyMotion, motionTitle, type MotionCategoryFilter, type MotionGlyph, type MotionPreset } from "./model";
 
 const GLYPHS: Record<MotionGlyph, typeof Footprints> = {
@@ -29,15 +29,18 @@ function matchesPreset(preset: MotionPreset, query: string): boolean {
 /**
  * Motion library (drawer): search, category chips with counts, one row per motion. A row previews on click,
  * drags into the director, adds to the splice queue or deletes from its hover actions, and has a context menu.
- * Below the user's own motions come the ones that ship with the app: a click previews, + puts a copy in the library.
+ * Below the user's own motions come the ones that ship with the app and those of the cloud: a click previews, + puts a
+ * copy in the library. What keeps the account from using one is written on its row.
  */
 export default function MotionLibrary({
   assets,
-  builtin,
+  presets,
+  presetError,
   previewed,
   onPreview,
   onAdd,
   adding,
+  fetching,
   query,
   onQuery,
   category,
@@ -50,12 +53,16 @@ export default function MotionLibrary({
   head,
 }: {
   assets: ProductionAsset[];
-  builtin: MotionPreset[];
-  /** The built-in motion on the stage. */
+  presets: MotionPreset[];
+  /** Why the cloud's motions could not be listed. */
+  presetError: string | null;
+  /** The preset on the stage. */
   previewed: string | null;
   onPreview: (preset: MotionPreset) => void;
   onAdd: (preset: MotionPreset) => void;
   adding: boolean;
+  /** The preset being downloaded. */
+  fetching: { id: string; fraction: number } | null;
   query: string;
   onQuery: (query: string) => void;
   category: MotionCategoryFilter;
@@ -73,11 +80,15 @@ export default function MotionLibrary({
   const projectsSnap = useProjects();
   const showProjectName = projectsSnap.selectedProjectId === ALL_PROJECTS_ID;
   const matching = assets.filter((a) => matchesMotion(a, query));
-  const matchingBuiltin = builtin.filter((p) => matchesPreset(p, query));
+  const matchingPresets = presets.filter((p) => matchesPreset(p, query));
   const inCategory = (id: MotionCategoryFilter) => (item: ProductionAsset | MotionPreset) => id === "all" || classifyMotion(item).bucket === id;
-  const count = (id: MotionCategoryFilter) => matching.filter(inCategory(id)).length + matchingBuiltin.filter(inCategory(id)).length;
+  const count = (id: MotionCategoryFilter) => matching.filter(inCategory(id)).length + matchingPresets.filter(inCategory(id)).length;
   const shown = matching.filter(inCategory(category));
-  const shownBuiltin = matchingBuiltin.filter(inCategory(category));
+  const shownPresets = matchingPresets.filter(inCategory(category));
+  const groups: Array<[string, MotionPreset[]]> = [
+    [t("内置动作"), shownPresets.filter((p) => p.bundled)],
+    [t("云端动作"), shownPresets.filter((p) => !p.bundled)],
+  ];
   const cats: Array<[MotionCategoryFilter, string]> = [
     ["all", t("全部")],
     ["locomotion", t("移动")],
@@ -137,35 +148,42 @@ export default function MotionLibrary({
             </div>
           );
         })}
-        {shown.length === 0 && (assets.length === 0 || shownBuiltin.length === 0) && (
+        {shown.length === 0 && (assets.length === 0 || shownPresets.length === 0) && (
           <p className="mo-lib-empty">
             {assets.length || query ? t("没有匹配的动作，试试其他关键词。") : t("动作库还是空的。用文字编排一段动作，或从内置动作里添加。")}
           </p>
         )}
-        {shownBuiltin.length > 0 && (
-          <div className="mo-lib-head mo-lib-builtin">
-            <span className="t">{t("内置动作")}</span>
-            <span className="count num">{formatNumber(shownBuiltin.length)}</span>
-          </div>
-        )}
-        {shownBuiltin.map((preset) => {
-          const meta = classifyMotion(preset);
-          const Glyph = GLYPHS[meta.glyph];
-          return (
-            <div key={"builtin:" + preset.id} className={"row mo-lib-row" + (preset.id === previewed ? " is-selected" : "")} title={presetDescription(preset)}>
-              <button type="button" className="mo-lib-main" aria-current={preset.id === previewed || undefined} onClick={() => onPreview(preset)}>
-                <Glyph className="i" aria-hidden="true" />
-                <span className="name">{presetName(preset)}</span>
-                <span className="meta">{meta.badge}</span>
-              </button>
-              <span className="trail mo-lib-actions">
-                <button type="button" className="ibtn cmp" disabled={adding} title={t("添加到动作库")} aria-label={t("添加到动作库")} onClick={() => onAdd(preset)}>
-                  <Plus className="i sm" />
-                </button>
-              </span>
+        {groups.map(([label, list]) => list.length > 0 && (
+          <Fragment key={label}>
+            <div className="mo-lib-head mo-lib-builtin">
+              <span className="t">{label}</span>
+              <span className="count num">{formatNumber(list.length)}</span>
             </div>
-          );
-        })}
+            {list.map((preset) => {
+              const meta = classifyMotion(preset);
+              const Glyph = GLYPHS[meta.glyph];
+              const blocked = presetBlockLabel(preset);
+              const hint = presetStateHint(preset);
+              return (
+                <div key={preset.id} className={"row mo-lib-row" + (preset.id === previewed ? " is-selected" : "")} title={[presetDescription(preset), hint].filter(Boolean).join("\n")}>
+                  <button type="button" className="mo-lib-main" aria-current={preset.id === previewed || undefined} onClick={() => onPreview(preset)}>
+                    <Glyph className="i" aria-hidden="true" />
+                    <span className="name">{presetName(preset)}</span>
+                    {fetching?.id === preset.id
+                      ? <PresetMeter fraction={fetching.fraction} />
+                      : <span className="meta">{preset.state === "locked" && preset.access === "credits" ? <PresetPrice price={preset.price} yourPrice={preset.yourPrice} /> : blocked || meta.badge}</span>}
+                  </button>
+                  <span className="trail mo-lib-actions">
+                    <button type="button" className="ibtn cmp" disabled={adding || preset.state === "offline"} title={hint || t("添加到动作库")} aria-label={t("添加到动作库")} onClick={() => onAdd(preset)}>
+                      <Plus className="i sm" />
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
+        {presetError && <p className="mo-hint is-bad" role="alert">{t("云端动作没有读出来：{reason}", { reason: presetError })}</p>}
       </div>
     </div>
   );

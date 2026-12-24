@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "潛行蹲走循環",
+      "description": "低重心彎腰潛行前進步態，輕落步無多餘晃動",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "潛行",
+        "蹲走",
+        "潛伏",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Schleich-Loop",
       "description": "Geduckter Schleichgang mit tiefem Schwerpunkt und leisen Schritten ohne übermäßiges Schwanken.",

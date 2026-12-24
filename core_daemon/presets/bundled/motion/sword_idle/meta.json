@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "持劍戰鬥待機",
+      "description": "右手穩握劍柄、重心下沉的近戰劍士警戒待機循環",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "近戰格鬥",
+        "持劍",
+        "劍待機",
+        "戰鬥待機",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Schwertkampf-Idle",
       "description": "Wachsame Idle-Schleife eines Nahkampf-Schwertkämpfers mit tiefem Schwerpunkt und festem Griff der rechten Hand am Schwertgriff.",

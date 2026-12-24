@@ -7,7 +7,6 @@ import {
   Eye,
   Film,
   FileUp,
-  LayoutGrid,
   Layers,
   Library,
   Link2,
@@ -44,7 +43,7 @@ import { projectDraftKey } from "./projects";
 import { buildMoveToProjectEntry } from "./projectMenu";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
 import type { ActorRole } from "./types";
-import { formatFixed, formatNumber, tc, tRich, useT, type ContentI18n } from "./i18n";
+import { formatFixed, formatNumber, tRich, useT } from "./i18n";
 import Rail, { useRailCollapsed, type RailEntry } from "./shell/Rail";
 import { PlateHead } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
@@ -62,7 +61,7 @@ import {
 } from "./motion/model";
 import MotionLibrary from "./motion/MotionLibrary";
 import { fetchPreset, openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, usePresetList } from "./presets";
-import { ImportPane, TemplatePane, VideoPane, type MotionDrawerId } from "./motion/MotionDrawer";
+import { ImportPane, VideoPane, type MotionDrawerId } from "./motion/MotionDrawer";
 import MotionStage, { DisplayMenu, type CameraView } from "./motion/MotionStage";
 import MotionInspector, { type InspectorTab } from "./motion/MotionInspector";
 import CharacterSetPanel, { useCharacterSet } from "./motion/CharacterSet";
@@ -134,7 +133,7 @@ export default function MotionStudio({
   const [revisions, setRevisions] = useState<AssetRevision[]>([]);
   const [playing, setPlaying] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [clipIndex, setClipIndex] = useState(0);
+  const clipIndex = 0;
   const [scrubTime, setScrubTime] = useState<number | undefined>(undefined);
   const [cameraPreset, setCameraPreset] = useState<{ view: "iso" | "front" | "side" | "back"; seq: number } | null>(
     null,
@@ -142,12 +141,13 @@ export default function MotionStudio({
   const [hideHandlesWhilePlaying, setHideHandlesWhilePlaying] = useState(true);
 
   // Library UI filters
-  const [drawer, setDrawer] = useState<MotionDrawerId | null>(() => (openPresetsReq ? "template" : "library"));
+  const [drawer, setDrawer] = useState<MotionDrawerId | null>("library");
   const [libQuery, setLibQuery] = useState("");
   const [libCat, setLibCat] = useState<MotionCategoryFilter>("all");
-  const { presets, store: presetStore, reload: reloadPresets } = usePresetList<MotionPreset>("/production/presets?family=motion", "/production/presets?family=motion&bundledOnly=true");
-  const [selectedPreset, setSelectedPreset] = useState(() => openPresetsReq?.presetId || "walk_cycle");
-  const [presetFraction, setPresetFraction] = useState<number | null>(null);
+  const { presets, error: presetError, reload: reloadPresets } = usePresetList<MotionPreset>("/production/presets?family=motion", "/production/presets?family=motion&bundledOnly=true");
+  const [fetching, setFetching] = useState<{ id: string; fraction: number } | null>(null);
+  // The preset the settings asked to open: shown as soon as the list has it.
+  const [wantedPreset, setWantedPreset] = useState<string | null>(null);
   const [aiEngines, setAiEngines] = useState<AiEngineStatus | null>(null);
 
   // Viewport preview & rig mapping
@@ -171,7 +171,7 @@ export default function MotionStudio({
   const [liveTime, setLiveTime] = useState(0);
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(36);
-  const [loopBlendFrames, setLoopBlendFrames] = useState(6);
+  const loopBlendFrames = 6;
   const [gizmoEnabled, setGizmoEnabled] = useState(true);
   const [transformMode, setTransformMode] = useState<GizmoTransformMode>("translate");
   const [lockLeftFoot, setLockLeftFoot] = useState(true);
@@ -239,17 +239,22 @@ export default function MotionStudio({
 
   useEffect(() => {
     if (!openPresetsReq) return;
-    setDrawer("template");
-    if (openPresetsReq.presetId) setSelectedPreset(openPresetsReq.presetId);
+    setDrawer("library");
+    setLibQuery("");
+    setLibCat("all");
+    setWantedPreset(openPresetsReq.presetId ?? null);
     reloadPresets();
   }, [openPresetsReq, reloadPresets]);
 
-  useEffect(() => {
-    if (drawer === "template") reloadPresets();
-  }, [drawer, reloadPresets]);
-
   // Another motion was chosen, or a preset just became one of the library's: the stage shows that one.
   useEffect(() => setPreviewPreset(null), [prod.selected]);
+
+  useEffect(() => {
+    const found = presets.find((p) => p.id === wantedPreset);
+    if (!found) return;
+    setPreviewPreset(found);
+    setWantedPreset(null);
+  }, [presets, wantedPreset]);
 
   // Catalogue presets: handle online/subscription states, unlock a credit-priced one, download if needed, then import.
   async function addPreset(preset: MotionPreset) {
@@ -275,15 +280,15 @@ export default function MotionStudio({
         return;
       }
       if (preset.state === "download" && preset.assetId) {
-        setPresetFraction(0);
-        await fetchPreset(preset.assetId, setPresetFraction);
+        setFetching({ id: preset.id, fraction: 0 });
+        await fetchPreset(preset.assetId, (fraction) => setFetching({ id: preset.id, fraction }));
         reloadPresets();
       }
     } catch (err) {
       prod.setError(presetErrorText(err));
       return;
     } finally {
-      setPresetFraction(null);
+      setFetching(null);
     }
     void prod.start(t("生成内置高精度动作"), "/production/motion/preset", jsonPost({ presetId: preset.id, targetModelId: null }));
   }
@@ -957,13 +962,11 @@ export default function MotionStudio({
   const toggleDrawer = (id: MotionDrawerId) => setDrawer((cur) => (cur === id ? null : id));
   const railItems: RailEntry[] = [
     { id: "library", icon: <Library className="i" />, label: t("动作库"), active: drawer === "library", drawer: true, onClick: () => toggleDrawer("library") },
-    { id: "template", icon: <LayoutGrid className="i" />, label: t("模板"), tip: t("内置动作模板"), active: drawer === "template", drawer: true, onClick: () => toggleDrawer("template") },
     { id: "video", icon: <Video className="i" />, label: t("视频动捕"), tip: t("从视频提取动作"), active: drawer === "video", drawer: true, onClick: () => toggleDrawer("video") },
     { id: "import", icon: <FileUp className="i" />, label: t("导入"), tip: t("导入动捕文件"), active: drawer === "import", separated: true, drawer: true, onClick: () => toggleDrawer("import") },
   ];
   const drawerTitle: Record<MotionDrawerId, string> = {
     library: t("动作库"),
-    template: t("模板"),
     video: t("视频动捕"),
     import: t("导入"),
   };
@@ -1056,14 +1059,13 @@ export default function MotionStudio({
   const library = (
     <MotionLibrary
       assets={motionAssets}
-      builtin={presets.filter((p) => p.bundled)}
+      presets={presets}
+      presetError={presetError}
       previewed={previewPreset?.id ?? null}
-      onPreview={(preset) => {
-        setSelectedPreset(preset.id);
-        setPreviewPreset(preset);
-      }}
+      onPreview={setPreviewPreset}
       onAdd={(preset) => void addPreset(preset)}
-      adding={prod.busy || presetFraction !== null}
+      adding={prod.busy || fetching !== null}
+      fetching={fetching}
       query={libQuery}
       onQuery={setLibQuery}
       category={libCat}
@@ -1133,21 +1135,6 @@ export default function MotionStudio({
               closeLabel={t("收起左侧面板")}
             />
             <div className="mo-drawer-body">
-              {drawer === "template" && (
-                <TemplatePane
-                  presets={presets}
-                  store={presetStore}
-                  value={selectedPreset}
-                  onChange={(id) => {
-                    setSelectedPreset(id);
-                    const found = presets.find((p) => p.id === id) ?? null;
-                    setPreviewPreset(found);
-                  }}
-                  busy={prod.busy || presetFraction !== null}
-                  fraction={presetFraction}
-                  onAdd={(preset) => void addPreset(preset)}
-                />
-              )}
               {drawer === "video" && (
                 <VideoPane
                   footLock={footLock}

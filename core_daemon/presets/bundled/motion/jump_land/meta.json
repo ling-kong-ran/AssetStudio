@@ -16,6 +16,19 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "高空落地緩衝",
+      "description": "騰空著地屈膝卸力緩衝並起身站穩的完整落地收勢",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "跳躍",
+        "落地",
+        "緩衝",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Landungsabfederung",
       "description": "Vollständige Landung: Knie beugen zum Abfedern des Aufpralls, dann sicher aufrichten.",

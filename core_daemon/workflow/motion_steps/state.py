@@ -12,7 +12,7 @@ class MotionState(TypedDict, total=False):
     name: str
     motionId: str
     prompt: str
-    provider: str                   # "auto" | "agent_ik" | "local_neural" | "cloud_api"
+    provider: str                   # "auto" | "design" | "local_neural" | "cloud_api"
     style: str | None
     presetId: str
     videoPrompt: str
@@ -41,6 +41,7 @@ class MotionState(TypedDict, total=False):
     retargetOverrides: dict[str, Any]
     fixPlan: dict[str, Any] | None
     repaired: bool                  # the character's rig was repaired once already
+    cleanedAgain: bool              # this very clip was cleaned after an audit, so cleaning cannot answer it any more
     feedback: list[dict[str, Any]]  # notes of the person per frame, kept for the doubt list
     packed: dict[str, Any] | None
     exported: dict[str, Any] | None

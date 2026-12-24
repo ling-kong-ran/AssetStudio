@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "攀爬翻越矮牆",
+      "description": "雙手抓握臺沿發力撐起翻越 1 米高臺的流暢跑酷動作",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "攀爬",
+        "翻越",
+        "爬牆",
+        "跑酷",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Über Kante klettern",
       "description": "Flüssige Parkour-Bewegung: Beide Hände greifen die Kante und drücken den Körper über eine 1 m hohe Mauer.",

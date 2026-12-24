@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "胸口受擊硬直後仰",
+      "description": "胸口遭到命中瞬間的乾脆後仰硬直回饋，適合連擊受擊表現",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "閃避受擊",
+        "受擊",
+        "硬直",
+        "後仰",
+        "挨打",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Brusttreffer-Zurückweichen",
       "description": "Knackiges Zurückweichen im Moment eines Brusttreffers, für Combo-Trefferreaktionen",

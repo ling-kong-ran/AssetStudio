@@ -17,6 +17,20 @@
         "30FPS"
       ]
     },
+    "zh-TW": {
+      "name": "極速衝刺循環",
+      "description": "高爆發大幅前傾衝刺奔跑循環，雙拳握緊高速擺臂推進",
+      "tags": [
+        "CC0動捕",
+        "52骨骼",
+        "基礎移動",
+        "衝刺",
+        "疾跑",
+        "衝鋒",
+        "循環",
+        "30FPS"
+      ]
+    },
     "de": {
       "name": "Sprint-Loop",
       "description": "Explosiver, stark nach vorn gebeugter Sprint-Loop mit geballten Fäusten und schnellem Armschwung.",

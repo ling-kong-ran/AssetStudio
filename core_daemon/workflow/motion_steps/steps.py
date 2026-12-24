@@ -38,7 +38,8 @@ SHEET_COLUMNS = 4
 # Linter codes (core_daemon/rig_linter.py) and the existing step that can answer each of them.
 REPAIRABLE = frozenset({"SKIRT_ARM_WEIGHT_BLEED"})
 CLEAN_FIXABLE = frozenset({"FOOT_SKATING", "GROUND_PENETRATION", "ANGULAR_VELOCITY_SPIKE"})
-RETARGET_FIXABLE = frozenset({"FOOT_FLOAT_OR_SINK", "WEAPON_TORSO_CLIP", "FOOT_SKATING", "GROUND_PENETRATION"})
+# What a retarget answers, and the option that has to be on for it.
+RETARGET_FIXABLE = {"WEAPON_TORSO_CLIP": "antiClip", "FOOT_SKATING": "groundFeet", "GROUND_PENETRATION": "groundFeet"}
 RETARGET_KEYS = (
     "alignRestPose", "groundFeet", "loopBlendFrames", "boneMap", "rigProfile",
     "socketConstraints", "leftHandPose", "rightHandPose", "antiClip",
@@ -93,9 +94,9 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
                 res = motion_t2m.generate_text_motion(req, provider=provider, store=store)
             except motion_t2m.T2MProviderError as exc:
                 raise Problem(exc.status_code, str(exc), code="MOTION_T2M_FAILED") from exc
-            op: dict[str, Any] = {"kind": "motion_text", "prompt": prompt, "provider": res.provider}
-            if res.metadata.get("plan") is not None:
-                op["plan"] = res.metadata["plan"]
+            for problem in res.metadata.get("problems") or []:
+                ctx.log(problem)
+            op: dict[str, Any] = res.metadata.get("operation") or {"kind": "motion_text", "prompt": prompt, "provider": res.provider}
             if res.metadata.get("kinematics") is not None:
                 op["kinematics"] = res.metadata["kinematics"]
             return store.import_bytes(
@@ -332,7 +333,6 @@ def _frame_items(result: dict[str, Any], folder: Path, linter: dict[str, Any]) -
     numbers = _frame_numbers(result, count)
     front, side = _tiles(result["frontSheetPath"], count), _tiles(result["sideSheetPath"], count)
     step = abs(numbers[-1] - numbers[0]) / max(1, count - 1)
-    foot, clip = linter.get("footDriftFrames") or [], linter.get("weaponClipFrames") or []
     items = []
     for i, frame in enumerate(numbers):
         both = Image.new("RGB", (front[i].width + side[i].width, front[i].height))
@@ -340,8 +340,8 @@ def _frame_items(result: dict[str, Any], folder: Path, linter: dict[str, Any]) -
         both.paste(side[i], (front[i].width, 0))
         path = folder / f"frame_{i:02d}.png"
         both.save(path)
-        codes = [code for code, frames in (("FOOT_FLOAT_OR_SINK", foot), ("WEAPON_TORSO_CLIP", clip))
-                 if any(abs(frame - f) <= max(step / 2, 0.5) for f in frames)]
+        codes = [issue["code"] for issue in linter.get("issues") or []
+                 if any(abs(frame - f) <= max(step / 2, 0.5) for f in issue.get("frames") or [])]
         items.append({"id": f"f{i:02d}", "frame": frame, "imagePath": str(path), "issues": codes})
     return items
 
@@ -366,7 +366,7 @@ def audit(state: dict[str, Any]) -> dict[str, Any]:
         **({"warnings": warnings} if warnings else {}),
         "handSheetPath": result.get("handSheetPath"), "frontSheetPath": result["frontSheetPath"],
         "sideSheetPath": result["sideSheetPath"], "startFrame": result.get("startFrame"),
-        "endFrame": result.get("endFrame"), "pass": linter.get("pass"), "healthScore": linter.get("healthScore"),
+        "endFrame": result.get("endFrame"), "pass": linter.get("pass"),
         "issues": linter.get("issues") or [],
     }}
 
@@ -387,21 +387,19 @@ def review_audit(state: dict[str, Any]) -> InterruptRequest:
             "meta": {"frame": frame["frame"], "views": ["front34", "side"], "issues": frame["issues"],
                      **({"note": notes[frame["id"]]} if frame["id"] in notes else {})},
         })
-    score = report.get("healthScore")
     verdict = report.get("pass")
-    summary = (tr("体检 {score} 分，通过", score=score) if verdict else tr("体检 {score} 分，没有通过：{why}", score=score,
-                                                                        why=_issue_text(report))) \
+    summary = (tr("体检通过") if verdict else tr("体检没有通过：{why}", why=_issue_text(report))) \
         if verdict is not None else tr("没有体检结果，请看画面")
     return {
         "kind": "gallery_review", "title": tr("穿模与脚步审阅"), "summary": summary, "items": items,
         "assetId": (state.get("rigged") or {}).get("assetId"), "expiresAt": None,
         "options": [{"action": "approve", "label": tr("通过，入库"), "style": "primary"},
-                    {"action": "revise", "label": tr("返工"), "style": "secondary"},
+                    *([{"action": "revise", "label": tr("返工"), "style": "secondary"}] if plan_fix(state) else []),
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"videoPath": report.get("videoPath"), "handSheetPath": report.get("handSheetPath"),
                  **({"videoError": report.get("videoError")} if report.get("videoError") else {}),
                  **({"warnings": report.get("warnings")} if report.get("warnings") else {}),
-                 "issues": report.get("issues") or [], "healthScore": score, "pass": verdict,
+                 "issues": report.get("issues") or [], "pass": verdict,
                  "round": int(state.get("round") or 0), "retarget": (state.get("rigged") or {}).get("params")},
     }
 
@@ -417,27 +415,19 @@ def plan_fix(state: dict[str, Any]) -> dict[str, Any] | None:
     plan: dict[str, Any] = {}
     if fixable_codes & REPAIRABLE and state.get("modelId") and not state.get("repaired"):
         plan["repair"] = True
-    if fixable_codes & CLEAN_FIXABLE:
+    if fixable_codes & CLEAN_FIXABLE and not state.get("cleanedAgain"):  # what one cleaning left, a second one leaves too
         plan["clean"] = True
-    if fixable_codes & RETARGET_FIXABLE:
-        plan["retarget"] = _flipped_retarget(state)
+    options = retarget_options(state)
+    if off := {RETARGET_FIXABLE[code] for code in fixable_codes & set(RETARGET_FIXABLE) if not options[RETARGET_FIXABLE[code]]}:
+        plan["retarget"] = dict.fromkeys(sorted(off), True)
     return plan or None
-
-
-def _flipped_retarget(state: dict[str, Any]) -> dict[str, Any]:
-    """Foot and clipping faults come from how the rest poses were matched: ground and deflect, and try the other
-    way of matching on every odd attempt."""
-    base = {**RETARGET_DEFAULTS, **(state.get("retarget") or {})}
-    flip = int(state.get("attempt") or 0) % 2 == 1
-    return {"groundFeet": True, "antiClip": True, "alignRestPose": (not base["alignRestPose"]) if flip
-            else base["alignRestPose"]}
 
 
 def judge_audit(state: dict[str, Any]) -> ResumeDecision:
     """Unattended: the linter's verdict decides; a failed one goes to the step that answers its issues, at most
     `maxRework` times."""
     report = state.get("audit") or {}
-    if report.get("pass") is not False:
+    if report.get("pass") is True:
         return {"action": "approve"}
     plan = plan_fix(state)
     if plan and int(state.get("round") or 0) < _max_rework():
@@ -474,6 +464,11 @@ def _clean_edit(raw: Any) -> dict[str, Any]:
         raise Problem(422, str(exc.detail), code="WORKFLOW_BAD_INPUT") from exc
 
 
+def validate_audit(decision: ResumeDecision, state: dict[str, Any]) -> None:
+    if decision["action"] == "revise" and not (decision.get("formValues") or {}).get("fix") and not plan_fix(state):
+        raise Problem(422, tr("体检没有找到能自动修的问题。请在动作工坊里改这段动作，再重新审片"), code="WORKFLOW_BAD_DECISION")
+
+
 def _frame_notes(state: dict[str, Any], decision: ResumeDecision) -> list[dict[str, Any]]:
     found = [{"frame": fid, "note": str(item["note"])} for fid, item in (decision.get("itemDecisions") or {}).items()
              if item.get("note")]
@@ -488,7 +483,7 @@ def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
     notes = [*(state.get("feedback") or []), *_frame_notes(state, decision)]
     if decision.get("action") == "revise" and round_no < _max_rework():
         asked = (decision.get("formValues") or {}).get("fix")
-        fix = _clean_fix(asked) if asked else (plan_fix(state) or {"retarget": _flipped_retarget(state)})
+        fix = _clean_fix(asked) if asked else plan_fix(state)
         overrides = {**(state.get("retargetOverrides") or {}), **fix.get("retarget", {})}
         again = "fix" if fix.get("repair") or fix.get("edit") or fix.get("clean") else "retarget"
         return {
@@ -497,7 +492,7 @@ def apply_audit(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
             "history": [{"node": "audit", "decision": "revise", "route": again}],
         }
     update: dict[str, Any] = {"feedback": notes, "history": [{"node": "audit", "decision": "approve"}]}
-    if report.get("pass") is False or decision.get("action") == "revise":
+    if report.get("pass") is not True or decision.get("action") == "revise":
         _doubts(state, notes, round_no)
         update["passed"] = False
     else:
@@ -526,7 +521,7 @@ def route_audit(state: dict[str, Any]) -> str | None:
 
 
 def fix(state: dict[str, Any]) -> dict[str, Any]:
-    """Edit the clip (/production/motion/edit) and/or repair the character's rig (/production/rig/repair); the
+    """Edit the clip and/or repair the character's rig; the
     retarget that follows applies the result."""
     ctx = _ctx()
     store = ctx.store
@@ -565,6 +560,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         res = ctx.kept(f"fix:clean:{round_no}:{_inputs(motion['assetId'])}", run_clean)
         update["motion"] = _asset(res["record"], "clean")
         update["cleaned"] = res["report"]
+        update["cleanedAgain"] = True
     if plan.get("edit"):
         motion = state["motion"]
         params = plan["edit"]
@@ -595,6 +591,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             return rec
 
         update["motion"] = _asset(ctx.kept(f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
+        update["cleanedAgain"] = False
     if plan.get("repair") and state.get("modelId"):
         def repair() -> dict[str, Any]:
             try:
@@ -625,7 +622,7 @@ def review_pack(state: dict[str, Any]) -> InterruptRequest:
 
 
 def pack(state: dict[str, Any]) -> dict[str, Any]:
-    """All clips retargeted onto the character and packed into one multi-clip GLB (/production/motion/pack-clips).
+    """All clips retargeted onto the character and packed into one multi-clip GLB.
     Needs a character; without one the retargeted clip itself is what gets delivered."""
     ctx = _ctx()
     model_id = state.get("modelId")
