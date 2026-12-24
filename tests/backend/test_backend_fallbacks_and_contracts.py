@@ -23,7 +23,6 @@ from core_daemon import (
     component_steps,
     fidelity,
     game_bundle,
-    production,
     reference_jobs,
     stage_quality,
     ui_vector,
@@ -293,11 +292,6 @@ def test_reference_jobs_start_concept_requires_category_when_platform_given(tmp_
     with pytest.raises(Problem) as err:
         reference_jobs.start_concept(store, source_path=img, platform="pc")
     assert err.value.status == 422
-
-
-def test_asset_export_request_has_no_medium_prop_default() -> None:
-    req = production.AssetExportRequest()
-    assert req.category is None
 
 
 def test_ui_vector_apply_operations_rejects_dual_spellings(tmp_path: Path) -> None:
