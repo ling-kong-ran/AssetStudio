@@ -272,6 +272,8 @@ def _run_existing_checks(
     scene: dict[str, Any],
     items: list[dict[str, Any]],
     sample_frames: list[int],
+    *,
+    strict: bool = False,
 ) -> tuple[
     list[dict[str, Any]],
     list[str],
@@ -279,7 +281,8 @@ def _run_existing_checks(
     list[tuple[dict[str, Any], bytes]],
 ]:
     """What would stop the export or is worth knowing, and the actors and effects to draw with their data. `items`: the
-    effects of the scene that go into the package."""
+    effects of the scene that go into the package. `strict`: what this computer or the cloud could not do just now ends
+    the check instead of being called a fault of the scene."""
     issues: list[dict[str, Any]] = []
     warnings: list[str] = []
     drawn_actors: list[tuple[dict[str, Any], bytes]] = []
@@ -327,6 +330,8 @@ def _run_existing_checks(
             raw_bytes = store.read_asset_bytes(aid, purpose="internal")
             meta = inspect_glb_bytes_meta(raw_bytes)
         except Problem as exc:
+            if strict and exc.status >= 500:
+                raise
             add_issue("ACTOR_MISSING", str(exc), frame=start_f, target_id=actor["id"], kind="actor")
             continue
         if not meta["mesh_count"]:
@@ -378,6 +383,8 @@ def _run_existing_checks(
             effect = vfx_item.source(scenes.bake_item(item), item["id"])
             loose = scene_director.check_point_bindings(item, effect["graph"], valid_actor_ids)
         except Problem as exc:
+            if strict and exc.status >= 500:
+                raise
             add_issue("VFX_CHECK_FAILED", str(exc), frame=start_f, target_id=item["id"], kind="vfx")
             continue
         drawable_vfx_count += 1
@@ -409,7 +416,7 @@ def sample(state: State) -> dict[str, Any]:
         opened = scenes.open_effects(items)
     out_dir = ctx.new_dir()
     frame_numbers = choose_sample_frames({**scene, "items": items}, state.get("sampleFrames"))
-    issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, items, frame_numbers)
+    issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, items, frame_numbers, strict=True)
     track = camera.bake(ctx.store, scene)
     warnings.extend(finding["what"] for finding in track["findings"])
     pictures = look.stills(ctx.store, scene, track, {row["id"]: data for row, data in (*drawn_actors, *drawn_effects)}, frame_numbers, check_cancelled=ctx.check_cancelled)

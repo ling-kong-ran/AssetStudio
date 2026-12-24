@@ -438,8 +438,8 @@ def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
     # A finding that no edit removes.
     checks = steps._run_existing_checks
 
-    def with_finding(store, scene, items, frames):
-        issues, *rest = checks(store, scene, items, frames)
+    def with_finding(store, scene, items, frames, **options):
+        issues, *rest = checks(store, scene, items, frames, **options)
         found = {"code": "VFX_CHECK_FAILED", "what": "x", "frame": frames[0], "frameId": f"frame_{frames[0]:03d}", "targetId": "light", "kind": "vfx"}
         return ([*issues, found], *rest)
 
@@ -692,6 +692,43 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
     assert list(manifest["leftOut"]) == ["effects", "sounds"]
     final, _, _ = run("abort")
     assert final["status"] == "cancelled" and "manifestPath" not in ((final.get("output") or {}).get("digest") or {})
+
+
+def test_a_model_the_cloud_could_not_give_is_no_fault_of_the_scene(library, monkeypatch):
+    """The review would say it of the scene, and nobody can put it right there."""
+    store, model, audio = library
+    read, away, asked = Store.read_asset_bytes, [Problem(503, "the cloud is away", code="ONLINE_REQUIRED")], []
+
+    def reading(self, ident, **options):
+        if options.get("purpose") == "internal" and away and asked:
+            raise away[0]
+        return read(self, ident, **options)
+
+    monkeypatch.setattr(Store, "read_asset_bytes", reading)
+    checks = steps._run_existing_checks
+
+    def once(*args, **options):
+        asked.append(options)
+        try:
+            return checks(*args, **options)
+        finally:
+            away.clear()
+
+    monkeypatch.setattr(steps, "_run_existing_checks", once)
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(store)
+    try:
+        run_id = runtime.start("scene.standard", _sample_input(model, audio, items=[], sampleFrames=[0]), policy={"mode": "auto"})["run_id"]
+        for status in ("failed", "completed"):
+            while (run := runtime.records.run(run_id))["status"] not in ("completed", "failed"):
+                time.sleep(0.05)
+            assert run["status"] == status, run["error"]
+            if status == "failed":
+                assert "the cloud is away" in run["error"]
+                runtime.recover(run_id)
+    finally:
+        runtime.close()
+    assert run["output"]["digest"]["passed"] and len(asked) == 2
 
 
 @pytest.fixture

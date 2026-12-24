@@ -4482,7 +4482,8 @@
       "mode"
     ],
     "files": [
-      "core_daemon/motion_export.py"
+      "core_daemon/motion_export.py",
+      "core_daemon/workflow/graphs/motion.py"
     ]
   },
   "不支持的棱角样式：{style}": {
