@@ -9746,7 +9746,6 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
-      "core_daemon/ai/answer.py",
       "core_daemon/ai/work.py",
       "core_daemon/planner.py",
       "core_daemon/vfx_model.py"

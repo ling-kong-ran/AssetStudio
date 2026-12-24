@@ -52,6 +52,7 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("blueprint_vision", "channels"),
     ("blueprint_vision", "chat"),
     ("blueprint_vision", "net"),
+    ("blueprint_vision", "work"),
     ("component_sheets", "channels"),
     ("concept_drafts", "channels"),
     ("mcp_compact", "channels"),
@@ -66,6 +67,7 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("turnaround_draw", "channels"),
     ("vfx_model", "answer"),
     ("vfx_model", "channels"),
+    ("vfx_model", "work"),
     ("workflow/model3d/agent_step", "answer"),
     ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
@@ -76,7 +78,6 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
         "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows",
                      "model_critic", "production", "studio_agent", "vfx/design", "workflow/graphs/model_3d",
                      "workflow/model3d/agent_step", "workflow/model3d/build", "workflow/website_steps", "workflow/workshop_steps"),
-        "work": ("agent_cli", "agent_model_jobs", "component_parallel"),
     }.items() for module in modules_),
 }
 

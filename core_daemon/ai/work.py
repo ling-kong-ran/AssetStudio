@@ -100,6 +100,17 @@ class Outside:
         return {}
 
 
+def here(store: Any) -> Any:
+    """The step of a run that is at work on `store`, or work outside of any run: for the old names, which are given no `ctx`."""
+    from ..workflow import gates
+
+    try:
+        ctx = gates.context()
+    except RuntimeError:
+        return Outside(store)
+    return ctx if store is None or ctx.store.root == store.root else Outside(store)
+
+
 # ------------------------------------------------------------------------------------------------ who does it
 
 
@@ -123,6 +134,14 @@ class Who:
         return found
 
 
+def require_models() -> None:
+    """The switch that keeps the app from asking any model is an error that says so."""
+    from .. import planner
+
+    if not planner._should_use_agy():
+        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
+
+
 def who(ctx: Any, *, scope: str = "all") -> Who:
     """Who would do it now, without starting or asking anybody. `scope`: the tools the work of `agent` needs; not every program can
     work on a website.
@@ -130,7 +149,6 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
     What the person chose does it or nobody does: an unusable channel or a missing program is the error that says so. Only where
     nothing was chosen, the first one that is ready does it, and for a review in a run another program than the builder.
     """
-    from .. import planner
     from . import channels, programs
 
     if scope not in mcp_scopes.SCOPES:
@@ -142,17 +160,16 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
         return Helper("program", found, programs.active_cli_label(store, found))
 
     def dialogue(chosen: Callable[[Any], dict[str, Any] | None], instead: Callable[[], Helper]) -> Helper:
-        if not planner._should_use_agy():
-            raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
+        require_models()
         found = chosen(store)
-        return _channel(found) if found else instead()
+        return by_channel(found) if found else instead()
 
     def reviewer() -> Helper:
         return program(programs.another(store) if ctx.run_id and not ctx.program else None)
 
     def drawer() -> Helper:
         if found := channels.get_active_image_config(store):
-            return _channel(found)
+            return by_channel(found)
         nobody = Problem(422, tr("未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。"), code="IMAGE_GEN_NOT_CONFIGURED")
         try:
             found = program()
@@ -184,5 +201,6 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
                found("reviews", lambda: dialogue(channels.get_reviewer_config, reviewer)), found("draws", drawer), found("films", films), missing)
 
 
-def _channel(config: Mapping[str, Any]) -> Helper:
+def by_channel(config: Mapping[str, Any]) -> Helper:
+    """The channel of a configuration of `channels`."""
     return Helper("channel", config["id"], config["name"], config["model"], hears=config["protocol"] == "gemini")

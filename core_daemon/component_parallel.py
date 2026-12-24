@@ -26,8 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import agent_cli, agent_files, gltf_guard
-from .ai import agent
-from .ai.work import Outside
+from .ai import Outside, agent
 from .component_contracts import isolated_contract_payload
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store, file_digest, inspect_glb_meta

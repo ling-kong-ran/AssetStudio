@@ -27,8 +27,7 @@ from PIL import Image
 
 from . import agent_cli, agent_files, agent_skills, damaged_files, live_turns, projects, shared_files
 from .agent_cli import get_cli_settings, resolve_cli, save_cli_settings
-from .ai import agent
-from .ai.work import Outside
+from .ai import Outside, agent
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
 

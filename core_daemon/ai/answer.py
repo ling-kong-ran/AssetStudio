@@ -13,7 +13,7 @@ from ..store import Problem
 from . import agent as sessions
 from . import channels, chat, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
-from .work import Helper, Outside
+from .work import Helper
 
 T = TypeVar("T")
 CORRECTIONS = 2  # how often an answer is sent back
@@ -62,10 +62,7 @@ def ask(
     `background`: what the model has to know. It stands before every question, also before the one of a `Repair`.
     `seconds` per answer. Outside a run they cover the answers sent back too.
     """
-    from .. import planner
-
-    if not planner._should_use_agy():
-        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
+    work.require_models()
     channel = None if agent else (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
     if channel:
         asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
@@ -77,16 +74,6 @@ def ask(
     finally:
         asked.close()
     return Answer(value, asked.by, refused)
-
-
-def here(store: Any) -> Any:
-    """The step of a run that is at work, or work outside of any run: for the old names, which are given no `ctx`."""
-    from ..workflow import gates
-
-    try:
-        return gates.context()
-    except RuntimeError:
-        return Outside(store)
 
 
 # ------------------------------------------------------------------------------------------------ the correction loop
@@ -165,7 +152,7 @@ class Channel:
     def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float, *, room: int = chat.ROOM):
         self._ctx, self._channel, self._files, self._room = ctx, channel, files, room
         self._time = _Time(ctx, seconds)
-        self.by = work._channel(channel)
+        self.by = work.by_channel(channel)
         if not self.by.hears:
             _no_sounds(files)
 

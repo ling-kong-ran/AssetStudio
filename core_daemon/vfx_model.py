@@ -4,6 +4,7 @@ import os
 
 from . import planner
 from .ai import answer, channels
+from .ai.work import here
 from .i18n import tr
 from .store import Problem
 
@@ -35,7 +36,7 @@ def active(store):
 def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):
     """The old name of `ai.ask` for a question whose caller checks the answer: `config` is the channel, None for the agent program,
     and `model` the one Antigravity takes."""
-    ctx = answer.here(store)
+    ctx = here(store)
     if config:
         if study_png:  # part of the request here, it lies in no folder
             instruction = instruction.replace("Use view_file to inspect the supplied ./study.png in the current directory.", "Inspect the attached image.")

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import io
-import math
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Generic, Sequence, TypeVar
@@ -11,7 +10,7 @@ from PIL import Image
 
 from . import channels, codex_picture, image_channels, net
 from .flow import provider as flow
-from .work import Helper, who
+from .work import Helper, by_channel, who
 from .. import references as reference_pictures
 from ..i18n import tr
 from ..store import Problem
@@ -95,7 +94,7 @@ def drawn_by(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], name
     """A new picture, from `by`. A run keeps it as `name`."""
     if by.kind == "program":
         data = net.patiently(ctx, by.label, codex_picture.SECONDS,
-                             lambda seconds: codex_picture.picture(ctx, prompt, references, math.ceil(seconds)))
+                             lambda seconds: codex_picture.picture(ctx, prompt, references, seconds))
         made = Raw(data, replace(by, model="GPT Image"), {"provider": "codex_image", "model": "GPT Image"})
     else:
         made = from_channel(ctx, channels.get_active_image_config(ctx.store, by.id), prompt, references, name)
@@ -121,7 +120,7 @@ class Raw:
 def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str) -> Raw:
     """One picture from an image channel (`channels.get_active_image_config`)."""
     size = channel.get("imageSize") or SIZE
-    by = Helper("channel", channel["id"], channel["name"], channel["model"])
+    by = by_channel(channel)
     if channel["protocol"] == "google_flow":
         made = net.patiently(ctx, by.label, image_channels.SECONDS,
                              lambda _: flow.image(ctx, prompt, size=size, task=task, references=references))
@@ -131,7 +130,7 @@ def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Seq
     try:
         drawn = net.patiently(ctx, by.label, image_channels.SECONDS, lambda seconds: image_channels.request(
             ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
-            seconds=float(math.ceil(seconds))))
+            seconds=seconds))
     except Problem as exc:
         if exc.code == "CHANNEL_UNUSABLE":  # says which of the channels it is
             raise Problem(exc.status, tr("生图渠道出错（{reason}）", reason=str(exc)), code=exc.code) from exc

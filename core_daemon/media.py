@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from . import live_turns, mcp_scopes, projects
 from .ai import channels, pictures
-from .ai.work import Helper, Outside, who
+from .ai.work import Helper, Outside, by_channel, here, who
 from .i18n import tr
 from .references import workshop_images
 from .store import Problem
@@ -34,17 +34,6 @@ def _route(by):
     return "codex_image" if by.kind == "program" else "google_flow" if by.id == "google_flow" else "image_channel"
 
 
-def _work(store):
-    """The run this is called from, or what stands in for it."""
-    from .workflow import gates
-
-    try:
-        ctx = gates.context()
-    except RuntimeError:
-        return Outside(store)
-    return ctx if ctx.store.root == store.root else Outside(store)
-
-
 def _task(ctx, task):
     """What Google Flow finds a request by: within a run its words are enough."""
     return task or ("" if ctx.run_id else uuid4().hex)
@@ -56,7 +45,7 @@ def configured_image(store, prompt, refs=(), *, task=None):
     It is made at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
     `task` names what the picture is for: asked for it again, Google Flow first looks whether it has finished it by now.
     """
-    ctx = _work(store)
+    ctx = here(store)
     channel = _channel(store)
     made = pictures.from_channel(ctx, channel, prompt, [Path(path) for path in refs], _task(ctx, task))
     flow = channel["protocol"] == "google_flow"
@@ -103,15 +92,14 @@ def image(ctx, prompt, refs, task, *, channel=None):
     if channel == "codex_image":
         by = Helper("program", "codex", "Codex")
     elif channel:  # that one and nobody else, also when it is gone by now
-        chosen = _channel(ctx.store)
-        by = Helper("channel", chosen["id"], chosen["name"], chosen["model"])
+        by = by_channel(_channel(ctx.store))
     else:
         by = who(ctx).need("draws")
     return _as_before(pictures.drawn_by(ctx, by, prompt, [Path(path) for path in refs], task))
 
 
 def video(store, prompt, *, seconds=6, task=None):
-    ctx = _work(store)
+    ctx = here(store)
     result = pictures.film(ctx, prompt, seconds=seconds, task=_task(ctx, task))
     return {"path": str(result.path), "media": result.details}
 

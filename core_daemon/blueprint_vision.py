@@ -26,6 +26,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .ai import answer, channels, chat, net
+from .ai.work import here
 from .i18n import tr
 from .store import Problem
 
@@ -1827,7 +1828,7 @@ def _call_byok_vlm_critic(
     if reviewer is None:
         return None, "no_byok_vision_channel_configured"
     reviewer = {**reviewer, "model": critic_model or reviewer["model"]}
-    ctx = answer.here(store)
+    ctx = here(store)
     return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), model_critic.TIMEOUT, room=16_000), _CRITIC_PROMPT,
                    f"byok_{reviewer['protocol']}", f"{reviewer['id']}:{reviewer['model']}")
 
@@ -1841,7 +1842,7 @@ def _call_ollama_vlm_critic(
 ) -> tuple[dict[str, Any] | None, str]:
     """Tier 2: Call 100% local, free, offline Ollama Vision model: `critic_model`, or the only one that is installed. Ollama itself
     says which models see pictures."""
-    root, ctx = "http://127.0.0.1:11434", answer.here(store)
+    root, ctx = "http://127.0.0.1:11434", here(store)
 
     def told(method: str, path: str, seconds: float, **more: Any) -> dict[str, Any]:
         reply = net.send(ctx, method, root + path, timeout=seconds, **more)
@@ -1876,7 +1877,7 @@ def _call_program_critic(
     timeout_sec: float = 120.0,
 ) -> tuple[dict[str, Any] | None, str]:
     """Tiers 3 and 4: an agent program, which sees nothing but these pictures."""
-    ctx = answer.here(store)
+    ctx = here(store)
     asked = answer.Program(ctx, {f"audit_{n}{path.suffix}": path for n, path in enumerate(image_paths, 1)}, timeout_sec, program=program,
                            models={program: critic_model} if critic_model else None)
     return _scored(ctx, asked, _CRITIC_PROMPT, mode, critic_model or program)

@@ -7,8 +7,8 @@ import pytest
 from ai_engines import in_a_step, runs, store  # noqa: F401
 
 from core_daemon import projects
-from core_daemon.ai.work import Outside
-from core_daemon.store import Problem
+from core_daemon.ai.work import Outside, here
+from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 
 # What the package uses of a `ctx`.
@@ -67,6 +67,12 @@ def test_outside_a_run_nothing_is_kept_or_counted(store):  # noqa: F811
     ctx.mark("asked")
     ctx.spend("tokens", 5)
     assert len(made) == 2 and not ctx.marked("asked") and ctx.spent() == {}
+
+
+def test_an_old_name_works_for_the_step_that_calls_it(store, runs, tmp_path):  # noqa: F811
+    assert in_a_step(runs, lambda: here(store) is gates.context() and here(None) is gates.context())
+    assert in_a_step(runs, lambda: here(Store(tmp_path / "elsewhere")).run_id) is None, "the run belongs to another library"
+    assert here(store).run_id is None and here(store).store is store
 
 
 def test_a_folder_outside_a_run_is_one_that_is_cleared_away(store):  # noqa: F811

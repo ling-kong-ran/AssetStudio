@@ -2,7 +2,7 @@
 And whoever does not answer holds up nobody but the one who asked.
 
 A program of the stand-ins stays until it is told to go on or is ended from outside; that it has ended is seen from its connection,
-not from a clock. A test marked xfail describes what is wanted where something goes on today.
+not from a clock.
 """
 from __future__ import annotations
 
@@ -26,20 +26,11 @@ pytestmark = needs_programs
 GOES_ON_S = 5.0  # what is not ended by then goes on: every wait of the app looks at least once a second
 
 
-class GoesOn(Exception):
-    """Something is still at work although nobody wants it any more."""
-
-
-def goes_on_today(why):
-    return pytest.mark.xfail(strict=True, raises=GoesOn, reason=why)
-
-
 def ended(calls):
     """The program itself first, then what it has started."""
     assert calls
     for call in sorted(calls, key=lambda call: call.kind != "stay"):
-        if not call.gone.wait(WAIT_S if call.kind == "stay" else GOES_ON_S):
-            raise GoesOn(repr(call))
+        assert call.gone.wait(WAIT_S if call.kind == "stay" else GOES_ON_S), f"goes on although nobody wants it any more: {call!r}"
 
 
 def untouched(calls):
@@ -193,9 +184,6 @@ def test_stopping_an_older_3d_task(store, ready, place, tmp_path):
 
 
 # ------------------------------------------------------------------------------------------------ requests to a provider
-
-
-ANSWERS_FIRST = "a request to a provider is not given up: the thread that waits for it goes on until there is an answer"
 
 
 def test_cancelling_a_run_that_waits_for_a_picture(runs, ready, place):

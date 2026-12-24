@@ -639,7 +639,6 @@ def run_studio_agent(
     mcp_port: int | None = None,
     session_id: str | None = None,
     turn_id: str | None = None,
-    resume_id_override: str | None = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
     from . import agent_cli
@@ -670,11 +669,9 @@ def run_studio_agent(
                 store,
                 instruction,
                 timeout=eff_timeout,
-                mcp_port=mcp_port,
                 scope="all",
                 session_id=session_id,
                 turn_id=turn_id,
-                resume_id_override=resume_id_override,
                 cancel_event=cancel_event,
             )
             return {
@@ -741,7 +738,6 @@ def _spawn_studio_agent_turn_worker(
     provider_id: str | None,
     mcp_port: int | None,
     session_id: str | None,
-    resume_id: str | None = None,
 ) -> None:
     import threading
     from .i18n import current_locale, use_locale
@@ -760,7 +756,6 @@ def _spawn_studio_agent_turn_worker(
                     mcp_port=mcp_port,
                     session_id=session_id,
                     turn_id=turn_id,
-                    resume_id_override=resume_id,
                     cancel_event=cancel_ev,
                 )
                 live_turns.finish(
@@ -864,5 +859,4 @@ def retry_studio_agent_turn(
         provider_id=spec.get("providerId"),
         mcp_port=mcp_port,
         session_id=spec.get("sessionId"),
-        resume_id=raw_ctx.get("resumeId"),
     )

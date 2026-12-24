@@ -7,15 +7,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import agent_files, planner, projects
-from .ai import agent
+from .ai import Outside, agent
 from .ai.agent import reset_session, session_folders
-from .ai.commands import CODEX_DISABLED_FEATURES, UNTRUSTED_CONTENT_NOTICE
+from .ai.commands import UNTRUSTED_CONTENT_NOTICE
 from .ai.events import extract_output_text
 from .ai.programs import (
-    active_cli_label, build_isolated_env, codex_command, get_cli_settings, is_local_mcp_reachable, list_cli_capabilities,
-    require_cli_allowed, resolve_cli, save_cli_settings, turn_timeout, website_cli,
+    active_cli_label, get_cli_settings, is_local_mcp_reachable, list_cli_capabilities, require_cli_allowed, resolve_cli,
+    save_cli_settings, turn_timeout, website_cli,
 )
-from .ai.work import Outside
 from .i18n import tr
 from .store import Problem, Store
 
@@ -55,19 +54,16 @@ def run_mcp_turn(
     instruction: str,
     *,
     timeout: float = 180.0,
-    mcp_port: int | None = None,
     cli: str | None = None,
     scope: str = "all",
     session_id: str | None = None,
     work_dir_override: Path | None = None,
     turn_id: str | None = None,
-    resume_id_override: str | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
     skills: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """`agent.run_agent` for work that has no `ctx` yet. Without `skills` it gets all of them. The assistant still passes `mcp_port`,
-    which is the port this process listens on anyway, and `resume_id_override`, which only a retry has and a retry starts anew."""
+    """`agent.run_agent` for work that has no `ctx` yet. Without `skills` it gets all of them."""
     ctx = Outside(store, say=on_event, program=cli, **({"stopped": cancel_event.is_set} if cancel_event else {}))
     done = agent.run_agent(ctx, instruction, scope=scope, skills="all" if skills is None else skills, folder=work_dir_override,
                            session=session_id if work_dir_override is None else None, turn=turn_id, minutes=timeout / 60)
