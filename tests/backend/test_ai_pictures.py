@@ -200,8 +200,8 @@ def called(properties, required=(), files=()):
 
 
 @pytest.mark.parametrize("properties, required, given", [
-    # The one text that is required, or the only text there is, whatever it is called.
-    ({"beschreibung": TEXT, "stil": TEXT}, ["beschreibung"], {"beschreibung": "a crate"}),
+    # The only text there is, whatever it is called.
+    ({"beschreibung": TEXT}, ["beschreibung"], {"beschreibung": "a crate"}),
     ({"q": OPTIONAL, "seed": WHOLE}, [], {"q": "a crate"}),
     ({"scene": TEXT, "style": {"type": "string", "enum": ["ink", "oil"]}, "link": {"type": "string", "format": "uri"}}, [], {"scene": "a crate"}),
     # A text with the form of a size is the size, whatever it is called.
@@ -211,6 +211,7 @@ def called(properties, required=(), files=()):
     ({"prompt": TEXT, "size": TEXT}, ["prompt", "size"], {"prompt": "a crate", "size": "2048x1024"}),
     ({"prompt": TEXT, "size": TEXT}, ["size"], {"prompt": "a crate", "size": "2048x1024"}),
     ({"prompt": TEXT, "style": TEXT}, [], {"prompt": "a crate"}),
+    ({"prompt": TEXT, "negative": TEXT}, ["prompt"], {"prompt": "a crate"}),
     ({"prompt": TEXT, "width": WHOLE, "height": WHOLE}, ["prompt", "width", "height"], {"prompt": "a crate", "width": 2048, "height": 1024}),
 ])
 def test_the_schema_of_a_tool_says_what_goes_where(properties, required, given):
@@ -221,6 +222,10 @@ def test_the_schema_of_a_tool_says_what_goes_where(properties, required, given):
     ({"a": TEXT, "b": TEXT}, ["a", "b"], ["draw", "a, b"]),  # nothing says which of the two it is
     ({"seed": WHOLE}, [], ["draw", "seed"]),
     ({"prompt": TEXT, "session": WHOLE}, ["prompt", "session"], ["draw", "session"]),  # there is nothing to put in
+    # The one text that is required need not be what to draw.
+    ({"beschreibung": TEXT, "stil": TEXT}, ["beschreibung"], ["draw", "beschreibung, stil"]),
+    ({"filename": TEXT, "prompt": OPTIONAL}, ["filename"], ["draw", "filename"]),
+    ({"model": TEXT, "text": OPTIONAL}, ["model"], ["draw", "model"]),
 ])
 def test_a_tool_that_cannot_be_called_is_named_with_the_field(properties, required, words):
     with pytest.raises(Problem) as failed:
@@ -236,11 +241,17 @@ def test_the_references_go_where_the_tool_takes_them(tmp_path):
     assert called({"prompt": TEXT, "after": TEXTS}, ["prompt", "after"], files)["after"] == paths, "the one list of texts it requires"
     assert called({"prompt": TEXT, "image_paths": TEXTS, "tags": TEXTS}, ["prompt"], files)["image_paths"] == paths
     assert called({"prompt": TEXT, "image_path": OPTIONAL}, ["prompt"], files[:1])["image_path"] == paths[0]
+    assert called({"prompt": OPTIONAL, "image_path": TEXT}, ["image_path"], files[:1]) == {"prompt": "a crate", "image_path": paths[0]}
     sent = called({"prompt": TEXT, "referenceImages": TEXTS}, ["prompt"], files)["referenceImages"]
     assert [base64.b64decode(text) for text in sent] == [png(), png()]
     with pytest.raises(Problem, match="不收参考图") as failed:
         called({"prompt": TEXT, "tags": TEXTS}, ["prompt"], files)
     assert failed.value.code == "IMAGE_TOOL"
+    for others in ({"reference_images": TEXTS}, {"image_path": OPTIONAL}):  # `tags` is required, and is not where they go
+        with pytest.raises(Problem, match="还要求填写 tags"):
+            called({"prompt": TEXT, "tags": TEXTS, **others}, ["prompt", "tags"], files)
+    with pytest.raises(Problem, match="不收参考图"):  # never over the description
+        called({"image_path": TEXT}, ["image_path"], files)
 
 
 SMALL, LARGE = png(64), png(256)

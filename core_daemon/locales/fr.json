@@ -3170,5 +3170,5 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "Le serveur MCP d'images a échoué (HTTP {status}) : {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "L'outil MCP d'images « {name} » exige aussi {fields}, et il n'y a rien à y mettre ici. Dans Paramètres → Modèles IA et clés, choisissez un autre outil comme modèle de ce canal.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "Le serveur MCP d'images a renvoyé plusieurs adresses, sans que l'on sache laquelle est l'image terminée : {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "Impossible de savoir quelle entrée de l'outil MCP d'images « {name} » reçoit la description de l'image (ses entrées : {fields}). Dans Paramètres → Modèles IA et clés, choisissez un autre outil comme modèle de ce canal, ou faites en sorte que l'outil ne marque comme obligatoire que l'entrée de la description."
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Impossible de savoir quelle entrée de l'outil MCP d'images « {name} » reçoit la description de l'image (ses entrées : {fields}). Dans Paramètres → Modèles IA et clés, choisissez un autre outil comme modèle de ce canal."
 }

@@ -3082,5 +3082,5 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "Görsel MCP sunucusu başarısız oldu (HTTP {status}): {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Görsel MCP aracı “{name}” ayrıca {fields} alanlarını istiyor, ancak burada doldurulacak bir içerik yok. Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "Görsel MCP sunucusu birden fazla adres döndürdü; hangisinin tamamlanan görsel olduğu belli değil: {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "Görsel MCP aracı “{name}” içinde görsel açıklamasını hangi alanın aldığı belli değil (alanları: {fields}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin ya da araçta yalnızca açıklama alanının zorunlu olarak işaretlenmesini sağlayın."
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Görsel MCP aracı “{name}” içinde görsel açıklamasını hangi alanın aldığı belli değil (alanları: {fields}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin."
 }

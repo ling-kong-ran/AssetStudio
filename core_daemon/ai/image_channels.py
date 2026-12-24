@@ -274,7 +274,8 @@ _REFERENCES = ("reference_images", "image_paths", "reference_image", "image_path
 
 def _arguments(tool: Any, prompt: str, size: str, references: Sequence[Path]) -> dict[str, Any]:
     """What the tool is called with. Its schema decides where it can: a text whose default or choices look like 1024x1024 is the size,
-    the one other text it requires is what to draw, the one list of texts it requires are the files to draw after."""
+    the only other text it takes is what to draw, and a list of texts that it requires, when it takes no other, are the files to draw
+    after. That a text is required does not tell it from the others: it may be a file name."""
     schema = tool.inputSchema
     fields = {name: about if isinstance(about, dict) else {} for name, about in (schema.get("properties") or {}).items()}
     required = [name for name in schema.get("required") or () if name in fields]
@@ -287,15 +288,16 @@ def _arguments(tool: Any, prompt: str, size: str, references: Sequence[Path]) ->
         given["width"], given["height"] = _sides(size)
 
     words = [name for name in fields if name not in given and _takes_words(fields[name])]
-    told = (_only([name for name in required if name in words]) or _only(words) or next((name for name in _WORDS if name in fields), None))
+    told = _only(words) or next((name for name in _WORDS if name in fields), None)
     if told is None:
-        raise _unusable(tr("无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。",
+        raise _unusable(tr("无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
                            name=tool.name, fields=", ".join(fields) or "-"))
     given[told] = prompt
 
     if references:
         paths = [str(path) for path in references]
-        name = _only([name for name in required if _takes_list(fields[name])]) or next((name for name in _REFERENCES if name in fields), None)
+        lists = _only([name for name in fields if _takes_list(fields[name])])
+        name = next((name for name in _REFERENCES if name in fields and name not in given), lists if lists in required else None)
         if name is None:
             raise _unusable(tr("生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。", name=tool.name))
         if name == "referenceImages":

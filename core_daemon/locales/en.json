@@ -3059,5 +3059,5 @@
   "生图 MCP 服务失败（HTTP {status}）：{detail}": "The image MCP server failed (HTTP {status}): {detail}",
   "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "The image MCP tool “{name}” also requires {fields}, and there is nothing to fill in here. In Settings → AI models & keys, change this channel's model to another tool.",
   "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "The image MCP server returned several addresses, and it is unclear which one is the finished picture: {addresses}",
-  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "It is unclear which input of the image MCP tool “{name}” takes the description of the picture (its inputs: {fields}). In Settings → AI models & keys, change this channel's model to another tool, or have the tool mark only the input for the description as required."
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "It is unclear which input of the image MCP tool “{name}” takes the description of the picture (its inputs: {fields}). In Settings → AI models & keys, change this channel's model to another tool."
 }
