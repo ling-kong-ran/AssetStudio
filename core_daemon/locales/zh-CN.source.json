@@ -6835,7 +6835,7 @@
   "只能删除整个运行": {
     "text": "只能删除整个运行",
     "files": [
-      "core_daemon/workflow/api.py"
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "只能替换该任务已有的视图": {

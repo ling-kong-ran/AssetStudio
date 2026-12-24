@@ -416,9 +416,6 @@ def create_router(store) -> APIRouter:
 
     @router.delete("/runs/{run_id}")
     def delete_run(run_id: str):
-        run = runtime._need(run_id)
-        if run["parent_run_id"]:
-            raise Problem(409, tr("只能删除整个运行"), code="WORKFLOW_RUN_BUSY")
         runtime.delete(run_id)
         return {"ok": True}
 

@@ -231,3 +231,60 @@ def test_a_run_the_app_never_survives_is_not_taken_up_for_ever(tmp_path, monkeyp
         runtimes[-1].close()
         registry.unregister("demo.standard")
         fx.hooks.clear()
+
+
+# ---------------------------------------------------------------- deleting
+
+
+def test_a_workflow_is_told_before_its_run_is_deleted_and_can_prevent_it(rt):  # noqa: F811
+    told, refuses = [], [True]
+
+    def on_delete(store, run):
+        assert store is rt.store and rt.records.run(run["run_id"]) and rt.detail(run["root_run_id"])["digest"]
+        told.append(run["run_id"].partition(":")[2])
+        if refuses and run["child_key"] == "b":
+            raise Problem(503, "not reachable")
+
+    registry.register(dataclasses.replace(fx.definition(), on_delete=on_delete))
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    folder = rt.tree_dir(run_id)
+    wait_for(lambda: not rt._active)
+    before = rt.detail(run_id)
+    with pytest.raises(Problem, match="not reachable"):
+        rt.delete(run_id)
+    assert told == ["", "part:a", "part:b"] and rt.detail(run_id) == before and folder.is_dir()
+    with pytest.raises(Problem) as part:
+        rt.delete(f"{run_id}:part:a")
+    assert part.value.status == 409 and rt.detail(run_id) == before
+    refuses.clear()
+    rt.delete(run_id)
+    assert rt.records.run(run_id) is None and not folder.exists() and len(told) == 6
+
+
+def test_a_run_is_started_again_before_it_is_deleted_or_not_at_all(rt, monkeypatch):  # noqa: F811
+    """The input is checked while the old run is being deleted: what it names must still be there then."""
+    checking, checked = threading.Event(), []
+
+    def prepare(store, given):
+        if given.get("old"):
+            checking.set()
+            time.sleep(0.5)
+            checked.append(rt.records.run(given["old"]) is not None)
+        return given
+
+    registry.register(dataclasses.replace(fx.definition(), prepare=prepare))
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    wait_for(lambda: not rt._active)
+    rt.records.update_run(run_id, input={"old": run_id})
+    begun = []
+    again = threading.Thread(target=lambda: begun.append(rt.start_again(run_id)["run_id"]))
+    again.start()
+    assert checking.wait(20)
+    rt.delete(run_id)
+    again.join(20)
+    assert checked == [True] and finish(rt, begun[0]) and rt.records.run(run_id) is None
+    with pytest.raises(Problem) as gone:
+        rt.start_again(run_id)
+    assert gone.value.status == 404

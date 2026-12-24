@@ -890,6 +890,7 @@ class WorkflowRuntime:
         )
         return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
 
+    @_tree_control
     def start_again(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
         """A new run of what this one was started with. The input is checked again as a new one is: files, the item to
         change and the project may be gone by now. `cli`: see `recover`."""
@@ -1236,22 +1237,26 @@ class WorkflowRuntime:
     @_tree_control
     def delete(self, run_id: str) -> None:
         """Forget a finished run tree: records and checkpoints."""
-        for run in reversed(self._tree(run_id)):
+        tree = self._tree(run_id)
+        if tree[0]["parent_run_id"]:
+            raise Problem(409, tr("只能删除整个运行"), code="WORKFLOW_RUN_BUSY")
+        for run in reversed(tree):
             # A stopped run keeps its executor until the step returns; that step still writes checkpoints and files.
             if run["status"] not in TERMINAL_STATUSES or (
                 run["status"] == "cancelled" and run["run_id"] in self._active
             ):
                 raise Problem(409, tr("运行结束后才能删除"), code="WORKFLOW_RUN_BUSY")
-        for run in self._tree(run_id):
+        for run in tree:
+            # A workflow this app no longer has cannot be told, and its runs can still be deleted.
+            if (defn := registry.known(run)) and defn.on_delete:
+                defn.on_delete(self.store, run)
+        for run in tree:
             delete_thread(self.store, run["run_id"])
             with self._lock:
                 self._flows.pop(run["run_id"], None)
-        is_root = self._root(run_id) == run_id
-        folder = self.tree_dir(run_id)
         self.records.delete_tree(run_id)
-        if is_root:
-            # Sheets, renders and part models of the tree; nothing else points at them once the records are gone.
-            shutil.rmtree(folder, ignore_errors=True)
+        # Sheets, renders and part models of the tree; nothing else points at them once the records are gone.
+        shutil.rmtree(self.tree_dir(run_id), ignore_errors=True)
 
     def _another_backend_alive(self) -> bool:
         """Whether a different backend process owns this data folder. Otherwise this one becomes the owner."""

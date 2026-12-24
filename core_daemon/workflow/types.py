@@ -261,6 +261,9 @@ class WorkflowDefinition:
     # Put under the input of a new request before `prepare`. The stored input of a run has them already, so a run that is
     # started again does not get them a second time.
     defaults: Mapping[str, Any] = field(default_factory=dict)
+    # Called for every run of a tree that is about to be deleted, before anything of it is gone. An error keeps all of
+    # it, and the next try calls this again.
+    on_delete: Callable[[Any, dict[str, Any]], None] | None = None
     # Short facts about a finished or stopped run for lists: {"assetId", "summary", "passed"}.
     digest: Callable[[State], dict[str, Any]] | None = None
     main: str = "main"
