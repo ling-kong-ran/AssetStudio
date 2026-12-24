@@ -1,0 +1,64 @@
+{
+ "requests": [
+  {
+   "method": "GET",
+   "address": "/api/tags",
+   "headers": {},
+   "limit": {
+    "connect": 1.2,
+    "read": 1.2
+   }
+  },
+  {
+   "method": "POST",
+   "address": "/api/show",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "model": "models/model-a"
+   },
+   "limit": {
+    "connect": 10.0,
+    "read": 10.0
+   }
+  },
+  {
+   "method": "POST",
+   "address": "/api/chat",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "body": {
+    "model": "models/model-a",
+    "stream": false,
+    "format": "json",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       "You are an independent, ruthless AAA 3D hard-surface art director running inside AssetStudio's automated critic_audit gate. DO NOT run shell commands or modify files. Inspect the attached 4x Microscope Audit Grid (Col1=Reference, Col2=Render, Col3=50/50 Overlay, Col4=3D Surface-Tilt Heatmap where RED/ORANGE indicates 3D surface angle/curvature mismatch) and the full dual-diff sheet.",
+       "Check EVERY zone ruthlessly for:",
+       "1. Obtuse vs Right-angle vs Acute structural junctions (e.g. sloped concave channel vs puffed convex blob or 90-deg shelf);",
+       "2. Flat slab vs Curved cylindrical/conical reflection shading;",
+       "3. Rib/fin/bevel thickness, swallowed details, boxy un-beveled edges, or Z-fighting/mesh tearing;",
+       "4. Exact panel height splits, silhouette transitions, concentric symmetry, appendage sweep/angles, and stepped surface tiers.",
+       "Output ONLY a valid JSON object (no markdown fences) with schema:",
+       "{\"criticScore\": <0-100 int, brutal honest, 99+ only if near-identical>, \"verdict\": \"<concise 1-2 sentence Chinese summary>\", \"defects\": [{\"zone\": \"<SIDE_LEFT|SIDE_CENTER|SIDE_RIGHT|FRONT|TOP|ISO>\", \"severity\": \"<P0|P1|P2>\", \"defect\": \"<exact visual error in Chinese>\", \"geometryFix\": \"<exact Blender Python geometry/modifier fix in Chinese>\"}]}"
+      ],
+      "images": [
+       "<picture 64x64>"
+      ]
+     }
+    ],
+    "options": {
+     "temperature": 0.1
+    }
+   },
+   "limit": {
+    "connect": 90.0,
+    "read": 90.0
+   }
+  }
+ ]
+}

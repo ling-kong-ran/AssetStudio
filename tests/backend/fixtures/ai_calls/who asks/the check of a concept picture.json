@@ -1,0 +1,36 @@
+{
+ "antigravity": "nobody is asked",
+ "claude": "nobody is asked",
+ "codex": "nobody is asked",
+ "codex, and a dialogue channel": {
+  "method": "POST",
+  "address": "/own/v1/messages",
+  "body": {
+   "model": "model-a",
+   "max_tokens": 16000,
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "<picture 768x816>"
+       }
+      },
+      {
+       "type": "text",
+       "text": "<text>"
+      }
+     ]
+    }
+   ]
+  },
+  "limit": {
+   "connect": 120,
+   "read": 120
+  }
+ }
+}

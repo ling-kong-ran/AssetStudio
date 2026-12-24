@@ -1,0 +1,44 @@
+{
+ "command": [
+  "-p",
+  [
+   "Use view_file to inspect the picture ./study.png.",
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
+  ],
+  "--deny-tool",
+  "shell",
+  "--deny-tool",
+  "url",
+  "--deny-tool",
+  "write",
+  "--allow-tool",
+  "read"
+ ],
+ "environment": {
+  "NO_PROXY": "127.0.0.1,localhost",
+  "PYTHONUNBUFFERED": "1",
+  "no_proxy": "127.0.0.1,localhost"
+ },
+ "withheld": [
+  "AGY_PROJECT_ROOT",
+  "AGY_WORKSPACE",
+  "ANTHROPIC_API_KEY",
+  "DASHSCOPE_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "INIT_CWD",
+  "MESHY_API_KEY",
+  "MOONSHOT_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "PWD",
+  "TRIPO_API_KEY",
+  "ZHIPU_API_KEY"
+ ],
+ "files": {
+  "study.png": "<picture 64x64>"
+ },
+ "limit": 60.0
+}

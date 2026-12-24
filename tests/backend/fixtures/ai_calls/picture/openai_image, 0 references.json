@@ -1,0 +1,21 @@
+{
+ "method": "POST",
+ "address": "/painter/v1/images/generations",
+ "headers": {
+  "authorization": "Bearer <key>",
+  "content-type": "application/json"
+ },
+ "body": {
+  "model": "draw",
+  "prompt": [
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
+  ],
+  "n": 1,
+  "size": "2048x2048"
+ },
+ "limit": {
+  "connect": 300.0,
+  "read": 300.0
+ }
+}

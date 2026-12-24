@@ -1,0 +1,36 @@
+{
+ "method": "POST",
+ "address": "/own/v1/chat/completions",
+ "headers": {
+  "authorization": "Bearer <key>",
+  "content-type": "application/json"
+ },
+ "body": {
+  "model": "model-a",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": [
+       "Inspect the attached image.",
+       "Make a crate.",
+       "It is \"old\" & made of 100% oak."
+      ]
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png <picture 64x64>"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "limit": {
+  "connect": 60.0,
+  "read": 60.0
+ }
+}

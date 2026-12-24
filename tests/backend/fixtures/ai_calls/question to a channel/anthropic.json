@@ -1,0 +1,32 @@
+{
+ "method": "POST",
+ "address": "/own/v1/messages",
+ "headers": {
+  "anthropic-version": "2023-06-01",
+  "content-type": "application/json",
+  "x-api-key": "<key>"
+ },
+ "body": {
+  "model": "model-a",
+  "max_tokens": 16000,
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": [
+       "Use view_file to inspect the supplied ./study.png in the current directory.",
+       "Make a crate.",
+       "It is \"old\" & made of 100% oak."
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "limit": {
+  "connect": 60.0,
+  "read": 60.0
+ }
+}
