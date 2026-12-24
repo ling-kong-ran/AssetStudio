@@ -302,9 +302,8 @@ def at_once(met):
 BRIEFLY = 5.0  # how long the first call waits for the ones that do not come today
 
 
-@waits_today("media._locks: 32 locks shared out by a hash of the order, so among 33 different orders two always wait for each other")
 def test_pictures_ordered_by_different_sessions(store, outside, place):
-    met = place.together(33, seconds=BRIEFLY * 2)
+    met = place.together(33)
     whose = [turn(store) for _ in range(33)]
     good(Work(*(lambda i=i: engines.ordered_picture(store, whose[i], f"picture {i}") for i in range(33))).results(WAIT_S * 2))
     at_once(met)

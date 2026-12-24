@@ -1,12 +1,11 @@
-"""Media provider for the existing workflow, usable from any local workshop.
+"""Pictures and videos from Google Flow.
 
-Workflow checkpoints own recovery. A receipt says which project a request went to and which verified local file came of
-it, so that a retry finds a result that Flow finished meanwhile. When Flow does not have it, the retry asks for a new one.
+A receipt says which project a request went to and which verified local file came of it, so that a retry finds a result that Flow
+finished meanwhile. When Flow does not have it, the retry asks for a new one.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 import shutil
@@ -15,15 +14,15 @@ import time
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
-from uuid import uuid4
+from typing import Any, Sequence
 
 from PIL import Image
 
-from ... import projects
 from ...i18n import tr
+from ...references import clean_image
 from ...store import Problem, Store
-from ...workflow import gates
 from ...workflow.records import Records
+from .. import net
 from . import browser, editor
 from .browser import FlowError
 from .config import _write_login, preferences
@@ -32,14 +31,7 @@ _browser_lock = threading.Lock()
 LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
 WAIT_S = {"image": 300, "video": 720}  # for a result, from the click on
 LOOK_S = 45  # at least this long for the page of an earlier request to show what it has
-
-
-def _context(store):
-    try:
-        ctx = gates.context()
-    except RuntimeError:
-        return None
-    return ctx if store.root == ctx.store.root else None
+PASSES = {"profile_busy", "site_unreachable"}  # goes away by itself, and nothing was submitted yet
 
 
 def _hash(obj) -> str:
@@ -97,41 +89,21 @@ class MediaResult:
     path: Path
     details: dict
 
-    def image(self):
-        uri = (
-            "data:"
-            + self.details["mime"]
-            + ";base64,"
-            + base64.b64encode(self.path.read_bytes()).decode("ascii")
-        )
-        return {
-            "imageBase64": uri,
-            "protocol": "google_flow",
-            "model": self.details["model"],
-            "source": "google_flow",
-            "media": self.details,
-        }
-
 
 class Receipt:
-    """Keep durable per-run state in the same database as the graph checkpoint."""
+    """What is known of one request, in the database of the workflows."""
 
-    def __init__(self, store: Store, req: editor.MediaRequest, task: str | None):
-        from ...media import active_turn
-
-        self.store = store
-        self.ctx = ctx = _context(store)
-        self.activity = ctx or active_turn.get()
-        self.records = ctx.records if ctx else Records(store)
+    def __init__(self, ctx: Any, req: editor.MediaRequest, task: str):
+        self.ctx = ctx
+        self.records = ctx.records
         self.req = req
-        self.run = ctx.run_id if ctx else None
+        self.run = ctx.run_id  # None outside of a run
         # The same `task` with other words or references is another request. Model and format come from the settings: what
         # an earlier request was made with is in its `selection`.
         self.key = "google-flow:" + _hash([
-            ctx.project_id if ctx else projects.current_project(), self.run, ctx.node_id if ctx else None,
-            task or ([req.model, req.aspect, req.resolution] if ctx else uuid4().hex),
+            ctx.project_id, self.run, ctx.node_id, task,
             req.kind, req.prompt, req.seconds, [sha256(p.read_bytes()).hexdigest() for p in req.references]])
-        self.home = store.root / "generated_media" / "google_flow" / self.key.split(":")[1]
+        self.home = ctx.store.root / "generated_media" / "google_flow" / self.key.split(":")[1]
         self.data: dict = {}
         self.looking = False  # for the result of a request that an earlier try sent
         self.signed_in = False
@@ -151,14 +123,6 @@ class Receipt:
         else:
             self.records.put_setting(self.key, self.data)
 
-    def log(self, text):
-        if self.activity:
-            self.activity.log(text)
-
-    def check(self):
-        if self.activity:
-            self.activity.check_cancelled()
-
     def result(self):
         info = self.data["file"]
         return MediaResult(
@@ -175,8 +139,8 @@ class Receipt:
 
     def run_browser(self, context):
         req, state = self.req, self.data
-        self.check()
-        home = browser.lobby(context, stop=getattr(self.ctx, "cancel", None))
+        self.ctx.check_cancelled()
+        home = browser.lobby(context, check=self.ctx.check_cancelled)
         identity = browser.account_fingerprint(home)
         if not identity:
             raise FlowError("account_unverified")
@@ -184,10 +148,10 @@ class Receipt:
         if state.get("account") and identity != state["account"]:
             raise FlowError("account_changed")
         _write_login(self.records, "ready", identity)
-        self.check()
+        self.ctx.check_cancelled()
         # Creating the project may have been cut off. Nothing is submitted before a project is known, so at worst an
         # empty one is left behind; open another.
-        self.log(tr("正在打开已保存的 Flow 项目") if state.get("project") else tr("已连接 Google Flow，正在准备专用项目"))
+        self.ctx.log(tr("正在打开已保存的 Flow 项目") if state.get("project") else tr("已连接 Google Flow，正在准备专用项目"))
 
         def opening():
             self.set(status="opening_project", account=identity)
@@ -203,15 +167,15 @@ class Receipt:
         if "intent" not in self.data:
             if editor.media(page, req.kind):
                 raise FlowError("project_not_empty")
-            self.log(tr("已打开 Flow 编辑器，正在核对模型与报价"))
-            selection = editor.prepare(page, req, self.log)
+            self.ctx.log(tr("已打开 Flow 编辑器，正在核对模型与报价"))
+            selection = editor.prepare(page, req, self.ctx.log)
             req = replace(req, resolution=selection.get("resolution") or req.resolution)
             cost = selection["credits"]
-            if self.ctx and cost:
+            if self.run and cost:  # only a run has a cap
                 limit = self.ctx.policy()["spendCap"].get("flowCredits")
                 if limit is not None and self.ctx.spent().get("flowCredits", 0) + cost > limit:
                     raise FlowError("over_budget")
-            self.log(
+            self.ctx.log(
                 tr(
                     "Google Flow · {model} · {size} · 1 × {credits} 点",
                     model=selection["model"],
@@ -221,9 +185,9 @@ class Receipt:
             )
 
             def mark():
-                self.check()
+                self.ctx.check_cancelled()
                 self.set(status="intent", selection=selection, intent=time.time())
-                if self.ctx and cost:
+                if cost:
                     self.ctx.spend("flowCredits", cost)
 
             editor.submit(page, expected, mark)
@@ -234,20 +198,20 @@ class Receipt:
             req = replace(req, aspect=chosen.get("aspect") or req.aspect, resolution=chosen.get("resolution") or req.resolution)
             if self.looking:
                 wait = max(LOOK_S, wait - (time.time() - state["intent"]))
-            self.log(tr("正在 Google Flow 里找上次提交的结果"))
+            self.ctx.log(tr("正在 Google Flow 里找上次提交的结果"))
         self.home.mkdir(exist_ok=True, parents=True)
         partial = self.home / ("pending.mp4" if req.kind == "video" else "pending.image")
-        editor.collect(page, expected, req, partial, self.check, timeout=wait)
+        editor.collect(page, expected, req, partial, self.ctx.check_cancelled, timeout=wait)
         details = _verify(partial, req)
-        self.check()
+        self.ctx.check_cancelled()
         partial.replace(self.output)
         self.set(status="ready", file=details)
         if not self.run:
             try:
-                prune_standalone_receipts(self.store)
+                prune_standalone_receipts(self.ctx.store)
             except OSError:
                 pass
-        self.log(
+        self.ctx.log(
             tr(
                 "Google Flow 已下载并校验 {width} × {height} 的原始素材",
                 width=details["width"],
@@ -264,8 +228,10 @@ class Receipt:
         self.looking = "intent" in self.data
         if self.data and not self.looking:
             self.restart()  # nothing was submitted: the next try is bound to neither its project nor its account
-        while not _browser_lock.acquire(timeout=0.5):
-            self.check()
+        if not _browser_lock.acquire(timeout=0.5):
+            self.ctx.log(tr("Google Flow 一次只能处理一个请求，正在排队"))
+            while not _browser_lock.acquire(timeout=0.5):
+                self.ctx.check_cancelled()
         try:
             if self.looking:
                 try:
@@ -312,7 +278,7 @@ class Receipt:
                     ("not an HTML", "element_type"), ("not a valid selector", "selector"),
                     ("InvalidSelectorError", "selector"), ("Invalid regular expression", "pattern"), ("not editable", "read_only")
                 ) if phrase in str(exc)), "browser_error")
-                self.log(f"Flow · {location} · {reason}")
+                self.ctx.log(f"Flow · {location} · {reason}")
                 error = FlowError(
                     "outcome_unknown" if "intent" in self.data else "layout_unknown",
                     retry="intent" in self.data,
@@ -323,7 +289,7 @@ class Receipt:
                 self.restart()  # Flow made nothing, so the next try has nothing to look for
             if not error.retry or attempt or error.code == "profile_busy":
                 raise error
-            self.check()
+            self.ctx.check_cancelled()
             time.sleep(1.0)
 
 
@@ -366,13 +332,15 @@ def prune_standalone_receipts(
     return removed
 
 
-def generate(store: Store, req: editor.MediaRequest, task: str | None = None) -> MediaResult:
+def generate(ctx: Any, req: editor.MediaRequest, task: str) -> MediaResult:
     if not req.prompt.strip() or len(req.prompt) > 16000 or len(req.references) > 8:
         raise Problem(422, tr("Google Flow 提示词或参考图数量无效"), code="FLOW_INPUT")
-    receipt = Receipt(store, req, task)
+    receipt = Receipt(ctx, req, task)
     try:
         return receipt.execute()
     except FlowError as exc:
+        if exc.code == "browser_missing":
+            raise Problem(503, tr("没有找到 Edge 或 Chrome，请先安装其中一个"), code="BROWSER_MISSING") from exc
         if exc.code in ("login_required", "account_unverified", "profile_busy"):
             reason = tr("请在「设置 → AI 模型与密钥」连接 Google Flow")
         elif exc.code == "generation_failed":
@@ -381,11 +349,11 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
             reason = tr("Google Flow 收到了请求，但没有取到结果")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
+        raise (net.Passing if exc.code in PASSES else Problem)(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
 
 
-def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> MediaResult:
-    cfg = preferences(store)
+def image(ctx: Any, prompt: str, *, size: str, task: str, references: Sequence[Path] = ()) -> MediaResult:
+    cfg = preferences(ctx.store)
     if not cfg.images:
         raise Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
     w, h = (int(side) for side in size.split("x"))
@@ -396,21 +364,14 @@ def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> 
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
         model, resolution = "nano-banana-3", "max"
-    from ...references import clean_image
-
-    safe_files = tuple(clean_image(store, Path(path)) for path in (references or ()))
-    return generate(
-        store,
-        editor.MediaRequest("image", prompt, model, aspect, resolution, references=safe_files),
-        task,
-    )
+    given = tuple(clean_image(ctx.store, Path(path)) for path in references)
+    return generate(ctx, editor.MediaRequest("image", prompt, model, aspect, resolution, references=given), task)
 
 
-def video(store: Store, prompt: str, *, seconds=6, task=None) -> MediaResult:
-    cfg = preferences(store)
+def video(ctx: Any, prompt: str, *, seconds: int, task: str) -> MediaResult:
+    cfg = preferences(ctx.store)
     if not cfg.videos:
         raise Problem(422, tr("未启用 Google Flow 视频"), code="FLOW_DISABLED")
     if seconds not in (4, 6, 8):
         raise Problem(422, tr("视频时长仅支持 4、6 或 8 秒"), code="FLOW_DURATION")
-    req = editor.MediaRequest("video", prompt, cfg.videoModel, "16:9", "720p", seconds=seconds)
-    return generate(store, req, task)
+    return generate(ctx, editor.MediaRequest("video", prompt, cfg.videoModel, "16:9", "720p", seconds=seconds), task)

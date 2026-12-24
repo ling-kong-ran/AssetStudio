@@ -883,6 +883,12 @@
       "core_daemon/ai/flow/provider.py"
     ]
   },
+  "Google Flow 一次只能处理一个请求，正在排队": {
+    "text": "Google Flow 一次只能处理一个请求，正在排队",
+    "files": [
+      "core_daemon/ai/flow/provider.py"
+    ]
+  },
   "Google Flow 尚未提交生成，保留当前工作进度": {
     "text": "Google Flow 尚未提交生成，保留当前工作进度",
     "files": [
@@ -924,7 +930,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "HTTP {code}（{hostname}）": {
@@ -3149,6 +3155,7 @@
       "seconds"
     ],
     "files": [
+      "core_daemon/ai/image_channels.py",
       "core_daemon/ai/net.py"
     ]
   },
@@ -4007,9 +4014,10 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "不支持的生图协议：{proto}": {
-    "text": "不支持的生图协议：{proto}",
+  "不支持的生图协议：{proto}（可选：{allowed}）": {
+    "text": "不支持的生图协议：{proto}（可选：{allowed}）",
     "params": [
+      "allowed",
       "proto"
     ],
     "files": [
@@ -4628,8 +4636,7 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
-      "core_daemon/ai/work.py",
-      "core_daemon/media.py"
+      "core_daemon/ai/work.py"
     ]
   },
   "任务已更改，请获取最新版本": {
@@ -6585,6 +6592,8 @@
   "图像模型返回的图片不能用": {
     "text": "图像模型返回的图片不能用",
     "files": [
+      "core_daemon/ai/image_channels.py",
+      "core_daemon/ai/pictures.py",
       "core_daemon/concept_drafts.py",
       "core_daemon/turnaround_draw.py"
     ]
@@ -10014,8 +10023,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/ai/image_channels.py",
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "无效的媒体文件路径": {
@@ -10209,6 +10217,16 @@
     ],
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": {
+    "text": "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。",
+    "params": [
+      "fields",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "无法取得智能体预算估算：{exc}": {
@@ -10605,6 +10623,7 @@
     ],
     "files": [
       "core_daemon/ai/channels.py",
+      "core_daemon/ai/image_channels.py",
       "core_daemon/ai/net.py"
     ]
   },
@@ -11317,7 +11336,6 @@
   "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。": {
     "text": "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。",
     "files": [
-      "core_daemon/ai/image_channels.py",
       "core_daemon/ai/work.py"
     ]
   },
@@ -12431,6 +12449,7 @@
   "没有找到 Edge 或 Chrome，请先安装其中一个": {
     "text": "没有找到 Edge 或 Chrome，请先安装其中一个",
     "files": [
+      "core_daemon/ai/flow/provider.py",
       "core_daemon/vfx/gas.py"
     ]
   },
@@ -13202,13 +13221,13 @@
   "生图 MCP 响应中未找到有效图片数据": {
     "text": "生图 MCP 响应中未找到有效图片数据",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 地址须以 http:// 或 https:// 开头": {
     "text": "生图 MCP 地址须以 http:// 或 https:// 开头",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 工具返回错误：{detail}": {
@@ -13217,13 +13236,23 @@
       "detail"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 服务失败（HTTP {status}）：{detail}": {
+    "text": "生图 MCP 服务失败（HTTP {status}）：{detail}",
+    "params": [
+      "detail",
+      "status"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 服务未暴露任何可用工具": {
     "text": "生图 MCP 服务未暴露任何可用工具",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}": {
@@ -13233,7 +13262,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。": {
@@ -13242,7 +13271,26 @@
       "name"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": {
+    "text": "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
+    "params": [
+      "fields",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": {
+    "text": "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}",
+    "params": [
+      "addresses"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图渠道出错（{reason}）": {
@@ -13251,7 +13299,8 @@
       "reason"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/image_channels.py",
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}": {
@@ -13261,7 +13310,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。": {
@@ -13271,7 +13320,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道缺少接口地址或 API Key": {
@@ -15054,18 +15103,6 @@
     "text": "缺少 glTF 2.0 资产描述",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "缺少 httpx，无法执行参考图生图请求": {
-    "text": "缺少 httpx，无法执行参考图生图请求",
-    "files": [
-      "core_daemon/ai/image_channels.py"
-    ]
-  },
-  "缺少 httpx，无法连接 HTTP MCP 服务": {
-    "text": "缺少 httpx，无法连接 HTTP MCP 服务",
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "缺少 solutions.face_mesh": {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import copy
 import io
 import json
@@ -18,6 +17,7 @@ from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
 from core_daemon import media, planner, vfx_model
+from core_daemon.ai import programs
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, review, schema
 from core_daemon.workflow import gates, registry
@@ -449,7 +449,7 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
                 raise Problem(502, "no answer")
             return world.image(ctx, prompt, refs, task, channel=channel)
 
-        return ctx.kept("global-image:" + task, draw)
+        return ctx.kept("drawn:" + task, draw)
 
     monkeypatch.setattr(media, "image", image)
     run_id = start(runtime)
@@ -463,19 +463,20 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
     assert not questions
 
 
-OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+OPENAI = {"id": "mine", "name": "p", "protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+FLOW = {**OPENAI, "id": "google_flow", "protocol": "google_flow"}
 
 
 @pytest.mark.parametrize("first, then, wrong", [
-    (OPENAI, {"protocol": "google_flow"}, Problem(401, "wrong key")),
-    (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer")),
+    (OPENAI, FLOW, Problem(401, "wrong key")),
+    (OPENAI, FLOW, Problem(502, "no answer")),
     (OPENAI, OPENAI, Problem(502, "no answer")),
-    ({"protocol": "google_flow"}, OPENAI, Cancelled()),
+    (FLOW, OPENAI, Cancelled()),
     ("codex", OPENAI, Problem(503, "not signed in")),
     ("codex", "codex", Cancelled()),  # stopped while Codex was drawing
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
-    from core_daemon.ai import channels, image_channels
+    from core_daemon.ai import channels, pictures
     from core_daemon.ai import codex_picture as codex
 
     monkeypatch.undo()
@@ -489,19 +490,13 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
         asked.append(channel[0])
         if len(asked) == 1:
             raise wrong
-        return {"source": "byok", "imageBytes": png(), "imageBase64": base64.b64encode(png()).decode(), "media": {"provider": "p", "model": "m"}}
+        return png()
 
-    def picture(ctx, prompt, references):
-        draw()
-        target = ctx.new_dir() / "codex.png"
-        target.write_bytes(png())
-        return target
-
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
-    for name in ("generate_image_direct", "generate_conditioned_image"):
-        monkeypatch.setattr(image_channels, name, draw)
-    monkeypatch.setattr(codex, "picture", picture)
-    monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0] if isinstance(channel[0], dict) else None)
+    monkeypatch.setattr(pictures, "from_channel", lambda ctx, by, *_: pictures.Raw(
+        draw(), pictures.Helper("channel", by["id"], by["name"], by["model"]), {"provider": "p", "model": "m"}))
+    monkeypatch.setattr(codex, "picture", draw)
+    monkeypatch.setattr(programs, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
     run_id = start(runtime)
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
     channel[0] = first
@@ -533,7 +528,7 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
         return httpx.Response(status[0], content=png())
 
     in_place_of_the_network(monkeypatch, answer)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: {
         **OPENAI, "baseUrl": "https://relay.example.invalid/v1", "apiKey": "k", "id": "relay", "name": "Relay"})
     run_id = start(runtime)
     run = wait(runtime, run_id)
@@ -627,7 +622,7 @@ def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(run
     world.graph, sent = textured(), []
 
     def image(ctx, prompt, refs, task, *, channel):
-        ctx.records.once_begin(ctx.run_id, "global-image:" + task)  # as a run of an earlier version left it
+        ctx.records.once_begin(ctx.run_id, "picture:" + task)  # as a run of an earlier version left it
         sent.append(task)
         if len(sent) < 3:
             raise RuntimeError("connection lost")
@@ -644,18 +639,21 @@ def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(run
 
 
 def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on_by_itself(runtime, world, monkeypatch):
+    from core_daemon.ai import channels, pictures
+
     world.graph, asked, began, over = textured(), [], threading.Event(), threading.Event()
 
-    def draw(store, prompt, refs=(), *, task=None):
+    def draw(ctx, channel, prompt, references, task):
         asked.append(task)
         if len(asked) == 1:
             began.set()
             over.wait(60)  # the app ends here; this process only lets go of the thread after the test
             raise Cancelled()
-        return {"source": "byok", "imageBytes": png(), "model": "m", "channelName": "p"}
+        return pictures.Raw(png(), pictures.Helper("channel", "mine", "p"), {})
 
     monkeypatch.setattr(media, "image", DRAW)
-    monkeypatch.setattr(media, "configured_image", draw)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda *_: OPENAI)
+    monkeypatch.setattr(pictures, "from_channel", draw)
     run_id = start(runtime)
     assert began.wait(20)
     restarted = WorkflowRuntime(runtime.store)
@@ -681,7 +679,7 @@ def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the
             target.write_bytes(pictures.pop(0))
             return {"path": str(target), "channel": channel, "media": {}}
 
-        return ctx.kept("global-image:" + task, draw)
+        return ctx.kept("drawn:" + task, draw)
 
     monkeypatch.setattr(media, "image", once)
     run_id = start(runtime)
@@ -855,7 +853,7 @@ def test_a_failed_texture_leaves_the_others_as_they_are(runtime, world, monkeypa
                 raise Problem(422, "refused by the provider")
             return world.image(ctx, prompt, refs, task, channel=channel)
 
-        return ctx.kept("global-image:" + task, draw)
+        return ctx.kept("drawn:" + task, draw)
 
     monkeypatch.setattr(media, "image", image)
     run_id = start(runtime)

@@ -295,8 +295,16 @@ def account_fingerprint(page) -> str | None:
     return None
 
 
-def lobby(context, *, timeout: float = 75.0, stop=None):
-    """Navigate only the public site. Google handles authentication including MFA."""
+def until(stop):
+    """The `check` of `lobby` for a sign-in, which an event stops."""
+    def check():
+        if stop is not None and stop.is_set():
+            raise FlowError("stopped", retry=True)
+    return check
+
+
+def lobby(context, *, timeout: float = 75.0, check=lambda: None):
+    """Navigate only the public site. Google handles authentication including MFA. `check` raises when nobody wants it any more."""
     from playwright.sync_api import Error as BrowserError
 
     page = context.pages[0] if context.pages else context.new_page()
@@ -307,8 +315,7 @@ def lobby(context, *, timeout: float = 75.0, stop=None):
     deadline = time.monotonic() + timeout
     clicked = False
     while time.monotonic() < deadline:
-        if stop is not None and stop.is_set():
-            raise FlowError("stopped", retry=True)
+        check()
         pages = [p for p in context.pages if not p.is_closed()]
         if not pages:
             raise FlowError("browser_closed", retry=True)
@@ -366,7 +373,7 @@ def login(stop=None, status=None, *, resume=False) -> str:
     if status:
         status("reopening")
     with session() as context:
-        page = lobby(context, stop=stop)
+        page = lobby(context, check=until(stop))
         current = account_fingerprint(page)
         if not current:
             raise FlowError("account_unverified")

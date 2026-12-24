@@ -84,9 +84,7 @@ OF_A_RUN = {
 CHILD = "only the program itself is ended, and what it has started goes on"
 
 
-@pytest.mark.parametrize("what", [
-    "a session that builds a model", "a 3D question",
-    pytest.param("a picture of Codex", marks=goes_on_today(f"ai.codex_picture.picture: {CHILD}"))])
+@pytest.mark.parametrize("what", OF_A_RUN)
 def test_cancelling_a_run_ends_what_works_for_it(runs, ready, place, what):
     first, second = (runs.start(lambda _part, text=text: OF_A_RUN[what](text)) for text in ("the first", "the second"))
     calls = at_work(place, 2)
@@ -200,7 +198,6 @@ def test_stopping_an_older_3d_task(store, ready, place, tmp_path):
 ANSWERS_FIRST = "a request to a provider is not given up: the thread that waits for it goes on until there is an answer"
 
 
-@goes_on_today(f"media.image, with a channel: {ANSWERS_FIRST}")
 def test_cancelling_a_run_that_waits_for_a_picture(runs, ready, place):
     held = place.hold()
     first, second = (runs.start(lambda _part, text=text: engines.picture_of_a_run(text, "picture", channel="image_channel"))
@@ -243,8 +240,7 @@ def test_stopping_the_assistant_with_a_channel(store, ready, place):
         assert getattr(talk.result(), "code", None) == "TURN_CANCELLED"
 
 
-@pytest.mark.parametrize("painter", [
-    pytest.param("the channel", marks=goes_on_today(f"media.workshop, with a channel: {ANSWERS_FIRST}")), "Codex"])
+@pytest.mark.parametrize("painter", ["the channel", "Codex"])
 def test_a_picture_ends_with_the_session_that_ordered_it(store, ready, place, painter):
     if painter == "Codex":
         engines.no_channel(store, "painter")
@@ -258,7 +254,7 @@ def test_a_picture_ends_with_the_session_that_ordered_it(store, ready, place, pa
         ended(held.calls)
     finally:
         held.release()
-        assert isinstance(order.result(), engines.Problem) or painter == "the channel"
+        assert getattr(order.result(), "code", None) == "TURN_CANCELLED"
 
 
 # ------------------------------------------------------------------------------------------------ whoever does not answer

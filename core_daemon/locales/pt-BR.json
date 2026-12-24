@@ -521,7 +521,6 @@
   "不支持的棱角样式：{style}": "Estilo de aresta não suportado: {style}",
   "不支持的模型协议：{protocol}": "Protocolo de modelo não suportado: {protocol}",
   "不支持的模型格式 {ext}，支持 GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND": "Formato de modelo não suportado: {ext}. Compatíveis: GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND.",
-  "不支持的生图协议：{proto}": "Protocolo de geração de imagem não suportado: {proto}",
   "不支持的画笔工具：{tool}": "Ferramenta de pincel não suportada: {tool}",
   "不支持的目标平台：{platform}（可选 pc / mobile）": "Plataforma de destino não suportada: {platform} (opções: pc / mobile)",
   "不支持的精修操作类型": "Tipo de operação de refinamento não suportado.",
@@ -2148,8 +2147,6 @@
   "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。": "O script de importação do Unity ou Unreal está ausente; as ferramentas de montagem dessas duas engines não foram empacotadas.",
   "缺少 glTF 2.0 资产头": "Cabeçalho do ativo glTF 2.0 ausente",
   "缺少 glTF 2.0 资产描述": "Descrição do ativo glTF 2.0 ausente.",
-  "缺少 httpx，无法执行参考图生图请求": "httpx ausente; não é possível enviar a solicitação de geração de imagem de referência",
-  "缺少 httpx，无法连接 HTTP MCP 服务": "httpx ausente; não é possível conectar ao servidor MCP HTTP",
   "缺少 solutions.face_mesh": "solutions.face_mesh ausente",
   "缺少 solutions.pose": "solutions.pose ausente",
   "缺少{missing}，重拓扑后没有做斜视防掉分检查": "{missing} ausente; a verificação de queda de pontuação em vista isométrica não foi feita após a retopologia",
@@ -3167,5 +3164,11 @@
   "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Resposta recusada ({n} de {total}): {reason}",
   "还没有设置对话渠道，请在「AI 渠道」里添加": "Nenhum canal de diálogo foi configurado ainda. Adicione um em Canais de IA",
   "只能给模型看图片或听声音，{name} 两者都不是": "Só é possível mostrar imagens ou tocar sons para um modelo; {name} não é nenhum dos dois",
-  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "O modelo não terminou a resposta ({reason}). Reformule o pedido ou divida-o em etapas e tente de novo."
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "O modelo não terminou a resposta ({reason}). Reformule o pedido ou divida-o em etapas e tente de novo.",
+  "不支持的生图协议：{proto}（可选：{allowed}）": "Protocolo de geração de imagem não suportado: {proto} (possíveis: {allowed})",
+  "Google Flow 一次只能处理一个请求，正在排队": "O Google Flow atende uma solicitação por vez; aguardando na fila",
+  "生图 MCP 服务失败（HTTP {status}）：{detail}": "O servidor MCP de imagens falhou (HTTP {status}): {detail}",
+  "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "A ferramenta MCP de imagens “{name}” também exige {fields}, e aqui não há nada para preencher. Em Configurações → Modelos de IA e chaves, troque o modelo deste canal por outra ferramenta.",
+  "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "O servidor MCP de imagens retornou vários endereços, e não está claro qual deles é a imagem pronta: {addresses}",
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "Não está claro qual entrada da ferramenta MCP de imagens “{name}” recebe a descrição da imagem (entradas: {fields}). Em Configurações → Modelos de IA e chaves, troque o modelo deste canal por outra ferramenta, ou faça a ferramenta marcar como obrigatória apenas a entrada da descrição."
 }

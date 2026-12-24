@@ -1,34 +1,33 @@
-"""Shared GPT Image channel for an existing workshop run.
+"""One picture from the image tool that Codex brings along.
 
-Only native generation artifacts from the fresh Codex session are accepted.
-No shell, plugin, web or MCP tool can participate in making an image.
+The session is a new one in an empty folder and has no other tool: no shell, web, plugin or MCP. Only the one picture that this very
+session made counts.
 """
-
 from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import Any, Sequence
 
-from .. import agent_cli
+from . import commands, events, net, programs
+from .agent import _HICCUP
+from .. import run_program
 from ..i18n import tr
-from ..references import GENERATED, clean_image
 from ..store import Problem
 
+SECONDS = 480
+OUTPUT_BYTES = 16 * 1024 * 1024
 
-def _error(reason):
+
+def _error(reason: str) -> Problem:
     return Problem(503, tr("Codex 贴图尚未生成：{reason}", reason=reason), code="CODEX_VFX_IMAGE")
 
 
-def _events(journal: Path) -> list[dict]:
-    return [json.loads(line) for line in journal.read_text(encoding="utf8").splitlines() if line.startswith("{")]
-
-
-def _thread(events) -> str:
+def _thread(events: list[dict[str, Any]]) -> str:
     threads = [e["thread_id"] for e in events if e.get("type") == "thread.started"]
     if len(threads) != 1 or not any(e.get("type") == "turn.completed" for e in events):
         raise _error(tr("未收到生成完成事件"))
@@ -66,15 +65,12 @@ def _thread(events) -> str:
     return str(uuid.UUID(threads[0]))
 
 
-def _made(ctx, journal: Path, start: float) -> Path:
-    """The picture of the session that began at `start`. Only the one picture that this very session made counts."""
-    if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
-        raise _error(tr("未收到生成完成事件"))
+def _made(ctx: Any, output: str, home: Path, start: float) -> Path:
+    """The picture of the session that began at `start` and printed `output`."""
     try:
-        thread = _thread(_events(journal))
+        thread = _thread([json.loads(line) for line in output.splitlines() if line.startswith("{")])
     except (TypeError, ValueError, KeyError, AttributeError) as exc:
         raise _error(tr("未收到生成完成事件")) from exc
-    home = Path(agent_cli.build_isolated_env(cli_name="codex").get("CODEX_HOME") or Path.home() / ".codex")
     parent = (home / "generated_images").resolve()
     session = (parent / thread).resolve()
     files = []
@@ -93,13 +89,12 @@ def _made(ctx, journal: Path, start: float) -> Path:
     return files[0]
 
 
-def picture(ctx, prompt: str, references: tuple[Path, ...]) -> Path:
+def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: float = SECONDS) -> bytes:
     # Deliberately start with no thread, working files or project instructions.
-    with tempfile.TemporaryDirectory(prefix="studio-material-") as temp:
+    with tempfile.TemporaryDirectory(prefix="studio-material-", ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
-        options = [a for f in agent_cli.CODEX_DISABLED_FEATURES for a in ("--disable", f)]
         command = [
-            *agent_cli.codex_command(_error),
+            *programs.codex_command(_error),
             "exec",
             "--ephemeral",
             "--skip-git-repo-check",
@@ -107,7 +102,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...]) -> Path:
             "--ignore-rules",
             "--sandbox",
             "read-only",
-            *options,
+            *(a for f in commands.CODEX_DISABLED_FEATURES for a in ("--disable", f)),
             "--enable",
             "image_generation",
             "-c",
@@ -115,9 +110,8 @@ def picture(ctx, prompt: str, references: tuple[Path, ...]) -> Path:
             "--json",
         ]
         for i, path in enumerate(references):
-            tmp = folder / f"{i:02}.png"
-            shutil.copyfile(path, tmp)
-            command.extend(["-i", str(tmp)])
+            shutil.copyfile(path, folder / f"{i:02}.png")
+            command.extend(["-i", str(folder / f"{i:02}.png")])
         text = (
             "Use your native image_generation tool exactly once to create the requested original game "
             "artwork. No other tools are allowed. Do not use commands, scripts or edits. "
@@ -127,44 +121,21 @@ def picture(ctx, prompt: str, references: tuple[Path, ...]) -> Path:
         )
         env = {
             k: v
-            for k, v in agent_cli.build_isolated_env(cli_name="codex").items()
+            for k, v in programs.build_isolated_env(cli_name="codex").items()
             if not k.startswith(
                 ("CODEX_THREAD", "CODEX_INTERNAL", "CODEX_TURN", "CODEX_EXEC", "ASSET_STUDIO_")
             )
         }
         start = time.time()
-        journal = ctx.new_dir() / f"session-{uuid.uuid4().hex}.jsonl"  # the folder may be that of an earlier try
         ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
-        with (
-            journal.open("xb") as log,
-            subprocess.Popen(
-                [*command, "--", "-"],
-                cwd=temp,
-                env=env,
-                stdin=subprocess.PIPE,
-                stdout=log,
-                stderr=subprocess.PIPE,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ) as proc,
-        ):
-            try:
-                data = text.encode("utf-8")
-                while True:
-                    ctx.check_cancelled()
-                    if time.time() - start > 480:
-                        raise _error(tr("生图超时，未切换其他渠道"))
-                    try:
-                        proc.communicate(input=data, timeout=1)
-                        break
-                    except subprocess.TimeoutExpired:
-                        data = None
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.communicate()
-        if proc.returncode:
-            raise _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度"))
-        source = clean_image(ctx.store, _made(ctx, journal, start), **GENERATED)
-        saved = ctx.new_dir() / "material.png"
-        shutil.copyfile(source, saved)
-        return saved
+        ended, out, err, late = run_program.run(
+            [*command, "--", "-"], cwd=folder, env=env, stdin_bytes=text.encode("utf-8"), timeout=seconds,
+            max_output_bytes=OUTPUT_BYTES, cancel_event=ctx.cancel)
+    ctx.check_cancelled()
+    if late:
+        raise _error(tr("生图超时，未切换其他渠道"))
+    output, said = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+    if why := events.turn_failure(ended, output, said):
+        error = _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度") + f"\n{why}")
+        raise net.Passing(error.status, str(error), code=error.code) if _HICCUP.search(why) else error
+    return _made(ctx, output, Path(env.get("CODEX_HOME") or Path.home() / ".codex"), start).read_bytes()

@@ -94,7 +94,7 @@ def _run_login(store: Store, stop: threading.Event, interactive: bool, resume: b
                                      **({"resume": True} if resume else {}))
         else:
             with browser.session() as context:
-                page = browser.lobby(context, stop=stop)
+                page = browser.lobby(context, check=browser.until(stop))
                 identity = browser.account_fingerprint(page)
         if not identity:
             raise browser.FlowError("account_unverified")

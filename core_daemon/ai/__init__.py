@@ -3,7 +3,9 @@ tests/backend/test_ai_in_one_place.py lists the callers that still reach into it
 from .agent import Reply, run_agent
 from .answer import Answer, Repair, ask
 from .chat import Message, Tool, converse
+from .pictures import Film, Picture, draw, film
 from .programs import list_cli_capabilities as list_programs
 from .work import Helper, Outside, Who, who
 
-__all__ = ["Answer", "Helper", "Message", "Outside", "Repair", "Reply", "Tool", "Who", "ask", "converse", "list_programs", "run_agent", "who"]
+__all__ = ["Answer", "Film", "Helper", "Message", "Outside", "Picture", "Repair", "Reply", "Tool", "Who", "ask", "converse", "draw", "film",
+           "list_programs", "run_agent", "who"]

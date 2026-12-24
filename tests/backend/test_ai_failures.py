@@ -62,7 +62,7 @@ OUTCOMES = {
     "a session that builds a model": (FAILED, FAILED, *("502 AGENT_NO_MODEL",) * 3, FAILED, f"{FAILED} x7"),
     "a 3D question":                 (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x7"),
     "a question to a program":       (FAILED, FAILED, SILENT, "PlannerValidationError", "PlannerValidationError", FAILED, FAILED),
-    "a picture of Codex":            ("503 CODEX_VFX_IMAGE",) * 7,
+    "a picture of Codex":            (*("503 CODEX_VFX_IMAGE",) * 6, "503 CODEX_VFX_IMAGE x7"),
     "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
     "a critic":                      (*("502 CRITIC_NO_SCORE",) * 2, *("502 CRITIC_NO_SCORE x3",) * 3, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
@@ -105,7 +105,7 @@ def asking(store, runs, tmp_path, programs, monkeypatch):
         engines.programs_allowed(store, cli)
         return Asking(store, runs, tmp_path, found, cli)
 
-    for pauses in (engines.SESSION_PAUSES, engines.OUTSIDE_PAUSES):
+    for pauses in (engines.SESSION_PAUSES, *engines.REQUEST_PAUSES):
         monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
     found = programs(*PROGRAMS)
     return made
@@ -123,7 +123,7 @@ def test_a_program_that_fails(asking, place, what, cli):
         place.answer = says
         result = Work(asked(what)[1]).result()
         found[how] = told(result, len(place.of("program")))
-        if how in REASONS and what != "a picture of Codex":  # that one only says to look at the sign-in and the quota
+        if how in REASONS:
             said = result.get("error") if isinstance(result, dict) else result[0] if isinstance(result, tuple) else str(result)
             assert REASONS[how] in said
     assert found == dict(zip(PROGRAM, OUTCOMES[what]))
@@ -184,7 +184,7 @@ def test_a_step_starts_a_program_again_only_when_it_has_done_nothing(asking, pla
 
 def test_the_pauses_before_a_program_is_started_again():
     assert getattr(*engines.SESSION_PAUSES) == (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
-    assert getattr(*engines.OUTSIDE_PAUSES) == (5.0, 15.0), "somebody is waiting there"
+    assert [getattr(*pauses) for pauses in engines.REQUEST_PAUSES] == [(5.0, 15.0, 40.0, 120.0, 300.0, 600.0), (5.0, 15.0)], "outside a run somebody is waiting"
 
 
 # ------------------------------------------------------------------------------------------------ providers
@@ -241,8 +241,8 @@ PROVIDED = {
         (*(UNUSABLE,) * 4, CUT_OFF, CUT_OFF, "good", *(UNUSABLE,) * 3),
     ("listening", ("gemini",)): (*(NOT_HEARD,) * 5, "good", *(NOT_HEARD,) * 4),
     ("a critic", ("openai", "anthropic", "gemini")): (*(f"{NO_SCORE} x3",) * 2, *(NO_SCORE,) * 6, *(f"{NO_SCORE} x3",) * 2),
-    ("a picture", ("openai_image", "gemini_image")): (*("502",) * 6, "400 IMAGE_REFUSED", "401", "429", "502 IMAGE_REFUSED"),
-    ("a picture", ("mcp_image",)): ("502", "waits for ever", *("502",) * 8),
+    ("a picture", ("openai_image", "gemini_image", "mcp_image")):
+        (f"{UNUSABLE} x3", f"{UNUSABLE} x3", "502", UNUSABLE, "502", "502", "400 IMAGE_REFUSED", "401", "429 x3", "502 IMAGE_REFUSED x3"),
     ("the list of models", ("openai", "anthropic", "gemini")): ("failed", "failed", "good", "failed", "good", "good", *("failed",) * 4),
 }
 WAYS = [(way, protocol) for way, protocols in PROVIDED for protocol in protocols]
@@ -253,7 +253,8 @@ ADDRESS = {"openai": "/v1", "openai_image": "/v1", "mcp_image": "/mcp"}
 def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypatch):
     """`ask(way, protocol)` sets up the channel and gives the function that asks it."""
     monkeypatch.setenv("ASSET_STUDIO_SFX_JUDGE", "model")
-    monkeypatch.setattr(*engines.OUTSIDE_PAUSES, (0,) * len(getattr(*engines.OUTSIDE_PAUSES)))
+    for pauses in engines.REQUEST_PAUSES:
+        monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
     programs()
     (tmp_path / "given.png").write_bytes(png())
 
@@ -275,13 +276,10 @@ def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypat
 
 @pytest.mark.parametrize("way, protocol", WAYS)
 def test_a_provider_that_fails(ask_provider, place, only_this_computer, way, protocol):
-    """A question is asked again when the service broke off, is overloaded or asks to wait. Everything else is told at once."""
+    """A question or a picture is asked for again when the service broke off, is overloaded or asks to wait. Everything else is told at once."""
     ask, found = ask_provider(way, protocol), {}
     wanted = dict(zip(PROVIDER, next(row for (name, protocols), row in PROVIDED.items() if name == way and protocol in protocols)))
     for how, says in PROVIDER.items():
-        if wanted[how] == "waits for ever":  # the test after this one
-            found[how] = wanted[how]
-            continue
         place.calls.clear()
         slow = how == "takes too long"
         only_this_computer.shorten = 1.5 if slow else None  # the real limits are in the records of the calls
@@ -294,40 +292,13 @@ def test_a_provider_that_fails(ask_provider, place, only_this_computer, way, pro
     assert found == wanted
 
 
-class WaitsForEver(Exception):
-    pass
-
-
-@pytest.mark.xfail(strict=True, raises=WaitsForEver, reason="ai_keys: the MCP session does not notice that the answer to its call was cut short, "
-                                                            "and nothing limits how long it waits")
-def test_a_picture_server_whose_answer_breaks_off_in_the_middle(ask_provider, place, only_this_computer):
-    ask = ask_provider("a picture", "mcp_image")
-    only_this_computer.shorten = 1.5
-    place.answer = PROVIDER["breaks off in the middle"]
-    work = Work(ask)
-    wait_for(lambda: place.of("picture") and place.of("picture")[0].answered, WAIT_S)
-    work._threads[0].join(5)
-    if not work.over():
-        raise WaitsForEver()
-    assert told(work.result(), len(place.of("picture"))) == "502"
-
-
-class KeyShown(Exception):
-    pass
-
-
-SHOWN = pytest.mark.xfail(strict=True, raises=KeyShown, reason="the refusal of a provider is passed on as it is, with the key when that is in it")
-
-
 @pytest.mark.parametrize("way, protocol", [
     ("a question", "openai"), ("the assistant", "openai"), ("a critic", "openai"),
-    pytest.param("a picture", "openai_image", marks=SHOWN), pytest.param("a picture", "gemini_image", marks=SHOWN),
-    ("the list of models", "openai")])
+    ("a picture", "openai_image"), ("a picture", "gemini_image"), ("a picture", "mcp_image"), ("the list of models", "openai")])
 def test_no_error_carries_the_key(ask_provider, place, way, protocol):
     place.answer = PROVIDER["refuses the key"]
     result = Work(ask_provider(way, protocol)).result()
     assert told(result, 1) != "good"
     said = result["message"] if isinstance(result, dict) else str(result)
     assert "Incorrect API key provided" in said, "the words of the provider"
-    if KEY in said:
-        raise KeyShown()
+    assert KEY not in said

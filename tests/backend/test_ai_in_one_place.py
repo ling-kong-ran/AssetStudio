@@ -1,7 +1,7 @@
 """Agent programs, models and picture services are reached in one place, `core_daemon/ai/`.
 
-Other modules use only what the package exports. A module that starts a program or talks to a server itself stands in a
-list below; whoever adds one says there why it does not belong to the package.
+Other modules use only what the package exports. A module that starts a program or talks to a server itself stands in the
+first list below; whoever adds one says there why it does not belong to the package.
 """
 import ast
 from collections import defaultdict
@@ -44,11 +44,9 @@ STAYS = {
     ("skill_store", "httpx"): "downloads skills",
     ("workflow/channels/webhook", "httpx"): "tells the person's own server about a run",
 }
-# These move to core_daemon/ai/ or go. Both lists only get shorter.
+# These use what core_daemon.ai exports, or go. The list only gets shorter.
 REACH_INSIDE = {  # (module, the file of the package it uses)
     ("agent_model_jobs", "channels"),
-    ("ai_keys", "image_channels"),
-    ("ai_keys", "net"),
     ("api", "flow"),
     ("blueprint_vision", "answer"),
     ("blueprint_vision", "channels"),
@@ -58,9 +56,8 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("concept_drafts", "channels"),
     ("mcp_compact", "channels"),
     ("media", "channels"),
-    ("media", "codex_picture"),
-    ("media", "flow"),
-    ("media", "image_channels"),
+    ("media", "pictures"),
+    ("media", "work"),
     ("planner", "reading"),
     ("production", "channels"),
     ("scene_compose", "channels"),
@@ -70,20 +67,17 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("vfx_model", "answer"),
     ("vfx_model", "channels"),
     ("workflow/model3d/agent_step", "answer"),
+    ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {
         "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
         "commands": ("agent_cli", "provider_login"),
         "events": ("agent_cli", "component_parallel_assembly", "component_steps"),
-        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows", "media",
+        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows",
                      "model_critic", "production", "studio_agent", "vfx/design", "workflow/graphs/model_3d",
                      "workflow/model3d/agent_step", "workflow/model3d/build", "workflow/website_steps", "workflow/workshop_steps"),
         "work": ("agent_cli", "agent_model_jobs", "component_parallel"),
     }.items() for module in modules_),
-}
-STILL_TO_MOVE = {
-    ("ai_keys", "httpx"),
-    ("ai_keys", "mcp.client"),
 }
 
 
@@ -198,10 +192,8 @@ def test_only_what_the_package_exports_is_used():
 
 def test_every_way_out_of_the_daemon_is_known():
     found = {(name, used) for name, text, package in modules() for used in outside(text, package)}
-    known = set(STAYS) | STILL_TO_MOVE
-    assert not set(STAYS) & STILL_TO_MOVE
-    assert found - known == set(), "new ways to start a program or to reach a server"
-    assert known - found == set(), "no longer used: take them off the list"
+    assert found - set(STAYS) == set(), "new ways to start a program or to reach a server"
+    assert set(STAYS) - found == set(), "no longer used: take them off the list"
 
 
 @pytest.mark.parametrize(("source", "package", "used"), [

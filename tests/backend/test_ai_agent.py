@@ -229,17 +229,17 @@ def test_a_folder_of_its_own(store, runs, ready, place, tmp_path):  # noqa: F811
 def test_a_conversation(store, ready, place):  # noqa: F811
     """Folder and session of its program are kept for it. With another program it is a new one."""
     for text, ctx in (("one", None), ("two", None), ("three", Outside(store, program="codex")), ("four", None)):
-        work(store, text, ctx=ctx, session="talk")
+        work(store, text, ctx=ctx, session="this talk")
     work(store, "elsewhere", session="other talk")
     one, two, three, four, other = place.of("program")
     assert one.cwd == two.cwd and len({one.cwd, three.cwd, four.cwd, other.cwd}) == 4
     assert "--resume" not in one.argv and two.argv[two.argv.index("--resume") + 1] == "talk-1"
     assert "--resume" not in four.argv and not Path(one.cwd).exists()
     assert {str(Path(call.cwd).resolve()) for call in (four, other)} <= agent.session_folders()
-    assert agent.reset_session("talk") and not Path(four.cwd).exists() and not agent.reset_session("talk")
+    assert agent.reset_session("this talk") and not Path(four.cwd).exists() and not agent.reset_session("this talk")
     agent.reset_session("other talk")
     with pytest.raises(ValueError):
-        work(store, session="talk", folder=Path(four.cwd))
+        work(store, session="this talk", folder=Path(four.cwd))
 
 
 def test_a_retry_is_told_what_the_session_before_did_and_only_a_retry(store, ready, place, tmp_path):  # noqa: F811

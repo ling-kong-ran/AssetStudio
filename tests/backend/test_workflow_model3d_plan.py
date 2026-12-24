@@ -13,7 +13,7 @@ from PIL import Image
 import image_channel
 from _workflow_model3d_helpers import FakeStore, answer, fortress_parts, install_cli, run_context
 from core_daemon import component_contracts
-from core_daemon.ai import channels
+from core_daemon.ai import channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, plan
@@ -497,7 +497,7 @@ def catalog(tmp_path, monkeypatch):
 
 def nobody_draws(monkeypatch):
     monkeypatch.setattr(channels, "get_active_image_config", lambda store: None)
-    monkeypatch.setattr(plan.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
 
 
 def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, concept, monkeypatch):

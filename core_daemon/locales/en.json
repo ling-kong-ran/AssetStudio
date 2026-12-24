@@ -501,7 +501,6 @@
   "不支持的棱角样式：{style}": "Unsupported edge style: {style}",
   "不支持的模型协议：{protocol}": "Unsupported model protocol: {protocol}",
   "不支持的模型格式 {ext}，支持 GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND": "Unsupported model format {ext}. Supported: GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND.",
-  "不支持的生图协议：{proto}": "Unsupported image generation protocol: {proto}",
   "不支持的画笔工具：{tool}": "Unsupported brush tool: {tool}",
   "不支持的目标平台：{platform}（可选 pc / mobile）": "Unsupported target platform: {platform} (choose pc / mobile)",
   "不支持的精修操作类型": "Unsupported refine operation type.",
@@ -2052,8 +2051,6 @@
   "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。": "The Unity or Unreal import script is missing, so the assembly tools for these two engines were not packaged.",
   "缺少 glTF 2.0 资产头": "Missing glTF 2.0 asset header",
   "缺少 glTF 2.0 资产描述": "The glTF 2.0 asset description is missing.",
-  "缺少 httpx，无法执行参考图生图请求": "httpx is missing; cannot send reference image generation request",
-  "缺少 httpx，无法连接 HTTP MCP 服务": "httpx is missing; cannot connect to HTTP MCP server",
   "缺少 solutions.face_mesh": "solutions.face_mesh is missing",
   "缺少 solutions.pose": "solutions.pose is missing",
   "缺少{missing}，重拓扑后没有做斜视防掉分检查": "Missing {missing}, so the iso score-drop check was not done after retopology",
@@ -3056,5 +3053,11 @@
   "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Answer refused ({n} of {total}): {reason}",
   "还没有设置对话渠道，请在「AI 渠道」里添加": "No dialogue channel is set up yet. Add one in AI Channels",
   "只能给模型看图片或听声音，{name} 两者都不是": "A model can only be shown pictures or played sounds; {name} is neither",
-  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "The model did not finish its answer ({reason}). Rephrase the request or split it into steps, then try again."
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "The model did not finish its answer ({reason}). Rephrase the request or split it into steps, then try again.",
+  "不支持的生图协议：{proto}（可选：{allowed}）": "Unsupported image generation protocol: {proto} (allowed: {allowed})",
+  "Google Flow 一次只能处理一个请求，正在排队": "Google Flow handles one request at a time; waiting in line",
+  "生图 MCP 服务失败（HTTP {status}）：{detail}": "The image MCP server failed (HTTP {status}): {detail}",
+  "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "The image MCP tool “{name}” also requires {fields}, and there is nothing to fill in here. In Settings → AI models & keys, change this channel's model to another tool.",
+  "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "The image MCP server returned several addresses, and it is unclear which one is the finished picture: {addresses}",
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "It is unclear which input of the image MCP tool “{name}” takes the description of the picture (its inputs: {fields}). In Settings → AI models & keys, change this channel's model to another tool, or have the tool mark only the input for the description as required."
 }

@@ -503,7 +503,6 @@
   "不支持的棱角样式：{style}": "Desteklenmeyen kenar stili: {style}",
   "不支持的模型协议：{protocol}": "Desteklenmeyen model protokolü: {protocol}",
   "不支持的模型格式 {ext}，支持 GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND": "Desteklenmeyen model biçimi {ext}. Desteklenenler: GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND.",
-  "不支持的生图协议：{proto}": "Desteklenmeyen görsel oluşturma protokolü: {proto}",
   "不支持的画笔工具：{tool}": "Desteklenmeyen fırça aracı: {tool}",
   "不支持的目标平台：{platform}（可选 pc / mobile）": "Desteklenmeyen hedef platform: {platform} (seçenekler: pc / mobile)",
   "不支持的精修操作类型": "Desteklenmeyen iyileştirme işlemi türü.",
@@ -2081,8 +2080,6 @@
   "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。": "Unity veya Unreal içe aktarma betiği eksik olduğundan bu iki motorun birleştirme araçları paketlenmedi.",
   "缺少 glTF 2.0 资产头": "glTF 2.0 varlık başlığı eksik",
   "缺少 glTF 2.0 资产描述": "glTF 2.0 varlık açıklaması eksik.",
-  "缺少 httpx，无法执行参考图生图请求": "httpx eksik; referans görsel üretim isteği gönderilemiyor",
-  "缺少 httpx，无法连接 HTTP MCP 服务": "httpx eksik; HTTP MCP sunucusuna bağlanılamıyor",
   "缺少 solutions.face_mesh": "solutions.face_mesh eksik",
   "缺少 solutions.pose": "solutions.pose eksik",
   "缺少{missing}，重拓扑后没有做斜视防掉分检查": "{missing} eksik olduğundan yeniden topoloji sonrası izometrik puan düşüşü kontrolü yapılmadı",
@@ -3079,5 +3076,11 @@
   "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": "Yanıt reddedildi ({n}/{total}): {reason}",
   "还没有设置对话渠道，请在「AI 渠道」里添加": "Henüz bir sohbet kanalı ayarlanmamış. AI Kanalları'ndan ekleyin",
   "只能给模型看图片或听声音，{name} 两者都不是": "Bir modele yalnızca görsel gösterilebilir veya ses dinletilebilir; {name} ikisi de değil",
-  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "Model yanıtını tamamlamadı ({reason}). İsteği başka türlü ifade edin veya adımlara bölün, sonra tekrar deneyin."
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": "Model yanıtını tamamlamadı ({reason}). İsteği başka türlü ifade edin veya adımlara bölün, sonra tekrar deneyin.",
+  "不支持的生图协议：{proto}（可选：{allowed}）": "Desteklenmeyen görsel oluşturma protokolü: {proto} (olabilecekler: {allowed})",
+  "Google Flow 一次只能处理一个请求，正在排队": "Google Flow aynı anda tek bir isteği işler; sırada bekleniyor",
+  "生图 MCP 服务失败（HTTP {status}）：{detail}": "Görsel MCP sunucusu başarısız oldu (HTTP {status}): {detail}",
+  "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": "Görsel MCP aracı “{name}” ayrıca {fields} alanlarını istiyor, ancak burada doldurulacak bir içerik yok. Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin.",
+  "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": "Görsel MCP sunucusu birden fazla adres döndürdü; hangisinin tamamlanan görsel olduğu belli değil: {addresses}",
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具，或让这个工具只把接收描述的那一项标为必填。": "Görsel MCP aracı “{name}” içinde görsel açıklamasını hangi alanın aldığı belli değil (alanları: {fields}). Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini başka bir araçla değiştirin ya da araçta yalnızca açıklama alanının zorunlu olarak işaretlenmesini sağlayın."
 }

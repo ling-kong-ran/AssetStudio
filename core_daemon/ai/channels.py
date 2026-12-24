@@ -41,7 +41,7 @@ CAPABILITY_GROUPS: tuple[dict[str, str], ...] = (
 
 VALID_CAPABILITIES = ("dialogue", "image", "multimodal")
 VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "openai_image", "gemini_image", "mcp_image")
-# What the person may set an image channel to draw at. Unset: media.preferred_image_size decides.
+# What the person may set an image channel to draw at. Unset: `pictures.SIZE`.
 IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
 # The model a channel starts with, by service. Every id was read on the provider's own pages on 2026-12-23; providers
@@ -754,9 +754,9 @@ def fetch_provider_models(
         elif proto in ("gemini", "gemini_image"):
             status, payload, said = listed(f"{url_base}/v1beta/models", {"x-goog-api-key": key or ""})
         elif proto == "mcp_image":
-            from ..ai_keys import _mcp_image_list_tools
+            from .image_channels import tool_names
 
-            tools = _mcp_image_list_tools(url_base, key)
+            tools = tool_names(url_base, key or "")
             latency_ms = int((time.monotonic() - t0) * 1000)
             cache_warning: str | None = None
             if provider_id and entry is not None and tools:

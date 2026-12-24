@@ -11,6 +11,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+import image_channel
 import pytest
 from _workflow_model3d_helpers import said
 from blender_env import has_blender
@@ -552,19 +553,20 @@ class Painter:
     """The image channel of the settings."""
 
     def __init__(self, monkeypatch, *pictures):
-        from core_daemon.ai import channels, image_channels
+        from core_daemon.ai import channels
 
-        self.pictures, self.prompts = list(pictures), []
+        self.pictures, self.prompts, self.refs = list(pictures), [], []
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
-        monkeypatch.setattr(image_channels, "generate_conditioned_image", self.generate)
+        image_channel.painter(monkeypatch, self.draw)
 
-    def generate(self, store, prompt, refs, **kwargs):
+    def draw(self, prompt, refs):
         self.prompts.append(prompt)
+        self.refs.append(refs)
         picture = self.pictures.pop(0)
         if isinstance(picture, Exception):
             raise picture
-        return {"source": "byok", "imageBytes": picture, "channelName": "fake", "model": "fake"}
+        return picture
 
 
 def png(color) -> bytes:
@@ -596,11 +598,6 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     ask(monkeypatch)
     glb = box_glb(tmp_path / "site.glb")
     painter = Painter(monkeypatch, png((10, 20, 30)), png((40, 50, 60)))
-    refs = []
-    from core_daemon.ai import image_channels
-
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", lambda store, prompt, given, **kw: (
-        refs.append([Path(p).name for p in given]), painter.generate(store, prompt, given, **kw))[1])
     before = tmp_path / "before.png"
     before.write_bytes(png((1, 2, 3)))
     state = {**site_state(tmp_path), "singlePath": None, "previous": {"glbPath": "x", "singlePath": str(before)}}
@@ -612,7 +609,7 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     for _ in (1, 2):
         with harness.node("picture", restart(harness, ctx) if _ == 2 else ctx):
             drawn = build.picture(state)
-    assert len(painter.prompts) == 1 and state["request"] in painter.prompts[0] and refs[0][-1] == "before.png"
+    assert len(painter.prompts) == 1 and state["request"] in painter.prompts[0] and painter.refs[0][-1] == before.read_bytes()
     state.update(drawn)
     on_site(harness, sites, state, glb)
     assert state["request"] in sites.visits[-1].task.description
