@@ -392,6 +392,7 @@ def _run_isolated_cli_process(
     custom_cli = agent_cli.get_cli_settings(store) if cli_name == "custom" else None
     builder = build_cmd_fn or agent_cli.build_mcp_command
     cmd, extra_env, temp_cfg = builder(
+        store,
         cli_name,
         cli_exe,
         instruction,

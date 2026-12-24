@@ -78,7 +78,7 @@ def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, mon
     monkeypatch.setattr(
         agent_model_jobs,
         "_build_cli_command",
-        lambda cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(fake_script), instruction], {}, None),
+        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(fake_script), instruction], {}, None),
     )
 
     case = {"id": "demo_studio", "refSheet": str(sheet), "gtMeshNpz": None}

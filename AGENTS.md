@@ -42,6 +42,7 @@
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
 | 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
 | 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、上次中断时问人、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
+| 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |

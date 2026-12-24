@@ -1531,15 +1531,15 @@ def _build_retry_context_prefix(
 
 
 # ---------------------------------------------------------------------------
-# Native skills: expose the skills that ship with the app to the CLI as its own skills
+# Native skills: expose the app's skills to the CLI as its own skills
 # ---------------------------------------------------------------------------
 
 # CLI id -> project skills directory, relative to the directory the CLI process runs in.
 # Every launch path runs the process with cwd=work_dir (codex additionally gets `-C work_dir`),
 # so the copy goes under work_dir. Each location was checked against the CLI's own docs
 # (see docs/AGENT_SKILLS.md, "Native skills in agent CLIs"); each of these CLIs wants a folder
-# per skill holding `SKILL.md` with `name`/`description` front matter, which is what a skill of the
-# preset store is made of, so a plain copy is enough.
+# per skill holding `SKILL.md` with `name`/`description` front matter, which is what a skill
+# (agent_skills.files_in_effect) is made of, so writing its files is enough.
 # Deliberately absent (unverified, so no guess): "cursor" (its docs do not document the
 # cursor-agent CLI's skill directories), "copilot" (documented only for a trusted git repository
 # checkout, which the job directory is not), "custom" (unknown program).
@@ -1553,29 +1553,33 @@ NATIVE_SKILLS_DIR_BY_CLI: dict[str, str] = {
 }
 
 
-def install_native_skills(cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
-    """Copy the built-in skills into `work_dir` where `cli_name` discovers its own skills: all of them for the
-    general assistant, only those its step declares (`skills`) for a workflow.
+def install_native_skills(store: Store, cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
+    """Put the skills, as they are in effect on this computer, into `work_dir` where `cli_name` discovers its own
+    skills: all of them for the general assistant, only those its step declares (`skills`) for a workflow.
 
-    Returns the destination directory, or None when the CLI has no verified location.
-    Idempotent (a file is rewritten only when its bytes differ).
+    Returns the destination directory, or None when the CLI has no verified location. The directory may hold what an
+    earlier session got: the folder of each skill is made equal to the version in effect (a file is written only when
+    its bytes differ, one that version does not have is removed), and nothing beside these folders is touched.
     """
     rel = NATIVE_SKILLS_DIR_BY_CLI.get(str(cli_name or "").strip().lower())
     if not rel:
         return None
-    there = preset_store.bundled(agent_skills.FAMILY)
+    there = [entry["slug"] for entry in preset_store.bundled(agent_skills.FAMILY).values()]
     if not there:
         raise Problem(500, tr("内置技能目录不存在：{root}", root=agent_skills.skills_root()))
-    if unknown := sorted(set(skills or ()) - {entry["slug"] for entry in there.values()}):
+    if unknown := sorted(set(skills or ()) - set(there)):
         raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
     dest_root = Path(work_dir) / rel
-    for asset_id, entry in there.items():
-        if skills is not None and entry["slug"] not in skills:
-            continue
-        for name, data in preset_store.bundled_files(asset_id).items():
-            dst = dest_root / entry["slug"] / name
+    for skill in there if skills is None else skills:
+        files = agent_skills.files_in_effect(store, skill)
+        folder = dest_root / skill
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.iterdir():
+            if old.is_file() and old.name not in files:
+                old.unlink()
+        for name, data in files.items():
+            dst = folder / name
             if not (dst.is_file() and dst.read_bytes() == data):
-                dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(data)
     return dest_root
 
@@ -1694,6 +1698,7 @@ def _claude_path_rule(path: Path) -> str:
 
 
 def build_mcp_command(
+    store: Store,
     cli_name: str,
     cli_exe: str,
     instruction: str,
@@ -1721,7 +1726,7 @@ def build_mcp_command(
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
     if not workflow_stage:
-        install_native_skills(cli_name, work_dir, skills)
+        install_native_skills(store, cli_name, work_dir, skills)
     instruction = f"{UNTRUSTED_CONTENT_NOTICE}\n\n{instruction}"
     auth_headers: dict[str, str] = {}
     if mcp_token:
@@ -2705,6 +2710,7 @@ def run_mcp_turn(
     want_stream = bool(turn_id or on_event is not None)
     try:
         cmd, extra_env, temp_cfg = build_mcp_command(
+            store,
             cli_name,
             cli_exe,
             effective_instruction,

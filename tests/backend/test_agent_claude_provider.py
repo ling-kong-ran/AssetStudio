@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from core_daemon import agent_cli
+from core_daemon.store import Store
 
 MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
 
@@ -20,7 +21,7 @@ def _settings(tmp_path: Path, monkeypatch, data) -> None:
 
 def _build(cli: str, work: Path):
     work.mkdir(parents=True, exist_ok=True)
-    return agent_cli.build_mcp_command(cli, f"/bin/{cli}", "do the job", work, MCP_URL, "tok")
+    return agent_cli.build_mcp_command(Store(work.parent / "data"), cli, f"/bin/{cli}", "do the job", work, MCP_URL, "tok")
 
 
 def _flag(cmd: list[str], name: str) -> str:

@@ -267,7 +267,7 @@ def test_cli_single_image_uses_new_job(studio, monkeypatch):
     )
     captured = []
 
-    def command(cli_name, cli_exe, instruction, directory, url, token):
+    def command(store, cli_name, cli_exe, instruction, directory, url, token):
         captured.append(instruction)
         return [sys.executable, "-c", "pass"], {}, None
 
@@ -1077,7 +1077,7 @@ def _agent(monkeypatch, acts=()):
     monkeypatch.setattr(agent_cli, "_which_cli", lambda name: sys.executable if name == "claude" else None)
     told, acts = [], iter(acts)
 
-    def command(cli_name, cli_exe, instruction, directory, url, token):
+    def command(store, cli_name, cli_exe, instruction, directory, url, token):
         told.append(instruction)
         next(acts, lambda: None)()
         return [sys.executable, "-c", "pass"], {}, None

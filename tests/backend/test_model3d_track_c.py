@@ -500,6 +500,7 @@ def test_c1_full_pbr_material_metadata_deliver_and_game_bundle(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    store = FakeStore(tmp_path)
     schema = {
         "type": "object",
         "required": ["buildFrom"],
@@ -508,7 +509,7 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
     }
     work = tmp_path / "codex_split"
     cmd, env, _ = agent_cli.build_mcp_command(
-        "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
+        store, "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
         workflow_stage="split", output_schema=schema,
     )
     assert "--output-schema" in cmd and "schema.json" in cmd
@@ -520,7 +521,7 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
     # When workflow_stage == "shape" (MCP active), Codex must NOT override with --output-schema.
     work_shape = tmp_path / "codex_shape"
     cmd_shape, env_shape, _ = agent_cli.build_mcp_command(
-        "codex", "/bin/codex", "build mesh", work_shape, "http://127.0.0.1:4178/mcp", "tok",
+        store, "codex", "/bin/codex", "build mesh", work_shape, "http://127.0.0.1:4178/mcp", "tok",
         workflow_stage="shape", output_schema=schema,
     )
     assert "--output-schema" not in cmd_shape
@@ -529,7 +530,7 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
     # Non-Codex provider keeps fallback cleanly without invalid flags.
     work_claude = tmp_path / "claude_split"
     cmd_claude, env_claude, _ = agent_cli.build_mcp_command(
-        "claude", "/bin/claude", "plan it", work_claude, "http://127.0.0.1:4178/mcp", "tok",
+        store, "claude", "/bin/claude", "plan it", work_claude, "http://127.0.0.1:4178/mcp", "tok",
         workflow_stage="split", output_schema=schema,
     )
     assert "--output-schema" not in cmd_claude
@@ -582,10 +583,11 @@ def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):
         assert not agent_cli.codex_strict_schema(broken), path
 
     # The module split carries dynamic finish and module maps, so it must not reach --output-schema.
+    store = FakeStore(tmp_path)
     for schema in (plan.MODULE_SPLIT_SCHEMA, plan.MODULE_SECOND_LOOK_SCHEMA, plan.PLACEMENT_CORRECTION_SCHEMA):
         work = tmp_path / str(len(list(tmp_path.iterdir())))
         cmd, env, _ = agent_cli.build_mcp_command(
-            "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
+            store, "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
             workflow_stage="split", output_schema=schema,
         )
         assert "--output-schema" not in cmd

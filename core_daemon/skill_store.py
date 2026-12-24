@@ -358,7 +358,8 @@ def resolve_official_skill(
 ) -> dict[str, Any] | None:
     """Pick the newest installed official version newer than the bundled baseline, else bundled.
 
-    `damaged` in the result lists the installed versions that were passed over because their files are not the signed ones."""
+    `files` in the result are the names of the files that version consists of; the folder of an installed one also holds
+    its package.json. `damaged` lists the installed versions that were passed over because their files are not the signed ones."""
     from . import agent_skills
 
     ours = agent_skills.shipped(skill_id)
@@ -397,6 +398,7 @@ def resolve_official_skill(
                         "version": ver,
                         "source": "updated",
                         "dir": sdir,
+                        "files": sorted(manifest["files"]),
                         "manifest": manifest,
                         "installedAt": pkg_meta.get("installedAt"),
                     }
@@ -410,6 +412,7 @@ def resolve_official_skill(
             "version": bundled_ver,
             "source": "bundled",
             "dir": agent_skills.skills_root() / skill_id,
+            "files": ours["files"],
             "manifest": None,
             "installedAt": None,
             "damaged": damaged,
@@ -509,7 +512,10 @@ def get_override(store: Store | None, skill_id: str, chapter_id: str) -> dict[st
         return None
     meta: dict[str, Any] = {}
     if meta_path.is_file():
-        loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+        except ValueError:
+            loaded = None
         if not isinstance(loaded, dict):
             raise Problem(500, f"Corrupted skill override metadata: {meta_path}", code="SKILL_OVERRIDE_CORRUPT")
         meta = loaded
@@ -540,10 +546,10 @@ def read_official_chapter(store: Store | None, skill_id: str, chapter_id: str) -
     resolved = resolve_official_skill(store, skill_id)
     if resolved is None:
         raise Problem(404, tr("找不到技能：{name}", name=skill_id), code="SKILL_NOT_FOUND")
-    target = resolved["dir"] / f"{chapter_id}.md"
-    if not target.is_file():
+    if f"{chapter_id}.md" not in resolved["files"]:
         raise Problem(404, tr("找不到章节：{name}", name=f"{skill_id}/{chapter_id}"), code="CHAPTER_NOT_FOUND")
-    return target.read_text(encoding="utf-8"), int(resolved["version"]), str(resolved["source"])
+    text = (resolved["dir"] / f"{chapter_id}.md").read_text(encoding="utf-8")
+    return text, int(resolved["version"]), str(resolved["source"])
 
 
 def save_override(store: Store, skill_id: str, chapter: str, content: str | None = None) -> dict[str, Any]:

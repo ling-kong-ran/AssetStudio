@@ -94,8 +94,9 @@ def test_skill_store_rejects_corrupt_settings_keys_overrides_and_non_json_200(
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text("# override", encoding="utf-8")
     meta_path.write_text("{bad", encoding="utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(Problem) as e_ov:
         skill_store.get_override(store, "assetstudio-vfx", "SKILL")
+    assert e_ov.value.code == "SKILL_OVERRIDE_CORRUPT"
 
     # Corrupt job.json in extract_job_evidence must raise instead of returning found=False
     sa_dir = store.exports / "single_assets" / ("sa_" + "b" * 20)

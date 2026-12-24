@@ -72,10 +72,6 @@ MCP_IDLE_TIMEOUT_SECONDS = 600
 # Paths, settings, and persistence helpers
 # ---------------------------------------------------------------------------
 
-def _skills_dir() -> Path:
-    return agent_skills.skills_root() / "assetstudio-modeling"
-
-
 def _budgets_path() -> Path:
     return Path(__file__).resolve().parent / "data" / "game_budgets.json"
 
@@ -633,6 +629,7 @@ def _task_instruction(task_id: str) -> str:
 
 
 def _build_cli_command(
+    store: Store,
     cli_name: str,
     cli_exe: str,
     instruction: str,
@@ -642,10 +639,9 @@ def _build_cli_command(
     *,
     custom_cli: dict[str, Any] | None = None,
 ) -> tuple[list[str], dict[str, str], Path | None]:
-    # A job directory is <data>/agent_model_jobs/<id>; the tools show the agent files in <data>/exports.
     return agent_cli.build_mcp_command(
-        cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token, custom_cli=custom_cli, scope="model_3d",
-        read_dirs=[Path(job_dir).resolve().parent.parent / "exports"],
+        store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token, custom_cli=custom_cli, scope="model_3d",
+        read_dirs=agent_cli.agent_read_dirs(store),
     )
 
 
@@ -791,10 +787,10 @@ def launch(
                 instruction = "\n".join([instruction, *projects.agent_lines(store)])
                 if cli_name == "custom":
                     cmd, extra_env, temp_cfg = _build_cli_command(
-                        cli_name, cli_exe, instruction, jd, mcp_url, mcp_token, custom_cli=get_cli_settings(store)
+                        store, cli_name, cli_exe, instruction, jd, mcp_url, mcp_token, custom_cli=get_cli_settings(store)
                     )
                 else:
-                    cmd, extra_env, temp_cfg = _build_cli_command(cli_name, cli_exe, instruction, jd, mcp_url, mcp_token)
+                    cmd, extra_env, temp_cfg = _build_cli_command(store, cli_name, cli_exe, instruction, jd, mcp_url, mcp_token)
                 env = _build_isolated_agent_env(extra=extra_env, cli_name=cli_name)
 
                 job["stage"] = "launching"
@@ -1405,16 +1401,13 @@ def _load_game_budgets() -> dict[str, Any]:
     return data
 
 
-def _load_initial_skills() -> dict[str, Any]:
-    sdir = _skills_dir()
-    out: dict[str, Any] = {"skillsDir": str(sdir), "index": None, "firstSkill": None}
-    idx_p = sdir / "INDEX.md"
-    first_p = sdir / "read-and-split.md"
-    if idx_p.is_file():
-        out["index"] = idx_p.read_text(encoding="utf-8")
-    if first_p.is_file():
-        out["firstSkill"] = {"name": "read-and-split", "content": first_p.read_text(encoding="utf-8")}
-    return out
+def _initial_skills(store: Store) -> tuple[str | None, dict[str, str] | None]:
+    """The modelling skill's index and its first chapter as they are in effect on this computer, each None when the
+    version in effect has none. Without lessons: the `skill` of the tool's answer brings those."""
+    files = agent_skills.files_in_effect(store, "assetstudio-modeling")
+    index, first = files.get("INDEX.md"), files.get("read-and-split.md")
+    return (index.decode("utf-8") if index is not None else None,
+            {"name": "read-and-split", "content": first.decode("utf-8")} if first is not None else None)
 
 
 def _component_criteria() -> dict[str, Any]:
@@ -1461,7 +1454,6 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
         "referenceCheck": ref_chk,
         "passCriteria": _pass_criteria_for_check(ref_chk),
         "gameBudgets": _load_game_budgets(),
-        "skillsDir": str(_skills_dir()),
     }
     if raw.get("componentWorkflow"):
         budget_cfg = (raw.get("input") or {}).get("budget")
@@ -1510,13 +1502,7 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
             "所有视图已参与建模，不报告独立留出分。"
         )
         res["passCriteria"] = _component_criteria()
-    if want_skills:
-        sk = _load_initial_skills()
-        res["skillsIndex"] = sk["index"]
-        res["firstSkill"] = sk["firstSkill"]
-    else:
-        res["skillsIndex"] = None
-        res["firstSkill"] = None
+    res["skillsIndex"], res["firstSkill"] = _initial_skills(store) if want_skills else (None, None)
     return res
 
 

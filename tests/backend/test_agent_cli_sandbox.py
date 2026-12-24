@@ -37,7 +37,7 @@ BYPASS_FLAGS = (
 
 def _build(cli: str, work: Path, instruction: str = "do the job"):
     work.mkdir(parents=True, exist_ok=True)
-    return agent_cli.build_mcp_command(cli, f"/bin/{cli}", instruction, work, MCP_URL, "tok")
+    return agent_cli.build_mcp_command(Store(work.parent / "data"), cli, f"/bin/{cli}", instruction, work, MCP_URL, "tok")
 
 
 def _flag(cmd: list[str], name: str) -> str:
@@ -123,7 +123,7 @@ def test_claude_allows_only_mcp_and_the_job_directory(tmp_path: Path) -> None:
 def test_claude_resume_is_kept(tmp_path: Path) -> None:
     (tmp_path / "job").mkdir()
     cmd, _env, _cfg = agent_cli.build_mcp_command(
-        "claude", "/bin/claude", "x", tmp_path / "job", MCP_URL, "tok", resume_id="abc"
+        Store(tmp_path / "data"), "claude", "/bin/claude", "x", tmp_path / "job", MCP_URL, "tok", resume_id="abc"
     )
     assert _flag(cmd, "--resume") == "abc"
 

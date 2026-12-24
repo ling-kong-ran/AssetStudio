@@ -105,7 +105,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 1. 在 `graphs/` 里新建一个文件，用 `NodeSpec`、`GraphSpec` 和 `WorkflowDefinition` 定义节点、子图和关键停点，最后调用 `registry.register`。`graphs/` 下的文件启动时自动加载，已有的工作流不用改。
 2. 节点的实现放进对应的 `*_steps/` 或 `model3d/`。
 3. 每个节点写明 `reads`、`writes`（读写哪些状态字段）；会调用 `packs.for_current_node` 的节点写 `guided=True`；图的 `enter` 能返回的其他起点写进 `enters`。付费工作流靠这些信息检查自己的编排。漏写会让错误的编排通过检查。
-4. 会把技能交给 Agent 或模型的节点在 `skills` 里写明用哪些：整个技能写 `技能名`，一章写 `技能名/章节`，一节写 `技能名/章节#小节`。同一次运行里，技能文字在第一次用到时固定下来，中途修改技能不影响它。
+4. 会把技能交给 Agent 或模型的节点在 `skills` 里写明用哪些：整个技能写 `技能名`，一章写 `技能名/章节`，一节写 `技能名/章节#小节`。同一次运行里，一章或一节的文字在第一次用到时固定下来，中途修改技能不影响它；整个技能在 Agent 会话开始时按当前生效的版本装好，包括用户改过的章节和云端发布的更新。
 5. 前端通过 `/workflow/definitions` 取得工作流、节点和节点用的技能，不需要另写一份清单。
 6. 回归检查见 `.github/workflows/workflow-review.yml`。
 7. 改动让旧运行或基于这些步骤的付费工作流不能用时，把 `version` 加 1。

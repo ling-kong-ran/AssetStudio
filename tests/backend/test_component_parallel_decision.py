@@ -208,8 +208,8 @@ def test_launch_auto_handoff_to_parallel_pipeline(
 
     orig_build_cli = agent_model_jobs._build_cli_command
 
-    def _fake_planner_cmd(cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs):
-        _c, extra_env, cfg = orig_build_cli(cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs)
+    def _fake_planner_cmd(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs):
+        _c, extra_env, cfg = orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kwargs)
         return [sys.executable, str(planner_script)], extra_env, cfg
 
     monkeypatch.setattr(agent_model_jobs, "_build_cli_command", _fake_planner_cmd)
@@ -297,10 +297,10 @@ def test_off_switch_does_not_trigger_parallel_handoff(
     monkeypatch.setattr(
         agent_model_jobs,
         "_build_cli_command",
-        lambda cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw: (
+        lambda store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw: (
             [sys.executable, str(planner_script)],
-            orig_build_cli(cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[1],
-            orig_build_cli(cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[2],
+            orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[1],
+            orig_build_cli(store, cli_name, cli_exe, instruction, jdir, mcp_url, mcp_token, **kw)[2],
         ),
     )
 

@@ -8,20 +8,19 @@ import time
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
     agent_cli, agent_skills, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production, publish, reference_jobs,
-    scene_runtime, scenes, sfx_engine, sfx_sources, skill_packages, skill_store, vfx_textures,
+    scene_runtime, scenes, sfx_engine, sfx_sources, skill_store, vfx_textures,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
 from core_daemon.flow_media import references
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from _skill_versions import install_version
 from test_motion_track_a import _humanoid_clip_bytes, _skinned_humanoid_model_bytes
 
 
@@ -205,24 +204,18 @@ def test_godot_looks_for_a_bone_under_the_name_its_importer_gives_it():
 
 # --- Skill packages --------------------------------------------------------------------------------------------------
 
-def _install_skill(store: Store, version: int, key, without: str = "") -> Path:
-    raw = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
-    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+def _install_skill(store: Store, version: int, without: str = "") -> Path:
     files = {"SKILL.md": f"---\nname: assetstudio-vfx\ndescription: Effects.\n---\n\n# Effects, version {version}\n",
              "design.md": "# Design\n\nWhat the workflow hands to its step.\n"}
     files.pop(without, None)
-    manifest = skill_packages.build_manifest(skill="assetstudio-vfx", version=version, files=files, min_app_version="0.1.0",
-                                             max_app_version="9.0.0", published_at=1700000000 + version)
-    envelope = skill_packages.sign_manifest(manifest, kid="sk_test", private_key_bytes=raw)
-    skill_store.install_verified_package(store, envelope, files, public_keys={"sk_test": public}, current_app_version="1.0.0")
-    return skill_store.official_root(store) / str(version) / "assetstudio-vfx"
+    return install_version(store, "assetstudio-vfx", version, files)
 
 
 @pytest.mark.parametrize("damage", ["text", "record"])
 def test_a_damaged_skill_package_is_passed_over_named_and_replaceable(tmp_path, damage):
-    store, key = Store(tmp_path), Ed25519PrivateKey.generate()
-    _install_skill(store, 2, key)
-    folder = _install_skill(store, 3, key)
+    store = Store(tmp_path)
+    _install_skill(store, 2)
+    folder = _install_skill(store, 3)
     if damage == "text":
         (folder / "SKILL.md").write_text("changed", encoding="utf-8")
     else:
@@ -236,12 +229,12 @@ def test_a_damaged_skill_package_is_passed_over_named_and_replaceable(tmp_path, 
 
 def test_a_skill_package_without_a_chapter_the_workflows_need_is_not_installed(tmp_path):
     """Nothing in the app could add the chapter to it, so every run of that workflow would stop."""
-    store, key = Store(tmp_path), Ed25519PrivateKey.generate()
+    store = Store(tmp_path)
     for version, source in ((1, "bundled"), (2, "updated")):
         if version == 2:
-            _install_skill(store, 2, key)
+            _install_skill(store, 2)
         with pytest.raises(Problem) as refused:
-            _install_skill(store, 3, key, without="design.md")
+            _install_skill(store, 3, without="design.md")
         assert refused.value.code == "SKILL_PACKAGE_INCOMPLETE" and "design" in str(refused.value)
         in_use = skill_store.resolve_official_skill(store, "assetstudio-vfx", current_app_version="1.0.0")
         assert (in_use["version"], in_use["source"], in_use["damaged"]) == (version, source, [])
