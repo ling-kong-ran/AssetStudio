@@ -435,7 +435,7 @@ def test_capabilities_and_settings_routes(tmp_path: Path, monkeypatch) -> None:
     caps = client.get("/production/agent-model/capabilities", headers=hdrs).json()
     assert caps["ok"] is True
     assert caps["available"] is False
-    assert caps["imageGeneration"]["configured"] is False
+    assert caps["componentImageAvailable"] is False and caps["componentImageError"] is None
 
     upd = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "timeoutMinutes": 45}, headers=hdrs)
     assert upd.status_code == 200

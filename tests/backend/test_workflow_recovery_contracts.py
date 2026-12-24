@@ -163,7 +163,7 @@ def test_a_lost_image_channel_does_not_hide_the_agent(store, monkeypatch):
     monkeypatch.setattr(agent_model_jobs.agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": True})
     caps = agent_model_jobs.capabilities(store)
     assert caps["available"] is True and caps["componentImageAvailable"] is False
-    assert caps["imageGeneration"]["reason"]
+    assert caps["componentImageError"]
     with pytest.raises(Problem):
         channels.get_active_image_config(store)
 

@@ -469,32 +469,20 @@ def _which_cli(name: str) -> str | None:
 
 
 def capabilities(store: Store) -> dict[str, Any]:
-    from .ai import channels
     from .component_sheets import resolve_image_backend
 
     cli_caps = agent_cli.list_cli_capabilities(store, which_fn=_which_cli)
-    image_error: str | None = None
+    img_backend = image_error = None
     try:
-        image_info = channels.get_image_generation_info(store)
+        img_backend = resolve_image_backend(store)
     except Problem as exc:
-        image_error = str(exc)
-        image_info = {"configured": False, "reason": image_error}
-    img_backend = None
-    if image_error is None:
-        try:
-            img_backend = resolve_image_backend(store)
-        except Problem as exc:
-            # The selected image channel is gone or has no key. That says nothing about the agent itself.
-            img_backend = None
-            image_error = str(exc)
-            image_info = {**image_info, "reason": image_error}
+        image_error = str(exc)  # The selected image channel is gone or has no key. That says nothing about the agent itself.
     return {
         **cli_caps,
         "componentImageAvailable": img_backend is not None,
         "componentImageModel": img_backend["model"] if img_backend else None,
         "componentImageProvider": img_backend["source"] if img_backend else None,
         "componentImageError": image_error,
-        "imageGeneration": image_info,
     }
 
 
