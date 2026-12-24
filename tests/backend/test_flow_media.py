@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from core_daemon import installed_browser, references
 from core_daemon.ai import channels
-from core_daemon.flow_media import browser, config, editor, provider
+from core_daemon.ai.flow import browser, config, editor, provider
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import vfx
@@ -587,7 +587,7 @@ def test_a_stated_generation_failure_is_told_and_the_next_try_submits_again(stor
 @pytest.fixture
 def codex_session(workflow, tmp_path, monkeypatch):
     """Runs a stand-in for Codex that prints `events`, leaves `picture` and ends with the code `ending`. Returns its calls."""
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
 
     thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
     script, runs, home = tmp_path / "codex.py", tmp_path / "runs", tmp_path / "home"
@@ -626,7 +626,7 @@ ENDED = {"type": "turn.completed"}
     ([DREW, ENDED], b"cut off", "sys.exit(0)"),
 ])
 def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, codex_session, events, picture, ending):
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
 
     runs = codex_session(events, picture, ending)
     for number in (1, 2):
@@ -638,7 +638,7 @@ def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, codex
 
 
 def test_a_full_disk_is_not_called_an_unusable_picture(workflow, codex_session, monkeypatch):
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
 
     codex_session([DREW, ENDED], FIXTURE.read_bytes())
 

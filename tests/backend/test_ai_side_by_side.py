@@ -20,7 +20,7 @@ import image_channel
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import PROGRAMS, WAIT_S, Work, codex_draws, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
 from core_daemon import component_sheets, concept_drafts, live_turns, planner, production, reference_jobs
-from core_daemon.flow_media import editor
+from core_daemon.ai.flow import editor
 from core_daemon.vfx import review
 from core_daemon.workflow import registry
 from core_daemon.workflow.runtime import WorkflowRuntime

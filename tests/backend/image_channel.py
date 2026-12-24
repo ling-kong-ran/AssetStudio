@@ -33,7 +33,7 @@ def flow(monkeypatch, store, picture):
     `signs_in` before Flow is reached at all, `loses` while its picture is looked for: each an error code of the driver, or
     an exception of the browser itself.
     `submitted` counts what was asked for."""
-    from core_daemon.flow_media import browser, config, editor
+    from core_daemon.ai.flow import browser, config, editor
     from core_daemon.workflow.records import Records
 
     seen = SimpleNamespace(refuses=None, signs_in=None, loses=None, submitted=0, account="me")
@@ -70,7 +70,7 @@ def flow(monkeypatch, store, picture):
 
 def flow_model(store, model):
     """The person picks another Flow model in the settings."""
-    from core_daemon.flow_media import config
+    from core_daemon.ai.flow import config
     from core_daemon.workflow.records import Records
 
     Records(store).put_setting(config.KEY, config.Preferences(images=True, imageModel=model).model_dump())

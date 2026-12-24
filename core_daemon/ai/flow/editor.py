@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
 
-from ..i18n import tr
+from ...i18n import tr
 from .browser import FLOW_HOME, FlowError, button, first_visible, flow_page
 
 MODELS = {

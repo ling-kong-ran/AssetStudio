@@ -625,7 +625,7 @@ def delete_ai_provider(store: Store, provider_id: str) -> dict[str, Any]:
     if raw.get("activeLlm") == provider_id:
         raw["activeLlm"] = None
     _write_raw(store, raw)
-    from ..flow_media.config import forget_image_source
+    from .flow.config import forget_image_source
     forget_image_source(store, provider_id)
     return list_ai_providers(store)
 
@@ -837,7 +837,7 @@ def test_ai_provider(
 
 def get_active_image_config(store: Store | None, provider_id: str | None = None) -> dict[str, Any] | None:
     if provider_id in (None, "google_flow"):
-        from ..flow_media.config import preferences
+        from .flow.config import preferences
         flow = preferences(store)
         if flow.images:
             return {"id":"google_flow","name":"Google Flow","protocol":"google_flow","model":flow.imageModel,

@@ -12,7 +12,7 @@ from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtu
 from _workflow_model3d_helpers import run_context
 from core_daemon import agent_model_jobs, blender, run_program, sfx_layering
 from core_daemon.ai import channels
-from core_daemon.flow_media import config
+from core_daemon.ai.flow import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
 from core_daemon.workflow.model3d import plan

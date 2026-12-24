@@ -49,15 +49,17 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("agent_model_jobs", "channels"),
     ("ai_keys", "image_channels"),
     ("ai_keys", "net"),
+    ("api", "flow"),
     ("blueprint_vision", "answer"),
     ("blueprint_vision", "channels"),
     ("blueprint_vision", "chat"),
     ("blueprint_vision", "net"),
     ("component_sheets", "channels"),
     ("concept_drafts", "channels"),
-    ("flow_media/config", "channels"),
     ("mcp_compact", "channels"),
     ("media", "channels"),
+    ("media", "codex_picture"),
+    ("media", "flow"),
     ("media", "image_channels"),
     ("planner", "reading"),
     ("production", "channels"),
@@ -71,10 +73,10 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {
         "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
-        "commands": ("agent_cli", "flow_media/codex", "provider_login"),
+        "commands": ("agent_cli", "provider_login"),
         "events": ("agent_cli", "component_parallel_assembly", "component_steps"),
-        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "flow_media/codex", "mcp_workflows",
-                     "media", "model_critic", "production", "studio_agent", "vfx/design", "workflow/graphs/model_3d",
+        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows", "media",
+                     "model_critic", "production", "studio_agent", "vfx/design", "workflow/graphs/model_3d",
                      "workflow/model3d/agent_step", "workflow/model3d/build", "workflow/website_steps", "workflow/workshop_steps"),
         "work": ("agent_cli", "agent_model_jobs", "component_parallel"),
     }.items() for module in modules_),
@@ -82,10 +84,6 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
 STILL_TO_MOVE = {
     ("ai_keys", "httpx"),
     ("ai_keys", "mcp.client"),
-    ("flow_media/browser", "playwright"),
-    ("flow_media/browser", "subprocess"),
-    ("flow_media/codex", "subprocess"),
-    ("flow_media/provider", "playwright"),
 }
 
 

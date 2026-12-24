@@ -449,7 +449,7 @@
       "reason"
     ],
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "Epic 没有公开、可靠的版本查询接口（GitHub 仓库需账号授权，文档站为动态页面且不含补丁号），请在 Epic Games Launcher 的「库 → 引擎版本」中查看并更新": {
@@ -479,13 +479,13 @@
   "Flow 已进入图片模式": {
     "text": "Flow 已进入图片模式",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "Flow 已进入视频模式": {
     "text": "Flow 已进入视频模式",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "GLB 三角形引用了不存在的顶点": {
@@ -786,7 +786,7 @@
   "GPT Image · 正在生成独立的材质贴图": {
     "text": "GPT Image · 正在生成独立的材质贴图",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "GVHMR 目录缺少 infer.py 或 adapter.json": {
@@ -880,13 +880,13 @@
       "size"
     ],
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 尚未提交生成，保留当前工作进度": {
     "text": "Google Flow 尚未提交生成，保留当前工作进度",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 已下载并校验 {width} × {height} 的原始素材": {
@@ -896,25 +896,25 @@
       "width"
     ],
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 提示词或参考图数量无效": {
     "text": "Google Flow 提示词或参考图数量无效",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 收到了请求，但没有取到结果": {
     "text": "Google Flow 收到了请求，但没有取到结果",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 明确表示生成失败": {
     "text": "Google Flow 明确表示生成失败",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。": {
@@ -4087,7 +4087,7 @@
     "text": "不支持的贴图渠道",
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/flow_media/config.py",
+      "core_daemon/ai/flow/config.py",
       "core_daemon/media.py"
     ]
   },
@@ -4731,7 +4731,7 @@
   "会话使用了未授权的工具": {
     "text": "会话使用了未授权的工具",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "会话已初始化，Agent 开始分析任务…": {
@@ -7977,7 +7977,7 @@
   "已打开 Flow 编辑器，正在核对模型与报价": {
     "text": "已打开 Flow 编辑器，正在核对模型与报价",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "已打开 Unreal Engine 官方下载页": {
@@ -8059,7 +8059,7 @@
   "已核对单份输出与尺寸": {
     "text": "已核对单份输出与尺寸",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "已生成 {n} 块凸包碰撞体。": {
@@ -8182,7 +8182,7 @@
   "已连接 Google Flow，正在准备专用项目": {
     "text": "已连接 Google Flow，正在准备专用项目",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "已退回 · 需要重新生成": {
@@ -8197,7 +8197,7 @@
       "model"
     ],
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "已通过 {label} 执行完毕，请在工作区查看效果。": {
@@ -10918,14 +10918,14 @@
   "未启用 Google Flow 生图": {
     "text": "未启用 Google Flow 生图",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "未启用 Google Flow 视频": {
     "text": "未启用 Google Flow 视频",
     "files": [
-      "core_daemon/ai/work.py",
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py",
+      "core_daemon/ai/work.py"
     ]
   },
   "未命名 UI 工程": {
@@ -10997,7 +10997,7 @@
   "未找到唯一的原始图像": {
     "text": "未找到唯一的原始图像",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "未找到对应的任务记录": {
@@ -11147,7 +11147,7 @@
   "未收到生成完成事件": {
     "text": "未收到生成完成事件",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "未检测到 PyTorch": {
@@ -11434,7 +11434,7 @@
   "本机图像服务不可用，请检查 Codex CLI 登录和额度": {
     "text": "本机图像服务不可用，请检查 Codex CLI 登录和额度",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材": {
@@ -11444,7 +11444,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
@@ -11987,7 +11987,7 @@
   "正在 Google Flow 里找上次提交的结果": {
     "text": "正在 Google Flow 里找上次提交的结果",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "正在下载…": {
@@ -12027,7 +12027,7 @@
   "正在打开已保存的 Flow 项目": {
     "text": "正在打开已保存的 Flow 项目",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "正在按参考和需求设计方案": {
@@ -13283,7 +13283,7 @@
   "生图超时，未切换其他渠道": {
     "text": "生图超时，未切换其他渠道",
     "files": [
-      "core_daemon/flow_media/codex.py"
+      "core_daemon/ai/codex_picture.py"
     ]
   },
   "生成 30FPS IK 动作：{name}": {
@@ -15929,7 +15929,7 @@
   "视频时长仅支持 4、6 或 8 秒": {
     "text": "视频时长仅支持 4、6 或 8 秒",
     "files": [
-      "core_daemon/flow_media/provider.py",
+      "core_daemon/ai/flow/provider.py",
       "core_daemon/media.py",
       "core_daemon/workflow/graphs/motion.py"
     ]
@@ -16395,7 +16395,7 @@
   "请在「设置 → AI 模型与密钥」连接 Google Flow": {
     "text": "请在「设置 → AI 模型与密钥」连接 Google Flow",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "请在图像生成后单独提交复核": {

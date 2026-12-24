@@ -218,7 +218,7 @@ def test_another_aspect_ratio_at_the_asked_resolution_is_no_smaller_picture(stor
 
 
 def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(store, monkeypatch, tmp_path):
-    from core_daemon.flow_media import provider as flow
+    from core_daemon.ai.flow import provider as flow
 
     made = tmp_path / "made.png"
     made.write_bytes(base64.b64decode(picture(1024, 1024)))
@@ -333,7 +333,8 @@ def test_after_a_picture_without_an_answer_the_same_turn_may_ask_again(store, pa
 
 
 def test_after_a_change_of_channel_the_same_turn_draws_with_the_new_one(store, painter, workshop, monkeypatch, tmp_path):
-    from core_daemon.flow_media import codex, config
+    from core_daemon.ai import codex_picture as codex
+    from core_daemon.ai.flow import config
     from core_daemon.workflow.records import Records
 
     made = tmp_path / "made.png"
@@ -384,7 +385,7 @@ def test_a_turn_may_ask_for_many_pictures(store, provider, workshop):
 
 @pytest.mark.parametrize("submitted", [True, False])
 def test_with_google_flow_the_turn_stays_open_as_well(store, monkeypatch, workshop, submitted):
-    from core_daemon.flow_media import config, provider as flow
+    from core_daemon.ai.flow import config, provider as flow
     from core_daemon.workflow.records import Records
 
     Records(store).put_setting(config.KEY, config.Preferences().model_dump())

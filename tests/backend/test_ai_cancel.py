@@ -86,7 +86,7 @@ CHILD = "only the program itself is ended, and what it has started goes on"
 
 @pytest.mark.parametrize("what", [
     "a session that builds a model", "a 3D question",
-    pytest.param("a picture of Codex", marks=goes_on_today(f"flow_media.codex.picture: {CHILD}"))])
+    pytest.param("a picture of Codex", marks=goes_on_today(f"ai.codex_picture.picture: {CHILD}"))])
 def test_cancelling_a_run_ends_what_works_for_it(runs, ready, place, what):
     first, second = (runs.start(lambda _part, text=text: OF_A_RUN[what](text)) for text in ("the first", "the second"))
     calls = at_work(place, 2)

@@ -125,7 +125,7 @@ def image(ctx, prompt, refs, task, *, channel=None):
     store = ctx.store
     channel = channel or image_route(store)
     if channel == "codex_image":
-        from .flow_media.codex import picture
+        from .ai.codex_picture import picture
         path = picture(ctx, prompt, tuple(refs))
         result = {"path": str(path), "channel": channel, "media": {"model": "GPT Image", "provider": channel}}
     elif channel in {"google_flow", "image_channel"}:
@@ -144,7 +144,7 @@ def image(ctx, prompt, refs, task, *, channel=None):
 
 
 def video(store, prompt, *, seconds=6, task=None):
-    from .flow_media.provider import video as render
+    from .ai.flow.provider import video as render
     result = render(store, prompt, seconds=seconds, task=task)
     return {"path": str(result.path), "media": result.details}
 

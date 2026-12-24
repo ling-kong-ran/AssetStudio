@@ -182,7 +182,7 @@ def generate_conditioned_image(
 
     cfg = channels.get_active_image_config(store)
     if cfg and cfg.get("protocol")=="google_flow":
-        from ..flow_media.provider import image
+        from .flow.provider import image
         art = image(store,prompt,size=size,task=task_id,references=reference_paths)
         return {"source":"google_flow","imageBytes":art.path.read_bytes(),"model":art.details["model"],
                 "channelName":"Google Flow","media":art.details}

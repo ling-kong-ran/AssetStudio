@@ -14,8 +14,8 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from ..store import Store
-from ..workflow.records import Records
+from ...store import Store
+from ...workflow.records import Records
 from . import browser
 
 
@@ -112,7 +112,7 @@ def _run_login(store: Store, stop: threading.Event, interactive: bool, resume: b
 
 
 def image_choices(store):
-    from ..ai.channels import list_ai_providers
+    from ..channels import list_ai_providers
     return [{"id": p["id"], "name": p["shortName"]} for p in list_ai_providers(store)["providers"]
             if p["capability"] == "image" and p["configured"]]
 
@@ -170,8 +170,8 @@ def router_for(store: Store) -> APIRouter:
 
     @routes.put("")
     def configure(body: Preferences):
-        from ..store import Problem
-        from ..i18n import tr
+        from ...store import Problem
+        from ...i18n import tr
         if body.imageSource not in {"auto", "configured", "agent", "google_flow",
                                     *(p["id"] for p in image_choices(store))}:
             if body.imageSource != preferences(store).imageSource:

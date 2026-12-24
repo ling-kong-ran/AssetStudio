@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from core_daemon.flow_media import browser
+from core_daemon.ai.flow import browser
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("ASSET_STUDIO_TEST_FLOW_PROFILE") != "1",

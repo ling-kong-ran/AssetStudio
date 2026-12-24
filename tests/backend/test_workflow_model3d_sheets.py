@@ -130,7 +130,7 @@ def test_redraw_gives_the_feedback_to_the_image_model(store, concept, monkeypatc
 
 
 def test_cli_receives_only_this_parts_feedback_plus_common_note(store, concept, monkeypatch):
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
     no_channel(monkeypatch)
     monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: ("codex", "mock"))
     calls = []
@@ -304,7 +304,7 @@ def test_a_new_drawing_replaces_the_old_one_whole():
 
 
 def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, monkeypatch):
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
     no_channel(monkeypatch)
     monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli, "mock"))
     calls = []

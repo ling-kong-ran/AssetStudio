@@ -8,7 +8,7 @@ import pytest
 
 from core_daemon import agent_cli, media, component_sheets, run_program, live_turns
 from core_daemon.ai import channels
-from core_daemon.flow_media import config, provider
+from core_daemon.ai.flow import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
@@ -60,7 +60,7 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
 
 
 def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
-    from core_daemon.flow_media import editor
+    from core_daemon.ai.flow import editor
 
     monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
     events, calls = [], []
@@ -96,7 +96,7 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
 
 def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
     """The session of a retry is a new one. In its own words it would order both videos again."""
-    from core_daemon.flow_media import editor
+    from core_daemon.ai.flow import editor
 
     submitted, found = [], []
 

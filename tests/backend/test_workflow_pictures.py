@@ -11,7 +11,7 @@ from PIL import Image
 from _workflow_model3d_helpers import run_context
 from core_daemon import media
 from core_daemon.ai import channels, image_channels
-from core_daemon.flow_media import codex
+from core_daemon.ai import codex_picture as codex
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, pictures
 

@@ -15,7 +15,7 @@ from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, sfx_judge, studio_agent, vfx_model,
 )
 from core_daemon.ai import agent, channels, image_channels, net, programs
-from core_daemon.flow_media import codex
+from core_daemon.ai import codex_picture as codex
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import agent_step

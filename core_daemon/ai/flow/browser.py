@@ -16,8 +16,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import installed_browser
-from ..store import user_config_dir
+from ... import installed_browser
+from ...store import user_config_dir
 
 FLOW_HOME = "https://flow.google.com/"
 # Fixed Google-owned destination. The native browser goes straight to the account chooser,

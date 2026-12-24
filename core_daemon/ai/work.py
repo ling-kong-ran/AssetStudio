@@ -165,7 +165,7 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
         return found
 
     def films() -> Helper:
-        from ..flow_media.config import preferences
+        from .flow.config import preferences
 
         flow = preferences(store)
         if not flow.videos:

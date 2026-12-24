@@ -19,11 +19,11 @@ from uuid import uuid4
 
 from PIL import Image
 
-from .. import projects
-from ..i18n import tr
-from ..store import Problem, Store
-from ..workflow import gates
-from ..workflow.records import Records
+from ... import projects
+from ...i18n import tr
+from ...store import Problem, Store
+from ...workflow import gates
+from ...workflow.records import Records
 from . import browser, editor
 from .browser import FlowError
 from .config import _write_login, preferences
@@ -117,7 +117,7 @@ class Receipt:
     """Keep durable per-run state in the same database as the graph checkpoint."""
 
     def __init__(self, store: Store, req: editor.MediaRequest, task: str | None):
-        from ..media import active_turn
+        from ...media import active_turn
 
         self.store = store
         self.ctx = ctx = _context(store)
@@ -396,7 +396,7 @@ def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> 
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
         model, resolution = "nano-banana-3", "max"
-    from ..references import clean_image
+    from ...references import clean_image
 
     safe_files = tuple(clean_image(store, Path(path)) for path in (references or ()))
     return generate(

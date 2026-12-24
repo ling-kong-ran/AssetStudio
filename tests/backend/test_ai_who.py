@@ -8,7 +8,7 @@ from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import only_this_computer, place  # noqa: F401
 from core_daemon import agent_cli, media
 from core_daemon.ai.work import Helper, Outside, who
-from core_daemon.flow_media.config import KEY
+from core_daemon.ai.flow.config import KEY
 from core_daemon.store import Problem
 from core_daemon.workflow import gates
 from core_daemon.workflow.records import Records

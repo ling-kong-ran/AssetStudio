@@ -476,7 +476,7 @@ OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
     from core_daemon.ai import channels, image_channels
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import codex_picture as codex
 
     monkeypatch.undo()
     world.__init__()
