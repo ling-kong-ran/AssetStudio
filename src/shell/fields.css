@@ -1,0 +1,60 @@
+/* Forms built from the tables of a format (FormatFields.tsx). Rows are the .prop of design/ui.css; this file adds what
+   several values in one row, parts and lists need. */
+
+.dr .prop > .v > .nf, .dr .prop > .v > .select { flex: 1; min-width: 0; }
+.dr .ff-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; flex: 1; }
+.dr .ff-stack > .select { flex: none; }
+.dr .ff-vector { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); flex: 1; min-width: 0; }
+.dr .ff-vector[data-size="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dr .ff-axis { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-xs); color: var(--text-3); }
+.dr .ff-axis > span:first-child:not(.nf) { flex: none; white-space: nowrap; }
+.dr .ff-axis > .nf { flex: 1; min-width: 0; }
+.dr .ff-vector[data-size="3"] .scrub, .dr .ff-axis > span:not(.nf) + .nf .scrub { display: none; }
+.dr .ff-vector .nf > input.v:last-child { padding-left: var(--sp-3); }
+.dr .ff-key { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dr .ff-key > .nf { flex: 1; min-width: 0; }
+.dr textarea.ff-words { display: block; field-sizing: content; resize: vertical; height: auto; min-height: var(--h-control); max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-3) var(--sp-4); font: inherit; line-height: var(--lh-body); }
+
+/* colors */
+.dr .ff-color { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--h-control); height: var(--h-control); border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; }
+.dr .ff-color:hover { box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.dr .ff-color:focus-within { box-shadow: 0 0 0 1px var(--focus) inset; }
+.dr .ff-color > input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.dr .ff-chip { width: 18px; height: 18px; border-radius: var(--r-inner); box-shadow: 0 0 0 1px var(--line-strong) inset; background: linear-gradient(var(--chip), var(--chip)), repeating-conic-gradient(var(--bg-hover) 0 25%, var(--bg-panel) 0 50%) 0 0 / 8px 8px; }
+.dr .ff-color-field { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex: 1; }
+.dr .ff-color-field > .ff-hex { flex: 1 1 72px; min-width: 0; }
+.dr .ff-color-field > .nf { flex: 0 1 60px; min-width: 52px; }
+.dr .ff-color-field > .nf .scrub { display: none; }
+.dr .ff-color-field > .nf > input.v { padding-left: var(--sp-2); }
+
+/* parts and lists */
+.dr .ff-wide { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: var(--sp-2) 0; }
+.dr .ff-wide > .k { font-size: var(--fs-sm); color: var(--text-2); min-height: 24px; display: flex; align-items: center; }
+.dr .ff-wide > .v { grid-column: 1 / -1; min-width: 0; }
+.dr .ff-tools { display: flex; }
+.dr .ff-group { padding-left: var(--sp-4); box-shadow: 1px 0 0 var(--line-strong) inset; }
+.dr .ff-rows { display: flex; flex-direction: column; gap: var(--sp-2); }
+.dr .ff-part { border-radius: var(--r-control); background: var(--bg-raised); box-shadow: var(--shadow-raised); }
+.dr .ff-part.is-open { padding-bottom: var(--sp-3); }
+.dr .ff-part > .prop, .dr .ff-part > .ff-wide, .dr .ff-part > .ff-more, .dr .ff-part > .ff-chips { margin: 0 var(--sp-3); }
+.dr .ff-part-head { display: flex; align-items: center; min-height: var(--h-control); padding-right: var(--sp-1); }
+.dr .ff-part-name { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3); font-size: var(--fs-sm); text-align: left; border-radius: var(--r-control); }
+.dr .ff-part-name > .num { color: var(--text-3); font-size: var(--fs-xs); }
+.dr .ff-part-name:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.dr .ff-add { align-self: flex-start; }
+
+/* what a row can say about itself */
+.dr .ff-off { flex: none; opacity: 0; }
+.dr .prop:hover > .v > .ff-off, .dr .ff-wide:hover > .ff-tools > .ff-off, .dr .ff-off:focus-visible { opacity: 1; }
+.dr .ff-back { flex: none; color: var(--accent-ink); }
+.dr .ff-none { flex: 1; font-size: var(--fs-sm); color: var(--text-3); line-height: var(--h-control); }
+.dr .is-changed > .k { position: relative; color: var(--text-1); }
+.dr .is-changed > .k::before { content: ""; position: absolute; left: -8px; top: 12px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.dr .is-refused > .v > .nf, .dr .is-refused > .v > .input, .dr .is-refused > .v .select { box-shadow: 0 0 0 1px var(--danger) inset; }
+.dr .ff-said { grid-column: 1 / -1; margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--danger); overflow-wrap: anywhere; }
+
+/* adding */
+.dr .ff-more { align-self: flex-start; margin-top: var(--sp-2); }
+.dr .ff-more .sel-val { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.dr .ff-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+.dr .ff-chips > .btn { height: var(--h-row); padding: 0 var(--sp-3); font-size: var(--fs-sm); }

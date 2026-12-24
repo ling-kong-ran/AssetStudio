@@ -149,7 +149,8 @@ def run(
         except OSError as exc:
             raise NotInstalled(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc
     # Blender's closing line says only that the script failed, and stands after the exception that says why.
-    output, errors = (stream.decode("utf-8", errors="replace") for stream in (out, err))
+    # Python inside Blender ends its lines the way Windows does.
+    output, errors = (stream.decode("utf-8", errors="replace").replace("\r\n", "\n") for stream in (out, err))
     errors = re.sub(r"(?m)^Error: script failed, file: .*$", "", errors).rstrip()
     missing = [path.name for path in writes if not path.is_file() or path.stat().st_size == 0]
     if code == 0 and not timed_out and not missing:

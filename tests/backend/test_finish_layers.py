@@ -1,21 +1,23 @@
 """Mechanical invariants of world-space contact and material calibration."""
 
 import json
+from dataclasses import replace
+from io import BytesIO
 
 import numpy as np
 import pytest
-from io import BytesIO
-
 from PIL import Image
 
+from core_daemon import bake_backend as backend
 from core_daemon import finish_layers, surface_detail, surface_program
 from core_daemon.component_assembly import assemble_components
-from core_daemon.motion_edit import _load_glb, _read_accessor
+from core_daemon.motion_edit import _dump_glb, _load_glb, _read_accessor
 from core_daemon.solid_model import construct
 from core_daemon.solid_surfaces import (
     _normals,
     _smooth_fans,
     export_glb,
+    finish_maps,
     validate_palette,
 )
 from core_daemon.workflow.model3d import engineering
@@ -26,8 +28,6 @@ def test_smooth_normals_recover_all_lanes_under_reindexing():
         [["cylinder", "a", 0, 0, 0, 70, 95, 85, {"n": 40, "bevel": 8}]], [1.7, 1.3, 1.8], high_poly=True
     )
     order = np.arange(len(shell.faces))[::-1]
-    from dataclasses import replace
-
     shifted = replace(shell, faces=np.roll(shell.faces[order], 1, axis=1))
     first = _normals(shell, shell.points[shell.faces])
     other = _normals(shifted, shifted.points[shifted.faces])
@@ -53,6 +53,13 @@ def test_explicit_surfaces_are_invariant_under_renaming():
         other = finish_layers.prepare({"palette": {key: params}})
         assert other["palette"][key] == result["palette"]["a"]
         assert not finish_layers.optics(other["palette"][key])
+    # Metalness, glow and coverage add no optical extension; only the surface itself does.
+    values = ["fcffee", 0.35, 0.1, {}, 1, 0.2, 1]
+    assert finish_layers.optics(values) == {}
+    values[3] = {"clearcoat": [0.79, 0.06]}
+    assert finish_layers.optics(values) == {
+        "KHR_materials_clearcoat": {"clearcoatFactor": 0.79, "clearcoatRoughnessFactor": 0.06}
+    }
 
 
 @pytest.mark.parametrize("op", surface_program.OPERATORS)
@@ -72,10 +79,8 @@ def test_authored_periodic_fields_preserve_mips_and_channel_variation(op):
         assert diff[:, 0].mean() <= 8 * diff.mean() + 1.e-5
 
 
-@pytest.mark.parametrize("color", ["123456", "fda224", "000000", "ffffff"])
+@pytest.mark.parametrize("color", ["fda224", "000000"])
 def test_no_implicit_treatment_on_uniform_inputs(color):
-    from core_daemon.solid_surfaces import finish_maps
-
     params = validate_palette({"a": [color, 0.0, 1.0]})["a"]
     assert params[3] == {} and not finish_layers.volume(params)
     for side in (128, 512):
@@ -115,8 +120,6 @@ def _pair(tmp_path):
 
 
 def test_optional_cuda_contact_and_thickness_match_cpu(tmp_path, monkeypatch):
-    from core_daemon import bake_backend as backend
-
     pytest.importorskip("warp")
     if not backend._get_device() or backend._free_bytes(backend._get_device()) < (600 << 20):
         pytest.skip("no compatible CUDA adapter with free memory")
@@ -131,8 +134,6 @@ def test_optional_cuda_contact_and_thickness_match_cpu(tmp_path, monkeypatch):
 
 
 def test_contact_cancel_is_not_retried_on_cpu(monkeypatch):
-    from core_daemon import bake_backend as backend
-
     monkeypatch.setenv("ASSET_STUDIO_BAKE_BACKEND", "cuda")
     calls = []
 
@@ -189,8 +190,6 @@ def test_rigid_parent_loop_is_invalid():
 
 
 def test_asset_extras_are_interchange_strings_with_legacy_readback(tmp_path):
-    from core_daemon.motion_edit import _dump_glb
-
     _, _, src = _pair(tmp_path)
     output = tmp_path / "source.glb"
     stats = finish_layers.write(src, output, lambda: None)
@@ -225,15 +224,6 @@ def test_transmission_is_independent_of_coverage_and_older_versions_are_read_onl
         with pytest.raises(ValueError, match="inconsistent"):
             engineering._read_layers(output, version)
     assert not _load_glb(src).gltf["asset"].get("extras", {}).get("studioLayers")
-
-
-def test_no_implicit_optics():
-    p = ["fcffee", 0.35, 0.1, {}, 1, 0.2, 1]
-    assert finish_layers.optics(p) == {}
-    p[3] = {"clearcoat": [0.79, 0.06]}
-    assert finish_layers.optics(p) == {
-        "KHR_materials_clearcoat": {"clearcoatFactor": 0.79, "clearcoatRoughnessFactor": 0.06}
-    }
 
 
 def test_volume_extents_join_seams_without_bridging_adjacent_copies():

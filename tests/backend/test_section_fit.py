@@ -8,7 +8,7 @@ from core_daemon.component_loft import component_loft
 from core_daemon.local_reconstruction import measure_parts
 from core_daemon.motion_edit import _load_glb, _read_accessor
 
-from core_daemon.section_fit import cross_section, fit_pairs, frontal_sections, radial_profile
+from core_daemon.section_fit import cross_section, fit_pairs, frontal_sections
 
 
 @pytest.mark.parametrize("height", [100, 200, 400])
@@ -70,22 +70,6 @@ def test_color_does_not_change_flat_geometry_and_front_label_survives(tmp_path):
         start = 28 + struct.unpack_from("<I", blob, 12)[0] + view.get("byteOffset", 0)
         with Image.open(BytesIO(blob[start : start + view["byteLength"]])) as image:
             assert image.getpixel((image.width // 2, image.height // 2)) == (25, 190, 60)
-
-
-@pytest.mark.parametrize("curved", [False, True])
-def test_profile_tracks_variable_radii_and_flat_ends(curved):
-    y, x = np.meshgrid((np.arange(240) + 0.5) / 240, (np.arange(160) + 0.5) / 160)
-
-    def radius(t):
-        return 0.08 * (1 - 0.45 * np.sin(t * np.pi) ** 2) if curved else np.full_like(t, 0.08)
-
-    mask = (y >= 0.1) & (y < 0.9) & (np.abs(np.minimum(x, 1 - x) - 0.2) < radius((y - 0.1) / 0.8))
-    member = {"pivot01": [0.2, 0.5, 0.5], "bbox01": {"y": [0.1, 0.9], "x": [0.12, 0.28]}}
-    positions, measured = radial_profile(mask, member, 22)
-    assert np.max(np.abs(measured - radius((positions - 0.1) / 0.8) / 0.08)) < 0.08
-    if not curved:
-        assert np.ptp(measured) < 1.0e-6
-    assert radial_profile(np.zeros_like(mask), member, 22) is None
 
 
 def test_side_sections_depend_on_observed_front_curvature():

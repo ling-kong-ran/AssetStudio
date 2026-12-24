@@ -1,14 +1,12 @@
 """Synthetic, independently registered projections of paired tilted plates."""
 
-from io import BytesIO
-
 import numpy as np
-from PIL import Image
 import pytest
 
 from core_daemon.component_loft import UnsupportedShape, _Assembly
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.loft_taper import _edge, tapered_pair
+from test_loft_round import _image
 
 
 def _fixture(upward=False, *, projection=True, offset=0.064):
@@ -111,14 +109,8 @@ def test_measured_detail_and_closed_geometry(tmp_path, upward, projection):
 def test_registered_side_paint_reaches_joint_without_copying_occluder(offset):
     pair, views = _fixture(offset=offset)
     model = _fit(pair, views)
-    writer = model.writer
     item = model.pending["posX"]
-    index = next(mat for mat, plane in item["strips"] if plane == "surface")
-    tex = writer.materials[index]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-    image = writer.images[writer.textures[tex]["source"]]
-    view = writer.views[image["bufferView"]]
-    first = view["byteOffset"]
-    pixels = np.asarray(Image.open(BytesIO(writer.data[first : first + view["byteLength"]])))
+    pixels = _image(model, next(mat for mat, plane in item["strips"] if plane == "surface"))
     assert not ((pixels[:, :, 0] > 205) & (pixels[:, :, 1] < 35)).any()
     span = abs(np.ptp(item["rings"][:, 0, 0]))
 

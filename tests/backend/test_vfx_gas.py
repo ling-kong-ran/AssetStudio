@@ -200,7 +200,7 @@ def test_a_failure_reaches_the_user_and_leaves_no_recording(monkeypatch, tmp_pat
     assert not own_folder.exists() or not list(own_folder.iterdir())
     assert client.get("/production/vfx/gas/simulated_unheard_of").status_code == 404
     with pytest.raises(Problem):
-        native.package({"title": "Blue flame", "graph": design(FLAME)}, "godot")
+        native.package({"name": "Blue flame", "color": "#ffffff", "graph": design(FLAME)}, "godot")
 
 
 def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monkeypatch):
@@ -234,7 +234,7 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
 
 @pytest.mark.parametrize("target", native.TARGETS)
 def test_engine_packages_carry_the_recording_like_any_other(runs, target):
-    pack = zipfile.ZipFile(io.BytesIO(native.package({"title": "Steam", "graph": design(STEAM)}, target)))
+    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Steam", "color": "#ffffff", "graph": design(STEAM)}, target)))
     name = drawn(design(STEAM))["gas"]
     with Image.open(io.BytesIO(gas.png(name))) as im:
         size = im.size
@@ -257,7 +257,7 @@ def test_a_package_leaves_out_the_shade_that_no_layer_shows(runs, field, looks, 
     name = drawn(graph)["gas"]
     # The same gas once more in a layer that only shines does not take the shade away from the layer that shows it.
     graph["layers"].append({k: v for k, v in graph["layers"][0].items() if k != "scattering"} | dict(id="again", emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))
-    pack = zipfile.ZipFile(io.BytesIO(native.package({"title": "Gas", "graph": graph}, "unity")))
+    pack = zipfile.ZipFile(io.BytesIO(native.package({"name": "Gas", "color": "#ffffff", "graph": graph}, "unity")))
     raw = pack.read(next(n for n in pack.namelist() if n.endswith(".studioeffect")))
     head = compiling.packed_header(raw)
     row = next(r for r in head["recordings"] if r["name"] == name)
@@ -333,11 +333,11 @@ def test_a_stage_makes_the_missing_gas_before_it_opens_and_a_failure_stops_it(mo
     class Opened(Exception):
         pass
 
-    def script():
+    def script(page):
         raise Opened
 
     monkeypatch.setattr(gas, "CELLS", 40_000)
-    monkeypatch.setattr(stage, "script", script)
+    monkeypatch.setattr(stage.headless, "script", script)
     effect = stage.Effect(compile_design(design(FLAME)).pack())
     monkeypatch.setattr(gas, "simulate", lambda run: (_ for _ in ()).throw(Problem(503, "no card", code="VFX_GAS_NO_CARD")))
     with pytest.raises(Problem, match="no card"), stage.stage(effects=[effect], eye=(0, 1, 5), target=(0, 1, 0)):
@@ -349,8 +349,7 @@ def test_a_stage_makes_the_missing_gas_before_it_opens_and_a_failure_stops_it(mo
         pass
 
 
-@pytest.mark.skipif(not os.environ.get("ASSET_STUDIO_BROWSER"), reason="ASSET_STUDIO_BROWSER is not set")
-def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs, monkeypatch):
+def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs, monkeypatch, page_browser):
     from core_daemon.vfx import stage
 
     monkeypatch.setattr(gas, "CELLS", 600_000)

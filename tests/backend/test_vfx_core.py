@@ -52,6 +52,7 @@ def test_every_family_compiles_the_same_way_twice(name):
     "path,value,says",
     [
         (("layers", 0, "kind"), "fire", "kind"),
+        (("layers", 0, "kind"), ["sprite"], "kind"),
         (("layers", 0, "phase"), "flight", "flight"),
         (("layers", 0, "colour"), "#ffffff", "colour"),
         (("layers", 0, "start"), 900, "start"),

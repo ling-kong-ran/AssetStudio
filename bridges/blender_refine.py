@@ -93,22 +93,6 @@ def _filter_op_kwargs(op: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in kwargs.items() if k in valid}
 
 
-def _get_param(
-    params: dict[str, Any],
-    names: tuple[str, ...],
-    default: Any = None,
-) -> Any:
-    found: list[tuple[str, Any]] = [
-        (name, params[name]) for name in names if name in params and params[name] is not None
-    ]
-    if len(found) > 1:
-        keys = ", ".join(name for name, _ in found)
-        raise RefineError(f"Conflicting parameter aliases provided: {keys}.")
-    if len(found) == 1:
-        return found[0][1]
-    return default
-
-
 def _validate_bool(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
         raise RefineError(f"Parameter '{name}' must be a boolean.")
@@ -494,45 +478,17 @@ def _resolve_target_meshes(
     params: dict[str, Any],
     mesh_objects: list[Any],
 ) -> tuple[list[Any], bool]:
-    """Resolve target mesh objects from part/part_name/object/parts params."""
+    """The meshes an operation works on: `part` names one, without it all."""
     if not mesh_objects:
         raise RefineError("Scene contains no mesh objects.")
 
-    single = _get_param(params, ("part", "part_name", "object"))
-    multi = params.get("parts")
-    if single is not None and multi is not None:
-        raise RefineError("Specify either 'part'/'part_name' or 'parts', not both.")
-
-    mesh_by_name = {obj.name: obj for obj in mesh_objects}
-    all_names = sorted(mesh_by_name.keys())
-
-    if single is None and multi is None:
+    if params.get("part") is None:
         return list(mesh_objects), True
-
-    if single is not None:
-        name = _validate_nonempty_str(single, "part")
-        if name in ("all", "*"):
-            return list(mesh_objects), True
-        if name not in mesh_by_name:
-            raise RefineError(
-                f"Unknown mesh part '{name}'. Available parts: {all_names}."
-            )
-        return [mesh_by_name[name]], False
-
-    if not isinstance(multi, list) or len(multi) == 0:
-        raise RefineError("Parameter 'parts' must be a non-empty list of mesh names.")
-    selected: list[Any] = []
-    seen: set[str] = set()
-    for idx, item in enumerate(multi):
-        name = _validate_nonempty_str(item, f"parts[{idx}]")
-        if name not in mesh_by_name:
-            raise RefineError(
-                f"Unknown mesh part '{name}'. Available parts: {all_names}."
-            )
-        if name not in seen:
-            selected.append(mesh_by_name[name])
-            seen.add(name)
-    return selected, len(selected) == len(mesh_objects)
+    name = _validate_nonempty_str(params["part"], "part")
+    mesh_by_name = {obj.name: obj for obj in mesh_objects}
+    if name not in mesh_by_name:
+        raise RefineError(f"Unknown mesh part '{name}'. Available parts: {sorted(mesh_by_name)}.")
+    return [mesh_by_name[name]], False
 
 
 def _ensure_unique_mesh_data(obj: Any) -> bool:
@@ -594,12 +550,8 @@ def _op_normalize(
     if not mesh_objects:
         raise RefineError("Scene contains no mesh objects to normalize.")
     target_height = _validate_float(
-        _get_param(
-            params,
-            ("target_height", "height", "height_meters"),
-            DEFAULT_NORMALIZE_HEIGHT,
-        ),
-        "target_height",
+        params.get("height", DEFAULT_NORMALIZE_HEIGHT),
+        "height",
         min_val=MIN_NORMALIZE_HEIGHT,
         max_val=MAX_NORMALIZE_HEIGHT,
     )
@@ -1235,7 +1187,7 @@ def _op_decimate(
 
 
 def _sharp_angle(params):
-    angle = _get_param(params, ("sharpAngle", "autoSmoothAngle"))
+    angle = params.get("sharpAngle")
     return None if angle is None else _validate_float(angle, "sharpAngle", 0.0, 180.0)
 
 
@@ -1364,11 +1316,7 @@ def _op_merge_vertices(
 ) -> dict[str, Any]:
     del limitations
     distance = _validate_float(
-        _get_param(
-            params,
-            ("distance", "threshold", "merge_distance"),
-            DEFAULT_MERGE_DISTANCE,
-        ),
+        params.get("distance", DEFAULT_MERGE_DISTANCE),
         "distance",
         min_val=MIN_MERGE_DISTANCE,
         max_val=MAX_MERGE_DISTANCE,
@@ -1424,50 +1372,9 @@ def _op_smart_uv(
     mesh_objects: list[Any],
     limitations: list[str],
 ) -> dict[str, Any]:
-    angle_deg_param = params.get("angle_limit_deg")
-    angle_param = params.get("angle_limit")
-    if angle_deg_param is not None and angle_param is not None:
-        raise RefineError("Specify either 'angle_limit_deg' or 'angle_limit', not both.")
-
-    if angle_deg_param is not None:
-        angle_deg = _validate_float(
-            angle_deg_param,
-            "angle_limit_deg",
-            min_val=MIN_SMART_UV_ANGLE_DEG,
-            max_val=MAX_SMART_UV_ANGLE_DEG,
-        )
-        angle_rad = math.radians(angle_deg)
-    elif angle_param is not None:
-        raw_angle = _validate_float(
-            angle_param, "angle_limit", min_val=0.01, max_val=MAX_SMART_UV_ANGLE_DEG
-        )
-        if raw_angle <= math.radians(MAX_SMART_UV_ANGLE_DEG) + 1e-6:
-            angle_rad = max(math.radians(MIN_SMART_UV_ANGLE_DEG), raw_angle)
-            angle_deg = math.degrees(angle_rad)
-        else:
-            angle_deg = _validate_float(
-                raw_angle,
-                "angle_limit",
-                min_val=MIN_SMART_UV_ANGLE_DEG,
-                max_val=MAX_SMART_UV_ANGLE_DEG,
-            )
-            angle_rad = math.radians(angle_deg)
-    else:
-        angle_deg = DEFAULT_SMART_UV_ANGLE_DEG
-        angle_rad = math.radians(angle_deg)
-
-    island_margin = _validate_float(
-        params.get("island_margin", DEFAULT_SMART_UV_MARGIN),
-        "island_margin",
-        min_val=0.0,
-        max_val=MAX_SMART_UV_MARGIN,
-    )
-    correct_aspect = _validate_bool(
-        params.get("correct_aspect", True), "correct_aspect"
-    )
-    scale_to_bounds = _validate_bool(
-        params.get("scale_to_bounds", False), "scale_to_bounds"
-    )
+    angle_deg = _validate_float(params.get("angle", DEFAULT_SMART_UV_ANGLE_DEG), "angle",
+                                min_val=MIN_SMART_UV_ANGLE_DEG, max_val=MAX_SMART_UV_ANGLE_DEG)
+    margin = _validate_float(params.get("margin", DEFAULT_SMART_UV_MARGIN), "margin", min_val=0.0, max_val=MAX_SMART_UV_MARGIN)
     seams_from_sharp = _validate_bool(params.get("seamsFromSharp", True), "seamsFromSharp")
     average_scale = _validate_bool(params.get("averageScale", True), "averageScale")
     sharp_angle = _sharp_angle(params)
@@ -1482,10 +1389,10 @@ def _op_smart_uv(
     op_kwargs = _filter_op_kwargs(
         bpy.ops.uv.smart_project,
         {
-            "angle_limit": angle_rad,
-            "island_margin": island_margin,
-            "correct_aspect": correct_aspect,
-            "scale_to_bounds": scale_to_bounds,
+            "angle_limit": math.radians(angle_deg),
+            "island_margin": margin,
+            "correct_aspect": True,
+            "scale_to_bounds": False,
         },
     )
 
@@ -1520,7 +1427,7 @@ def _op_smart_uv(
             if average_scale:
                 bpy.ops.uv.average_islands_scale()
                 # Averaging changes island extents. Pack again to restore atlas padding.
-                bpy.ops.uv.pack_islands(margin=island_margin, margin_method="FRACTION",
+                bpy.ops.uv.pack_islands(margin=margin, margin_method="FRACTION",
                                         shape_method="AABB", rotate_method="CARDINAL")
         finally:
             _ensure_object_mode()
@@ -1539,8 +1446,8 @@ def _op_smart_uv(
 
     return {
         "targeted_parts": [obj.name for obj in targets],
-        "angle_limit_deg": angle_deg,
-        "island_margin": island_margin,
+        "angle": angle_deg,
+        "margin": margin,
         "averageScale": average_scale,
         "seamsFromSharp": seams_from_sharp,
         "per_part": processed,
@@ -1553,7 +1460,7 @@ def _op_subdivide(
     limitations: list[str],
 ) -> dict[str, Any]:
     levels = _validate_int(
-        _get_param(params, ("levels", "level"), MIN_SUBDIV_LEVEL),
+        params.get("levels", MIN_SUBDIV_LEVEL),
         "levels",
         min_val=MIN_SUBDIV_LEVEL,
         max_val=MAX_SUBDIV_LEVEL,
@@ -1685,63 +1592,17 @@ def _op_material_color(
     mesh_objects: list[Any],
     limitations: list[str],
 ) -> dict[str, Any]:
-    raw_color = _get_param(params, ("color", "hex", "hex_color"))
+    raw_color = params.get("color")
     if raw_color is None:
-        raise RefineError(
-            "Operation 'material_color' requires parameter 'color' (or 'hex')."
-        )
+        raise RefineError("Operation 'material_color' requires parameter 'color'.")
     lin_r, lin_g, lin_b, explicit_alpha = _parse_hex_to_linear_rgba(raw_color)
-
-    slot_index_raw = _get_param(params, ("slot_index", "slot", "material_slot"))
-    slot_index: Optional[int] = (
-        _validate_int(slot_index_raw, "slot_index", min_val=0)
-        if slot_index_raw is not None
-        else None
-    )
-    mat_name_raw = _get_param(params, ("material_name", "material"))
-    material_name: Optional[str] = (
-        _validate_nonempty_str(mat_name_raw, "material_name")
-        if mat_name_raw is not None
-        else None
-    )
+    surface = {socket: _validate_float(params[name], name, min_val=0.0, max_val=1.0)
+               for name, socket in (("metallic", "Metallic"), ("roughness", "Roughness")) if params.get(name) is not None}
 
     targets, _ = _resolve_target_meshes(params, mesh_objects)
-
-    # Build explicit (obj, slot_idx) worklist before mutating anything.
-    work_items: list[tuple[Any, Optional[int]]] = []
-    for obj in targets:
-        slots = obj.material_slots
-        if slot_index is not None:
-            if slot_index >= len(slots):
-                raise RefineError(
-                    f"Invalid slot_index {slot_index} for mesh '{obj.name}' "
-                    f"(has {len(slots)} material slot(s))."
-                )
-            if material_name is not None:
-                slot_mat = slots[slot_index].material
-                if slot_mat is None or slot_mat.name != material_name:
-                    raise RefineError(
-                        f"Mesh '{obj.name}' slot {slot_index} does not use "
-                        f"material '{material_name}'."
-                    )
-            work_items.append((obj, slot_index))
-        elif material_name is not None:
-            for idx, slot in enumerate(slots):
-                if slot.material is not None and slot.material.name == material_name:
-                    work_items.append((obj, idx))
-        else:
-            if len(slots) == 0:
-                work_items.append((obj, None))
-            else:
-                for idx in range(len(slots)):
-                    work_items.append((obj, idx))
-
-    if not work_items:
-        if material_name is not None:
-            raise RefineError(
-                f"Material '{material_name}' was not found on targeted mesh(es)."
-            )
-        raise RefineError("No material slots matched the requested selection.")
+    # Every slot of the part; a mesh without a material gets one.
+    work_items: list[tuple[Any, Optional[int]]] = [
+        (obj, idx) for obj in targets for idx in (range(len(obj.material_slots)) if obj.material_slots else (None,))]
 
     # Isolate multi-user mesh datablocks before editing per-slot materials.
     touched_objs: set[str] = set()
@@ -1778,6 +1639,11 @@ def _op_material_color(
         unlinked = _apply_color_to_material(
             target_mat, lin_r, lin_g, lin_b, explicit_alpha
         )
+        for socket, value in surface.items():
+            entry = _find_principled_bsdf(target_mat).inputs[socket]
+            for link in list(entry.links):
+                target_mat.node_tree.links.remove(link)
+            entry.default_value = value
         if unlinked:
             any_unlinked_texture = True
         updated_slots.append({

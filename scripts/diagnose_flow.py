@@ -54,7 +54,7 @@ def collect_report(store: Store | None, *, live: bool = False) -> dict:
         image_error: str | None = None
         try:
             active_img = channels.get_active_image_config(store)
-            resolved_route = media.image_route(store, allow_agent=True)
+            resolved_route = media.image_route(store)
         except Problem as exc:
             active_img = None
             resolved_route = None

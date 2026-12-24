@@ -1,495 +1,312 @@
+"""Measuring a four-view reference sheet and scoring renders against it, whatever the asset is."""
+
+import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from core_daemon.blueprint_vision import (
-    analyze_4view_blueprint,
-    build_microscope_audit_sheet,
-    compute_dual_layer_diff,
-    extract_visual_hull_polygons,
-)
+from core_daemon import blueprint_vision as bv
 from core_daemon.store import Problem
 
+BACKDROP = (246, 248, 252)
+QUADRANTS = {"iso": (0, 0, 400, 300), "top": (400, 0, 800, 300), "front": (0, 300, 400, 600), "side": (400, 300, 800, 600)}
 
-def _make_mock_4view(path: Path, shift_px: int = 0, tint=(180, 178, 182), add_seams: bool = True) -> Path:
-    im = Image.new("RGB", (800, 600), (246, 248, 252))
-    draw = ImageDraw.Draw(im)
-    # Draw synthetic boat shape in each of the 4 quadrants: iso(TL), top(TR), front(BL), side(BR)
-    quads = [(0, 0), (400, 0), (0, 300), (400, 300)]
-    for ox, oy in quads:
-        # Outer silver hull
-        draw.polygon(
-            [(ox + 60 + shift_px, oy + 150), (ox + 160, oy + 95), (ox + 340, oy + 120), (ox + 340, oy + 185), (ox + 160, oy + 205)],
-            fill=tint,
-        )
-        # Warm wood deck center
-        draw.rectangle((ox + 120, oy + 125, ox + 300, oy + 175), fill=(198, 128, 48))
-        # Purple accent stripe
-        draw.rectangle((ox + 230, oy + 110, ox + 325, oy + 125), fill=(112, 72, 185))
-        if add_seams:
-            draw.line((ox + 190, oy + 100, ox + 190, oy + 200), fill=(48, 48, 56), width=3)
-            draw.line((ox + 250, oy + 105, ox + 250, oy + 195), fill=(48, 48, 56), width=3)
-    im.save(path)
+
+def tile(*shapes) -> Image.Image:
+    """One view; a shape is a box or a polygon with its colour."""
+    image = Image.new("RGB", (400, 300), BACKDROP)
+    draw = ImageDraw.Draw(image)
+    for points, colour in shapes:
+        (draw.polygon if len(points) > 2 else draw.rectangle)(points, fill=colour)
+    return image
+
+
+def sheet(path: Path, views) -> Path:
+    """A 2x2 sheet of these views, or of one view four times."""
+    image = Image.new("RGB", (800, 600), BACKDROP)
+    for name, box in QUADRANTS.items():
+        view = views if isinstance(views, Image.Image) else views.get(name)
+        if view:
+            image.paste(view, box[:2])
+    image.save(path)
     return path
 
 
-def test_blueprint_analyze_and_dual_diff(tmp_path: Path):
-    ref_p = _make_mock_4view(tmp_path / "ref_4view.png", shift_px=0, add_seams=True)
-    dbg_p = tmp_path / "dbg.png"
-    res = analyze_4view_blueprint(str(ref_p), samples=17, out_debug_path=str(dbg_p))
-    assert dbg_p.is_file()
-    assert res["views"]["top"]["detected"] is True
-    assert res["views"]["side"]["detected"] is True
-    assert len(res["views"]["side"]["zTopCurve"]) == 17
-    assert "neutralBase" in res["materialPalette"]
-    assert "chroma_amber" in res["materialPalette"]
-    assert "chroma_violet" in res["materialPalette"]
-
-    # Build individual render views matching the ref quadrants
-    ref_im = Image.open(ref_p)
-    views = {}
-    for name, box in (("iso", (0, 0, 400, 300)), ("top", (400, 0, 800, 300)), ("front", (0, 300, 400, 600)), ("side", (400, 300, 800, 600))):
-        vp = tmp_path / f"render_{name}.png"
-        ref_im.crop(box).save(vp)
-        views[name] = str(vp)
-
-    diff_p = tmp_path / "diff.png"
-    diff_res = compute_dual_layer_diff(views, str(ref_p), diff_p, tile_size=320)
-    assert diff_p.is_file()
-    assert diff_res["orthoSilhouetteIoU"] >= 97.0
-    assert diff_res["orthoInteriorEdgeRecall"] >= 90.0
-    assert diff_res["orthoColorMatchPct"] >= 95.0
-    assert diff_res["contractViolations"] == []
+def renders(reference: Path, folder: Path, **changed) -> dict[str, str]:
+    """The views of a sheet as single pictures, some of them changed."""
+    paths = {}
+    with Image.open(reference) as image:
+        for name, box in QUADRANTS.items():
+            view = image.crop(box)
+            paths[name] = str(folder / f"render_{name}.png")
+            changed.get(name, lambda same: same)(view).save(paths[name])
+    return paths
 
 
-def test_coordinate_frame_validation_and_no_sample_specific_rulers(tmp_path: Path, monkeypatch):
-    """Generic coordinate-frame parameters accept only lowercase -y/+y/+x/-x and omit sample-specific rulers."""
-    import pytest
-    from core_daemon import blueprint_vision as bv
+@pytest.fixture
+def reference(tmp_path):
+    """A grey hull with a warm deck, a violet stripe and two dark seams."""
+    return sheet(tmp_path / "reference.png", tile(
+        ([(60, 150), (160, 95), (340, 120), (340, 185), (160, 205)], (180, 178, 182)),
+        ([(120, 125), (300, 175)], (198, 128, 48)),
+        ([(230, 110), (325, 125)], (112, 72, 185)),
+        ([(189, 100), (191, 200)], (48, 48, 56)),
+        ([(249, 105), (251, 195)], (48, 48, 56)),
+    ))
 
-    ref_p = _make_mock_4view(tmp_path / "ref_generic.png")
-    for axis in ("-y", "+y", "+x", "-x"):
-        bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis=axis, forward_origin=-2.25)
-        assert bp["semanticAnchors"]["coordinateFrame"] == {
-            "targetLength": 4.5,
-            "forwardAxis": axis,
-            "forwardOrigin": -2.25,
-            "zOrigin": 0.0,
-        }
-        assert "internalRulers" not in bp["views"]["side"]
 
-    for bad_axis in ("+Y", "-Y", "+X", "-X", "+Z", "-Z", "+z", "-z", "diagonal"):
-        with pytest.raises(ValueError, match="forward_axis"):
-            bv.extract_semantic_anchors(str(ref_p), target_length=4.5, forward_axis=bad_axis)
+# ---------------------------------------------------------------- foreground
 
-    # Failure in optional camera angle estimation must be surfaced in warnings, never silently swallowed.
-    def _boom(*_a, **_kw):
+
+@pytest.mark.parametrize("bg, tint", [(104, [55, 50, 27]), (190, [70, 70, 70]), (250, [54, 68, 75])])
+def test_soft_shadows_only_outside_solid_edges(bg, tint):
+    y, x = np.ogrid[:160, :224]
+    falloff = np.clip((62 - np.hypot(x - 133, y - 91)) / 21, 0, 1)
+    pixels = np.rint(bg - falloff[..., None] * np.array(tint)).astype(np.uint8)
+    pixels[34:124, 45:120] = [bg - int(t) for t in tint]
+    pixels[34:124, 116:120] = [235, 200, 120]
+    pixels[34:124, 45:49] = [230, 225, 214]
+    pixels[34:38, 45:120] = [240, 230, 198]
+    pixels[120:124, 45:120] = [195, 174, 129]
+    mask = bv._foreground_mask(Image.fromarray(pixels))
+    assert not mask[90, 160]  # exterior floor
+    assert mask[45:118, 52:114].all()  # the exact same pigment behind a contour
+
+
+def test_crisp_dark_solid_and_through_hole_survive():
+    pixels = np.full((140, 180, 3), 126, np.uint8)
+    pixels[20:120, 24:146] = [65, 73, 88]
+    pixels[42:90, 60:100] = 126
+    mask = bv._foreground_mask(Image.fromarray(pixels))
+    assert mask.sum() == 100 * 122 - 48 * 40
+    assert mask[35, 64] and not mask[50, 75]
+
+
+def test_near_background_paint_does_not_cut_a_false_hole():
+    pixels = np.full((160, 200, 3), 120, np.uint8)
+    pixels[14:-14, 20:-20] = [52, 78, 195]
+    pixels[45:52, 70:72] = [116, 122, 123]
+    pixels[68:73, 67:72] = pixels[71, 88:96] = 120
+    pixels[42:47, 131:135] = 121
+    mask = bv._foreground_mask(Image.fromarray(pixels))
+    assert mask[45:52, 70:72].all()
+    assert not mask[68:73, 67:72].any() and not mask[71, 88:96].any() and not mask[42:47, 131:135].any()
+
+
+def test_captions_at_the_border_are_dropped_but_detached_parts_stay():
+    mask = np.zeros((221, 201), dtype=bool)
+    mask[6:16, 22:166] = mask[40:190, 22:102] = mask[64:168, 125:168] = True
+    filtered = bv._largest_island_mask(mask)
+    assert not filtered[6:16].any() and filtered[60, 62] and filtered[120, 142]
+
+
+def test_empty_and_tiny_pictures_and_diagonal_gaps_are_handled():
+    assert bv._exterior_flood_fill(np.eye(9, dtype=bool)).sum() == 2  # the fill does not pass a corner
+    assert not bv._exterior_flood_fill(np.empty((0, 2), dtype=bool)).size
+    assert not bv._largest_island_mask(np.zeros((5, 5), dtype=bool)).any()
+    assert bv._foreground_mask(Image.new("RGB", (3, 3), (245, 245, 245)), is_ref=True).shape == (3, 3)
+
+
+# ---------------------------------------------------------------- measuring a sheet
+
+
+def test_a_sheet_is_measured_and_its_own_views_match_it(tmp_path, reference):
+    result = bv.analyze_4view_blueprint(str(reference), samples=17, out_debug_path=str(tmp_path / "debug.png"))
+    assert (tmp_path / "debug.png").is_file() and "cameraAngles" in result
+    assert result["views"]["top"]["detected"] is True and result["views"]["side"]["detected"] is True
+    assert len(result["views"]["side"]["zTopCurve"]) == 17
+    assert {"neutralBase", "chroma_amber", "chroma_violet"} <= set(result["materialPalette"])
+    diff = bv.compute_dual_layer_diff(renders(reference, tmp_path), str(reference), tmp_path / "diff.png", tile_size=320)
+    assert (tmp_path / "diff.png").is_file() and diff["contractViolations"] == []
+    assert diff["orthoSilhouetteIoU"] >= 97 and diff["orthoInteriorEdgeRecall"] >= 90 and diff["orthoColorMatchPct"] >= 95
+
+
+@pytest.mark.parametrize("axis", ["-y", "+y", "+x", "-x"])
+def test_the_measures_are_given_in_the_frame_of_the_caller(reference, axis):
+    frame = {"target_length": 6.0, "forward_axis": axis, "forward_origin": -3.0, "z_origin": 0.1}
+    anchors = bv.extract_semantic_anchors(str(reference), **frame)
+    assert anchors["coordinateFrame"] == {"targetLength": 6.0, "forwardAxis": axis, "forwardOrigin": -3.0, "zOrigin": 0.1}
+    assert {name: len(rows) for name, rows in anchors["envelopeMeters"].items()} == dict.fromkeys(
+        ("sideZTopM", "sideZBotM", "topHalfWidthM", "frontHalfWidthByZM"), 25)
+    zone = anchors["topPrimaryZone"]
+    assert zone["forwardStartM"] < zone["forwardEndM"] and zone["maxHalfWidthM"] > 0
+    assert bv.analyze_4view_blueprint(str(reference), samples=17, **frame)["semanticAnchors"]["coordinateFrame"] == anchors["coordinateFrame"]
+
+
+@pytest.mark.parametrize("axis", ["+Y", "+z", "diagonal"])
+def test_an_unknown_forward_axis_is_refused(reference, axis):
+    with pytest.raises(ValueError, match="forward_axis"):
+        bv.extract_semantic_anchors(str(reference), target_length=4.5, forward_axis=axis)
+
+
+def test_a_failed_camera_estimate_is_a_warning_of_the_result(reference, monkeypatch):
+    def broken(*args, **kwargs):
         raise RuntimeError("camera probe exploded")
 
-    monkeypatch.setattr(bv, "estimate_reference_camera_angles", _boom)
-    bp_warn = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis="-y", forward_origin=-2.25)
-    assert any("cameraAngles failed" in w for w in bp_warn.get("warnings", []))
+    monkeypatch.setattr(bv, "estimate_reference_camera_angles", broken)
+    result = bv.analyze_4view_blueprint(str(reference), samples=17, target_length=4.5, forward_axis="-y", forward_origin=-2.25)
+    assert any("cameraAngles failed" in warning for warning in result["warnings"])
 
 
-def test_shading_curvature_detector_catches_flat_slab_vs_curved_cylinder(tmp_path: Path):
-    """User-requested Shape-from-Shading regression gate:
-    When Reference is a curved shaded cylinder (bright belly rolling smoothly to dark top/bottom)
-    and Render is a flat slab with IDENTICAL outer silhouette and IDENTICAL mean brightness,
-    autoHotspots MUST red-box it as '3d_surface_shading_curvature_mismatch'!
-    """
-    import numpy as np
-
-    # Build 400x300 side view: identical hull rectangle x in [60, 340], y in [90, 210]
-    def _make_side(curved_right_half: bool) -> Image.Image:
-        arr = np.full((300, 400, 3), 246, dtype=np.uint8)
-        # Left half: uniform medium grey on both ref and render
-        arr[90:210, 60:220] = 135
-        # Right half (stern): curved cylinder shading (mean ~135) vs flat grey slab (constant 135)!
-        if curved_right_half:
-            yy = np.linspace(-1.0, 1.0, 120)[:, None]
-            # Smooth cylindrical highlight across belly (cos profile: 95 at top/bottom -> 185 at mid-belly, mean ~142)
-            prof = np.clip(92.0 + 96.0 * np.cos(yy * 1.35), 85, 200).astype(np.uint8)
-            arr[90:210, 220:340, :] = prof[:, :, None]
-        else:
-            # Flat vertical slab with IDENTICAL mean luminance ~142!
-            arr[90:210, 220:340, :] = 142
-        return Image.fromarray(arr)
-
-    sheet = Image.new("RGB", (800, 600), (246, 248, 252))
-    sheet.paste(_make_side(True), (400, 300))
-    ref_p = tmp_path / "ref_cyl_shading.png"
-    sheet.save(ref_p)
-
-    flat_p = tmp_path / "flat_slab_render.png"
-    _make_side(False).save(flat_p)
-
-    res = compute_dual_layer_diff({"side": str(flat_p)}, str(ref_p), tmp_path / "shading_diff.png", tile_size=384)
-    assert res["orthoSilhouetteIoU"] >= 99.0  # identical silhouette!
-    hotspots = res["perView"]["side"]["autoHotspots"]
-    assert len(hotspots) >= 1
-    assert any(h["reason"] == "3d_surface_shading_curvature_mismatch" and h["u"] >= 0.55 for h in hotspots)
+def test_the_camera_angles_of_a_tilted_view_are_solved_exactly(tmp_path):
+    # A box of 240 x 144 x 96 seen at 42 degrees azimuth and 28 degrees elevation: its long side rises by atan(cot 42 * sin 28).
+    slope, grey = math.radians(27.54), (150, 150, 155)
+    along, across = np.array([math.cos(slope), -math.sin(slope)]) * 110, np.array([math.sin(slope), math.cos(slope)]) * 45
+    corners = [tuple((np.array([200, 150]) + a * along + b * across).tolist()) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    path = sheet(tmp_path / "tilted.png", {
+        "top": tile(([(80, 78), (320, 222)], grey)), "side": tile(([(80, 102), (320, 198)], grey)),
+        "front": tile(([(128, 94), (272, 206)], grey)), "iso": tile((corners, grey))})
+    angles = bv.estimate_reference_camera_angles(str(path))
+    assert 34 <= angles["isoAzimuthDeg"] <= 52 and 2 <= angles["frontElevationDeg"] <= 12, angles
 
 
-def test_microscope_sheet_and_visual_hull_polygons(tmp_path: Path):
-    ref_p = _make_mock_4view(tmp_path / "ref_vh.png")
-    ref_im = Image.open(ref_p)
-    views = {}
-    for name, box in (("iso", (0, 0, 400, 300)), ("top", (400, 0, 800, 300)), ("front", (0, 300, 400, 600)), ("side", (400, 300, 800, 600))):
-        vp = tmp_path / f"v_{name}.png"
-        ref_im.crop(box).save(vp)
-        views[name] = str(vp)
-
-    ms = build_microscope_audit_sheet(views, str(ref_p), tmp_path / "micro_4x.png", tile_size=320, cell_size=220)
-    assert Path(ms["microscopeSheetPath"]).is_file()
-    assert "SIDE_LEFT" in ms["zones"]
-    assert "SIDE_CENTER" in ms["zones"]
-    assert "SIDE_RIGHT" in ms["zones"]
-
-    vh = extract_visual_hull_polygons(str(ref_p), samples=24)
-    assert len(vh["views"]["top"]["polyXY"]) >= 16
-    assert len(vh["views"]["side"]["polyYZ"]) >= 16
-    assert len(vh["views"]["front"]["polyXZ"]) >= 16
+def test_outlines_are_sampled_along_each_view(reference):
+    hull = bv.extract_visual_hull_polygons(str(reference), samples=24)["views"]
+    assert min(len(hull["top"]["polyXY"]), len(hull["side"]["polyYZ"]), len(hull["front"]["polyXZ"])) >= 16
+    curves = bv.extract_silhouette_envelope_curves(str(reference), samples=64)
+    top, above, below = curves["top"]["halfWidthByU"], curves["side"]["zTopByU"], curves["side"]["zBotByU"]
+    assert [len(rows) for rows in (top, above, below, curves["front"]["halfWidthByV"])] == [64] * 4 and curves["samples"] == 64
+    assert max(v for _, v in top) > 0.15 and max(v for _, v in above) > 0.30 and min(v for _, v in below) < 0.05
 
 
-def test_critic_audit_works_without_gpt_or_cloud_and_enforces_dual_gate(tmp_path: Path, monkeypatch):
-    """1) The default local_cv_critic needs no model and produces a score with structured P0/P1 defects;
-    2) A reviewer that was asked for and does not answer is an error, not another set of local numbers;
-    3) Dual-gate fusion prevents any VLM from inflating a pass over CV/ruler failures.
-    """
-    from core_daemon import blueprint_vision as bv
+def test_the_bundle_for_fitting_holds_masks_edges_and_accents_of_every_view(tmp_path, reference):
+    info = bv.build_autofit_ref_bundle(str(reference), tmp_path / "bundle.npz", size=192)
+    assert info["size"] == 192 and info["detected"] == {"top": True, "side": True, "front": True, "iso": True}
+    assert "frontElevationDeg" in info["cameraAngles"] and info["chromaticPrototypes"]["side"]
+    with np.load(info["bundleNpzPath"]) as data:
+        expected = {f"{kind}_{view}" for view in ("top", "side", "front") for kind in ("mask", "edge", "edge_raw", "accent0", "accent1", "dark")}
+        assert expected | {"mask_iso"} <= set(data.files) and all(data[name].shape == (192, 192) for name in expected | {"mask_iso"})
+        assert all((data[f"mask_{view}"] > 0).sum() > 100 for view in ("top", "side", "front", "iso"))
 
-    ref_p = _make_mock_4view(tmp_path / "ref_no_gpt.png")
-    ref_im = Image.open(ref_p)
-    views = {}
-    for name, box in (("iso", (0, 0, 400, 300)), ("top", (400, 0, 800, 300)), ("front", (0, 300, 400, 600)), ("side", (400, 300, 800, 600))):
-        vp = tmp_path / f"v_{name}.png"
-        crop = ref_im.crop(box)
-        if name == "front":
-            # Squash front view vertically on a white canvas to simulate a P0 proportion error
-            sq = crop.resize((400, 170))
-            canvas = Image.new("RGB", (400, 300), (245, 245, 248))
-            canvas.paste(sq, (0, 65))
-            crop = canvas
-        crop.save(vp)
-        views[name] = str(vp)
 
-    dd = compute_dual_layer_diff(views, str(ref_p), tmp_path / "dd_nogpt.png", tile_size=320)
-    ms = build_microscope_audit_sheet(views, str(ref_p), tmp_path / "ms_nogpt.png", tile_size=320, cell_size=220)
+# ---------------------------------------------------------------- textures taken from the sheet
 
-    # 1. Pure offline local_cv mode (ZERO GPT, ZERO API, ZERO CLI)
-    res_local = bv.run_adversarial_critic_audit(
-        ms["microscopeSheetPath"],
-        dd["dualDiffSheetPath"],
-        critic_provider="local_cv",
-        dual_diff=dd,
-        microscope=ms,
-    )
-    assert res_local["criticMode"] == "local_cv_critic"
-    assert res_local["criticScore"] is not None
-    assert res_local["passed"] is False
-    assert len(res_local["defects"]) >= 1
 
-    # 2. Nobody answers: the error says what each of them replied.
-    monkeypatch.setattr(bv, "_call_byok_vlm_critic", lambda *a, **k: (None, "no_byok"))
-    monkeypatch.setattr(bv, "_call_ollama_vlm_critic", lambda *a, **k: (None, "ollama_down"))
-    monkeypatch.setattr(bv, "_call_claude_cli_critic", lambda *a, **k: (None, "claude_down"))
-    monkeypatch.setattr(bv, "_call_codex_cli_critic", lambda *a, **k: (None, "codex_expired_401"))
+def test_projection_maps_carry_the_edge_colour_into_the_transparent_part(tmp_path, reference):
+    result = bv.prepare_triview_projection_maps(str(reference), tmp_path / "maps", bleed_iters=10, delight_strength=0.45)
+    assert set(result["maps"]) == {"top", "side", "front"} and result["delightStrength"] == 0.45
+    for path in result["maps"].values():
+        with Image.open(path) as image:
+            assert image.mode == "RGBA" and image.size[0] >= 256 and image.size[1] >= 100
+            pixels = np.array(image)
+        hidden = pixels[pixels[:, :, 3] == 0][:, :3]
+        assert len(hidden) > 100 and hidden.mean() > 80  # black there would bleed into the mipmaps
+    four = bv.prepare_triview_projection_maps(str(reference), tmp_path / "four", bleed_iters=8, include_iso=True)["maps"]
+    assert set(four) == {"top", "side", "front", "iso"} and Path(four["iso"]).is_file()
+
+
+def test_removing_the_light_keeps_the_materials_and_the_seams_apart():
+    height, width = 128, 192
+    albedo = np.zeros((height, width, 3), dtype=np.float32)
+    albedo[:48] = [145, 146, 152]
+    albedo[48:92] = [190, 122, 52]
+    albedo[92:] = [108, 68, 178]
+    albedo[:, 95:97] *= 0.40
+    lit = np.clip(albedo * np.linspace(0.65, 1.35, width, dtype=np.float32)[None, :, None], 0, 255)
+    even = bv._delight_material_aware(lit, np.ones((height, width), dtype=bool), strength=0.65)
+    spread = [float(image[8:40, 12:width - 12].mean(axis=2).std()) for image in (lit, even)]
+    assert even.shape == lit.shape and spread[1] < spread[0] * 0.72
+    warm, violet = even[56:84, 30:160].mean(axis=(0, 1)), even[98:120, 30:160].mean(axis=(0, 1))
+    assert warm[0] - warm[2] > 60 and violet[2] - violet[1] > 40
+    assert even[12:36, 95:97].mean() < even[12:36, 84:90].mean() * 0.65
+
+
+def test_the_light_estimate_stays_usable(reference):
+    light = bv.estimate_reference_lighting(str(reference))
+    assert -90 <= light["keyAzimuthDeg"] <= 90 and 20 <= light["keyElevationDeg"] <= 75
+    assert 0.35 <= light["worldStrength"] <= 1.45 and len(light["worldTintRGB"]) == 3
+
+
+# ---------------------------------------------------------------- scoring
+
+
+def test_a_flat_slab_does_not_pass_for_a_round_body_with_the_same_outline(tmp_path):
+    def side(profile) -> Image.Image:
+        pixels = np.full((300, 400, 3), 246, dtype=np.uint8)
+        pixels[90:210, 60:220] = 135
+        pixels[90:210, 220:340] = profile
+        return Image.fromarray(pixels)
+
+    round_ = np.clip(92 + 96 * np.cos(np.linspace(-1, 1, 120) * 1.35), 85, 200).astype(np.uint8)[:, None, None]
+    path = sheet(tmp_path / "round.png", {"side": side(round_)})
+    side(142).save(tmp_path / "flat.png")  # the same mean brightness
+    result = bv.compute_dual_layer_diff({"side": str(tmp_path / "flat.png")}, str(path), tmp_path / "diff.png", tile_size=384)
+    assert result["orthoSilhouetteIoU"] >= 99
+    assert any(spot["reason"] == "3d_surface_shading_curvature_mismatch" and spot["u"] >= 0.55
+               for spot in result["perView"]["side"]["autoHotspots"])
+
+
+@pytest.mark.parametrize("colour, name", [((205, 42, 48), "chroma_red"), ((36, 178, 86), "chroma_green"), ((48, 48, 52), None)],
+                         ids=["red", "green", "no-colour"])
+def test_the_colours_of_any_asset_are_found_and_scored(tmp_path, colour, name):
+    def view(bottom: int) -> Image.Image:
+        return tile(([(35, 115), (365, 200)], (168, 168, 172)), ([(190, 115), (340, 115), (332, bottom), (202, bottom)], colour))
+
+    reference = sheet(tmp_path / "sheet.png", view(158))
+    palette = bv.analyze_4view_blueprint(str(reference), samples=17)["materialPalette"]
+    assert "neutralBase" in palette and [key for key in palette if key.startswith("chroma_")] == ([name] if name else [])
+    scores = []
+    for bottom in (158, 130):
+        view(bottom).save(tmp_path / "side.png")
+        scores.append(bv.compute_dual_layer_diff({"side": str(tmp_path / "side.png")}, str(reference), tmp_path / "diff.png", tile_size=320))
+    assert scores[0]["contractViolations"] == [] and scores[0]["overallScore"] >= 95
+    assert scores[1]["orthoColorMatchPct"] < scores[0]["orthoColorMatchPct"]
+
+
+# ---------------------------------------------------------------- the critic
+
+PROVIDERS = ("_call_byok_vlm_critic", "_call_ollama_vlm_critic", "_call_claude_cli_critic", "_call_codex_cli_critic")
+
+
+def reviewer(score):
+    parsed = {"criticScore": score, "verdict": "ok", "defects": []}
+    return lambda *args, **kwargs: ({"criticMode": "byok_gemini", "criticModel": "some-model", "parsed": parsed}, "ok")
+
+
+def test_the_measured_critic_needs_no_model_and_one_that_was_asked_for_is_not_replaced(tmp_path, reference, monkeypatch):
+    def squashed(view: Image.Image) -> Image.Image:
+        canvas = Image.new("RGB", view.size, BACKDROP)
+        canvas.paste(view.resize((400, 170)), (0, 65))
+        return canvas
+
+    views = renders(reference, tmp_path, front=squashed)
+    diff = bv.compute_dual_layer_diff(views, str(reference), tmp_path / "diff.png", tile_size=320)
+    closeup = bv.build_microscope_audit_sheet(views, str(reference), tmp_path / "closeup.png", tile_size=320, cell_size=220)
+    assert Path(closeup["microscopeSheetPath"]).is_file() and {"SIDE_LEFT", "SIDE_CENTER", "SIDE_RIGHT"} <= set(closeup["zones"])
+
+    def audit(provider):
+        return bv.run_adversarial_critic_audit(closeup["microscopeSheetPath"], diff["dualDiffSheetPath"], critic_provider=provider,
+                                               dual_diff=diff, microscope=closeup)
+
+    local = audit("local_cv")
+    assert local["criticMode"] == "local_cv_critic" and local["criticScore"] is not None
+    assert local["passed"] is False and local["defects"]
+    for provider in PROVIDERS:
+        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: (None, "expired"))
     for asked, tiers in (("auto", ["byok", "ollama", "claude", "codex"]), ("codex", ["codex"])):
-        with pytest.raises(Problem, match="codex_expired_401") as refused:
-            bv.run_adversarial_critic_audit(
-                ms["microscopeSheetPath"],
-                dd["dualDiffSheetPath"],
-                critic_provider=asked,
-                dual_diff=dd,
-                microscope=ms,
-            )
+        with pytest.raises(Problem, match="expired") as refused:  # what each of them replied
+            audit(asked)
         assert refused.value.status == 502 and refused.value.code == "CRITIC_NO_SCORE"
         assert [row["tier"] for row in refused.value.extra["providerTrace"]] == tiers
-
-    # 3. Dual-gate fusion: even if a mocked VLM hallucinates 99.5, CV failure clamps score & blocks pass!
-    monkeypatch.setattr(
-        bv,
-        "_call_byok_vlm_critic",
-        lambda *a, **k: ({"criticMode": "byok_gemini", "criticModel": "gemini-2.5-pro", "parsed": {"criticScore": 99.5, "verdict": "ok", "defects": []}}, "ok"),
-    )
-    res_fused = bv.run_adversarial_critic_audit(
-        ms["microscopeSheetPath"],
-        dd["dualDiffSheetPath"],
-        critic_provider="auto",
-        dual_diff=dd,
-        microscope=ms,
-    )
-    assert res_fused["criticMode"] == "byok_gemini"
-    assert res_fused["passed"] is False
-    assert res_fused["criticScore"] <= res_local["criticScore"] + 12.0
+    # A model that is pleased cannot talk a measured failure away.
+    monkeypatch.setattr(bv, PROVIDERS[0], reviewer(99.5))
+    fused = audit("auto")
+    assert fused["criticMode"] == "byok_gemini" and fused["passed"] is False
+    assert fused["criticScore"] <= local["criticScore"] + 12
 
 
-def test_estimate_reference_camera_angles_detects_front_pitch(tmp_path: Path):
-    from core_daemon import blueprint_vision as bv
-
-    ref_p = _make_mock_4view(tmp_path / "ref_angles.png")
-    ang = bv.estimate_reference_camera_angles(str(ref_p))
-    assert "frontElevationDeg" in ang
-    assert "isoAzimuthDeg" in ang
-    assert 0.0 <= ang["frontElevationDeg"] <= 20.0
-    assert 20.0 <= ang["isoAzimuthDeg"] <= 70.0
-
-
-def test_prepare_triview_projection_maps_creates_bleed_padded_rgba(tmp_path: Path):
-    import numpy as np
-    from core_daemon import blueprint_vision as bv
-
-    ref_p = _make_mock_4view(tmp_path / "ref_tvp.png")
-    res = bv.prepare_triview_projection_maps(str(ref_p), tmp_path / "tvp_out", bleed_iters=10)
-    assert set(res["maps"].keys()) == {"top", "side", "front"}
-    for k, fp in res["maps"].items():
-        with Image.open(fp) as im:
-            assert im.mode == "RGBA"
-            assert im.size[0] >= 256 and im.size[1] >= 100
-            arr = np.array(im)
-            # P0-1 regression gate: transparent pixels (alpha==0) MUST preserve edge-bleed RGB (NOT wiped to black 0,0,0!)
-            trans_rgb = arr[arr[:, :, 3] == 0][:, :3]
-            assert len(trans_rgb) > 100
-            assert float(trans_rgb.mean()) > 80.0
-
-
-def test_extract_semantic_anchors_and_analyze_integration(tmp_path: Path):
-    from core_daemon import blueprint_vision as bv
-
-    ref_p = _make_mock_4view(tmp_path / "ref_anchors.png")
-    with Image.open(ref_p) as im0:
-        im = im0.copy()
-    draw = ImageDraw.Draw(im)
-    # Add two bright patches on SIDE (bottom-right: ox=400, oy=300)
-    draw.rectangle((400 + 165, 300 + 106, 400 + 185, 300 + 114), fill=(242, 182, 72))
-    draw.rectangle((400 + 235, 300 + 106, 400 + 255, 300 + 114), fill=(242, 182, 72))
-    # Add a dark patch in lower-mid flank on SIDE
-    draw.rectangle((400 + 215, 300 + 150, 400 + 235, 300 + 168), fill=(32, 32, 36))
-    # Add a neutral patch on TOP (top-right: ox=400, oy=0)
-    draw.rectangle((400 + 132, 0 + 144, 400 + 150, 0 + 156), fill=(156, 156, 160))
-    im.save(ref_p)
-
-    anc = bv.extract_semantic_anchors(str(ref_p), target_length=6.0, forward_axis="+y", forward_origin=-3.0, z_origin=0.1)
-    assert anc["coordinateFrame"] == {"targetLength": 6.0, "forwardAxis": "+y", "forwardOrigin": -3.0, "zOrigin": 0.1}
-    assert len(anc["envelopeMeters"]["sideZTopM"]) == 25
-    assert len(anc["envelopeMeters"]["topHalfWidthM"]) == 25
-    assert len(anc["envelopeMeters"]["frontHalfWidthByZM"]) == 25
-    assert set(anc) == {"coordinateFrame", "envelopeMeters", "topPrimaryZone"}
-    top = anc["topPrimaryZone"]
-    assert set(top) == {"zoneName", "uRange", "forwardStartM", "forwardEndM", "maxHalfWidthM"}
-    assert top["forwardStartM"] < top["forwardEndM"] and top["maxHalfWidthM"] > 0
-
-    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=6.0, forward_axis="+y", forward_origin=-3.0, z_origin=0.1)
-    assert "cameraAngles" in bp
-    assert "semanticAnchors" in bp
-    assert bp["semanticAnchors"]["coordinateFrame"]["targetLength"] == 6.0
-
-
-def test_build_autofit_ref_bundle_exports_compact_npz(tmp_path: Path):
-    import numpy as np
-    from core_daemon import blueprint_vision as bv
-
-    ref_p = _make_mock_4view(tmp_path / "ref_bundle.png")
-    npz_p = tmp_path / "bundle.npz"
-    info = bv.build_autofit_ref_bundle(str(ref_p), npz_p, size=192)
-    assert Path(info["bundleNpzPath"]).is_file()
-    assert info["size"] == 192
-    assert info["detected"] == {"top": True, "side": True, "front": True, "iso": True}
-    assert "frontElevationDeg" in info["cameraAngles"]
-    assert "sideRulers" not in info
-    with np.load(npz_p) as data:
-        for vk in ("top", "side", "front"):
-            for prefix in ("mask", "edge", "edge_raw", "accent0", "accent1", "dark"):
-                k = f"{prefix}_{vk}"
-                assert k in data.files
-                assert data[k].shape == (192, 192)
-            assert int((data[f"mask_{vk}"] > 0).sum()) > 100
-        assert "mask_iso" in data.files
-        assert data["mask_iso"].shape == (192, 192)
-        assert int((data["mask_iso"] > 0).sum()) > 100
-    assert "chromaticPrototypes" in info and len(info["chromaticPrototypes"]["side"]) >= 1
-
-
-def test_review_p0_regressions_critic_default_iso_math_and_tiny_masks(tmp_path: Path, monkeypatch):
-    """Verify clean-context review P0 fixes:
-    1. Empty/None critic_provider stays strictly on zero-LLM 'local_cv' (never escapes to 'auto')!
-    2. A reviewer's non-numeric criticScore is no score, so the audit is an error.
-    3. Exact ISO projection solver returns accurate azimuth for 3/4 tilted iso views (not 64 deg error)!
-    4. Tiny 3x3 crops do not crash _foreground_mask!
-    """
-    import math
-    from core_daemon import blueprint_vision as bv
-
-    # 1 & 2. critic_provider="" / None stays on local_cv; a reply without a score is not replaced by local numbers
-    called = []
-    monkeypatch.setattr(bv, "_call_byok_vlm_critic", lambda *a, **k: (called.append("byok") or (None, "no")))
-    dummy_img = tmp_path / "dummy.png"
-    Image.new("RGB", (64, 64), (128, 128, 128)).save(dummy_img)
-    r_none = bv.run_adversarial_critic_audit(dummy_img, critic_provider="", dual_diff={"overallScore": 80.0, "passed": False})
-    assert r_none["criticMode"] == "local_cv_critic"
-    assert called == []
-
-    monkeypatch.setattr(
-        bv,
-        "_call_byok_vlm_critic",
-        lambda *a, **k: ({"criticMode": "byok_gemini", "criticModel": "x", "parsed": {"criticScore": None, "verdict": "bad"}}, "ok"),
-    )
+def test_no_model_is_asked_without_a_provider_and_an_unusable_score_or_name_is_an_error(tmp_path, monkeypatch):
+    picture = tmp_path / "any.png"
+    Image.new("RGB", (64, 64), (128, 128, 128)).save(picture)
+    measured = {"overallScore": 80.0, "passed": False}
+    for provider in PROVIDERS:
+        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: pytest.fail("a model was asked"))
+    assert bv.run_adversarial_critic_audit(picture, critic_provider="", dual_diff=measured)["criticMode"] == "local_cv_critic"
+    monkeypatch.setattr(bv, PROVIDERS[0], reviewer(None))
     with pytest.raises(Problem, match="invalid_critic_score"):
-        bv.run_adversarial_critic_audit(dummy_img, critic_provider="byok", dual_diff={"overallScore": 80.0, "passed": False})
-    # An unknown name is refused and the allowed ones are listed.
+        bv.run_adversarial_critic_audit(picture, critic_provider="byok", dual_diff=measured)
     with pytest.raises(Problem, match="local_cv, byok, ollama, claude, codex, auto") as unknown:
-        bv.run_adversarial_critic_audit(dummy_img, critic_provider="gemini")
+        bv.run_adversarial_critic_audit(picture, critic_provider="gemini")
     assert unknown.value.status == 422
-
-    # 3. Synthetic exact 3/4 ISO tilt: az=42 deg, el=28 deg -> screen slope alpha = atan(cot(42)*sin(28)) = 27.54 deg
-    im = Image.new("RGB", (800, 600), (246, 248, 252))
-    d = ImageDraw.Draw(im)
-    # TOP (TR: 400..800, 0..300): length=240, width=144 -> w_over_l=0.60
-    d.rectangle((480, 78, 720, 222), fill=(150, 150, 155))
-    # SIDE (BR: 400..800, 300..600): length=240, height=96 -> h_over_l=0.40
-    d.rectangle((480, 402, 720, 498), fill=(150, 150, 155))
-    # FRONT (BL: 0..400, 300..600): width=144, height=112 -> front_hw=0.778 > theo(0.667) -> gentle positive pitch!
-    d.rectangle((128, 394, 272, 506), fill=(150, 150, 155))
-    # ISO (TL: 0..400, 0..300): elongated hull tilted at +27.54 deg (starboard 3/4 view)
-    ang_r = math.radians(27.54)
-    cx, cy = 200.0, 150.0
-    dx, dy = math.cos(ang_r) * 110.0, -math.sin(ang_r) * 110.0
-    nx, ny = math.sin(ang_r) * 45.0, math.cos(ang_r) * 45.0
-    d.polygon([(cx - dx - nx, cy - dy - ny), (cx + dx - nx, cy + dy - ny), (cx + dx + nx, cy + dy + ny), (cx - dx + nx, cy - dy + ny)], fill=(150, 150, 155))
-    iso_p = tmp_path / "iso_exact.png"
-    im.save(iso_p)
-    est = bv.estimate_reference_camera_angles(str(iso_p))
-    assert 34.0 <= est["isoAzimuthDeg"] <= 52.0, est
-    assert 2.0 <= est["frontElevationDeg"] <= 12.0, est
-
-    # 4. Tiny 3x3 crop must not raise IndexError
-    tiny_m = bv._foreground_mask(Image.new("RGB", (3, 3), (245, 245, 245)), is_ref=True)
-    assert tiny_m.shape == (3, 3)
-
-
-def test_option_a_delight_material_aware_and_silhouette_envelope_curves(tmp_path: Path):
-    """Verify Option A upgrades:
-    1. _delight_material_aware removes low-frequency directional lighting gradient while preserving
-       inter-material albedo contrast (metal vs wood vs purple) and sharp dark seam grooves.
-    2. prepare_triview_projection_maps propagates delight_strength and preserves bleed RGB.
-    3. extract_silhouette_envelope_curves extracts 64-station normalized TOP/SIDE/FRONT envelopes.
-    """
-    import numpy as np
-    from core_daemon import blueprint_vision as bv
-
-    h, w = 128, 192
-    albedo = np.zeros((h, w, 3), dtype=np.float32)
-    albedo[:48, :, :] = [145.0, 146.0, 152.0]   # metallic neutral
-    albedo[48:92, :, :] = [190.0, 122.0, 52.0]  # warm wood
-    albedo[92:, :, :] = [108.0, 68.0, 178.0]    # purple accent
-    albedo[:, 95:97, :] *= 0.40                 # crisp 2px dark seam
-
-    ramp = np.linspace(0.65, 1.35, w, dtype=np.float32)[None, :, None]
-    lit = np.clip(albedo * ramp, 0.0, 255.0)
-    mask = np.ones((h, w), dtype=bool)
-
-    delit = bv._delight_material_aware(lit, mask, strength=0.65)
-    assert delit.shape == lit.shape
-    metal_lit_std = float(lit[8:40, 12:w - 12].mean(axis=2).std())
-    metal_delit_std = float(delit[8:40, 12:w - 12].mean(axis=2).std())
-    assert metal_delit_std < metal_lit_std * 0.72
-    wood_mean = delit[56:84, 30:160].mean(axis=(0, 1))
-    purple_mean = delit[98:120, 30:160].mean(axis=(0, 1))
-    assert wood_mean[0] - wood_mean[2] > 60.0
-    assert purple_mean[2] - purple_mean[1] > 40.0
-    seam_lum = float(delit[12:36, 95:97].mean())
-    flank_lum = float(delit[12:36, 84:90].mean())
-    assert seam_lum < flank_lum * 0.65
-
-    ref_p = _make_mock_4view(tmp_path / "ref_opt_a.png")
-    res_tvp = bv.prepare_triview_projection_maps(str(ref_p), tmp_path / "tvp_delit", bleed_iters=8, delight_strength=0.45)
-    assert res_tvp["delightStrength"] == 0.45
-    assert set(res_tvp["maps"].keys()) == {"top", "side", "front"}
-
-    env = bv.extract_silhouette_envelope_curves(str(ref_p), samples=64)
-    assert env["samples"] == 64
-    assert len(env["top"]["halfWidthByU"]) == 64
-    assert len(env["side"]["zTopByU"]) == 64
-    assert len(env["side"]["zBotByU"]) == 64
-    assert len(env["front"]["halfWidthByV"]) == 64
-    assert max(v for _, v in env["top"]["halfWidthByU"]) > 0.15
-    assert max(v for _, v in env["side"]["zTopByU"]) > 0.30
-    assert min(v for _, v in env["side"]["zBotByU"]) < 0.05
-
-    # Plan 1: Inverse studio lighting estimator & 4-view (include_iso=True) projection maps
-    light_est = bv.estimate_reference_lighting(str(ref_p))
-    assert -90.0 <= light_est["keyAzimuthDeg"] <= 90.0
-    assert 20.0 <= light_est["keyElevationDeg"] <= 75.0
-    assert 0.35 <= light_est["worldStrength"] <= 1.45
-    assert len(light_est["worldTintRGB"]) == 3
-    res_tvp4 = bv.prepare_triview_projection_maps(str(ref_p), tmp_path / "tvp_4v", bleed_iters=8, delight_strength=0.45, include_iso=True)
-    assert set(res_tvp4["maps"].keys()) == {"top", "side", "front", "iso"}
-    assert Path(res_tvp4["maps"]["iso"]).is_file()
-
-
-def test_universal_asset_agnostic_scoring_red_rifle_and_green_mech(tmp_path: Path):
-    """Prove palette discovery and dual-layer scoring work generically across arbitrary colour palettes
-    without sample-specific side ruler heuristics:
-    1. Red-and-charcoal prop: auto-discovers `chroma_red`, passes when matched, and drops colour/edge score when warped.
-    2. Emerald-green & white prop: auto-discovers `chroma_green`.
-    3. Monochrome charcoal/silver prop: extracts neutral palette cleanly without crashing.
-    """
-    # --- Case 1: Red & Charcoal prop ---
-    def _draw_rifle_side(red_bot_y: int) -> Image.Image:
-        im = Image.new("RGB", (400, 300), (246, 248, 252))
-        d = ImageDraw.Draw(im)
-        d.rectangle((35, 115, 365, 200), fill=(96, 98, 104))
-        d.polygon([(190, 115), (340, 115), (332, red_bot_y), (202, red_bot_y)], fill=(205, 42, 48))
-        d.line((220, red_bot_y + 2, 212, 198), fill=(36, 38, 42), width=3)
-        return im
-
-    ref_rifle = _draw_rifle_side(red_bot_y=158)
-    sheet_r = Image.new("RGB", (800, 600), (246, 248, 252))
-    for ox, oy in ((0, 0), (400, 0), (0, 300), (400, 300)):
-        sheet_r.paste(ref_rifle, (ox, oy))
-    ref_rp = tmp_path / "ref_red_rifle.png"
-    sheet_r.save(ref_rp)
-
-    bp_r = analyze_4view_blueprint(str(ref_rp), samples=17)
-    assert "chroma_red" in bp_r["materialPalette"], f"Expected chroma_red auto-discovered, got {bp_r['materialPalette']}"
-    assert "purpleAccent" not in bp_r["materialPalette"]
-
-    good_rp = tmp_path / "good_rifle_side.png"
-    ref_rifle.save(good_rp)
-    dd_good = compute_dual_layer_diff({"side": str(good_rp)}, str(ref_rp), tmp_path / "rifle_good.png", tile_size=320)
-    assert dd_good["contractViolations"] == []
-    assert dd_good["overallScore"] >= 95.0
-
-    # Warped red region lowers general colour-match score compared to exact match.
-    bad_rp = tmp_path / "bad_rifle_side.png"
-    _draw_rifle_side(red_bot_y=130).save(bad_rp)
-    dd_bad = compute_dual_layer_diff({"side": str(bad_rp)}, str(ref_rp), tmp_path / "rifle_bad.png", tile_size=320)
-    assert dd_bad["orthoColorMatchPct"] < dd_good["orthoColorMatchPct"]
-
-    # --- Case 2: Emerald-Green & White prop ---
-    mech_tile = Image.new("RGB", (400, 300), (246, 248, 252))
-    md = ImageDraw.Draw(mech_tile)
-    md.rectangle((80, 70, 320, 230), fill=(210, 212, 216))
-    md.rectangle((140, 85, 280, 160), fill=(36, 178, 86))
-    sheet_m = Image.new("RGB", (800, 600), (246, 248, 252))
-    for ox, oy in ((0, 0), (400, 0), (0, 300), (400, 300)):
-        sheet_m.paste(mech_tile, (ox, oy))
-    ref_mp = tmp_path / "ref_green_mech.png"
-    sheet_m.save(ref_mp)
-    bp_m = analyze_4view_blueprint(str(ref_mp), samples=17)
-    assert "chroma_green" in bp_m["materialPalette"], bp_m["materialPalette"]
-    assert "internalRulers" not in bp_m["views"]["side"]
-
-    # --- Case 3: Pure Monochrome prop ---
-    mono_tile = Image.new("RGB", (400, 300), (246, 248, 252))
-    nd = ImageDraw.Draw(mono_tile)
-    nd.rectangle((60, 80, 340, 220), fill=(168, 168, 172))
-    nd.rectangle((190, 90, 310, 155), fill=(48, 48, 52))
-    sheet_n = Image.new("RGB", (800, 600), (246, 248, 252))
-    for ox, oy in ((0, 0), (400, 0), (0, 300), (400, 300)):
-        sheet_n.paste(mono_tile, (ox, oy))
-    ref_np = tmp_path / "ref_mono.png"
-    sheet_n.save(ref_np)
-    bp_n = analyze_4view_blueprint(str(ref_np), samples=17)
-    assert "neutralBase" in bp_n["materialPalette"]

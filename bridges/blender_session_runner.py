@@ -2486,44 +2486,6 @@ def _np_dilate(mask: "np.ndarray", radius: int = 2) -> "np.ndarray":
     return ~_np_erode(~mask, radius=radius)
 
 
-def _np_tight_crop_fit(rgb: "np.ndarray", size: int = 256) -> tuple["np.ndarray", "np.ndarray"]:
-    """Pure-NumPy fast tight-crop-fit (zero PIL dependency inside Blender!) matching blueprint_vision._tight_crop_fit."""
-    import numpy as np
-
-    h, w, _ = rgb.shape
-    oy_c, ox_c = min(2, h - 1), min(2, w - 1)
-    corners = np.array([rgb[oy_c, ox_c], rgb[oy_c, w - 1 - ox_c], rgb[h - 1 - oy_c, ox_c], rgb[h - 1 - oy_c, w - 1 - ox_c]], dtype=np.float32)
-    bg = np.median(corners, axis=0)
-    bg_u8 = np.clip(bg, 0, 255).astype(np.uint8)
-    dist_bg = np.abs(rgb.astype(np.float32) - bg).max(axis=2)
-    mask = dist_bg > 14.0
-    ys, xs = np.where(mask)
-    if len(xs) < 16:
-        return np.broadcast_to(bg_u8, (size, size, 3)).copy(), np.zeros((size, size), dtype=bool)
-    x0, x1 = int(xs.min()), int(xs.max()) + 1
-    y0, y1 = int(ys.min()), int(ys.max()) + 1
-    crop_rgb = rgb[y0:y1, x0:x1]
-    crop_m = mask[y0:y1, x0:x1]
-    ch, cw = crop_rgb.shape[:2]
-    pad = max(8, size // 20)
-    usable = max(16, size - pad * 2)
-    scale = usable / max(1, max(ch, cw))
-    nh = max(1, int(round(ch * scale)))
-    nw = max(1, int(round(cw * scale)))
-    ry = np.clip((np.arange(nh) / max(1, nh - 1) * (ch - 1)).round().astype(np.int32), 0, ch - 1)
-    rx = np.clip((np.arange(nw) / max(1, nw - 1) * (cw - 1)).round().astype(np.int32), 0, cw - 1)
-    rz_rgb = crop_rgb[np.ix_(ry, rx)]
-    rz_m = crop_m[np.ix_(ry, rx)]
-    out_rgb = np.broadcast_to(bg_u8, (size, size, 3)).copy()
-    out_m = np.zeros((size, size), dtype=bool)
-    oy = (size - nh) // 2
-    ox = (size - nw) // 2
-    sub_rgb = out_rgb[oy : oy + nh, ox : ox + nw]
-    sub_rgb[rz_m] = rz_rgb[rz_m]
-    out_m[oy : oy + nh, ox : ox + nw] = rz_m
-    return out_rgb, out_m
-
-
 def _np_sobel_edges(gray: "np.ndarray", inner_mask: "np.ndarray | None" = None) -> "np.ndarray":
     import numpy as np
 

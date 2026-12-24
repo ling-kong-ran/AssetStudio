@@ -281,11 +281,20 @@ export function publishAsset(
   );
 }
 /** Another version of a model that is in the engine project. `direct`: one was made from the other. */
-export interface DeliveredVersion { assetId: string; name: string; path: string; direct: boolean }
-export function fetchDeliveries(assetId: string, target: PublishTarget, projectPath: string | null) {
-  return apiJson<{ delivered: boolean; updatable: DeliveredVersion[] }>(
+export interface DeliveredVersion { id: string; name: string; path: string; direct: boolean }
+/** What an engine project holds of something. `unreadable`: records of deliveries there that cannot be read. */
+export interface Deliveries { delivered: boolean; updatable: DeliveredVersion[]; unreadable: string[] }
+export async function fetchDeliveries(assetId: string, target: PublishTarget, projectPath: string | null): Promise<Deliveries> {
+  const { delivered, updatable } = await apiJson<{ delivered: boolean; updatable: Array<Omit<DeliveredVersion, "id"> & { assetId: string }> }>(
     "/assets/" + encodeURIComponent(assetId) + "/deliveries/" + target
       + (projectPath ? "?projectPath=" + encodeURIComponent(projectPath) : ""));
+  return { delivered, updatable: updatable.map(({ assetId: id, name, ...rest }) => ({ ...rest, id, name: name.replace(/\.glb$/i, "") })), unreadable: [] };
+}
+/** The same for everything that is not a model, by its kind (KINDS in core_daemon/engine_place.py). What could be replaced is listed without this one. */
+export async function fetchPlaced(kind: string, ident: string, target: PublishTarget, projectPath: string): Promise<Deliveries> {
+  const { delivered, updatable, unreadable } = await apiJson<{ delivered: boolean; updatable: Array<{ ident: string; name: string; path: string }>; unreadable: string[] }>(
+    `/production/placed/${target}?${new URLSearchParams({ kind, ident, projectPath })}`);
+  return { delivered, unreadable, updatable: delivered ? [] : updatable.map(({ ident: id, name, path }) => ({ id, name, path, direct: false })) };
 }
 export function fetchStorageInfo() {
   return apiJson<StorageInfo>("/storage/info");

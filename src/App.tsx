@@ -28,9 +28,8 @@ import AssetLibrary from "./AssetLibrary";
 import HistoryDrawer from "./HistoryDrawer";
 import Inspector from "./Inspector";
 import McpReviewModal, { type McpPendingReview } from "./McpReviewModal";
-import SceneDialog from "./SceneDialog";
+import { SceneDocumentDialog, type SceneDialogMode } from "./SceneDialog";
 import {
-  type IncomingSfxPayload,
   type SceneDirectorControlHandle,
 } from "./SceneDirectorStudio";
 import type { UiVectorControlHandle } from "./UiVectorStudio";
@@ -43,7 +42,7 @@ import SettingsWindow, {
   type SettingsPaneId,
 } from "./settings/SettingsWindow";
 import { BlenderMissingBanner } from "./settings/BlenderMissingBanner";
-import { isCommercialStatus, type CommercialStatus } from "./settings/commercialTypes";
+import type { CommercialStatus } from "./settings/commercialTypes";
 import { isPresetId } from "./vfxPresets";
 import { prepareCommand } from "./prepareCommand";
 import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./FinishedVfx";
@@ -57,29 +56,31 @@ import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets"
 import { previewAnchorAt } from "./anchor";
 import { sceneAudioEngine } from "./audioEngine";
 import type { ActorMeta } from "./sceneActors";
-import type { ActorRole, Asset, EffectSource, SceneItem } from "./types";
-import { apiBytes, apiJson, downloadGlb, errorCode, post, publishAsset, type PublishTarget } from "./coreApi";
+import type { ActorRole, EffectSource, SceneItem } from "./types";
+import { apiJson, errorCode } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
 import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
 import { FPS, LAST_FRAME } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
-import { skippedRowsText } from "./commandBus";
+import { emptyDraft, skippedRowsText } from "./commandBus";
+import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
 import { previewLength, withoutPictures, type VfxGraph } from "./vfx";
 import { withDrawnTextures } from "./vfxTextures";
 import type { InterruptRequest } from "./workflow/types";
 import Viewport, { type CaptureViewport } from "./Viewport";
 import FrameNotesDrawer from "./FrameNotesDrawer";
-import { fetchAssetHistory, fetchProductionStatus, type ProductionStatus } from "./coreApi";
-import { formatList, formatPercent, tc, useLocale, useT } from "./i18n";
+import { fetchProductionStatus, type ProductionStatus } from "./coreApi";
+import { formatPercent, tc, useLocale, useT } from "./i18n";
 import { closeContextMenu, GlobalContextMenu } from "./ContextMenu";
 import { projectDraftKey, refreshProjects, useProjects } from "./projects";
 import AppBar from "./shell/AppBar";
 import DocRow from "./shell/DocRow";
 import { StatusLine, StatusSlotContext, type StatusSlots } from "./shell/StatusLine";
 import "./shell/shell.css";
-import { nativeWorkflowOpen, requestWorkflowOpen, type WorkflowOpenDetail } from "./workflow/open";
+import { nativeWorkflowOpen, requestWorkflowChart, requestWorkflowOpen, type WorkflowOpenDetail } from "./workflow/open";
+import type { WorkflowDomain } from "./workflow/types";
 import { rememberSelection } from "./useProduction";
 import {
   STUDIO_DRAG_MIME,
@@ -115,20 +116,10 @@ export default function App() {
   const t = useT();
   const studio = useStudio({
     draftKey: "asset-studio.v1.vfx-lab-draft",
-    syncBackendActors: false,
   });
   const sceneStudio = useStudio({
     draftKey: "asset-studio.v1.scene-director-draft",
-    initialDraft: {
-      name: t("未命名舞台"),
-      defaultName: "stage",
-      items: [],
-      actors: [],
-      audioClips: [],
-      selectedId: null,
-      customAssets: [],
-    },
-    syncBackendActors: true,
+    initialDraft: emptyDraft("stage"),
   });
   const [locale, setLocale] = useLocale();
   const projectsSnap = useProjects();
@@ -173,6 +164,10 @@ export default function App() {
   const isDirectorFull = directorMode === "fullscreen";
   const tab = isDirectorFull ? "scene" : assetTab;
   const activeStudio = isDirectorVisible ? sceneStudio : studio;
+  // A scene has its own rate and length; the time line of the effect workshop is always the same.
+  const fps = isDirectorVisible ? sceneStudio.fps : FPS, lastFrame = isDirectorVisible ? sceneStudio.frames - 1 : LAST_FRAME;
+  const timing = useRef({ last: lastFrame });
+  timing.current.last = lastFrame;
   const sceneAssetTotal =
     sceneStudio.actors.length + sceneStudio.items.length + sceneStudio.audioClips.length;
   const sceneCounts = [
@@ -186,13 +181,21 @@ export default function App() {
     setDirectorMode((cur) => (cur === "fullscreen" ? "closed" : cur));
   }, []);
 
+  const openWorkshopOf = useCallback((domain: WorkflowDomain) => {
+    if (domain === "scene") setDirectorMode("fullscreen");
+    else openAssetTab(domain === "model_3d" ? "model" : domain);
+  }, [openAssetTab]);
+
   // A clicked system notification or a run picked in the task list: show its workshop, which then loads the run.
   const openWorkflowRun = useCallback((detail: WorkflowOpenDetail) => {
-    if (detail.domain === "scene") setDirectorMode("fullscreen");
-    else if (detail.domain !== "ui") openAssetTab(detail.domain === "model_3d" ? "model" : detail.domain);
+    openWorkshopOf(detail.domain);
     requestWorkflowOpen(detail);
-  }, [openAssetTab]);
+  }, [openWorkshopOf]);
   useEffect(() => nativeWorkflowOpen()?.(openWorkflowRun), [openWorkflowRun]);
+  const openWorkflowChart = useCallback((domain: WorkflowDomain) => {
+    openWorkshopOf(domain);
+    requestWorkflowChart({ domain });
+  }, [openWorkshopOf]);
 
   const revealSceneStage = useCallback(() => {
     setDirectorMode((cur) => (cur === "split" ? "split" : "fullscreen"));
@@ -218,8 +221,6 @@ export default function App() {
   const activeDrag = useActiveStudioDrag();
   const [sceneDropHover, setSceneDropHover] = useState<"none" | "tab" | "quick" | "stage">("none");
   const springSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [incomingSfx, setIncomingSfx] = useState<IncomingSfxPayload | null>(null);
-  const incomingSfxSeq = useRef(0);
   const [themeMode, setThemeMode] = useState<"dark" | "light">(() => {
     if (typeof document !== "undefined") {
       return document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -281,7 +282,7 @@ export default function App() {
     return layer ? { name: layer.name } : null;
   })();
   const seq = useRef(0);
-  const [dialog, setDialog] = useState<"save" | "library" | "history" | null>(null);
+  const [dialog, setDialog] = useState<SceneDialogMode | "history" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>(() => readLastSettingsPane(false));
   const subscriptionOpenRef = useRef(false);
@@ -548,9 +549,7 @@ export default function App() {
         if (type === "timeline.seek") {
           const f = Number(raw.frame ?? 0);
           if (Number.isFinite(f)) {
-            const clamped = Math.max(0, Math.min(LAST_FRAME, Math.round(f)));
-            frameRef.current = clamped;
-            setFrame(clamped);
+            showFrame(Math.max(0, Math.min(timing.current.last, Math.round(f))));
             count++;
           }
           continue;
@@ -626,7 +625,10 @@ export default function App() {
 
   async function exportVfxSelection() {
     if (!selected?.vfx || vfxPublishing || !guardVfxExport([selected])) return;
-    if (packageTarget === "source") return saveVfxSource(selected, selected.vfx);
+    if (packageTarget === "source") {
+      if (!selected.category) return reportError(t("这个特效没有分类，不能导出源文件。"));
+      return saveVfxSource({ ...selected, category: selected.category }, selected.vfx);
+    }
     setVfxPublishing(packageTarget);
     try {
       await downloadVfxPackage(selected, packageTarget);
@@ -662,6 +664,7 @@ export default function App() {
   const notify=useCallback((text:string)=>postNotice(text,false),[postNotice]);
   const reportError=useCallback((text:string)=>postNotice(text,true),[postNotice]);
   const reportErrorRef = useRef(reportError);
+  const sceneSounds = useSceneSounds({ studio: sceneStudio, shown: isDirectorVisible, onNotice: notify, onError: reportError });
   reportErrorRef.current = reportError;
   // A draft or scene that opened without some of its rows, whoever opened it (start-up, project switch, an agent).
   // Said once: reportError itself changes with the open workshop, so these effects use the ref.
@@ -684,7 +687,7 @@ export default function App() {
     (next: number) => {
       setPlaying(false);
       setReplay(null);
-      showFrame(Math.min(LAST_FRAME, Math.max(0, Math.round(next))));
+      showFrame(Math.min(timing.current.last, Math.max(0, Math.round(next))));
     },
     [showFrame],
   );
@@ -945,7 +948,10 @@ export default function App() {
         target === "scene" ||
         type.startsWith("actor.") ||
         type.startsWith("audio.") ||
+        type.startsWith("audioCue.") ||
         type === "scene.load" ||
+        type === "scene.update" ||
+        type === "shots.set" ||
         (type === "workspace.read" && !target && directorMode !== "closed");
       if (isSceneTarget) {
         if (type !== "workspace.read") {
@@ -977,45 +983,6 @@ export default function App() {
     onUiSync: async () => {
       await uiVectorControlRef.current?.reload();
     },
-    onUiCapture: async (artboardId) => {
-      openAssetTab("ui");
-      for (let i = 0; i < 20; i++) {
-        if (uiVectorControlRef.current) break;
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      }
-      const handle = uiVectorControlRef.current;
-      if (!handle) {
-        return { ok: false, revision: "", error: t("UI 矢量工坊未挂载"), code: "UNAVAILABLE" };
-      }
-      const cap = await handle.capture(artboardId);
-      if (!cap.ok) {
-        return { ok: false, revision: "", error: cap.error || t("UI 截图失败") };
-      }
-      return { ok: true, revision: "", data: cap };
-    },
-    onSceneDirectorControl: async (command) => {
-      setDirectorMode((cur) => (cur === "closed" ? "fullscreen" : cur));
-      for (let i = 0; i < 20; i++) {
-        if (directorControlRef.current) break;
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-      }
-      const ctrl = directorControlRef.current;
-      if (!ctrl) {
-        return {
-          ok: false,
-          revision: sceneStudio.currentRevision,
-          error: t("场景导演台尚未完成挂载"),
-          code: "UNAVAILABLE",
-        };
-      }
-      const res = await ctrl.applyControl(command);
-      return {
-        ok: res.ok,
-        revision: sceneStudio.currentRevision,
-        ...(res.error ? { error: res.error } : {}),
-        ...(res.data !== undefined ? { data: res.data } : {}),
-      };
-    },
     onSeek: (targetFrame, itemId, layerId) => {
       seek(targetFrame);
       if (itemId && studio.items.some((i) => i.id === itemId)) {
@@ -1024,6 +991,7 @@ export default function App() {
           setActiveLayer(layerId ? { itemId, layerId } : null);
         }
       }
+      return frameRef.current;
     },
     onCapture: async ({ frame: targetFrame, itemId, layerId, maxWidth, target }) => {
       const wantsScene = target === "scene" || directorMode !== "closed";
@@ -1063,7 +1031,7 @@ export default function App() {
         ok: true,
         revision: rev,
         data: {
-          frame: targetFrame ?? frameRef.current,
+          frame: frameRef.current,
           width: shot.width,
           height: shot.height,
           imageDataUrl: shot.imageDataUrl,
@@ -1152,7 +1120,7 @@ export default function App() {
   });
   const togglePlay = useCallback(() => {
     setReplay(null);
-    if (!playing && frameRef.current === LAST_FRAME) showFrame(0);
+    if (!playing && frameRef.current >= timing.current.last) showFrame(0);
     setPlaying((p) => !p);
   }, [playing, showFrame]);
 
@@ -1163,25 +1131,25 @@ export default function App() {
     }
     const activeClips = isDirectorVisible ? sceneStudio.audioClips : [];
     const onAudioError = (err: Error) => reportError(err.message || t("音频解码或加载失败"));
-    sceneAudioEngine.scheduleFromFrame(frameRef.current, activeClips, onAudioError);
+    sceneAudioEngine.scheduleFromFrame(frameRef.current, fps, activeClips, onAudioError);
     let startTime: number | undefined;
     const startFrame = frameRef.current;
     let lastWrapped = 0;
     let raf = 0;
     function step(now: number) {
       startTime ??= now;
-      const next = startFrame + Math.floor(((now - startTime) * FPS) / 1000);
-      if (next > LAST_FRAME && !loop) {
-        showFrame(LAST_FRAME);
+      const next = startFrame + Math.floor(((now - startTime) * fps) / 1000);
+      if (next > lastFrame && !loop) {
+        showFrame(lastFrame);
         setPlaying(false);
         return;
       }
-      const cycle = Math.floor(next / (LAST_FRAME + 1));
+      const cycle = Math.floor(next / (lastFrame + 1));
       if (cycle > lastWrapped) {
         lastWrapped = cycle;
-        sceneAudioEngine.scheduleFromFrame(0, activeClips, onAudioError);
+        sceneAudioEngine.scheduleFromFrame(0, fps, activeClips, onAudioError);
       }
-      showFrame(next % (LAST_FRAME + 1));
+      showFrame(next % (lastFrame + 1));
       raf = requestAnimationFrame(step);
     }
     raf = requestAnimationFrame(step);
@@ -1189,7 +1157,11 @@ export default function App() {
       cancelAnimationFrame(raf);
       sceneAudioEngine.stopTimeline();
     };
-  }, [playing, loop, showFrame, isDirectorVisible, sceneStudio.audioClips, reportError, t]);
+  }, [playing, loop, showFrame, isDirectorVisible, sceneStudio.audioClips, fps, lastFrame, reportError, t]);
+  // A scene that became shorter, or another one, may end before the frame that is shown.
+  useEffect(() => {
+    if (frameRef.current > lastFrame) showFrame(lastFrame);
+  }, [lastFrame, showFrame]);
 
   const replaySeq = replay?.seq ?? 0;
   const replayId = replay?.id ?? "";
@@ -1401,7 +1373,7 @@ export default function App() {
         x: targetX,
         y: 0,
         z: 0,
-        ...(item.anchor ? { anchor: undefined } : {}),
+        ...(item.anchor ? { anchor: null } : {}),
       });
     });
     setFrameAllKey((k) => k + 1);
@@ -1416,7 +1388,7 @@ export default function App() {
         x: 0,
         y: 0,
         z: 0,
-        ...(item.anchor ? { anchor: undefined } : {}),
+        ...(item.anchor ? { anchor: null } : {}),
       });
     });
     setResetKey((k) => k + 1);
@@ -1524,7 +1496,7 @@ export default function App() {
           muted: false,
           category: payload.category,
           prompt: payload.prompt,
-          waveform: payload.waveform ?? Array.from({ length: 32 }, () => 0.45),
+          waveform: payload.waveform,
         });
         if (switchToScene) revealSceneStage();
         notify(
@@ -1592,10 +1564,10 @@ export default function App() {
     );
   }
 
-  function changeScene(action: () => void) {
-    action();
+  function onSceneChanged() {
     seek(0);
-    setDialog(null);
+    setSelectedActorId(null);
+    setSelectedAudioId(null);
     setMobilePane(null);
     setResetKey((k) => k + 1);
   }
@@ -1621,8 +1593,12 @@ export default function App() {
       }}
       onNotice={notify}
       onError={reportError}
-      onOpenTab={(targetTab) => openAssetTab(targetTab)}
-      incomingSfx={incomingSfx}
+      onOpenTab={(targetTab, assetId) => {
+        if (assetId && (targetTab === "model" || targetTab === "motion")) rememberSelection(targetTab, assetId);
+        openAssetTab(targetTab);
+      }}
+      sounds={sceneSounds}
+      onOpenSoundRun={(runId) => openWorkflowRun({ runId, domain: "sfx" })}
       compactSplit={compactSplit}
       // Full screen: the stage header carries scene name, undo and save, and the top bar carries the way back.
       showWindowSlot={compactSplit}
@@ -1637,6 +1613,7 @@ export default function App() {
     <div className="studio-shell">
       <AppBar
         onOpenWorkflowRun={(run) => openWorkflowRun({ runId: run.id, domain: run.domain })}
+        onOpenWorkflowChart={openWorkflowChart}
         workshop={assetTab}
         directorMode={directorMode}
         sceneCount={sceneAssetTotal}
@@ -1847,19 +1824,6 @@ export default function App() {
                 <div className="studio-body studio-body--prod">
                   <SfxStudio
                     key={workshopKey}
-                    onSendToScene={(clip) => {
-                      incomingSfxSeq.current += 1;
-                      setIncomingSfx({
-                        id: clip.id,
-                        name: clip.name,
-                        url: clip.url,
-                        durationSec: clip.durationSec,
-                        targetFrame: clip.targetFrame ?? frame,
-                        seq: incomingSfxSeq.current,
-                      });
-                      revealSceneStage();
-                      notify(t("已将音效「{name}」送入场景导演台 {frame}", { name: clip.name, frame: "F" + String(clip.targetFrame ?? frame).padStart(3, "0") }));
-                    }}
                     onNotice={notify}
                     onError={reportError}
                   />
@@ -1888,7 +1852,12 @@ export default function App() {
                   onRedo={studio.redo}
                   onHistory={() => setDialog("history")}
                   onOpenScene={() => setDialog("library")}
-                  onSave={() => setDialog("save")}
+                  onSave={() => {
+                    if (!studio.stored) setDialog("save");
+                    else void studio.saveScene(studio.sceneTitle).then((done) => done && notify(t("场景已保存")));
+                  }}
+                  onSaveAs={() => setDialog("saveAs")}
+                  unsaved={studio.unsaved}
                 />
               )}
               <div className="studio-body">
@@ -2020,6 +1989,7 @@ export default function App() {
                 selectedActorId={null}
                 soloLayerId={activeSoloLayerId}
                 frame={frame}
+                fps={FPS}
                 onStageError={reportError}
                 captureRef={captureRef}
                 onSelect={(id) => {
@@ -2299,7 +2269,7 @@ export default function App() {
                 if (selected?.anchor !== "preview") return;
                 const anchor = previewAnchorAt(frameRef.current);
                 studio.update(selected.id, {
-                  anchor: undefined,
+                  anchor: null,
                   x: selected.x + anchor.x,
                   z: selected.z + anchor.z,
                 });
@@ -2376,7 +2346,7 @@ export default function App() {
           tab === "scene" ? (
             <>
               <Layers3 className="i" aria-hidden="true" />
-              {sceneCounts} · {t("30 FPS 时间轴")}
+              {sceneCounts} · {t("{fps} FPS 时间轴", { fps })}
             </>
           ) : tab === "vfx" ? (
             <>
@@ -2406,83 +2376,14 @@ export default function App() {
           )
         }
       />
-      {(dialog === "save" || dialog === "library") && (
-        <SceneDialog
+      {dialog && dialog !== "history" && (
+        <SceneDocumentDialog
+          studio={activeStudio}
           mode={dialog}
-          name={activeStudio.sceneTitle}
-          compositions={activeStudio.compositions}
-          savedScenes={activeStudio.savedScenes}
           close={() => setDialog(null)}
-          onSave={(name) => {
-            const id = activeStudio.saveComposition(name);
-            if (id) {
-              setDialog(null);
-              notify(t("完整场景已保存"));
-            }
-            return Boolean(id);
-          }}
-          onDelete={activeStudio.deleteComposition}
-          onDeleteSavedScene={(id) => void activeStudio.deleteSavedScene(id)}
-          onLoadSavedScene={(id) => {
-            void activeStudio.loadSavedScene(id).then((skipped) => {
-              if (!skipped) return;
-              setDialog(null);
-              setSelectedActorId(null);
-              setSelectedAudioId(null);
-              if (skipped.length) reportError(skippedRowsText(skipped));
-              else notify(t("已载入完整场景"));
-            });
-          }}
-          onExportSceneFile={() => {
-            const ws = activeStudio.readWorkspace();
-            const payload = {
-              version: 1,
-              name: ws.name,
-              ...(ws.defaultName ? { defaultName: ws.defaultName } : {}),
-              actors: ws.actors ?? [],
-              items: ws.items,
-              audioClips: ws.audioClips ?? [],
-              audioCues: ws.audioCues ?? [],
-              customAssets: ws.customAssets ?? [],
-              exportedAt: new Date().toISOString(),
-            };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], {
-              type: "application/json",
-            });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `${activeStudio.sceneTitle.replace(/[\\/:*?"<>|]/g, "_") || "scene"}.scene.json`;
-            a.click();
-            URL.revokeObjectURL(url);
-            notify(t("已导出独立场景文件 (.scene.json)"));
-          }}
-          onImportSceneFile={(file) => {
-            void file.text().then((raw) => {
-              try {
-                const parsed = JSON.parse(raw);
-                const res = activeStudio.dispatchCommand({
-                  type: "scene.load",
-                  name: parsed.name || file.name.replace(/\.scene\.json$|\.json$/i, ""),
-                  scene: parsed,
-                });
-                if (res.ok) {
-                  setDialog(null);
-                  setSelectedActorId(null);
-                  setSelectedAudioId(null);
-                  const skipped = activeStudio.readSkippedRows();
-                  if (skipped.length) reportError(skippedRowsText(skipped));
-                  else notify(t("已导入独立场景文件"));
-                } else {
-                  reportError(res.error || t("导入场景失败"));
-                }
-              } catch {
-                reportError(t("场景 JSON 文件格式无效"));
-              }
-            });
-          }}
-          onNew={() => changeScene(activeStudio.newScene)}
-          onLoad={(id) => changeScene(() => activeStudio.loadComposition(id))}
+          notify={notify}
+          reportError={reportError}
+          onSceneChanged={onSceneChanged}
         />
       )}
       {dialog === "history" && (

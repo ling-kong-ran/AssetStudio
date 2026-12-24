@@ -1,28 +1,26 @@
-import { parseDraft, serializeDraft, warmDrafts } from "./draftTextures";
+import { warmDrafts } from "./draftTextures";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   WorkspaceBus,
   DRAFT_KEY,
-  generateId,
   isObject,
   nameOf,
-  readActors,
-  readAudioClips,
-  readAudioCues,
-  readCustomAssets,
-  readItems,
   sceneTitle,
-  skippedRowsText,
+  stripPaidItem,
   type ActorPatch,
   type AudioPatch,
   type CommandResult,
+  type CuePatch,
   type Draft,
   type ItemPatch,
+  type ScenePatch,
   type SkippedRow,
   type WorkspaceCommand,
 } from "./commandBus";
 import { apiJson, errorCode, errorPayload, post } from "./coreApi";
 import { presetErrorText } from "./presets";
+import { loadSceneFormat } from "./scene/format";
+import { convertScene, importCompositions } from "./scene/oldScenes";
 import { loadPresetDesign, loadPresetPreview, presetFields, withPresetDesigns } from "./vfxPresets";
 import { t } from "./i18n";
 import {
@@ -32,63 +30,21 @@ import {
   useProjects,
 } from "./projects";
 import type {
-  Composition,
   SavedSceneSummary,
+  Scene,
   SceneActor,
   SceneAudioClip,
   SceneAudioCue,
   SceneItem,
+  Shot,
 } from "./types";
 
-const SAVED = "asset-studio.v1.composition.";
-function saveError() {
-  return t("组合保存失败，草稿仍在当前场景。请检查本机存储空间后重试。");
-}
-
-function readCompositions(prefix: string) {
-  const entries: Composition[] = [];
-  let error: string | null = null;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key?.startsWith(prefix)) continue;
-      try {
-        const raw = localStorage.getItem(key);
-        if (!raw) continue;
-        const obj: unknown = parseDraft(raw);
-        if (!isObject(obj) || obj.version !== 1 || !nameOf(obj.name))
-          throw Error("invalid composition");
-        const skipped: SkippedRow[] = [];
-        const customAssets = readCustomAssets(obj.customAssets, skipped);
-        entries.push({
-          id: key.slice(prefix.length),
-          name: nameOf(obj.name),
-          items: readItems(obj.items ?? [], customAssets, skipped),
-          actors: readActors(obj.actors, skipped),
-          audioClips: readAudioClips(obj.audioClips, skipped),
-          audioCues: readAudioCues(obj.audioCues, skipped),
-          customAssets,
-          savedAt:
-            typeof obj.savedAt === "number" && Number.isFinite(obj.savedAt)
-              ? obj.savedAt
-              : 0,
-        });
-        if (skipped.length) error = t("本机组合「{name}」不完整：{detail}", { name: nameOf(obj.name), detail: skippedRowsText(skipped) });
-      } catch {
-        error = t("部分本机组合无法读取，其他组合仍可使用。");
-      }
-    }
-  } catch {
-    error = t("无法访问本机存储，当前编辑仅保存在本次会话。");
-  }
-  entries.sort((a, b) => b.savedAt - a.savedAt);
-  return { entries, error };
-}
+type StoredScene = SavedSceneSummary & { scene: Scene; notes: string[] };
+const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export interface UseStudioOptions {
   draftKey?: string;
   initialDraft?: Draft;
-  syncBackendActors?: boolean;
 }
 
 export function useStudio(options?: UseStudioOptions) {
@@ -100,7 +56,6 @@ export function useStudio(options?: UseStudioOptions) {
   const baseDraftKey = options?.draftKey || DRAFT_KEY;
   const draftKey = projectDraftKey(baseDraftKey, effectiveProjectId);
   const compPrefix = projectCompositionPrefix(effectiveProjectId);
-  const syncBackendActors = options?.syncBackendActors !== false;
   const initialDraftRef = useRef(options?.initialDraft);
   const bus = useMemo(() => {
     try {
@@ -120,73 +75,58 @@ export function useStudio(options?: UseStudioOptions) {
     bus.getSnapshot,
     bus.getSnapshot,
   );
-  const [compositions, setCompositions] = useState<Composition[]>(() => readCompositions(compPrefix).entries);
-  const [libraryError, setLibraryError] = useState<string | null>(() => readCompositions(compPrefix).error);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
   const [savedScenes, setSavedScenes] = useState<SavedSceneSummary[]>([]);
-
-  useEffect(() => {
-    const next = readCompositions(compPrefix);
-    setCompositions(next.entries);
-    setLibraryError(next.error);
-  }, [compPrefix]);
 
   const refreshSavedScenes = useCallback(async () => {
     try {
-      const res = await apiJson<{ scenes: SavedSceneSummary[] }>("/scenes");
-      setSavedScenes(res.scenes ?? []);
-      setLibraryError((cur) => (cur === saveError() ? cur : null));
+      setSavedScenes((await apiJson<{ scenes: SavedSceneSummary[] }>("/scenes")).scenes);
     } catch (err) {
-      setLibraryError(err instanceof Error ? err.message : String(err));
+      setLibraryError(why(err));
     }
   }, []);
 
+  // The workspace checks what goes into a scene with the tables of the daemon.
   useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const [scenesRes, assetsRes] = await Promise.all([
-          apiJson<{ scenes: SavedSceneSummary[] }>("/scenes"),
-          apiJson<{ assets: Array<{ id: string }> }>("/assets"),
-        ]);
-        if (!alive) return;
-        const scenes = scenesRes.scenes ?? [];
-        setSavedScenes(scenes);
-        const validIds = new Set((assetsRes.assets ?? []).map((a) => a.id));
-        const cur = bus.readWorkspace();
-        const hasMissingActor = syncBackendActors && (cur.actors ?? []).some((ac) => ac.assetId && !validIds.has(ac.assetId));
-        if (hasMissingActor) {
-          const matched = scenes.find((sc) => sc.name === cur.name);
-          if (matched) {
-            const detail = await apiJson<{
-              ok: boolean;
-              scene: SavedSceneSummary & { scene: Composition };
-            }>(`/scenes/${encodeURIComponent(matched.id)}`);
-            const payload = detail.scene?.scene;
-            if (alive && payload) {
-              bus.dispatchCommand({
-                type: "scene.load",
-                name: detail.scene.name,
-                scene: {
-                  name: detail.scene.name,
-                  items: payload.items ?? [],
-                  actors: payload.actors ?? [],
-                  audioClips: payload.audioClips ?? [],
-                  audioCues: payload.audioCues ?? [],
-                  customAssets: payload.customAssets ?? [],
-                  selectedId: payload.items?.[0]?.id ?? null,
-                },
-              });
-            }
-          }
-        }
-      } catch (err) {
-        if (alive) setLibraryError(err instanceof Error ? err.message : String(err));
-      }
-    })();
-    return () => {
-      alive = false;
-    };
+    loadSceneFormat().catch((err) => setLibraryError(why(err)));
+  }, []);
+
+  useEffect(() => {
+    const older = bus.olderDraft();
+    if (!older) return;
+    convertScene(older).then(
+      ({ scene, notes }) => {
+        bus.adopt(scene);
+        if (notes.length) setLibraryError(notes.join(" "));
+      },
+      (err: Error & { status?: number }) => {
+        // Only a scene the daemon has read and refused is given up; without an answer it is tried again next time.
+        const refused = err.status === 422;
+        if (refused) bus.setAside();
+        setLibraryError(
+          refused
+            ? t("上次的草稿读不出来，已经原样留在浏览器里，现在从空场景开始：{reason}", { reason: why(err) })
+            : t("上次的草稿要先转换成现在的格式，这次没有成功，重新打开时再试：{reason}", { reason: why(err) }),
+        );
+      },
+    ).catch((err) => setLibraryError(why(err)));
   }, [bus]);
+
+  useEffect(() => {
+    if (!projectsSnap.loaded) return;
+    let live = true;
+    importCompositions(compPrefix).then(
+      (said) => {
+        if (!live) return;
+        if (said.length) setLibraryError(said.join("\n"));
+        void refreshSavedScenes();
+      },
+      (err) => live && setLibraryError(why(err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [compPrefix, projectsSnap.loaded, refreshSavedScenes]);
 
   useEffect(() => {
     void refreshSavedScenes();
@@ -226,21 +166,13 @@ export function useStudio(options?: UseStudioOptions) {
   useEffect(() => {
     let live = true;
     async function onStorage(event: StorageEvent) {
-      const isDraft = !event.key || event.key === draftKey;
-      const isComposition = !event.key || event.key.startsWith(compPrefix);
-      if (!isDraft && !isComposition) return;
+      if (event.key && event.key !== draftKey) return;
       if (event.newValue?.includes("draft-texture:")) await warmDrafts(event.newValue);
-      if (!live) return;
-      if (isDraft) bus.syncStorage();
-      if (isComposition) {
-        const next = readCompositions(compPrefix);
-        setCompositions(next.entries);
-        setLibraryError(next.error);
-      }
+      if (live) bus.syncStorage();
     }
     window.addEventListener("storage", onStorage);
     return () => { live = false; window.removeEventListener("storage", onStorage); };
-  }, [bus, draftKey, compPrefix]);
+  }, [bus, draftKey]);
 
   const actions = useMemo(() => {
     function execute(command: WorkspaceCommand): CommandResult {
@@ -295,7 +227,7 @@ export function useStudio(options?: UseStudioOptions) {
         execute({ type: "item.update", id, patch }),
       remove: (id: string) => execute({ type: "item.remove", id }),
       duplicate: (id: string) => execute({ type: "item.duplicate", id }),
-      addActor: (actor: Partial<SceneActor> & { assetId: string }) => {
+      addActor: (actor: Partial<SceneActor> & Pick<SceneActor, "assetId" | "name" | "role">) => {
         const result = execute({ type: "actor.add", actor });
         return result.ok &&
           isObject(result.data) &&
@@ -319,6 +251,8 @@ export function useStudio(options?: UseStudioOptions) {
       removeAudio: (id: string) => execute({ type: "audio.remove", id }),
       mergeAudioCues: (cues: Partial<SceneAudioCue>[]) =>
         execute({ type: "audioCue.merge", cues }),
+      attachAudio: (id: string, row: string) => execute({ type: "audio.attach", id, row }),
+      updateAudioCue: (id: string, patch: CuePatch) => execute({ type: "audioCue.update", id, patch }),
       removeAudioCue: (id: string) => execute({ type: "audioCue.remove", id }),
       clearAudioCues: () => execute({ type: "audioCue.clear" }),
       fillAudioCue: (id: string, audio: Partial<SceneAudioClip> & { audioId: string; url: string }) => {
@@ -329,11 +263,8 @@ export function useStudio(options?: UseStudioOptions) {
           ? result.data.id
           : null;
       },
-      applyFoleyPlan: (plan: {
-        clips: Array<Partial<SceneAudioClip> & { audioId: string; url: string }>;
-        filledKeys?: Array<{ startFrame: number; soundClass?: string; material?: string }>;
-        openCues?: Partial<SceneAudioCue>[];
-      }) => execute({ type: "audioCue.applyPlan", ...plan }),
+      updateScene: (patch: ScenePatch) => execute({ type: "scene.update", patch }),
+      setShots: (shots: Shot[]) => execute({ type: "shots.set", shots }),
       undo: () => execute({ type: "history.undo" }),
       redo: () => execute({ type: "history.redo" }),
       newScene: () => execute({ type: "scene.new" }),
@@ -353,117 +284,76 @@ export function useStudio(options?: UseStudioOptions) {
     };
   }, [bus]);
 
-  function saveComposition(input: string): string | null {
+  /** Writes the scene back to where it was opened from; a new one, or one that is saved `asNew`, becomes a scene of its
+   * own. Says whether it is stored; storageError says why it is not. */
+  async function saveScene(input: string, { asNew = false } = {}): Promise<boolean> {
     const name = nameOf(input);
-    if (!name || !bus.commitEdit().ok) return null;
-    const scene = bus.readWorkspace(),
-      used = new Set(scene.items.map((i) => i.assetId));
-    const saved: Composition = {
-      id: generateId(),
-      name,
-      items: scene.items.map((item) => {
-        if (!item.originPreset && !item.previewOnly) return item;
-        const { vfx: _vfx, ...rest } = item;
-        return {
-          ...rest,
-          unavailable: item.unavailable ?? {
-            code: "ONLINE_REQUIRED",
-            detail: t("付费内容需要联网使用"),
-            assetId: item.originPreset,
-          },
-        };
-      }),
-      actors: scene.actors ?? [],
-      audioClips: scene.audioClips ?? [],
-      audioCues: scene.audioCues ?? [],
-      savedAt: Date.now(),
-      customAssets: scene.customAssets?.filter((a) => used.has(a.id)) ?? [],
-    };
+    if (!name || !bus.commitEdit().ok) return false;
+    const { scene, stored, currentRevision } = bus.readWorkspace(), used = new Set(scene.items.map((i) => i.assetId));
     try {
-      localStorage.setItem(compPrefix + saved.id, serializeDraft({ version: 1, ...saved }));
-    } catch {
-      setLibraryError(saveError());
-      return null;
-    }
-    setLibraryError((e) => (e === saveError() ? null : e));
-    setCompositions((entries) => [saved, ...entries]);
-    bus.dispatchCommand({ type: "scene.rename", name });
-    // Mirror to standalone backend SQLite scene library asynchronously with matching id
-    void apiJson(
-      "/scenes",
-      post({
-        id: saved.id,
+      const { scene: saved } = await apiJson<{ scene: StoredScene }>("/scenes", post({
         name,
-        scene: {
-          name,
-          items: saved.items,
-          actors: saved.actors,
-          audioClips: saved.audioClips,
-          audioCues: saved.audioCues,
-          customAssets: saved.customAssets,
-        },
-      }),
-    )
-      .then(() => refreshSavedScenes())
-      .catch((err) => {
-        setLibraryError(err instanceof Error ? err.message : String(err));
-      });
-    return saved.id;
+        scene: { ...scene, name, customAssets: scene.customAssets?.filter((a) => used.has(a.id)) },
+        ...(stored && !asNew ? stored : {}),
+      }));
+      const noted = bus.dispatchCommand({ type: "scene.saved", id: saved.id, revision: saved.revision, name, of: currentRevision });
+      setLibraryError(noted.ok ? null : (noted.error ?? null));
+      void refreshSavedScenes();
+      return true;
+    } catch (err) {
+      setLibraryError(why(err));
+      return false;
+    }
   }
 
-  function loadComposition(id: string) {
-    const saved = compositions.find((c) => c.id === id);
-    if (!saved || !bus.commitEdit().ok) return;
-    const result = bus.dispatchCommand({
-      type: "scene.restore",
-      draft: {
-        name: saved.name,
-        items: saved.items,
-        actors: saved.actors ?? [],
-        audioClips: saved.audioClips ?? [],
-        audioCues: saved.audioCues ?? [],
-        customAssets: saved.customAssets,
-        selectedId: saved.items[0]?.id ?? null,
-      },
-    });
-    if (!result.ok) setLibraryError(result.error ?? t("组合载入失败。"));
+  /** Opens a scene in the present format. A paid effect may be there as a reference only: its design is fetched with this session. */
+  async function openScene(name: string, scene: Scene, stored?: { id: string; revision: number }): Promise<readonly SkippedRow[] | null> {
+    const result = bus.dispatchCommand(await withPresetDesigns({ type: "scene.load", name, scene: { ...scene, selectedId: scene.items[0]?.id ?? null }, ...stored }));
+    if (!result.ok) {
+      setLibraryError(result.error ?? t("场景载入失败。"));
+      return null;
+    }
+    return bus.getSnapshot().skippedRows;
   }
 
   /** Opens a saved scene: the rows that had to be left out, or null when it did not open (storageError says why). */
   async function loadSavedScene(id: string): Promise<readonly SkippedRow[] | null> {
     if (!bus.commitEdit().ok) return null;
     try {
-      const res = await apiJson<{
-        ok: boolean;
-        scene: SavedSceneSummary & { scene: Composition };
-      }>(`/scenes/${encodeURIComponent(id)}`);
-      const payload = res.scene?.scene;
-      if (!payload) {
-        setLibraryError(t("无法从本地场景库载入该场景。"));
-        return null;
-      }
-      // A scene an agent saved can hold a paid effect as a reference only: its design is fetched with this session.
-      const command = await withPresetDesigns({
-        type: "scene.load",
-        name: res.scene.name,
-        scene: {
-          name: res.scene.name,
-          items: payload.items ?? [],
-          actors: payload.actors ?? [],
-          audioClips: payload.audioClips ?? [],
-          audioCues: payload.audioCues ?? [],
-          customAssets: payload.customAssets ?? [],
-          selectedId: payload.items?.[0]?.id ?? null,
-        },
-      });
-      const result = bus.dispatchCommand(command);
-      if (!result.ok) {
-        setLibraryError(result.error ?? t("场景载入失败。"));
-        return null;
-      }
-      return bus.getSnapshot().skippedRows;
+      const { scene: saved } = await apiJson<{ scene: StoredScene }>(`/scenes/${encodeURIComponent(id)}`);
+      const skipped = await openScene(saved.name, saved.scene, { id: saved.id, revision: saved.revision });
+      if (skipped) setLibraryError(saved.notes.length ? saved.notes.join(" ") : null);
+      return skipped;
     } catch (err) {
-      setLibraryError(err instanceof Error ? err.message : t("无法从本地场景库载入该场景。"));
+      setLibraryError(why(err));
+      return null;
+    }
+  }
+
+  /** The scene as a file: without the designs that belong to an account. */
+  function sceneFile(): Scene {
+    const { scene } = bus.readWorkspace();
+    return { ...scene, items: scene.items.map(stripPaidItem) };
+  }
+
+  /** Opens a scene file, of any version, as a new scene. */
+  async function openSceneFile(file: File): Promise<readonly SkippedRow[] | null> {
+    if (!bus.commitEdit().ok) return null;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await file.text());
+    } catch {
+      setLibraryError(t("场景 JSON 文件格式无效"));
+      return null;
+    }
+    const name = (isObject(raw) && nameOf(raw.name)) || file.name.replace(/(\.scene)?\.json$/i, "");
+    try {
+      const { scene, notes } = await convertScene(isObject(raw) ? { ...raw, name } : raw);
+      const skipped = await openScene(name, scene);
+      if (skipped) setLibraryError(notes.length ? notes.join(" ") : null);
+      return skipped;
+    } catch (err) {
+      setLibraryError(why(err));
       return null;
     }
   }
@@ -471,21 +361,11 @@ export function useStudio(options?: UseStudioOptions) {
   async function deleteSavedScene(id: string): Promise<void> {
     try {
       await apiJson(`/scenes/${encodeURIComponent(id)}/delete`, post({}));
-      await refreshSavedScenes();
-    } catch {
-      setLibraryError(t("未能删除该已保存场景。"));
+      bus.dispatchCommand({ type: "scene.forget", id });
+    } catch (err) {
+      setLibraryError(why(err));
     }
-  }
-
-  function deleteComposition(id: string) {
-    try {
-      localStorage.removeItem(compPrefix + id);
-    } catch {
-      setLibraryError(t("本机存储未能删除这份组合。"));
-      return;
-    }
-    setCompositions((entries) => entries.filter((e) => e.id !== id));
-    void deleteSavedScene(id);
+    await refreshSavedScenes();
   }
 
   return {
@@ -493,14 +373,13 @@ export function useStudio(options?: UseStudioOptions) {
     ...actions,
     /** The scene name to show, export or send: a default name in the interface language. */
     sceneTitle: sceneTitle({ name: state.sceneName, defaultName: state.sceneDefaultName }),
-    compositions,
     savedScenes,
     refreshSavedScenes,
-    saveComposition,
-    loadComposition,
+    saveScene,
     loadSavedScene,
+    openSceneFile,
+    sceneFile,
     deleteSavedScene,
-    deleteComposition,
     storageError: libraryError ?? state.storageError,
   };
 }

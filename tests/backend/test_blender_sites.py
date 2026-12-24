@@ -98,7 +98,7 @@ def test_materials_are_baked_for_delivery(store, tmp_path):
 def test_a_rig_is_checked_and_repaired(store):
     ident = store.import_path(MANNEQUIN, name="female.glb", skeleton_standard=STANDARD)["id"]
     report = rig_linter.diagnose_asset(store, ident)
-    assert report["assetId"] == ident and 0 <= report["healthScore"] <= 100
+    assert report["assetId"] == ident and report["ok"] and isinstance(report["issues"], list)
     repaired = rig_linter.repair_asset(store, ident)
     assert repaired["cleanedVertices"] >= 0 and repaired["asset"]["id"] != ident
     assert _load_glb(store.asset_path(repaired["asset"]["id"])).gltf["skins"]

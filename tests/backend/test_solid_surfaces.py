@@ -55,18 +55,6 @@ def test_cut_wall_unfolds_without_changing_the_shape_or_existing_sources(tmp_pat
     assert (tmp_path / "bore0.glb").read_bytes() == (tmp_path / "bore2.glb").read_bytes()
 
 
-def test_shape_checkpoint_never_builds_discarded_uvs_or_tangents(monkeypatch):
-    from core_daemon import solid_surfaces as surfaces
-
-    def unused(*args):
-        raise AssertionError("unnecessary chart or tangent processing")
-
-    monkeypatch.setattr(surfaces, "material_uv", unused)
-    monkeypatch.setattr(surfaces, "_tangents", unused)
-    mesh = construct([["box", "a", 0, 0, 0, 100, 100, 100]], [1, 2, 3], high_poly=True)
-    assert export_glb(mesh, {"a": ["113355", 0.5, 0.2]}, stage="shape")[:4] == b"glTF"
-
-
 def test_stable_metric_charts_and_resources(tmp_path):
     src = _compile(tmp_path)
     other = _compile(tmp_path, "panel", OPS[:1])

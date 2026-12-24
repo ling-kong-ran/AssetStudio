@@ -10,49 +10,33 @@ from core_daemon.workflow.model3d import agent_step, assemble
 from core_daemon.workflow.model3d import assembly_review as review
 
 
-def test_workflow_separator_repair_does_not_invent_tokens_or_change_strings():
-    response = '{"rows":[["one][two",1.2] [3,4],] "part":{"seen":2 "features":"YN?",}}'
-    assert agent_step._unwrap(response) == {
-        "rows": [["one][two", 1.2], [3, 4]],
-        "part": {"seen": 2, "features": "YN?"},
-    }
-    for invalid in (
-        '{"x":[10 20]}',
-        '{"x":,}',
-        '{"x":2 "x":7}',
-        '{"x":[] "b":NaN}',
-        '{"x":1}{"y":2}',
-        '{"a":"incomplete}',
-        '{"x":[1,,]}',
-        '{"x":1 "y":',
-        '{"x":[,]}',
-    ):
-        with pytest.raises(ValueError):
-            agent_step._unwrap(invalid)
+@pytest.mark.parametrize("broken, repaired", [
+    pytest.param('{"rows":[["one][two",1.2] [3,4],] "part":{"seen":2 "features":"YN?",}}',
+                 {"rows": [["one][two", 1.2], [3, 4]], "part": {"seen": 2, "features": "YN?"}}, id="separators"),
+    pytest.param('{"a":{"rows":[["a]}",[1,2]]},"b":{}}', {"a": {"rows": [["a]}", [1, 2]]]}, "b": {}}, id="missing close"),
+    pytest.param('{"a":{"rows":[["a]}",[1,2]]]]},"b":{}}', {"a": {"rows": [["a]}", [1, 2]]]}, "b": {}}, id="extra close"),
+])
+def test_answer_repair_only_touches_punctuation(broken, repaired):
+    assert agent_step._unwrap(broken) == repaired
 
 
-@pytest.mark.parametrize(
-    "broken",
-    [
-        '{"a":{"rows":[["a]}",[1,2]]},"b":{}}',
-        '{"a":{"rows":[["a]}",[1,2]]]]},"b":{}}',
-    ],
-)
-def test_nested_close_at_record_boundary_preserves_data_and_next_module(broken):
-    assert agent_step._unwrap(broken) == {"a": {"rows": [["a]}", [1, 2]]]}, "b": {}}
-
-
-@pytest.mark.parametrize(
-    "broken",
-    [
-        '{"a":{"rows":[["a]",[1,2]]},"b":{}}{"a":[]}',
-        '{"a":{"rows":[[1,2]]},"a":1}',
-        '{"a":{"rows":[[1,NaN]]],"b":1}}',
-        '{"x":[{"y":1}',
-        '{"rows":[1,2}',
-    ],
-)
-def test_untrusted_or_truncated_plan_is_not_completed(broken):
+@pytest.mark.parametrize("broken", [
+    '{"x":[10 20]}',
+    '{"x":,}',
+    '{"x":2 "x":7}',
+    '{"x":[] "b":NaN}',
+    '{"x":1}{"y":2}',
+    '{"a":"incomplete}',
+    '{"x":[1,,]}',
+    '{"x":1 "y":',
+    '{"x":[,]}',
+    '{"a":{"rows":[["a]",[1,2]]},"b":{}}{"a":[]}',
+    '{"a":{"rows":[[1,2]]},"a":1}',
+    '{"a":{"rows":[[1,NaN]]],"b":1}}',
+    '{"x":[{"y":1}',
+    '{"rows":[1,2}',
+])
+def test_an_answer_that_needs_invented_tokens_is_refused(broken):
     with pytest.raises(ValueError):
         agent_step._unwrap(broken)
 

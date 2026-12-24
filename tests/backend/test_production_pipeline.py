@@ -1,28 +1,31 @@
-"""End-to-end backend verification for production APIs, revision lineage, and real Blender/Motion/VFX/Publish pipelines."""
+"""Refining models: the accepted settings, the jobs and their history, and a build that is refined and exported in a
+real Blender."""
 from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
 import shutil
-import tempfile
 import time
+from pathlib import Path
 
+import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-
-from core_daemon import motion_edit
-from vfx_designs import synthetic
 from cloud_fixture import offline_licence
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from glb_fixture import sample_glb
+from pydantic import ValidationError
+
+from core_daemon import blender, motion_edit, motion_library
 from core_daemon.api import create_app
-from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.presets import library
+from core_daemon.presets import licence_mark
+from core_daemon.production import RefineRequest, _build_refine_args
 from core_daemon.store import Store
 
 TOKEN = "test-token-for-asset-studio-0123456789"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
-PEDESTAL_SCRIPT = """
+PEDESTAL = """
 import bpy
 
 material = bpy.data.materials.new("Stone")
@@ -38,241 +41,124 @@ for name, radius, height in [
     z += height
 """
 
-POE2_DEFAULTS = {
-    "meteor": {"emitter": {"count": 150}, "ribbon": {"spin": -0.25},
-              "core": {"height": 1.15, "size": 1}, "shaft": {"height": 2.4}},
-    "frost": {"emitter": {"count": 130}, "core": {"height": 0.85, "size": 1}},
-    "flame": {"emitter": {"count": 140}, "ribbon": {"spin": 0.08}, "shaft": {"height": 2.1}},
-}
 
-
-def _wait_job(client: TestClient, job_id: str, timeout: float = 120.0) -> dict:
+def _wait_job(client: TestClient, response, timeout: float = 120.0) -> dict:
+    assert response.status_code == 200, response.text
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        resp = client.get(f"/production/jobs/{job_id}", headers=HEADERS)
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        if data["status"] in ("succeeded", "failed"):
-            return data
-        time.sleep(0.25)
-    raise AssertionError(f"Job {job_id} timed out")
+        job = client.get(f"/production/jobs/{response.json()['jobId']}").json()
+        if job["status"] in ("succeeded", "failed"):
+            assert job["status"] == "succeeded", job
+            return job
+        time.sleep(0.1)
+    raise AssertionError(f"Job {response.json()['jobId']} timed out")
 
 
 @pytest.mark.blender
-def test_full_production_pipeline(preset_login):
-    with tempfile.TemporaryDirectory(prefix="assetstudio-backend-e2e-") as base, pytest.MonkeyPatch.context() as env:
-        env.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
-        store = Store(Path(base))
-        app = create_app(store, TOKEN)
-        client = TestClient(app)
+def test_a_model_is_built_refined_and_exported_on_the_free_plan(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
+    store = Store(tmp_path)
+    app = create_app(store, TOKEN)
+    client = TestClient(app, headers=HEADERS)
+    editors = client.get("/production/status").json()["editors"]
+    assert editors["blender"]["available"] is True
 
-        def call_mcp(tool, action, **params):
-            result = asyncio.run(app.state.mcp.call_tool(tool, {"action": action, "params": params}))
-            response = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
-            assert response["ok"], response
-            return response["data"]
+    def call_mcp(tool, action, **params):
+        result = asyncio.run(app.state.mcp.call_tool(tool, {"action": action, "params": params}))
+        response = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
+        assert response["ok"], response
+        return response["data"]
 
-        # 1. Production status
-        st = client.get("/production/status", headers=HEADERS)
-        assert st.status_code == 200, st.text
-        status_data = st.json()
-        print("STATUS:", status_data)
-        assert status_data["editors"]["blender"]["available"] is True
+    build = call_mcp("model_3d", "blender_build", name="Pedestal", script=PEDESTAL, category="scene_prop",
+                     preserve_parts=True, bake_ao=False, bake_pbr=False, render_4view=False)
+    assert build["preserveParts"] is True
+    assert sorted(build["partNames"]) == ["Base", "Collar", "Column", "Foot", "Platform"]
+    built = build["asset"]["id"]
+    report = client.post(f"/production/inspect/{built}").json()["report"]
+    assert report["mesh_count"] == build["meshCount"] == 5
+    assert report["total_triangles"] == build["triangles"] > 50
 
-        # 2. Offline modeling uses the public Blender MCP tool.
-        build = call_mcp("model_3d", "blender_build", name="Pedestal", script=PEDESTAL_SCRIPT,
-                         category="scene_prop",
-                         preserve_parts=True, bake_ao=False, bake_pbr=False, render_4view=False)
-        assert build["preserveParts"] is True
-        assert sorted(build["partNames"]) == ["Base", "Collar", "Column", "Foot", "Platform"]
-        model_asset = build["asset"]
-        model_id = model_asset["id"]
-        print("MODEL GENERATED:", model_id, model_asset["name"], model_asset["size"])
+    lighter = _wait_job(client, client.post(f"/production/refine/{built}", json={"operation": "decimate", "ratio": 0.6}))["asset"]["id"]
+    coloured = _wait_job(client, client.post(f"/production/refine/{lighter}",
+                                             json={"operation": "material_color", "color": "#4cc9f0"}))["asset"]["id"]
+    revisions = client.get(f"/assets/{coloured}/history").json()["revisions"]
+    assert [(r["asset"], r["operation"]["kind"]) for r in revisions] == [
+        (coloured, "refine"), (lighter, "refine"), (built, "blender_build")]
 
-        # 3. Model inspect (real Blender)
-        insp = client.post(f"/production/inspect/{model_id}", headers=HEADERS)
-        assert insp.status_code == 200, insp.text
-        report = insp.json()["report"]
-        assert report["mesh_count"] == build["meshCount"] == 5
-        assert report["total_triangles"] == build["triangles"] > 50
-        print("MODEL INSPECTED:", report["mesh_count"], "parts,", report["total_triangles"], "tris")
+    exported = client.post(f"/assets/{coloured}/publish/blender", json={})
+    assert exported.status_code == 200, exported.text
+    assert Path(exported.json()["path"]).is_file()
 
-        # 4. Model refine (material_color + decimate) & verify traceable revision lineage
-        r_ref = client.post(
-            f"/production/refine/{model_id}",
-            json={"operation": "decimate", "ratio": 0.6},
-            headers=HEADERS,
-        )
-        assert r_ref.status_code == 200, r_ref.text
-        ref_job = _wait_job(client, r_ref.json()["jobId"])
-        assert ref_job["status"] == "succeeded", ref_job
-        refined_id = ref_job["asset"]["id"]
+    # Without a plan, a scene leaves as a project too, and may be used commercially.
+    bundle = call_mcp("scene", "compose", assetIds=[coloured], target="godot")
+    assert Path(bundle["projectPath"]).is_file()
+    manifest = json.loads(Path(bundle["manifestPath"]).read_text(encoding="utf-8"))
+    assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
+    [actor] = manifest["actors"]
+    assert actor["assetId"] == coloured
+    assert licence_mark.read_glb_licence_until(Path(bundle["bundleDir"], actor["bundlePath"]).read_bytes()) == "perpetual"
 
-        r_col = client.post(
-            f"/production/refine/{refined_id}",
-            json={"operation": "material_color", "color": "#4cc9f0"},
-            headers=HEADERS,
-        )
-        assert r_col.status_code == 200, r_col.text
-        col_job = _wait_job(client, r_col.json()["jobId"])
-        assert col_job["status"] == "succeeded", col_job
-        colored_id = col_job["asset"]["id"]
-
-        hist = client.get(f"/assets/{colored_id}/history", headers=HEADERS)
-        assert hist.status_code == 200, hist.text
-        revs = hist.json()["revisions"]
-        assert len(revs) == 3, f"Expected 3-step lineage, got {len(revs)}: {revs}"
-        assert isinstance(revs[0]["operation"], dict)
-        assert [rev["operation"]["kind"] for rev in revs] == ["refine", "refine", "blender_build"]
-        assert [rev["asset"] for rev in revs] == [colored_id, refined_id, model_id]
-        print("LINEAGE VERIFIED:", len(revs), "revisions")
-
-        # 5. Explicit Preset Motion + Motion Edit (joint keyframe + speed)
-        r_mot = client.post("/production/motion/preset", json={"presetId": "sword_slash"}, headers=HEADERS)
-        assert r_mot.status_code == 200, r_mot.text
-        mot_job = _wait_job(client, r_mot.json()["jobId"])
-        assert mot_job["status"] == "succeeded", mot_job
-        mot_id = mot_job["asset"]["id"]
-
-        r_medit = client.post(
-            f"/production/motion/edit/{mot_id}",
-            json={"joint": "RightUpperArm", "frame": 15, "rotation": [10, 20, -75], "speed": 1.25},
-            headers=HEADERS,
-        )
-        assert r_medit.status_code == 200, r_medit.text
-        medit_job = _wait_job(client, r_medit.json()["jobId"])
-        assert medit_job["status"] == "succeeded", medit_job
-        medit_id = medit_job["asset"]["id"]
-        mot_hist = client.get(f"/assets/{medit_id}/history", headers=HEADERS).json()["revisions"]
-        assert len(mot_hist) == 2
-        print("MOTION + EDIT VERIFIED:", mot_id, "->", medit_id)
-
-        # 6. An effect authored offline leaves as an engine package.
-        effect = client.post("/production/vfx/native/godot", json={"item": synthetic("lightning")}, headers=HEADERS)
-        assert effect.status_code == 200 and effect.content.startswith(b"PK")
-        print("VFX PACKAGE VERIFIED:", len(effect.content))
-
-        # 7. Real Blender export of the refined model
-        pub_b = client.post(f"/assets/{colored_id}/publish/blender", json={}, headers=HEADERS)
-        assert pub_b.status_code == 200, pub_b.text
-        assert Path(pub_b.json()["path"]).is_file()
-        print("PUBLISH BLENDER VERIFIED:", pub_b.json()["path"])
-
-        # Standalone scene export works on the free plan, and the result may be used commercially.
-        from core_daemon.presets import licence_mark
-
-        bundle = call_mcp("scene", "compose", assetIds=[colored_id], target="godot")
-        assert Path(bundle["projectPath"]).is_file()
-        manifest = json.loads(Path(bundle["manifestPath"]).read_text(encoding="utf-8"))
-        assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
-        assert [actor["assetId"] for actor in manifest["actors"]] == [colored_id]
-        for actor in manifest["actors"]:
-            exported = Path(bundle["bundleDir"], actor["bundlePath"])
-            assert licence_mark.read_glb_licence_until(exported.read_bytes()) == "perpetual"
-        print("GODOT SCENE VERIFIED:", bundle["projectPath"])
-
-        # Direct engine publishing also works on the free plan, and a subscription changes nothing about it.
-        if status_data["editors"]["godot"]["available"]:
-            published_free = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
-            assert published_free.status_code == 200, published_free.text
-            assert published_free.json()["licence"] == "commercial"
-            offline_licence(store, "commercial")
-            published = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
-            assert published.status_code == 200, published.text
-            assert published.json()["licence"] == "commercial" and published.json()["reused"] is True
-            assert Path(published.json()["path"]).is_file()
-
-        # 8. MCP server creation check
-        domain_tools = {"studio_info", "assets", "model_3d", "motion", "character_assembly", "vfx", "sfx",
-                        "ui", "scene", "frame_notes"}
-        assert domain_tools.issubset({t.name for t in asyncio.run(create_compact_mcp(store).list_tools())})
-        print("ALL E2E BACKEND CHECKS PASSED!")
+    if editors["godot"]["available"]:
+        free = client.post(f"/assets/{coloured}/publish/godot", json={})
+        assert free.status_code == 200 and free.json()["licence"] == "commercial", free.text
+        # A subscription changes nothing about it.
+        offline_licence(store, "commercial")
+        paid = client.post(f"/assets/{coloured}/publish/godot", json={})
+        assert paid.status_code == 200 and paid.json()["licence"] == "commercial", paid.text
+        assert paid.json()["reused"] is True and Path(paid.json()["path"]).is_file()
 
 
-def test_refine_decimate_param_validation():
-    from fastapi import HTTPException
-    from core_daemon.production import RefineRequest, _build_refine_args
-
-    dec_args = _build_refine_args(
-        RefineRequest(operation="decimate", targetTriangles=15000, preserveUv=True)
-    )
-    assert dec_args["op"] == "decimate"
-    assert dec_args["targetTriangles"] == 15000
-    assert dec_args["preserveUv"] is True
-
-    # Legacy alias "lod" is rejected
-    with pytest.raises(HTTPException) as alias_err:
-        _build_refine_args(RefineRequest(operation="lod", targetTriangles=15000))
-    assert alias_err.value.status_code == 400
-
-    # Ambiguous value on decimate is rejected; callers must pass ratio or targetTriangles explicitly
-    with pytest.raises(HTTPException) as val_err:
-        _build_refine_args(RefineRequest(operation="decimate", value=8000))
-    assert val_err.value.status_code == 400
-
-    # Invalid out-of-range targetTriangles rejected
-    try:
-        _build_refine_args(RefineRequest(operation="decimate", targetTriangles=10))
-        raise AssertionError("Expected HTTPException for targetTriangles=10")
-    except HTTPException as exc:
-        assert exc.status_code == 400
-
-
-@pytest.mark.parametrize("resolution,enabled", [(512, False), (4096, True)])
-def test_refine_bake_parameters(resolution, enabled):
-    from core_daemon.production import RefineRequest, _build_refine_args
-
-    dec = dict(bakeMaps=enabled, bakeResolution=resolution, ratio=0.5)
-    assert _build_refine_args(RefineRequest(operation="decimate", **dec)) == {"op": "decimate", **dec}
-
-
-@pytest.mark.parametrize("field,value", [
-    ("bakeResolution", 511), ("bakeResolution", 4097), ("bakeResolution", 512.5),
-    ("bakeMaps", "false"),
-    ("cageExtrusion", -0.01), ("cageExtrusion", float("nan")), ("cageExtrusion", True),
-    ("maxRayDistance", float("inf")), ("maxRayDistance", 1001), ("maxRayDistance", "1"),
-    ("useAutoCage", 1), ("sharpAngle", 181), ("autoSmoothAngle", -1), ("mode", "other"),
-    ("averageScale", "false"), ("seamsFromSharp", 0),
+@pytest.mark.parametrize("operation, settings", [
+    ("decimate", {"targetTriangles": 15000, "preserveUv": True}),
+    ("decimate", {"bakeMaps": False, "bakeResolution": 512, "ratio": 0.5}),
+    ("decimate", {"bakeMaps": True, "bakeResolution": 4096, "cageExtrusion": 0, "maxRayDistance": 1000,
+                  "useAutoCage": False, "sharpAngle": 180, "ratio": 1}),
+    ("smooth", {"mode": "geometry", "levels": 4}),
+    ("shade_smooth", {"sharpAngle": 0}),
+    ("smart_uv", {"averageScale": False, "seamsFromSharp": True, "angle": 40, "margin": 0.01}),
+    ("material_color", {"color": "#aabbcc", "metallic": 1, "roughness": 0.2, "part": "Lid"}),
+    ("quad_retopo", {"targetFaces": 15000, "faceRetopo": True, "symmetry": False, "transferWeights": True,
+                     "preserveSharp": False}),
 ])
-def test_invalid_refine_bake_parameter(field, value):
-    from fastapi import HTTPException
-    from pydantic import ValidationError
-    from core_daemon.production import RefineRequest, _build_refine_args
-
-    with pytest.raises((HTTPException, ValidationError)):
-        _build_refine_args(RefineRequest(operation="decimate", **{field: value}))
+def test_accepted_settings_reach_the_script_unchanged(operation, settings):
+    assert _build_refine_args(RefineRequest(operation=operation, **settings)) == {"op": operation, **settings}
 
 
-def test_projection_and_smoothing_args():
-    from fastapi import HTTPException
-    from core_daemon.production import RefineRequest, _build_refine_args
-
-    def args(op, **params):
-        return _build_refine_args(RefineRequest(operation=op, **params))
-
-    projection = dict(cageExtrusion=0, maxRayDistance=1000, useAutoCage=False, sharpAngle=180)
-    assert args("decimate", **projection) == {"op": "decimate", **projection}
-    assert args("shade_smooth", autoSmoothAngle=0) == {
-        "op": "shade_smooth", "mode": "shading", "sharpAngle": 0,
-    }
-    assert args("smooth", mode="geometry", levels=4)["levels"] == 4
-    with pytest.raises(HTTPException):
-        args("shade_smooth", mode="geometry")
-    assert args("smart_uv", averageScale=False, seamsFromSharp=True) == {
-        "op": "smart_uv", "averageScale": False, "seamsFromSharp": True,
-    }
-    with pytest.raises(HTTPException):
-        args("smooth", sharpAngle=20, autoSmoothAngle=30)
+@pytest.mark.parametrize("operation, settings", [
+    ("lod", {"targetTriangles": 15000}),
+    ("remesh", {"targetFaces": 15000}),
+    ("decimate", {}),
+    ("decimate", {"value": 8000}),
+    ("decimate", {"targetTriangles": 10}),
+    ("decimate", {"bakeResolution": 511}),
+    ("decimate", {"bakeResolution": 4097}),
+    ("decimate", {"bakeResolution": 512.5}),
+    ("decimate", {"cageExtrusion": -0.01}),
+    ("decimate", {"cageExtrusion": float("nan")}),
+    ("decimate", {"cageExtrusion": True}),
+    ("decimate", {"maxRayDistance": 1001}),
+    ("decimate", {"maxRayDistance": "1"}),
+    ("decimate", {"sharpAngle": 181}),
+    ("decimate", {"mode": "other"}),
+    # A setting the operation would ignore.
+    ("shade_smooth", {"mode": "geometry"}),
+    ("material_color", {"color": "#AABBCC", "height": 2}),
+    ("normalize", {"height": 2, "part": "Lid"}),
+    ("quad_retopo", {"targetFaces": 499}),
+    ("quad_retopo", {"targetFaces": 150001}),
+    ("quad_retopo", {"targetFaces": True}),
+    *(("decimate", {switch: "false"}) for switch in ("bakeMaps", "useAutoCage", "averageScale", "seamsFromSharp")),
+    *(("quad_retopo", {switch: 1}) for switch in ("symmetry", "transferWeights", "faceRetopo")),
+], ids=lambda value: value if isinstance(value, str) else str(value))
+def test_settings_that_cannot_be_used_are_refused(operation, settings):
+    with pytest.raises((HTTPException, ValidationError)) as refused:
+        _build_refine_args(RefineRequest(operation=operation, **settings))
+    assert getattr(refused.value, "status_code", 400) in (400, 422)
 
 
 def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
-    from core_daemon import blender
-    from glb_fixture import sample_glb
-
     store = Store(tmp_path)
-    model = tmp_path / "source.glb"
-    model.write_bytes(sample_glb())
-    parent = store.import_path(model)
+    parent = store.import_bytes(sample_glb(), "source.glb")
     quality = dict(errorPixelRatio=0.01, lowBlueRatio=0.02, extrusionUsed=0.1, retried=True,
                    usedCage=True, marginPx=8, floatBuffer=True, part="Signal")
     report = {"details": {"bakeQuality": quality}, "limitations": ["Signal: inspect projection misses"]}
@@ -287,8 +173,7 @@ def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         response = client.post(f"/production/refine/{parent['id']}", json={
             "operation": "decimate", "ratio": 0.5, "bakeMaps": True, "useAutoCage": True})
-        job = _wait_job(client, response.json()["jobId"])
-        assert job["status"] == "succeeded", job
+        job = _wait_job(client, response)
         revisions = client.get(f"/assets/{job['asset']['id']}/history").json()["revisions"]
         child = next(rev for rev in revisions if rev["id"] == job["asset"]["revisionId"])
         assert child["parent"] == parent["revisionId"]
@@ -298,8 +183,6 @@ def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
 
 @pytest.mark.blender
 def test_blender_bake_and_smoothing(tmp_path):
-    from core_daemon import blender
-
     blender.run(Path(__file__).with_name("blender_bake_checks.py"), [tmp_path], cwd=tmp_path, what="checks", timeout=150)
     document = motion_edit._load_glb(tmp_path / "lod.glb")
     gltf = document.gltf
@@ -310,106 +193,26 @@ def test_blender_bake_and_smoothing(tmp_path):
     assert document.bin_data[offset + 24] == 16  # PNG IHDR bit depth
 
 
-@pytest.mark.parametrize("operation", ["enhance_pbr", "pbr", "pbr_enhance"])
-def test_removed_material_enhancement_is_rejected(operation):
-    from fastapi import HTTPException
-    from core_daemon.production import RefineRequest, _build_refine_args
+def test_mirror_motion_roundtrip():
+    # The sword is in the right hand: that arm swings much further than the left one.
+    slash = motion_library.load_preset_glb_bytes("sword_slash")
+    mirrored = motion_edit.mirror_motion(slash, skeleton_standard="assetstudio_engine")
+    restored = motion_edit.mirror_motion(mirrored, skeleton_standard="assetstudio_engine")
 
-    with pytest.raises(HTTPException) as error:
-        _build_refine_args(RefineRequest(operation=operation))
-    assert error.value.status_code == 400
+    def turns(glb, bone):
+        doc = motion_edit._load_glb(glb)
+        node = next(i for i, n in enumerate(doc.gltf["nodes"]) if n.get("name") == bone)
+        clip = doc.gltf["animations"][0]
+        channel = next(c for c in clip["channels"] if c["target"] == {"node": node, "path": "rotation"})
+        return motion_edit._read_accessor(doc, clip["samplers"][channel["sampler"]]["output"], expected_type="VEC4")
 
+    def reach(glb, bone):
+        track = turns(glb, bone)
+        return float(np.max(2.0 * np.arccos(np.clip(np.abs(track @ track[0]), 0.0, 1.0))))
 
-def test_new_general_ik_presets_and_text_routing(preset_login):
-    from core_daemon import ik_solver, motion_library
-    from tests.backend._legacy_ik_fixtures import legacy_ik_plan
-
-    expected_new = {
-        "casual_idle_breath",
-        "walk_cycle",
-        "run_cycle",
-        "beach_catwalk_idle",
-        "wave_greet",
-        "jump_land",
-    }
-    preset_ids = {p["id"] for p in library.rows("motion")}
-    assert expected_new <= preset_ids
-
-    for pid in sorted(expected_new):
-        glb = ik_solver.compile_ik_motion_glb(legacy_ik_plan(pid, 1.6, wave=pid == "wave_greet"))
-        assert glb[:4] == b"glTF" and len(glb) > 4000
-
-
-def test_mirror_motion_roundtrip(tmp_path):
-    import numpy as np
-    from core_daemon import ik_solver
-    from tests.backend._legacy_ik_fixtures import legacy_ik_plan
-
-    src_bytes = ik_solver.compile_ik_motion_glb(legacy_ik_plan("Idle_Talking_Loop", 2.933, wave=True))
-    src_path = tmp_path / "wave.glb"
-    src_path.write_bytes(src_bytes)
-
-    mirrored_bytes = motion_edit.mirror_motion(src_path, skeleton_standard="assetstudio_engine")
-    mirrored_path = tmp_path / "wave_mirrored.glb"
-    mirrored_path.write_bytes(mirrored_bytes)
-
-    doc_src = motion_edit._load_glb(src_path)
-    doc_mir = motion_edit._load_glb(mirrored_path)
-    assert doc_mir.gltf["animations"][0]["name"].endswith("_mirrored")
-
-    # Right arm actively swings during wave_greet while left arm stays relaxed.
-    def _track_quats(doc, node_name):
-        nodes = doc.gltf["nodes"]
-        idx = next(i for i, n in enumerate(nodes) if n.get("name") == node_name)
-        anim = doc.gltf["animations"][0]
-        ch = next(c for c in anim["channels"] if c["target"]["node"] == idx and c["target"]["path"] == "rotation")
-        smp = anim["samplers"][ch["sampler"]]
-        return motion_edit._read_accessor(doc, smp["output"], expected_type="VEC4")
-
-    def _motion_range(doc, node_name):
-        qs = _track_quats(doc, node_name)
-        dots = np.clip(np.abs(qs @ qs[0]), 0.0, 1.0)
-        return float(np.max(2.0 * np.arccos(dots)))
-
-    assert _motion_range(doc_src, "RightUpperArm") > _motion_range(doc_src, "LeftUpperArm") + 0.5
-    assert _motion_range(doc_mir, "LeftUpperArm") > _motion_range(doc_mir, "RightUpperArm") + 0.5
-
-    # Mirroring twice is an exact involution (restores original tracks).
-    double_bytes = motion_edit.mirror_motion(mirrored_path, skeleton_standard="assetstudio_engine")
-    double_path = tmp_path / "wave_double.glb"
-    double_path.write_bytes(double_bytes)
-    doc_dbl = motion_edit._load_glb(double_path)
-    assert _motion_range(doc_dbl, "RightUpperArm") > _motion_range(doc_dbl, "LeftUpperArm") + 0.5
+    assert motion_edit._load_glb(mirrored).gltf["animations"][0]["name"].endswith("_mirrored")
+    assert reach(slash, "RightUpperArm") > reach(slash, "LeftUpperArm") + 0.5
+    assert reach(mirrored, "LeftUpperArm") > reach(mirrored, "RightUpperArm") + 0.5
     for bone in ("Hips", "Spine", "RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm"):
-        q_src = _track_quats(doc_src, bone)
-        q_dbl = _track_quats(doc_dbl, bone)
-        dots = np.abs(np.sum(q_src * q_dbl, axis=1))
-        assert float(np.min(dots)) > 0.9999, f"{bone} double-mirror drifted: min dot={np.min(dots)}"
-
-
-def test_rigify_palm_metacarpal_does_not_hijack_hand():
-    """Explicit skeleton standards match exact bone names; rigs without profile/VRM/standard require a rig map."""
-    from core_daemon.store import Problem
-
-    assert not hasattr(motion_edit, "_build_canonical_rig_map")
-    assert not hasattr(motion_edit, "_canonical_joint_name")
-    gltf = {
-        "nodes": [
-            {"name": "palm.01.L"},
-            {"name": "palm.02.L"},
-            {"name": "LeftHand"},
-            {"name": "palm.01.R"},
-            {"name": "RightHand"},
-        ]
-    }
-    with pytest.raises(Problem) as err:
-        motion_edit.resolve_rig_map(gltf, candidate_nodes=[0, 1, 2, 3, 4])
-    assert err.value.code == "RIG_MAP_REQUIRED"
-
-    resolved = motion_edit.resolve_rig_map(
-        gltf,
-        candidate_nodes=[0, 1, 2, 3, 4],
-        skeleton_standard="assetstudio_mannequin",
-    )
-    assert resolved.slot_map["left_hand"] == 2
-    assert resolved.slot_map["right_hand"] == 4
+        same = np.abs(np.sum(turns(slash, bone) * turns(restored, bone), axis=1))
+        assert float(same.min()) > 0.9999, bone

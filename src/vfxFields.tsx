@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDown, GripVertical, Plus, Spline, Trash2, X } from "lucide-react";
 import { useT } from "./i18n";
+import CurvePlot, { type CurveKey } from "./shell/CurvePlot";
 import { CheckRow, Prop, Select } from "./shell/Plate";
 import type { VfxGraph } from "./vfx";
 import type { VfxField, VfxFields, VfxFormat } from "./vfxFormat";
@@ -117,72 +118,23 @@ function Vec({ value, size, onChange, label, min, max, unit, axes = size === 3, 
   );
 }
 
-type Key = [number, number];
-/** A value over the life of a layer: a drawn line with points that can be dragged, added and removed. */
 function CurveKeys({ keys, onChange, label, min, max, unit }: {
-  keys: Key[]; onChange: (keys: Key[]) => void; label: string; min: number; max: number; unit?: string;
+  keys: CurveKey[]; onChange: (keys: CurveKey[]) => void; label: string; min: number; max: number; unit?: string;
 }) {
   const t = useT();
   const { disabled } = useForm();
-  const [moved, setMoved] = useState<Key[] | null>(null);
   const [picked, setPicked] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const top = useRef(1);
-  const shown = moved ?? keys;
-  if (!moved) top.current = Math.min(max, Math.max(...keys.map((k) => k[1]), Math.min(max, 0.1)) * 1.2);
-  const low = Math.min(0, ...keys.map((k) => k[1]));
-  const x = (time: number) => time * 100;
-  const y = (value: number) => 100 - ((value - low) / Math.max(1e-6, top.current - low)) * 100;
-  const at = Math.min(picked, shown.length - 1);
-  const place = (e: ReactPointerEvent | React.MouseEvent): Key => {
-    const area = box.current!.getBoundingClientRect();
-    const time = Math.min(1, Math.max(0, (e.clientX - area.left) / area.width));
-    const value = low + (1 - Math.min(1, Math.max(0, (e.clientY - area.top) / area.height))) * (top.current - low);
-    return [Number(time.toFixed(3)), tidy(Math.min(max, Math.max(min, Number(value.toFixed(3)))))];
-  };
-  const line = [[0, shown[0][1]], ...shown, [1, shown[shown.length - 1][1]]].map(([a, b]) => `${x(a)},${y(b)}`).join(" ");
+  const at = Math.min(picked, keys.length - 1);
   return (
     <div className="vfx-curve">
-      <div ref={box} className="vfx-curve-plot" title={disabled ? undefined : t("双击空白处加点，拖动圆点调整")}
-        onDoubleClick={(e) => {
-          if (disabled || keys.length >= 12) return;
-          const added = place(e);
-          if (keys.some((k) => Math.abs(k[0] - added[0]) < 0.005)) return;
-          const next = [...keys, added].sort((a, b) => a[0] - b[0]);
-          setPicked(next.indexOf(added));
-          onChange(next);
-        }}>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points={line} /></svg>
-        {shown.map((key, i) => (
-          <button key={i} type="button" className={"vfx-curve-key" + (i === at ? " is-picked" : "")} disabled={disabled}
-            style={{ left: `${x(key[0])}%`, top: `${y(key[1])}%` }}
-            aria-label={t("{name} 第 {index} 个点", { name: label, index: String(i + 1) })}
-            onFocus={() => setPicked(i)}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setPicked(i);
-              setMoved(keys);
-            }}
-            onPointerMove={(e) => {
-              if (!moved) return;
-              const [time, value] = place(e);
-              const before = i ? keys[i - 1][0] + 0.005 : 0, after = i < keys.length - 1 ? keys[i + 1][0] - 0.005 : 1;
-              setMoved(keys.map((k, j) => (j === i ? [Number(Math.min(after, Math.max(before, time)).toFixed(3)), value] : k)));
-            }}
-            onPointerUp={() => {
-              if (moved && (moved[i][0] !== keys[i][0] || moved[i][1] !== keys[i][1])) onChange(moved);
-              setMoved(null);
-            }}
-            onPointerCancel={() => setMoved(null)} />
-        ))}
-      </div>
+      <CurvePlot keys={keys} label={label} min={min} max={max} disabled={disabled} picked={at} onPick={setPicked} onChange={onChange} />
       <div className="vfx-curve-values">
-        <Num label={t("时间")} min={at ? tidy(shown[at - 1][0] * 100 + 0.5) : 0} max={at < shown.length - 1 ? tidy(shown[at + 1][0] * 100 - 0.5) : 100} unit="%"
-          value={tidy(shown[at][0] * 100)} onChange={(v) => isNumber(v) && onChange(keys.map((k, j) => (j === at ? [tidy(v / 100), k[1]] : k)))} />
-        <Num label={label} min={min} max={max} unit={unit} value={shown[at][1]}
-          onChange={(v) => isNumber(v) && onChange(keys.map((k, j) => (j === at ? [k[0], v] : k)))} />
+        <Num label={t("时间")} min={at ? tidy(keys[at - 1][0] * 100 + 0.5) : 0} max={at < keys.length - 1 ? tidy(keys[at + 1][0] * 100 - 0.5) : 100} unit="%"
+          value={tidy(keys[at][0] * 100)} onChange={(v) => isNumber(v) && onChange(keys.map((k, n) => (n === at ? [tidy(v / 100), k[1]] : k)))} />
+        <Num label={label} min={min} max={max} unit={unit} value={keys[at][1]}
+          onChange={(v) => isNumber(v) && onChange(keys.map((k, n) => (n === at ? [k[0], v] : k)))} />
         <button type="button" className="ibtn cmp" disabled={disabled || keys.length < 2} aria-label={t("删除这个点")} title={t("删除这个点")}
-          onClick={() => onChange(keys.filter((_, j) => j !== at))}><Trash2 className="i" /></button>
+          onClick={() => onChange(keys.filter((_, n) => n !== at))}><Trash2 className="i" /></button>
       </div>
     </div>
   );
@@ -319,7 +271,7 @@ function Block({ title, extra, children, wrong, open = false }: { title: ReactNo
 /** `owner` names the structure for the labels (`look.mask.disc`), `path` is the place in the design. */
 function Field({ name, spec, value, onChange, owner, path }: { name: string; spec: VfxField; value: unknown; onChange: Change; owner: string; path: string }) {
   const t = useT();
-  const { format, graph, phase, layerId, wrong, disabled } = useForm();
+  const { graph, phase, layerId, wrong, disabled } = useForm();
   const label = fieldLabel(owner, name);
   const bad = [...wrong].some((p) => p === path || p.startsWith(path + ".") || p.startsWith(path + "["));
   const unit = unitLabel("unit" in spec ? spec.unit : undefined);
@@ -353,7 +305,7 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
           title={pair ? t("改为固定值") : t("改为在两个值之间随机")} onClick={() => onChange(pair ? pair[0] : [value, value])}>{t("随机", { _: "range" })}</button>);
     }
     case "curve": {
-      const keys = Array.isArray(value) ? (value as Key[]) : null;
+      const keys = Array.isArray(value) ? (value as CurveKey[]) : null;
       return row(keys
         ? <CurveKeys label={label} keys={keys} min={spec.min} max={spec.max} unit={unit} onChange={onChange} />
         : <Num label={label} min={spec.min} max={spec.max} unit={unit} value={value} onChange={onChange} wrong={bad} />,

@@ -16,7 +16,7 @@ from PIL import Image
 
 from ..i18n import tr
 from . import gas, measure, stage
-from .design import Picture, sheet
+from ..designing import Picture, sheet
 from .schema import FPS
 
 WIDE = (640, 360)

@@ -30,6 +30,8 @@ FAMILIES = {
     "model": Family("core_daemon.model_library"),
     "motion": Family("core_daemon.motion_library"),
     "vfx": Family("core_daemon.vfx_library"),
+    "sfx": Family("core_daemon.sound_design.clips", cloud=False),
+    "ui": Family("core_daemon.ui_vector", cloud=False),
     "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }

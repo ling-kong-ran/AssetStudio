@@ -10,6 +10,8 @@ import pytest
 
 from core_daemon import blender
 
+pytestmark = pytest.mark.blender
+
 ROOT = Path(__file__).resolve().parents[2]
 RUNNERS = ("blender_mcp_runner.py", "blender_session_runner.py")
 MODEL = """
@@ -36,11 +38,6 @@ for part, angle in [(left, 30), (right, -30)]:
     part.rotation_euler.z = radians(angle)
     part.scale = (2, 1, 1)
 """
-
-
-@pytest.mark.parametrize("runner", RUNNERS)
-def test_bridge_matches_packaged_runner(runner: str) -> None:
-    assert (ROOT / "bridges" / runner).read_text("utf8") == (ROOT / "core_daemon/scripts" / runner).read_text("utf8")
 
 
 def _run(tmp_path: Path, runner: str, model: str, **options) -> tuple[dict, dict]:

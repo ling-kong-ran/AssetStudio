@@ -5,7 +5,8 @@ import { formatNumber } from "../i18n";
 /**
  * Darkroom number field (`.nf`, SPEC §6): sunken well, a scrub handle on the left (drag sideways), the value right
  * aligned in mono, the unit spaced after it. Typing keeps the raw draft while the parsed value is committed, so an
- * incomplete edit ("1" on the way to 1280) never snaps back. Arrow keys step; Enter commits.
+ * incomplete edit ("1" on the way to 1280) never snaps back. Arrow keys step; Enter commits. Without a value the field
+ * is empty.
  */
 export default function NumField({
   value,
@@ -13,6 +14,7 @@ export default function NumField({
   label,
   unit,
   digits = 0,
+  trim,
   step = 1,
   min = -Infinity,
   max = Infinity,
@@ -20,11 +22,13 @@ export default function NumField({
   disabled,
   id,
 }: {
-  value: number;
+  value: number | undefined;
   onChange: (v: number) => void;
   label: string;
   unit?: string;
   digits?: number;
+  /** Leaves out zeros at the end: `digits` is the most it shows. */
+  trim?: boolean;
   step?: number;
   min?: number;
   max?: number;
@@ -66,7 +70,7 @@ export default function NumField({
         onPointerDown={(e) => {
           if (e.button !== 0 || disabled) return;
           e.preventDefault();
-          drag.current = { x: e.clientX, v: value };
+          drag.current = { x: e.clientX, v: value ?? clamp(0) };
           setScrubbing(true);
         }}
       >
@@ -79,9 +83,9 @@ export default function NumField({
         inputMode="decimal"
         aria-label={label}
         disabled={disabled}
-        value={draft ?? formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })}
+        value={draft ?? (value === undefined ? "" : formatNumber(value, { minimumFractionDigits: trim ? 0 : digits, maximumFractionDigits: digits, useGrouping: false }))}
         onFocus={(e) => {
-          setDraft(String(round(value)));
+          setDraft(value === undefined ? "" : String(round(value)));
           e.currentTarget.select();
         }}
         onChange={(e) => {
@@ -94,7 +98,7 @@ export default function NumField({
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            const next = round(clamp(value + (e.key === "ArrowUp" ? step : -step)));
+            const next = round(clamp((value ?? 0) + (e.key === "ArrowUp" ? step : -step)));
             onChange(next);
             setDraft(String(next));
           }

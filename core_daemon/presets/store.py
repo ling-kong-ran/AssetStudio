@@ -328,15 +328,7 @@ def cache_limit() -> int:
     env = os.getenv("ASSET_STUDIO_PRESET_CACHE_MB", "").strip()
     if env.isdigit():
         return int(env) << 20
-    return int(_read("settings.json", {}).get("cacheLimitBytes") or DEFAULT_CACHE_LIMIT)
-
-
-def set_cache_limit(limit_bytes: int) -> dict[str, Any]:
-    limit = max(64 << 20, int(limit_bytes))
-    with _lock:
-        _write("settings.json", {**_read("settings.json", {}), "cacheLimitBytes": limit})
-        _evict(None)
-    return status()
+    return DEFAULT_CACHE_LIMIT
 
 
 # ---------------------------------------------------------------------------
@@ -373,6 +365,14 @@ def _licensed(lic: dict[str, Any], entry: dict[str, Any]) -> bool:
         or entry.get("id") in unlocks
         or entry.get("slug") in unlocks
     )
+
+
+def paid_offered() -> bool:
+    """`commercial.paid_offered` of the store this app runs on; false where none is attached."""
+    from .. import commercial
+
+    store = _store()
+    return store is not None and commercial.paid_offered(store)
 
 
 def _local_plan_lapsed() -> bool:

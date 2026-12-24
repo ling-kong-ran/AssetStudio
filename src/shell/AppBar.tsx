@@ -22,7 +22,7 @@ import type { SettingsPaneId } from "../settings/SettingsWindow";
 import { MenuButton, type MenuEntry } from "./Menu";
 import ProjectSwitcher from "./ProjectSwitcher";
 import WorkflowTasks from "../workflow/WorkflowTasks";
-import type { WorkflowRunSummary } from "../workflow/types";
+import type { WorkflowDomain, WorkflowRunSummary } from "../workflow/types";
 
 export type WorkshopId = "model" | "motion" | "vfx" | "sfx" | "ui";
 export type ShellDialog = SettingsPaneId;
@@ -80,6 +80,7 @@ export default function AppBar({
   theme,
   onToggleTheme,
   onOpenWorkflowRun,
+  onOpenWorkflowChart,
 }: {
   workshop: WorkshopId;
   directorMode: "closed" | "split" | "fullscreen";
@@ -98,6 +99,7 @@ export default function AppBar({
   onToggleTheme: () => void;
   /** A workflow picked in the top bar's task list: open its workshop on that run. */
   onOpenWorkflowRun: (run: WorkflowRunSummary) => void;
+  onOpenWorkflowChart: (domain: WorkflowDomain) => void;
 }) {
   const t = useT();
   const directorActive = directorMode === "fullscreen";
@@ -200,7 +202,7 @@ export default function AppBar({
       </nav>
       <div className="spacer" />
       <div className="syscluster" role="group" aria-label={t("系统状态")}>
-        <WorkflowTasks onOpen={onOpenWorkflowRun} />
+        <WorkflowTasks onOpen={onOpenWorkflowRun} onChart={onOpenWorkflowChart} />
         <MenuButton
           className="cell shell-cell-agent"
           label={t("切换本地 Agent")}

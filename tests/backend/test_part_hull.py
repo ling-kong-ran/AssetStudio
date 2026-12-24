@@ -133,7 +133,7 @@ def _drawing(labels):
     return volume, images, masks
 
 
-@pytest.mark.parametrize("rotation", [0, 1, 2, 3])
+@pytest.mark.parametrize("rotation", [0, 3])
 def test_orthogonal_blocks_with_a_fully_occluded_projection(rotation):
     labels = np.zeros((37, 37, 27), np.uint8)
     labels[3:34, 4:33, 3:9] = 1

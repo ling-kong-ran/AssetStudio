@@ -1,35 +1,17 @@
 import json
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi import HTTPException
 from PIL import Image
-from pydantic import ValidationError
 
 from core_daemon import blender
-from core_daemon.face_retopo import _detect_views, detect_face_landmarks_for_glb
+from core_daemon.face_retopo import LANDMARKS, _detect_views, detect_face_landmarks_for_glb
 from core_daemon.motion_edit import _load_glb, _read_accessor
-from core_daemon.production import RefineRequest, _build_refine_args
 from bridges.blender_face_mask import _build_concentric_face_mask_mesh, _tps_warp, _untangle_uv
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def test_quad_retopo_canonical_op_and_alias_rejection():
-    args = dict(targetFaces=15000, faceRetopo=True, symmetry=False, transferWeights=True, preserveSharp=False)
-    assert _build_refine_args(RefineRequest(operation="quad_retopo", **args)) == {"op": "quad_retopo", **args}
-    for alias in ("retopo", "retopology", "remesh", "quad_remesh"):
-        with pytest.raises(HTTPException):
-            _build_refine_args(RefineRequest(operation=alias, **args))
-
-
-@pytest.mark.parametrize("args", [{"targetFaces": 499}, {"targetFaces": 150001}, {"targetFaces": 800.5},
-                                 {"targetFaces": True}, {"symmetry": 2}, {"transferWeights": "yes"},
-                                 {"faceRetopo": "false"}, {"bakeResolution": 4097}])
-def test_quad_validation(args):
-    with pytest.raises((HTTPException, ValidationError)):
-        _build_refine_args(RefineRequest(operation="quad_retopo", **args))
 
 
 def test_template_connected_annuli_and_tps():
@@ -126,7 +108,6 @@ def test_quad_bake_and_animated_skin(tmp_path, rigged_source):
     assert {"normalTexture","occlusionTexture","emissiveTexture"} <= mat.keys()
     pbr = mat["pbrMetallicRoughness"]
     assert {"metallicRoughnessTexture","baseColorTexture"} <= pbr.keys()
-    from io import BytesIO
     for key in ("baseColorTexture","metallicRoughnessTexture"):
         image_id = doc.gltf["textures"][pbr[key]["index"]]["source"]
         image = doc.gltf["images"][image_id]
@@ -144,7 +125,6 @@ def test_quad_bake_and_animated_skin(tmp_path, rigged_source):
 def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
     pytest.importorskip("mediapipe")
     import matplotlib
-    from core_daemon.face_retopo import LANDMARKS
     Image.open(Path(matplotlib.get_data_path())/"sample_data"/"grace_hopper.jpg").resize((512,512)).save(
         tmp_path/"front_minus_y.png")
     guide = _detect_views(tmp_path, {"front_minus_y": {}})
@@ -169,7 +149,6 @@ def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
     doc = _load_glb(output)
     assert len(doc.gltf["skins"])==1
     assert "baseColorTexture" in doc.gltf["materials"][0]["pbrMetallicRoughness"]
-
 
 
 @pytest.mark.blender

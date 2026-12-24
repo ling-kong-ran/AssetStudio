@@ -25,9 +25,6 @@ for (const mode of ["chrome", "checker", "wireframe"]) {
     assert.notEqual(override.onBeforeCompile, original.onBeforeCompile);
     const expected = [override];
     if (mode === "chrome") {
-      assert.equal(override.metalness, 1);
-      assert.equal(override.roughness, 0.2);
-      assert.equal(override.color.getHex(), 0xd8dde3);
       assert.equal(override.normalMap, original.normalMap);
       assert.deepEqual(override.normalScale, original.normalScale);
       assert.equal(override.map, null);

@@ -1,14 +1,13 @@
 """Finished VFX presets are cloud presets of the family `vfx` (docs/PRESET_DELIVERY.md): the library list with what
 each preset is for this account, using one (the design fetched through the preset store, never written to disk as a
-preset), the account-side unlock, logged-out and offline behaviour, the volume a design draws, the MCP vfx tool on the
-same path, and the seed check of the content pack. A real HTTP cloud is seeded from the designs of vfx_designs.py: no
+preset), the account-side unlock, logged-out and offline behaviour, the MCP vfx tool on the same path, composed scenes,
+and the checks before an effect is published. A real HTTP cloud is seeded from the designs of vfx_designs.py: no
 content pack, no network beyond loopback."""
 from __future__ import annotations
 
 import asyncio
 import io
 import json
-import re
 import zipfile
 from copy import deepcopy
 from pathlib import Path
@@ -18,18 +17,19 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from cloud_fixture import _serve, closed_url, make_cloud, preset_account, seed_vfx_preset
-from core_daemon import api, cloud_client, vfx_library
-from core_daemon.presets import library, store as preset_store
+from core_daemon import api, cloud_client, i18n, scene_compose, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import asset_checks, library, store as preset_store
 from core_daemon.store import Problem, Store
-from vfx_designs import planned, synthetic, textured
+from scene_fixtures import effect, scene as whole_scene
+from vfx_designs import synthetic, textured
 
-ROOT = Path(__file__).resolve().parents[2]
-import seed_cloud_assets  # noqa: E402
+import seed_cloud_assets
 
 TOKEN = "local-token-0123456789abcdef0123"
 HEADERS = {"Authorization": "Bearer " + TOKEN}
 TAGS = ("科幻", "护盾")
+DROP = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio 官方团队"}
 
 
 @pytest.fixture(scope="module")
@@ -113,6 +113,11 @@ def code(fn, *args) -> str | None:
     return err.value.code
 
 
+def vfx_tool(server, **args) -> dict:
+    res = asyncio.run(server.call_tool("vfx", args))
+    return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+
+
 def go_offline(monkeypatch) -> None:
     monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", closed_url())
     preset_store.configure(client=None)
@@ -133,53 +138,39 @@ def test_the_list_says_what_each_preset_is_for_this_account(client, designs):
     assert (vortex["access"], vortex["state"], vortex["price"], vortex["yourPrice"]) == ("plan", "locked", 15, 15)
     assert (beam["access"], beam["state"], beam["planFree"]) == ("plan", "locked", True)
     assert (plan["access"], plan["state"]) == ("plan", "locked")
-        # Listing downloads nothing and reveals no design.
+    # Listing downloads nothing and reveals no design.
     assert not list((Path(preset_store._root()) / "blobs").iterdir())
     assert "graph" not in free and "design" not in free
 
 
-def test_the_list_gives_tag_text_in_the_interface_language_or_english_never_chinese(client, designs):
+def test_the_list_gives_tag_text_in_the_interface_language_or_english_never_chinese(client):
     """`tags` stay the stable values; `tagLabels` is what to show: the language's own text, else English."""
-    import re
-
-    from core_daemon import i18n
-
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
 
     def labels(locale: str, slug: str) -> list[str]:
-        rows = web.get("/production/presets?family=vfx", headers={**HEADERS, "X-Studio-Locale": locale}).json()["presets"]
-        row = next(r for r in rows if r["id"] == slug)
-        assert row["tags"] == list(TAGS)  # the stable values are the same in every language
+        listed = web.get("/production/presets?family=vfx", headers={**HEADERS, "X-Studio-Locale": locale}).json()["presets"]
+        row = next(r for r in listed if r["id"] == slug)
+        assert row["tags"] == list(TAGS)
         return row["tagLabels"]
 
-    count = len(TAGS)
-    assert labels("de", "free_shield") == [f"de Schild {i}" for i in range(count)]   # German exists for this one
-    english = [f"plan_rain tag {i}" for i in range(len(list(TAGS)))]
-    for locale in ("de", "ru", "ja", "fr"):
-        assert labels(locale, "plan_rain") == english                                 # no German here: English
+    english = ["plan_rain tag 0", "plan_rain tag 1"]
+    assert labels("de", "free_shield") == ["de Schild 0", "de Schild 1"]
+    assert labels("de", "plan_rain") == labels("ru", "plan_rain") == english
     assert labels("zh-CN", "plan_rain") == list(TAGS)
-    for locale in ("de", "ru", "pl"):
-        assert not any(re.search(r"[㐀-鿿]", text) for text in labels(locale, "plan_rain"))
-    # The MCP listing says the same.
-    server = create_compact_mcp(client)
     with i18n.use_locale("ru"):
-        out = asyncio.run(server.call_tool("vfx", {"action": "list_presets"}))
-    data = out[1] if isinstance(out, tuple) else json.loads(out[0].text)
-    row = next(r for r in data["data"]["items"] if r["id"] == "plan_rain")
-    assert row["tagLabels"] == english
+        listed = vfx_tool(create_compact_mcp(client), action="list_presets")["data"]["items"]
+    assert next(r for r in listed if r["id"] == "plan_rain")["tagLabels"] == english
 
 
 def test_display_tags_per_tag_fallback():
-    from core_daemon.i18n import display_tags
-
     block = {"en": {"tags": ["a", "b", "c"]}, "de": {"tags": ["A", "", "C"]}, "zh-CN": {"tags": ["甲", "乙", "丙"]}}
     stable = ["甲", "乙", "丙"]
-    assert display_tags(block, stable, "de") == ["A", "b", "C"]      # per tag: German, else English
-    assert display_tags(block, stable, "ru") == ["a", "b", "c"]
-    assert display_tags(block, stable, "zh-CN") == stable
-    assert display_tags(block, stable, "zh-TW") == stable            # no Traditional list: the Simplified source
-    assert display_tags({"zh-CN": {"tags": stable}}, stable, "de") == ["", "", ""]  # no English: nothing Chinese shown
-    assert display_tags(None, stable, "en") == ["", "", ""]
+    assert i18n.display_tags(block, stable, "de") == ["A", "b", "C"]      # per tag: German, else English
+    assert i18n.display_tags(block, stable, "ru") == ["a", "b", "c"]
+    assert i18n.display_tags(block, stable, "zh-CN") == stable
+    assert i18n.display_tags(block, stable, "zh-TW") == stable            # no Traditional list: the Simplified source
+    assert i18n.display_tags({"zh-CN": {"tags": stable}}, stable, "de") == ["", "", ""]  # no English: nothing Chinese shown
+    assert i18n.display_tags(None, stable, "en") == ["", "", ""]
 
 
 def test_routes_of_the_library(client, designs):
@@ -251,16 +242,28 @@ def test_the_payload_format(designs):
 
 
 # ------------------------------------------------------------------------------------ signed out and offline
-def test_signed_out_the_list_says_login_and_nothing_opens(client, designs):
-    rows()
-    cloud_client.logout(client)
+@pytest.fixture(params=["signed out", "never signed in"])
+def visitor(request, vfx_cloud, tmp_path, monkeypatch) -> Store:
+    """A client store without an account, with the cloud in reach."""
+    monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", vfx_cloud.url)
+    store = Store(tmp_path / "visitor")
+    _use(store)
+    if request.param == "signed out":
+        preset_account(vfx_cloud, store, credits=30)
+        rows()
+        cloud_client.logout(store)
+    yield store
+    _release()
+
+
+def test_without_an_account_the_library_can_be_browsed_and_nothing_opens(visitor, designs):
     listed = rows()
     assert set(listed) == set(designs) and {r["state"] for r in listed.values()} == {"login"}
     assert listed["free_shield"]["name"] == "中文名 free_shield" and listed["free_shield"]["thumb"]
+    assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
     assert code(library.check, "vfx.free_shield") == "AUTH_REQUIRED"
-    assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"  # public, so the last account's picture stays
-    web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
+    web = TestClient(api.create_app(visitor, TOKEN), headers=HEADERS)
     assert web.get("/production/vfx/presets/free_shield/design").json()["code"] == "AUTH_REQUIRED"
     assert {p["state"] for p in delivered(web.get("/production/presets?family=vfx").json()["presets"]).values()} == {"login"}
 
@@ -268,21 +271,6 @@ def test_signed_out_the_list_says_login_and_nothing_opens(client, designs):
 def test_an_installation_that_never_signed_in_lists_what_it_ships(stranger):
     assert [r["id"] for r in library.rows("vfx")] == shipped()
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
-
-
-def test_never_signed_in_online_browses_public_catalog_but_cannot_open(vfx_cloud, tmp_path, monkeypatch, designs):
-    monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", vfx_cloud.url)
-    store = Store(tmp_path / "visitor")
-    _use(store)
-    try:
-        listed = rows()
-        assert set(listed) == set(designs) and {r["state"] for r in listed.values()} == {"login"}
-        assert listed["free_shield"]["name"] == "中文名 free_shield" and listed["free_shield"]["thumb"]
-        assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"
-        assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
-        assert code(library.check, "vfx.free_shield") == "AUTH_REQUIRED"
-    finally:
-        _release()
 
 
 def test_offline_a_downloaded_preset_opens_and_the_rest_say_so(client, designs, monkeypatch):
@@ -297,169 +285,54 @@ def test_offline_a_downloaded_preset_opens_and_the_rest_say_so(client, designs, 
 
 
 # ------------------------------------------------------------------------------------------------------ the MCP tool
-def test_the_mcp_tool_reports_the_same_states_and_places_through_the_same_path(client, vfx_cloud, designs, tmp_path):
+def test_the_mcp_tool_reports_the_same_states_and_unlocks_like_the_library(client, vfx_cloud):
     mcp = create_compact_mcp(client)
 
-    def call(args: dict) -> dict:
-        res = asyncio.run(mcp.call_tool("vfx", args))
-        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    def refused(**args) -> dict:
+        reply = vfx_tool(mcp, **args)
+        assert reply["ok"] is False, args
+        return reply["error"]["details"]
 
-    listed = call({"action": "list_presets"})["data"]["items"]
-    by_id = {r["id"]: r for r in listed}
-    assert {k: (by_id[k]["state"], by_id[k]["access"]) for k in by_id if k not in shipped()} == {
+    listed = {r["id"]: r for r in vfx_tool(mcp, action="list_presets")["data"]["items"]}
+    assert {k: (r["state"], r["access"]) for k, r in listed.items() if k not in shipped()} == {
         k: (r["state"], r["access"]) for k, r in rows().items()}
-    assert call({"action": "list_presets", "category": "no-such-category"})["data"]["items"] == []
-    refused = call({"action": "add_to_scene", "preset_id": "credits_vortex"})
-    assert refused["ok"] is False and refused["error"]["details"]["code"] == "NOT_ENTITLED" and refused["error"]["details"]["price"] == 15
-    # Free account cannot unlock without Commercial subscription.
-    free_unlock = call({"action": "unlock_preset", "preset_id": "credits_vortex", "params": {"expectedCredits": 15}})
-    assert free_unlock["ok"] is False and code_of(free_unlock) == "NOT_ENTITLED"
-    # Subscribe to Commercial -> unlock with 20% discount (12 credits) and place.
-    account_id = cloud_client.commercial_status(client)["account"]["accountId"]
-    vfx_cloud.grant(account_id, plan="commercial")
+    assert vfx_tool(mcp, action="list_presets", category="no-such-category")["data"]["items"] == []
+    placed = refused(action="add_to_scene", preset_id="credits_vortex")
+    assert (placed["code"], placed["price"]) == ("NOT_ENTITLED", 15)
+    assert refused(action="unlock_preset", preset_id="no_such_preset")["code"] == "PRESET_NOT_FOUND"
+    # A free account cannot unlock without the Commercial subscription; with it the price is 20% lower.
+    assert refused(action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 15})["code"] == "NOT_ENTITLED"
+    vfx_cloud.grant(cloud_client.commercial_status(client)["account"]["accountId"], plan="commercial")
     cloud_client.refresh(client)
-    unlocked = call({"action": "unlock_preset", "preset_id": "credits_vortex", "params": {"expectedCredits": 12}})
+    unlocked = vfx_tool(mcp, action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 12})
     assert unlocked["ok"] is True and unlocked["data"]["cost"] == 12 and unlocked["data"]["preset"]["access"] == "granted"
     assert "licence" not in unlocked["data"]
-    placed = call({"action": "add_to_scene", "preset_id": "credits_vortex", "params": {"waitSeconds": 0, "x": 1.5}})
-    assert placed["data"]["job"]["status"] == "queued"
-    with TestClient(api.create_app(client, TOKEN), headers=HEADERS) as web:
-        command = web.get("/commands/next", params={"clientId": "vfx-test"}).json()["job"]["command"]
-    assert command["type"] == "item.add" and command["assetId"] == "vfx.credits_vortex" and command["x"] == 1.5
-    # A paid preset is placed by reference (the app fetches the design with its own session); nothing of it is queued.
-    assert "vfx" not in command and command["originPreset"] == "vfx.credits_vortex"
-    assert command["preset"]["category"] == designs["credits_vortex"]["category"] and command["preset"]["name"] == "中文名 credits_vortex"
-    # A free preset travels with its design.
-    assert call({"action": "add_to_scene", "preset_id": "free_shield", "params": {"waitSeconds": 0}})["data"]["job"]["status"] == "queued"
-    with TestClient(api.create_app(client, TOKEN), headers=HEADERS) as web:
-        free_command = web.get("/commands/next", params={"clientId": "vfx-test"}).json()["job"]["command"]
-    assert free_command["vfx"] == designs["free_shield"]["graph"] and "originPreset" not in free_command
-    assert code_of(call({"action": "unlock_preset", "preset_id": "no_such_preset"})) == "PRESET_NOT_FOUND"
 
 
-def code_of(reply: dict) -> str | None:
-    return (reply.get("error") or {}).get("details", {}).get("code")
-
-
-# ------------------------------------------------------------------------------------------- the seed check
-def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: bool = True, payload: bytes | None = None, ext: str | None = None, tags_i18n: dict | None = None) -> Path:
-    pack = tmp_path / "pack"
-    (pack / "vfx" / "test_design").mkdir(parents=True, exist_ok=True)
-    body, kind_ext = vfx_library.pack_payload(graph)
-    folder = pack / "vfx" / "test_design"
-    (folder / f"payload.{ext or kind_ext}").write_bytes(payload if payload is not None else body)
-    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0, "planFree": False,
-           "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
-                    "en": {"name": "Test", "description": "for tests", "tags": ["test"]}},
-           "meta": meta or vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])}
-    for locale, tags in (tags_i18n or {}).items():
-        if tags is None:
-            doc["i18n"][locale].pop("tags", None)
-        else:
-            doc["i18n"].setdefault(locale, {"name": "n", "description": "d"})["tags"] = tags
-    (folder / "meta.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    if thumb:
-        Image.new("RGB", (64, 64), (30, 60, 90)).save(folder / "thumb.png")
-    (pack / "pack.json").write_text(json.dumps({"version": 1, "families": ["vfx"]}), encoding="utf-8")
-    return pack
-
-
-def test_the_seed_check_accepts_a_good_design_with_and_without_pictures(tmp_path):
-    graph = synthetic("shield")["graph"]
-    _, items = seed_cloud_assets.load_pack(good_pack(tmp_path / "a", graph), families=["vfx"])
-    assert items[0]["family"] == "vfx" and items[0]["meta"]["phases"] == [{"id": "hold", "frames": 90, "loop": True}]
-    zipped = textured()["graph"]
-    _, items = seed_cloud_assets.load_pack(good_pack(tmp_path / "b", zipped), families=["vfx"])
-    assert items[0]["payloadName"].endswith(".zip")
-
-
-@pytest.mark.parametrize("tags_i18n,message", [
-    ({"en": None}, "i18n\\['en'\\] needs tags"),
-    ({"zh-CN": None}, "i18n\\['zh-CN'\\] needs tags"),
-    ({"en": ["a", "b"]}, "must have 1 non-empty texts"),
-    ({"de": ["a", "b"]}, "i18n\\['de'\\].tags must have 1"),
-    ({"en": ["中文标签"]}, "must be English"),
-    ({"zh-CN": ["别的"]}, "must equal meta.tags"),
-])
-def test_the_seed_check_wants_the_display_text_of_the_tags_in_zh_cn_and_english(tmp_path, tags_i18n, message):
-    """Tags are shown in the interface language like the name: a preset without English tag text is rejected."""
-    pack = good_pack(tmp_path, synthetic("shield")["graph"], tags_i18n=tags_i18n)
-    with pytest.raises(seed_cloud_assets.PackError, match=message):
-        seed_cloud_assets.load_pack(pack, families=["vfx"])
-
-
-def test_the_seed_check_accepts_more_languages_when_they_are_complete(tmp_path):
-    pack = good_pack(tmp_path, synthetic("shield")["graph"], tags_i18n={"de": ["Test"], "ja": ["テスト"]})
-    _, items = seed_cloud_assets.load_pack(pack, families=["vfx"])
-    assert items[0]["i18n"]["de"]["tags"] == ["Test"]
-
-
-@pytest.mark.parametrize("case,message", [
-    ("broken", "layers\\[0\\]"),
-    ("not_a_design", "graph: "),
-    ("wrong_phases", "meta.phases"),
-    ("wrong_color", "meta.color"),
-    ("bad_category", "category must be"),
-    ("no_thumb", "thumb.png"),
-    ("extra_meta", "exactly"),
-])
-def test_the_seed_check_refuses(tmp_path, case, message):
-    graph = synthetic("shield")["graph"]
-    meta = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])
-    kw: dict = {}
-    if case == "broken":
-        graph["layers"][0]["kind"] = "sparkle"
-    elif case == "not_a_design":
-        kw = dict(payload=json.dumps({"hello": 1}).encode())
-    elif case == "wrong_phases":
-        meta = {**meta, "phases": []}
-    elif case == "wrong_color":
-        meta = {**meta, "color": "#123456"}
-    elif case == "bad_category":
-        meta = {**meta, "category": "其他"}
-    elif case == "no_thumb":
-        kw = dict(thumb=False)
-    elif case == "extra_meta":
-        meta = {**meta, "about": "x"}
-    pack = good_pack(tmp_path, graph, meta=meta, **kw)
-    with pytest.raises(seed_cloud_assets.PackError, match=message):
-        seed_cloud_assets.load_pack(pack, families=["vfx"])
-
-
-def test_the_cloud_refuses_a_payload_that_is_not_a_design(vfx_cloud):
-    item = dict(family="vfx", slug="not_json", tier="free", price=0, planFree=False, meta={},
-                i18n={"en": {"name": "n", "description": "d"}}, payloadName="not_json.png")
-    res = vfx_cloud.client.post("/ops/assets/upload", params={"filename": "not_json.zip"},
-                                content=seed_cloud_assets.package(item, b"\x89PNG....."),
-                                headers={**vfx_cloud.ops, "Content-Type": "application/zip"})
-    assert res.status_code == 422 and res.json()["code"] == "BAD_PAYLOAD"
+def test_a_refused_placement_carries_the_store_code_and_queues_nothing(client, designs):
+    command = vfx_library.place_command("free_shield", x=1.0)
+    assert command["x"] == 1.0 and command["preset"]["category"] == designs["free_shield"]["category"]
+    assert code(vfx_library.place_command, "credits_vortex") == "NOT_ENTITLED"
+    commands: list[dict] = []
+    out = studio_agent._exec_tool(client, "add_vfx", {"assetId": "credits_vortex"}, {}, commands, [])
+    assert out["ok"] is False and out["code"] == "NOT_ENTITLED" and not commands
 
 
 # ----------------------------------------------------------------------------------------------- compose a scene
 def compose(store, *ids, **params):
-    from core_daemon.scene_compose import compose_scene
-
-    return compose_scene(store, {"vfxIds": list(ids), **params})
+    return scene_compose.compose_scene(store, {"vfxIds": list(ids), **params})
 
 
 def scene_items(store, result):
-    from core_daemon import scenes
-
     return scenes.get_scene(store, result["sceneId"])["scene"]["items"]
-
-
-def test_compose_uses_the_cloud_preset_when_the_account_can_open_it(client, designs):
-    result = compose(client, "free_shield")
-    assert result["effects"] == [] and result["counts"]["vfx"] == 1
-    (item,) = scene_items(client, result)
-    assert item["assetId"] == "free_shield" and item["vfx"] == designs["free_shield"]["graph"]
 
 
 def test_a_composed_scene_holding_a_paid_preset_has_no_plain_design_on_disk(subscriber, designs):
     """The scene file in exports/scenes is the stored form: the paid design is sealed, never written in plain."""
     result = compose(subscriber, "free_shield", "plan_rain")
-    assert result["effects"] == []
+    assert result["effects"] == [] and result["counts"]["vfx"] == 2
     free, paid = scene_items(subscriber, result)  # read back through the store: opened with a live grant
+    assert free["vfx"] == designs["free_shield"]["graph"] and "originPreset" not in free
     assert paid["vfx"] == designs["plan_rain"]["graph"] and paid["originPreset"] == "vfx.plan_rain"
     text = Path(result["scenePath"]).read_text(encoding="utf-8")
     stored = json.loads(text)["items"]
@@ -501,7 +374,7 @@ def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_acco
     # The same scene with an account that has the licence: the design is fetched, though the scene says it is unavailable.
     _use(subscriber)
     assert scene["items"][1]["unavailable"]["code"] == "NOT_ENTITLED"
-    done = scene_director.export_scene_bundle(subscriber, {**scene, "target": "godot"})
+    done = scene_director.export_scene_bundle(subscriber, {"scene": scene, "target": "godot"})
     manifest = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))
     assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.plan_rain"]
 
@@ -512,9 +385,9 @@ def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_from_the_store(s
 
     own = deepcopy(designs["plan_rain"]["graph"])
     own["layers"][0]["name"] = "changed by the user"
-    item = {"id": "rain", "assetId": "vfx.plan_rain", "originPreset": "vfx.plan_rain", "name": "Rain", "vfx": own}
+    item = effect("rain", assetId="vfx.plan_rain", originPreset="vfx.plan_rain", name="Rain", vfx=own)
     with monkeypatch.context() as offline:
-        saved = scenes.save_scene(subscriber, name="Yard", scene={"name": "Yard", "items": [item]})["id"]
+        saved = scenes.save_scene(subscriber, name="Yard", scene=whole_scene(items=[item]))["id"]
         preset_store.clear_grants()
         go_offline(offline)
         items = scenes.get_scene(subscriber, saved)["scene"]["items"]
@@ -541,169 +414,116 @@ def test_compose_signed_out_or_offline_keeps_the_references_and_still_succeeds(c
 
 
 def test_compose_a_wrong_id_is_refused_when_the_catalogue_is_known(client):
-    with pytest.raises(Problem) as err:
-        compose(client, "no_such_preset")
-    assert err.value.code == "PRESET_NOT_FOUND"
+    assert code(compose, client, "no_such_preset") == "PRESET_NOT_FOUND"
 
 
-def choose_row(store, **row):
-    from core_daemon.scene_compose import compose_scene
-
-    return compose_scene(store, {"items": [row]})
-
-
-def _fixed_design(monkeypatch):
-    from core_daemon.vfx import api as effects
-
-    answer = planned("lightning")
-    monkeypatch.setattr(effects, "planned", lambda *a, **k: deepcopy(answer))
-    return answer
+# --------------------------------------------------------------------------------- the checks before publishing
+def check(*, layer: dict | None = None, payload: bytes | None = None, thumbnail: bool = True,
+          tags: dict[str, list[str] | None] | None = None, **meta) -> None:
+    """Runs the checks on a good effect with the given changes."""
+    graph = synthetic("shield")["graph"]
+    good = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])
+    graph["layers"][0].update(layer or {})
+    texts = {"zh-CN": ["测试"], "en": ["test"], **(tags or {})}
+    i18n_rows = {locale: {"name": "n", "description": "d", "tags": shown} for locale, shown in texts.items()}
+    asset_checks.check_vfx_asset(payload or vfx_library.pack_payload(graph)[0], {**good, **meta}, i18n_rows, thumbnail=thumbnail)
 
 
-def test_compose_designs_a_described_effect_with_the_design_model(client, designs, monkeypatch):
-    answer = _fixed_design(monkeypatch)
-    # A description, not a preset id: the design model's graph goes into the scene; no preset is picked by its words.
-    described = choose_row(client, prompt="一团旋转的能量")
-    (item,) = scene_items(client, described)
-    assert item["assetId"].startswith("designed.") and item["vfx"] == answer["graph"]
+def test_a_complete_effect_passes_the_checks():
+    check(tags={"de": ["Test"], "ja": ["テスト"]}, drop=DROP)
 
 
-def test_compose_signed_out_designs_from_a_description(stranger, monkeypatch):
-    answer = _fixed_design(monkeypatch)
-    signed_out = choose_row(stranger, prompt="一圈法阵")
-    assert scene_items(stranger, signed_out)[0]["vfx"] == answer["graph"]
-
-
-def test_the_agent_and_the_mcp_tool_place_an_explicit_preset_or_fail_with_the_store_code(client, designs):
-    from core_daemon import studio_agent
-
-    _use(client)
-    command = vfx_library.place_command("free_shield", x=1.0)
-    assert command["vfx"] == designs["free_shield"]["graph"] and command["x"] == 1.0
-    assert command["preset"]["category"] == designs["free_shield"]["category"]
-    with pytest.raises(Problem) as err:
-        vfx_library.place_command("credits_vortex")
-    assert err.value.code == "NOT_ENTITLED"
-    commands, logs = [], []
-    out = studio_agent._exec_tool(client, "add_vfx", {"assetId": "credits_vortex"}, {}, commands, logs)
-    assert out["ok"] is False and out["code"] == "NOT_ENTITLED" and not commands
-
-
-# ------------------------------------------------------------------------------------ nothing is bundled
-def test_finished_effects_ship_only_as_bundled_assets():
-    data = ROOT / "core_daemon" / "data"
-    assert not list(data.glob("vfx_*presets*.json")) and not (data / "vfx_preset_masks").exists()
-    with pytest.raises(ImportError):
-        __import__("core_daemon.vfx_catalog")
-    library = (ROOT / "src" / "library.ts").read_text(encoding="utf-8")
-    assert "export const assets" not in library and "vaultProtected" not in library
-    spec = (ROOT / "build" / "core.spec").read_text(encoding="utf-8")
-    assert "vfx_presets" not in spec and "vfx_hero_presets" not in spec and "vfx_preset_masks" not in spec
-    assert not (ROOT / "public" / "vfx").exists()
-    # The starter drops that used to be generated in code are not in the installer either.
-    from core_daemon import commercial, vfx_delivery
-    assert not hasattr(commercial, "STARTER_OFFICIAL_DROPS") and not hasattr(vfx_delivery, "starter_spec")
-
-
-@pytest.mark.parametrize("case,message", [
-    ("broken", "layers\\[0\\]"),
-    ("wrong_phases", "meta.phases"),
-    ("wrong_color", "meta.color"),
-    ("bad_category", "category must be"),
-    ("no_thumb", "thumb.png"),
-    ("extra_meta", "exactly"),
-    ("no_english_tags", "i18n\\['en'\\] needs tags"),
-    ("chinese_english_tags", "must be English"),
+@pytest.mark.parametrize("change,message", [
+    pytest.param({"layer": {"kind": "sparkle"}}, r"layers\[0\]", id="broken layer"),
+    pytest.param({"payload": b'{"hello": 1}'}, "graph: ", id="not a design"),
+    pytest.param({"phases": []}, "meta.phases", id="phases differ from the design"),
+    pytest.param({"color": "#123456"}, "meta.color", id="color differs from the design"),
+    pytest.param({"category": "其他"}, "category must be", id="unknown category"),
+    pytest.param({"thumbnail": False}, "thumb.png", id="no thumbnail"),
+    pytest.param({"about": "x"}, "exactly", id="unknown meta key"),
+    pytest.param({"tags": {"en": None}}, r"i18n\['en'\] needs tags", id="no English tags"),
+    pytest.param({"tags": {"zh-CN": None}}, r"i18n\['zh-CN'\] needs tags", id="no Chinese tags"),
+    pytest.param({"tags": {"de": ["a", "b"]}}, r"i18n\['de'\].tags must have 1", id="tag count differs"),
+    pytest.param({"tags": {"en": ["中文标签"]}}, "must be English", id="Chinese as English tags"),
+    pytest.param({"tags": {"zh-CN": ["别的"]}}, "must equal meta.tags", id="Chinese tags differ from meta.tags"),
+    pytest.param({"drop": {"badge": "官方上新"}}, "drop", id="incomplete drop"),
+    pytest.param({"drop": {**DROP, "extra": "x"}}, "drop", id="unknown drop key"),
+    pytest.param({"drop": {**DROP, "version": ""}}, "drop", id="empty drop version"),
+    pytest.param({"drop": {**DROP, "author": "x" * 41}}, "drop", id="drop author too long"),
+    pytest.param({"drop": "drop"}, "drop", id="drop is not an object"),
 ])
-def test_the_console_upload_refuses_what_the_seed_check_refuses(vfx_cloud, tmp_path, case, message):
-    """One implementation (core_daemon/presets/asset_checks.py) behind both doors: the operator console's upload with publish
-    runs the checks of the seed script, design, metadata, tag text and thumbnail."""
-    graph = synthetic("shield")["graph"]
-    meta = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])
-    if case == "broken":
-        graph["layers"][0]["kind"] = "sparkle"
-    elif case == "wrong_phases":
-        meta = {**meta, "phases": []}
-    elif case == "wrong_color":
-        meta = {**meta, "color": "#123456"}
-    elif case == "bad_category":
-        meta = {**meta, "category": "其他"}
-    elif case == "extra_meta":
-        meta = {**meta, "about": "x"}
-    en_tags = {"no_english_tags": None, "chinese_english_tags": ["中文标签"]}.get(case, ["test"])
+def test_an_effect_that_is_not_ready_is_refused_by_name(change, message):
+    with pytest.raises(ValueError, match=message):
+        check(**change)
+
+
+def content_pack(root: Path, graph: dict) -> Path:
+    """A content pack with one free effect; returns the folder of the effect."""
+    folder = root / "vfx" / "test_design"
+    folder.mkdir(parents=True)
     body, ext = vfx_library.pack_payload(graph)
-    item = {"family": "vfx", "slug": "refused_" + case, "tier": "free", "price": 0, "planFree": False, "meta": meta,
-            "payloadName": f"refused.{ext}",
-            "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
-                     "en": {"name": "Test", "description": "for tests"}}}
-    if en_tags is not None:
-        item["i18n"]["en"]["tags"] = en_tags
-    if case != "no_thumb":
-        picture = tmp_path / "thumb.png"
-        Image.new("RGB", (64, 64), (30, 60, 90)).save(picture)
-        item["thumbPath"] = str(picture)
-    res = vfx_cloud.client.post("/ops/assets/upload", params={"filename": "refused.zip"},
-                                content=seed_cloud_assets.package(item, body),
-                                headers={**vfx_cloud.ops, "Content-Type": "application/zip"})
-    assert res.status_code == 422 and res.json()["code"] == "BAD_ASSET", res.text
-    assert re.search(message, res.json()["detail"]), res.json()["detail"]
-    shown = vfx_cloud.client.get(f"/ops/assets/vfx.refused_{case}", headers=vfx_cloud.ops)
-    assert shown.status_code == 404 or shown.json()["asset"]["status"] != "published"
+    (folder / f"payload.{ext}").write_bytes(body)
+    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0, "planFree": False,
+           "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
+                    "en": {"name": "Test", "description": "for tests", "tags": ["test"]}},
+           "meta": vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])}
+    (folder / "meta.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    Image.new("RGB", (64, 64), (30, 60, 90)).save(folder / "thumb.png")
+    (root / "pack.json").write_text(json.dumps({"version": 1, "families": ["vfx"]}), encoding="utf-8")
+    return folder
 
 
-def test_the_console_upload_keeps_a_draft_checked_as_far_as_it_goes(vfx_cloud):
-    """A draft without metadata passes only the design check; a design that fails it is refused even as a draft."""
-    vfx_cloud.client.post("/ops/assets", json={"family": "vfx", "slug": "draft_only"}, headers=vfx_cloud.ops)
-    body, _ = vfx_library.pack_payload(synthetic("shield")["graph"])
-    res = vfx_cloud.client.post("/ops/assets/vfx.draft_only/versions", params={"filename": "d.json"}, content=body, headers=vfx_cloud.ops)
-    assert res.status_code == 200, res.text
-    published = vfx_cloud.client.post("/ops/assets/vfx.draft_only/publish", json={}, headers=vfx_cloud.ops)
-    assert published.status_code == 422 and published.json()["code"] == "BAD_ASSET"
-    broken = synthetic("shield")["graph"]
-    broken["layers"][0]["kind"] = "sparkle"
-    res = vfx_cloud.client.post("/ops/assets/vfx.draft_only/versions", params={"filename": "d.json"}, content=json.dumps(broken), headers=vfx_cloud.ops)
-    assert res.status_code == 422 and "layers[0].kind" in res.json()["detail"]
+def test_the_seed_script_takes_only_what_passes_the_checks(tmp_path):
+    folder = content_pack(tmp_path / "plain", synthetic("shield")["graph"])
+    _, (item,) = seed_cloud_assets.load_pack(tmp_path / "plain")
+    assert item["payloadName"] == "test_design.json" and item["meta"]["phases"] == [{"id": "hold", "frames": 90, "loop": True}]
+    content_pack(tmp_path / "pictures", textured()["graph"])
+    _, (item,) = seed_cloud_assets.load_pack(tmp_path / "pictures")
+    assert item["payloadName"] == "test_design.zip"
+    (folder / "thumb.png").unlink()
+    with pytest.raises(seed_cloud_assets.PackError, match="thumb.png"):
+        seed_cloud_assets.load_pack(tmp_path / "plain")
 
 
-def test_an_effect_can_be_an_official_drop_like_a_model_or_a_motion(tmp_path):
-    """The optional `drop` block {badge, version, author} in meta is what lists an effect among the official drops."""
+def test_the_console_upload_publishes_only_what_passes_the_checks(vfx_cloud, tmp_path):
+    folder = content_pack(tmp_path, synthetic("shield")["graph"])
+    _, (item,) = seed_cloud_assets.load_pack(tmp_path)
+    body = (folder / "payload.json").read_bytes()
+
+    def upload(slug: str, payload: bytes = body, **change) -> tuple[int, dict]:
+        packed = seed_cloud_assets.package({**item, "slug": slug, **change}, payload)
+        res = vfx_cloud.client.post("/ops/assets/upload", params={"filename": "refused.zip"}, content=packed,
+                                    headers={**vfx_cloud.ops, "Content-Type": "application/zip"})
+        shown = vfx_cloud.client.get(f"/ops/assets/vfx.{slug}", headers=vfx_cloud.ops)
+        assert shown.status_code == 404 or shown.json()["asset"]["status"] != "published", slug
+        return res.status_code, res.json()
+
+    status, reply = upload("not_json", b"\x89PNG.....", payloadName="not_json.png")
+    assert (status, reply["code"]) == (422, "BAD_PAYLOAD")
+    for slug, change, message in (("wrong_meta", {"meta": {**item["meta"], "color": "#123456"}}, "meta.color"),
+                                  ("no_thumb", {"thumbPath": None}, "thumb.png")):
+        status, reply = upload(slug, **change)
+        assert (status, reply["code"]) == (422, "BAD_ASSET") and message in reply["detail"], (slug, reply)
+
+
+def test_a_console_draft_without_metadata_is_checked_as_far_as_it_goes(vfx_cloud):
+    def post(route: str, **body):
+        return vfx_cloud.client.post("/ops/assets" + route, headers=vfx_cloud.ops, **body)
+
+    post("", json={"family": "vfx", "slug": "draft_only"})
     graph = synthetic("shield")["graph"]
-    block = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio 官方团队"}
-    meta = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"], drop=block)
-    _, items = seed_cloud_assets.load_pack(good_pack(tmp_path / "a", graph, meta=meta), families=["vfx"])
-    assert items[0]["meta"]["drop"] == block
-    listed = {"id": "vfx.x", "slug": "x", "i18n": items[0]["i18n"]}
-    assert library.row({**listed, "meta": items[0]["meta"]})["drop"] == block
-    assert library.row({**listed, "meta": {k: v for k, v in items[0]["meta"].items() if k != "drop"}})["drop"] is None
-    for number, bad in enumerate(({"badge": "官方上新"}, {**block, "extra": "x"}, {**block, "version": ""},
-                                  {**block, "author": "x" * 41}, "drop")):
-        with pytest.raises(seed_cloud_assets.PackError, match="drop"):
-            seed_cloud_assets.load_pack(good_pack(tmp_path / f"bad{number}", graph, meta={**meta, "drop": bad}), families=["vfx"])
+    saved = post("/vfx.draft_only/versions", params={"filename": "d.json"}, content=vfx_library.pack_payload(graph)[0])
+    assert saved.status_code == 200, saved.text
+    published = post("/vfx.draft_only/publish", json={})
+    assert published.status_code == 422 and published.json()["code"] == "BAD_ASSET"
+    graph["layers"][0]["kind"] = "sparkle"
+    refused = post("/vfx.draft_only/versions", params={"filename": "d.json"}, content=json.dumps(graph))
+    assert refused.status_code == 422 and "layers[0].kind" in refused.json()["detail"]
 
 
-def test_an_effect_drop_reaches_the_library_rows_of_a_signed_in_account(vfx_cloud, client):
-    block = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio 官方团队"}
-    seed_vfx_preset(vfx_cloud, "dropped_effect", synthetic("shield")["graph"], tier="credits", price=12, drop=block)
+def test_an_effect_can_be_an_official_drop(vfx_cloud, client):
+    """The optional `drop` block in the metadata is what lists an effect among the official drops."""
+    seed_vfx_preset(vfx_cloud, "dropped_effect", synthetic("shield")["graph"], tier="credits", price=12, drop=DROP)
     preset_store.invalidate_catalog()
     listed = rows()
-    assert listed["dropped_effect"]["drop"] == block and listed["free_shield"]["drop"] is None
-
-
-def test_a_delisted_effect_leaves_the_official_drops_list(vfx_cloud, client):
-    """Library rows (including the official drops list) drop a delisted or withdrawn asset, and keyword_rules is gone."""
-    block = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio 官方团队"}
-    seed_vfx_preset(vfx_cloud, "delist_probe", synthetic("shield")["graph"], tier="credits", price=12, drop=block)
-    preset_store.invalidate_catalog()
-    listed = rows()
-    assert listed["delist_probe"]["drop"] == block
-    assert not hasattr(preset_store, "keyword_rules")
-
-    for off_sale in ("delist", "withdraw"):
-        if off_sale == "delist":
-            assert vfx_cloud.client.post("/ops/assets/vfx.delist_probe/delist", headers=vfx_cloud.ops).status_code == 200
-        else:
-            done = vfx_cloud.client.post("/ops/assets/vfx.delist_probe/withdraw", json={"expected": {"accounts": 0, "credits": 0}},
-                                         headers=vfx_cloud.ops)
-            assert done.status_code == 200, done.text
-        preset_store.invalidate_catalog()
-        assert "delist_probe" not in rows(), off_sale
+    assert listed["dropped_effect"]["drop"] == DROP and listed["free_shield"]["drop"] is None

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon.publish import bridge_scripts
+from core_daemon.engine_place import RECORD, bridge_scripts
 from core_daemon.store import Problem
 from core_daemon.vfx import native, unreal_build
 from core_daemon.vfx.compile import compile_design
@@ -43,7 +43,7 @@ def one_file(pack):
 def test_effects_share_one_player(target):
     first, second = unpack("travelling_shot", target), unpack("shield", target)
     player = {n for n in first.namelist() if n.startswith(native.PLAYER[target] + "/")}
-    assert player == {name for name, _ in native.player(target)} and player == {n for n in second.namelist() if n.startswith(native.PLAYER[target] + "/")}
+    assert player == {name for name, _ in native.player(target)} | {f"{native.PLAYER[target]}/{RECORD}"} and player == {n for n in second.namelist() if n.startswith(native.PLAYER[target] + "/")}
     assert all(first.read(n) == second.read(n) for n in player)
     assert not (set(first.namelist()) & set(second.namelist())) - player
 
@@ -51,7 +51,8 @@ def test_effects_share_one_player(target):
 def test_scene_refers_only_to_packed_files():
     pack = unpack("projectile_impact")
     names = set(pack.namelist())
-    refs = [ref for n in names if n.endswith((".tscn", ".tres")) for ref in re.findall(r'path="res://([^"]+)"', pack.read(n).decode())]
+    refs = [Path(n).parent.joinpath(ref).as_posix() if not root else ref for n in names if n.endswith((".tscn", ".tres"))
+            for root, ref in re.findall(r' path="(res://)?([^"]+)"', pack.read(n).decode())]
     assert refs and set(refs) <= names
 
 

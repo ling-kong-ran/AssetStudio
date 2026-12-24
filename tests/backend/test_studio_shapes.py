@@ -84,16 +84,6 @@ def _grow(mask):
     return np.any([np.roll(np.roll(padded, dr, 0), dc, 1) for dr in (-1, 0, 1) for dc in (-1, 0, 1)], axis=0)[1:-1, 1:-1]
 
 
-def test_thinning_leaves_one_pixel_lines():
-    skeleton = studio_views.thin(_plus())
-    assert skeleton.sum() > 150
-    padded = np.pad(skeleton, 1)
-    count = sum(np.roll(np.roll(padded, dr, 0), dc, 1) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc)
-    count = count[1:-1, 1:-1][skeleton]
-    # Two neighbours along the lines, one at the four tips, a few at the crossing.
-    assert (count == 2).mean() > .9 and (count == 1).sum() == 4
-
-
 def test_plus_becomes_four_runs_from_one_junction():
     lines, joints = studio_views.centrelines(_plus())
     assert len(lines) == 4

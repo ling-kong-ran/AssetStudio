@@ -285,7 +285,6 @@ def test_no_blender_and_no_script(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("module, function, route, body", [
-    ("rig_linter", "diagnose_asset", "rig/diagnose/some-asset", None),
     ("production", "inspect_model_asset", "inspect/some-asset", None),
     ("motion_export", "export_motion_package", "motion/export", {"motionId": "some-asset", "format": "fbx"}),
 ])

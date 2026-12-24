@@ -1,11 +1,13 @@
 """Kinematics, clearance, repeat planning and bounded repairs."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from _workflow_model3d_helpers import FakeStore, run_context
 
 from core_daemon import assembly_constraints as ac
-from core_daemon.workflow.model3d import assemble, module_plan, placement_fit, plan
+from core_daemon.workflow.model3d import assemble, module_plan, mount_fit, placement_fit, plan, span_fit
 
 
 def _place(name, centre, dim, yaw=0.0, mirror=False):
@@ -13,8 +15,6 @@ def _place(name, centre, dim, yaw=0.0, mirror=False):
 
 
 def test_measured_crossing_partitions_only_one_stationary_copy():
-    from core_daemon.workflow.model3d import span_fit
-
     run = _place("bar_a", [1, 1, 0], [10, 1, 1], yaw=90, mirror=True)
     run["imageBox"] = [0.2, 0.3, 0.8, 0.9]
     other = _place("bar_b", [-4, 1, 0], [10, 1, 1])
@@ -52,8 +52,6 @@ def test_measured_crossing_partitions_only_one_stationary_copy():
 
 @pytest.mark.parametrize("yaw,side", [(0, 1), (54, -1), (-83, 1)])
 def test_supported_filler_preserves_back_plane_and_uses_actual_inclined_gap(monkeypatch, yaw, side):
-    from core_daemon.workflow.model3d import span_fit
-
     filler = _place("strip", [0, 1, 0], [2, 0.3, 0.7], yaw, mirror=side < 0)
     centre, frame, _ = ac.frame(filler)
     direction = side * frame[:, 0]
@@ -133,10 +131,6 @@ def test_only_opposed_faces_create_inferred_seats():
     "gap, explicit, should_move", [(0.25, True, True), (0.25, False, False), (0.36, True, False)]
 )
 def test_only_a_declared_leaf_can_take_a_longer_seating_step(monkeypatch, gap, explicit, should_move):
-    from types import SimpleNamespace
-
-    from core_daemon.workflow.model3d import mount_fit
-
     parts = {
         "base": {"placements": [_place("pad", [0, 0, 0], [10, 1, 10])]},
         "detail": {"placements": [_place("trim", [0, 1.5 + gap, 0], [0.3, 2, 0.3])]},
@@ -238,10 +232,6 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
         c["placements"][1]["jointParent"] = invalid
         with pytest.raises(ValueError):
             plan.check_parts([a, b, c], 4)
-    from types import SimpleNamespace
-
-    from core_daemon.workflow.model3d import placement_fit
-
     del c["placements"][1]["jointParent"]
     state["assembly"]["glbPath"] = str(path)
     report = component_parallel_assembly.check_assembly_interfaces(
@@ -384,8 +374,6 @@ def test_repair_distance_bound_is_stable_at_machine_precision():
 
 
 def test_native_tree_reuse_requires_pure_translation_and_witnesses_in_world():
-    from types import SimpleNamespace
-
     import manifold3d as md
 
     from core_daemon import mesh_clearance as mc
@@ -456,9 +444,7 @@ def test_local_axes_and_full_motion_reservations_include_child_and_opposite_pose
     low, high = sweep["box"]
     assert low[0] <= -2 and high[0] >= 2 and high[2] >= 2 and low[2] <= -2
 
-
-def test_host_and_child_workers_receive_matching_local_mount_coordinates():
-    parts = _layout()
+    # Host and child workers receive matching local mount coordinates.
     parts["bearing"]["placements"][0]["mirrorX"] = True
     sweeps = ac.envelopes(parts)
     base = module_plan._mount_frame(parts["base"], parts, sweeps)

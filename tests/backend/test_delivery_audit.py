@@ -3,15 +3,24 @@ import base64
 from copy import deepcopy
 from io import BytesIO
 import json
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 import pytest
 
-from core_daemon.delivery_audit import audit_delivery, held_out_mesh
+from core_daemon.component_steps import get_step_handler
+from core_daemon.delivery_audit import (
+    _count_hard_edges_inside_uv_islands,
+    _Mapping,
+    _projections,
+    _stretched_area,
+    audit_delivery,
+)
 from core_daemon.motion_edit import _dump_glb, _load_glb
 from core_daemon.multiview_glb import _GLB
 from core_daemon.store import Problem
+from stage_quality_helpers import make_box_mesh, write_glb_parts
 
 
 def _triangle(path, *, texture=False):
@@ -105,8 +114,7 @@ def test_iso_uses_z_up_camera_and_stays_out_of_ortho_average(tmp_path):
     _triangle(path)
     mask = _mask([(15, 109), (214, 109), (15, 10)])
     result = audit_delivery(path, masks={"front": mask}, iso_mask=mask)
-    expected = held_out_mesh({"_verts": np.array([[0, 0, 0], [2, 2, 0], [0, 2, 1]]),
-                              "_quads": np.array([[0, 1, 2, 2]])}, mask)
+    expected = {"view": "iso", "camera": "studio_42_28_estimate", "silhouetteIoU": 56.17, "missingPct": 26.68, "excessPct": 30.54}
     assert result["heldOut"] == expected
     assert audit_delivery(path, iso_mask=(None, mask))["heldOut"] == expected
     assert result["meanSilhouetteIoU"] == result["perViewIoU"]["front"]
@@ -216,7 +224,6 @@ def test_partial_uv_collapse_excludes_only_affected_area_of_each_map(tmp_path):
     assert result["mappedTextureAreaPct"] == surface["inferredAreaPct"] == surface["normalAreaPct"] == 20
     assert surface["roughnessAreaPct"] == surface["metallicRoughnessAreaPct"] == 100
     assert surface["invalidMapCount"] == surface["invalidUvMapCount"] == 1
-    from core_daemon.component_steps import get_step_handler
     step = get_step_handler("uv_material_check")({"contract": {}, "master_path": path, "audit": result})
     assert not step["ok"] and len(step["issues"]) == 1 and "UV" in step["issues"][0]
 
@@ -399,181 +406,74 @@ def test_invalid_glbs_report_actionable_problem(tmp_path, kind):
     assert exc.value.status == 422 and str(exc.value)
 
 
-def _write_colored_box_glb(
-    path,
-    *,
-    flip_face_idx=None,
-    uv_scale_x=1.0,
-    overlap_faces=False,
-    shared_group=None,
-    normal_rgb=(128, 128, 255),
-):
-    """Build a self-contained closed unit cube GLB with baseColor + normal PNGs for color-audit tests."""
-    import struct
-    from io import BytesIO
-    from PIL import Image
-
-    # 6 distinct cube faces (24 verts, 12 tris) with clean per-face UVs in a 3x2 grid
-    face_specs = [
-        # (corners CCW looking from outside, normal)
-        ([(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5)], (0, 0, 1)),
-        ([(0.5, -0.5, -0.5), (-0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)], (0, 0, -1)),
-        ([(0.5, -0.5, 0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (0.5, 0.5, 0.5)], (1, 0, 0)),
-        ([(-0.5, -0.5, -0.5), (-0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (-0.5, 0.5, -0.5)], (-1, 0, 0)),
-        ([(-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5)], (0, 1, 0)),
-        ([(-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, -0.5, 0.5), (-0.5, -0.5, 0.5)], (0, -1, 0)),
-    ]
-    pts, nrms, uvs, idxs = [], [], [], []
-    for fi, (quad, n) in enumerate(face_specs):
-        base = len(pts)
-        col = 0 if overlap_faces else (fi % 3)
-        row = 0 if overlap_faces else (fi // 3)
-        u0, u1 = col * 0.30 + 0.02, col * 0.30 + 0.02 + 0.25 * uv_scale_x
-        v0, v1 = row * 0.45 + 0.04, row * 0.45 + 0.04 + 0.38
-        q_uv = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
-        for p, uv in zip(quad, q_uv):
-            pts.append(p)
-            nrms.append(n)
-            uvs.append(uv)
-        t0 = [base, base + 1, base + 2]
-        t1 = [base, base + 2, base + 3]
-        if flip_face_idx == fi:
-            t0 = t0[::-1]
-        idxs.extend(t0 + t1)
-
-    pts_a = np.asarray(pts, dtype=np.float32)
-    nrms_a = np.asarray(nrms, dtype=np.float32)
-    uvs_a = np.asarray(uvs, dtype=np.float32)
-    idxs_a = np.asarray(idxs, dtype=np.uint16)
-
-    bc_buf = BytesIO()
-    Image.new("RGB", (64, 64), (160, 140, 120)).save(bc_buf, format="PNG")
-    nrm_buf = BytesIO()
-    Image.new("RGB", (64, 64), normal_rgb).save(nrm_buf, format="PNG")
-
-    chunks = [pts_a.tobytes(), nrms_a.tobytes(), uvs_a.tobytes(), idxs_a.tobytes(), bc_buf.getvalue(), nrm_buf.getvalue()]
-    views, bin_data = [], bytearray()
-    for ch in chunks:
-        while len(bin_data) % 4:
-            bin_data.append(0)
-        views.append({"buffer": 0, "byteOffset": len(bin_data), "byteLength": len(ch)})
-        bin_data.extend(ch)
-    while len(bin_data) % 4:
-        bin_data.append(0)
-
-    node = {"name": "Cube", "mesh": 0}
-    if shared_group:
-        node["extras"] = {"sharedUVGroup": shared_group}
-
-    gltf = {
-        "asset": {"version": "2.0"},
-        "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [node],
-        "meshes": [{
-            "name": "Cube",
-            "primitives": [{
-                "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
-                "indices": 3,
-                "material": 0,
-            }],
-        }],
-        "materials": [{
-            "name": "Mat",
-            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-            "normalTexture": {"index": 1},
-        }],
-        "textures": [{"source": 0}, {"source": 1}],
-        "images": [
-            {"bufferView": 4, "mimeType": "image/png"},
-            {"bufferView": 5, "mimeType": "image/png"},
-        ],
-        "buffers": [{"byteLength": len(bin_data)}],
-        "bufferViews": views,
-        "accessors": [
-            {"bufferView": 0, "componentType": 5126, "count": len(pts_a), "type": "VEC3",
-             "min": pts_a.min(axis=0).tolist(), "max": pts_a.max(axis=0).tolist()},
-            {"bufferView": 1, "componentType": 5126, "count": len(nrms_a), "type": "VEC3"},
-            {"bufferView": 2, "componentType": 5126, "count": len(uvs_a), "type": "VEC2"},
-            {"bufferView": 3, "componentType": 5123, "count": len(idxs_a), "type": "SCALAR"},
-        ],
-    }
-    import json
-    jb = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
-    while len(jb) % 4:
-        jb += b" "
-    total = 12 + 8 + len(jb) + 8 + len(bin_data)
-    hdr = struct.pack("<III", 0x46546C67, 2, total)
-    path.write_bytes(hdr + struct.pack("<II", len(jb), 0x4E4F534A) + jb + struct.pack("<II", len(bin_data), 0x004E4942) + bytes(bin_data))
+def _cube(path, *, flip=False, stretch=1.0, overlap=False, shared=None, normal=(128, 128, 255)):
+    """A closed unit cube with a base colour and a normal map, and one fault at a time."""
+    points, faces, normals, uvs = make_box_mesh((1.0, 1.0, 1.0))
+    if flip:
+        faces[0] = faces[0][::-1]
+    if overlap:
+        uvs = np.tile(uvs[:4], (6, 1))
+    images = []
+    for colour in ((160, 140, 120), normal):
+        stream = BytesIO()
+        Image.new("RGB", (64, 64), colour).save(stream, format="PNG")
+        images.append(stream.getvalue())
+    part = dict(name="Cube", positions=points, faces=faces, normals=normals, uvs=uvs * [stretch, 1],
+                extras=shared and {"sharedUVGroup": shared})
+    material = {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "normalTexture": {"index": 1}}
+    return write_glb_parts(path, [part], materials=[material], images_png=images)
 
 
-def test_color_coded_audits_and_diagnostic_images(tmp_path):
-    from pathlib import Path
-    from PIL import Image
+def test_a_clean_part_passes_every_colour_check_and_gets_its_diagnostic_images(tmp_path):
+    report = audit_delivery(_cube(tmp_path / "clean.glb"), diagnostics_dir=tmp_path / "diagnostics")
+    checks = report["colorChecks"]
+    assert checks["passed"] is True, checks
+    assert all(checks[name]["passed"] is True for name in (
+        "faceOrientation", "uvStretch", "texelDensity", "uvOverlaps", "hardEdgesInsideIslands", "normalMapSanity"))
+    assert checks["faceOrientation"]["closedInwardTriangles"] == 0
+    assert set(report["diagnostics"]) == {"face_orientation", "uv_stretch", "texel_density", "uv_layout", "normal_map"}
+    for name, path in report["diagnostics"].items():
+        assert Path(path).stat().st_size > 1000, f"empty diagnostic {name}"
+        with Image.open(path) as image:
+            assert image.size == (1024, 1024)
+    # Mirrored parts may share their texture area: that overlap is listed on its own and passes.
+    overlaps = audit_delivery(_cube(tmp_path / "shared.glb", overlap=True, shared="MirrorPair_0"))["colorChecks"]["uvOverlaps"]
+    assert overlaps["passed"] is True and overlaps["overlapAreaPct"] == 0.0 and overlaps["sharedIslandAreaPct"] > 50.0
 
-    clean = tmp_path / "clean.glb"
-    _write_colored_box_glb(clean)
-    diag_dir = tmp_path / "diagnostics"
-    rep = audit_delivery(clean, diagnostics_dir=diag_dir)
-    cc = rep["colorChecks"]
-    assert cc["passed"] is True, cc
-    assert cc["faceOrientation"]["passed"] is True
-    assert cc["faceOrientation"]["closedInwardTriangles"] == 0
-    assert cc["uvStretch"]["passed"] is True
-    assert cc["texelDensity"]["passed"] is True
-    assert cc["uvOverlaps"]["passed"] is True
-    assert cc["hardEdgesInsideIslands"]["passed"] is True
-    assert cc["normalMapSanity"]["passed"] is True
-    diag = rep["diagnostics"]
-    assert set(diag.keys()) == {"face_orientation", "uv_stretch", "texel_density", "uv_layout", "normal_map"}
-    for key, fpath in diag.items():
-        p = Path(fpath)
-        assert p.is_file() and p.stat().st_size > 1000, f"missing/empty diagnostic {key}"
-        with Image.open(p) as im:
-            assert im.size == (1024, 1024)
 
-    # 1. Inward-facing triangle on a closed part MUST fail faceOrientation
-    flipped = tmp_path / "flipped.glb"
-    _write_colored_box_glb(flipped, flip_face_idx=0)
-    cc_flip = audit_delivery(flipped)["colorChecks"]
-    assert cc_flip["faceOrientation"]["passed"] is False
-    assert cc_flip["faceOrientation"]["closedInwardTriangles"] >= 1
-    assert cc_flip["passed"] is False
+@pytest.mark.parametrize("fault, check, measure, above", [
+    pytest.param({"flip": True}, "faceOrientation", "closedInwardTriangles", 0, id="inward triangle"),
+    pytest.param({"overlap": True}, "uvOverlaps", "overlapAreaPct", 50, id="accidental overlap"),
+    pytest.param({"normal": (128, 128, 60)}, "normalMapSanity", "lowBluePct", 50, id="normals into the surface"),
+    pytest.param({"normal": (0, 0, 0)}, "normalMapSanity", "unbakedPct", 50, id="unbaked normals"),
+    pytest.param({"stretch": 0.15}, "uvStretch", "p95AngleRatio", 3, id="stretched uv"),
+])
+def test_colour_checks_name_the_fault(tmp_path, fault, check, measure, above):
+    checks = audit_delivery(_cube(tmp_path / "faulty.glb", **fault))["colorChecks"]
+    assert checks[check]["passed"] is False and checks["passed"] is False
+    assert checks[check][measure] > above
 
-    # 2. Accidental UV overlap fails, whereas shared-group overlap is listed separately and passes
-    ov_bad = tmp_path / "ov_bad.glb"
-    _write_colored_box_glb(ov_bad, overlap_faces=True, shared_group=None)
-    cc_ov = audit_delivery(ov_bad)["colorChecks"]
-    assert cc_ov["uvOverlaps"]["passed"] is False
-    assert cc_ov["uvOverlaps"]["overlapAreaPct"] > 50.0
 
-    ov_shared = tmp_path / "ov_shared.glb"
-    _write_colored_box_glb(ov_shared, overlap_faces=True, shared_group="MirrorPair_0")
-    cc_shr = audit_delivery(ov_shared)["colorChecks"]
-    assert cc_shr["uvOverlaps"]["passed"] is True
-    assert cc_shr["uvOverlaps"]["overlapAreaPct"] == 0.0
-    assert cc_shr["uvOverlaps"]["sharedIslandAreaPct"] > 50.0
+def test_hard_edges_count_only_inside_a_uv_island():
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, 1]], np.float32)
+    faces = np.array([[0, 1, 2], [3, 5, 4]])
+    normals = np.repeat(np.array([[0, 0, 1], [0, -1, 0]], np.float32), 3, axis=0)
+    joined = np.array([[0, 0], [1, 0], [0, 1], [0, 0], [1, 0], [0, -1]], np.float32)
+    split = joined + np.repeat([[0.0, 0.0], [0.2, 0.2]], 3, axis=0)
+    assert _count_hard_edges_inside_uv_islands(points, faces, normals, joined) == 1
+    assert _count_hard_edges_inside_uv_islands(points, faces, normals, split) == 0
 
-    # 3. Bad normal map (blue < 128 pointing into surface) fails normalMapSanity
-    bad_nrm = tmp_path / "bad_nrm.glb"
-    _write_colored_box_glb(bad_nrm, normal_rgb=(128, 128, 60))
-    cc_nrm = audit_delivery(bad_nrm)["colorChecks"]
-    assert cc_nrm["normalMapSanity"]["passed"] is False
-    assert cc_nrm["normalMapSanity"]["lowBluePct"] > 50.0
 
-    # 4. Unbaked black normal map fails normalMapSanity
-    unb_nrm = tmp_path / "unb_nrm.glb"
-    _write_colored_box_glb(unb_nrm, normal_rgb=(0, 0, 0))
-    cc_unb = audit_delivery(unb_nrm)["colorChecks"]
-    assert cc_unb["normalMapSanity"]["passed"] is False
-    assert cc_unb["normalMapSanity"]["unbakedPct"] > 50.0
-
-    # 5. Stretched UV (> 3x) fails uvStretch
-    stretched = tmp_path / "stretched.glb"
-    _write_colored_box_glb(stretched, uv_scale_x=0.15)
-    cc_str = audit_delivery(stretched)["colorChecks"]
-    assert cc_str["uvStretch"]["passed"] is False
-    assert cc_str["uvStretch"]["p95AngleRatio"] > 3.0
+def test_uv_stretch_uses_actual_image_aspect_and_texture_transform():
+    faces = np.array([[0, 1, 2]])
+    pts = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    uv = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    mapping = _Mapping(uv, np.array([False]), [1, 1], [0, 0], 0.0)
+    area = np.ones(1)
+    assert _stretched_area(pts, faces, area, mapping, (128, 64)) == 0
+    assert _stretched_area(pts, faces, area, mapping, (32, 128)) == 1
+    assert _stretched_area(pts, faces, area, mapping._replace(scale=[8, 1]), (32, 128)) == 0
+    assert _stretched_area(pts, faces, area, mapping._replace(rotation=np.pi / 2), (32, 128)) == 0
 
 
 def test_any_heading_accepts_a_mirrored_side_and_a_turned_top_but_not_a_wrong_front():
@@ -589,7 +489,6 @@ def test_any_heading_accepts_a_mirrored_side_and_a_turned_top_but_not_a_wrong_fr
         geometry, lo, hi = [(points, np.arange(12).reshape(4, 3))], points.min(0), points.max(0)
         upright = np.zeros((300, 400), bool)
         upright[200:, :], upright[:, :100] = True, True
-        from core_daemon.delivery_audit import _projections
         best = max((_projections(geometry, {view: np.rot90(m, k)}, lo, hi, "y_horiz", (False, False))[view], k, f)
                    for f, m in enumerate((upright, upright[:, ::-1])) for k in range(4))
         assert best[0] > 95

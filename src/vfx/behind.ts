@@ -9,6 +9,8 @@ let target: THREE.WebGLRenderTarget | undefined;
 let drawnFrame = -1;
 let drawnCamera: THREE.Camera | undefined;
 let drawnBy: THREE.WebGLRenderer | undefined;
+/** What a picture that is drawn in two parts has of the scene already, for the second part. */
+let lent: { camera: THREE.Camera; picture: THREE.Texture; depth: THREE.Texture } | undefined;
 const size = new THREE.Vector2();
 const hidden: THREE.Object3D[] = [];
 
@@ -59,6 +61,11 @@ function draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.C
   return target;
 }
 
+/** Spares the effects that are drawn through this camera next their own look at the scene; without arguments no longer. */
+export function lendScene(camera?: THREE.Camera, picture?: THREE.Texture, depth?: THREE.Texture) {
+  lent = camera && { camera, picture: picture!, depth: depth! };
+}
+
 /** onBeforeRender of a mesh whose material has the uniforms of the scene behind it. */
 export function bindScene(
   this: THREE.Mesh,
@@ -67,9 +74,14 @@ export function bindScene(
   camera: THREE.Camera,
 ) {
   const u = (this.material as THREE.ShaderMaterial).uniforms;
-  const behind = draw(renderer, scene, camera);
-  u.sceneDepth.value = behind.depthTexture;
-  if (u.scenePicture) u.scenePicture.value = behind.texture;
+  if (lent?.camera === camera) {
+    u.sceneDepth.value = lent.depth;
+    if (u.scenePicture) u.scenePicture.value = lent.picture;
+  } else {
+    const behind = draw(renderer, scene, camera);
+    u.sceneDepth.value = behind.depthTexture;
+    if (u.scenePicture) u.scenePicture.value = behind.texture;
+  }
   u.depthClip.value = true;
   const lens = camera as THREE.PerspectiveCamera;
   u.cameraNear.value = lens.near;

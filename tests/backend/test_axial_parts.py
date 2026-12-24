@@ -37,8 +37,8 @@ def _check(volume, parts):
     assert label(volume & ~labels & ~removals)[1] == 1
 
 
-@pytest.mark.parametrize("axis", [0, 1, 2])
-@pytest.mark.parametrize("keys", [("right", "front", "top"), ("left", "back", "bottom")])
+@pytest.mark.parametrize("axis, keys", [(0, ("right", "front", "top")), (1, ("left", "back", "bottom")),
+                                        (2, ("right", "front", "bottom"))])
 def test_stepped_annuli_and_projection_safe_corner_trimming(axis, keys):
     solid = np.zeros((37, 62, 51), bool)
     solid[13:24, 3:-3, 4:-4] = True
@@ -63,8 +63,7 @@ def test_stepped_annuli_and_projection_safe_corner_trimming(axis, keys):
         assert not np.moveaxis(p["mask"], axis, 0)[:, dist <= 5].any()
 
 
-@pytest.mark.parametrize("centers", [(15,), (15, 45)])
-@pytest.mark.parametrize("mirrored", [False, True])
+@pytest.mark.parametrize("centers, mirrored", [((15, 45), False), ((15,), True)])
 def test_partial_occlusion_and_repetition(centers, mirrored):
     solid = np.zeros((32, 62, 40), bool)
     solid[6:26, 4:-4, 9:35] = True

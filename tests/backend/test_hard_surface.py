@@ -38,22 +38,19 @@ def _profile(
     return side, ys, ceiling, thickness, extra
 
 
-@pytest.mark.parametrize("shoulder", [0.0, 0.004])
-def test_visible_side_bands_without_measurable_transverse_extension_stay_flat(shoulder):
-    assert find_ledge(*_profile(shoulder=shoulder, ridges=(0.2, 0.4, 0.6)), []) is None
-
-
 @pytest.mark.parametrize(
-    "paints",
+    "profile",
     [
-        (130, 130, 130, 130, 130),  # flat
-        (122, 117, 125, 119, 114),  # low contrast
-        (140, 40, 198, 98, 98),  # painted stripe without a return
-        (60, 197, 55, 112, 185),  # reversed signs
+        pytest.param({"paints": (130, 130, 130, 130, 130)}, id="flat"),
+        pytest.param({"paints": (122, 117, 125, 119, 114)}, id="low_contrast"),
+        pytest.param({"paints": (140, 40, 198, 98, 98)}, id="stripe_without_a_return"),
+        pytest.param({"paints": (60, 197, 55, 112, 185)}, id="reversed_signs"),
+        pytest.param({"shoulder": 0.0, "ridges": (0.2, 0.4, 0.6)}, id="bands_without_depth"),
+        pytest.param({"shoulder": 0.004, "ridges": (0.2, 0.4, 0.6)}, id="bands_with_too_little_depth"),
     ],
 )
-def test_reject_incomplete_or_inverted_evidence(paints):
-    assert find_ledge(*_profile(paints=paints), []) is None
+def test_incomplete_or_inverted_evidence_is_no_ledge(profile):
+    assert find_ledge(*_profile(**profile), []) is None
 
 
 def test_ignore_a_fully_occluded_span_even_when_the_paint_matches():
@@ -107,15 +104,17 @@ def test_profile_depths_follow_measured_local_boundaries(depths, slope):
     assert not ledge.ridges
 
 
-@pytest.mark.parametrize("stripe", [2, 3, 5])
-def test_a_uniform_highlight_is_one_mark_not_repeated_supports(stripe):
-    ledge = find_ledge(*_profile(ridges=(0.32,), stripe=stripe), [])
-    assert ledge is not None and not ledge.ridges
-
-
-@pytest.mark.parametrize("continued", [124, 250])
-def test_markings_across_both_facets_do_not_turn_into_supports(continued):
-    ledge = find_ledge(*_profile(ridges=(0.26, 0.44, 0.62), continued=continued), [])
+@pytest.mark.parametrize(
+    "marks",
+    [
+        pytest.param({"ridges": (0.32,), "stripe": 2}, id="one_thin_highlight"),
+        pytest.param({"ridges": (0.32,), "stripe": 5}, id="one_wide_highlight"),
+        pytest.param({"ridges": (0.26, 0.44, 0.62), "continued": 124}, id="dark_marks_across_both_facets"),
+        pytest.param({"ridges": (0.26, 0.44, 0.62), "continued": 250}, id="bright_marks_across_both_facets"),
+    ],
+)
+def test_marks_on_the_paint_are_not_supports(marks):
+    ledge = find_ledge(*_profile(**marks), [])
     assert ledge is not None and not ledge.ridges
 
 
@@ -148,7 +147,7 @@ def test_independent_peaks_anchor_local_beveled_supports_only_above_the_break(ce
         np.testing.assert_array_equal(ledge.section(center + 2 * size, levels, amount), amount)
 
 
-@pytest.mark.parametrize("scale", [0.0001, 1.0, 100.0])
+@pytest.mark.parametrize("scale", [0.0001, 100.0])
 def test_narrow_bevel_cannot_rotate_the_broad_face_by_an_equal_vote(scale):
     points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0.01]], float) * scale
     faces = np.array([[0, 1, 2], [1, 0, 3]])

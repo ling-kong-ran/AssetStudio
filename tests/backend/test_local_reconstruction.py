@@ -2,16 +2,18 @@ import asyncio
 import copy
 import hashlib
 import json
-from pathlib import Path
 import socket
 import time
+from pathlib import Path
 
 import numpy as np
+import pytest
 from image_channel import channel
 from PIL import Image, ImageDraw
-import pytest
+from test_turnaround import _sheet
 
-from core_daemon.concept_views import prepare_concept
+from core_daemon import concept_views, media, production, reference_jobs
+from core_daemon.ai import channels
 from core_daemon.local_reconstruction import reconstruct
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -129,8 +131,6 @@ def _settled(server, jid):
 
 
 def test_reference_status_reader_cannot_interrupt_atomic_publication(tmp_path, monkeypatch):
-    from core_daemon import production, reference_jobs
-
     st = Store(tmp_path / "catalog")
     job = {"id": "r3d_0123456789ab", "stage": "preparing"}
     reference_jobs._write(st, job)
@@ -182,8 +182,6 @@ def _concept(path):
 
 
 def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
-    from core_daemon import concept_views
-
     asked, kept = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")], warning="came out smaller"), []
     out, job = tmp_path / "job", {"id": "r3d_0123456789ab"}
     result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"), out, job,
@@ -224,7 +222,7 @@ def test_concept_views_are_refused_without_an_image_channel(tmp_path):
     assert not list((store.root / "reference3d_jobs").glob("r3d_*"))
     # The channel may also be removed while a job waits for its turn.
     with pytest.raises(Problem) as later:
-        prepare_concept(store, tmp_path / "concept.png", tmp_path / "job", {"id": "r3d_000000000000"}, lambda: None)
+        concept_views.prepare_concept(store, tmp_path / "concept.png", tmp_path / "job", {"id": "r3d_000000000000"}, lambda: None)
     assert str(later.value) == message and later.value.code == "IMAGE_GEN_NOT_CONFIGURED"
 
 
@@ -248,10 +246,6 @@ def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeyp
 
 
 def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeypatch):
-    from core_daemon import concept_views
-
-    from core_daemon.ai import channels
-
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     asked = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")], warning="came out smaller")
     measure = concept_views.measure_parts
@@ -269,9 +263,6 @@ def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeyp
 
 
 def test_views_name_the_channel_that_drew_them_and_not_the_one_of_the_failed_try(tmp_path, monkeypatch):
-    from core_daemon import media
-    from core_daemon.ai import channels
-
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     names, sheet = iter(["First", "Second"]), Path(_asymmetric_sheet(tmp_path / "drawn.png")).read_bytes()
     chosen = {"name": "First"}
@@ -297,8 +288,6 @@ def test_views_name_the_channel_that_drew_them_and_not_the_one_of_the_failed_try
 
 
 def test_views_cut_off_after_the_drawing_are_drawn_again_rather_than_left_without_a_name(tmp_path, monkeypatch):
-    from core_daemon import concept_views
-
     sheet = _asymmetric_sheet(tmp_path / "drawn.png")
     asked = channel(monkeypatch, [sheet, sheet])
     store, out, job = Store(tmp_path / "catalog"), tmp_path / "job", {"id": "r3d_0123456789ab"}
@@ -314,8 +303,6 @@ def test_views_cut_off_after_the_drawing_are_drawn_again_rather_than_left_withou
 
 
 def test_a_sheet_that_cannot_be_split_fails_the_job_and_is_drawn_again(tmp_path, monkeypatch):
-    from test_turnaround import _sheet
-
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     joined = tmp_path / "joined.png"
     _sheet(joined, gap=False)

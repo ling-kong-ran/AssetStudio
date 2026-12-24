@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import scene_compose, scene_director, scenes, sfx_engine
+from core_daemon import scene_compose, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.sound_design import deal
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import item as effect_item
 from core_daemon.workflow.graphs import scene as scene_graph
+from scene_fixtures import actor, effect, scene as whole_scene
 from vfx_designs import synthetic
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,22 +38,24 @@ def _refused(call, *fields: str) -> None:
 @pytest.mark.parametrize("retired", [
     {"vfxItems": [EFFECT]},
     {"sceneName": "Harbour"},
-    {"cameraPreset": "closeup"},
+    {"camera": {"preset": "closeup"}},
+    {"environment": "studio"},
+    {"durationFrames": 90},
     {"items": [{**EFFECT, "graph": GRAPH}]},
     {"actors": [{"id": "a", "playbackSpeed": 2.0}]},
     {"audioClips": [{"id": "c", "assetId": "abcd"}]},
 ])
 def test_every_scene_request_refuses_a_second_name(tmp_path, retired):
     store = Store(tmp_path)
-    scene = {"name": "Harbour", "durationFrames": 90, **retired}
+    scene = {**whole_scene([actor("a", "abcd")], items=[effect("spark")]), "name": "Harbour", **retired}
     field = next(iter(retired))
     row = retired[field][0] if isinstance(retired[field], list) and field in ("items", "actors", "audioClips") else None
     name = {"items": "graph", "actors": "playbackSpeed", "audioClips": "assetId"}[field] if row else field
     _refused(lambda: scenes.save_scene(store, name="Harbour", scene=scene), name)
-    _refused(lambda: scene_director.export_scene_bundle(store, {**scene, "target": "godot"}), name)
+    _refused(lambda: scene_director.export_scene_bundle(store, {"scene": scene, "target": "godot"}), name)
     _refused(lambda: scene_director.ai_edit_scene_frame(store, {**scene, "instruction": "brighter"}), name)
     _refused(lambda: scene_director.apply_scene_frame_patches(scene, 0, [{"targetId": "a", "field": "speed", "op": "set", "value": 2}]), name)
-    _refused(lambda: sfx_engine.plan_auto_foley(store, scene), name)
+    _refused(lambda: deal.dealt(store, scene), name)
     _refused(lambda: scene_compose.compose_scene(store, scene), name)
     _refused(lambda: scene_graph.prepare(store, {"scene": scene}), name)
     assert not scenes.list_scenes(store)
@@ -63,19 +67,6 @@ def test_scene_workflow_input_has_one_name_for_each_value(tmp_path):
         _refused(lambda extra=extra: scene_graph.prepare(store, {"items": [EFFECT], **extra}), next(iter(extra)))
     ready = scene_graph.prepare(store, {"name": "Harbour", "items": [EFFECT], "prompt": "", "imageBase64": None})
     assert ready["name"] == "Harbour" and "sceneName" not in ready and ready["composeParams"]["items"] == [EFFECT]
-
-
-def test_export_needs_a_name_and_a_camera_object(tmp_path):
-    store = Store(tmp_path)
-    scene = {"items": [EFFECT], "target": "godot"}
-    with pytest.raises(Problem) as unnamed:
-        scene_director.export_scene_bundle(store, scene)
-    assert unnamed.value.code == "SCENE_NAME_REQUIRED"
-    with pytest.raises(Problem) as text_camera:
-        scene_director.export_scene_bundle(store, {**scene, "name": "Harbour", "camera": "closeup"})
-    assert text_camera.value.code == "SCENE_BAD_CAMERA"
-    done = scene_director.export_scene_bundle(store, {**scene, "name": "Harbour", "camera": {"preset": "closeup"}})
-    assert json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))["camera"]["preset"] == "closeup"
 
 
 def test_scene_items_and_effect_records_do_not_stand_in_for_each_other():
@@ -98,8 +89,8 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     assert post("/production/export/preflight", {"target": "vfx_godot", "items": [{**EFFECT, "graph": GRAPH}]}).status_code == 422
     assert post("/production/export/preflight", {"target": "vfx_godot", "items": [EFFECT]}).json()["containsPaid"] is False
     assert post("/production/vfx/native/godot", {"item": EFFECT}).status_code == 422
-    assert post("/production/sfx/auto-foley", {"vfxItems": []}).status_code == 422
-    assert post("/production/scene/export-bundle", {"sceneName": "Harbour", "items": [EFFECT]}).status_code == 422
+    assert post("/production/scene/sounds/deal", {"scene": whole_scene(), "rowId": "a"}).status_code == 422
+    assert post("/production/scene/export-bundle", {"sceneName": "Harbour", "target": "godot", "scene": whole_scene(items=[effect("spark")])}).status_code == 422
 
 
 @pytest.mark.parametrize("tool, action, args, retired", [
@@ -115,11 +106,12 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     ("motion", "get_doc", {"asset_id": "a"}, {"clip_index": 1}),
     ("motion", "update_rig_map", {"asset_id": "a"}, {"skeleton_standard": "mixamo"}),
     ("motion", "update_rig_map", {"asset_id": "a"}, {"slotMap": {"hips": "Hips"}}),
-    ("sfx", "synthesize", {"sound_class": "impact"}, {"duration_sec": 1}),
-    ("sfx", "import_audio", {}, {"wav_base64": "AAAA"}),
-    ("sfx", "import_audio", {}, {"file_path": "/nowhere.wav"}),
+    ("sfx", "render", {}, {"design": {}, "take_number": 1}),
+    ("sfx", "import", {"category": "sfx"}, {"audioBase64": "AAAA"}),
+    ("sfx", "export", {}, {"ids": ["a"]}),
+    ("scene", "deal_sounds", {}, {"row": "a"}),
     ("scene", "bind_vfx_socket", {"item_id": "v"}, {"actor_id": "a"}),
-    ("scene", "set_camera", {}, {"camera": "top"}),
+    ("scene", "set_shots", {}, {"camera": "top"}),
     ("scene", "export_bundle", {"name": "Harbour"}, {"vfxItems": [EFFECT]}),
 ])
 def test_mcp_params_have_one_name(tmp_path, tool, action, args, retired):
@@ -144,9 +136,9 @@ FOREIGN = {"core_daemon/ai/image_channels.py", "core_daemon/ai_keys.py", "core_d
 def test_no_reader_accepts_one_name_in_two_spellings():
     """`targetLength` and `target_length` read from the same object in one function mean two names for one value."""
     found = []
-    files = subprocess.check_output(["git", "ls-files", "core_daemon/*.py", "bridges/*.py"], text=True, cwd=ROOT).split()
+    files = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "core_daemon/*.py", "bridges/*.py"], text=True, cwd=ROOT).split()
     for name in files:
-        if name in FOREIGN:
+        if name in FOREIGN or not (ROOT / name).exists():  # deleted, and not committed yet
             continue
         tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
         for scope in ast.walk(tree):

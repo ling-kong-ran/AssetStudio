@@ -87,7 +87,7 @@ class _Build:
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
         self.points = {}  # outside places that layers are held by: their preview, and how long a player remembers them
-        self.wide = self.high = 0.0  # metres most of it covers around and above its origin
+        self.wide = self.high = self.low = 0.0  # metres most of it covers around, above and below its origin
 
     # ---------------------------------------------------------------------------------------------- outside places
     def begins(self, ident):
@@ -266,6 +266,7 @@ class _Build:
         if len(places):
             self.wide = max(self.wide, float(np.percentile(np.hypot(places[:, 0], places[:, 2]) + half, share)))
             self.high = max(self.high, float(np.percentile(places[:, 1] + half, share)))
+            self.low = max(self.low, float(np.percentile(half - places[:, 1], share)))
 
     def draw(self, layer, kind, rows, first, **more):
         if kind in ("instances", "volume"):
@@ -577,7 +578,7 @@ class _Build:
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
         # Preview of the outside places, one texel per frame: place, and the way it has come so far.
         points = [dict(name=name, memory=p["memory"], rows=self.blob.add(p["way"]) // 4, frames=len(p["way"])) for name, p in self.points.items()]
-        header = dict(version=3, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"],
+        header = dict(version=3, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], low=round(self.low, 3), memory=self.memory, markers=d["markers"],
                       points=points, phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
         return Compiled(header, b"".join(self.blob.parts), self.images)

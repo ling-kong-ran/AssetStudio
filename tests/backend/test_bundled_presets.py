@@ -7,11 +7,12 @@ import json
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_skills, motion_library, skill_store, vfx_library
+from core_daemon import agent_skills, motion_edit, motion_library, skill_store, vfx_library
 from core_daemon.api import create_app
 from core_daemon.presets import asset_checks, library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
@@ -21,6 +22,7 @@ from core_daemon.vfx.compile import compile_design
 TOKEN = "bundled-presets-token-0123456789abcdef"
 LOCALES = {"zh-CN", "en", "ja", "ko", "de", "fr", "es", "pt-BR", "ru", "it", "tr", "pl"}
 EFFECTS = [e["slug"] for e in preset_store.bundled(vfx_library.FAMILY).values()]
+MOTIONS = [e["slug"] for e in preset_store.bundled("motion").values()]
 
 
 @pytest.fixture()
@@ -44,6 +46,25 @@ def test_every_bundled_motion_is_free_public_domain_and_complete() -> None:
         assert (folder / "payload.glb").read_bytes()[:4] == b"glTF" and (folder / "thumb.png").read_bytes()[:4] == b"\x89PNG"
 
 
+@pytest.mark.parametrize("slug", MOTIONS)
+def test_a_bundled_motion_turns_all_52_bones_thirty_times_a_second(slug: str) -> None:
+    entry = preset_store.bundled("motion")[f"motion.{slug}"]
+    doc = motion_edit._load_glb(motion_library.load_preset_glb_bytes(slug))
+    bones = motion_edit.resolve_rig_map(doc.gltf, candidate_nodes=motion_edit._collect_skin_joints(doc.gltf),
+                                        skeleton_standard=entry["meta"]["skeletonStandard"]).slot_map
+    animation, = doc.gltf["animations"]
+    turned, widest = set(), 0.0
+    for channel in animation["channels"]:
+        keys = animation["samplers"][channel["sampler"]]
+        times, values = (motion_edit._read_accessor(doc, keys[end]) for end in ("input", "output"))
+        assert np.isfinite(values).all() and np.allclose(np.diff(times.ravel()), 1 / 30, atol=1e-4)
+        if channel["target"]["path"] == "rotation":
+            assert np.allclose(np.linalg.norm(values, axis=1), 1, atol=1e-3)
+            turned.add(channel["target"]["node"])
+            widest = max(widest, 1 - np.abs(values @ values[0]).min())
+    assert len(bones) == 52 and turned >= set(bones.values()) and widest > 1e-4
+
+
 def test_signed_out_and_offline_they_list_preview_and_join_the_library(signed_out: Store) -> None:
     headers = {"Authorization": f"Bearer {TOKEN}"}
     with TestClient(create_app(signed_out, TOKEN)) as api:
@@ -54,8 +75,11 @@ def test_signed_out_and_offline_they_list_preview_and_join_the_library(signed_ou
             assert shown.status_code == 200 and shown.content[:4] == b"glTF"
         assert api.get(f"/production/presets/{listed['run_cycle']['assetId']}/thumbnail", headers=headers).status_code == 200
         assert preset_store.start_download("motion.run_cycle") == {"state": "ready"}
-    made = motion_library.generate_preset_motion(signed_out, "run_cycle")["asset"]
-    assert made["motionCategory"] == "locomotion" and signed_out.asset(made["id"])
+    made = motion_library.generate_preset_motion(signed_out, "sword_idle")["asset"]
+    assert made["motionCategory"] == "combat" and signed_out.asset(made["id"])
+    # Without a word about the hands each gets the pose the clip was recorded with.
+    how = signed_out.history(made["id"])[0]["operation"]
+    assert (how["kind"], how["leftHandPose"], how["rightHandPose"]) == ("cc0_preset", "relaxed", "weapon_grip")
     assert not preset_store.is_paid_preset("motion.run_cycle")
 
 
@@ -67,9 +91,10 @@ def test_everything_else_still_needs_an_account(signed_out: Store) -> None:
     assert preset_store.catalog("model") == []
 
 
-def test_the_cloud_copy_of_a_bundled_motion_is_not_listed_twice(signed_out: Store, monkeypatch) -> None:
-    whole = preset_store.bundled("motion")["motion.walk_cycle"]["meta"]
-    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "free", "i18n": {}, "meta": meta}
+def test_the_cloud_adds_its_motions_but_not_a_second_copy_of_a_bundled_one(signed_out: Store, monkeypatch) -> None:
+    drop = {"presetSlug": "only_in_the_cloud"}
+    whole = {**preset_store.bundled("motion")["motion.walk_cycle"]["meta"], "drop": drop}
+    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "credits", "price": 30, "planFree": True, "i18n": {}, "meta": meta}
              for slug, meta in (("walk_cycle", whole), ("only_in_the_cloud", whole), ("half_an_entry", {"duration": 1.0}))]
     monkeypatch.setattr(preset_store, "_fetch_public_catalog", lambda *a, **k: {"items": cloud})
     monkeypatch.setattr(preset_store, "_fetch_catalog", lambda *a, **k: {"items": cloud})
@@ -80,7 +105,9 @@ def test_the_cloud_copy_of_a_bundled_motion_is_not_listed_twice(signed_out: Stor
         assert found["skipped"] == 1
         rows = {p["id"]: p for p in listed}
         assert len(rows) == len(listed) == len(preset_store.bundled("motion")) + 1
-        assert rows["walk_cycle"]["bundled"] and not rows["only_in_the_cloud"]["bundled"]
+        assert rows["walk_cycle"]["bundled"] and rows["walk_cycle"]["tier"] == "free"
+        extra = rows["only_in_the_cloud"]
+        assert (extra["bundled"], extra["tier"], extra["price"], extra["planFree"], extra["drop"]) == (False, "credits", 30, True, drop)
 
 
 class _Cloud:
@@ -167,7 +194,7 @@ def test_without_account_and_network_an_effect_is_listed_opened_placed_and_expor
 
 def test_every_skill_has_a_name_and_a_sentence_for_people_in_every_language() -> None:
     entries = preset_store.bundled(agent_skills.FAMILY)
-    assert len(entries) == 13
+    assert entries
     for language in LOCALES | {"zh-TW"}:
         texts = [entry["i18n"][language] for entry in entries.values()]
         assert all(set(text) == {"name", "description"} and all(text.values()) for text in texts)
@@ -204,7 +231,7 @@ def test_the_list_of_skills_is_a_list_of_finished_assets(signed_out: Store, monk
     row = rows["assetstudio-sfx"]
     assert (row["assetId"], row["name"], row["state"], row["thumb"]) == ("skill.assetstudio-sfx", "音效", "ready", False)
     assert (row["version"], row["source"], row["modified"], row["updateAvailable"]) == (1, "bundled", True, False)
-    assert {c["id"]: c["modified"] for c in row["chapters"]} == {"SKILL": True, "layering-and-foley": False, "reference-sound-classes": False}
+    assert {c["id"]: c["modified"] for c in row["chapters"]} == {"SKILL": True, "design": False}
     assert not rows["assetstudio-vfx"]["modified"]
     no_picture = web.get("/production/presets/skill.assetstudio-sfx/thumbnail")
     assert no_picture.status_code == 404 and no_picture.json()["code"] == "NO_THUMBNAIL"

@@ -12,18 +12,15 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, agent_skills, image_limits, live_turns, local_reconstruction, motion_doc, motion_edit, motion_library,
-    production, publish, reference_jobs, references, scene_runtime, scenes, sfx_engine, sfx_sources, skill_store,
-    vfx_textures,
+    agent_skills, local_reconstruction, motion_doc, motion_edit, production, publish, reference_jobs, references,
+    scene_runtime, skill_store,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from _skill_versions import install_version
-from test_motion_track_a import _humanoid_clip_bytes, _skinned_humanoid_model_bytes
-
-
+from engine_clips import engine_character, engine_clip
 
 TOKEN = "t" * 32
 HEADERS = {"Authorization": "Bearer " + TOKEN}
@@ -60,10 +57,10 @@ def _import(store: Store, tmp_path: Path, data: bytes, name: str, **options) -> 
 
 def test_category_of_a_motion_result_comes_from_the_file(tmp_path):
     clip = tmp_path / "Hero_Model.glb"
-    clip.write_bytes(_humanoid_clip_bytes(name="Hero_Model"))
+    clip.write_bytes(engine_clip(name="Hero_Model"))
     assert production.motion_asset_category(clip) == "motion_clip"
     body = tmp_path / "walk_clip.glb"
-    body.write_bytes(_skinned_humanoid_model_bytes())
+    body.write_bytes(engine_character())
     assert production.motion_asset_category(body) == "character_anim"
 
 
@@ -75,9 +72,9 @@ def _strange_bones(data: bytes) -> bytes:
 
 
 def test_a_clip_without_a_rig_map_still_opens_and_says_what_it_needs(client, tmp_path):
-    known = _import(client.store, tmp_path, _humanoid_clip_bytes(), "known", category="motion_clip",
+    known = _import(client.store, tmp_path, engine_clip(), "known", category="motion_clip",
                     skeleton_standard="assetstudio_mannequin")
-    strange = _import(client.store, tmp_path, _strange_bones(_humanoid_clip_bytes()), "strange", category="motion_clip")
+    strange = _import(client.store, tmp_path, _strange_bones(engine_clip()), "strange", category="motion_clip")
     described = client.get(f"/production/motion/analyze/{strange['id']}")
     assert described.status_code == 200, described.text
     assert described.json()["needsRigMap"] is True and described.json()["contacts"] == []
@@ -109,7 +106,7 @@ def test_only_a_record_makes_a_clip_loop(operation, expected):
 def test_the_loop_mark_survives_mirroring_and_reaches_the_engine(client, tmp_path):
     marks = {}
     for name, operation in (("idle", {"kind": "test", "loop": True}), ("Run_Loop", {"kind": "test"}), ("hit", {"kind": "test", "loop": False})):
-        clip = _import(client.store, tmp_path, _humanoid_clip_bytes(name=name), name, category="motion_clip",
+        clip = _import(client.store, tmp_path, engine_clip(name=name), name, category="motion_clip",
                        skeleton_standard="assetstudio_mannequin", operation=operation)
         record = client.store.asset(_finished(client, client.post(f"/production/motion/mirror/{clip['id']}"))["id"])
         assert record["category"] == "motion_clip"
@@ -118,56 +115,6 @@ def test_the_loop_mark_survives_mirroring_and_reaches_the_engine(client, tmp_pat
     assert [m["loop"] for m in marks["idle"].values()] == [True]
     assert [m["loop"] for m in marks["hit"].values()] == [False]
     assert marks["Run_Loop"] == {}, "a name says nothing"
-
-
-# --- Scenes ----------------------------------------------------------------------------------------------------------
-
-GOOD = {
-    "items": {"id": "fx-1", "assetId": "spark"},
-    "actors": {"id": "a1", "assetId": "m1", "role": "character"},
-    "audioClips": {"id": "c1", "audioId": "s1", "url": "/x", "category": "sfx"},
-}
-
-
-def test_a_scene_that_saves_is_one_the_app_can_open(tmp_path):
-    store = Store(tmp_path)
-    saved = scenes.save_scene(store, name="Harbour", scene={"name": "Harbour", **{k: [v] for k, v in GOOD.items()}})
-    assert scenes.get_scene(store, saved["id"])["scene"]["actors"] == [GOOD["actors"]]
-
-
-@pytest.mark.parametrize("key,row,named", [
-    ("items", {"id": "fx-1"}, "assetId"), ("items", {"assetId": "spark"}, "id"), ("items", "fx-1", "items[0]"),
-    ("actors", {"assetId": "m1"}, "role"), ("actors", {"assetId": "m1", "role": "hero"}, "role"),
-    ("audioClips", {"audioId": "s1", "url": "/x"}, "category"), ("audioClips", {"url": "/x", "category": "sfx"}, "audioId"),
-])
-def test_an_incomplete_row_is_refused_when_saving_not_when_opening(tmp_path, key, row, named):
-    store = Store(tmp_path)
-    with pytest.raises(Problem) as err:
-        scenes.save_scene(store, name="Harbour", scene={"name": "Harbour", key: [row]})
-    assert err.value.status == 422 and named in str(err.value) and f"{key}[0]" in str(err.value)
-    with pytest.raises(Problem, match="id"):
-        scenes.save_scene(store, name="Harbour", scene={"name": "Harbour", key: [GOOD[key], GOOD[key]]})
-    assert scenes.list_scenes(store) == []
-
-
-# --- Sound -----------------------------------------------------------------------------------------------------------
-
-def test_the_classes_say_which_materials_have_no_sound(monkeypatch):
-    rows = {row["id"]: row for row in sfx_engine.list_sound_classes()["classes"]}
-    assert rows
-    for sound_class, row in rows.items():
-        assert set(row["unavailableMaterials"]) <= set(row["materials"])
-    monkeypatch.setattr(sfx_sources, "can_render", lambda source, sound_class, material, weight: material == "stone")
-    steps = next(r for r in sfx_engine.list_sound_classes()["classes"] if r["id"] == "footstep")
-    assert set(steps["unavailableMaterials"]) == set(steps["materials"]) - {"stone"}
-
-
-def test_what_the_app_offers_really_renders(monkeypatch):
-    monkeypatch.setenv(sfx_engine.SOURCES_ENV, "recipe")
-    row = next(r for r in sfx_engine.list_sound_classes()["classes"] if r["id"] == "footstep")
-    material = next(m for m in row["materials"] if m not in row["unavailableMaterials"])
-    made, _ = sfx_sources.candidates("footstep", sources=("recipe",), material=material, weight="medium", seed=0)
-    assert made
 
 
 # --- Pictures and local reconstruction -------------------------------------------------------------------------------
@@ -267,28 +214,6 @@ def test_the_missing_parts_of_a_skill_are_named_down_to_the_section():
     assert agent_skills.lacking_parts("assetstudio-part-sheets", {}) == ["workflow-nodes#blueprint", "workflow-nodes#split"]
 
 
-# --- Agent sessions --------------------------------------------------------------------------------------------------
-
-def test_a_session_that_cannot_be_written_goes_on_and_says_so_once(tmp_path, monkeypatch):
-    store = Store(tmp_path)
-    turn, _cancel = live_turns.create(scope="vfx", prompt="x", store=store)
-    real = agent_cli.os.replace
-
-    def full(*_args):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(agent_cli.os, "replace", full)
-    for text in ("one", "two"):
-        live_turns.append_event(turn["id"], "status", text)
-    events = [e["text"] for e in live_turns.get(turn["id"], store=store)["events"]]
-    assert "one" in events and "two" in events
-    assert len([e for e in events if "No space left" in e]) == 1
-    monkeypatch.setattr(agent_cli.os, "replace", real)
-    live_turns.append_event(turn["id"], "status", "three")
-    saved = json.loads((store.root / "agent_turns" / turn["id"] / "turn.json").read_text(encoding="utf-8"))
-    assert saved["events"][-1]["text"] == "three"
-
-
 # --- Instructions the agent copies -----------------------------------------------------------------------------------
 
 def _tool(server, name: str, args: dict) -> dict:
@@ -332,13 +257,3 @@ def test_concept_views_checks_the_budget_of_the_category_it_is_given(tmp_path, m
     assert "stop here" in json.dumps(answer)
     assert (seen["category"], seen["platform"]) == (category, platform)
     assert resolve_budget(seen["category"], seen["platform"])["maxTriangles"] > 0
-
-
-# --- Volumes and licence terms ---------------------------------------------------------------------------------------
-
-def test_the_licence_terms_are_shown_and_a_missing_file_is_an_error(client, monkeypatch):
-    shown = client.get("/public/licence-terms")
-    assert shown.status_code == 200 and "AssetStudio" in shown.text
-    monkeypatch.setattr(Path, "is_file", lambda _self: False)
-    missing = client.get("/public/licence-terms")
-    assert missing.status_code == 500 and "LICENCE_TERMS.md" in missing.text

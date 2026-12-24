@@ -2,6 +2,7 @@
 // A failed start must end with a message, not with a process that has no window. main.cjs runs against a stand-in for
 // Electron that records what the user would see.
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import Module, { createRequire } from "node:module";
 import os from "node:os";
@@ -27,7 +28,7 @@ async function startWith({ files = {}, env = {} }) {
   const app = {
     isPackaged: false, commandLine: { appendSwitch: () => {} },
     getPath: () => userData, getLocale: () => "en-US", getPreferredSystemLanguages: () => ["en-US"],
-    whenReady: () => Promise.resolve(),
+    whenReady: () => Promise.resolve(), setAppUserModelId: () => {},
     on: () => app, once: () => app,
     quit: () => { seen.quits += 1; ended(); },
   };
@@ -76,4 +77,51 @@ test("damaged language and library files: the first is reported, the second lead
   // The stand-in refuses every window. That one was asked for shows that the start went on to the library.
   assert.equal(run.windows.length, 1);
   assert.equal(run.errors.at(-1)[0], "AssetStudio cannot start");
+});
+
+test("a language file that cannot be read is reported and repaired by the next choice; one that cannot be written throws", () => {
+  const i18n = require("../desktop/i18n.cjs");
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "as-locale-"));
+  const file = path.join(userDataDir, "locale.json");
+  const damaged = [];
+  const start = (systemLanguages) => i18n.init({ userDataDir, systemLanguages, onDamaged: (at) => damaged.push(at) });
+  assert.equal(start(["en-US"]), "en");
+  assert.deepEqual(damaged, [], "a first start has no file yet");
+  fs.writeFileSync(file, "{broken");
+  assert.equal(start(["en-US"]), "en");
+  assert.deepEqual(damaged, [file]);
+  i18n.setLocale("en");
+  assert.equal(start(["ja-JP"]), "en");
+  assert.equal(damaged.length, 1);
+
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  assert.equal(start(["en-US"]), "en");
+  assert.equal(damaged.length, 2);
+  assert.throws(() => i18n.setLocale("ja"));
+});
+
+test("account secrets that cannot be read stop the start, and ones that cannot be saved are reported: nobody is signed out unnoticed", () => {
+  const { loadInitialSecrets, relaySecrets } = require("../desktop/service.cjs");
+  const load = (text) => loadInitialSecrets({ load: () => text });
+  assert.equal(load(null), "{}");
+  assert.equal(load('{"token":"ok"}'), '{"token":"ok"}');
+  assert.throws(() => load("{corrupt"), SyntaxError);
+  assert.throws(() => load("[]"), /JSON object/);
+  assert.throws(() => loadInitialSecrets({ load: () => { throw new Error("DPAPI decrypt failed"); } }), /DPAPI decrypt failed/);
+
+  // The daemon hands changed secrets over on its output.
+  const line = Buffer.from(`@@assetstudio-secrets@@ ${Buffer.from('{"token":"abc"}').toString("base64")}\n`);
+  const relay = (save, onSecretError) => {
+    const proc = { stdin: Object.assign(new EventEmitter(), { end() {} }), stdout: new EventEmitter() };
+    relaySecrets(proc, { save }, "{}", onSecretError);
+    proc.stdout.emit("data", line);
+  };
+  const saved = [], reported = [];
+  relay((text) => saved.push(text));
+  assert.deepEqual(saved, ['{"token":"abc"}']);
+  const locked = () => { throw new Error("keychain locked"); };
+  relay(locked, (error) => reported.push(error.message));
+  assert.deepEqual(reported, ["keychain locked"]);
+  assert.throws(() => relay(locked), /keychain locked/);
 });

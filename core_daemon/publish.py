@@ -1,4 +1,4 @@
-from contextlib import closing, contextmanager
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -6,51 +6,19 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
-import unicodedata
 from typing import Literal
 import uuid
 
 from . import blender, commercial, motion_doc
+from .engine_place import (
+    bridge_scripts, claim, delivery_project as _delivery_project, editor_path, folder_name, put_back as _put_back, release, run,
+    run_in_unreal, undo_on_failure as _undo_on_failure, unreal_descriptor, unreal_file as _unreal_file,
+    unreal_has_open as _unreal_has_open, write_file,
+)
 from .i18n import tr
 from .store import Problem, Store, file_digest
-
-
-def bridge_scripts():
-    frozen_root = getattr(sys, "_MEIPASS", None)
-    base = Path(frozen_root) if frozen_root else Path(__file__).resolve().parents[1]
-    if frozen_root:
-        # The packaged core's --self-test resolves this directory before probing its bridges.
-        for relative in ("unreal/import_asset.py", "blender_deliver.py", "blender_refine.py"):
-            if not (base / "bridges" / relative).is_file():
-                raise Problem(503, tr("缺少打包的桥接脚本：{relative}", relative=relative))
-    return Path(os.environ.get("ASSET_STUDIO_BRIDGES") or base / "bridges")
-
-
-def editor_path(kind, store):
-    """Needs the store: the editor a person chose is saved in its library."""
-    from .editors import resolve_editor_path
-    return resolve_editor_path(kind, store=store)
-
-
-def run(args, *, env=None, timeout=180):
-    try:
-        # A crash reporter can inherit stdout and outlive the editor on Windows.
-        # A file lets the editor exit or time out independently of its descendants.
-        with tempfile.TemporaryFile() as log:
-            proc = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                  env=env, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            log.seek(0)
-            output = log.read().decode("utf-8", errors="replace")
-    except subprocess.TimeoutExpired as exc:
-        raise Problem(504, tr("编辑器处理超过 {timeout} 秒", timeout=timeout)) from exc
-    except OSError as exc:
-        raise Problem(503, tr("编辑器启动失败: {exc}", exc=exc)) from exc
-    if proc.returncode:
-        raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=proc.returncode, value=output[-1600:]))
-    return output
 
 
 def blender_worker(source, output, report, ident, *, store, verify_fbx=False):
@@ -106,12 +74,8 @@ def _delivered_file_for_target(op: dict, target: str, store: Store | None = None
 
 
 def _folder_name(name: str, ident: str) -> str:
-    """Name of the place a model gets in a project: readable for the user, and unique by the start of its digest.
-
-    Nothing is read back from it; the manifest inside and the receipt say which model it is."""
-    text = unicodedata.normalize("NFC", name.strip().removesuffix(".glb"))
-    words = "_".join("".join(c if c.isalnum() else " " for c in text).split())[:40].strip("_")
-    return "_".join(filter(None, (words, ident.removeprefix("glb-")[:8])))
+    """Name of the place a model gets in a project. The manifest inside and the receipt say which model it is."""
+    return folder_name(name.strip().removesuffix(".glb"), ident.removeprefix("glb-"))
 
 
 def _folder_for(store: Store, target: str, project: Path, ident: str) -> str:
@@ -220,60 +184,6 @@ def _collect_gltf_collider_names(source: Path) -> list[str]:
             if nm not in found:
                 found.append(nm)
     return found
-
-
-def _replace_file(source: Path, destination: Path) -> None:
-    staged = destination.with_name("." + uuid.uuid4().hex + ".tmp")
-    try:
-        shutil.copyfile(source, staged)
-        os.replace(staged, destination)
-    finally:
-        staged.unlink(missing_ok=True)
-
-
-def _put_back(root: Path, journal: Path) -> None:
-    """Undo a replacement from the copies made before it, also one that was cut short with the daemon."""
-    record = journal / "journal.json"
-    if record.is_file():
-        for index, (name, was_there) in enumerate(json.loads(record.read_text(encoding="utf-8")).items()):
-            if was_there:
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                _replace_file(journal / str(index), root / name)
-            else:
-                (root / name).unlink(missing_ok=True)
-        record.unlink()
-    shutil.rmtree(journal, ignore_errors=True)
-
-
-@contextmanager
-def _undo_on_failure(root: Path, journal: Path, files, folder: Path):
-    """Whatever the body does to these files of the project, they are as before when it fails, and files it added to the
-    folder of the model are gone. Call `_put_back` first, for a replacement that was cut short."""
-    journal.mkdir(parents=True)
-    record = {}
-    for index, file in enumerate(files):
-        record[file.relative_to(root).as_posix()] = file.is_file()
-        if file.is_file():
-            shutil.copyfile(file, journal / str(index))
-    staged = journal / "journal.tmp"
-    staged.write_text(json.dumps(record), encoding="utf-8")
-    before = {f for f in folder.rglob("*") if f.is_file()}
-    os.replace(staged, journal / "journal.json")  # the copies are complete once this name exists
-    try:
-        yield
-    except BaseException as exc:
-        try:
-            for f in folder.rglob("*"):
-                if f.is_file() and f not in before:
-                    f.unlink()
-            _put_back(root, journal)
-        except OSError as undo:
-            raise Problem(500, tr("更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}", path=str(journal), detail=f"{exc}; {undo}")) from exc
-        if isinstance(exc, OSError):
-            raise Problem(409, tr("无法写入工程里的模型文件，原来的版本没有改动：{detail}", detail=exc)) from exc
-        raise
-    (journal / "journal.json").unlink()
-    shutil.rmtree(journal, ignore_errors=True)
 
 
 def _godot_manifest(source: Path, operation: dict | None, ident: str, fields: dict, tmp: Path) -> Path:
@@ -400,12 +310,12 @@ def update_godot(source, project, tmp, ident, scene: Path, *, store, delivered: 
             painted = {f: tmp / f"painted-{i}" for i, f in enumerate(_godot_textures(package)) if file_digest(f) not in known}
             for f, copy in painted.items():
                 shutil.copyfile(f, copy)
-            _replace_file(Path(source), model)
-            _replace_file(_godot_manifest(Path(source), operation, ident, fields, tmp), manifest)
+            write_file(Path(source), model)
+            write_file(_godot_manifest(Path(source), operation, ident, fields, tmp), manifest)
             run([*base, "--editor", "--import"])
             lost = [f for f, copy in painted.items() if file_digest(f) != file_digest(copy)]
             for f in lost:
-                _replace_file(painted[f], f)
+                write_file(painted[f], f)
             if lost:
                 run([*base, "--editor", "--import"])
             script("after", str(report), "res://" + candidate.relative_to(project).as_posix())
@@ -420,7 +330,7 @@ def update_godot(source, project, tmp, ident, scene: Path, *, store, delivered: 
             staged = tmp / "scene.tscn"
             staged.write_bytes(text.replace(mark.format(delivered["assetId"]).encode(), mark.format(ident).encode()))
             if file_digest(staged) != file_digest(scene):
-                _replace_file(staged, scene)
+                write_file(staged, scene)
             character = _godot_character(base, project, package, tmp, _character_states(source), had)
     finally:
         candidate.unlink(missing_ok=True)
@@ -657,15 +567,10 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, 
 
     def put(folder: Path, order) -> None:
         for name in order:
-            if not (folder / name).is_file():  # was not there before either
+            if (folder / name).is_file():
+                write_file(folder / name, fbx.parent / name)
+            else:  # was not there before either
                 (fbx.parent / name).unlink(missing_ok=True)
-                continue
-            staged = fbx.parent / ("." + uuid.uuid4().hex + ".tmp")
-            try:
-                shutil.copyfile(folder / name, staged)
-                os.replace(staged, fbx.parent / name)
-            finally:
-                staged.unlink(missing_ok=True)
 
     path = prefab.relative_to(project).as_posix()
     try:
@@ -681,9 +586,9 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, 
         try:
             put(kept, [*reversed(names), *extended])
         except OSError as undo:
-            raise Problem(500, tr("更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}", path=str(fbx.parent), detail=f"{exc}; {undo}")) from exc
+            raise Problem(500, tr("更新没有完成，也没能恢复原来的文件，请检查 {path}：{detail}", path=str(fbx.parent), detail=f"{exc}; {undo}")) from exc
         if isinstance(exc, OSError):
-            raise Problem(409, tr("无法写入工程里的模型文件，原来的版本没有改动：{detail}", detail=exc)) from exc
+            raise Problem(409, tr("无法写入工程里的文件，原来的版本没有改动：{detail}", detail=exc)) from exc
         raise
     return prefab, {**info, "updated": True, "missingParts": _left_out(before, after)}, [
         fbx, fbx.with_suffix(".fbx.meta"), prefab.with_suffix(".prefab.meta"), manifest]
@@ -691,15 +596,9 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, 
 
 def unreal_target(project, store):
     """The .uproject a delivery goes into and the editor that imports it. Both have to be there."""
-    if project.is_file():
-        descriptor = project
-    else:
-        projects = sorted(p for p in project.glob("*.uproject") if p.is_file())
-        if len(projects) > 1:
-            raise Problem(422, tr("目录中有多个 Unreal 工程，请指定目标 .uproject 文件"))
-        if not projects:
-            raise Problem(422, tr("{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹", path=str(project)))
-        descriptor = projects[0]
+    descriptor = unreal_descriptor(project)
+    if descriptor is None:
+        raise Problem(422, tr("{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹", path=str(project)))
     return descriptor, editor_path("unreal", store)
 
 
@@ -792,19 +691,13 @@ def _unreal_run(editor, descriptor: Path, tmp: Path, package: Path, update: dict
     # A fresh response distinguishes a verified import from a stale receipt or an editor that exited early.
     response = tmp / "unreal-result.json"
     response.unlink(missing_ok=True)
-    env = {**os.environ, "ASSETSTUDIO_UE_RESPONSE": str(response), "ASSETSTUDIO_UE_FORMAT": "fbx",
-           "ASSETSTUDIO_UE_SCRIPT": str(bridge_scripts() / "unreal" / "import_asset.py"),
-           "ASSETSTUDIO_UE_BUNDLE": str(package)}
+    env = {"ASSETSTUDIO_UE_RESPONSE": str(response), "ASSETSTUDIO_UE_FORMAT": "fbx", "ASSETSTUDIO_UE_BUNDLE": str(package)}
     if update is not None:
         spec = tmp / "unreal-update.json"
         spec.write_text(json.dumps(update), encoding="utf-8")
         env["ASSETSTUDIO_UE_UPDATE"] = str(spec)
-    # UE's commandlet tokenizes -script again. A constant expression also handles spaced project paths.
-    launch = "__import__('runpy').run_path(__import__('os').environ['ASSETSTUDIO_UE_SCRIPT'],run_name='__main__')"
     try:
-        run([editor, str(descriptor), "-run=pythonscript", "-script=" + launch,
-             "-EnablePlugins=PythonScriptPlugin", "-unattended", "-nop4", "-nosplash", "-nullrhi",
-             "-nosound"], env=env, timeout=420)
+        run_in_unreal(editor, descriptor, bridge_scripts() / "unreal" / "import_asset.py", env, run=run)
         return check(json.loads(response.read_text(encoding="utf-8")))
     except (Problem, KeyError, TypeError, ValueError, OSError) as exc:
         detail = str(exc)
@@ -814,25 +707,6 @@ def _unreal_run(editor, descriptor: Path, tmp: Path, package: Path, update: dict
             except (ValueError, AttributeError):
                 pass
         raise Problem(getattr(exc, "status", 502), tr("UE5 未返回有效导入回执。{detail}", detail=detail)) from exc
-
-
-def _unreal_has_open(descriptor: Path) -> bool:
-    """Whether an Unreal editor has the project open: a running one holds its log for writing."""
-    log = descriptor.parent / "Saved" / "Logs" / (descriptor.stem + ".log")
-    try:
-        with log.open("r+b") as stream:
-            if os.name != "nt":
-                import fcntl
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return False
-    except FileNotFoundError:
-        return False
-    except (PermissionError, BlockingIOError):
-        return True
-
-
-def _unreal_file(root: Path, object_path: str) -> Path:
-    return root / "Content" / (object_path.rpartition(".")[0][len("/Game/"):] + ".uasset")
 
 
 def _unreal_journal(package: Path, root: Path) -> Path:
@@ -881,7 +755,7 @@ def update_unreal(source, project, tmp, ident, package: Path, *, store, delivere
     with _undo_on_failure(root, journal, [*(package / n for n in names), receipt, *files.values()], content):
         package.mkdir(parents=True, exist_ok=True)
         for name in names:
-            _replace_file(tmp / "bundle" / name, package / name)
+            write_file(tmp / "bundle" / name, package / name)
         aside, renew = {}, []
         for path, f in files.items():
             # What the project did not change is imported afresh. The importer never touches a material that is there, so a
@@ -912,14 +786,14 @@ def update_unreal(source, project, tmp, ident, package: Path, *, store, delivere
                 raise Problem(409, tr("工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付", path=path, before=known[path]["class"], after=now))
         for path, copy in aside.items():
             if path in changed or path not in new:
-                _replace_file(copy, files[path])
+                write_file(copy, files[path])
         incoming = result["incoming"]
         if incoming:
             _unreal_run(editor, descriptor, tmp, package, {"assets": classes, "incoming": incoming},
                         check=lambda merged: merged["merged"])
             for copy in incoming.values():
                 _unreal_file(root, copy + ".").unlink()
-        _replace_file(tmp / "receipt.json", receipt)
+        write_file(tmp / "receipt.json", receipt)
     kept = sorted(path for path in aside if path in changed and path in new and path not in incoming)
     for asset in result["assets"]:
         if asset["class"] == "Texture2D" and asset["path"] in changed:
@@ -1057,16 +931,6 @@ def launch_editor_gui(
 UPDATABLE = ("godot", "unity", "unreal")
 
 
-def _delivery_project(store: Store, target: str, project_path) -> tuple[Path, bool, Path]:
-    """The project a delivery goes to, whether it was named by its .uproject file, and the folder that stands for it."""
-    project = (Path(project_path) if project_path else store.exports / target).resolve()
-    descriptor = target == "unreal" and project.suffix.lower() == ".uproject" and project.is_file()
-    if project_path and not project.is_dir() and not descriptor:
-        raise Problem(422, tr("目标路径必须是已有工程目录或 Unreal 的 .uproject 文件"))
-    # Explicit files and their directory share one lock because both write under Content/.
-    return project, descriptor, project.parent if descriptor else project
-
-
 def _receipts(db, store: Store, project: Path, target: str) -> dict[str, tuple[str, dict]]:
     """What was delivered into a project: asset id -> (row key, receipt)."""
     folders = [str(project)]
@@ -1114,7 +978,7 @@ def deliveries(store: Store, ident: str, target: str, project_path=None) -> dict
     category = store.asset(ident)["category"]
     if target not in UPDATABLE:
         raise Problem(422, tr("{target} 还不支持原位更新，请作为新资产交付", target=target))
-    _, _, project = _delivery_project(store, target, project_path)
+    _, project = _delivery_project(store, target, project_path)
     line, family = store.versions(ident)
     with closing(store.connect()) as db:
         receipts = _receipts(db, store, project, target)
@@ -1226,7 +1090,7 @@ def publish(
                 tr("未检测到本机安装的 {engine}，无法直接导出并启动该引擎。请先安装或点击右上角「运行环境」指定 {engine} 路径。", engine=engine_names[target]),
                 code="EDITOR_NOT_FOUND",
             ) from exc
-    project, descriptor, lock_project = _delivery_project(store, target, project_path)
+    project, lock_project = _delivery_project(store, target, project_path)
     model = store.asset(ident)
     _check_tools(store, ident, target, project, lock_project, named=bool(project_path), replaces=replaces)
     from .presets import paid_export
@@ -1246,8 +1110,6 @@ def publish(
     # A second Unity cannot open the project; the running one shows the change by itself.
     editor_has_it = target == "unity" and _unity_has_open(project)
     key = json.dumps([str(lock_project),target,ident])
-    lock = json.dumps([str(lock_project),target])
-    owner = uuid.uuid4().hex
     with store.write() as db:
         receipts = _receipts(db, store, lock_project, target)
         prior = receipts.get(ident)
@@ -1312,10 +1174,7 @@ def publish(
                     pkg = lock_project / "AssetStudioAssets" / folder
                     if pkg.is_dir():
                         shutil.rmtree(pkg, ignore_errors=True)
-        existing = db.execute("SELECT owner,since FROM publications WHERE asset_id=?", (lock,)).fetchone()
-        if existing and existing["owner"] and time.time()-existing["since"] < 900:
-            raise Problem(409,tr("目标工程正在接收另一份资产"))
-        db.execute("INSERT OR REPLACE INTO publications VALUES(?,?,?,NULL)",(lock,owner,time.time()))
+        owner = claim(db, lock_project, target)
     try:
         # Unity's licensing client outlives the editor and keeps unity.log open, so Windows may refuse to delete it.
         with tempfile.TemporaryDirectory(dir=store.stage, ignore_cleanup_errors=True) as directory:
@@ -1372,5 +1231,4 @@ def publish(
             }
         return receipt
     finally:
-        with store.write() as db:
-            db.execute("DELETE FROM publications WHERE asset_id=? AND owner=?",(lock,owner))
+        release(store, lock_project, target, owner)

@@ -7,13 +7,23 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import solid_bake, solid_model, solid_surfaces, volume_maps
-from core_daemon.motion_edit import _GLBDocument, _dump_glb, _load_glb
+from core_daemon import finish_layers, solid_bake, solid_model, solid_surfaces, volume_maps
+from core_daemon.motion_edit import _GLBDocument, _dump_glb, _load_glb, _read_accessor
+
+GLASS = ["4880cc", 0.2, 0, {"transmission": [0.58, 1.25], "volume": ["729cb4", 0.5, 0.2]}, 0, 0.4]
+
+
+def _texture(doc, volume):
+    """The thickness texture of a KHR_materials_volume entry, and its PNG bytes."""
+    texture = doc.gltf["textures"][volume["thicknessTexture"]["index"]]
+    view = doc.gltf["bufferViews"][doc.gltf["images"][texture["source"]]["bufferView"]]
+    assert view["byteOffset"] % 4 == 0
+    return texture, bytes(doc.bin_data[view["byteOffset"] : view["byteOffset"] + view["byteLength"]])
 
 
 def _glass(tmp_path):
     size = [2, 1, 3]
-    recipe = {"size": size, "palette": solid_surfaces.validate_palette({"clear": ["4880cc", 0.2, 0, {"transmission": [0.58, 1.25], "volume": ["729cb4", 0.5, 0.2]}, 0, 0.4]})}
+    recipe = {"size": size, "palette": solid_surfaces.validate_palette({"clear": GLASS})}
     shells = solid_model.construct([["box", "clear", 0, 0, 0, 100, 100, 100]], size)
     uv, _ = solid_bake.unwrap(shells, recipe["palette"], 128)
     record = solid_bake.maps(shells, shells, recipe["palette"], uv, 128, tmp_path)
@@ -45,13 +55,7 @@ def test_thickness_is_in_mesh_units_even_beyond_a_fifth_of_the_diagonal(tmp_path
 
 
 def test_distant_volume_uses_one_linear_lookup_and_keeps_tiled_surface_uv():
-    from core_daemon import finish_layers
-    from core_daemon.motion_edit import _read_accessor
-
-    palette = solid_surfaces.validate_palette({
-        "clear": ["4880cc", 0.2, 0, {"transmission": [0.58, 1.25], "volume": ["729cb4", 0.5, 0.2]}, 0, 0.4],
-        "frame": ["737373", 0.5, 0.4, {}, 0, 1],
-    })
+    palette = solid_surfaces.validate_palette({"clear": GLASS, "frame": ["737373", 0.5, 0.4, {}, 0, 1]})
     shells = solid_model.construct([
         ["box", "clear", 0, 0, 0, 100, 100, 100],
         ["box", "frame", 0, 0, 0, 95, 95, 95],
@@ -72,14 +76,11 @@ def test_distant_volume_uses_one_linear_lookup_and_keeps_tiled_surface_uv():
             assert attrs == before
             continue
         ext = mat["extensions"]["KHR_materials_volume"]
-        texture = g["textures"][ext["thicknessTexture"]["index"]]
+        texture, png = _texture(restored, ext)
         sampler = g["samplers"][texture["sampler"]]
         assert sampler["minFilter"] == sampler["magFilter"] == 9729
         assert sampler["wrapS"] == sampler["wrapT"] == 33071
-        view = g["bufferViews"][g["images"][texture["source"]]["bufferView"]]
-        start = view["byteOffset"]
-        data = restored.bin_data[start : start + view["byteLength"]]
-        with Image.open(BytesIO(data)) as im:
+        with Image.open(BytesIO(png)) as im:
             assert im.size == (256, 1)
             np.testing.assert_array_equal(np.asarray(im)[0, :, 1], np.arange(256))
         assert p["material"] >= 0 and ext["thicknessTexture"]["texCoord"] == 1
@@ -115,18 +116,14 @@ def test_separate_material_scales_and_shared_images_roundtrip(tmp_path):
         assert ext["attenuationDistance"] == 3
         assert ext["thicknessFactor"] == pages[node["name"]].metres
         assert ext["thicknessTexture"]["texCoord"] == 1
-        texture = g["textures"][ext["thicknessTexture"]["index"]]
-        view = g["bufferViews"][g["images"][texture["source"]]["bufferView"]]
-        start = view["byteOffset"]
-        assert start % 4 == 0
-        assert restored.bin_data[start : start + view["byteLength"]] == pages[node["name"]].png
+        assert _texture(restored, ext)[1] == pages[node["name"]].png
 
 
 def test_skip_opaque_and_reject_wrong_atlas_or_missing_uv(tmp_path):
     opaque = {"palette": {"a": ["999999", 0.4, 0, {}, 0, 1, 0.5]}}
     assert volume_maps.baked(opaque, [], [SimpleNamespace(finishes=["a"])], None, {}, lambda: None) == {}
     pages, uv, shells, poses, record = _glass(tmp_path)
-    recipe = {"size": [2, 1, 3], "palette": {"clear": ["4488aa", 0.2, 0, {"transmission": [0.58, 1.25], "volume": ["729cb4", 0.5, 0.2]}, 0, 0.4, 1]}}
+    recipe = {"size": [2, 1, 3], "palette": {"clear": [*GLASS, 1]}}
     with pytest.raises(ValueError, match="UV atlas"):
         volume_maps.baked(recipe, poses, shells, uv[:-1], record, lambda: None)
     with pytest.raises(ValueError, match="physical scale"):

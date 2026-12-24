@@ -12,8 +12,8 @@ embree_libs = [
     for lib in folder.glob("*")
     if lib.is_file() and (lib.suffix in (".dll", ".dylib") or ".so" in lib.name)
 ]
-# Pictures of effects and scenes are drawn with the same modules as the editor.
-subprocess.run(["node", str(root / "scripts" / "build-vfx-review.mjs")], cwd=root, check=True)
+# Pictures of effects, scenes and interfaces are drawn with the same modules as the editor.
+subprocess.run(["node", str(root / "scripts" / "build-pages.mjs")], cwd=root, check=True)
 # The finished assets that ship with the app, <family>/<slug>/. A published version of one replaces the repository's
 # (scripts/sync_published_skills_for_build.py).
 bundled = root / "core_daemon" / "presets" / "bundled"
@@ -26,12 +26,17 @@ bundled_datas = [
 datas = [
     (str(root / "bridges"), "bridges"),
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
+    (str(root / ".cache" / "scene-render" / "scene.js"), "public/scene"),
+    (str(root / ".cache" / "ui-render" / "page.js"), "public/ui"),
+    # Icons and default fonts of interfaces.
+    (str(root / "core_daemon" / "ui_design" / "data"), "core_daemon/ui_design/data"),
     *bundled_datas,
-    (str(root / "core_daemon" / "data" / "game_budgets.json"), "core_daemon/data"),
-    (str(root / "core_daemon" / "data" / "materials.json"), "core_daemon/data"),
-    (str(root / "core_daemon" / "data" / "websites.json"), "core_daemon/data"),
-    # Cloud URL and pinned licence key, written by scripts/write_cloud_client_config.py before a release build.
-    *([(str(root / "core_daemon" / "data" / "cloud_public_key.json"), "core_daemon/data")] if (root / "core_daemon" / "data" / "cloud_public_key.json").is_file() else []),
+    # Tables of the daemon, and in a release build the cloud URL and pinned licence key that
+    # scripts/write_cloud_client_config.py writes.
+    (str(root / "core_daemon" / "data" / "*.json"), "core_daemon/data"),
+    (str(root / "core_daemon" / "scene_design" / "blank.json"), "core_daemon/scene_design"),
+    # The version of the app (skill_packages.app_version).
+    (str(root / "package.json"), "."),
     # Blender runs these as files (material_process.SCRIPTS_DIR, single_asset.FORMS), so they ship as data, all of them.
     (str(root / "core_daemon" / "scripts" / "*.py"), "core_daemon/scripts"),
     # Translations of the daemon's messages (i18n.LOCALE_DIR); the generated source list is for translators only.

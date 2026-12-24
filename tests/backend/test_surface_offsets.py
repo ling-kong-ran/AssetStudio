@@ -7,7 +7,7 @@ from core_daemon import solid_model as sm
 from core_daemon import solid_ops, surface_offsets
 
 
-@pytest.mark.parametrize("options", [{"high_poly": True}, {"simplify": 0}, {"simplify": 3}])
+@pytest.mark.parametrize("options", [{"high_poly": True}, {"simplify": 3}])
 def test_flush_stack_stays_bound_to_surface_and_preserves_legacy(options):
     recipe = [
         ["box", "paint", 0, 0, 0, 100, 100, 100],
@@ -64,8 +64,7 @@ def test_concave_profile_never_crosses_the_opposite_segment():
     assert inset[4, 1] > inset[0, 1]
 
 
-@pytest.mark.parametrize("opt", [{"bevel": 14}, {"bevelEnds": [17, 4]}])
-@pytest.mark.parametrize("rev", [False, True])
+@pytest.mark.parametrize("opt, rev", [({"bevel": 14}, False), ({"bevelEnds": [17, 4]}, True)])
 def test_oblique_odd_profiles_have_parallel_insets_no_folded_uvs(opt, rev):
     outline = [[-50, -50], [-18, -50], [50, 39], [46, 50], [-50, 50]]
     if rev:

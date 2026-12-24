@@ -90,7 +90,7 @@ class Inspector:
                     primitive, shading = self.parts[k]
                     tri = primitive.indices[ids[pos] - self.offsets[k]]
                     weights = _bary(hit, pos)
-                    color = _colors(primitive, tri, weights, 2)
+                    color = _colors(primitive, tri, weights)
                     world = primitive.points[tri]
                     location = _mix(world, weights)
                     if shading is None:

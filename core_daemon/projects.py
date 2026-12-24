@@ -639,6 +639,8 @@ def restore_project(store: Store, project_id: str) -> dict[str, Any]:
 
 
 def delete_project(store: Store, project_id: str, *, move_to: str | None = None) -> dict[str, Any]:
+    from .workflow.records import Records
+
     default_id, _ = _ensure_bootstrapped(store)
     with closing(store.connect()) as db:
         row = db.execute("SELECT id, is_default FROM projects WHERE id=?", (project_id,)).fetchone()
@@ -682,6 +684,9 @@ def delete_project(store: Store, project_id: str, *, move_to: str | None = None)
                 ).fetchone()
                 new_active = fb["id"] if fb else default_id
             db.execute("INSERT OR REPLACE INTO project_meta(key, value) VALUES('active_project_id', ?)", (new_active,))
+        # Runs are no items, so they do not keep a project from being deleted; without a receiver they stay in view in the
+        # open project. They are in a file of their own: moved before the deletion counts, none is ever without a project.
+        Records(store).move_project(project_id, clean_move or new_active)
 
     return {
         "ok": True,

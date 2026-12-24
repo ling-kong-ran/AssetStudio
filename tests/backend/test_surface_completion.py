@@ -22,9 +22,8 @@ def _pair():
     }
 
 
-@pytest.mark.parametrize("scale", [1, 2])
-def test_registered_pair_removed_from_shell_preserving_other_paint(scale):
-    h, w = 100 * scale, 200 * scale
+def test_registered_pair_removed_from_shell_preserving_other_paint():
+    h, w = 200, 400
     row, col = np.indices((h, w)) + 0.5
     x, y = col / w, row / h
     bg = np.full((h, w, 3), 120, np.uint8)
@@ -51,7 +50,7 @@ def test_registered_pair_removed_from_shell_preserving_other_paint(scale):
     np.testing.assert_allclose(f[disks], 120, atol=2)
 
 
-@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("transpose", [False, True], ids=["down", "across"])
 def test_recover_axis_aligned_paint_gradient_without_one_sided_streaks(transpose):
     row = np.arange(100, dtype=float)[:, None, None]
     rgb = np.broadcast_to(50 + row, (100, 160, 3)).astype(np.uint8)
@@ -69,20 +68,6 @@ def test_recover_axis_aligned_paint_gradient_without_one_sided_streaks(transpose
     assert np.ptp(cleaned[50, 78:82]) < 6
 
 
-def test_background_does_not_tint_one_sided_completion():
-    rgb = np.zeros((100, 200, 3), np.uint8)
-    fg = np.indices(rgb.shape[:2])[0] >= 30
-    rgb[fg] = [96, 140, 175]
-    hole = np.zeros_like(fg)
-    hole[:70, :80] = True
-    rgb[hole & fg] = 255
-    source = rgb.copy()
-    source[fg] = [96, 140, 175]
-    output, _ = _fill(rgb, fg, hole)
-    np.testing.assert_array_equal(output, source)
-    np.testing.assert_array_equal(_fill(rgb, fg, fg)[0], rgb)
-
-
 def test_matching_fine_bands_take_precedence_over_blank_background():
     rgb = np.full((100, 140, 3), 74, np.uint8)
     rgb[47:50] = [216, 186, 39]
@@ -94,31 +79,37 @@ def test_matching_fine_bands_take_precedence_over_blank_background():
     np.testing.assert_array_equal(output[46, 69], [74, 74, 74])
 
 
-def test_background_gap_blocks_continuation_from_disconnected_islands():
-    rgb = np.full((100, 140, 3), 117, np.uint8)
-    rgb[:, :20] = rgb[:, 120:] = [244, 31, 51]
-    fg = np.ones(rgb.shape[:2], bool)
-    fg[:, 20:40] = fg[:, 100:120] = False
-    hole = np.zeros_like(fg)
-    hole[40:60, 40:100] = True
-    rgb[hole] = 255
-    output, _ = _fill(rgb, fg, hole)
-    np.testing.assert_array_equal(output[hole], 117)
+def test_fill_takes_nothing_from_the_background_or_from_beyond_it():
+    row, column = np.indices((100, 140))
+    paint, other, marker = [96, 140, 175], [244, 31, 51], 255
+
+    # Only the right side of this hole holds paint, and the top of the image is background.
+    foreground = row >= 30
+    source = np.where(foreground[..., None], paint, 0).astype(np.uint8)
+    hole = (row < 70) & (column < 60)
+    damaged = np.where((hole & foreground)[..., None], marker, source).astype(np.uint8)
+    np.testing.assert_array_equal(_fill(damaged, foreground, hole)[0], source)
+    # Without any paint left to continue, nothing changes.
+    np.testing.assert_array_equal(_fill(damaged, foreground, foreground)[0], damaged)
+
+    # Islands on the far side of a gap have another colour and must not reach the hole.
+    gap = ((column >= 20) & (column < 40)) | ((column >= 100) & (column < 120))
+    source = np.where(((column < 20) | (column >= 120))[..., None], other, paint).astype(np.uint8)
+    hole = (abs(row - 49.5) < 10) & (column >= 40) & (column < 100)
+    damaged = np.where(hole[..., None], marker, source).astype(np.uint8)
+    np.testing.assert_array_equal(_fill(damaged, ~gap, hole)[0][hole], np.broadcast_to(paint, (hole.sum(), 3)))
 
 
-def test_no_angular_support_or_weak_candidate_leaves_observations_untouched():
+def test_weak_candidate_or_missing_support_leaves_observations_untouched():
     image = np.full((100, 200, 3), 90, np.uint8)
     image[:, 95:105] = 220
     fg = np.ones(image.shape[:2], bool)
-    pair = _pair()
-    pair["confidence"] = 0.25
-    s, f, stats = complete_shell(image, fg, image, fg, [pair])
+    side, front, stats = complete_shell(image, fg, image, fg, [{**_pair(), "confidence": 0.25}])
     assert not stats["front"]["completedPixels"] and not stats["right"]["completedPixels"]
-    np.testing.assert_array_equal(s, image)
-    np.testing.assert_array_equal(f, image)
-    pair["confidence"] = 0.90
-    _, _, stats = complete_shell(image, fg, image, fg, [pair])
-    assert stats["front"]["completedPixels"] == 0
+    np.testing.assert_array_equal(side, image)
+    np.testing.assert_array_equal(front, image)
+    # A confident pair still needs paint around it to continue on the front.
+    assert complete_shell(image, fg, image, fg, [{**_pair(), "confidence": 0.90}])[2]["front"]["completedPixels"] == 0
 
 
 def test_tapered_side_extrapolates_observed_shift_without_erasing_far_end():

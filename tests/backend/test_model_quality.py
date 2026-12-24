@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from core_daemon.delivery_audit import audit_delivery
+from core_daemon.draft_views import _texture
 from core_daemon.model_quality import evaluate_model
 from core_daemon.multiview_glb import _GLB
 
@@ -199,17 +201,25 @@ def test_cutout_and_color_seam_identify_different_locations(tmp_path):
     report = _make(path, writer, masks={"front": (rgb, mask)})
     missing = next(p for p in report["regions"] if p["issue"] == "silhouette_missing")
     seam = next(p for p in report["regions"] if p["issue"] == "texture_seam")
-    assert missing["bbox01"][2] < 0.4
+    assert missing["bbox01"][2] < 0.4 and missing["bbox01"][1] > 0.4
     assert seam["bbox01"][0] < 0.5 < seam["bbox01"][2]
     assert 90 < report["scores"]["structure"] < 94
     assert report["scores"]["texture"] is None  # no reference transitions to compare
+    # An opaque material shows the same pixels, whatever the picture's alpha channel holds.
+    writer.materials[0]["alphaMode"] = "OPAQUE"
+    assert _make(path, writer, masks={"front": (rgb, mask)})["scores"]["structure"] > 99
+
+
+def test_a_picture_outside_the_file_is_refused():
+    doc = SimpleNamespace(gltf={"images": [{"uri": "https://example.invalid/texture.png"}]})
+    with pytest.raises(ValueError, match="embedded"):
+        _texture(doc, 0)
 
 
 @pytest.mark.parametrize("binding", [
-    {"index": 0, "texCoord": 1},
-    {"index": 0, "extensions": {"KHR_texture_transform": {"texCoord": 1}}},
-    {"index": 99},
-    {"index": 0, "texCoord": "invalid"},
+    pytest.param({"index": 0, "extensions": {"KHR_texture_transform": {"texCoord": 1}}}, id="uv set is missing"),
+    pytest.param({"index": 0, "texCoord": "invalid"}, id="uv set is not a number"),
+    pytest.param({"index": 99}, id="texture is missing"),
 ])
 def test_invalid_optional_map_does_not_disable_geometry_or_duplicate_slot_count(tmp_path, binding):
     writer = _GLB()

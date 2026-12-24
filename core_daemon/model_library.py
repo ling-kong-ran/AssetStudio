@@ -237,12 +237,6 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
     return resolved
 
 
-def resolve_preset_params(preset_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validate and resolve parameters for a built-in model preset."""
-    library.get(f"model.{preset_id}")
-    return resolve_pbr_variant_params(params)
-
-
 def is_default_variant_params(resolved: dict[str, Any]) -> bool:
     """Return True when every resolved PBR variant parameter matches its identity default."""
     for key, default in _DEFAULT_VARIANT_PARAMS.items():

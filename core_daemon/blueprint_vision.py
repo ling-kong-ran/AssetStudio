@@ -82,26 +82,6 @@ def _exterior_flood_fill(bg_cand: np.ndarray) -> np.ndarray:
     return ~ndi.binary_fill_holes(~np.asarray(bg_cand, dtype=bool))
 
 
-def _connected_components_2d(mask: np.ndarray, min_pixels: int = 4) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Lightweight 4-connected 2D component extractor returning [(ys, xs), ...] sorted by descending area."""
-    from scipy import ndimage as ndi
-
-    if not mask.size:
-        return []
-    labels, count = ndi.label(mask)
-    if not count:
-        return []
-    areas = np.bincount(labels.ravel())
-    comps = []
-    for idx, bounds in enumerate(ndi.find_objects(labels), 1):
-        if areas[idx] < min_pixels or bounds is None:
-            continue
-        ys, xs = np.where(labels[bounds] == idx)
-        comps.append(((ys + bounds[0].start).astype(np.int32), (xs + bounds[1].start).astype(np.int32)))
-    comps.sort(key=lambda pair: len(pair[0]), reverse=True)
-    return comps
-
-
 def _soft_shadow_exterior(arr: np.ndarray, bg: np.ndarray, lum: np.ndarray,
                           bg_lum: float, dist_bg: np.ndarray) -> np.ndarray | None:
     """Trace diffuse darkening from the exterior of an even grey backdrop.
@@ -823,16 +803,6 @@ def analyze_4view_blueprint(
         result.setdefault("warnings", []).append(f"orthographicConsistency failed: {type(exc).__name__}: {exc}")
 
     return result
-
-
-def _material_zone_masks(
-    rgb_arr: np.ndarray,
-    fg_mask: np.ndarray,
-    prototypes: list[dict[str, Any]] | None = None,
-) -> dict[str, np.ndarray]:
-    """Asset-agnostic semantic material zone masks (auto-discovered chromatic clusters + darkNeutral + neutralBase)."""
-    zones, _ = _segment_universal_zones(rgb_arr, fg_mask, prototypes=prototypes)
-    return zones
 
 
 def _box_blur_2d(img: np.ndarray, radius: int = 2) -> np.ndarray:

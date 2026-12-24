@@ -1,4 +1,5 @@
-"""Engine packages: the compiled tables of an effect next to the player that replays them.
+"""Effects for game engines: the compiled tables of an effect next to the player that replays them, as an archive or straight
+into a project.
 
 The player is the same for every effect and lives in one folder of the game project, so ten effects bring it once.
 """
@@ -9,16 +10,19 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import struct
 import zipfile
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+from ..editors import discover_editor
+from ..engine_place import NAME, RECORD, Shared, bridge_scripts, check_ready, place, shared_record, unreal_import
 from ..i18n import tr
 from ..presets.licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
-from ..publish import bridge_scripts
 from ..store import Problem
 from . import gas as simulation, unreal_build
 from .compile import compile_design
@@ -50,39 +54,79 @@ def check_target(target):
 def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_PERPETUAL, account_code=None) -> bytes:
     """Zip to unpack into the root of a game project."""
     check_target(target)
-    compiled = compile_design(item["graph"], color=item.get("color"))
-    packed = compiled.pack()
+    stem = "effect" if target == "godot" else _file_name(item["name"])
+    files, header, ident = _effect(item, target, stem, item["name"], licence, licence_until, account_code)
+    folder, brought = f"{EFFECTS[target]}/{ident}", shared_player(target)
+    files["README.txt"] = _readme(_install(target, f"{folder}/{stem}{ENTRY[target]}"), header, target, licence, licence_until)
+    return _zip({**{f"{folder}/{path}": content for path, content in files.items()},
+                 **{f"{brought.folder}/{path}": content for path, content in brought.files.items()},
+                 f"{brought.folder}/{RECORD}": shared_record(brought, unpacked=True)})
+
+
+def check_can_send(store, target, project_path):
+    """What `send` needs is there. Asked before the export is authorized: that counts for the month and may cost credits."""
+    check_target(target)
+    check_ready(store, target, project_path)
+    if target == "unreal":
+        check_plays_in_unreal(store)
+
+
+def send(store, item, target, project_path, grant, *, ident, replaces=None) -> dict:
+    """Puts an effect into a game project, or its new version where the last one is: `engine_place.place`."""
+    # Unity ties what a scene changes on an effect to the name inside the file, so that one must not follow the title.
+    files, header, _ = _effect(item, target, "effect" if target == "godot" else NAME, "effect", grant.licence, grant.licence_until, grant.account_code)
+    files["README.txt"] = _readme(_open(target), header, target, grant.licence, grant.licence_until)
+    # What marks paid content knows it as an archive.
+    with zipfile.ZipFile(io.BytesIO(grant.apply_export_bytes(_zip(files), family="vfx"))) as marked:
+        files = {path: marked.read(path) for path in marked.namelist()}
+    return place(store, kind="vfx", ident=ident, title=item["name"], target=target, project_path=project_path, files=files, grant=grant,
+                 replaces=replaces, shared=(shared_player(target),),
+                 import_with=unreal_import({NAME + ENTRY[target]: NAME}) if target == "unreal" else None)
+
+
+def _effect(item, target, stem, inside, licence, licence_until, account_code):
+    """The files of an effect by their paths below its folder, the header of its tables, and a name for its content.
+    `stem` names the file a game uses, and `inside` what the importers of Unity and Unreal make of it."""
+    compiled = compile_design(item["graph"], color=item["color"])
+    packed, header, name = compiled.pack(), compiled.header, item["name"]
     lit = _lit(item["graph"])
-    gases = {name: _recording(name, lit=name in lit) for name in compiled.header["gases"]}
+    gases = {key: _recording(key, lit=key in lit) for key in header["gases"]}
     ident = "fx_" + hashlib.sha256(packed).hexdigest()[:12]
-    folder, name = f"{EFFECTS[target]}/{ident}", item.get("name") or ident
-    manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
-                    phases=[p["id"] for p in compiled.header["phases"]], markers=compiled.header["markers"],
-                    points=[p["name"] for p in compiled.header["points"]],
-                    radius=compiled.header["radius"], **manifest_fields(licence, licence_until, account_code=account_code))
+    manifest = dict(schemaVersion=2, id=ident, name=name, target=target, phases=[p["id"] for p in header["phases"]], markers=header["markers"],
+                    points=[p["name"] for p in header["points"]], radius=header["radius"],
+                    **manifest_fields(licence, licence_until, account_code=account_code))
+    files = {"manifest.json": json.dumps(manifest, ensure_ascii=False, indent=2),
+             "source.json": json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False)}
+    if target == "godot":
+        files |= _godot(stem, _node_name(name), packed, gases, licence, waits=bool(header["points"]))
+    else:
+        files[stem + ENTRY[target]] = _listed(compiled, gases, inside, licence)
+    return files, header, ident
+
+
+def _zip(files) -> bytes:
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as files:
-        files.writestr(f"{folder}/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
-        files.writestr(f"{folder}/source.json", json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False))
-        for path, source in player(target):
-            files.write(source, path)
-        if target == "godot":
-            _godot(files, folder, _node_name(name), packed, gases, licence, waits=bool(compiled.header["points"]))
-            use = "\n".join([
-                tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn"),
-                tr("使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。"),
-            ])
-        else:
-            entry = f"{folder}/{_file_name(name)}.studioeffect"
-            files.writestr(entry, _listed(compiled, gases, name, licence))
-            use = _install(target, entry)
-        files.writestr(f"{folder}/README.txt", "\n".join([
-            use,
-            _usage(compiled.header, target),
-            report_line(licence, licence_until),
-            *compiled.header["notes"],
-        ]) + "\n")
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as made:
+        for path, content in files.items():
+            made.writestr(path, content.read_bytes() if isinstance(content, Path) else content)
     return out.getvalue()
+
+
+def _readme(use, header, target, licence, licence_until):
+    return "\n".join([*use, _usage(header, target), report_line(licence, licence_until), *header["notes"]]) + "\n"
+
+
+def shared_player(target) -> Shared:
+    return Shared(PLAYER[target], {path.removeprefix(PLAYER[target] + "/"): source for path, source in player(target)})
+
+
+def check_plays_in_unreal(store):
+    """Refuses an editor that would have to compile the plugin first: it cannot import an effect or an interface then."""
+    editor, version = discover_editor("unreal", store, probe_version=True)["versionNumber"], compiled()["unreal"]
+    if editor and (os.name != "nt" or not version or not editor.startswith(version + ".")):
+        raise Problem(422, "\n".join([
+            tr("这里的 Unreal {version} 要先编译插件 AssetStudioVfx 才能导入，所以不能直接发送。请下载资源包，解到工程根目录后按说明编译。", version=editor),
+            *compile_notes()]), code="VFX_PLAYER")
 
 
 def compiled():
@@ -92,24 +136,42 @@ def compiled():
 
 
 def compile_notes():
-    """Who can use the Unreal player as it comes, and what everyone else has to do first. src/vfxFormat.ts says the same."""
+    """Who can use the Unreal plugin as it comes, with the player of effects and the controls of interfaces, and what everyone
+    else has to do first. src/vfxFormat.ts says the same."""
     version = compiled()["unreal"]
     return [
-        tr("播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
+        tr("内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
            version=version) if version else
-        tr("播放器是 C++ 插件，首次打开工程时按提示编译。"),
+        tr("内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。"),
         tr("编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。"),
     ]
 
 
 def _install(target, entry):
+    """What to do with the archive."""
+    if target == "godot":
+        return [tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=entry), _renderer()]
     if target == "unity":
-        return tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
-    return "\n".join([
+        return [tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)]
+    return [
         tr("Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。"),
         *compile_notes(),
         tr("把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。", scene=entry, name="Studio Effect"),
-    ])
+    ]
+
+
+def _open(target):
+    """What to do with an effect that is in the project."""
+    if target == "godot":
+        return [tr("Godot 4.4 以上 · 实例化这个文件夹里的 {scene}。", scene="effect.tscn"), _renderer()]
+    if target == "unity":
+        return [tr("Unity 2022.3 以上，内置渲染管线或 URP · 把这个文件夹里的 {scene} 文件拖进场景。", scene=ENTRY[target])]
+    return [tr("Unreal Engine 5.8 · 在内容浏览器的 AssetStudioAssets 里找到同名文件夹，把资产拖进关卡；游戏里用 {name} 组件播放。", name="Studio Effect"),
+            *compile_notes()]
+
+
+def _renderer():
+    return tr("使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。")
 
 
 def _lit(graph) -> set[str]:
@@ -220,8 +282,8 @@ def _listed(compiled, gases, name, licence):
     return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
 
 
-def _godot(files, folder, name, packed, gases, licence, waits):
-    """`waits`: the game has to bind the outside places first, so the scene does not play by itself."""
+def _godot(stem, name, packed, gases, licence, waits):
+    """The scene and its data. `waits`: the game has to bind the outside places first, so the scene does not play by itself."""
     folder_of_player = PLAYER["godot"]
 
     def raw(data):
@@ -230,13 +292,15 @@ def _godot(files, folder, name, packed, gases, licence, waits):
     recordings = ", ".join(
         f'"{key}": {{"png": {raw(entry["png"])}, "size": {json.dumps(entry["size"])}, "frames": {entry["frames"]}}}'
         for key, entry in gases.items())
-    files.writestr(f"{folder}/effect.tres", "\n".join([
-        '[gd_resource type="Resource" script_class="StudioEffectData" load_steps=2 format=4]', "",
-        f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect_data.gd" id="1"]', "",
-        "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(licence)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]))
-    files.writestr(f"{folder}/effect.tscn", "\n".join([
-        "[gd_scene load_steps=3 format=3]", "",
-        f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect.gd" id="1"]',
-        f'[ext_resource type="Resource" path="res://{folder}/effect.tres" id="2"]', "",
-        f'[node name={json.dumps(name, ensure_ascii=False)} type="Node3D"]',
-        'script = ExtResource("1")', 'data = ExtResource("2")', *(["auto_play = false"] if waits else []), ""]))
+    return {
+        f"{stem}.tres": "\n".join([
+            '[gd_resource type="Resource" script_class="StudioEffectData" load_steps=2 format=4]', "",
+            f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect_data.gd" id="1"]', "",
+            "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(licence)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]),
+        f"{stem}.tscn": "\n".join([
+            "[gd_scene load_steps=3 format=3]", "",
+            f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect.gd" id="1"]',
+            f'[ext_resource type="Resource" path="{stem}.tres" id="2"]', "",
+            f'[node name={json.dumps(name, ensure_ascii=False)} type="Node3D"]',
+            'script = ExtResource("1")', 'data = ExtResource("2")', *(["auto_play = false"] if waits else []), ""]),
+    }

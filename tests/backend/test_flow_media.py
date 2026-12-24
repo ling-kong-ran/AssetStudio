@@ -4,27 +4,37 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import json
+import os
 import shutil
-import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 
-from core_daemon import installed_browser, references
+from core_daemon import agent_cli, installed_browser, references
 from core_daemon.ai import channels
 from core_daemon.flow_media import browser, config, editor, provider
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.records import Records
+from scripts import diagnose_flow
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "build" / "icon.png"
 PROJECT = "https://flow.google.com/project/abc-12345678"
 REQ = editor.MediaRequest("image", "offline contract", "auto", "1:1", "1K")
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "library")
 
 
 @pytest.mark.parametrize("tag, alt, expected", [
@@ -38,21 +48,37 @@ def test_card_kind_survives_the_video_player_swap(tag, alt, expected):
     assert editor._kind(tag, alt) == expected
 
 
-@pytest.mark.parametrize("name,size,choose", [
-    ("download\n原始大小 (720p)", "720p", True),
-    ("Original size", "2K", True),
-    ("720p（原始尺寸）", "720p", True),
-    ("720p / 1080p", "720p", False),
-    ("原始分辨率 (1080p)", "720p", False),
-    ("2K Upscale", "2K", False),
-    ("2K（放大）", "2K", False),
-    ("720p · 1 点数", "720p", False),
-    ("4K", "720p", False),
-    ("Original GIF", "720p", False),
-    ("下载", "720p", False),
+def test_native_veo_without_size_selector_requires_known_model_and_native_target(monkeypatch):
+    visible = set()
+    page = SimpleNamespace(get_by_role=lambda role, name: role)
+    monkeypatch.setattr(editor, "first_visible", lambda control: True if control in visible else None)
+    selections = []
+    monkeypatch.setattr(editor, "_radio", lambda page, size: selections.append(size))
+    req = editor.MediaRequest("video", "", "veo-3.1-lite", "16:9", "720p", seconds=4)
+    editor._set_resolution(page, req, req.model)
+    assert not selections
+    with pytest.raises(browser.FlowError, match="resolution_unverified"):
+        editor._set_resolution(page, req, "unknown")
+    visible.add("button")
+    with pytest.raises(browser.FlowError, match="resolution_unverified"):
+        editor._set_resolution(page, req, req.model)
+    visible.add("radio")
+    editor._set_resolution(page, req, req.model)
+    assert selections == ["720p"]
+
+
+@pytest.mark.parametrize("chosen, size, model, resolution", [
+    ("auto", "2048x2048", "nano-banana-3", "max"),
+    ("nano-banana-3", "2048x2048", "nano-banana-3", "max"),
+    ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
+    ("auto", "1024x1024", "auto", "1K"),
 ])
-def test_downloads_choose_only_the_native_size(name, size, choose):
-    assert editor._native_option(name, size) is choose
+def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
+    sent = []
+    monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
+    monkeypatch.setattr(provider, "generate", lambda store, req, task: sent.append(req) or "art")
+    assert provider.image(Store(tmp_path), "a lantern", size=size) == "art"
+    assert (sent[0].model, sent[0].resolution) == (model, resolution)
 
 
 def test_a_card_that_moves_away_under_the_pointer_is_looked_for_again(monkeypatch):
@@ -71,79 +97,58 @@ def test_reference_thumbnails_need_positive_output_identity():
         assert not editor._eligible({**card, **extra}, req.kind, req)
 
 
-@pytest.fixture
-def store(tmp_path):
-    return Store(tmp_path / "library")
+@pytest.mark.parametrize("label, credits", [
+    ("0 个点数", 0), ("0 點數", 0), ("6 credits", 6), (" 1,240 AI credits ", 1240),
+    *[(label, None) for label in ("", "free", "-1 credits", "4.5 credits", "2 credits per clip", "10+ credits", "4,8 credits",
+                                  "8 credits 2x", "20 credits → 0")],
+])
+def test_only_a_plain_price_is_a_quote(label, credits):
+    if credits is None:
+        with pytest.raises(browser.FlowError, match="quote_unknown"):
+            editor.quote(label)
+    else:
+        assert editor.quote(label) == credits
 
 
-@pytest.mark.parametrize(
-    "label, expected",
-    [
-        ("0 个点数", 0),
-        ("6 credits", 6),
-        (" 1,240 AI credits ", 1240),
-        ("0 點數", 0),
-    ],
-)
-def test_quote(label, expected):
-    assert editor.quote(label) == expected
-
-
-@pytest.mark.parametrize(
-    "label",
-    [
-        "",
-        "free",
-        "-1 credits",
-        "4.5 credits",
-        "2 credits per clip",
-        "10+ credits",
-        "4,8 credits",
-        "8 credits 2x",
-        "20 credits → 0",
-    ],
-)
-def test_rejects_missing_or_ambiguous_quotes(label):
-    with pytest.raises(browser.FlowError, match="quote_unknown"):
-        editor.quote(label)
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://flow.google.com.example.org/project/abcdefgh",
-        "https://evil.test@flow.google.com/project/abcdefgh",
-        "http://flow.google.com/project/abcdefgh",
-        "https://flow.google.com:4000/project/abcdefgh",
-        "https://labs.google/project/abcdefgh",
-        "https://flow.google.com/project/../../../",
-        "https://flow.google.com/project/abcdefgh/edit",
-    ],
-)
-def test_rejects_untrusted_or_ambiguous_projects(url):
+@pytest.mark.parametrize("url", [
+    "https://flow.google.com.example.org/project/abcdefgh",
+    "https://evil.test@flow.google.com/project/abcdefgh",
+    "http://flow.google.com/project/abcdefgh",
+    "https://flow.google.com:4000/project/abcdefgh",
+    "https://labs.google/project/abcdefgh",
+    "https://flow.google.com/project/../../../",
+    "https://flow.google.com/project/abcdefgh/edit",
+])
+def test_only_a_project_page_of_flow_itself_is_a_project(url):
     with pytest.raises(browser.FlowError):
         editor.project_url(url)
-
-
-@pytest.mark.parametrize("kind", ["image", "video"])
-def test_direct_mode_role_pattern_escapes_browser_selector_delimiter(kind, monkeypatch):
-    actions = []
-    def option(role, *, name):
-        assert role == "option" and name.pattern.startswith(r"^\/")
-        assert name.search("/"+kind+" description")
-        assert not name.search("/"+kind+"other")
-        return SimpleNamespace(click=lambda: actions.append("choose"))
-    field = SimpleNamespace(fill=lambda v: None, press=lambda v: actions.append(v))
-    page = SimpleNamespace(locator=lambda _:field, get_by_role=option)
-    monkeypatch.setattr(editor, "button", lambda *args:None)
-    monkeypatch.setattr(editor, "_button", lambda *args:None)
-    monkeypatch.setattr(editor, "_show", lambda _p, locator, _code:locator)
-    editor._enter_command(page, kind)
-    assert actions == ["/","choose"]
-
-
-def test_project_identity_strips_query():
     assert editor.project_url(PROJECT + "?share=none#hash") == PROJECT
+
+
+@pytest.mark.parametrize("name, size, choose", [
+    ("download\n原始大小 (720p)", "720p", True),
+    ("Original size", "2K", True),
+    ("720p（原始尺寸）", "720p", True),
+    ("720p / 1080p", "720p", False),
+    ("原始分辨率 (1080p)", "720p", False),
+    ("2K Upscale", "2K", False),
+    ("2K（放大）", "2K", False),
+    ("720p · 1 点数", "720p", False),
+    ("4K", "720p", False),
+    ("Original GIF", "720p", False),
+    ("下载", "720p", False),
+])
+def test_downloads_choose_only_the_native_size(name, size, choose):
+    assert editor._native_option(name, size) is choose
+
+
+@pytest.mark.parametrize("labels, hidden, tier", [
+    (("1K", "2K", "4K"), (), "4K"), (("1K", "2K", "4K Upscale"), (), "2K"), (("1K", "4K", "2K"), ("4K",), "2K"), (("720p",), (), None),
+])
+def test_the_highest_native_tier_is_chosen_and_upscales_are_not_native(labels, hidden, tier):
+    options = [SimpleNamespace(get_attribute=lambda name, label=label: label if name == "aria-label" else None,
+                               inner_text=lambda label=label: label, is_visible=lambda label=label: label not in hidden) for label in labels]
+    assert editor._highest_tier(SimpleNamespace(all=lambda: options)) == tier
 
 
 def test_os_profile_lock_releases_after_failure(tmp_path):
@@ -178,28 +183,19 @@ def test_settings_are_local_and_persistent(store):
     assert not config.preferences(reopened).videos
 
 
-def test_image_channel_precedes_agent_image_capability(store, monkeypatch):
-    from core_daemon import agent_cli, media
-    from core_daemon.ai import channels
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("codex", "codex.exe"))
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: None)
-    assert media.image_route(store) == "codex_image"
-    for protocol in ("mcp_image", "openai_image", "gemini_image", "google_flow"):
-        monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"protocol": protocol})
-        expected = "google_flow" if protocol == "google_flow" else "image_channel"
-        assert media.image_route(store) == expected
-
-
 def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
-    from core_daemon import agent_cli
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("other", "/unused"))
     raw = {"prompt": "brief"}
-    for field, value in {"passed": True, "critic": {"score": 100}, "pictures": [str(FIXTURE)], "mediaChannel": "google_flow",
+    for field, value in {"passed": True, "critic": {"score": 100}, "mediaChannel": "google_flow",
                          "delivered": {"path": "bogus"}, "rounds": 99}.items():
         with pytest.raises(Problem, match=field):
             vfx.prepare(store, {**raw, field: value})
     prepared = vfx.prepare(store, raw)
-    assert prepared["pictures"] == []
+    assert prepared["pictures"] == [] and "mediaChannel" not in prepared
+    # The input of an earlier run comes back whole: its files have to be those of a run, the rest is worked out anew.
+    assert vfx.prepare(store, {**prepared, "mediaChannel": "google_flow"}) == prepared
+    with pytest.raises(Problem):
+        vfx.prepare(store, {**prepared, "pictures": [{"path": str(FIXTURE), "seconds": None}]})
     with pytest.raises(Problem):
         references.workshop_images(store, [{"path": str(FIXTURE)}])
     target = store.exports / "agent_attachments" / "reference.png"
@@ -390,43 +386,36 @@ def test_a_submitted_picture_is_looked_for_with_the_settings_it_was_made_with(st
     assert looked == [("1:1", "1K")] and made.details["model"] == "nano-banana-3"
 
 
-@pytest.mark.parametrize("kind,credits", [("image", 1), ("video", 24), ("video", 1100)])
-def test_explicit_flow_quote_is_metered_without_an_implicit_ceiling(store, workflow, monkeypatch, kind, credits):
-    # A migrated zero used to deny any positive quote. There is no per-item
-    # ceiling, even for an amount above the old form's numeric maximum.
+@pytest.mark.parametrize("kind, credits, cap", [("image", 1, None), ("video", 24, None), ("video", 1100, None), ("video", 8, 20)])
+def test_a_quote_is_metered_and_only_the_cap_the_user_set_stops_it(store, workflow, monkeypatch, kind, credits, cap):
+    # An older version kept a ceiling of zero per item, which denied any price.
     workflow.records.put_setting(config.KEY, {"images": True, "videos": True, "creditLimit": 0})
     request = REQ if kind == "image" else editor.MediaRequest(kind, "offline", "omni", "16:9", "720p", seconds=8)
     spent = []
     workflow.spend = lambda unit, amount: spent.append((unit, amount))
+    if cap:
+        workflow.policy = lambda: {"spendCap": {"flowCredits": cap}}
+        workflow.spent = lambda: {"flowCredits": 14}
     monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": credits, "model": request.model})
 
-    def fake_click(page, project, mark):
+    def click(page, project, mark):
         mark()
         raise InterruptedError("stop before any network activity")
 
-    monkeypatch.setattr(editor, "submit", fake_click)
+    monkeypatch.setattr(editor, "submit", click)
     receipt = provider.Receipt(store, request, "offline-quote")
-    with pytest.raises(InterruptedError):
-        receipt.run_browser(None)
-    assert spent == [("flowCredits", credits)]
-    assert receipt.read()["selection"]["credits"] == credits
-
-
-def test_blocks_over_cap_before_click(store, workflow, monkeypatch):
-    workflow.policy = lambda: {"spendCap": {"flowCredits": 20}}
-    workflow.spent = lambda: {"flowCredits": 14}
-    req = editor.MediaRequest("video", "offline", "omni", "16:9", "720p", seconds=8)
-    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 8, "model": "omni"})
-    monkeypatch.setattr(editor, "submit", lambda *a: pytest.fail("over cap"))
-    receipt = provider.Receipt(store, req, "video")
-    with pytest.raises(browser.FlowError, match="over_budget"):
-        receipt.run_browser(None)
-    assert "intent" not in receipt.read()
+    if cap:
+        with pytest.raises(browser.FlowError, match="over_budget"):
+            receipt.run_browser(None)
+        assert "intent" not in receipt.read() and spent == []
+    else:
+        with pytest.raises(InterruptedError):
+            receipt.run_browser(None)
+        assert spent == [("flowCredits", credits)]
+        assert receipt.read()["selection"]["credits"] == credits
 
 
 def test_flow_jpeg_result_and_reference_without_animation_attribute(store, tmp_path):
-    from PIL import Image
-
     original = tmp_path / "pending.image"
     with Image.open(FIXTURE) as img:
         img.convert("RGB").save(original, format="JPEG")
@@ -437,45 +426,40 @@ def test_flow_jpeg_result_and_reference_without_animation_attribute(store, tmp_p
         assert decoded.size == (details["width"], details["height"])
 
 
-def test_native_veo_without_size_selector_requires_known_model_and_native_target(monkeypatch):
-    visible = set()
-    page = SimpleNamespace(get_by_role=lambda role, name: role)
-    monkeypatch.setattr(editor, "first_visible", lambda control: True if control in visible else None)
-    selections = []
-    monkeypatch.setattr(editor, "_radio", lambda page, size: selections.append(size))
-    req = editor.MediaRequest("video", "", "veo-3.1-lite", "16:9", "720p", seconds=4)
-    editor._set_resolution(page, req, req.model)
-    assert not selections
-    with pytest.raises(browser.FlowError, match="resolution_unverified"):
-        editor._set_resolution(page, req, "unknown")
-    visible.add("button")
-    with pytest.raises(browser.FlowError, match="resolution_unverified"):
-        editor._set_resolution(page, req, req.model)
-    visible.add("radio")
-    editor._set_resolution(page, req, req.model)
-    assert selections == ["720p"]
+@pytest.mark.parametrize("tier, size, code", [
+    ("4K", (4096, 4096), None), ("2K", (2048, 2048), None), ("1K", (1024, 1024), None),
+    ("4K", (2048, 2048), "unexpected_resolution"), ("1K", (256, 256), "unexpected_resolution"), ("1K", (1500, 1000), "unexpected_aspect"),
+])
+def test_a_download_must_have_the_size_and_the_shape_asked_for(tmp_path, tier, size, code):
+    path = tmp_path / "x.png"
+    Image.new("RGB", size, (90, 90, 90)).save(path)
+    request = editor.MediaRequest("image", "x", "nano-banana-3", "1:1", tier)
+    if code is None:
+        assert provider._verify(path, request)["width"] == size[0]
+    else:
+        with pytest.raises(browser.FlowError, match=code):
+            provider._verify(path, request)
 
 
-def test_refuses_thumbnail_and_wrong_aspect():
-    with pytest.raises(browser.FlowError, match="unexpected_resolution"):
-        provider._verify(ROOT / "public" / "icon.png", REQ)
-    with pytest.raises(browser.FlowError, match="unexpected_aspect"):
-        provider._verify(FIXTURE, editor.MediaRequest("image", "", "auto", "3:2", "1K"))
+def test_signing_in_opens_the_channels_and_a_failed_sign_in_does_not(store, monkeypatch):
+    def failed(stop, status):
+        raise browser.FlowError("login_timeout")
 
+    def sign_in(login) -> config.Preferences:
+        monkeypatch.setattr(browser, "login", login)
+        config._run_login(store, threading.Event(), True)
+        return config.preferences(Store(store.root))
 
-def test_first_interactive_sign_in_keeps_channels_without_a_clip_ceiling(store, monkeypatch):
-    import threading
-
-    monkeypatch.setattr(browser, "login", lambda stop, status: "masked")
-    config._run_login(store, threading.Event(), True)
-    reopened = Store(store.root)
-    prefs = config.preferences(reopened)
-    assert prefs.images and prefs.videos and "creditLimit" not in prefs.model_dump()
-    assert config.status(reopened)["configured"]
-    Records(reopened).put_setting(config.KEY, config.Preferences(images=False, videos=True, creditLimit=7).model_dump())
-    config._run_login(store, threading.Event(), True)
-    assert not config.preferences(reopened).images
-    assert "creditLimit" not in config.preferences(reopened).model_dump()
+    after = sign_in(failed)
+    assert not after.images and not after.videos
+    assert config.status(store)["state"] == "login_timeout" and not config.status(store)["configured"]
+    after = sign_in(lambda stop, status: "masked")
+    assert after.images and after.videos and "creditLimit" not in after.model_dump()
+    assert config.status(store)["configured"]
+    # Signing in again leaves what the user chose since.
+    Records(store).put_setting(config.KEY, config.Preferences(images=False, videos=True, creditLimit=7).model_dump())
+    after = sign_in(lambda stop, status: "masked")
+    assert not after.images and after.videos and "creditLimit" not in after.model_dump()
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
@@ -502,9 +486,6 @@ def test_edge_is_used_where_there_is_no_chrome(platform, tmp_path, monkeypatch):
 
 
 def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_path, monkeypatch):
-    from contextlib import contextmanager
-    import os
-
     seen = []
     root = tmp_path / "Flow Profile"
     monkeypatch.setattr(browser, "profile_root", lambda: root)
@@ -516,7 +497,6 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
             seen.append("closed")
             return 0
     def launch(args, **options):
-        from urllib.parse import parse_qs, urlsplit
         destination = urlsplit(args[-1])
         assert args[0] == "msedge.exe" and destination.scheme == "https"
         assert destination.netloc == "accounts.google.com" and destination.path == "/ServiceLogin"
@@ -526,7 +506,7 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
         assert not options.get("shell")
         seen.append("native")
         return Process()
-    @contextmanager
+    @contextlib.contextmanager
     def reopen():
         assert seen == ["native", "login_window", "closed", "reopening"]
         assert not browser._native_open(root) and (root / "msedge").is_dir()
@@ -539,8 +519,6 @@ def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_
 
 
 def test_restart_never_opens_another_window_or_reads_login_storage(store, tmp_path, monkeypatch):
-    import os
-    import threading
     marker = tmp_path / "login.pid"
     marker.write_text(str(os.getpid()), encoding="ascii")
     monkeypatch.setattr(browser.subprocess, "Popen", lambda *a, **kw: pytest.fail("unexpected new browser"))
@@ -560,19 +538,6 @@ def test_restart_never_opens_another_window_or_reads_login_storage(store, tmp_pa
     assert calls == [{"interactive": True, "resume": True}]
 
 
-def test_failed_login_does_not_change_global_channels(store, monkeypatch):
-    import threading
-
-    def failed(stop, status):
-        raise browser.FlowError("login_timeout")
-
-    monkeypatch.setattr(browser, "login", failed)
-    config._run_login(store, threading.Event(), True)
-    assert not config.preferences(store).images and not config.preferences(store).videos
-    assert config.status(store)["state"] == "login_timeout"
-    assert not config.status(store)["configured"]
-
-
 def test_a_stated_generation_failure_is_told_and_the_next_try_submits_again(store, workflow, flow_draws, monkeypatch):
     def refused(page, expected, req, path, *a, **k):
         raise browser.FlowError("generation_failed")
@@ -584,70 +549,13 @@ def test_a_stated_generation_failure_is_told_and_the_next_try_submits_again(stor
         assert flow_draws.submitted == number
 
 
-@pytest.fixture
-def codex_session(workflow, tmp_path, monkeypatch):
-    """Runs a stand-in for Codex that prints `events`, leaves `picture` and ends with the code `ending`. Returns its calls."""
-    from core_daemon.flow_media import codex
-
-    thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
-    script, runs, home = tmp_path / "codex.py", tmp_path / "runs", tmp_path / "home"
-    (home / "generated_images" / thread).mkdir(parents=True)
-    runs.write_text("")
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
-    workflow.new_dir = lambda: tmp_path  # as for an agent of a workshop, which gets the same folder every time
-
-    def set_up(events, picture=None, ending="sys.exit(0)"):
-        events = [{"type": "thread.started", "thread_id": thread}, *events]
-        script.write_text(f"""import json, os, pathlib, sys
-sys.stdin.read()
-open({str(runs)!r}, "a").write("x")
-if {picture!r} is not None:
-    pathlib.Path({str(home / "generated_images" / thread / "drawn.png")!r}).write_bytes({picture!r})
-for event in {events!r}:
-    print(json.dumps(event), flush=True)
-{ending}
-""", encoding="utf-8")
-        return runs
-
-    return set_up
-
-
-DREW = {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}
-ENDED = {"type": "turn.completed"}
-
-
-@pytest.mark.parametrize("events, picture, ending", [
-    ([], None, "sys.exit(1)"),  # no login, no quota
-    ([DREW], None, "sys.exit(1)"),
-    ([], None, "os.kill(os.getpid(), 9)"),
-    ([ENDED], None, "sys.exit(0)"),  # it answered without a picture
-    ([DREW, ENDED], None, "sys.exit(0)"),
-    ([DREW, ENDED], b"cut off", "sys.exit(0)"),
-])
-def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, codex_session, events, picture, ending):
-    from core_daemon.flow_media import codex
-
-    runs = codex_session(events, picture, ending)
-    for number in (1, 2):
-        with pytest.raises(Problem) as failed:
-            codex.picture(workflow, "a crack", ())
-        assert failed.value.code in ("CODEX_VFX_IMAGE", "MEDIA_REFERENCE") and len(runs.read_text()) == number
-    codex_session([DREW, ENDED], FIXTURE.read_bytes())
-    assert codex.picture(workflow, "a crack", ()).is_file()
-
-
-def test_a_full_disk_is_not_called_an_unusable_picture(workflow, codex_session, monkeypatch):
-    from core_daemon.flow_media import codex
-
-    codex_session([DREW, ENDED], FIXTURE.read_bytes())
-
+def test_a_full_disk_is_not_called_an_unusable_picture(store, monkeypatch):
     def full(path, data):
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(references, "archive_once", full)
     with pytest.raises(OSError, match="No space left"):
-        codex.picture(workflow, "a crack", ())
+        references.clean_image(store, FIXTURE, **references.GENERATED)
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):
@@ -694,8 +602,6 @@ def test_only_messages_of_the_platform_count_as_a_refusal(nodes, blocked):
 
 
 def test_login_pid_marker_detects_pid_reuse_and_cleans_stale_file(tmp_path, monkeypatch):
-    import os
-
     marker = tmp_path / "login.pid"
     pid = os.getpid()
     real_stamp = browser._process_start_time(pid)
@@ -724,112 +630,32 @@ def test_prune_standalone_receipts_keeps_the_recent_ones(store):
     records = Records(store)
     records.put_setting(config.KEY, config.Preferences().model_dump())
 
-    now = 1_800_000_000.0
-    old_ready = "google-flow:" + "a" * 64
-    recent_ready = "google-flow:" + "b" * 64
-    excess_ready = "google-flow:" + "c" * 64
-    old_intent = "google-flow:" + "e" * 64
+    now, day = 1_800_000_000.0, 86400
 
-    for key, payload in (
-        (old_ready, {"status": "ready", "updatedAt": now - 10 * 86400}),
-        (recent_ready, {"status": "ready", "updatedAt": now - 60}),
-        (excess_ready, {"status": "ready", "updatedAt": now - 120}),
-        (old_intent, {"status": "intent", "intent": now - 30 * 86400, "updatedAt": now - 30 * 86400}),
-    ):
-        records.put_setting(key, payload)
-        folder = store.root / "generated_media" / "google_flow" / key.split(":")[1]
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "source.image").write_bytes(b"data")
+    def folder(key: str) -> Path:
+        return store.root / "generated_media" / "google_flow" / key.split(":")[1]
 
-    removed = provider.prune_standalone_receipts(store, max_age_seconds=7 * 86400, keep_latest=1, now=now)
-    assert removed == 3
-    assert records.get_setting(old_ready) is None
-    assert records.get_setting(excess_ready) is None
-    assert not (store.root / "generated_media" / "google_flow" / ("a" * 64)).exists()
-    assert not (store.root / "generated_media" / "google_flow" / ("c" * 64)).exists()
-    assert records.get_setting(old_intent) is None, "nobody comes back for a request of last month"
-    # The newest receipt and unrelated settings are untouched.
-    assert records.get_setting(recent_ready)["status"] == "ready"
-    assert (store.root / "generated_media" / "google_flow" / ("b" * 64) / "source.image").is_file()
+    def add(letter: str, status: str, age: float) -> str:
+        key = "google-flow:" + letter * 64
+        records.put_setting(key, {"status": status, "updatedAt": now - age, **({} if status == "ready" else {"intent": now - age})})
+        folder(key).mkdir(parents=True)
+        (folder(key) / "source.image").write_bytes(b"data")
+        return key
+
+    recent = add("b", "ready", 60)
+    # Nobody comes back for a request of last month either.
+    gone = [add("a", "ready", 10 * day), add("c", "ready", 120), add("e", "intent", 30 * day)]
+    assert provider.prune_standalone_receipts(store, max_age_seconds=7 * day, keep_latest=1, now=now) == 3
+    for key in gone:
+        assert records.get_setting(key) is None and not folder(key).exists()
+    assert records.get_setting(recent)["status"] == "ready" and (folder(recent) / "source.image").is_file()
     assert records.get_setting(config.KEY) is not None
 
 
-def test_diagnose_flow_offline_report_has_no_secrets(store):
-    import scripts.diagnose_flow as diag
-
-    report = diag.collect_report(store, live=False)
-    assert "browser" in report and "playwright" in report and "routing" in report
-    assert report["routing"]["imageSource"] == "auto"
-    assert report["routing"]["imageSourceError"] is None
-    assert report["playwright"]["ok"] is True
-
-    # Missing explicit BYOK provider is reported cleanly instead of crashing diagnostics.
-    Records(store).put_setting(config.KEY, config.Preferences(imageSource="missing_byok").model_dump())
-    degraded = diag.collect_report(store, live=False)
-    assert degraded["routing"]["activeImageProvider"] is None
-    assert degraded["routing"]["imageSourceError"] == "MEDIA_SOURCE"
-
-
-@pytest.mark.parametrize("chosen,size,model,resolution", [
-    ("auto", "2048x2048", "nano-banana-3", "max"),
-    ("nano-banana-3", "2048x2048", "nano-banana-3", "max"),
-    ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
-    ("auto", "1024x1024", "auto", "1K"),
-])
-def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
-    sent = []
-    monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
-    monkeypatch.setattr(provider, "generate", lambda store, req, task: sent.append(req) or "art")
-    assert provider.image(Store(tmp_path), "a lantern", size=size) == "art"
-    assert (sent[0].model, sent[0].resolution) == (model, resolution)
-
-
-class _Option:
-    def __init__(self, label, visible=True):
-        self.label, self.visible = label, visible
-
-    def get_attribute(self, name):
-        return self.label if name == "aria-label" else None
-
-    def inner_text(self):
-        return self.label
-
-    def is_visible(self):
-        return self.visible
-
-
-def test_the_highest_native_tier_is_chosen_and_upscales_are_not_native():
-    def options(*labels):
-        return SimpleNamespace(all=lambda: [_Option(x) if isinstance(x, str) else x for x in labels])
-
-    assert editor._highest_tier(options("1K", "2K", "4K")) == "4K"
-    assert editor._highest_tier(options("1K", "2K", "4K Upscale")) == "2K"
-    assert editor._highest_tier(options("1K", _Option("4K", visible=False), "2K")) == "2K"
-    assert editor._highest_tier(options("720p")) is None
-
-
-@pytest.mark.parametrize("tier,side,ok", [("4K", 4096, True), ("4K", 2048, False), ("2K", 2048, True), ("1K", 1024, True)])
-def test_a_download_must_reach_its_tier(tmp_path, tier, side, ok):
-    from PIL import Image
-
-    path = tmp_path / "x.png"
-    Image.new("RGB", (side, side), (90, 90, 90)).save(path)
-    req = editor.MediaRequest("image", "x", "nano-banana-3", "1:1", tier)
-    if ok:
-        assert provider._verify(path, req)["width"] == side
-    else:
-        with pytest.raises(editor.FlowError):
-            provider._verify(path, req)
-
-
-def test_a_generated_picture_keeps_its_size_but_a_reference_is_reduced(tmp_path):
-    from PIL import Image
-
-    big = tmp_path / "big.png"
-    Image.new("RGB", (4096, 4096), (10, 120, 200)).save(big)
-    store = Store(tmp_path / "store")
-    with Image.open(references.clean_image(store, big, **references.GENERATED)) as kept:
-        assert kept.size == (4096, 4096)
-    with Image.open(references.clean_image(store, big)) as reduced:
-        assert reduced.size == (2048, 2048)
-
+def test_the_report_for_support_holds_no_account(store):
+    records = Records(store)
+    config._write_login(records, "ready", "person@example.test")
+    records.put_setting(config.KEY, config.Preferences(imageSource="missing_byok").model_dump())
+    report = diagnose_flow.collect_report(store, live=False)
+    assert report["routing"]["imageSourceError"] == "MEDIA_SOURCE"
+    assert "person@example.test" not in json.dumps(report, ensure_ascii=False, default=str)

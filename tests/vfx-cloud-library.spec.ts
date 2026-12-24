@@ -87,23 +87,22 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
   await expect(page.getByText("当前离线，这个预设还没有下载到本机")).toBeVisible();
   expect(await items(page)).toHaveLength(1);
 
-  // Engine export of the placed effect: every engine with a player gives a package. The page is signed in here, the daemon behind it is
+  // Engine export of the placed effect. The page is signed in here, the daemon behind it is
   // not, so it gets the design without the preset it came from (what a preset costs to export: test_paid_export.py).
   await page.route("**/production/vfx/native/*", (route) => {
     const { item: { assetId: _asset, originPreset: _origin, ...item }, ...body } = route.request().postDataJSON() as { item: Record<string, unknown> };
     return route.continue({ postData: JSON.stringify({ ...body, item }) });
   });
-  const format = page.getByLabel("特效交付格式");
-  await expect(format.locator('option[value="godot"]')).toHaveCount(1);
-  const engines = (await format.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))).filter((v) => v !== "source");
-  for (const name of engines) {
-    await format.selectOption(name);
-    const request = page.waitForRequest("**/production/vfx/native/" + name);
-    const pack = page.waitForEvent("download", { timeout: SLOW });
-    await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
-    expect((await request).postDataJSON().item.graph).toEqual(design("shield"));
-    expect((await pack).suggestedFilename()).toMatch(new RegExp(`^AssetStudio-${name}-.+\\.zip$`));
-  }
+  await page.getByLabel("特效交付格式").selectOption("unity");
+  const request = page.waitForRequest("**/production/vfx/native/unity");
+  const pack = page.waitForEvent("download", { timeout: SLOW });
+  await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
+  expect((await request).postDataJSON().item.graph).toEqual(design("shield"));
+  expect((await pack).suggestedFilename()).toMatch(/^AssetStudio-unity-.+\.zip$/);
+
+  // What needs a commercial licence leads to the plans, not to the official drops.
+  await library.getByRole("button", { name: "需要商业授权" }).click();
+  await expect(page.locator(".sw-window")).toHaveAttribute("data-pane", "plans");
   expect(errors).toEqual([]);
 });
 
@@ -159,4 +158,44 @@ test("离线时说明哪些预设还能用", async ({ page }) => {
   await expect(page.getByLabel("特效资产库").getByRole("button", { name: "重试", exact: true }).first()).toBeVisible();
   await tile(page, "已下载护盾").click();
   await expect(page.getByRole("button", { name: "选中轨道 已下载护盾", exact: true })).toBeVisible({ timeout: SLOW });
+});
+
+test("付费预设按引用到达应用：设计由应用用自己的会话取，取不到的在场景里标出原因", async ({ page }) => {
+  await serveCatalogue(page, {
+    signedIn: true,
+    presets: [
+      { slug: "free_shield", name: "免费护盾", state: "download" },
+      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 },
+    ],
+  });
+  await page.route("**/preset-test", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html></html>" }));
+  await page.goto("/preset-test");
+  const result = await page.evaluate(async () => {
+    const { withPresetDesigns } = await import("/src/vfxPresets.ts");
+    const byReference = { type: "item.add", assetId: "vfx.free_shield", originPreset: "vfx.free_shield", preset: { name: "n" }, x: 1 };
+    const added = (await withPresetDesigns(byReference)) as { vfx?: unknown; x?: number };
+    const kept = await withPresetDesigns({ type: "item.add", assetId: "fx-own", vfx: { version: 1, layers: [] }, preset: { name: "own" } });
+    let refused = "";
+    await withPresetDesigns({ ...byReference, originPreset: "vfx.paid_shield" }).catch((e: { code?: string }) => (refused = String(e.code)));
+    const loaded = (await withPresetDesigns({
+      type: "scene.load", name: "s",
+      scene: { name: "s", items: [
+        { id: "a", assetId: "vfx.free_shield", originPreset: "vfx.free_shield" },
+        { id: "b", assetId: "vfx.paid_shield", originPreset: "vfx.paid_shield" },
+        { id: "c", assetId: "fx-own", vfx: { version: 1, layers: [] } },
+        { id: "d", assetId: "vfx.paid_shield", originPreset: "vfx.paid_shield", vfx: null, unavailable: { code: "ONLINE_REQUIRED", detail: "x", assetId: "vfx.paid_shield" } },
+      ] },
+    })) as { scene: { items: Array<Record<string, unknown>> } };
+    return { added, kept, refused, items: loaded.scene.items };
+  });
+  expect(result.added.vfx).toEqual(design("shield"));
+  expect(result.added.x).toBe(1);
+  expect(result.kept).toEqual({ type: "item.add", assetId: "fx-own", vfx: { version: 1, layers: [] }, preset: { name: "own" } });
+  expect(result.refused).toBe("NOT_ENTITLED");
+  const [a, b, c, d] = result.items;
+  expect(a.vfx).toEqual(design("shield"));
+  expect(b.vfx).toBeNull();
+  expect(b.unavailable).toMatchObject({ code: "NOT_ENTITLED", assetId: "vfx.paid_shield", price: 10 });
+  expect(c.vfx).toEqual({ version: 1, layers: [] });
+  expect(d.unavailable).toMatchObject({ code: "ONLINE_REQUIRED" });
 });

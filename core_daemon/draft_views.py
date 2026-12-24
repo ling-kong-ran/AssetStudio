@@ -1,26 +1,17 @@
-"""Offline, orthographic Y-up GLB review images. No GPU or Blender required."""
+"""Pixel coverage, colour and texture sampling for the offline GLB renderers. No GPU or Blender required."""
 from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor
+from .motion_edit import _get_buffer_bytes
 
 
 _SIZE = 768
-# First camera is at the positive end of the depth axis. Its opposite
-# shares the same rays, with one image axis reversed after depth testing.
-# (near, far, screen-right axis/sign, screen-down axis/sign, depth, flip)
-_PAIRS = (
-    ("front", "back", 0, 1, 1, -1, 2, 1),
-    ("right", "left", 2, -1, 1, -1, 0, 1),
-    ("top", "bottom", 0, 1, 2, 1, 1, 0),
-)
 
 
 @dataclass
@@ -34,7 +25,6 @@ class _Primitive:
     sampler: dict
     alpha_mode: str
     cutoff: float
-    plain: bool
 
 
 def _matrix(node):
@@ -73,73 +63,6 @@ def _texture(doc, index, *, max_side=None):
         return np.asarray(im.convert("RGBA"))
 
 
-def _primitives(path):
-    doc = _load_glb(path)
-    gltf = doc.gltf
-    nodes = gltf.get("nodes", [])
-    images = {}
-
-    def visit(index, parent, ancestors):
-        if index in ancestors or not 0 <= index < len(nodes):
-            raise ValueError("Invalid GLB node hierarchy")
-        node = nodes[index]
-        world = parent @ _matrix(node)
-        for child in node.get("children", []):
-            yield from visit(child, world, ancestors | {index})
-        if "mesh" not in node:
-            return
-        for prim in gltf["meshes"][node["mesh"]]["primitives"]:
-            if prim.get("mode", 4) != 4:
-                continue
-            attr = prim["attributes"]
-            pos = _read_accessor(doc, attr["POSITION"], "VEC3")
-            points = pos @ world[:3, :3].T + world[:3, 3]
-            if "indices" in prim:
-                indices = _read_accessor(doc, prim["indices"], "SCALAR").astype(np.int32)
-            else:
-                indices = np.arange(len(pos), dtype=np.int32)
-            if indices.min() < 0 or indices.max() >= len(points):
-                raise ValueError("Draft triangle index outside vertex array")
-            mat = gltf["materials"][prim["material"]] if "material" in prim else {}
-            pbr = mat.get("pbrMetallicRoughness", {})
-            factor = np.asarray(pbr.get("baseColorFactor", [1, 1, 1, 1]), dtype=np.float32)
-            color = uv = image = None
-            sampler = {}
-            if "COLOR_0" in attr:
-                color = _read_accessor(doc, attr["COLOR_0"]).astype(np.float32)
-                if len(color) != len(points) or color.ndim != 2 or color.shape[1] not in (3, 4):
-                    raise ValueError("Invalid draft vertex colors")
-            if "baseColorTexture" in pbr:
-                info = pbr["baseColorTexture"]
-                tex = gltf["textures"][info["index"]]
-                transform = info.get("extensions", {}).get("KHR_texture_transform", {})
-                coord = transform.get("texCoord", info.get("texCoord", 0))
-                uv = _read_accessor(doc, attr[f"TEXCOORD_{coord}"], "VEC2")
-                if len(uv) != len(points):
-                    raise ValueError("Invalid draft UV count")
-                if transform:
-                    r = transform.get("rotation", 0.)
-                    c, s = np.cos(r), np.sin(r)
-                    uv = uv*transform.get("scale", [1, 1]) @ [[c, s], [-s, c]] + transform.get("offset", [0, 0])
-                if "sampler" in tex:
-                    sampler = gltf["samplers"][tex["sampler"]]
-                source = tex["source"]
-                if source not in images:
-                    images[source] = _texture(doc, source)
-                image = images[source]
-            yield _Primitive(points, indices.reshape(-1, 3), factor, color, uv, image, sampler,
-                             mat.get("alphaMode", "OPAQUE"), mat.get("alphaCutoff", .5),
-                             color is None and image is None and "baseColorFactor" not in pbr)
-
-    if gltf.get("scenes"):
-        roots = gltf["scenes"][gltf.get("scene", 0)].get("nodes", [])
-    else:
-        children = {child for node in nodes for child in node.get("children", [])}
-        roots = [i for i in range(len(nodes)) if i not in children]
-    for index in roots:
-        yield from visit(index, np.eye(4), set())
-
-
 def _wrap(index, size, mode):
     if mode == 33071:
         return np.clip(index, 0, size-1)
@@ -166,7 +89,7 @@ def _sample(prim, uv):
             + ((1-dx)*prim.image[y1, x0] + dx*prim.image[y1, x1])*dy)/255
 
 
-def _colors(prim, tri, weights, depth):
+def _colors(prim, tri, weights):
     rgba = np.broadcast_to(prim.factor, (len(tri), 4)).copy()
     if prim.colors is not None:
         rgba[:, :prim.colors.shape[1]] *= np.einsum("ij,ijk->ik", weights, prim.colors[tri])
@@ -176,12 +99,6 @@ def _colors(prim, tri, weights, depth):
         rgb = samples[:, :3]
         samples[:, :3] = np.where(rgb <= .04045, rgb/12.92, ((rgb+.055)/1.055)**2.4)
         rgba *= samples
-    if prim.plain:
-        # A material-free mesh would otherwise render as a solid white mask.
-        a, b, c = prim.points[tri].transpose(1, 0, 2)
-        normal = np.cross(b-a, c-a)
-        lighting = np.abs(normal[:, depth])/np.maximum(np.linalg.norm(normal, axis=1), 1e-12)
-        rgba[:, :3] *= (.24+.58*lighting[:, None])
     if prim.alpha_mode == "OPAQUE":
         rgba[:, 3] = 1
     elif prim.alpha_mode == "MASK":
@@ -221,47 +138,3 @@ def _pixels(screen, triangles):
             if hit.any():
                 yield (y[hit]*_SIZE+x[hit], tri[ids[hit]],
                        np.column_stack((1-u[hit]-v[hit], u[hit], v[hit])))
-
-
-def _render_pair(primitives, center, scale, u, su, v, sv, depth):
-    total = _SIZE*_SIZE
-    closest = np.full(total, -np.inf)
-    farthest = np.full(total, np.inf)
-    front = np.zeros((total, 4), dtype=np.uint8)
-    back = np.zeros_like(front)
-    for prim in primitives:
-        screen = ((prim.points[:, [u, v]]-center[[u, v]])*[su*scale, sv*scale] + (_SIZE-1)/2)
-        for pixels, tri, weights in _pixels(screen, prim.indices):
-            z = np.einsum("ij,ij->i", weights, prim.points[:, depth][tri])
-            rgb = _colors(prim, tri, weights, depth)
-            if prim.alpha_mode != "OPAQUE":
-                visible = rgb[:, 3] > 0
-                pixels, z, rgb = pixels[visible], z[visible], rgb[visible]
-            np.maximum.at(closest, pixels, z)
-            np.minimum.at(farthest, pixels, z)
-            near, far = z == closest[pixels], z == farthest[pixels]
-            front[pixels[near]] = rgb[near]
-            back[pixels[far]] = rgb[far]
-    return front.reshape(_SIZE, _SIZE, 4), back.reshape(_SIZE, _SIZE, 4)
-
-
-def render_draft_views(glb_path: Path, output_dir: Path) -> dict[str, str]:
-    """Render the default static scene at a common pixel scale in all six views."""
-    primitives = list(_primitives(Path(glb_path)))
-    if not primitives:
-        raise ValueError("GLB contains no triangle meshes in the default scene")
-    lo = np.min([p.points.min(axis=0) for p in primitives], axis=0)
-    hi = np.max([p.points.max(axis=0) for p in primitives], axis=0)
-    span = float((hi-lo).max())
-    if not np.isfinite(span) or span <= 0:
-        raise ValueError("Invalid GLB dimensions")
-    root = Path(output_dir).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    result = {}
-    for near, far, u, su, v, sv, depth, flip in _PAIRS:
-        a, b = _render_pair(primitives, (hi+lo)/2, _SIZE*.9/span, u, su, v, sv, depth)
-        for name, image in ((near, a), (far, np.flip(b, axis=flip))):
-            path = root/f"{name}.png"
-            Image.fromarray(image).save(path, compress_level=3)
-            result[name] = str(path)
-    return {name: result[name] for name in ("front", "right", "top", "back", "left", "bottom")}

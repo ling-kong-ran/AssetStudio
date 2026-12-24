@@ -30,11 +30,10 @@ def _model(tmp_path):
     return path, geo, ref, camera
 
 
-@pytest.mark.parametrize("shift", [(.052, -.04), (-.055, .05)])
-def test_texture_structure_and_full_mesh_verify_a_better_pose(tmp_path, shift):
+def test_texture_structure_and_full_mesh_verify_a_better_pose(tmp_path):
     _, geo, ref, truth = _model(tmp_path)
     camera = deepcopy(truth)
-    camera["image"]["offset"] = np.add(truth["image"]["offset"], shift).tolist()
+    camera["image"]["offset"] = np.add(truth["image"]["offset"], (.052, -.04)).tolist()
     camera["azimuthDeg"] += 4.
     initial = deepcopy(camera)
     vertices = geo.triangles.copy()

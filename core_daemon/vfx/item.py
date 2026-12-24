@@ -6,10 +6,11 @@ import copy
 from typing import Any
 
 from .. import planner, scenes
+from ..formats import HEX
 from ..i18n import tr
 from ..store import Problem
 from .api import checked
-from .schema import HEX, phase_of
+from .schema import phase_of
 
 SOURCE = ("name", "category", "color", "tags", "description", "graph")
 # Where it came from, which decides whether it may leave the app.

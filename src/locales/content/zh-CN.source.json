@@ -1,24 +1,4 @@
 {
-  "5 列 × 4 层科技蓝图树": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
-    ]
-  },
-  "6 扇区武器轮盘 + 8 扇区建造轮盘 + 顶部指南针与底部极简 HUD": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
-    ]
-  },
-  "6 标签导航 + 左侧装备槽 + 快捷轮盘 + 6×5 负重网格 + 底部五维状态条": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
-    ]
-  },
-  "Agent IK 关键帧编排": {
-    "sources": [
-      "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
-    ]
-  },
   "Anthropic 对话渠道": {
     "sources": [
       "core_daemon/ai/channels._LEGACY_META.name"
@@ -74,11 +54,6 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
     ]
   },
-  "HUD 交互": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.category"
-    ]
-  },
   "OpenAI / 兼容接口": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
@@ -112,16 +87,6 @@
   "OpenRouter 聚合": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "《末日生存》全套 4 联画板": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
-    ]
-  },
-  "一次在无限画布平铺 4 张 16:9 矢量稿：装备背包 + 武器/建造双轮盘 + 5×4 科技树 + 极简战斗 HUD": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
     ]
   },
   "中道具": {
@@ -274,11 +239,6 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
     ]
   },
-  "完整系统": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.category"
-    ]
-  },
   "宽厚比例": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
@@ -354,19 +314,9 @@
       "core_daemon/commercial.PRICING_PLANS.ctaLabel"
     ]
   },
-  "成长系统": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.category"
-    ]
-  },
   "战斗特效": {
     "sources": [
       "src/library.ts"
-    ]
-  },
-  "战术武器 & 建造双轮盘": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
     ]
   },
   "打回重做": {
@@ -399,11 +349,6 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
-  "星际极简 · Clean Sci-Fi": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.name"
-    ]
-  },
   "智能对话与导演": {
     "sources": [
       "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
@@ -412,21 +357,6 @@
   "智谱 GLM": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "暗夜深空底 + 电光青/霓虹品红扫描描边 + 等宽战术读数": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.desc"
-    ]
-  },
-  "暗黑奇幻 · Dark Fantasy": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.name"
-    ]
-  },
-  "末日废土 · Tactical Slate": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.name"
     ]
   },
   "本地无需密钥": {
@@ -470,14 +400,14 @@
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
-  "核心界面": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.category"
-    ]
-  },
   "植物类": {
     "sources": [
       "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "模型设计，程序求解身体": {
+    "sources": [
+      "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
     ]
   },
   "武器": {
@@ -495,11 +425,6 @@
       "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
-  "毛玻璃装备与 6×5 背包": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
-    ]
-  },
   "永久免费": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.billing"
@@ -510,16 +435,6 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
-  "深海钛灰 + 冰蓝高亮胶囊 + 极细航空级网格系统": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.desc"
-    ]
-  },
-  "深石板蓝灰毛玻璃 + 1px 极细边框 + 米白高亮激活胶囊（《末日重启》风格）": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.desc"
-    ]
-  },
   "环境特效": {
     "sources": [
       "src/library.ts"
@@ -528,11 +443,6 @@
   "生图 MCP": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
-    ]
-  },
-  "生存 / 武器 / 农业 / 医疗 / 工具 5 分类 4 阶科技解锁矩阵": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
     ]
   },
   "用于 3D 截图质量审阅、参考图风格解析与多模态辅助": {
@@ -563,11 +473,6 @@
   "确认并继续": {
     "sources": [
       "core_daemon/mcp_review.DEFAULT_OPTIONS"
-    ]
-  },
-  "第一人称极简战斗 HUD": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
     ]
   },
   "粗糙度微调": {
@@ -640,11 +545,6 @@
       "core_daemon/data/game_budgets.json categories.label"
     ]
   },
-  "赛博霓虹 · Cyber HUD": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.name"
-    ]
-  },
   "躯干": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
@@ -670,11 +570,6 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
-  "配方筛选列表 + 材料需求进度 + 数量步进与制作 CTA 按钮": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
-    ]
-  },
   "金属度微调": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
@@ -685,19 +580,9 @@
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
-  "随身制作与配方台": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.name"
-    ]
-  },
   "面": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.unit"
-    ]
-  },
-  "顶部罗盘 + 任务卡 + 辐射告警 + 准星 + 5 格快捷栏 + 弹药与键位": {
-    "sources": [
-      "core_daemon/ui_vector.UI_TEMPLATES.desc"
     ]
   },
   "颈部 (Neck)": {
@@ -718,11 +603,6 @@
   "高度比例": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
-    ]
-  },
-  "黑曜石暗底 + 圣金徽章描边 + 羊皮暖白高级史诗排版": {
-    "sources": [
-      "core_daemon/ui_vector.UI_THEMES.desc"
     ]
   }
 }

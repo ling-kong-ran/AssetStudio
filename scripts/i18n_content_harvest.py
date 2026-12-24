@@ -55,7 +55,6 @@ def harvest() -> None:
         mcp_review,
         model_library,
         motion_edit,
-        ui_vector,
     )
     from core_daemon.ai import channels
 
@@ -65,9 +64,6 @@ def harvest() -> None:
     add("model_library.MODEL_GROUPS", list(model_library.MODEL_GROUPS))
     fields("model_library.PBR_VARIANT_PARAM_SCHEMA", model_library.PBR_VARIANT_PARAM_SCHEMA, "label", "unit")
 
-    # UI kit templates and themes
-    fields("ui_vector.UI_TEMPLATES", ui_vector.UI_TEMPLATES, "name", "category", "desc")
-    fields("ui_vector.UI_THEMES", ui_vector.UI_THEMES, "name", "desc")
 
     # Pricing and credit packs (official drops are cloud presets with their own translations)
     fields("commercial.PRICING_PLANS", commercial.PRICING_PLANS, "name", "badge", "description", "billing", "ctaLabel", "highlights")

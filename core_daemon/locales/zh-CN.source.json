@@ -110,12 +110,6 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "48 kHz 标准化母带音频与前后读数": {
-    "text": "48 kHz 标准化母带音频与前后读数",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "AI 密钥配置文件格式无效": {
     "text": "AI 密钥配置文件格式无效",
     "files": [
@@ -164,12 +158,6 @@
       "core_daemon/agent_cli.py"
     ]
   },
-  "Agent IK 关键帧编排": {
-    "text": "Agent IK 关键帧编排",
-    "files": [
-      "core_daemon/motion_t2m.py"
-    ]
-  },
   "Agent 会话 · {label}": {
     "text": "Agent 会话 · {label}",
     "params": [
@@ -185,26 +173,8 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
-  "Agent 修改选中的动作，再逐帧体检": {
-    "text": "Agent 修改选中的动作，再逐帧体检",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
   "Agent 修改选中的特效，再检查方案是否完整": {
     "text": "Agent 修改选中的特效，再检查方案是否完整",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
-  "Agent 修改选中的画板，再检查能否导出到各引擎": {
-    "text": "Agent 修改选中的画板，再检查能否导出到各引擎",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
-  "Agent 修改选中的音效，再检测响度和杂音": {
-    "text": "Agent 修改选中的音效，再检测响度和杂音",
     "files": [
       "core_daemon/workflow/graphs/workshops.py"
     ]
@@ -306,20 +276,14 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "Agent 用动作工坊的工具做一段新动作，再逐帧体检": {
-    "text": "Agent 用动作工坊的工具做一段新动作，再逐帧体检",
+  "Agent 用动作工坊的工具绑骨、套动作、打包和导出，再逐帧体检": {
+    "text": "Agent 用动作工坊的工具绑骨、套动作、打包和导出，再逐帧体检",
     "files": [
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
-  "Agent 用音效工坊的工具合成新音效，再检测响度和杂音": {
-    "text": "Agent 用音效工坊的工具合成新音效，再检测响度和杂音",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
-  "Agent 设计新的画板，再检查能否导出到各引擎": {
-    "text": "Agent 设计新的画板，再检查能否导出到各引擎",
+  "Agent 用工具镜像、裁剪、套用或导出选中的动作，再逐帧体检": {
+    "text": "Agent 用工具镜像、裁剪、套用或导出选中的动作，再逐帧体检",
     "files": [
       "core_daemon/workflow/graphs/workshops.py"
     ]
@@ -442,15 +406,6 @@
     ],
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "Codex 贴图尚未生成：{reason}": {
-    "text": "Codex 贴图尚未生成：{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/flow_media/codex.py"
     ]
   },
   "Epic 没有公开、可靠的版本查询接口（GitHub 仓库需账号授权，文档站为动态页面且不含补丁号），请在 Epic Games Launcher 的「库 → 引擎版本」中查看并更新": {
@@ -784,12 +739,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "GPT Image · 正在生成独立的材质贴图": {
-    "text": "GPT Image · 正在生成独立的材质贴图",
-    "files": [
-      "core_daemon/flow_media/codex.py"
-    ]
-  },
   "GVHMR 目录缺少 infer.py 或 adapter.json": {
     "text": "GVHMR 目录缺少 infer.py 或 adapter.json",
     "files": [
@@ -824,6 +773,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "Godot 4.4 以上 · 实例化这个文件夹里的 {scene}。": {
+    "text": "Godot 4.4 以上 · 实例化这个文件夹里的 {scene}。",
+    "params": [
+      "scene"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。": {
     "text": "Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。",
     "params": [
@@ -831,6 +789,27 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "Godot 4.8 以上 · 把 {asset} 放进 {players} 的 {stream}，然后调用 {play}。": {
+    "text": "Godot 4.8 以上 · 把 {asset} 放进 {players} 的 {stream}，然后调用 {play}。",
+    "params": [
+      "asset",
+      "play",
+      "players",
+      "stream"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "Godot 4.8 以上 · 每个画板是一个场景，放进 CanvasLayer 或任何 Control 里就能用。画面按设计时的比例缩放，根节点的 {scaled} 可以关掉它。": {
+    "text": "Godot 4.8 以上 · 每个画板是一个场景，放进 CanvasLayer 或任何 Control 里就能用。画面按设计时的比例缩放，根节点的 {scaled} 可以关掉它。",
+    "params": [
+      "scaled"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "Godot 4：直接读取 GLB 与 ORM 贴图（OpenGL +Y 法线），导入时保留原始切线即可。": {
@@ -849,6 +828,12 @@
     "text": "Godot 使用基础灯光。请在编辑器中首次导入 project.godot 后按 F5 播放。",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "Godot 只有整像素的字号和字距，已取最近的整数，文字会略宽或略窄": {
+    "text": "Godot 只有整像素的字号和字距，已取最近的整数，文字会略宽或略窄",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "Godot 官方未提供 {host}/{arch} 的便携包": {
@@ -871,6 +856,12 @@
     "text": "Godot 没能生成角色的状态机",
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "Godot 让每个部分各自变淡，重叠的地方会透出下面的部分": {
+    "text": "Godot 让每个部分各自变淡，重叠的地方会透出下面的部分",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "Google Flow · {model} · {size} · 1 × {credits} 点": {
@@ -936,6 +927,12 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "JSON 导出的是整份文档，不选画板、尺寸和语言": {
+    "text": "JSON 导出的是整份文档，不选画板、尺寸和语言",
+    "files": [
+      "core_daemon/ui_vector.py"
     ]
   },
   "LLM 接口返回 HTTP {code}：{body}": {
@@ -1088,6 +1085,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "OGG 编码失败：{reason}": {
+    "text": "OGG 编码失败：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/sound_design/library.py"
+    ]
+  },
   "Open project.godot in Godot 4 and run the main scene. Drag to orbit and scroll to change distance.\nFor a game, keep asset.tscn, asset.gd, colliders.json and all three GLBs together. Instance asset.tscn.\nThe script reads the raw .glb and .json files at runtime. Include these raw files when exporting a game.\nAutomatic LOD uses camera distance divided by the longest side. Override distance_in_lengths in the inspector\nor disable automatic_lod and call set_lod(0), set_lod(1) or set_lod(2).\nCollision shapes approximate each original mesh by one convex hull. Disable collisions for a custom body.\nFor other engines import lod0.glb, lod1.glb and lod2.glb separately. Collider points are node-local glTF\ncoordinates in metres, with world matrices in column-major order. Preserve the original pivots.\njoints.json lists the moving parts in glTF world coordinates (+Y up, metres, degrees, right-hand rule).\nOn load asset.gd parents each part under its joint parent and keeps its world pose. Call get_joint_names(),\nget_joint(name) for type, axis, origin and range, and set_joint(name, value) with degrees for hinge and spin\nor metres for slide. Values are clamped to range. Spin is unbounded. reset_joints() restores the modelled pose.\nLODs and collision shapes follow the parts. Jointed parts use AnimatableBody3D. set_joint overwrites the\nlocal transform of that part. The demo shows one slider per joint. Verified headless with Godot 4.7.\n": {
     "text": "Open project.godot in Godot 4 and run the main scene. Drag to orbit and scroll to change distance.\nFor a game, keep asset.tscn, asset.gd, colliders.json and all three GLBs together. Instance asset.tscn.\nThe script reads the raw .glb and .json files at runtime. Include these raw files when exporting a game.\nAutomatic LOD uses camera distance divided by the longest side. Override distance_in_lengths in the inspector\nor disable automatic_lod and call set_lod(0), set_lod(1) or set_lod(2).\nCollision shapes approximate each original mesh by one convex hull. Disable collisions for a custom body.\nFor other engines import lod0.glb, lod1.glb and lod2.glb separately. Collider points are node-local glTF\ncoordinates in metres, with world matrices in column-major order. Preserve the original pivots.\njoints.json lists the moving parts in glTF world coordinates (+Y up, metres, degrees, right-hand rule).\nOn load asset.gd parents each part under its joint parent and keeps its world pose. Call get_joint_names(),\nget_joint(name) for type, axis, origin and range, and set_joint(name, value) with degrees for hinge and spin\nor metres for slide. Values are clamped to range. Spin is unbounded. reset_joints() restores the modelled pose.\nLODs and collision shapes follow the parts. Jointed parts use AnimatableBody3D. set_joint overwrites the\nlocal transform of that part. The demo shows one slider per joint. Verified headless with Godot 4.7.\n",
     "files": [
@@ -1170,6 +1176,12 @@
       "core_daemon/skill_store.py"
     ]
   },
+  "SVG 没有背景模糊，这一项没有带出": {
+    "text": "SVG 没有背景模糊，这一项没有带出",
+    "files": [
+      "core_daemon/ui_design/look.py"
+    ]
+  },
   "UE5 交换包不完整或内容已变更，请核对目标目录": {
     "text": "UE5 交换包不完整或内容已变更，请核对目标目录",
     "files": [
@@ -1221,25 +1233,14 @@
       "name"
     ],
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
-    ]
-  },
-  "UI 套件": {
-    "text": "UI 套件",
-    "files": [
-      "core_daemon/ui_vector.py"
     ]
   },
   "UI 工程索引文件格式无效": {
     "text": "UI 工程索引文件格式无效",
     "files": [
       "core_daemon/projects.py"
-    ]
-  },
-  "UI 文档缺少设计令牌 tokens": {
-    "text": "UI 文档缺少设计令牌 tokens",
-    "files": [
-      "core_daemon/ui_vector.py"
     ]
   },
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": {
@@ -1287,8 +1288,30 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "Unity 2022.3 以上 · 给物体加上组件 {player}，把 {asset} 放进它的 {sound}，然后调用 {play}。音量、混音组和距离在旁边的 {source} 里调。": {
+    "text": "Unity 2022.3 以上 · 给物体加上组件 {player}，把 {asset} 放进它的 {sound}，然后调用 {play}。音量、混音组和距离在旁边的 {source} 里调。",
+    "params": [
+      "asset",
+      "play",
+      "player",
+      "sound",
+      "source"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": {
     "text": "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。",
+    "params": [
+      "scene"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
+  "Unity 2022.3 以上，内置渲染管线或 URP · 把这个文件夹里的 {scene} 文件拖进场景。": {
+    "text": "Unity 2022.3 以上，内置渲染管线或 URP · 把这个文件夹里的 {scene} 文件拖进场景。",
     "params": [
       "scene"
     ],
@@ -1300,6 +1323,16 @@
     "text": "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "Unity 6000.3 以上 · 每个画板是一个预制体，拖进场景就能用。画面按设计时的比例缩放，{screen} 组件的 {scaled} 可以关掉它。": {
+    "text": "Unity 6000.3 以上 · 每个画板是一个预制体，拖进场景就能用。画面按设计时的比例缩放，{screen} 组件的 {scaled} 可以关掉它。",
+    "params": [
+      "scaled",
+      "screen"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。": {
@@ -1318,6 +1351,16 @@
     "text": "Unity 发布接口返回格式异常",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "Unity 只有整像素的字号，{size} 会取最近的整数，文字会略宽或略窄：{style}": {
+    "text": "Unity 只有整像素的字号，{size} 会取最近的整数，文字会略宽或略窄：{style}",
+    "params": [
+      "size",
+      "style"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "Unity 尚未确认导入。请检查编辑器的脚本编译状态": {
@@ -1386,8 +1429,28 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "Unreal Engine 5.8 · {asset} 是一个 MetaSound，和其他声音一样用：放进关卡，设到 {component} 上，或在蓝图里用 {call}。": {
+    "text": "Unreal Engine 5.8 · {asset} 是一个 MetaSound，和其他声音一样用：放进关卡，设到 {component} 上，或在蓝图里用 {call}。",
+    "params": [
+      "asset",
+      "call",
+      "component"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
   "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。": {
     "text": "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
+  "Unreal Engine 5.8 · 在内容浏览器的 AssetStudioAssets 里找到同名文件夹，把资产拖进关卡；游戏里用 {name} 组件播放。": {
+    "text": "Unreal Engine 5.8 · 在内容浏览器的 AssetStudioAssets 里找到同名文件夹，把资产拖进关卡；游戏里用 {name} 组件播放。",
+    "params": [
+      "name"
+    ],
     "files": [
       "core_daemon/vfx/native.py"
     ]
@@ -1410,9 +1473,19 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "Unreal 没有完成导入：{detail}": {
+    "text": "Unreal 没有完成导入：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": {
     "text": "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新",
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
@@ -1421,6 +1494,12 @@
     "params": [
       "script"
     ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "Unreal：镜头会切换或移动，由 Level Sequence 播放；特效带来的相机震动在这种镜头里不起作用。": {
+    "text": "Unreal：镜头会切换或移动，由 Level Sequence 播放；特效带来的相机震动在这种镜头里不起作用。",
     "files": [
       "core_daemon/scene_director.py"
     ]
@@ -1455,20 +1534,14 @@
       "core_daemon/workflow/channels/settings.py"
     ]
   },
-  "addSound 缺少有效的 name 字段。": {
-    "text": "addSound 缺少有效的 name 字段。",
+  "addSound 写 audioIds（音效库里的声音）或 request（缺的是什么声音），二选一。": {
+    "text": "addSound 写 audioIds（音效库里的声音）或 request（缺的是什么声音），二选一。",
     "files": [
       "core_daemon/scene_director.py"
     ]
   },
   "addSound 补丁格式无效。": {
     "text": "addSound 补丁格式无效。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "addSound.frame 必须为整数帧号。": {
-    "text": "addSound.frame 必须为整数帧号。",
     "files": [
       "core_daemon/scene_director.py"
     ]
@@ -1521,10 +1594,25 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "category 只和自带的声音方案一起写，否则由模型决定": {
+    "text": "category 只和自带的声音方案一起写，否则由模型决定",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
   "channel 必须为 tested 或 latest": {
     "text": "channel 必须为 tested 或 latest",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个": {
+    "text": "clips 里每个片段只写一个来源，来源是 {kinds} 中的一个",
+    "params": [
+      "kinds"
+    ],
+    "files": [
+      "core_daemon/sound_design/clips.py"
     ]
   },
   "componentReviews.{key} 包含未知字段 {fields}": {
@@ -1573,12 +1661,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "contactFrames 应为场景绝对帧号的整数列表。": {
-    "text": "contactFrames 应为场景绝对帧号的整数列表。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "correction 必须用于本机已生成的独立组件，镜像件请修改源件": {
     "text": "correction 必须用于本机已生成的独立组件，镜像件请修改源件",
     "files": [
@@ -1600,8 +1682,8 @@
       "core_daemon/blueprint_vision.py"
     ]
   },
-  "decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value": {
-    "text": "decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value",
+  "decimate 需要 targetTriangles 或 ratio": {
+    "text": "decimate 需要 targetTriangles 或 ratio",
     "files": [
       "core_daemon/production.py"
     ]
@@ -1646,6 +1728,12 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "fit 为 slice 时要写 slice，其他方式不写": {
+    "text": "fit 为 slice 时要写 slice，其他方式不写",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "flip_top 需要两个布尔值，分别表示水平和垂直翻转": {
     "text": "flip_top 需要两个布尔值，分别表示水平和垂直翻转",
     "files": [
@@ -1659,6 +1747,12 @@
     ],
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "grid 里只能是 start, center, end": {
+    "text": "grid 里只能是 start, center, end",
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "instance_of 需要有效的源组件 id": {
@@ -1853,12 +1947,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "shade_smooth 操作仅支持 mode='shading'": {
-    "text": "shade_smooth 操作仅支持 mode='shading'",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "sheet_path 不能直接使用整机原图，请传入该组件的独立四视图": {
     "text": "sheet_path 不能直接使用整机原图，请传入该组件的独立四视图",
     "files": [
@@ -1869,30 +1957,6 @@
     "text": "sheet_path 需指向有效的本地组件四视图图片路径",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "sound.at 必须是非负整数帧号。": {
-    "text": "sound.at 必须是非负整数帧号。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "sound.durationSec 必须是有效数值。": {
-    "text": "sound.durationSec 必须是有效数值。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "sound.marker 需要写特效方案里的触发点名称。": {
-    "text": "sound.marker 需要写特效方案里的触发点名称。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "sound.volume 须在 0 至 1.5 之间。": {
-    "text": "sound.volume 须在 0 至 1.5 之间。",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "strokes 必须是列表": {
@@ -1950,26 +2014,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "{actor}·脚步 #{n}": {
-    "text": "{actor}·脚步 #{n}",
-    "params": [
-      "actor",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "{actor}·音效": {
-    "text": "{actor}·音效",
-    "params": [
-      "actor"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "{asset_id} 随软件附带，不用解锁": {
     "text": "{asset_id} 随软件附带，不用解锁",
     "params": [
@@ -2009,17 +2053,6 @@
       "core_daemon/workflow/model3d/agent_step.py"
     ]
   },
-  "{cls}：共 {total} 个变体，{ok} 个达到质量标准": {
-    "text": "{cls}：共 {total} 个变体，{ok} 个达到质量标准",
-    "params": [
-      "cls",
-      "ok",
-      "total"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。": {
     "text": "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。",
     "params": [
@@ -2031,15 +2064,13 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "{env} 只能是 {names}，现在是「{value}」": {
-    "text": "{env} 只能是 {names}，现在是「{value}」",
+  "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": {
+    "text": "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON",
     "params": [
-      "env",
-      "names",
-      "value"
+      "engine"
     ],
     "files": [
-      "core_daemon/sfx_judge.py"
+      "core_daemon/ui_design/engines/__init__.py"
     ]
   },
   "{error_prefix}未生成有效的 GLB 文件": {
@@ -2069,6 +2100,27 @@
       "core_daemon/production.py"
     ]
   },
+  "{feature}：{instead}（{nodes}）": {
+    "text": "{feature}：{instead}（{nodes}）",
+    "params": [
+      "feature",
+      "instead",
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "{fields} 只能有一个，副本 {node} 没有带上": {
+    "text": "{fields} 只能有一个，副本 {node} 没有带上",
+    "params": [
+      "fields",
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
   "{field} 不能为零向量": {
     "text": "{field} 不能为零向量",
     "params": [
@@ -2076,15 +2128,6 @@
     ],
     "files": [
       "core_daemon/component_contracts.py"
-    ]
-  },
-  "{field} 包含无效数值": {
-    "text": "{field} 包含无效数值",
-    "params": [
-      "field"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
     ]
   },
   "{field} 各轴尺寸必须大于 0": {
@@ -2096,22 +2139,24 @@
       "core_daemon/component_contracts.py"
     ]
   },
-  "{field} 必须为有限数值": {
-    "text": "{field} 必须为有限数值",
+  "{field} 必须是 {low} 到 {high} 的整数": {
+    "text": "{field} 必须是 {low} 到 {high} 的整数",
     "params": [
-      "field"
+      "field",
+      "high",
+      "low"
     ],
     "files": [
-      "core_daemon/motion_engine.py"
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "{field} 必须包含 3 个数值": {
-    "text": "{field} 必须包含 3 个数值",
+  "{field} 必须是数字": {
+    "text": "{field} 必须是数字",
     "params": [
       "field"
     ],
     "files": [
-      "core_daemon/motion_engine.py"
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "{field} 必须是非空字符串。": {
@@ -2121,7 +2166,9 @@
     ],
     "files": [
       "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py",
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/ui.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
@@ -2224,6 +2271,15 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "{folder} 已经没有内容在用，但里面有改动过的文件，所以留在工程里。": {
+    "text": "{folder} 已经没有内容在用，但里面有改动过的文件，所以留在工程里。",
+    "params": [
+      "folder"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "{folder} 是指向别处的链接，没有清理": {
     "text": "{folder} 是指向别处的链接，没有清理",
     "params": [
@@ -2233,14 +2289,24 @@
       "core_daemon/storage.py"
     ]
   },
-  "{gain} dB · 偏移 {offset} ms": {
-    "text": "{gain} dB · 偏移 {offset} ms",
+  "{folder} 里的部件也是场景，可以直接放进别的画面。部件里的名称在每个部件里各有一份，要连同部件一起找：{call}": {
+    "text": "{folder} 里的部件也是场景，可以直接放进别的画面。部件里的名称在每个部件里各有一份，要连同部件一起找：{call}",
     "params": [
-      "gain",
-      "offset"
+      "call",
+      "folder"
     ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
+  "{folder} 里的部件是模板，可以放进别的 UXML。部件里的名称前面加上这个部件的名称：{call}": {
+    "text": "{folder} 里的部件是模板，可以放进别的 UXML。部件里的名称前面加上这个部件的名称：{call}",
+    "params": [
+      "call",
+      "folder"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "{id} {reason}，请修改描述并重新生成": {
@@ -2382,6 +2448,15 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
+    ]
+  },
+  "{key} 在原文里是空的，Godot 只翻译有原文的文字，所以它一直是空的": {
+    "text": "{key} 在原文里是空的，Godot 只翻译有原文的文字，所以它一直是空的",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "{key} 对照页引用的组件四视图已变化，请重新装配": {
@@ -2534,15 +2609,6 @@
       "core_daemon/workflow/gates.py"
     ]
   },
-  "{kind} ID 重复，无法确定关联。": {
-    "text": "{kind} ID 重复，无法确定关联。",
-    "params": [
-      "kind"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "{kind} 不支持应用内托管安装": {
     "text": "{kind} 不支持应用内托管安装",
     "params": [
@@ -2631,6 +2697,16 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "{label} 没有画出图片：{reason}": {
+    "text": "{label} 没有画出图片：{reason}",
+    "params": [
+      "label",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
   "{label} 的单件图不能用：{reason}": {
     "text": "{label} 的单件图不能用：{reason}",
     "params": [
@@ -2715,6 +2791,16 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "{locale} 没有 {key} 的翻译": {
+    "text": "{locale} 没有 {key} 的翻译",
+    "params": [
+      "key",
+      "locale"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
   "{message} 检查框 {bbox}，单位为像素。": {
     "text": "{message} 检查框 {bbox}，单位为像素。",
     "params": [
@@ -2780,22 +2866,13 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "{name} · 母带": {
-    "text": "{name} · 母带",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "{name} 副本": {
     "text": "{name} 副本",
     "params": [
       "name"
     ],
     "files": [
-      "core_daemon/ui_vector.py"
+      "core_daemon/ui_design/operations.py"
     ]
   },
   "{name} 同一材质的平缓曲面接缝存在明显色差，请核对 UV 岛对齐和贴图边缘。": {
@@ -2823,6 +2900,16 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "{name} 已经用于 {node}": {
+    "text": "{name} 已经用于 {node}",
+    "params": [
+      "name",
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "{name} 有贴图像素，但 {layers} 图层未生效。请检查遮罩目标、阈值和相减范围。": {
@@ -2863,6 +2950,16 @@
       "core_daemon/editors.py"
     ]
   },
+  "{name} 重复": {
+    "text": "{name} 重复",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/formats.py",
+      "core_daemon/sound_design/make.py"
+    ]
+  },
   "{name}已完成": {
     "text": "{name}已完成",
     "params": [
@@ -2878,16 +2975,17 @@
       "name"
     ],
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "{name}（{cls}，{fmt}）": {
-    "text": "{name}（{cls}，{fmt}）",
+  "{name}已完成并入库，共 {n} 条": {
+    "text": "{name}已完成并入库，共 {n} 条",
     "params": [
-      "cls",
-      "fmt",
+      "n",
       "name"
     ],
+    "plural": true,
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]
@@ -2974,6 +3072,96 @@
       "core_daemon/workflow/model3d/agent_step.py"
     ]
   },
+  "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": {
+    "text": "{nodes} 的 {fields} 在新的布局里没有作用，已去掉",
+    "params": [
+      "fields",
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
+  "{node} 太小：{w}×{h}，这块屏幕上至少要 {least}": {
+    "text": "{node} 太小：{w}×{h}，这块屏幕上至少要 {least}",
+    "params": [
+      "h",
+      "least",
+      "node",
+      "w"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{node} 完全在画板外": {
+    "text": "{node} 完全在画板外",
+    "params": [
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{node} 比它所在的 {box} 大，伸到了外面": {
+    "text": "{node} 比它所在的 {box} 大，伸到了外面",
+    "params": [
+      "box",
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{node} 的图片 {id} 不在了": {
+    "text": "{node} 的图片 {id} 不在了",
+    "params": [
+      "id",
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{node} 的焦点方向 {ways} 指向删掉的控件，已去掉": {
+    "text": "{node} 的焦点方向 {ways} 指向删掉的控件，已去掉",
+    "params": [
+      "node",
+      "ways"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
+  "{node} 的状态 {state} 改不到组件里面的 {parts}，这部分变化已去掉": {
+    "text": "{node} 的状态 {state} 改不到组件里面的 {parts}，这部分变化已去掉",
+    "params": [
+      "node",
+      "parts",
+      "state"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
+  "{node} 超出安全区": {
+    "text": "{node} 超出安全区",
+    "params": [
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{node} 超出画板": {
+    "text": "{node} 超出画板",
+    "params": [
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
   "{n} 个三角面缺少可用纹理，已标记为未观测表面": {
     "text": "{n} 个三角面缺少可用纹理，已标记为未观测表面",
     "params": [
@@ -2992,6 +3180,26 @@
     "plural": true,
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "{n} 个控件没有 focused 的样子，用键盘或手柄时看不出焦点在哪里": {
+    "text": "{n} 个控件没有 focused 的样子，用键盘或手柄时看不出焦点在哪里",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{n} 个有影响使用的问题": {
+    "text": "{n} 个有影响使用的问题",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "{n} 个未见三角面按部件局部颜色推断，使用顶点色": {
@@ -3022,6 +3230,36 @@
     "plural": true,
     "files": [
       "core_daemon/multiview_glb.py"
+    ]
+  },
+  "{n} 个没有完成": {
+    "text": "{n} 个没有完成",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "{n} 个画板": {
+    "text": "{n} 个画板",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "{n} 个画板已放进工程": {
+    "text": "{n} 个画板已放进工程",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "{n} 个网格节点仅有 {distinctPivotCount} 个不同轴心。": {
@@ -3064,6 +3302,59 @@
     "plural": true,
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "{n} 处会影响使用：{first}": {
+    "text": "{n} 处会影响使用：{first}",
+    "params": [
+      "first",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "{n} 条检查没通过": {
+    "text": "{n} 条检查没通过",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "{n} 段文字没有 key，换语言时不会变：{texts}": {
+    "text": "{n} 段文字没有 key，换语言时不会变：{texts}",
+    "params": [
+      "n",
+      "texts"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "{n} 秒": {
+    "text": "{n} 秒",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "{op} 用不到这些参数：{names}（可用：{allowed}）": {
+    "text": "{op} 用不到这些参数：{names}（可用：{allowed}）",
+    "params": [
+      "allowed",
+      "names",
+      "op"
+    ],
+    "files": [
+      "core_daemon/production.py"
     ]
   },
   "{part} 的颜色或纹理和概念图对不上（色差 {de}）": {
@@ -3143,6 +3434,16 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{seconds} 秒": {
+    "text": "{seconds} 秒",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。": {
@@ -3286,6 +3587,18 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{what} {n}°，身体做不到（上限约 {limit}°）": {
+    "text": "{what} {n}°，身体做不到（上限约 {limit}°）",
+    "params": [
+      "limit",
+      "n",
+      "what"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
   "{what}失败：{reason}": {
     "text": "{what}失败：{reason}",
     "params": [
@@ -3344,38 +3657,8 @@
     "files": [
       "core_daemon/scenes.py",
       "core_daemon/workflow/api.py",
-      "core_daemon/workflow/graphs/vfx.py",
+      "core_daemon/workflow/inputs.py",
       "core_daemon/workflow/policy.py"
-    ]
-  },
-  "{where} 的 id 重复：{id}。": {
-    "text": "{where} 的 id 重复：{id}。",
-    "params": [
-      "id",
-      "where"
-    ],
-    "files": [
-      "core_daemon/scenes.py"
-    ]
-  },
-  "{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。": {
-    "text": "{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。",
-    "params": [
-      "where"
-    ],
-    "files": [
-      "core_daemon/scenes.py"
-    ]
-  },
-  "{where} 的 {field} 需要是 {allowed} 之一。": {
-    "text": "{where} 的 {field} 需要是 {allowed} 之一。",
-    "params": [
-      "allowed",
-      "field",
-      "where"
-    ],
-    "files": [
-      "core_daemon/scenes.py"
     ]
   },
   "{where} 缺少 {field}。": {
@@ -3385,18 +3668,8 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py",
+      "core_daemon/vfx/api.py",
       "core_daemon/vfx/item.py"
-    ]
-  },
-  "{where} 重复绑定了外部点 {point}。": {
-    "text": "{where} 重复绑定了外部点 {point}。",
-    "params": [
-      "point",
-      "where"
-    ],
-    "files": [
-      "core_daemon/scenes.py"
     ]
   },
   "{where} 需要六位 RGB（#RRGGBB）": {
@@ -3423,7 +3696,6 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py",
       "core_daemon/vfx/item.py"
     ]
   },
@@ -3433,7 +3705,6 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py",
       "core_daemon/vfx/item.py"
     ]
   },
@@ -3472,6 +3743,72 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "“{step}”没能自动决定，留给你确认：{reason}": {
+    "text": "“{step}”没能自动决定，留给你确认：{reason}",
+    "params": [
+      "reason",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "“{text}”和背景的对比度是 {ratio}，建议至少 {least}": {
+    "text": "“{text}”和背景的对比度是 {ratio}，建议至少 {least}",
+    "params": [
+      "least",
+      "ratio",
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "“{text}”放不下，用省略号截短了": {
+    "text": "“{text}”放不下，用省略号截短了",
+    "params": [
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "“{text}”缩小了才放得下": {
+    "text": "“{text}”缩小了才放得下",
+    "params": [
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "“{text}”被截断了": {
+    "text": "“{text}”被截断了",
+    "params": [
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "“{text}”超出了它所在的框": {
+    "text": "“{text}”超出了它所在的框",
+    "params": [
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "“{text}”里有一个词比这一行宽，被拆开了": {
+    "text": "“{text}”里有一个词比这一行宽，被拆开了",
+    "params": [
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
     ]
   },
   "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。": {
@@ -3561,6 +3898,17 @@
       "core_daemon/references.py"
     ]
   },
+  "「{name}」只用了前 {n} 秒": {
+    "text": "「{name}」只用了前 {n} 秒",
+    "params": [
+      "n",
+      "name"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "「{name}」无可见模型。纯动作素材需包含单个片段。": {
     "text": "「{name}」无可见模型。纯动作素材需包含单个片段。",
     "params": [
@@ -3570,13 +3918,126 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "「{name}」的 sound 字段必须是对象。": {
-    "text": "「{name}」的 sound 字段必须是对象。",
+  "「{name}」有 {channels} 个声道，放进 {engine} 的声音最多 {most} 个。可以先在别处混成立体声再导入，或导出文件自己处理": {
+    "text": "「{name}」有 {channels} 个声道，放进 {engine} 的声音最多 {most} 个。可以先在别处混成立体声再导入，或导出文件自己处理",
+    "params": [
+      "channels",
+      "engine",
+      "most",
+      "name"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "「{name}」有 {n} 处绑定的角色或事件已经不在场景里，已经去掉。": {
+    "text": "「{name}」有 {n} 处绑定的角色或事件已经不在场景里，已经去掉。",
+    "params": [
+      "n",
+      "name"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "「{name}」没有写 {field}，不能在它上面增减，请直接给出数值。": {
+    "text": "「{name}」没有写 {field}，不能在它上面增减，请直接给出数值。",
+    "params": [
+      "field",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "「{name}」没有声音 {id}。": {
+    "text": "「{name}」没有声音 {id}。",
+    "params": [
+      "id",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "「{name}」没有第 {index} 个动作。": {
+    "text": "「{name}」没有第 {index} 个动作。",
+    "params": [
+      "index",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/bounds.py"
+    ]
+  },
+  "「{name}」没有骨骼「{bone}」。": {
+    "text": "「{name}」没有骨骼「{bone}」。",
+    "params": [
+      "bone",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/bounds.py"
+    ]
+  },
+  "「{name}」用到的 {n} 个声音已经不在音效库里。": {
+    "text": "「{name}」用到的 {n} 个声音已经不在音效库里。",
+    "params": [
+      "n",
+      "name"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "「{name}」的声音排不出来：{reason}": {
+    "text": "「{name}」的声音排不出来：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "「{name}」的声音落在场景的时间之外。": {
+    "text": "「{name}」的声音落在场景的时间之外。",
     "params": [
       "name"
     ],
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "「{name}」的这个动作里没有脚落地。": {
+    "text": "「{name}」的这个动作里没有脚落地。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "「{name}」的骨架映射里没有 {slots}，它们的脚步没有算进去。": {
+    "text": "「{name}」的骨架映射里没有 {slots}，它们的脚步没有算进去。",
+    "params": [
+      "name",
+      "slots"
+    ],
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "「{name}」的骨骼「{bone}」不带动任何看得见的部分，镜头对不准它。": {
+    "text": "「{name}」的骨骼「{bone}」不带动任何看得见的部分，镜头对不准它。",
+    "params": [
+      "bone",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/bounds.py"
     ]
   },
   "「{name}」绑定的角色不存在。": {
@@ -3585,7 +4046,8 @@
       "name"
     ],
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "「{name}」触发事件绑定的角色不存在。": {
@@ -3595,6 +4057,38 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
+    ]
+  },
+  "「{name}」里没有声音": {
+    "text": "「{name}」里没有声音",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sound_design/clips.py",
+      "core_daemon/sound_design/library.py"
+    ]
+  },
+  "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改": {
+    "text": "「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改",
+    "params": [
+      "limit",
+      "name",
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
+    ]
+  },
+  "「{name}」长 {seconds} 秒，最多 {most} 秒": {
+    "text": "「{name}」长 {seconds} 秒，最多 {most} 秒",
+    "params": [
+      "most",
+      "name",
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/sound_design/library.py"
     ]
   },
   "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": {
@@ -3611,6 +4105,35 @@
     "text": "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。",
     "files": [
       "core_daemon/auto_rig_shape.py"
+    ]
+  },
+  "一帧之间转得太快（每秒 {n}°），看起来是跳变。给它更多时间，或在中间加一个关键点": {
+    "text": "一帧之间转得太快（每秒 {n}°），看起来是跳变。给它更多时间，或在中间加一个关键点",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "一次只能发送一个声音的变体，这里有 {count} 个声音。请分开发送": {
+    "text": "一次只能发送一个声音的变体，这里有 {count} 个声音。请分开发送",
+    "params": [
+      "count"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "一次导出 1 到 {most} 个音效": {
+    "text": "一次导出 1 到 {most} 个音效",
+    "params": [
+      "most"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py",
+      "core_daemon/sound_design/library.py"
     ]
   },
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": {
@@ -3636,6 +4159,18 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "一组里只开一个的开关": {
+    "text": "一组里只开一个的开关",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "一行放不下时换行": {
+    "text": "一行放不下时换行",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "上传参考图": {
     "text": "上传参考图",
     "files": [
@@ -3646,6 +4181,12 @@
     "text": "上传的视频内容为空",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "上臂抬高时向后": {
+    "text": "上臂抬高时向后",
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "上轮未完成 {n} 套，本轮未重试。": {
@@ -3787,15 +4328,6 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "不支持的字段：{field}": {
-    "text": "不支持的字段：{field}",
-    "params": [
-      "field"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "不支持的审批方式：{mode}": {
     "text": "不支持的审批方式：{mode}",
     "params": [
@@ -3811,14 +4343,17 @@
       "target"
     ],
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "不支持的导出格式": {
-    "text": "不支持的导出格式",
+  "不支持的导出引擎：{target}。可选：{allowed}。": {
+    "text": "不支持的导出引擎：{target}。可选：{allowed}。",
+    "params": [
+      "allowed",
+      "target"
+    ],
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "不支持的导出格式：{fmt}": {
@@ -3855,6 +4390,8 @@
       "target"
     ],
     "files": [
+      "core_daemon/engine_place.py",
+      "core_daemon/sound_design/engines.py",
       "core_daemon/vfx/native.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -4028,6 +4565,16 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "不支持的类型 {kind}，可用 {names}": {
+    "text": "不支持的类型 {kind}，可用 {names}",
+    "params": [
+      "kind",
+      "names"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "不支持的精修操作类型：{op}（可选：{allowed}）": {
     "text": "不支持的精修操作类型：{op}（可选：{allowed}）",
     "params": [
@@ -4141,6 +4688,28 @@
       "core_daemon/motion_export.py"
     ]
   },
+  "不是整像素的字号或字距": {
+    "text": "不是整像素的字号或字距",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "不是整像素的描边": {
+    "text": "不是整像素的描边",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "不知道「{name}」有多大，取景时拿别的东西代替：{reason}": {
+    "text": "不知道「{name}」有多大，取景时拿别的东西代替：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
   "不确定：{what}": {
     "text": "不确定：{what}",
     "params": [
@@ -4184,10 +4753,43 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "中": {
-    "text": "中",
+  "两个控件叠在一起：{nodes}": {
+    "text": "两个控件叠在一起：{nodes}",
+    "params": [
+      "nodes"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "两个控件叠着放：{nodes}，下面的露出来的部分还点得到": {
+    "text": "两个控件叠着放：{nodes}，下面的露出来的部分还点得到",
+    "params": [
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "两个间距只用于 grid 和会换行的 row": {
+    "text": "两个间距只用于 grid 和会换行的 row",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "两只脚都离开了地面，但没有写 jumps，身体不会按重力起落": {
+    "text": "两只脚都离开了地面，但没有写 jumps，身体不会按重力起落",
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "两段文字叠在一起：{nodes}": {
+    "text": "两段文字叠在一起：{nodes}",
+    "params": [
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
     ]
   },
   "串联片段列表不能为空": {
@@ -4219,6 +4821,27 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "主体有 {n}% 被「{name}」挡住": {
+    "text": "主体有 {n}% 被「{name}」挡住",
+    "params": [
+      "n",
+      "name"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
+  "主体有 {n}% 走出了画面，可以改成一直跟随，或把画面留宽一些": {
+    "text": "主体有 {n}% 走出了画面，可以改成一直跟随，或把画面留宽一些",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
   "主体离画框边缘过近，建议四周留出更完整的空白边距。": {
     "text": "主体离画框边缘过近，建议四周留出更完整的空白边距。",
     "files": [
@@ -4248,6 +4871,27 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "九宫格图片": {
+    "text": "九宫格图片",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "九成以上的能量在 {hz} Hz 以下，手机和笔记本的扬声器几乎放不出来": {
+    "text": "九成以上的能量在 {hz} Hz 以下，手机和笔记本的扬声器几乎放不出来",
+    "params": [
+      "hz"
+    ],
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "也可以提供一张概念图的文件路径。": {
+    "text": "也可以提供一张概念图的文件路径。",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "也可以自己在 {site} 的窗口里做好并下载一个 GLB，然后点「{button}」。": {
@@ -4452,12 +5096,6 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "仅含 GLB、WAV 和 JSON 时间线。请手动导入和编排，未生成引擎原生场景。": {
-    "text": "仅含 GLB、WAV 和 JSON 时间线。请手动导入和编排，未生成引擎原生场景。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "仅含声音，场景没有可见模型或特效。": {
     "text": "仅含声音，场景没有可见模型或特效。",
     "files": [
@@ -4495,12 +5133,6 @@
     "text": "仅支持导入 .fbx / .bvh / .glb 动捕文件",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "仅支持有效的标准 WAV 音频文件": {
-    "text": "仅支持有效的标准 WAV 音频文件",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "仅检查静态网格，未应用骨骼、变形或动画。": {
@@ -4544,6 +5176,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "从当前场景抽几帧给你看，可以逐帧写意见修改，确认后导出": {
+    "text": "从当前场景抽几帧给你看，可以逐帧写意见修改，确认后导出",
+    "files": [
+      "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
   "付费内容需要联网使用": {
     "text": "付费内容需要联网使用",
     "files": [
@@ -4566,6 +5204,22 @@
     ],
     "files": [
       "core_daemon/scenes.py"
+    ]
+  },
+  "代码里用的名称": {
+    "text": "代码里用的名称",
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
+    ]
+  },
+  "代码里的名字 {code} 已经有别的节点在用，拆开后的 {node} 没有带上": {
+    "text": "代码里的名字 {code} 已经有别的节点在用，拆开后的 {node} 没有带上",
+    "params": [
+      "code",
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
     ]
   },
   "以下组件建模失败：{ids}": {
@@ -4711,6 +5365,24 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "会换行的 row 里不能 fill": {
+    "text": "会换行的 row 里不能 fill",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "会换行的一行两端对齐": {
+    "text": "会换行的一行两端对齐",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "会换行的文字要有宽度：数字、fill，或用 max 限制": {
+    "text": "会换行的文字要有宽度：数字、fill，或用 max 限制",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录": {
     "text": "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录",
     "params": [
@@ -4719,12 +5391,6 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "会话使用了未授权的工具": {
-    "text": "会话使用了未授权的工具",
-    "files": [
-      "core_daemon/flow_media/codex.py"
     ]
   },
   "会话已初始化，Agent 开始分析任务…": {
@@ -4769,6 +5435,12 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "位置必须递增": {
+    "text": "位置必须递增",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "低模": {
     "text": "低模",
     "files": [
@@ -4799,29 +5471,31 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "体检 {score} 分，没有通过：{why}": {
-    "text": "体检 {score} 分，没有通过：{why}",
+  "体检报告": {
+    "text": "体检报告",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "体检没有找到能自动修的问题。请在动作工坊里改这段动作，再重新审片": {
+    "text": "体检没有找到能自动修的问题。请在动作工坊里改这段动作，再重新审片",
+    "files": [
+      "core_daemon/workflow/motion_steps/steps.py"
+    ]
+  },
+  "体检没有通过：{why}": {
+    "text": "体检没有通过：{why}",
     "params": [
-      "score",
       "why"
     ],
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
-  "体检 {score} 分，通过": {
-    "text": "体检 {score} 分，通过",
-    "params": [
-      "score"
-    ],
+  "体检通过": {
+    "text": "体检通过",
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
-    ]
-  },
-  "体检报告": {
-    "text": "体检报告",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "你自己在网站上做的模型": {
@@ -4869,6 +5543,18 @@
       "core_daemon/workflow/model3d/engineering.py"
     ]
   },
+  "保存已有的场景要说明改的是哪一版（revision）。": {
+    "text": "保存已有的场景要说明改的是哪一版（revision）。",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "保留的几条": {
+    "text": "保留的几条",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
   "保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。": {
     "text": "保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。",
     "params": [
@@ -4886,6 +5572,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "保留选中的，入库": {
+    "text": "保留选中的，入库",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "修复几何": {
     "text": "修复几何",
     "files": [
@@ -4901,19 +5593,27 @@
   "修改前": {
     "text": "修改前",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "修改动作": {
     "text": "修改动作",
     "files": [
-      "core_daemon/workflow/graphs/workshops.py"
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "修改后的动作、修复后的角色": {
     "text": "修改后的动作、修复后的角色",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "修改声音": {
+    "text": "修改声音",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "修改意见需要和现有方案 graph 一起提供": {
@@ -4947,13 +5647,7 @@
   "修改界面": {
     "text": "修改界面",
     "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
-  "修改音效": {
-    "text": "修改音效",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "修正动作与骨架": {
@@ -5012,21 +5706,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "候选变体未通过技术检查（{codes}）": {
-    "text": "候选变体未通过技术检查（{codes}）",
-    "params": [
-      "codes"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "候选变体音频与技术检测结果": {
-    "text": "候选变体音频与技术检测结果",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "候选图片文件不存在": {
     "text": "候选图片文件不存在",
     "files": [
@@ -5068,13 +5747,22 @@
   "入库": {
     "text": "入库",
     "files": [
-      "core_daemon/workflow/graphs/motion.py"
+      "core_daemon/workflow/graphs/motion.py",
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "入库与导出": {
     "text": "入库与导出",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯": {
+    "text": "全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯",
+    "files": [
+      "core_daemon/scene_design/sets.py"
     ]
   },
   "六个角度的图": {
@@ -5240,6 +5928,17 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "关节在一帧里突然转动（{joint} 最快每秒 {speed}°，第 {frame} 帧）": {
+    "text": "关节在一帧里突然转动（{joint} 最快每秒 {speed}°，第 {frame} 帧）",
+    "params": [
+      "frame",
+      "joint",
+      "speed"
+    ],
+    "files": [
+      "core_daemon/rig_linter.py"
+    ]
+  },
   "关节应用失败：{detail}": {
     "text": "关节应用失败：{detail}",
     "params": [
@@ -5306,7 +6005,23 @@
   "关键时刻": {
     "text": "关键时刻",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": {
+    "text": "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
+    "params": [
+      "version"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
+  "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": {
+    "text": "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。",
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "内嵌资源 URI 格式无效": {
@@ -5342,10 +6057,23 @@
       "core_daemon/ai/channels.py"
     ]
   },
+  "内边距放不下阴影时不带阴影，因为 Godot 会让把手离开两端": {
+    "text": "内边距放不下阴影时不带阴影，因为 Godot 会让把手离开两端",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
   "再试一次": {
     "text": "再试一次",
     "files": [
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "写 icon，或者写 view 和 paths": {
+    "text": "写 icon，或者写 view 和 paths",
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "写材质": {
@@ -5353,6 +6081,16 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "写的是 {seconds} 秒，余音让它长到 {all} 秒": {
+    "text": "写的是 {seconds} 秒，余音让它长到 {all} 秒",
+    "params": [
+      "all",
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/sound_design/measure.py"
     ]
   },
   "准备贴图和气体": {
@@ -5412,22 +6150,16 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "分层、分时刻的声音方案": {
+    "text": "分层、分时刻的声音方案",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
   "分层动作融合失败": {
     "text": "分层动作融合失败",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "分层结构": {
-    "text": "分层结构",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "分层覆写配置必须是对象": {
-    "text": "分层覆写配置必须是对象",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "分段组件 {a} 未接触指定的组件 {b}": {
@@ -5444,6 +6176,12 @@
     "text": "分辨率过低会丢失边缘和表面细节，直接影响四视图与贴图清晰度。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "分部位、分时刻的动作方案": {
+    "text": "分部位、分时刻的动作方案",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "分阶段、分图层的特效方案": {
@@ -5477,34 +6215,25 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
-  "制作动作": {
-    "text": "制作动作",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
   "制作特效": {
     "text": "制作特效",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "制作音效": {
-    "text": "制作音效",
-    "files": [
-      "core_daemon/workflow/graphs/workshops.py"
-    ]
-  },
-  "削波失真": {
-    "text": "削波失真",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "前往官网下载": {
     "text": "前往官网下载",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "前面有 {ms} 毫秒是静音，游戏里触发后会晚这么久才听到": {
+    "text": "前面有 {ms} 毫秒是静音，游戏里触发后会晚这么久才听到",
+    "params": [
+      "ms"
+    ],
+    "files": [
+      "core_daemon/sound_design/measure.py"
     ]
   },
   "动作体检与导出": {
@@ -5519,43 +6248,10 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
-  "动作关键姿态数量超过上限（最多 {MAX_MOTION_POSES} 个）": {
-    "text": "动作关键姿态数量超过上限（最多 {MAX_MOTION_POSES} 个）",
-    "params": [
-      "MAX_MOTION_POSES"
-    ],
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "动作关键姿态时间点重复过多，至少需要 2 个不同时间点": {
-    "text": "动作关键姿态时间点重复过多，至少需要 2 个不同时间点",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "动作分类无效，应为 {allowed} 之一": {
-    "text": "动作分类无效，应为 {allowed} 之一",
-    "params": [
-      "allowed"
-    ],
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "动作审片": {
     "text": "动作审片",
     "files": [
       "core_daemon/motion_tools.py"
-    ]
-  },
-  "动作审片渲染失败: {exc}": {
-    "text": "动作审片渲染失败: {exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "动作审片：{what}，请过目": {
@@ -5585,46 +6281,32 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
-  "动作方案必须为字典对象（dict）": {
-    "text": "动作方案必须为字典对象（dict）",
+  "动作方案不符合格式：{problem}": {
+    "text": "动作方案不符合格式：{problem}",
+    "params": [
+      "problem"
+    ],
     "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "动作方案的 duration 必须为有效数值": {
-    "text": "动作方案的 duration 必须为有效数值",
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "动作方案的 duration 必须为正的有限数值": {
-    "text": "动作方案的 duration 必须为正的有限数值",
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "动作方案的 fps 必须为有效数值": {
-    "text": "动作方案的 fps 必须为有效数值",
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "动作方案的 fps 必须为正的有限数值": {
-    "text": "动作方案的 fps 必须为正的有限数值",
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "动作方案缺少非空的 poses 关键帧列表": {
-    "text": "动作方案缺少非空的 poses 关键帧列表",
-    "files": [
-      "core_daemon/motion_engine.py"
+      "core_daemon/motion_design/make.py",
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "动作没有产出": {
     "text": "动作没有产出",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "动作没有入库": {
+    "text": "动作没有入库",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "动作满意，入库": {
+    "text": "动作满意，入库",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
   "动作片段": {
@@ -5642,10 +6324,11 @@
       "core_daemon/motion_library.py"
     ]
   },
-  "动作生成引擎模块不可用": {
-    "text": "动作生成引擎模块不可用",
+  "动作确认": {
+    "text": "动作确认",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
   "动作编辑": {
@@ -5691,29 +6374,17 @@
       "core_daemon/production.py"
     ]
   },
-  "动作规划不包含任何有效的人形骨骼旋转数据": {
-    "text": "动作规划不包含任何有效的人形骨骼旋转数据",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "动作规划结果必须是 JSON 对象": {
-    "text": "动作规划结果必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "动作规划至少需要 2 个关键姿态": {
-    "text": "动作规划至少需要 2 个关键姿态",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "动作资产": {
     "text": "动作资产",
     "files": [
       "core_daemon/production.py",
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "动作资产，指定了角色时已套在角色身上": {
+    "text": "动作资产，指定了角色时已套在角色身上",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "动作重定向": {
@@ -5757,6 +6428,7 @@
   "动态预览": {
     "text": "动态预览",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
@@ -5764,6 +6436,12 @@
     "text": "动态预览、关键时刻、多视角画面和检查结果",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "动态预览、关键时刻和检查结果": {
+    "text": "动态预览、关键时刻和检查结果",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "动捕文件超过 128 MiB": {
@@ -5833,12 +6511,6 @@
     "text": "单图模型已交付。原图回投用于自检，遮挡面为推断。",
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "单声道折叠损耗过大": {
-    "text": "单声道折叠损耗过大",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "单次串联片段数量不能超过 24 个": {
@@ -5950,6 +6622,12 @@
     ],
     "files": [
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "原来的界面稿已经不在了，结果放进了新的界面稿": {
+    "text": "原来的界面稿已经不在了，结果放进了新的界面稿",
+    "files": [
+      "core_daemon/ui_design/make.py"
     ]
   },
   "原模型里没有这些零件：{names}": {
@@ -6095,16 +6773,6 @@
       "core_daemon/model_masters.py"
     ]
   },
-  "变体 #{n}": {
-    "text": "变体 #{n}",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "变体参数 {key} 必须为有效数值": {
     "text": "变体参数 {key} 必须为有效数值",
     "params": [
@@ -6121,23 +6789,6 @@
     ],
     "files": [
       "core_daemon/model_library.py"
-    ]
-  },
-  "变体数量": {
-    "text": "变体数量",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "变体数量必须为 {low} 到 {high} 的整数": {
-    "text": "变体数量必须为 {low} 到 {high} 的整数",
-    "params": [
-      "high",
-      "low"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "叠加动作": {
@@ -6161,6 +6812,16 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变": {
+    "text": "只有一帧突然转动（比前后两帧每秒快 {n}°），看起来是跳变",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
   "只能分享状态为「已验证」的经验": {
     "text": "只能分享状态为「已验证」的经验",
     "files": [
@@ -6177,6 +6838,40 @@
     "text": "只能替换该任务已有的视图",
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片，每张最多 {n} 百万像素": {
+    "text": "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片，每张最多 {n} 百万像素",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/pictures.py"
+    ]
+  },
+  "只能添加 PNG、JPEG、WebP 图片和 TTF、OTF 字体": {
+    "text": "只能添加 PNG、JPEG、WebP 图片和 TTF、OTF 字体",
+    "files": [
+      "core_daemon/ui_design/files.py"
+    ]
+  },
+  "只能用字母、数字、_ . -": {
+    "text": "只能用字母、数字、_ . -",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "只能用字母、数字、_ 和 -，最多 64 个": {
+    "text": "只能用字母、数字、_ 和 -，最多 64 个",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "只能重新开始整个运行": {
+    "text": "只能重新开始整个运行",
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "只重写材质": {
@@ -6199,10 +6894,22 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "可以在「AI 渠道」配置生图渠道，或换一个能生图的 Agent，然后重试。": {
+    "text": "可以在「AI 渠道」配置生图渠道，或换一个能生图的 Agent，然后重试。",
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
   "可编辑的特效文件和引擎包": {
     "text": "可编辑的特效文件和引擎包",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "可编辑的画板": {
+    "text": "可编辑的画板",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "右视": {
@@ -6220,37 +6927,43 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "各个尺寸的画面和检查结果": {
+    "text": "各个尺寸的画面和检查结果",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "各件按已审核的四视图单独重建。整机各视角可能参与拆件，未计入独立留出评分。": {
     "text": "各件按已审核的四视图单独重建。整机各视角可能参与拆件，未计入独立留出评分。",
     "files": [
       "core_daemon/component_build.py"
     ]
   },
-  "各变体评分与最终挑版结果": {
-    "text": "各变体评分与最终挑版结果",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "合成变体": {
-    "text": "合成变体",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "合成音效：{name}": {
-    "text": "合成音效：{name}",
+  "各条之间只差 {db} dB，听起来几乎一样。声音会反复播放时，放宽「每条变体的差异」（vary）或「每次的差异」（scatter）": {
+    "text": "各条之间只差 {db} dB，听起来几乎一样。声音会反复播放时，放宽「每条变体的差异」（vary）或「每次的差异」（scatter）",
     "params": [
-      "name"
+      "db"
     ],
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "合成与检查": {
+    "text": "合成与检查",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "合格": {
     "text": "合格",
     "files": [
       "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "同一方案换一组随机": {
+    "text": "同一方案换一组随机",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "同名 Godot 场景已有内容，请核对后重新发布": {
@@ -6271,10 +6984,28 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "同组的 {node} 已经打开": {
+    "text": "同组的 {node} 已经打开",
+    "params": [
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "名称不能为空": {
     "text": "名称不能为空",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/library.py"
+    ]
+  },
+  "名称不能用：{name}": {
+    "text": "名称不能用：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "后视": {
@@ -6289,10 +7020,22 @@
       "core_daemon/website_task.py"
     ]
   },
+  "向下增长的滑块": {
+    "text": "向下增长的滑块",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "向下滚动": {
     "text": "向下滚动",
     "files": [
       "core_daemon/website_task.py"
+    ]
+  },
+  "向左增长的滑块": {
+    "text": "向左增长的滑块",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "含 {n} 类重复实例组件（一次建模多处复用）": {
@@ -6303,35 +7046,6 @@
     "plural": true,
     "files": [
       "core_daemon/component_contracts.py"
-    ]
-  },
-  "听感 {score}/10": {
-    "text": "听感 {score}/10",
-    "params": [
-      "score"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "听感可用度 {score} 分（需不低于 {bar} 分）": {
-    "text": "听感可用度 {score} 分（需不低于 {bar} 分）",
-    "params": [
-      "bar",
-      "score"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "听感可用度 {score} 分，低于 {bar} 分门槛": {
-    "text": "听感可用度 {score} 分，低于 {bar} 分门槛",
-    "params": [
-      "bar",
-      "score"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "启动 Blender 进程失败，请检查安装路径": {
@@ -6423,6 +7137,28 @@
       "core_daemon/store.py"
     ]
   },
+  "和上一个镜头是同一个主体，只差 {n}°，大小也差不多，切过去像跳了一下。方位差到 30° 以上，或让景别明显不同": {
+    "text": "和上一个镜头是同一个主体，只差 {n}°，大小也差不多，切过去像跳了一下。方位差到 30° 以上，或让景别明显不同",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
+  "和工坊里不一样的地方": {
+    "text": "和工坊里不一样的地方",
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
+    ]
+  },
+  "和把手一样粗，Godot 的滑轨粗细是固定的": {
+    "text": "和把手一样粗，Godot 的滑轨粗细是固定的",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
   "响应不是有效的 JSON": {
     "text": "响应不是有效的 JSON",
     "files": [
@@ -6435,19 +7171,14 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "响度 {lufs} LUFS": {
-    "text": "响度 {lufs} LUFS",
+  "响度只有 {loud} LUFS，目标是 {target}：峰值远高于平均。请降低「响度」（loudness），或让最响的图层衰减得慢一些、「接触时间」（strike）长一些、加「过载」（drive）": {
+    "text": "响度只有 {loud} LUFS，目标是 {target}：峰值远高于平均。请降低「响度」（loudness），或让最响的图层衰减得慢一些、「接触时间」（strike）长一些、加「过载」（drive）",
     "params": [
-      "lufs"
+      "loud",
+      "target"
     ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "响度偏离目标": {
-    "text": "响度偏离目标",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/measure.py"
     ]
   },
   "商业授权订阅已到期，续费后即可恢复使用": {
@@ -6493,6 +7224,18 @@
     "text": "四视图需要四个有效分图。单张输入请使用 ref_image_path。",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "四角不同的圆角": {
+    "text": "四角不同的圆角",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "四边不同的描边": {
+    "text": "四边不同的描边",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "四边面重拓扑(第{attempt}次)": {
@@ -6614,10 +7357,26 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "图片太大：最多 {n} MB": {
+    "text": "图片太大：最多 {n} MB",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/pictures.py"
+    ]
+  },
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "图片着色": {
+    "text": "图片着色",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "图片短边为 {px} 像素，建议至少 1024 像素以保留更清晰的轮廓与材质细节。": {
@@ -6659,6 +7418,12 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
+  "圆角裁切里再按圆角裁切": {
+    "text": "圆角裁切里再按圆角裁切",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "圆轴与相邻构件在内部相交。隐藏孔径没有图像证据，未自动切孔，运动和碰撞需要复核。": {
     "text": "圆轴与相邻构件在内部相交。隐藏孔径没有图像证据，未自动切孔，运动和碰撞需要复核。",
     "files": [
@@ -6671,18 +7436,8 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "在 F{frame} 添加音效「{name}」": {
-    "text": "在 F{frame} 添加音效「{name}」",
-    "params": [
-      "frame",
-      "name"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音": {
-    "text": "在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音",
+  "在 F{startFrame} 标出「{name}」音效空位": {
+    "text": "在 F{startFrame} 标出「{name}」音效空位",
     "params": [
       "name",
       "startFrame"
@@ -6745,6 +7500,34 @@
       "core_daemon/workflow/graphs/website.py"
     ]
   },
+  "在脚本里用这些类型要写 {using}；自己的程序集还要引用 {assembly}。鼠标、键盘和手柄不用另外接线，新旧两套输入系统都行；点一下控件也会让它得到焦点。": {
+    "text": "在脚本里用这些类型要写 {using}；自己的程序集还要引用 {assembly}。鼠标、键盘和手柄不用另外接线，新旧两套输入系统都行；点一下控件也会让它得到焦点。",
+    "params": [
+      "assembly",
+      "using"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "在选中的动作上修改，没提到的部分保持原样": {
+    "text": "在选中的动作上修改，没提到的部分保持原样",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "在选中的声音上修改，没提到的部分保持原样": {
+    "text": "在选中的声音上修改，没提到的部分保持原样",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "在选中的画板或图层上修改，没提到的部分保持原样": {
+    "text": "在选中的画板或图层上修改，没提到的部分保持原样",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "在骨骼中找不到 {joint}；可用骨骼：{bones}": {
     "text": "在骨骼中找不到 {joint}；可用骨骼：{bones}",
     "params": [
@@ -6761,6 +7544,32 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "地面中间平的部分占满了整块地，起伏没有地方出现；把 ground.size 加大或把 relief.flat 减小": {
+    "text": "地面中间平的部分占满了整块地，起伏没有地方出现；把 ground.size 加大或把 relief.flat 减小",
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "地面有 {size} 米大，间距 {scale} 米的起伏只在离中间 {far} 米以内做得出来；把 relief.scale 加大或把 ground.size 减小": {
+    "text": "地面有 {size} 米大，间距 {scale} 米的起伏只在离中间 {far} 米以内做得出来；把 relief.scale 加大或把 ground.size 减小",
+    "params": [
+      "far",
+      "scale",
+      "size"
+    ],
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "场景「{name}」在别处被改过或删掉了。另存为新场景，或重新打开它再改。": {
+    "text": "场景「{name}」在别处被改过或删掉了。另存为新场景，或重新打开它再改。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
   "场景「{name}」已编排：{models} 个模型、{vfx} 个特效、{audio} 条音频。": {
     "text": "场景「{name}」已编排：{models} 个模型、{vfx} 个特效、{audio} 条音频。",
     "params": [
@@ -6773,6 +7582,17 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
+  "场景会有 {n} 个声音片段，最多 {most} 个。": {
+    "text": "场景会有 {n} 个声音片段，最多 {most} 个。",
+    "params": [
+      "most",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
   "场景修改规划结果必须是 JSON 对象": {
     "text": "场景修改规划结果必须是 JSON 对象",
     "files": [
@@ -6783,12 +7603,6 @@
     "text": "场景修改规划结果缺少有效的 patches 列表",
     "files": [
       "core_daemon/planner.py"
-    ]
-  },
-  "场景包含非 JSON 数据。": {
-    "text": "场景包含非 JSON 数据。",
-    "files": [
-      "core_daemon/scene_compose.py"
     ]
   },
   "场景参数必须是对象。": {
@@ -6816,12 +7630,6 @@
     "text": "场景工作流输入必须是对象",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "场景帧数": {
-    "text": "场景帧数",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "场景数据必须为对象": {
@@ -6852,10 +7660,15 @@
       "core_daemon/scenes.py"
     ]
   },
-  "场景数据超过 16 MiB 上限。": {
-    "text": "场景数据超过 16 MiB 上限。",
+  "场景有 {n} 处不符合格式：{list}": {
+    "text": "场景有 {n} 处不符合格式：{list}",
+    "params": [
+      "list",
+      "n"
+    ],
+    "plural": true,
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scenes.py"
     ]
   },
   "场景未通过抽帧审阅，详情见没把握清单": {
@@ -6877,6 +7690,15 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "场景用到的声音「{name}」已经不在音效库里。换一个声音，或把它从时间轴上删掉。": {
+    "text": "场景用到的声音「{name}」已经不在音效库里。换一个声音，或把它从时间轴上删掉。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "场景编号必须是非空字符串": {
     "text": "场景编号必须是非空字符串",
     "files": [
@@ -6887,6 +7709,45 @@
     "text": "场景行缺少有效的 id。",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "场景里没有 {id}": {
+    "text": "场景里没有 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "场景里的 {n} 个界面还不会打进引擎包。": {
+    "text": "场景里的 {n} 个界面还不会打进引擎包。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "场景里的界面 {id} 不在它的界面工程里": {
+    "text": "场景里的界面 {id} 不在它的界面工程里",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/look.py"
+    ]
+  },
+  "场景里还缺 {n} 个声音：{names}。": {
+    "text": "场景里还缺 {n} 个声音：{names}。",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/sound_design/deal.py"
     ]
   },
   "均匀柔和照明，避免强烈单侧光与死黑阴影": {
@@ -6916,43 +7777,33 @@
       "core_daemon/website_task.py"
     ]
   },
-  "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP": {
-    "text": "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP",
+  "声音在这里还很响就突然停了，像被切断。如果不是有意的，让「音量」（gain）在末尾落下来": {
+    "text": "声音在这里还很响就突然停了，像被切断。如果不是有意的，让「音量」（gain）在末尾落下来",
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "声音文件的格式只能是 {allowed}": {
+    "text": "声音文件的格式只能是 {allowed}",
     "params": [
-      "gain",
-      "lim",
-      "tp"
+      "allowed"
     ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
-  "声类分层": {
-    "text": "声类分层",
+  "声音方案不符合格式：{problem}": {
+    "text": "声音方案不符合格式：{problem}",
+    "params": [
+      "problem"
+    ],
     "files": [
+      "core_daemon/sound_design/make.py",
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "声类分层设计": {
-    "text": "声类分层设计",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "声音的 at 和 marker 只能写一个。": {
-    "text": "声音的 at 和 marker 只能写一个。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "声音类别": {
-    "text": "声音类别",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "声音类别、材质、轻重与分层方案": {
-    "text": "声音类别、材质、轻重与分层方案",
+  "声音没有入库": {
+    "text": "声音没有入库",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]
@@ -7036,7 +7887,6 @@
   "多 Clip 打包失败": {
     "text": "多 Clip 打包失败",
     "files": [
-      "core_daemon/production.py",
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
@@ -7044,12 +7894,6 @@
     "text": "多格疑似混入整机",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "多次重合成仍未满足修改要求": {
-    "text": "多次重合成仍未满足修改要求",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "多段动作串联": {
@@ -7082,6 +7926,12 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
+  "多种语言的文字": {
+    "text": "多种语言的文字",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "多级 LOD": {
     "text": "多级 LOD",
     "files": [
@@ -7094,10 +7944,50 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "多行文字用省略号时要写最多几行": {
+    "text": "多行文字用省略号时要写最多几行",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "多角度渲染": {
     "text": "多角度渲染",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "够不到指定的位置，还差 {n} 厘米。把位置移近，或让身体靠过去": {
+    "text": "够不到指定的位置，还差 {n} 厘米。把位置移近，或让身体靠过去",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "大腿向内交叉": {
+    "text": "大腿向内交叉",
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "大腿向后": {
+    "text": "大腿向后",
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "天空图片没有写成": {
+    "text": "天空图片没有写成",
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "头对胸转动": {
+    "text": "头对胸转动",
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "套在角色身上的动作": {
@@ -7110,6 +8000,77 @@
     "text": "姿态审计",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "字体": {
+    "text": "字体",
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
+    ]
+  },
+  "字体 {font} 没有这些字：{letters}。现在用电脑里的字体代替，添加一个有这些字的字体，游戏里才会一样": {
+    "text": "字体 {font} 没有这些字：{letters}。现在用电脑里的字体代替，添加一个有这些字的字体，游戏里才会一样",
+    "params": [
+      "font",
+      "letters"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "字体 {font} 的授权不允许嵌入，打开 SVG 的电脑要装有它": {
+    "text": "字体 {font} 的授权不允许嵌入，打开 SVG 的电脑要装有它",
+    "params": [
+      "font"
+    ],
+    "files": [
+      "core_daemon/ui_design/look.py"
+    ]
+  },
+  "字体 {font} 的授权不允许随游戏分发，没有放进来：电脑上装了它才会用它显示，否则用 Unity 的默认字体。自己取得授权后，把字体文件放进工程，在 {file} 里把 {named} 换成指向它的 {property}": {
+    "text": "字体 {font} 的授权不允许随游戏分发，没有放进来：电脑上装了它才会用它显示，否则用 Unity 的默认字体。自己取得授权后，把字体文件放进工程，在 {file} 里把 {named} 换成指向它的 {property}",
+    "params": [
+      "file",
+      "font",
+      "named",
+      "property"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "字体 {font} 的文件不在了": {
+    "text": "字体 {font} 的文件不在了",
+    "params": [
+      "font"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "字体 {font} 里没有这些字：{letters}。游戏会用玩家系统里的字体显示，每台机器可能不一样；需要统一时，给文字样式换一个包含它们的字体。": {
+    "text": "字体 {font} 里没有这些字：{letters}。游戏会用玩家系统里的字体显示，每台机器可能不一样；需要统一时，给文字样式换一个包含它们的字体。",
+    "params": [
+      "font",
+      "letters"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
+    ]
+  },
+  "字体文件不见了：{font}。请重新添加，或给文字样式换一个字体": {
+    "text": "字体文件不见了：{font}。请重新添加，或给文字样式换一个字体",
+    "params": [
+      "font"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/describe.py"
+    ]
+  },
+  "字体文件里没有写授权": {
+    "text": "字体文件里没有写授权",
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
     ]
   },
   "字段 {field_name} 必须是整数": {
@@ -7204,13 +8165,47 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "它被环境变量 {env} 关掉了": {
-    "text": "它被环境变量 {env} 关掉了",
+  "它把参考图原样交了回来": {
+    "text": "它把参考图原样交了回来",
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
+  "它没有可见的网格": {
+    "text": "它没有可见的网格",
+    "files": [
+      "core_daemon/scene_design/bounds.py"
+    ]
+  },
+  "它没有说明原因": {
+    "text": "它没有说明原因",
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
+  "它留下了 {n} 张图，没有说用哪一张": {
+    "text": "它留下了 {n} 张图，没有说用哪一张",
     "params": [
-      "env"
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
+  "它的设计不在场景里": {
+    "text": "它的设计不在场景里",
+    "files": [
+      "core_daemon/scene_design/bounds.py"
+    ]
+  },
+  "它说画好了，但没有留下新的图片文件（{path}）": {
+    "text": "它说画好了，但没有留下新的图片文件（{path}）",
+    "params": [
+      "path"
     ],
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/ai/agent_pictures.py"
     ]
   },
   "安装包校验失败（与官方校验和不一致），已删除，请重试": {
@@ -7254,8 +8249,7 @@
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/motion_steps/steps.py",
-      "core_daemon/workflow/scene_steps/steps.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "完整生成四视图": {
@@ -7331,12 +8325,6 @@
     "text": "审核预览图不存在",
     "files": [
       "core_daemon/api.py"
-    ]
-  },
-  "审片文件不存在": {
-    "text": "审片文件不存在",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "密码、验证码和银行卡只能由你自己填写": {
@@ -7434,19 +8422,6 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "导入音效": {
-    "text": "导入音效",
-    "files": [
-      "core_daemon/production.py",
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "导出 WAV/OGG": {
-    "text": "导出 WAV/OGG",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "导出参数无效": {
     "text": "导出参数无效",
     "files": [
@@ -7477,25 +8452,6 @@
       "core_daemon/motion_export.py"
     ]
   },
-  "导出格式": {
-    "text": "导出格式",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "导出格式只能是 wav 或 ogg": {
-    "text": "导出格式只能是 wav 或 ogg",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "导出沿用指定时长和帧率，编辑器时间线固定为 180 帧、30 fps。": {
-    "text": "导出沿用指定时长和帧率，编辑器时间线固定为 180 帧、30 fps。",
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
   "导出目标已存在，未覆盖 {destination}": {
     "text": "导出目标已存在，未覆盖 {destination}",
     "params": [
@@ -7509,18 +8465,6 @@
     "text": "导出网格的轮廓、轴心或拓扑验收未通过",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "导出音频文件与轮换变体压缩包": {
-    "text": "导出音频文件与轮换变体压缩包",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "射击": {
-    "text": "射击",
-    "files": [
-      "core_daemon/sfx_classes.py"
     ]
   },
   "尚未检查": {
@@ -7566,12 +8510,6 @@
     ],
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "尾音未衰减干净": {
-    "text": "尾音未衰减干净",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "局部修改和导入模型需要给出原模型": {
@@ -7647,12 +8585,6 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "工作流输入必须是对象": {
-    "text": "工作流输入必须是对象",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "工作流运行已完成": {
     "text": "工作流运行已完成",
     "files": [
@@ -7665,6 +8597,36 @@
       "core_daemon/workflow/policy.py"
     ]
   },
+  "工程里可编辑的画板，可以一步撤销": {
+    "text": "工程里可编辑的画板，可以一步撤销",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "工程里它原来的位置现在是 {name}，请选择更新那一个": {
+    "text": "工程里它原来的位置现在是 {name}，请选择更新那一个",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
+  "工程里已有的样式、组件和画面": {
+    "text": "工程里已有的样式、组件和画面",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "工程里没有 {id} 的交付记录，不能更新它": {
+    "text": "工程里没有 {id} 的交付记录，不能更新它",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "工程里没有要更新的模型 {id} 的交付记录": {
     "text": "工程里没有要更新的模型 {id} 的交付记录",
     "params": [
@@ -7672,6 +8634,16 @@
     ],
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "工程里的 {folder} 来自更新的 AssetStudio {version}，没有换成这个版本里较旧的。": {
+    "text": "工程里的 {folder} 来自更新的 AssetStudio {version}，没有换成这个版本里较旧的。",
+    "params": [
+      "folder",
+      "version"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
     ]
   },
   "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": {
@@ -7683,6 +8655,15 @@
     ],
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "工程里的这些文件不是 AssetStudio 上次写入的内容，没有覆盖：{names}。要保留就移到别处，不要就删掉，然后重新发送。": {
+    "text": "工程里的这些文件不是 AssetStudio 上次写入的内容，没有覆盖：{names}。要保留就移到别处，不要就删掉，然后重新发送。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
     ]
   },
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": {
@@ -7710,12 +8691,6 @@
     "text": "左视",
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "已保存环绕机位的初始视角，未导出自动环绕轨迹。": {
-    "text": "已保存环绕机位的初始视角，未导出自动环绕轨迹。",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "已保存的 {name} 路径已失效，请重新定位或恢复自动探测": {
@@ -7760,12 +8735,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "已合成音效变体": {
-    "text": "已合成音效变体",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "已启动 agent 建模任务：{name}": {
     "text": "已启动 agent 建模任务：{name}",
     "params": [
@@ -7782,6 +8751,15 @@
     ],
     "files": [
       "core_daemon/agent_cli.py"
+    ]
+  },
+  "已启动声音设计任务：{name}": {
+    "text": "已启动声音设计任务：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "已在 Unity Hub 中打开 {version} 的安装页面，请在 Hub 中确认安装": {
@@ -7805,16 +8783,6 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
-  "已安排 {n} 个拟音点": {
-    "text": "已安排 {n} 个拟音点",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "已安装 {version} 并设为当前使用的 {name}": {
     "text": "已安装 {version} 并设为当前使用的 {name}",
     "params": [
@@ -7823,12 +8791,6 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "已完成 48 kHz 响度与真峰值母带处理，确认后导出音效包": {
-    "text": "已完成 48 kHz 响度与真峰值母带处理，确认后导出音效包",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "已完成 {n} 个多格式交付文件并全部通过重导核验": {
@@ -7891,17 +8853,6 @@
     ],
     "files": [
       "core_daemon/workflow/channels/base.py"
-    ]
-  },
-  "已导出 {fmt} 格式（共 {n} 个文件）": {
-    "text": "已导出 {fmt} 格式（共 {n} 个文件）",
-    "params": [
-      "fmt",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "已导出 {target} 场景包（{models} 模型 / {vfx} 特效 / {audio} 音频）。": {
@@ -8078,7 +9029,6 @@
       "id"
     ],
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
@@ -8092,6 +9042,15 @@
     "text": "已确认开始建模的草稿不能再退回",
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "已经给出了场景，不能再给 {fields}。": {
+    "text": "已经给出了场景，不能再给 {fields}。",
+    "params": [
+      "fields"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/scene.py"
     ]
   },
   "已装配 {n} 个组件，未做独立留出评分": {
@@ -8114,16 +9073,6 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "已达到最大返工次数（{max_rework} 次），按当前最佳变体继续导出：{detail}": {
-    "text": "已达到最大返工次数（{max_rework} 次），按当前最佳变体继续导出：{detail}",
-    "params": [
-      "detail",
-      "max_rework"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "已达到最大返工次数（{n} 次）": {
     "text": "已达到最大返工次数（{n} 次）",
     "params": [
@@ -8132,12 +9081,6 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "已达到最大返工次数，按最佳变体交付": {
-    "text": "已达到最大返工次数，按最佳变体交付",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "已达到花费上限": {
@@ -8224,16 +9167,13 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "帧号必须是 0 到 179 之间的整数": {
-    "text": "帧号必须是 0 到 179 之间的整数",
+  "帧号必须是 0 到 {most} 之间的整数": {
+    "text": "帧号必须是 0 到 {most} 之间的整数",
+    "params": [
+      "most"
+    ],
     "files": [
       "core_daemon/frame_notes.py"
-    ]
-  },
-  "帧率": {
-    "text": "帧率",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "平台只能是 pc 或 mobile": {
@@ -8271,6 +9211,12 @@
     "text": "底部",
     "files": [
       "core_daemon/component_inspection.py"
+    ]
+  },
+  "延后": {
+    "text": "延后",
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "建外形": {
@@ -8338,10 +9284,19 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "开头静音过长": {
-    "text": "开头静音过长",
+  "开始时的焦点 {node} 现在不能使用": {
+    "text": "开始时的焦点 {node} 现在不能使用",
+    "params": [
+      "node"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "开始时的焦点指向删掉的控件，已去掉": {
+    "text": "开始时的焦点指向删掉的控件，已去掉",
+    "files": [
+      "core_daemon/ui_design/operations.py"
     ]
   },
   "开始第 {n} 次重试…": {
@@ -8423,6 +9378,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "引擎资源包里有画板的所有尺寸和语言，不用选": {
+    "text": "引擎资源包里有画板的所有尺寸和语言，不用选",
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
   "弯曲修改的程度必须在 0 到 1 之间": {
     "text": "弯曲修改的程度必须在 0 到 1 之间",
     "files": [
@@ -8459,6 +9420,12 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "强弱差别": {
+    "text": "强弱差别",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "强透视会拉歪前后比例，导致各视图尺寸对不上。": {
     "text": "强透视会拉歪前后比例，导致各视图尺寸对不上。",
     "files": [
@@ -8483,10 +9450,22 @@
       "core_daemon/motion_mocap.py"
     ]
   },
+  "当前动作和视频里的动作": {
+    "text": "当前动作和视频里的动作",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
   "当前场景没有可见的网格": {
     "text": "当前场景没有可见的网格",
     "files": [
       "core_daemon/engine_lods.py"
+    ]
+  },
+  "当前声音和附带的录音": {
+    "text": "当前声音和附带的录音",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "当前工程为 {engine}，未执行此目标的导入验证": {
@@ -8496,15 +9475,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "当前拟音超过 {max_events} 个事件，请按时间段分别生成。": {
-    "text": "当前拟音超过 {max_events} 个事件，请按时间段分别生成。",
-    "params": [
-      "max_events"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "当前有任务正在运行，已跳过技能更新检查": {
@@ -8517,6 +9487,12 @@
     "text": "当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。",
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "当前模型不能用来做设计，请在设置里换一个": {
+    "text": "当前模型不能用来做设计，请在设置里换一个",
+    "files": [
+      "core_daemon/vfx_model.py"
     ]
   },
   "当前没有可用的 UI 工程，请先创建 UI 工程": {
@@ -8535,12 +9511,6 @@
     "text": "当前用户无法解密已保存的 API Key，请重新配置",
     "files": [
       "core_daemon/local_secrets.py"
-    ]
-  },
-  "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型": {
-    "text": "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型",
-    "files": [
-      "core_daemon/sfx_judge.py"
     ]
   },
   "当前离线，这个预设还没有下载到本机": {
@@ -8615,10 +9585,27 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "循环接缝不平滑": {
-    "text": "循环接缝不平滑",
+  "循环": {
+    "text": "循环",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "循环接缝处录音没有接上。让「录音终点」（to）比需要的多 0.5 秒，或者用「接续重复」（repeat）": {
+    "text": "循环接缝处录音没有接上。让「录音终点」（to）比需要的多 0.5 秒，或者用「接续重复」（repeat）",
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "循环的结尾和开头差 {n}°，会跳一下。让片段的首尾落在同一个姿势": {
+    "text": "循环的结尾和开头差 {n}°，会跳一下。让片段的首尾落在同一个姿势",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "微调来源必须是 user 或 agent": {
@@ -8708,6 +9695,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "截图与检查": {
+    "text": "截图与检查",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "截图必须是 PNG 数据": {
     "text": "截图必须是 PNG 数据",
     "files": [
@@ -8734,6 +9727,36 @@
     "files": [
       "core_daemon/scene_director.py",
       "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "手低于地面 {n} 厘米": {
+    "text": "手低于地面 {n} 厘米",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "手腕弯不到指定的方向，还差 {n}°。改 thumb、fingers 或 elbow": {
+    "text": "手腕弯不到指定的方向，还差 {n}°。改 thumb、fingers 或 elbow",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "手臂穿进身体 {n} 厘米": {
+    "text": "手臂穿进身体 {n} 厘米",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "打回重画": {
@@ -8868,12 +9891,6 @@
       "core_daemon/deliver.py"
     ]
   },
-  "找不到所选的音效变体": {
-    "text": "找不到所选的音效变体",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "找不到技能：{name}": {
     "text": "找不到技能：{name}",
     "params": [
@@ -8938,7 +9955,7 @@
   "找不到指定的音效文件": {
     "text": "找不到指定的音效文件",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
   "找不到指定的项目": {
@@ -8989,8 +10006,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "找不到要修改的画板": {
-    "text": "找不到要修改的画板",
+  "找不到要修改的特效": {
+    "text": "找不到要修改的特效",
     "files": [
       "core_daemon/workflow/workshop_steps.py"
     ]
@@ -8999,12 +10016,6 @@
     "text": "找不到要导入的 GLB 文件",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "找不到要导出的画板，请重新选择": {
-    "text": "找不到要导出的画板，请重新选择",
-    "files": [
-      "core_daemon/ui_vector.py"
     ]
   },
   "找不到该更新任务": {
@@ -9075,28 +10086,6 @@
     ],
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "技术检查失败": {
-    "text": "技术检查失败",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "技术检查未过：{names}": {
-    "text": "技术检查未过：{names}",
-    "params": [
-      "names"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py",
-      "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
-  "技术缺陷": {
-    "text": "技术缺陷",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": {
@@ -9235,10 +10224,21 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "拾取": {
-    "text": "拾取",
+  "拿到焦点时": {
+    "text": "拿到焦点时",
     "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/ui_design/make.py"
+    ]
+  },
+  "拿到焦点时，“{text}”和背景的对比度是 {ratio}，建议至少 {least}": {
+    "text": "拿到焦点时，“{text}”和背景的对比度是 {ratio}，建议至少 {least}",
+    "params": [
+      "least",
+      "ratio",
+      "text"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
     ]
   },
   "挂载 dmg 失败：{exc}": {
@@ -9254,6 +10254,12 @@
     "text": "指定 frame 或 rotation 时必须提供有效的 joint",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "指定的焦点走向": {
+    "text": "指定的焦点走向",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "指定的评审 {provider} 没有给出分数：{reason}": {
@@ -9290,6 +10296,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "按圆角裁切": {
+    "text": "按圆角裁切",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "按复核意见返工": {
     "text": "按复核意见返工",
     "files": [
@@ -9305,20 +10317,36 @@
   "按意见修改": {
     "text": "按意见修改",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "按意见修改方案并重新合成": {
+    "text": "按意见修改方案并重新合成",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "按意见修改方案并重新预览": {
     "text": "按意见修改方案并重新预览",
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "按意见重新合成": {
-    "text": "按意见重新合成",
+  "按意见修改画板": {
+    "text": "按意见修改画板",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "按意见修改结构": {
+    "text": "按意见修改结构",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "按意见重新拆件": {
@@ -9351,6 +10379,36 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
+  "按文字、参考图或参考视频设计一个分层特效，确认效果后入库，需要时导出引擎包": {
+    "text": "按文字、参考图或参考视频设计一个分层特效，确认效果后入库，需要时导出引擎包",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "按文字、图片、录音或视频设计一段新声音，程序合成并测量，再给出几条供挑选": {
+    "text": "按文字、图片、录音或视频设计一段新声音，程序合成并测量，再给出几条供挑选",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "按文字、图片或视频设计一段新动作，程序求解身体并检查": {
+    "text": "按文字、图片或视频设计一段新动作，程序求解身体并检查",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "按文字或参考图从零做一个模型：先拆件画图纸，再建高模、烘焙和检查，最后交付到引擎": {
+    "text": "按文字或参考图从零做一个模型：先拆件画图纸，再建高模、烘焙和检查，最后交付到引擎",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "按文字或图片设计一个或几个画板，放进打开的界面稿，每个元素都能继续编辑": {
+    "text": "按文字或图片设计一个或几个画板，放进打开的界面稿，每个元素都能继续编辑",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "按新的参数重新套一次": {
     "text": "按新的参数重新套一次",
     "files": [
@@ -9363,10 +10421,17 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "按此方案合成": {
-    "text": "按此方案合成",
+  "按输入的大小写显示": {
+    "text": "按输入的大小写显示",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/engines/godot.py",
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "按这个结构绘制": {
+    "text": "按这个结构绘制",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "按部件保留命名节点，为活动部件设置独立轴心，导出后逐件验证。": {
@@ -9375,16 +10440,16 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "挥击": {
-    "text": "挥击",
-    "files": [
-      "core_daemon/sfx_classes.py"
-    ]
-  },
   "换一种方式重建": {
     "text": "换一种方式重建",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "授权不允许随游戏分发，没有放进来；需要自己取得授权并安装": {
+    "text": "授权不允许随游戏分发，没有放进来；需要自己取得授权并安装",
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py"
     ]
   },
   "授权：可用于商业项目，永久有效": {
@@ -9412,6 +10477,15 @@
     "text": "排队中…",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "接下来由 {label} 来做": {
+    "text": "接下来由 {label} 来做",
+    "params": [
+      "label"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "接受": {
@@ -9508,6 +10582,66 @@
       "core_daemon/projects.py"
     ]
   },
+  "控件 {id} 没有状态 {state}；可用 {known}": {
+    "text": "控件 {id} 没有状态 {state}；可用 {known}",
+    "params": [
+      "id",
+      "known",
+      "state"
+    ],
+    "files": [
+      "core_daemon/ui_design/look.py"
+    ]
+  },
+  "控件不能放在另一个控件 {around} 里": {
+    "text": "控件不能放在另一个控件 {around} 里",
+    "params": [
+      "around"
+    ],
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "控件平时和各个状态的样子在它自己的 Theme Overrides → Styles 里改；状态里其他的变化在它下面的 {look} 节点里。": {
+    "text": "控件平时和各个状态的样子在它自己的 Theme Overrides → Styles 里改；状态里其他的变化在它下面的 {look} 节点里。",
+    "params": [
+      "look"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
+  "控件的背景模糊": {
+    "text": "控件的背景模糊",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "控件都是 Godot 自带的，有名称的在场景里用 {unique} 找到：按钮有 {button}，开关有 {toggle}，滑块和进度条有 {range}，输入框有 {input}。": {
+    "text": "控件都是 Godot 自带的，有名称的在场景里用 {unique} 找到：按钮有 {button}，开关有 {toggle}，滑块和进度条有 {range}，输入框有 {input}。",
+    "params": [
+      "button",
+      "input",
+      "range",
+      "toggle",
+      "unique"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
+  "控件都是 UI Toolkit 自带的，有名称的这样找到：{call}。按钮有 {button}，开关、滑块和输入框有 {value}，进度条有 {bar}。": {
+    "text": "控件都是 UI Toolkit 自带的，有名称的这样找到：{call}。按钮有 {button}，开关、滑块和输入框有 {value}，进度条有 {bar}。",
+    "params": [
+      "bar",
+      "button",
+      "call",
+      "value"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
   "提交任务失败，请稍后重试": {
     "text": "提交任务失败，请稍后重试",
     "files": [
@@ -9548,31 +10682,23 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "撞击": {
-    "text": "撞击",
+  "播放一次": {
+    "text": "播放一次",
     "files": [
-      "core_daemon/sfx_classes.py"
-    ]
-  },
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": {
-    "text": "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
-    "params": [
-      "version"
-    ],
-    "files": [
-      "core_daemon/vfx/native.py"
-    ]
-  },
-  "播放器是 C++ 插件，首次打开工程时按提示编译。": {
-    "text": "播放器是 C++ 插件，首次打开工程时按提示编译。",
-    "files": [
-      "core_daemon/vfx/native.py"
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "播放速度": {
     "text": "播放速度",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "改为向上增长，Godot 的竖滑块只能向上": {
+    "text": "改为向上增长，Godot 的竖滑块只能向上",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "改多少需要在 0 到 1 之间": {
@@ -9587,14 +10713,22 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "改结构": {
+    "text": "改结构",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
   "放弃": {
     "text": "放弃",
     "files": [
       "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/blockout.py",
+      "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/motion_steps/steps.py",
       "core_daemon/workflow/scene_steps/steps.py",
       "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
@@ -9608,6 +10742,22 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "放置声音：{name}": {
+    "text": "放置声音：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
+  "放进工程": {
+    "text": "放进工程",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py",
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
   "效果满意，完成": {
     "text": "效果满意，完成",
     "files": [
@@ -9619,6 +10769,21 @@
     "files": [
       "core_daemon/workflow/graphs/vfx.py",
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "散布的模型一共有 {n} 百万个三角形，画面会变慢": {
+    "text": "散布的模型一共有 {n} 百万个三角形，画面会变慢",
+    "params": [
+      "n"
+    ],
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "整个声音是静音": {
+    "text": "整个声音是静音",
+    "files": [
+      "core_daemon/sound_design/measure.py"
     ]
   },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
@@ -9705,6 +10870,53 @@
       "core_daemon/vfx/review.py"
     ]
   },
+  "整组半透明": {
+    "text": "整组半透明",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "文件太大：最多 {n} MB": {
+    "text": "文件太大：最多 {n} MB",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ui_design/api.py",
+      "core_daemon/ui_design/files.py"
+    ]
+  },
+  "文件格式只有导出文件时才能选，引擎的资源包里总是 WAV": {
+    "text": "文件格式只有导出文件时才能选，引擎的资源包里总是 WAV",
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "文字描边": {
+    "text": "文字描边",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "文字放不下时用省略号": {
+    "text": "文字放不下时用省略号",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "文字放不下时缩小": {
+    "text": "文字放不下时缩小",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "文字最多几行": {
+    "text": "文字最多几行",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "文字生成概念图需要提供 prompt 描述": {
     "text": "文字生成概念图需要提供 prompt 描述",
     "files": [
@@ -9714,26 +10926,13 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
-      "core_daemon/planner.py",
       "core_daemon/vfx_model.py"
     ]
   },
-  "文本动作生成": {
-    "text": "文本动作生成",
+  "文字阴影": {
+    "text": "文字阴影",
     "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "文本动作生成失败，请检查动作描述": {
-    "text": "文本动作生成失败，请检查动作描述",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "文本动作重定向": {
-    "text": "文本动作重定向",
-    "files": [
-      "core_daemon/production.py"
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "斜视": {
@@ -9793,12 +10992,6 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "新游戏 UI 套件": {
-    "text": "新游戏 UI 套件",
-    "files": [
-      "core_daemon/api.py"
-    ]
-  },
   "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": {
     "text": "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付",
     "params": [
@@ -9808,15 +11001,11 @@
       "core_daemon/publish.py"
     ]
   },
-  "新画板": {
-    "text": "新画板",
-    "files": [
-      "core_daemon/ui_vector.py"
-    ]
-  },
   "方案": {
     "text": "方案",
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
@@ -9827,6 +11016,10 @@
     ],
     "plural": true,
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/screen.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
@@ -9836,7 +11029,15 @@
       "planner"
     ],
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "方案用到的录音已经不在了": {
+    "text": "方案用到的录音已经不在了",
+    "files": [
+      "core_daemon/sound_design/clips.py"
     ]
   },
   "方案要用的贴图和气体录像": {
@@ -9852,6 +11053,8 @@
     ],
     "plural": true,
     "files": [
+      "core_daemon/designing.py",
+      "core_daemon/sound_design/design.py",
       "core_daemon/vfx/design.py"
     ]
   },
@@ -9865,10 +11068,16 @@
       "core_daemon/vfx_textures.py"
     ]
   },
-  "施法": {
-    "text": "施法",
+  "方案里没有会变化的地方，每一条都一样，所以只留一条": {
+    "text": "方案里没有会变化的地方，每一条都一样，所以只留一条",
     "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "旋转": {
+    "text": "旋转",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "旋转四元数不能为零向量": {
@@ -10003,20 +11212,13 @@
       "action"
     ],
     "files": [
-      "core_daemon/workflow/scene_steps/steps.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "无效的审核预览图路径": {
     "text": "无效的审核预览图路径",
     "files": [
       "core_daemon/api.py"
-    ]
-  },
-  "无效的审片文件路径": {
-    "text": "无效的审片文件路径",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "无效的导出凭证": {
@@ -10126,21 +11328,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "无效的音效分类": {
-    "text": "无效的音效分类",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "无效的音效分类：{category}": {
-    "text": "无效的音效分类：{category}",
-    "params": [
-      "category"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "无效的音频分类：{category}（可选：{allowed}）。": {
     "text": "无效的音频分类：{category}（可选：{allowed}）。",
     "params": [
@@ -10175,12 +11362,13 @@
       "core_daemon/local_secrets.py"
     ]
   },
-  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": {
-    "text": "无法写入工程里的模型文件，原来的版本没有改动：{detail}",
+  "无法写入工程里的文件，原来的版本没有改动：{detail}": {
+    "text": "无法写入工程里的文件，原来的版本没有改动：{detail}",
     "params": [
       "detail"
     ],
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
@@ -10389,15 +11577,6 @@
       "core_daemon/publish.py"
     ]
   },
-  "无法读取「{name}」的网格尺寸。": {
-    "text": "无法读取「{name}」的网格尺寸。",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
   "无法读取云端构建配置：{exc}": {
     "text": "无法读取云端构建配置：{exc}",
     "params": [
@@ -10602,16 +11781,77 @@
       "core_daemon/agent_cli.py"
     ]
   },
-  "时长超出类别范围": {
-    "text": "时长超出类别范围",
+  "旧场景的布景「{name}」已经没有了，换成了中性的影棚。": {
+    "text": "旧场景的布景「{name}」已经没有了，换成了中性的影棚。",
+    "params": [
+      "name"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/scene_design/convert.py"
     ]
   },
-  "明亮度": {
-    "text": "明亮度",
+  "旧场景的相机会自己绕圈，现在停在它开始的位置。要让它动，给镜头加一段移动。": {
+    "text": "旧场景的相机会自己绕圈，现在停在它开始的位置。要让它动，给镜头加一段移动。",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧场景的相机读不出来，换成了对着全部角色的镜头。": {
+    "text": "旧场景的相机读不出来，换成了对着全部角色的镜头。",
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧场景给 {what} 按类别写的声音设定没有带过来。已经在时间轴上的声音照常播放；要重新排，给它们加上声音。": {
+    "text": "旧场景给 {what} 按类别写的声音设定没有带过来。已经在时间轴上的声音照常播放；要重新排，给它们加上声音。",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧场景读不出来：{reason}": {
+    "text": "旧场景读不出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧场景里有 {n} 项读不出来，没有带过来：{what}": {
+    "text": "旧场景里有 {n} 项读不出来，没有带过来：{what}",
+    "params": [
+      "n",
+      "what"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧场景里跟着角色或特效走的声音，现在停在它们原来的时间上。": {
+    "text": "旧场景里跟着角色或特效走的声音，现在停在它们原来的时间上。",
+    "files": [
+      "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧文档里有 {n} 处读不出来，没有带过来：{what}": {
+    "text": "旧文档里有 {n} 处读不出来，没有带过来：{what}",
+    "params": [
+      "n",
+      "what"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ui_design/convert.py"
+    ]
+  },
+  "时间必须递增": {
+    "text": "时间必须递增",
+    "files": [
+      "core_daemon/formats.py"
     ]
   },
   "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
@@ -10702,13 +11942,14 @@
       "core_daemon/production.py"
     ]
   },
-  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": {
-    "text": "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}",
+  "更新没有完成，也没能恢复原来的文件，请检查 {path}：{detail}": {
+    "text": "更新没有完成，也没能恢复原来的文件，请检查 {path}：{detail}",
     "params": [
       "detail",
       "path"
     ],
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
@@ -10756,6 +11997,18 @@
     "text": "最大返工次数必须为 0 到 5 的整数",
     "files": [
       "core_daemon/workflow/policy.py"
+    ]
+  },
+  "最小值不能大于最大值": {
+    "text": "最小值不能大于最大值",
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
+  "最小尺寸大于最大尺寸": {
+    "text": "最小尺寸大于最大尺寸",
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "最强的一刻": {
@@ -10846,6 +12099,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "有附件已经不在了，请重新添加": {
+    "text": "有附件已经不在了，请重新添加",
+    "files": [
+      "core_daemon/workflow/inputs.py"
+    ]
+  },
   "服务重启中断了建模，已保留视图。请核对后重新确认。": {
     "text": "服务重启中断了建模，已保留视图。请核对后重新确认。",
     "files": [
@@ -10894,16 +12153,10 @@
       "core_daemon/flow_media/provider.py"
     ]
   },
-  "未命名 UI 工程": {
-    "text": "未命名 UI 工程",
+  "未命名场景": {
+    "text": "未命名场景",
     "files": [
-      "core_daemon/ui_vector.py"
-    ]
-  },
-  "未安装 Codex CLI": {
-    "text": "未安装 Codex CLI",
-    "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/scene_design/convert.py"
     ]
   },
   "未完成引擎内验证。": {
@@ -10925,12 +12178,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "未找到 Codex CLI 入口": {
-    "text": "未找到 Codex CLI 入口",
-    "files": [
-      "core_daemon/agent_cli.py"
     ]
   },
   "未找到全部预期的独立部件节点。": {
@@ -10958,12 +12205,6 @@
     "text": "未找到命令",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "未找到唯一的原始图像": {
-    "text": "未找到唯一的原始图像",
-    "files": [
-      "core_daemon/flow_media/codex.py"
     ]
   },
   "未找到对应的任务记录": {
@@ -11110,12 +12351,6 @@
       "core_daemon/workflow/shape.py"
     ]
   },
-  "未收到生成完成事件": {
-    "text": "未收到生成完成事件",
-    "files": [
-      "core_daemon/flow_media/codex.py"
-    ]
-  },
   "未检测到 PyTorch": {
     "text": "未检测到 PyTorch",
     "files": [
@@ -11172,16 +12407,6 @@
       "core_daemon/auto_rig.py"
     ]
   },
-  "未知的场景环境：{env}（可选：{allowed}）。": {
-    "text": "未知的场景环境：{env}（可选：{allowed}）。",
-    "params": [
-      "allowed",
-      "env"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "未知的正面方向 {front}，可选值：{allowed}": {
     "text": "未知的正面方向 {front}，可选值：{allowed}",
     "params": [
@@ -11190,16 +12415,6 @@
     ],
     "files": [
       "core_daemon/auto_rig.py"
-    ]
-  },
-  "未知的相机预设：{preset}（可选：{allowed}）。": {
-    "text": "未知的相机预设：{preset}（可选：{allowed}）。",
-    "params": [
-      "allowed",
-      "preset"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "未知的骨架标准 {standard}，可选值：{allowed}": {
@@ -11227,12 +12442,6 @@
     "text": "未能调起 Unity Hub，已打开官方下载页",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "未达到质量门槛": {
-    "text": "未达到质量门槛",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "未进行减面重拓扑，直接保留原始高模贴图（建议分辨率 {res}px）。": {
@@ -11417,22 +12626,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "本机图像服务不可用，请检查 Codex CLI 登录和额度": {
-    "text": "本机图像服务不可用，请检查 Codex CLI 登录和额度",
-    "files": [
-      "core_daemon/flow_media/codex.py"
-    ]
-  },
-  "本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材": {
-    "text": "本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/flow_media/codex.py"
-    ]
-  },
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
     "text": "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。",
     "params": [
@@ -11442,12 +12635,6 @@
     "plural": true,
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "机关": {
-    "text": "机关",
-    "files": [
-      "core_daemon/sfx_classes.py"
     ]
   },
   "杂乱或与主体同色的背景会破坏轮廓边界。": {
@@ -11460,12 +12647,6 @@
     "text": "权限默认全部放行，无人值守时遇到需确认的操作如何处理没有文档说明，无法保证限制生效",
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "材质": {
-    "text": "材质",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "材质与烘焙 UV": {
@@ -11518,6 +12699,17 @@
     "text": "标签必须为字符串列表",
     "files": [
       "core_daemon/store.py"
+    ]
+  },
+  "样子写在每个画面和部件自己的 {uss} 里，状态是 {pseudo} 这样的伪类；{uxml} 可以用 UI Builder 打开和修改。": {
+    "text": "样子写在每个画面和部件自己的 {uss} 里，状态是 {pseudo} 这样的伪类；{uxml} 可以用 UI Builder 打开和修改。",
+    "params": [
+      "pseudo",
+      "uss",
+      "uxml"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "核对图纸": {
@@ -11587,7 +12779,14 @@
     ],
     "plural": true,
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "检查当前动作，套到角色上逐帧审片，通过后入库并导出": {
+    "text": "检查当前动作，套到角色上逐帧审片，通过后入库并导出",
+    "files": [
+      "core_daemon/workflow/graphs/motion.py"
     ]
   },
   "检查报告": {
@@ -11624,6 +12823,9 @@
   "检查通过": {
     "text": "检查通过",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
@@ -11761,10 +12963,38 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景": {
+    "text": "模型 {name} 受授权保护，不能散布到布景里；可以把它作为角色放进场景",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/spread.py"
+    ]
+  },
+  "模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里": {
+    "text": "模型 {name} 有一张贴图的格式不是 PNG 或 JPEG，不能散布到布景里",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/spread.py"
+    ]
+  },
   "模型.glb": {
     "text": "模型.glb",
     "files": [
       "core_daemon/store.py"
+    ]
+  },
+  "模型「{id}」的尺寸读不出来：{reason}": {
+    "text": "模型「{id}」的尺寸读不出来：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_design/bounds.py"
     ]
   },
   "模型中没有可见的部件，无法生成碰撞体": {
@@ -11870,10 +13100,37 @@
       "core_daemon/model_import.py"
     ]
   },
+  "模型正在对照画面检查自己的动作": {
+    "text": "模型正在对照画面检查自己的动作",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
+    ]
+  },
+  "模型正在对照画面检查这个画板": {
+    "text": "模型正在对照画面检查这个画板",
+    "files": [
+      "core_daemon/workflow/ui_steps/screen.py"
+    ]
+  },
+  "模型正在对照频谱和测量检查自己的声音": {
+    "text": "模型正在对照频谱和测量检查自己的声音",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "模型没有体积，无法绑骨": {
     "text": "模型没有体积，无法绑骨",
     "files": [
       "core_daemon/auto_rig_shape.py"
+    ]
+  },
+  "模型没能对照画面再改一次，保留改之前的样子：{reason}": {
+    "text": "模型没能对照画面再改一次，保留改之前的样子：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/ui_steps/screen.py"
     ]
   },
   "模型用 MSFT_lod 扩展保存多级细节，自动绑骨不支持。请使用只含最高精度的模型。": {
@@ -11897,6 +13154,14 @@
       "core_daemon/workflow/bend.py"
     ]
   },
+  "模型看过画面，没有需要改的": {
+    "text": "模型看过画面，没有需要改的",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/screen.py"
+    ]
+  },
   "模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}": {
     "text": "模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}",
     "params": [
@@ -11906,7 +13171,22 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/vfx/design.py"
+      "core_daemon/designing.py"
+    ]
+  },
+  "模型设计的动作不接受这些参数：{names}，请写进动作描述": {
+    "text": "模型设计的动作不接受这些参数：{names}，请写进动作描述",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/motion_t2m.py"
+    ]
+  },
+  "模型设计，程序求解身体": {
+    "text": "模型设计，程序求解身体",
+    "files": [
+      "core_daemon/motion_t2m.py"
     ]
   },
   "模型资产": {
@@ -12022,10 +13302,34 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "正在按意见修改动作": {
+    "text": "正在按意见修改动作",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
+    ]
+  },
+  "正在按意见修改声音": {
+    "text": "正在按意见修改声音",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "正在按意见修改方案": {
     "text": "正在按意见修改方案",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "正在按意见修改画板": {
+    "text": "正在按意见修改画板",
+    "files": [
+      "core_daemon/workflow/ui_steps/screen.py"
+    ]
+  },
+  "正在按意见修改界面结构": {
+    "text": "正在按意见修改界面结构",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "正在校验 {algo}…": {
@@ -12074,10 +13378,22 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "正在绘制画板": {
+    "text": "正在绘制画板",
+    "files": [
+      "core_daemon/workflow/ui_steps/screen.py"
+    ]
+  },
   "正在获取官方下载地址与校验和…": {
     "text": "正在获取官方下载地址与校验和…",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "正在规划界面结构": {
+    "text": "正在规划界面结构",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "正在规划组件": {
@@ -12090,6 +13406,27 @@
     "text": "正在解压…",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "正在设计动作": {
+    "text": "正在设计动作",
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
+    ]
+  },
+  "正在设计声音": {
+    "text": "正在设计声音",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "正在读取视频里的动作：{name}": {
+    "text": "正在读取视频里的动作：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
   "正在通过 {name} 规划与调用工具…": {
@@ -12168,39 +13505,6 @@
       "core_daemon/frame_notes.py"
     ]
   },
-  "母带导出": {
-    "text": "母带导出",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "母带成品": {
-    "text": "母带成品",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "母带标准化": {
-    "text": "母带标准化",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "母带标准化后的音效未通过技术质量检查（{codes}）": {
-    "text": "母带标准化后的音效未通过技术质量检查（{codes}）",
-    "params": [
-      "codes"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "母带标准化结果未通过技术检查": {
-    "text": "母带标准化结果未通过技术检查",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "母版 · {warning}": {
     "text": "母版 · {warning}",
     "params": [
@@ -12220,6 +13524,18 @@
     "text": "母版派生需要选择一个已有模型",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "每一条的声音、画面和检查结果": {
+    "text": "每一条的声音、画面和检查结果",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "每一行改为靠前排列": {
+    "text": "每一行改为靠前排列",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "每个 patch 必须是对象。": {
@@ -12253,6 +13569,18 @@
       "core_daemon/workflow/shape.py"
     ]
   },
+  "每次播放的音高上下最多差 {pitch} 个半音，音量上下最多差 {level} dB；在 {at_pitch} 和 {at_level} 里改。": {
+    "text": "每次播放的音高上下最多差 {pitch} 个半音，音量上下最多差 {level} dB；在 {at_pitch} 和 {at_level} 里改。",
+    "params": [
+      "at_level",
+      "at_pitch",
+      "level",
+      "pitch"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
   "每次最多生成 {max} 张候选图（默认 1 张）": {
     "text": "每次最多生成 {max} 张候选图（默认 1 张）",
     "params": [
@@ -12260,6 +13588,12 @@
     ],
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "每次随机换一条，不会连着放同一条。": {
+    "text": "每次随机换一条，不会连着放同一条。",
+    "files": [
+      "core_daemon/sound_design/engines.py"
     ]
   },
   "每笔涂抹记录必须是对象": {
@@ -12281,6 +13615,12 @@
     ],
     "files": [
       "core_daemon/vfx/gas.py"
+    ]
+  },
+  "求解与检查": {
+    "text": "求解与检查",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "汇总模块检查": {
@@ -12311,18 +13651,6 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "没有可供试听的音效变体": {
-    "text": "没有可供试听的音效变体",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "没有可供选用的音效变体": {
-    "text": "没有可供选用的音效变体",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "没有可拼接的审片帧": {
     "text": "没有可拼接的审片帧",
     "files": [
@@ -12338,7 +13666,7 @@
   "没有可用的 OGG 编码器（缺少 soundfile 或带 libvorbis 的 ffmpeg）": {
     "text": "没有可用的 OGG 编码器（缺少 soundfile 或带 libvorbis 的 ffmpeg）",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
   "没有可用的图像模型。请在「AI 渠道」配置图像模型（图像 API Key 或生图 MCP 扩展），或由 Agent 用自己的出图工具画好每件的四视图，通过 sheet_path 传入。组件生成已停止，不会裁图或绕过生图通道。": {
@@ -12414,6 +13742,47 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "没有图片 {id}，先把它加进来": {
+    "text": "没有图片 {id}，先把它加进来",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/pictures.py"
+    ]
+  },
+  "没有导出格式 {format}；可用 {known}": {
+    "text": "没有导出格式 {format}；可用 {known}",
+    "params": [
+      "format",
+      "known"
+    ],
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
+  "没有带出，Godot 的控件后面不能模糊": {
+    "text": "没有带出，Godot 的控件后面不能模糊",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
+  "没有带出，UI Toolkit 只能模糊元素自己，不能模糊它后面的画面": {
+    "text": "没有带出，UI Toolkit 只能模糊元素自己，不能模糊它后面的画面",
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "没有影响使用的问题，另有 {n} 条提醒": {
+    "text": "没有影响使用的问题，另有 {n} 条提醒",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
   "没有找到 Edge 或 Chrome，请先安装其中一个": {
     "text": "没有找到 Edge 或 Chrome，请先安装其中一个",
     "files": [
@@ -12475,16 +13844,49 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
+  "没有控件 {id}": {
+    "text": "没有控件 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/ui_design/look.py"
+    ]
+  },
+  "没有改成，还是之前的样子：{reason}": {
+    "text": "没有改成，还是之前的样子：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "没有文件 {id}": {
+    "text": "没有文件 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/ui_design/api.py"
+    ]
+  },
   "没有概念图或没有拆件，粗模没有和概念图比对": {
     "text": "没有概念图或没有拆件，粗模没有和概念图比对",
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
     ]
   },
-  "没有生成可用变体": {
-    "text": "没有生成可用变体",
+  "没有步长的滑块": {
+    "text": "没有步长的滑块",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "没有生成任何资产": {
+    "text": "没有生成任何资产",
+    "files": [
+      "core_daemon/engine_place.py"
     ]
   },
   "没有生成文件 {name}": {
@@ -12496,6 +13898,34 @@
       "core_daemon/blender.py"
     ]
   },
+  "没有画出来：{reason}": {
+    "text": "没有画出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "没有画板 {id}": {
+    "text": "没有画板 {id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/describe.py",
+      "core_daemon/ui_design/look.py",
+      "core_daemon/ui_design/measure.py",
+      "core_daemon/workflow/graphs/ui.py",
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "没有画板放进工程": {
+    "text": "没有画板放进工程",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "没有登录 {provider}": {
     "text": "没有登录 {provider}",
     "params": [
@@ -12505,10 +13935,45 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "没有示例 {id}；可用 {known}": {
+    "text": "没有示例 {id}；可用 {known}",
+    "params": [
+      "id",
+      "known"
+    ],
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
+  "没有给出镜头，场景先用一个对着全部内容的镜头。": {
+    "text": "没有给出镜头，场景先用一个对着全部内容的镜头。",
+    "files": [
+      "core_daemon/scene_compose.py"
+    ]
+  },
   "没有缩略图": {
     "text": "没有缩略图",
     "files": [
       "core_daemon/presets/api.py"
+    ]
+  },
+  "没有自带声音 {name}": {
+    "text": "没有自带声音 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sound_design/clips.py"
+    ]
+  },
+  "没有语言 {locale}；已有 {known}": {
+    "text": "没有语言 {locale}；已有 {known}",
+    "params": [
+      "known",
+      "locale"
+    ],
+    "files": [
+      "core_daemon/ui_design/look.py"
     ]
   },
   "没有说明要修改哪一个：缺少 {key}": {
@@ -12517,6 +13982,9 @@
       "key"
     ],
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/ui.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -12535,17 +14003,7 @@
   "没有达到质量门槛，详情见没把握清单": {
     "text": "没有达到质量门槛，详情见没把握清单",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "没有这个内置技能：{names}": {
-    "text": "没有这个内置技能：{names}",
-    "params": [
-      "names"
-    ],
-    "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "没有这个工作流：{workflow}": {
@@ -12555,6 +14013,12 @@
     ],
     "files": [
       "core_daemon/workflow/registry.py"
+    ]
+  },
+  "没有这个布景文件": {
+    "text": "没有这个布景文件",
+    "files": [
+      "core_daemon/scene_design/api.py"
     ]
   },
   "没有这个建模网站": {
@@ -12589,12 +14053,6 @@
       "core_daemon/vfx_library.py"
     ]
   },
-  "没有选定可进行母带处理的音效": {
-    "text": "没有选定可进行母带处理的音效",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "没有通过交付检查的版本。{reasons}": {
     "text": "没有通过交付检查的版本。{reasons}",
     "params": [
@@ -12622,20 +14080,26 @@
       "core_daemon/cloud_client.py"
     ]
   },
-  "没有配置音效素材库（{env}）": {
-    "text": "没有配置音效素材库（{env}）",
-    "params": [
-      "env"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py",
-      "core_daemon/sfx_layering.py"
-    ]
-  },
   "没有需要应用的修改": {
     "text": "没有需要应用的修改",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "没有颜色：自己写，或在外层写 ink": {
+    "text": "没有颜色：自己写，或在外层写 ink",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "没能从「{name}」里读出人的动作，只按画面参考：{reason}": {
+    "text": "没能从「{name}」里读出人的动作，只按画面参考：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
   "没能检查结果：{reason}": {
@@ -12645,6 +14109,16 @@
     ],
     "files": [
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "没能读出视频「{name}」里的声音，只按画面参考：{reason}": {
+    "text": "没能读出视频「{name}」里的声音，只按画面参考：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "没问题，继续": {
@@ -12734,6 +14208,12 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "渐变": {
+    "text": "渐变",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "渲染与检查": {
     "text": "渲染与检查",
     "files": [
@@ -12785,6 +14265,33 @@
       "core_daemon/production.py"
     ]
   },
+  "滑块和进度条的内边距": {
+    "text": "滑块和进度条的内边距",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "滑块把手的阴影": {
+    "text": "滑块把手的阴影",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "滚动": {
+    "text": "滚动",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "灯 {id} 的颜色是黑色，照不出光": {
+    "text": "灯 {id} 的颜色是黑色，照不出光",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_design/sets.py"
+    ]
+  },
   "灯光渲染": {
     "text": "灯光渲染",
     "files": [
@@ -12826,12 +14333,6 @@
       "core_daemon/material_process.py"
     ]
   },
-  "爆炸": {
-    "text": "爆炸",
-    "files": [
-      "core_daemon/sfx_classes.py"
-    ]
-  },
   "父版本不存在": {
     "text": "父版本不存在",
     "files": [
@@ -12844,6 +14345,18 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "父节点在这个方向按内容定大小（hug），没有可以占满的空间": {
+    "text": "父节点在这个方向按内容定大小（hug），没有可以占满的空间",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "父节点在这个方向滚动，没有可以占满的空间": {
+    "text": "父节点在这个方向滚动，没有可以占满的空间",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "物体底部带有明显的地面投影，会破坏轮廓边界，建议去掉地面阴影。": {
     "text": "物体底部带有明显的地面投影，会破坏轮廓边界，建议去掉地面阴影。",
     "files": [
@@ -12853,7 +14366,7 @@
   "特效": {
     "text": "特效",
     "files": [
-      "core_daemon/sfx_engine.py",
+      "core_daemon/vfx/api.py",
       "core_daemon/vfx/item.py"
     ]
   },
@@ -12874,24 +14387,6 @@
       "core_daemon/vfx_library.py"
     ]
   },
-  "特效·{name}": {
-    "text": "特效·{name}",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "特效「{id}」关联的角色不存在。": {
-    "text": "特效「{id}」关联的角色不存在。",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "特效「{id}」没有外部点 {point}，可用：{names}。": {
     "text": "特效「{id}」没有外部点 {point}，可用：{names}。",
     "params": [
@@ -12901,36 +14396,6 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "特效「{id}」的 socketBinding 缺少 {field}。": {
-    "text": "特效「{id}」的 socketBinding 缺少 {field}。",
-    "params": [
-      "field",
-      "id"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "特效「{id}」的外部点 {point} 关联的角色不存在。": {
-    "text": "特效「{id}」的外部点 {point} 关联的角色不存在。",
-    "params": [
-      "id",
-      "point"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "特效「{name}」在 F{frame} 的显式声音配置": {
-    "text": "特效「{name}」在 F{frame} 的显式声音配置",
-    "params": [
-      "frame",
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": {
@@ -12953,26 +14418,10 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。": {
-    "text": "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。",
-    "params": [
-      "v_name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": {
     "text": "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。",
     "files": [
       "core_daemon/vfx/native.py"
-    ]
-  },
-  "特效品质档位仅支持 low、medium 或 high。": {
-    "text": "特效品质档位仅支持 low、medium 或 high。",
-    "files": [
-      "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py"
     ]
   },
   "特效方案": {
@@ -13007,11 +14456,13 @@
       "core_daemon/vfx_delivery.py"
     ]
   },
-  "特效绑定模式无效。": {
-    "text": "特效绑定模式无效。",
+  "特效的方案现在打不开，找不到触发点 {marker}。": {
+    "text": "特效的方案现在打不开，找不到触发点 {marker}。",
+    "params": [
+      "marker"
+    ],
     "files": [
-      "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py"
+      "core_daemon/sound_design/deal.py"
     ]
   },
   "特效触发事件配置必须是对象。": {
@@ -13030,6 +14481,18 @@
     "text": "特效颜色需要六位 RGB（#RRGGBB）",
     "files": [
       "core_daemon/vfx/api.py"
+    ]
+  },
+  "状态之间的过渡": {
+    "text": "状态之间的过渡",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "状态里的缩放和移动": {
+    "text": "状态里的缩放和移动",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "独立四视图 {sheets} 套 · 镜像实例 {mirrors} 个 · 本轮沿用 {reused} 套": {
@@ -13115,21 +14578,14 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": {
-    "text": "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。",
+  "环境变量 {name} 指向的程序不存在：{path}": {
+    "text": "环境变量 {name} 指向的程序不存在：{path}",
     "params": [
-      "allowed",
-      "env",
-      "names"
+      "name",
+      "path"
     ],
     "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "环境循环": {
-    "text": "环境循环",
-    "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/gpu_diff_opt.py"
     ]
   },
   "环形阵列预期 {expected} 个。白模{message}。": {
@@ -13158,22 +14614,6 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
-    ]
-  },
-  "现在没有可用的音源，可以导入 WAV 文件。": {
-    "text": "现在没有可用的音源，可以导入 WAV 文件。",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "现在没有能生成「{name}」的音源（{detail}）。": {
-    "text": "现在没有能生成「{name}」的音源（{detail}）。",
-    "params": [
-      "detail",
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "生产任务 · {kind}": {
@@ -13264,12 +14704,6 @@
     "text": "生图渠道缺少接口地址或 API Key",
     "files": [
       "core_daemon/ai/image_channels.py"
-    ]
-  },
-  "生图超时，未切换其他渠道": {
-    "text": "生图超时，未切换其他渠道",
-    "files": [
-      "core_daemon/flow_media/codex.py"
     ]
   },
   "生成 30FPS IK 动作：{name}": {
@@ -13363,20 +14797,16 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "用不了指定的音源「{source}」：{reason}。": {
-    "text": "用不了指定的音源「{source}」：{reason}。",
-    "params": [
-      "reason",
-      "source"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "用哪一个模型": {
     "text": "用哪一个模型",
     "files": [
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "用工具处理动作": {
+    "text": "用工具处理动作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "用建模网站生成": {
@@ -13391,6 +14821,12 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "用资源包时，把压缩包解到工程根目录，编辑器会自己导入。": {
+    "text": "用资源包时，把压缩包解到工程根目录，编辑器会自己导入。",
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
   "用这个": {
     "text": "用这个",
     "files": [
@@ -13401,6 +14837,24 @@
     "text": "用这个预算",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "用键盘或手柄到不了 {node}": {
+    "text": "用键盘或手柄到不了 {node}",
+    "params": [
+      "node"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "由 {label} 来画图": {
+    "text": "由 {label} 来画图",
+    "params": [
+      "label"
+    ],
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
     ]
   },
   "画 {id} 的四视图失败：{errors}": {
@@ -13435,33 +14889,70 @@
   "画板": {
     "text": "画板",
     "files": [
-      "core_daemon/ui_vector.py"
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
-  "画板 {index}": {
-    "text": "画板 {index}",
+  "画板 {id} 里没有选中的图层：{nodes}": {
+    "text": "画板 {id} 里没有选中的图层：{nodes}",
     "params": [
-      "index"
+      "id",
+      "nodes"
     ],
     "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "画板 {n}": {
+    "text": "画板 {n}",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
       "core_daemon/ui_vector.py"
     ]
   },
-  "画板“{name}”导出到 {engine} 失败：{reason}": {
-    "text": "画板“{name}”导出到 {engine} 失败：{reason}",
+  "画板、区域和元素，以及共用的样式": {
+    "text": "画板、区域和元素，以及共用的样式",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "画板在这期间改过，和这次修改对不上：结果放在了旁边，原来的画板没有动": {
+    "text": "画板在这期间改过，和这次修改对不上：结果放在了旁边，原来的画板没有动",
+    "files": [
+      "core_daemon/ui_design/make.py"
+    ]
+  },
+  "画板在这期间改过：修改做在了现在的内容上，之前的预览和它不完全一样": {
+    "text": "画板在这期间改过：修改做在了现在的内容上，之前的预览和它不完全一样",
+    "files": [
+      "core_daemon/ui_design/make.py"
+    ]
+  },
+  "画板没有写 target，控件够不够大没有检查": {
+    "text": "画板没有写 target，控件够不够大没有检查",
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "画板的边长要在 {least} 到 {most} 之间": {
+    "text": "画板的边长要在 {least} 到 {most} 之间",
     "params": [
-      "engine",
-      "name",
-      "reason"
+      "least",
+      "most"
     ],
     "files": [
-      "core_daemon/workflow/workshop_steps.py"
+      "core_daemon/ui_design/api.py"
     ]
   },
-  "画板名称无效": {
-    "text": "画板名称无效",
+  "画板里没有可见的节点 {id}": {
+    "text": "画板里没有可见的节点 {id}",
+    "params": [
+      "id"
+    ],
     "files": [
-      "core_daemon/ui_vector.py"
+      "core_daemon/ui_design/look.py"
     ]
   },
   "画笔不透明度必须在 0 到 1 之间": {
@@ -13554,16 +15045,63 @@
       "core_daemon/vfx/stage.py"
     ]
   },
+  "画面里什么都没有": {
+    "text": "画面里什么都没有",
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
   "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。": {
     "text": "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。",
     "files": [
       "core_daemon/concept_guide.py"
     ]
   },
-  "界面点击": {
-    "text": "界面点击",
+  "界面工程编号无效：{id}": {
+    "text": "界面工程编号无效：{id}",
+    "params": [
+      "id"
+    ],
     "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/ui_vector.py"
+    ]
+  },
+  "界面文档不符合格式：{problem}": {
+    "text": "界面文档不符合格式：{problem}",
+    "params": [
+      "problem"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/__init__.py",
+      "core_daemon/ui_design/look.py",
+      "core_daemon/ui_vector.py",
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "界面没有渲染出来：{reason}": {
+    "text": "界面没有渲染出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ui_design/look.py"
+    ]
+  },
+  "界面确认": {
+    "text": "界面确认",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py",
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "界面需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的：随附的脚本在那里编译不了，整个工程都会报错。请先升级工程": {
+    "text": "界面需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的：随附的脚本在那里编译不了，整个工程都会报错。请先升级工程",
+    "params": [
+      "oldest",
+      "version"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "白模与深度边界": {
@@ -13590,7 +15128,7 @@
   "目录中有多个 Unreal 工程，请指定目标 .uproject 文件": {
     "text": "目录中有多个 Unreal 工程，请指定目标 .uproject 文件",
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
   "目录已存在但内容不完整，请手动检查后删除：{final}": {
@@ -13617,7 +15155,7 @@
   "目标工程正在接收另一份资产": {
     "text": "目标工程正在接收另一份资产",
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
   "目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查": {
@@ -13702,38 +15240,58 @@
   "目标路径必须是已有工程目录或 Unreal 的 .uproject 文件": {
     "text": "目标路径必须是已有工程目录或 Unreal 的 .uproject 文件",
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
-  "直流偏移": {
-    "text": "直流偏移",
+  "直接发送到工程时，资产已经在内容浏览器的 {folder} 里。用压缩包时，解到工程根目录，启用插件 {plugin}，再用 {menu} 运行 {script}；以后更新时再运行一次。": {
+    "text": "直接发送到工程时，资产已经在内容浏览器的 {folder} 里。用压缩包时，解到工程根目录，启用插件 {plugin}，再用 {menu} 运行 {script}；以后更新时再运行一次。",
+    "params": [
+      "folder",
+      "menu",
+      "plugin",
+      "script"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/engines.py"
     ]
   },
-  "相机位置不能与目标重合。": {
-    "text": "相机位置不能与目标重合。",
+  "相机会低于地面，仰视角度少了 {n}°，相机贴着地面往上看": {
+    "text": "相机会低于地面，仰视角度少了 {n}°，相机贴着地面往上看",
+    "params": [
+      "n"
+    ],
+    "plural": true,
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/camera.py"
     ]
   },
-  "相机位置和目标必须是三维坐标。": {
-    "text": "相机位置和目标必须是三维坐标。",
+  "相机在「{name}」里面": {
+    "text": "相机在「{name}」里面",
+    "params": [
+      "name"
+    ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/camera.py"
     ]
   },
-  "相机参数无效。": {
-    "text": "相机参数无效。",
+  "相机在地面以下（高度 {n} 米）": {
+    "text": "相机在地面以下（高度 {n} 米）",
+    "params": [
+      "n"
+    ],
+    "plural": true,
     "files": [
-      "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/camera.py"
     ]
   },
-  "相机视野": {
-    "text": "相机视野",
+  "相机太快：画面每秒扫过 {n} 个画宽，看不清。给它更多时间，或少动一些": {
+    "text": "相机太快：画面每秒扫过 {n} 个画宽，看不清。给它更多时间，或少动一些",
+    "params": [
+      "n"
+    ],
+    "plural": true,
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/camera.py"
     ]
   },
   "看不出人形：没有找到分开的双腿、手臂和脖子。自动绑骨只支持站立的人形角色。": {
@@ -13742,19 +15300,19 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
-  "真峰值 {tp} dBTP": {
-    "text": "真峰值 {tp} dBTP",
-    "params": [
-      "tp"
-    ],
+  "矢量图形": {
+    "text": "矢量图形",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
-  "真峰值超限": {
-    "text": "真峰值超限",
+  "短时间里会响好几次时，把 {setting} 调大，后一次就不会切断前一次。": {
+    "text": "短时间里会响好几次时，把 {setting} 调大，后一次就不会切断前一次。",
+    "params": [
+      "setting"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/engines.py"
     ]
   },
   "短边至少 1024 像素": {
@@ -13781,22 +15339,10 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "确认声类分层设计方案": {
-    "text": "确认声类分层设计方案",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "确认导出场景包": {
     "text": "确认导出场景包",
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "确认并导出": {
-    "text": "确认并导出",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "确认建模网站可用": {
@@ -13806,22 +15352,17 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
-  "确认母带标准化结果": {
-    "text": "确认母带标准化结果",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "确认的版本": {
     "text": "确认的版本",
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "碎裂": {
-    "text": "碎裂",
+  "确认的画板": {
+    "text": "确认的画板",
     "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "碰撞体": {
@@ -13895,21 +15436,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "空间距离": {
-    "text": "空间距离",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "空间距离超过 {limit} 的声音要加混响，素材库里没有脉冲响应录音": {
-    "text": "空间距离超过 {limit} 的声音要加混响，素材库里没有脉冲响应录音",
-    "params": [
-      "limit"
-    ],
-    "files": [
-      "core_daemon/sfx_layering.py"
-    ]
-  },
   "穿模与脚步审阅": {
     "text": "穿模与脚步审阅",
     "files": [
@@ -13953,62 +15479,6 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "第 {idx} 个关键帧包含未知骨骼 {joint}": {
-    "text": "第 {idx} 个关键帧包含未知骨骼 {joint}",
-    "params": [
-      "idx",
-      "joint"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "第 {idx} 个关键帧必须为字典对象": {
-    "text": "第 {idx} 个关键帧必须为字典对象",
-    "params": [
-      "idx"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear": {
-    "text": "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear",
-    "params": [
-      "ease",
-      "idx"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "第 {idx} 个关键帧的 rotations 必须为字典对象": {
-    "text": "第 {idx} 个关键帧的 rotations 必须为字典对象",
-    "params": [
-      "idx"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "第 {idx} 个关键帧的 time 必须为非负有限数值": {
-    "text": "第 {idx} 个关键帧的 time 必须为非负有限数值",
-    "params": [
-      "idx"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
-  "第 {idx} 个关键帧缺少有效的 time 数值": {
-    "text": "第 {idx} 个关键帧缺少有效的 time 数值",
-    "params": [
-      "idx"
-    ],
-    "files": [
-      "core_daemon/motion_engine.py"
-    ]
-  },
   "第 {index} 个动作片段必须提供 presetId 或 assetId": {
     "text": "第 {index} 个动作片段必须提供 presetId 或 assetId",
     "params": [
@@ -14025,24 +15495,6 @@
     ],
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "第 {index} 个姿态必须是对象": {
-    "text": "第 {index} 个姿态必须是对象",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "第 {index} 个姿态缺少 rotations 映射": {
-    "text": "第 {index} 个姿态缺少 rotations 映射",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "第 {index} 段动作既没有用途也没有名字，请至少填一项": {
@@ -14135,6 +15587,16 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "第 {n} 条": {
+    "text": "第 {n} 条",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。": {
     "text": "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。",
     "params": [
@@ -14152,17 +15614,6 @@
     ],
     "files": [
       "core_daemon/single_asset.py"
-    ]
-  },
-  "第 {round} 轮共合成 {n} 个变体": {
-    "text": "第 {round} 轮共合成 {n} 个变体",
-    "params": [
-      "n",
-      "round"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": {
@@ -14200,6 +15651,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "等待画板完成": {
+    "text": "等待画板完成",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "等待网页变化": {
     "text": "等待网页变化",
     "files": [
@@ -14210,19 +15667,6 @@
     "text": "简化丢失了材质图元",
     "files": [
       "core_daemon/engine_lods.py"
-    ]
-  },
-  "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）": {
-    "text": "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）",
-    "params": [
-      "cls",
-      "lufs",
-      "mat",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "粗模、对比图": {
@@ -14261,6 +15705,12 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "粗细随控件变化的滑轨": {
+    "text": "粗细随控件变化的滑轨",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "精修源模型已被修改": {
     "text": "精修源模型已被修改",
     "files": [
@@ -14275,21 +15725,6 @@
     ],
     "files": [
       "core_daemon/presets/library.py"
-    ]
-  },
-  "素材库缺少这些分层的录音：{roles}": {
-    "text": "素材库缺少这些分层的录音：{roles}",
-    "params": [
-      "roles"
-    ],
-    "files": [
-      "core_daemon/sfx_layering.py"
-    ]
-  },
-  "紧凑度": {
-    "text": "紧凑度",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "累计完成 {n} 次图像推理，生成进程用时约 {seconds} 秒，含加载模型和重试。": {
@@ -14511,6 +15946,15 @@
     ],
     "files": [
       "core_daemon/component_steps.py"
+    ]
+  },
+  "组件互相包含：{parts}": {
+    "text": "组件互相包含：{parts}",
+    "params": [
+      "parts"
+    ],
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "组件包含 {n} 张损坏或无法读取的材质贴图": {
@@ -14813,16 +16257,57 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "绑骨、套用与导出": {
+    "text": "绑骨、套用与导出",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "绑骨与重定向": {
     "text": "绑骨与重定向",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
+  "结构": {
+    "text": "结构",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
   "结构定义与部件网格": {
     "text": "结构定义与部件网格",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "结构确认": {
+    "text": "结构确认",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "结构里有 {n} 个画板：{names}": {
+    "text": "结构里有 {n} 个画板：{names}",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "绘制": {
+    "text": "绘制",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "绘制画板": {
+    "text": "绘制画板",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "继续": {
@@ -14882,7 +16367,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
   "编辑器回执与当前引擎或资产不符": {
@@ -14897,7 +16382,7 @@
       "timeout"
     ],
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
   "编辑器安装 · {kind}": {
@@ -14937,7 +16422,7 @@
       "value"
     ],
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
   "编辑器配置必须为 JSON": {
@@ -14986,24 +16471,6 @@
     ],
     "files": [
       "core_daemon/blender.py"
-    ]
-  },
-  "缺少 UI 主题 themeId（可选：{allowed}）": {
-    "text": "缺少 UI 主题 themeId（可选：{allowed}）",
-    "params": [
-      "allowed"
-    ],
-    "files": [
-      "core_daemon/api.py"
-    ]
-  },
-  "缺少 UI 模板 templateId（可选：{allowed}）": {
-    "text": "缺少 UI 模板 templateId（可选：{allowed}）",
-    "params": [
-      "allowed"
-    ],
-    "files": [
-      "core_daemon/api.py"
     ]
   },
   "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。": {
@@ -15090,12 +16557,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "缺少可导出的母带音效": {
-    "text": "缺少可导出的母带音效",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "缺少可打包的交付模型文件": {
     "text": "缺少可打包的交付模型文件",
     "files": [
@@ -15156,11 +16617,14 @@
       "relative"
     ],
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/engine_place.py"
     ]
   },
-  "缺少有效的场景总帧数（durationFrames，需为 1 至 1000000 的整数）。": {
-    "text": "缺少有效的场景总帧数（durationFrames，需为 1 至 1000000 的整数）。",
+  "缺少有效的场景总帧数（frames，需为 1 至 {most} 的整数）。": {
+    "text": "缺少有效的场景总帧数（frames，需为 1 至 {most} 的整数）。",
+    "params": [
+      "most"
+    ],
     "files": [
       "core_daemon/scene_director.py"
     ]
@@ -15199,6 +16663,12 @@
     "text": "缺少独立的零件参考图",
     "files": [
       "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "缺少画面渲染组件": {
+    "text": "缺少画面渲染组件",
+    "files": [
+      "core_daemon/headless.py"
     ]
   },
   "缺少缩略图数据": {
@@ -15334,16 +16804,16 @@
       "core_daemon/website_task.py"
     ]
   },
-  "翻滚": {
-    "text": "翻滚",
-    "files": [
-      "core_daemon/sfx_classes.py"
-    ]
-  },
   "背景不够纯色或纹理较杂，会干扰主体轮廓提取，建议换成纯色无纹理背景。": {
     "text": "背景不够纯色或纹理较杂，会干扰主体轮廓提取，建议换成纯色无纹理背景。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "背景模糊": {
+    "text": "背景模糊",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "背景颜色与主体局部颜色过于接近，抠图和轮廓边界容易粘连，建议换对比度更高的纯色背景。": {
@@ -15364,6 +16834,50 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "胯低于地面 {n} 厘米": {
+    "text": "胯低于地面 {n} 厘米",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "胸对胯扭转": {
+    "text": "胸对胯扭转",
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "脚低于地面 {n} 厘米": {
+    "text": "脚低于地面 {n} 厘米",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "脚低于地面（最深 {n} 厘米，共 {count} 帧，从第 {frame} 帧起）": {
+    "text": "脚低于地面（最深 {n} 厘米，共 {count} 帧，从第 {frame} 帧起）",
+    "params": [
+      "count",
+      "frame",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/rig_linter.py"
+    ]
+  },
+  "脚对小腿扭转": {
+    "text": "脚对小腿扭转",
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": {
     "text": "脚尖朝后，角色可能背对选定的正面，请先核对朝向。",
     "files": [
@@ -15376,16 +16890,32 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "脚步": {
-    "text": "脚步",
+  "脚本没有写出结果": {
+    "text": "脚本没有写出结果",
     "files": [
-      "core_daemon/sfx_classes.py"
+      "core_daemon/engine_place.py"
     ]
   },
-  "脚部接触标记": {
-    "text": "脚部接触标记",
+  "脚背向小腿抬起": {
+    "text": "脚背向小腿抬起",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "膝盖低于地面 {n} 厘米": {
+    "text": "膝盖低于地面 {n} 厘米",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "膝盖弯曲": {
+    "text": "膝盖弯曲",
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "自动修复 · 部件 {part}：{rtype}": {
@@ -15548,10 +17078,31 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "自带动作方案时需要写明 name，并且不能同时修改已有动作": {
+    "text": "自带动作方案时需要写明 name，并且不能同时修改已有动作",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "自带声音方案时需要写明 name 和 category（{allowed}），并且不能同时修改已有声音": {
+    "text": "自带声音方案时需要写明 name 和 category（{allowed}），并且不能同时修改已有声音",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
   "自带特效方案时需要写明 name 和 category": {
     "text": "自带特效方案时需要写明 name 和 category",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "自带界面文档时不能同时修改已有画板": {
+    "text": "自带界面文档时不能同时修改已有画板",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "至少一个视角未识别到前景，请检查背景与视图布局": {
@@ -15570,6 +17121,18 @@
     "text": "至少保留一份界面稿（可先新建另一份界面稿后再删除）",
     "files": [
       "core_daemon/ui_vector.py"
+    ]
+  },
+  "至少要有一个画板": {
+    "text": "至少要有一个画板",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "至少需要一个画板": {
+    "text": "至少需要一个画板",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "节点停靠设置无效": {
@@ -15618,22 +17181,10 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "落地": {
-    "text": "落地",
-    "files": [
-      "core_daemon/sfx_classes.py"
-    ]
-  },
   "蒙皮引用了不存在的关节": {
     "text": "蒙皮引用了不存在的关节",
     "files": [
       "core_daemon/workflow/bend.py"
-    ]
-  },
-  "蓄力": {
-    "text": "蓄力",
-    "files": [
-      "core_daemon/sfx_classes.py"
     ]
   },
   "融合遮罩中包含目标骨架未映射的槽位：{slots}": {
@@ -15658,6 +17209,18 @@
     "text": "补丁必须包含 targetId、field、op、value 字段。",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "被停止了": {
+    "text": "被停止了",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "裁掉超出边缘的内容": {
+    "text": "裁掉超出边缘的内容",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "装配": {
@@ -15772,6 +17335,22 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
+  "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。": {
+    "text": "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。",
+    "params": [
+      "assembly",
+      "setting"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "要有 asset；还没有图片时用 shows 写明画面内容": {
+    "text": "要有 asset；还没有图片时用 shows 写明画面内容",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "规划拆件": {
     "text": "规划拆件",
     "files": [
@@ -15800,6 +17379,12 @@
     "text": "规划服务返回为空，请重试",
     "files": [
       "core_daemon/planner.py"
+    ]
+  },
+  "规划界面结构": {
+    "text": "规划界面结构",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "规划结果 JSON 解析失败，请重试": {
@@ -15938,71 +17523,11 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "角色": {
-    "text": "角色",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "角色「{actor}」不存在显式事件「{event}」。": {
     "text": "角色「{actor}」不存在显式事件「{event}」。",
     "params": [
       "actor",
       "event"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "角色「{name}」在 F{frame} 的显式声音配置": {
-    "text": "角色「{name}」在 F{frame} 的显式声音配置",
-    "params": [
-      "frame",
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "角色「{name}」没有脚部接触帧（contactFrames），也没有选声音，已跳过。可在角色的「配音」里选择声音（sound）。": {
-    "text": "角色「{name}」没有脚部接触帧（contactFrames），也没有选声音，已跳过。可在角色的「配音」里选择声音（sound）。",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。": {
-    "text": "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "角色「{name}」还没有选脚步的地面和轻重，未生成脚步声。请在角色的「配音」里选择（{fields}）。": {
-    "text": "角色「{name}」还没有选脚步的地面和轻重，未生成脚步声。请在角色的「配音」里选择（{fields}）。",
-    "params": [
-      "fields",
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "角色事件列表必须是数组。": {
-    "text": "角色事件列表必须是数组。",
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
-  "角色事件名称「{name}」重复。": {
-    "text": "角色事件名称「{name}」重复。",
-    "params": [
-      "name"
     ],
     "files": [
       "core_daemon/scene_compose.py"
@@ -16018,21 +17543,6 @@
     "text": "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "角色第 {index} 个事件必须是对象。": {
-    "text": "角色第 {index} 个事件必须是对象。",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
-  "角色绑定资产": {
-    "text": "角色绑定资产",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "角色装配包烘焙失败": {
@@ -16084,10 +17594,24 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "触发事件数不符": {
-    "text": "触发事件数不符",
+  "让模型对照画面再改一轮": {
+    "text": "让模型对照画面再改一轮",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "设计动作": {
+    "text": "设计动作",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "设计声音": {
+    "text": "设计声音",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "设计特效": {
@@ -16099,7 +17623,7 @@
   "设计界面": {
     "text": "设计界面",
     "files": [
-      "core_daemon/workflow/graphs/workshops.py"
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "评分 {score}": {
@@ -16133,26 +17657,17 @@
       "core_daemon/model_critic.py"
     ]
   },
-  "试听并挑选音效变体": {
-    "text": "试听并挑选音效变体",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "试听挑版": {
-    "text": "试听挑版",
+  "试听与确认": {
+    "text": "试听与确认",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "试听评分没有结果：{reason}。请重试，或者关掉试听评分（环境变量 {env}）。": {
-    "text": "试听评分没有结果：{reason}。请重试，或者关掉试听评分（环境变量 {env}）。",
-    "params": [
-      "env",
-      "reason"
-    ],
+  "试听确认": {
+    "text": "试听确认",
     "files": [
-      "core_daemon/sfx_judge.py"
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "该 Agent 会话正在运行中，请先停止或等待完成": {
@@ -16227,6 +17742,18 @@
       "core_daemon/motion_tools.py"
     ]
   },
+  "语言：{languages}。游戏运行时用 {call} 切换；{file} 可以直接修改。": {
+    "text": "语言：{languages}。游戏运行时用 {call} 切换；{file} 可以直接修改。",
+    "params": [
+      "call",
+      "file",
+      "languages"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/godot.py",
+      "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
   "请上传一张完整概念图或整机四视图": {
     "text": "请上传一张完整概念图或整机四视图",
     "files": [
@@ -16242,6 +17769,7 @@
   "请从列出的结果里选一个": {
     "text": "请从列出的结果里选一个",
     "files": [
+      "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -16335,6 +17863,12 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "请先选择目标工程的文件夹": {
+    "text": "请先选择目标工程的文件夹",
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "请写一句话描述要做什么，或者给一张参考图": {
     "text": "请写一句话描述要做什么，或者给一张参考图",
     "files": [
@@ -16362,12 +17896,19 @@
   "请写下修改意见": {
     "text": "请写下修改意见",
     "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/ui_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "请写下对方案的修改意见": {
     "text": "请写下对方案的修改意见",
     "files": [
+      "core_daemon/motion_design/design.py",
+      "core_daemon/sound_design/design.py",
+      "core_daemon/ui_design/design.py",
+      "core_daemon/ui_design/layout.py",
       "core_daemon/vfx/design.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -16417,7 +17958,6 @@
   "请填写场景名称": {
     "text": "请填写场景名称",
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/scenes.py"
     ]
   },
@@ -16489,12 +18029,6 @@
     "text": "请提供场景修改指令或结构化检查问题",
     "files": [
       "core_daemon/planner.py"
-    ]
-  },
-  "请提供声音类别或音效描述提示词": {
-    "text": "请提供声音类别或音效描述提示词",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "请提供已有场景编号、场景数据，或至少一个模型、特效或音频": {
@@ -16584,6 +18118,13 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID），二选一。": {
+    "text": "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID），二选一。",
+    "files": [
+      "core_daemon/scene_director.py",
+      "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
   "请给要重画的贴图写下修改说明": {
     "text": "请给要重画的贴图写下修改说明",
     "files": [
@@ -16606,6 +18147,12 @@
     "text": "请至少提供有效的骨骼编辑参数或速度倍率",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "请至少选一条要保留的": {
+    "text": "请至少选一条要保留的",
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "请至少选择一个动作资产进行导出": {
@@ -16657,16 +18204,16 @@
       "core_daemon/api.py"
     ]
   },
+  "请选出要改的画板，并写下每个要改什么": {
+    "text": "请选出要改的画板，并写下每个要改什么",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
   "请选择 .glb 模型文件": {
     "text": "请选择 .glb 模型文件",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "请选择 1 至 16 个音效": {
-    "text": "请选择 1 至 16 个音效",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "请选择一种建模流程及其质量档位": {
@@ -16687,29 +18234,60 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "请选择含 .uproject 的 Unreal 工程": {
+    "text": "请选择含 .uproject 的 Unreal 工程",
+    "files": [
+      "core_daemon/engine_place.py"
+    ]
+  },
   "请选择含 ProjectSettings 的 Unity 工程根目录": {
     "text": "请选择含 ProjectSettings 的 Unity 工程根目录",
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
   "请选择含 project.godot 的 Godot 工程": {
     "text": "请选择含 project.godot 的 Godot 工程",
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
-  "请选择声音类别或描述要生成的声音": {
-    "text": "请选择声音类别或描述要生成的声音",
+  "请选择要导出的画板：{known}": {
+    "text": "请选择要导出的画板：{known}",
+    "params": [
+      "known"
+    ],
     "files": [
-      "core_daemon/production.py",
-      "core_daemon/workflow/graphs/sfx.py"
+      "core_daemon/ui_vector.py"
     ]
   },
   "请选用重新生成独立特写或修订上版四视图中的一种方式": {
     "text": "请选用重新生成独立特写或修订上版四视图中的一种方式",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "读不出「{name}」里的声音：{reason}": {
+    "text": "读不出「{name}」里的声音：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/sound_design/clips.py",
+      "core_daemon/sound_design/library.py"
+    ]
+  },
+  "读不到「{name}」的模型，不知道它原来显示多大，先按原始尺寸放着：{reason}": {
+    "text": "读不到「{name}」的模型，不知道它原来显示多大，先按原始尺寸放着：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_design/convert.py"
     ]
   },
   "读不到打开的工作区，请先打开 AssetStudio 窗口": {
@@ -16743,6 +18321,24 @@
     ],
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "读取已有动作": {
+    "text": "读取已有动作",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "读取已有声音": {
+    "text": "读取已有声音",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "读取界面稿": {
+    "text": "读取界面稿",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "账号授权已失效，请联网登录后再试": {
@@ -16891,6 +18487,12 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "贴图没有写成": {
+    "text": "贴图没有写成",
+    "files": [
+      "core_daemon/scene_design/skins.py"
+    ]
+  },
   "贴图烘焙结果": {
     "text": "贴图烘焙结果",
     "files": [
@@ -17008,6 +18610,27 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "起点不能大于终点": {
+    "text": "起点不能大于终点",
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
+  "起点和终点不能相同": {
+    "text": "起点和终点不能相同",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "超过 {seconds} 秒没有画完": {
+    "text": "超过 {seconds} 秒没有画完",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/ai/agent_pictures.py"
+    ]
+  },
   "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度": {
     "text": "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度",
     "params": [
@@ -17025,6 +18648,27 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）": {
+    "text": "踩在地上的脚在滑动（最快每秒 {speed} 米，共滑 {slip} 米，从第 {frame} 帧起）",
+    "params": [
+      "frame",
+      "slip",
+      "speed"
+    ],
+    "files": [
+      "core_daemon/rig_linter.py"
+    ]
+  },
+  "踩在地上的脚在滑动（每秒 {n} 米）。身体移动时，脚要有自己的步子，或让片段的步子带动身体（travel）": {
+    "text": "踩在地上的脚在滑动（每秒 {n} 米）。身体移动时，脚要有自己的步子，或让片段的步子带动身体（travel）",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
     ]
   },
   "转换 {ext} 模型": {
@@ -17060,18 +18704,6 @@
       "core_daemon/workflow/model3d/blockout.py"
     ]
   },
-  "轻": {
-    "text": "轻",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "轻重体量": {
-    "text": "轻重体量",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。": {
     "text": "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。",
     "params": [
@@ -17088,13 +18720,34 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "输入框的字数上限": {
+    "text": "输入框的字数上限",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "输入框里显示为大写": {
+    "text": "输入框里显示为大写",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "输入框附带的信息无效，可以有：{names}": {
     "text": "输入框附带的信息无效，可以有：{names}",
     "params": [
       "names"
     ],
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/ui.py",
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "输入的文字没有颜色：写 ink": {
+    "text": "输入的文字没有颜色：写 ink",
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "输入类型、原图": {
@@ -17152,12 +18805,6 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "返回的评分不完整": {
-    "text": "返回的评分不完整",
-    "files": [
-      "core_daemon/sfx_judge.py"
-    ]
-  },
   "返工": {
     "text": "返工",
     "files": [
@@ -17188,6 +18835,16 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "还没有图片，留了空位：{node}（{shows}）": {
+    "text": "还没有图片，留了空位：{node}（{shows}）",
+    "params": [
+      "node",
+      "shows"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/describe.py"
+    ]
+  },
   "还没有收到你从 {site} 下载的 GLB 模型": {
     "text": "还没有收到你从 {site} 下载的 GLB 模型",
     "params": [
@@ -17197,12 +18854,36 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "还缺图片：{shows}": {
+    "text": "还缺图片：{shows}",
+    "params": [
+      "shows"
+    ],
+    "files": [
+      "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "这一层听不到：在最明显的地方（{hz} Hz 附近）也比其他图层低 {db} dB。提高「音量」（gain）、换到别的频段或时刻，或者删掉它": {
+    "text": "这一层听不到：在最明显的地方（{hz} Hz 附近）也比其他图层低 {db} dB。提高「音量」（gain）、换到别的频段或时刻，或者删掉它",
+    "params": [
+      "db",
+      "hz"
+    ],
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "这一层听不到：它几乎是静音。检查「音量」（gain）、「共鸣」（resonances）和「滤波」（filters）有没有把它全部滤掉": {
+    "text": "这一层听不到：它几乎是静音。检查「音量」（gain）、「共鸣」（resonances）和「滤波」（filters）有没有把它全部滤掉",
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
   "这一步": {
     "text": "这一步",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/graphs/motion.py",
-      "core_daemon/workflow/graphs/sfx.py",
       "core_daemon/workflow/graphs/workshops.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
@@ -17214,6 +18895,8 @@
     ],
     "plural": true,
     "files": [
+      "core_daemon/designing.py",
+      "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
@@ -17283,6 +18966,12 @@
       "core_daemon/website_task.py"
     ]
   },
+  "这个字体文件读不出来": {
+    "text": "这个字体文件读不出来",
+    "files": [
+      "core_daemon/ui_design/files.py"
+    ]
+  },
   "这个工作流还没有适配当前版本的客户端，暂时不能用": {
     "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
     "files": [
@@ -17302,6 +18991,21 @@
     ],
     "files": [
       "core_daemon/workflow/registry.py"
+    ]
+  },
+  "这个模型没有动作，脚不会落地。先给它一个动作。": {
+    "text": "这个模型没有动作，脚不会落地。先给它一个动作。",
+    "files": [
+      "core_daemon/scene_design/steps.py"
+    ]
+  },
+  "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。": {
+    "text": "这个模型没有第 {index} 个动作，脚落地的时刻量不出来。",
+    "params": [
+      "index"
+    ],
+    "files": [
+      "core_daemon/scene_design/steps.py"
     ]
   },
   "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）": {
@@ -17325,6 +19029,7 @@
       "path"
     ],
     "files": [
+      "core_daemon/engine_place.py",
       "core_daemon/publish.py"
     ]
   },
@@ -17364,6 +19069,12 @@
     "text": "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次",
     "files": [
       "core_daemon/workflow/packs.py",
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": {
+    "text": "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次",
+    "files": [
       "core_daemon/workflow/runtime.py"
     ]
   },
@@ -17433,19 +19144,16 @@
       "core_daemon/scenes.py"
     ]
   },
-  "这些音效标记还没有声音，包里也不会有：{names}。": {
-    "text": "这些音效标记还没有声音，包里也不会有：{names}。",
-    "params": [
-      "names"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": {
     "text": "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付",
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "这份界面是用更新的版本保存的，请更新软件后再打开": {
+    "text": "这份界面是用更新的版本保存的，请更新软件后再打开",
+    "files": [
+      "core_daemon/ui_vector.py"
     ]
   },
   "这几张图之间的比例不一致，建议修改视图或重新生成。": {
@@ -17472,6 +19180,12 @@
     ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "这台电脑的显卡画不了审片图，改用处理器画，会慢一些": {
+    "text": "这台电脑的显卡画不了审片图，改用处理器画，会慢一些",
+    "files": [
+      "core_daemon/motion_tools.py"
     ]
   },
   "这处手工修改在新模型上找不到原来的位置，请重新确认": {
@@ -17522,10 +19236,41 @@
       "core_daemon/production.py"
     ]
   },
-  "这段声音没有质量检测结果": {
-    "text": "这段声音没有质量检测结果",
+  "这次没有结果": {
+    "text": "这次没有结果",
     "files": [
-      "core_daemon/workflow/workshop_steps.py"
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住": {
+    "text": "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住",
+    "files": [
+      "core_daemon/sound_design/measure.py"
+    ]
+  },
+  "这里的 Unreal {version} 要先编译插件 AssetStudioVfx 才能导入，所以不能直接发送。请下载资源包，解到工程根目录后按说明编译。": {
+    "text": "这里的 Unreal {version} 要先编译插件 AssetStudioVfx 才能导入，所以不能直接发送。请下载资源包，解到工程根目录后按说明编译。",
+    "params": [
+      "version"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
+  "这里的文件改过以后，再次发送时不会被覆盖，AssetStudio 会列出改过的是哪些。想一直用自己的设置，复制一份再改。": {
+    "text": "这里的文件改过以后，再次发送时不会被覆盖，AssetStudio 会列出改过的是哪些。想一直用自己的设置，复制一份再改。",
+    "files": [
+      "core_daemon/sound_design/engines.py"
+    ]
+  },
+  "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": {
+    "text": "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}",
+    "params": [
+      "component",
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "进入抽帧审阅": {
@@ -17534,10 +19279,10 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "进入试听挑版": {
-    "text": "进入试听挑版",
+  "进度条里的内容": {
+    "text": "进度条里的内容",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/engines/abilities.py"
     ]
   },
   "远程 MCP 地址监测异常：{detail}": {
@@ -17597,6 +19342,12 @@
       "core_daemon/skill_store.py"
     ]
   },
+  "选中的画板已经有内容或不在了，结果放在了旁边": {
+    "text": "选中的画板已经有内容或不在了，结果放在了旁边",
+    "files": [
+      "core_daemon/ui_design/make.py"
+    ]
+  },
   "选中的部位不属于任何零件，请在视口里重新选择要返工的件": {
     "text": "选中的部位不属于任何零件，请在视口里重新选择要返工的件",
     "files": [
@@ -17614,21 +19365,6 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "选用变体并母带导出": {
-    "text": "选用变体并母带导出",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "选用的音效变体未达到质量标准（{detail}），请复核": {
-    "text": "选用的音效变体未达到质量标准（{detail}），请复核",
-    "params": [
-      "detail"
-    ],
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "逐件检查外形与内部结构。轮廓相似仍可能缺少细节。切到白模后若开孔、凹槽或凸起消失，请排查是否仅靠贴图表现。": {
@@ -17677,12 +19413,6 @@
     "text": "通过并导出",
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "通过质量检查": {
-    "text": "通过质量检查",
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "通过，入库": {
@@ -17810,10 +19540,16 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
-  "重": {
-    "text": "重",
+  "里面没有内容决定大小，写数字或 fill": {
+    "text": "里面没有内容决定大小，写数字或 fill",
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "里面的一层按直角裁切，Godot 不能把圆角裁切放进另一个里": {
+    "text": "里面的一层按直角裁切，Godot 不能把圆角裁切放进另一个里",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py"
     ]
   },
   "重做或编辑部件 {cid} 必须显式指定起始阶段 buildFrom": {
@@ -17869,6 +19605,16 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
+  "重心在两脚范围外 {n} 厘米而身体几乎不动，会倒下。如果有东西托着身体（椅子、墙、把手），这一条不用改": {
+    "text": "重心在两脚范围外 {n} 厘米而身体几乎不动，会倒下。如果有东西托着身体（椅子、墙、把手），这一条不用改",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
   "重拓扑": {
     "text": "重拓扑",
     "files": [
@@ -17905,6 +19651,13 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "重新入库": {
+    "text": "重新入库",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
   "重新写出文件": {
     "text": "重新写出文件",
     "files": [
@@ -17917,14 +19670,8 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
-  "重新合成这一轮变体": {
-    "text": "重新合成这一轮变体",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "重新处理母带": {
-    "text": "重新处理母带",
+  "重新合成": {
+    "text": "重新合成",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]
@@ -17941,12 +19688,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "重新打包导出": {
-    "text": "重新打包导出",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "重新执行动捕清洗与锁足": {
     "text": "重新执行动捕清洗与锁足",
     "files": [
@@ -17957,6 +19698,24 @@
     "text": "重新拆件",
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
+    ]
+  },
+  "重新放入": {
+    "text": "重新放入",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "重新检查": {
+    "text": "重新检查",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "重新求解": {
+    "text": "重新求解",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
   "重新渲染预览": {
@@ -17986,22 +19745,55 @@
       "core_daemon/single_asset.py"
     ]
   },
+  "重新绘制": {
+    "text": "重新绘制",
+    "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "重新绘制失败的画板": {
+    "text": "重新绘制失败的画板",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
   "重新编排并保存场景": {
     "text": "重新编排并保存场景",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "重新评估当前变体": {
-    "text": "重新评估当前变体",
+  "重新规划": {
+    "text": "重新规划",
     "files": [
+      "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "重新设计": {
+    "text": "重新设计",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
       "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "重新读取": {
+    "text": "重新读取",
+    "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/ui.py"
     ]
   },
   "重新采样并渲染关键帧": {
     "text": "重新采样并渲染关键帧",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "重画失败的，并让模型再改一轮": {
+    "text": "重画失败的，并让模型再改一轮",
+    "files": [
+      "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
   "重画打回的贴图": {
@@ -18023,6 +19815,13 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "键盘和手柄每次移动全程的二十分之一": {
+    "text": "键盘和手柄每次移动全程的二十分之一",
+    "files": [
+      "core_daemon/ui_design/engines/godot.py",
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "镜像共用 {id}": {
@@ -18058,6 +19857,22 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "镜头只有 {n} 秒，来不及看清": {
+    "text": "镜头只有 {n} 秒，来不及看清",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
+  "阴影": {
+    "text": "阴影",
+    "files": [
+      "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
   "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": {
     "text": "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。",
     "params": [
@@ -18088,12 +19903,6 @@
       "core_daemon/production.py"
     ]
   },
-  "随机种子必须是整数": {
-    "text": "随机种子必须是整数",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "随源件核对": {
     "text": "随源件核对",
     "files": [
@@ -18121,6 +19930,25 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "需要 1 到 {most} 个字符": {
+    "text": "需要 1 到 {most} 个字符",
+    "params": [
+      "most"
+    ],
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
+  "需要 {least} 到 {most} 项": {
+    "text": "需要 {least} 到 {most} 项",
+    "params": [
+      "least",
+      "most"
+    ],
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
   "需要一张四视图才能评分。请上传四视图。": {
     "text": "需要一张四视图才能评分。请上传四视图。",
     "files": [
@@ -18131,6 +19959,18 @@
     "text": "需要一张概念图",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "需要代码里能用的名称：字母、数字、_，不以数字开头": {
+    "text": "需要代码里能用的名称：字母、数字、_，不以数字开头",
+    "files": [
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "需要以 M 开头的 SVG 路径数据": {
+    "text": "需要以 M 开头的 SVG 路径数据",
+    "files": [
+      "core_daemon/ui_design/schema.py"
     ]
   },
   "需要内嵌二进制缓冲区的 GLB": {
@@ -18154,6 +19994,17 @@
       "core_daemon/presets/store.py"
     ]
   },
+  "需要在 {low} 到 {high} 之间": {
+    "text": "需要在 {low} 到 {high} 之间",
+    "params": [
+      "high",
+      "low"
+    ],
+    "files": [
+      "core_daemon/formats.py",
+      "core_daemon/ui_design/schema.py"
+    ]
+  },
   "需要完整的 glTF 2.0 二进制 GLB": {
     "text": "需要完整的 glTF 2.0 二进制 GLB",
     "files": [
@@ -18164,6 +20015,18 @@
     "text": "需要对象",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "需要数字": {
+    "text": "需要数字",
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
+  "需要整数": {
+    "text": "需要整数",
+    "files": [
+      "core_daemon/formats.py"
     ]
   },
   "需要有效的 glTF 2.0 二进制 GLB": {
@@ -18190,8 +20053,7 @@
   "静音": {
     "text": "静音",
     "files": [
-      "core_daemon/scene_director.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "非法的导出文件路径": {
@@ -18256,33 +20118,33 @@
       "core_daemon/face_retopo.py"
     ]
   },
-  "音效": {
-    "text": "音效",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "音效 base64 编码无效": {
     "text": "音效 base64 编码无效",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/api.py"
     ]
   },
-  "音效包已导出": {
-    "text": "音效包已导出",
+  "音效「{name}」的记录读不出来：{reason}": {
+    "text": "音效「{name}」的记录读不出来：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
-  "音效参数必须是对象": {
-    "text": "音效参数必须是对象",
+  "音效分类只能是 {allowed}": {
+    "text": "音效分类只能是 {allowed}",
+    "params": [
+      "allowed"
+    ],
     "files": [
-      "core_daemon/workflow/graphs/sfx.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
-  "音效挑选与母带": {
-    "text": "音效挑选与母带",
+  "音效库里的一组声音，带着方案": {
+    "text": "音效库里的一组声音，带着方案",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]
@@ -18290,55 +20152,22 @@
   "音效文件不存在": {
     "text": "音效文件不存在",
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
-  "音效文件为空或超过 24 MiB": {
-    "text": "音效文件为空或超过 24 MiB",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "音效时长须在 {MIN_DURATION_SEC} 至 {MAX_DURATION_SEC} 秒之间": {
-    "text": "音效时长须在 {MIN_DURATION_SEC} 至 {MAX_DURATION_SEC} 秒之间",
+  "音效文件为空或超过 {most} MiB": {
+    "text": "音效文件为空或超过 {most} MiB",
     "params": [
-      "MAX_DURATION_SEC",
-      "MIN_DURATION_SEC"
+      "most"
     ],
     "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "音效时长须在 {low} 至 {high} 秒之间": {
-    "text": "音效时长须在 {low} 至 {high} 秒之间",
-    "params": [
-      "high",
-      "low"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
   "音效标识无效": {
     "text": "音效标识无效",
     "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "音效规划结果必须是 JSON 对象": {
-    "text": "音效规划结果必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "音效规划返回了无效的参数：{detail}": {
-    "text": "音效规划返回了无效的参数：{detail}",
-    "params": [
-      "detail"
-    ],
-    "files": [
-      "core_daemon/planner.py"
+      "core_daemon/sound_design/library.py"
     ]
   },
   "音量": {
@@ -18355,6 +20184,16 @@
     "files": [
       "core_daemon/scene_director.py",
       "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "音高和音量每次播放都一样；想让它们有变化，在 {at_pitch} 和 {at_level} 里设。": {
+    "text": "音高和音量每次播放都一样；想让它们有变化，在 {at_pitch} 和 {at_level} 里设。",
+    "params": [
+      "at_level",
+      "at_pitch"
+    ],
+    "files": [
+      "core_daemon/sound_design/engines.py"
     ]
   },
   "顶视": {
@@ -18393,6 +20232,8 @@
   "预览与确认": {
     "text": "预览与确认",
     "files": [
+      "core_daemon/workflow/graphs/motion_design.py",
+      "core_daemon/workflow/graphs/ui.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
@@ -18519,15 +20360,6 @@
       "core_daemon/rig_linter.py"
     ]
   },
-  "骨架蒙皮体检失败: {exc}": {
-    "text": "骨架蒙皮体检失败: {exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "骨架蒙皮修复": {
     "text": "骨架蒙皮修复",
     "files": [
@@ -18537,7 +20369,6 @@
   "骨架蒙皮自动修复失败": {
     "text": "骨架蒙皮自动修复失败",
     "files": [
-      "core_daemon/production.py",
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
@@ -18602,10 +20433,13 @@
       "core_daemon/workflow/model3d/master_source.py"
     ]
   },
-  "默认": {
-    "text": "默认",
+  "默认字体没有这些字：{letters}。现在用电脑里的字体代替，添加一个有这些字的字体，游戏里才会一样": {
+    "text": "默认字体没有这些字：{letters}。现在用电脑里的字体代替，添加一个有这些字的字体，游戏里才会一样",
+    "params": [
+      "letters"
+    ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/ui_design/measure.py"
     ]
   },
   "默认审批设置必须为对象": {
@@ -18626,6 +20460,16 @@
       "core_daemon/projects.py"
     ]
   },
+  "（另有 {n} 段）": {
+    "text": "（另有 {n} 段）",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/motion_design/measure.py"
+    ]
+  },
   "（审片未达标）": {
     "text": "（审片未达标）",
     "files": [
@@ -18636,35 +20480,7 @@
     "text": "（未达标）",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/graphs/scene.py",
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "，{n} 个还没有声音，已在音效轨标出空位": {
-    "text": "，{n} 个还没有声音，已在音效轨标出空位",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "，|list separator": {
-    "text": "，",
-    "context": "list separator",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "，另有 {n} 条提示": {
-    "text": "，另有 {n} 条提示",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/workflow/graphs/scene.py"
     ]
   },
   "；|list separator": {
@@ -18674,6 +20490,15 @@
       "core_daemon/api.py",
       "core_daemon/component_contracts.py",
       "core_daemon/scene_director.py"
+    ]
+  },
+  "；方位改成 {side}° 就看得见": {
+    "text": "；方位改成 {side}° 就看得见",
+    "params": [
+      "side"
+    ],
+    "files": [
+      "core_daemon/scene_design/camera.py"
     ]
   },
   "；未做斜视防掉分检查": {

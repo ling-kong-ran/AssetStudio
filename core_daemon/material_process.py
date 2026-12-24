@@ -64,19 +64,6 @@ def _import_studio_materials():
     return studio_materials
 
 
-def get_material_vocabulary() -> dict[str, Any]:
-    """Return the product's layer-type and mask-source vocabulary schema (zero ready-made stacks)."""
-    return _import_studio_materials().load_vocabulary()
-
-
-def list_layer_types() -> list[str]:
-    return _import_studio_materials().list_layer_types()
-
-
-def list_mask_sources() -> list[str]:
-    return _import_studio_materials().list_mask_sources()
-
-
 def validate_authored_materials(
     materials: Any,
     *,
@@ -136,54 +123,10 @@ def _load_rgb_and_mask(
     return rgb, mask
 
 
-def save_masked_concept_crop(
-    rgb_u8: str | Path | np.ndarray,
-    mask: np.ndarray,
-    out_path: str | Path,
-    *,
-    bg_rgb: tuple[int, int, int] = (24, 26, 30),
-    pad: int = 4,
-    crop_to_bbox: bool = False,
-) -> dict[str, Any]:
-    """Mask a concept crop to the part's region, write an RGBA PNG, and return measurements + path."""
-    sm = _import_studio_materials()
-    rgb = _load_rgb_u8(rgb_u8)
-    masked_rgba, _, sub_m = sm.mask_concept_crop(rgb, mask, bg_rgb=bg_rgb, pad=pad, crop_to_bbox=crop_to_bbox)
-    out = Path(out_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(sm.encode_png_rgba(masked_rgba))
-    meas = sm.measure_crop_appearance(masked_rgba[:, :, :3], sub_m)
-    meas["conceptCropPath"] = str(out)
-    meas["maskCoverage"] = round(float(sub_m.mean()), 4)
-    return meas
-
-
 def _orientation_diff_deg(a_deg: float, b_deg: float) -> float:
     """Smallest angular difference between two undirected 180-deg line orientations."""
     d = abs((float(a_deg) - float(b_deg)) % 180.0)
     return min(d, 180.0 - d)
-
-
-def choose_check_swatch_shape(crop_measurement: dict[str, Any] | None) -> dict[str, Any]:
-    """Select the check-render swatch shape from a crop's measured mask shape.
-
-    A single elongated feature (light strip, pipe, trim line — decided by coverage and shape,
-    never material type) is rendered on an elongated bar tilted to its own long-axis direction;
-    other parts are rendered on a standard near-square bevelled panel.
-    """
-    shape = (crop_measurement or {}).get("shape") or {}
-    if shape.get("singleElongatedFeature"):
-        aspect = float(np.clip(float(shape.get("aspectRatio") or 6.0), 4.0, 7.5))
-        long_deg = shape.get("longAxisDeg")
-        if long_deg is None:
-            st = (crop_measurement or {}).get("structure") or {}
-            long_deg = st.get("dominantDirectionDeg")
-        return {
-            "shape": "bar",
-            "aspectRatio": round(aspect, 2),
-            "longAxisDeg": round(float(long_deg if long_deg is not None else 90.0), 1),
-        }
-    return {"shape": "panel", "aspectRatio": 1.0, "longAxisDeg": None}
 
 
 def check_part_against_crop(
@@ -915,81 +858,3 @@ def run_light_check(
     return report
 
 
-def compose_eight_view_sheet(
-    title: str,
-    concept_path: str | Path | None,
-    renders: dict[str, dict[str, str]],
-    out_jpg: str | Path,
-    *,
-    max_width: int = 1280,
-    tile_px: int = 240,
-) -> Path:
-    """Assemble an 8-view dual-light verification sheet (neutral + warm sun) with the concept beside them."""
-    from PIL import Image, ImageDraw
-
-    views_order = ("front", "right", "back", "left", "tq_fl", "tq_fr", "tq_br", "tq_bl")
-    neutral_map = renders.get("neutral") or {}
-    warm_map = renders.get("warm_sun") or {}
-    has_concept_cam = bool(neutral_map.get("concept_angle"))
-
-    pad = 8
-    header_h = 34
-    label_h = 18
-    left_w = tile_px * 2 + pad if has_concept_cam else tile_px * 2
-    cols = 4
-    rows = 4
-    grid_w = cols * tile_px + (cols + 1) * pad
-    grid_h = rows * (tile_px + label_h) + (rows + 1) * pad
-    total_w = left_w + pad + grid_w + pad
-    total_h = header_h + grid_h + pad
-
-    canvas = Image.new("RGB", (total_w, total_h), (24, 26, 30))
-    draw = ImageDraw.Draw(canvas)
-    draw.text((12, 9), title, fill=(235, 238, 244))
-
-    def _fit_tile(img_path: str | Path, w_t: int, h_t: int) -> Image.Image:
-        with Image.open(img_path) as im:
-            im = im.convert("RGB")
-            im.thumbnail((w_t, h_t), Image.LANCZOS)
-            bg = Image.new("RGB", (w_t, h_t), (34, 36, 42))
-            ox = (w_t - im.width) // 2
-            oy = (h_t - im.height) // 2
-            bg.paste(im, (ox, oy))
-            return bg
-
-    if concept_path and Path(concept_path).is_file():
-        c_h = (grid_h - pad - 2 * label_h) // 2 if has_concept_cam else (grid_h - label_h)
-        c_tile = _fit_tile(concept_path, left_w - pad, c_h)
-        canvas.paste(c_tile, (pad, header_h + label_h))
-        draw.text((pad + 4, header_h + 2), "Concept Reference", fill=(210, 220, 235))
-        if has_concept_cam:
-            y2 = header_h + label_h + c_h + pad
-            ca_tile = _fit_tile(neutral_map["concept_angle"], left_w - pad, c_h)
-            canvas.paste(ca_tile, (pad, y2 + label_h))
-            draw.text((pad + 4, y2 + 2), "Model (Concept Camera, Neutral)", fill=(160, 220, 255))
-
-    row_specs = [
-        ("Neutral", neutral_map, views_order[:4]),
-        ("Neutral", neutral_map, views_order[4:]),
-        ("WarmSun", warm_map, views_order[:4]),
-        ("WarmSun", warm_map, views_order[4:]),
-    ]
-    x_base = left_w + pad
-    for ri, (tag, rmap, vlist) in enumerate(row_specs):
-        y0 = header_h + pad + ri * (tile_px + label_h + pad)
-        for ci, vname in enumerate(vlist):
-            x0 = x_base + pad + ci * (tile_px + pad)
-            draw.text((x0 + 2, y0), f"{tag} · {vname}", fill=(200, 206, 218))
-            vp = rmap.get(vname)
-            if vp and Path(vp).is_file():
-                tile = _fit_tile(vp, tile_px, tile_px)
-                canvas.paste(tile, (x0, y0 + label_h))
-
-    if canvas.width > max_width:
-        nh = int(round(canvas.height * (max_width / canvas.width)))
-        canvas = canvas.resize((max_width, nh), Image.LANCZOS)
-
-    out_p = Path(out_jpg)
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(out_p, format="JPEG", quality=88, optimize=True)
-    return out_p

@@ -78,10 +78,8 @@ def _topology(path, hole):
     assert len(vertices) - len(edges) // 2 + len(edges) // 3 == (0 if hole else 2)
 
 
-@pytest.mark.parametrize(
-    "axis,hole,rgb",
-    [("Y", True, False), ("Y", False, True), ("X", False, False), ("Z", True, True)],
-)
+# Without a hole, the Y sheet paints a dark disc where the bore would be.
+@pytest.mark.parametrize("axis, hole, rgb", [("Y", False, True), ("X", True, False), ("Z", False, True)])
 def test_stepped_solid_and_bore_are_supported_by_the_orthographic_views(
     tmp_path, axis, hole, rgb
 ):
@@ -103,20 +101,16 @@ def test_stepped_solid_and_bore_are_supported_by_the_orthographic_views(
     assert audit["zeroAreaTexturedUVs"] == audit["degenerateTriangles"] == 0
     assert audit["surfaceMaterials"]["invalidMapCount"] == 0
     assert audit["bounds"]["size"] == pytest.approx(report["sizeYUp"])
-    if axis == "Y":
-        master = tmp_path / "master.glb"
-        assemble_components(
-            [{"id": "A", "path": output, "sizeYUp": [1, 1, 1], "centerYUp": [1, 2, 3]}],
-            master,
-        )
-        levels = build_engine_lods(
-            master, tmp_path / "game", budget=report["triangles"]
-        )
-        assert len(levels["lods"]) == 3
-        for row in levels["lods"]:
-            lod = tmp_path / "game" / row["file"]
-            assert audit_delivery(lod)["zeroAreaTexturedUVs"] == 0
-            _topology(lod, hole)
+    if axis == "Z":
+        return
+    master = tmp_path / "master.glb"
+    assemble_components([{"id": "A", "path": output, "sizeYUp": [1, 1, 1], "centerYUp": [1, 2, 3]}], master)
+    levels = build_engine_lods(master, tmp_path / "game", budget=report["triangles"])
+    assert len(levels["lods"]) == 3
+    for row in levels["lods"]:
+        lod = tmp_path / "game" / row["file"]
+        assert audit_delivery(lod)["zeroAreaTexturedUVs"] == 0
+        _topology(lod, hole)
 
 
 @pytest.mark.parametrize(

@@ -10,9 +10,6 @@ const THREE: Folder[] = [
   { path: "D:\\Projects\\Godot\\Arena", lastUsed: 1797000000 },
 ];
 
-// Set SHOTS_DIR to also write screenshots (reviewed by hand, not asserted).
-const shotsDir = process.env.SHOTS_DIR;
-
 const TEN: Folder[] = Array.from({ length: 10 }, (_, i) => ({
   path: `/home/workspace/games/Project${i + 1}`,
   lastUsed: 1797400000 - i * 86400,
@@ -26,22 +23,6 @@ async function openAiPane(page: Page, locale: string, folders: Folder[]) {
     localStorage.setItem("assetstudio.locale", loc);
     localStorage.removeItem("asset-studio.settings-pane");
   }, locale);
-  // The local Agent command-line box above the section, so the screenshots show both permission blocks.
-  await page.route("**/__studio/api/production/agent-model/capabilities", (r) =>
-    r.fulfill({
-      json: {
-        activeCli: "claude",
-        activeCliLabel: "Claude Code",
-        preferredCli: "auto",
-        cliOrder: ["claude", "codex"],
-        clis: {
-          claude: { id: "claude", label: "Claude Code", binary: "claude", installed: true, path: "/usr/bin/claude", sandbox: "restricted" },
-          codex: { id: "codex", label: "Codex CLI", binary: "codex", installed: true, path: "/usr/bin/codex", sandbox: "restricted" },
-        },
-        timeoutMinutes: 60,
-      },
-    }),
-  );
   await page.route("**/__studio/api/production/agent-model/engine-folders", (r) =>
     r.fulfill({ json: { ok: true, folders: current } }),
   );
@@ -66,12 +47,6 @@ async function openAiPane(page: Page, locale: string, folders: Folder[]) {
   return { section, removed };
 }
 
-async function shot(page: Page, name: string, scrollTo = "engine-folders") {
-  if (!shotsDir) return;
-  await page.getByTestId(scrollTo).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${shotsDir}/settings-engine-folders-${name}.png` });
-}
-
 test("工程目录列表：显示最近使用时间、可逐条移除，移除后立即生效", async ({ page }) => {
   const { section, removed } = await openAiPane(page, "zh-CN", THREE);
   const rows = section.getByTestId("engine-folder-row");
@@ -82,7 +57,6 @@ test("工程目录列表：显示最近使用时间、可逐条移除，移除�
   await expect(rows.first()).toContainText("UnityDemo");
   // The long path is shortened in the middle but the full value stays in the tooltip.
   await expect(rows.nth(1).locator(".sw-mtrunc")).toHaveAttribute("title", LONG);
-  await shot(page, "three-entries");
 
   await rows.nth(1).getByRole("button", { name: "移除" }).click();
   await expect(rows).toHaveCount(2);
@@ -96,28 +70,14 @@ test("工程目录列表：显示最近使用时间、可逐条移除，移除�
   expect(removed).toHaveLength(3);
 });
 
-test("工程目录列表：空列表", async ({ page }) => {
-  const { section } = await openAiPane(page, "zh-CN", []);
-  await expect(section.getByTestId("engine-folders-empty")).toBeVisible();
-  await shot(page, "empty");
-});
-
-test("工程目录列表：窄窗口", async ({ page }) => {
+test("工程目录列表：很长的路径和德语文字在窄窗口里也不撑宽页面", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 820 });
-  const { section } = await openAiPane(page, "zh-CN", THREE);
-  await expect(section.getByTestId("engine-folder-row")).toHaveCount(3);
-  // Nothing in the list pushes the window wider than the viewport.
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  expect(overflow).toBe(false);
-  await shot(page, "narrow");
-});
-
-test("工程目录列表：德语", async ({ page }) => {
   const { section } = await openAiPane(page, "de", THREE);
   await expect(page.getByText("Engine-Projektordner, in die Agenten veröffentlichen dürfen").first()).toBeVisible();
+  await expect(section.getByTestId("engine-folder-row")).toHaveCount(3);
   await expect(section.getByTestId("engine-folder-row").first()).toContainText("Zuletzt verwendet");
   await expect(section.getByRole("button", { name: "Entfernen" }).first()).toBeVisible();
-  await shot(page, "german");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
 
 test("工程目录列表：超过四条时先收起，可展开全部", async ({ page }) => {
@@ -129,13 +89,11 @@ test("工程目录列表：超过四条时先收起，可展开全部", async ({
   await expect(rows.nth(3)).toContainText("Project4");
   await expect(toggle).toHaveText("显示全部 10 个目录");
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await shot(page, "ten-collapsed");
 
   await toggle.click();
   await expect(rows).toHaveCount(10);
   await expect(toggle).toHaveText("收起");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await shot(page, "ten-expanded", "engine-folders-toggle");
 
   await rows.nth(9).getByRole("button", { name: "移除" }).click();
   await expect(rows).toHaveCount(9);

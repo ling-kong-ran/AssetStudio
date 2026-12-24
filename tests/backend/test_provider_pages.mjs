@@ -608,7 +608,8 @@ async function exercise(standIns) {
     assert.deepEqual(Object.fromEntries(uploads.at(-1).searchParams), {source: 'tripo', name: 'hand.bin.glb'});
     await inPage('tripo', 'location.href = "https://talk.elsewhere.test/room"');
     for (let i = 0; i < 80 && !sent.slice(told).some(([, value]) => value.error); i++) await delay(100);
-    assert.equal(sent.find(([, value]) => value.error)[1].error, 'room.html is not a GLB model and was not added to the library');
+    const named = process.platform === 'win32' ? 'room.htm' : 'room.html';  // Chromium takes the ending from the system
+    assert.equal(sent.find(([, value]) => value.error)[1].error, named + ' is not a GLB model and was not added to the library');
     // The first look of the next task takes over; nothing of the last one is told to it.
     view = await done('tripo', 'next', 'look');
     assert.deepEqual([view.filed, view.refused, windowOf('tripo').isVisible()], [[], [], true]);

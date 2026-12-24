@@ -21,7 +21,7 @@ import type { ActorRole, SceneActor, SceneAudioClip, SceneItem } from "./types";
 import type { ActorMeta } from "./sceneActors";
 import type { ActorPatch, AudioPatch, ItemPatch, WorkspaceCommand } from "./commandBus";
 import { LAST_FRAME as FRAME_MAX, MAX_INTENSITY as INTENSITY_MAX } from "./sceneLimits";
-import { formatFixed, t, tc, tcName, useT } from "./i18n";
+import { formatFixed, t, tcName, useT } from "./i18n";
 import { localizeVfxCategory } from "./i18nTerms";
 
 export interface InspectorProps {
@@ -38,7 +38,7 @@ export interface InspectorProps {
   onSoloLayer: (layerId: string) => void;
   currentFrame?: number;
   onSeekFrame: (frame: number) => void;
-  onUpdate: (id: string, patch: Partial<SceneItem>) => void;
+  onUpdate: (id: string, patch: ItemPatch) => void;
   onUpdateActor?: (id: string, patch: ActorPatch) => void;
   onRemoveActor?: (id: string) => void;
   onUpdateAudio?: (id: string, patch: AudioPatch) => void;
@@ -479,7 +479,7 @@ export default function Inspector({
     );
   }
 
-  const normalizedColor = normalizeHexColor(item.color);
+  const normalizedColor = normalizeHexColor(item.color ?? item.vfx?.design.color ?? "");
   const clampedIntensity = clamp(item.intensity, INTENSITY_MIN, INTENSITY_MAX);
   const clampedStartFrame = clamp(
     Math.round(item.startFrame),
@@ -578,7 +578,7 @@ export default function Inspector({
             <h2 className="ins-item-name" title={tcName(item.name)}>
               {tcName(item.name)}
             </h2>
-            <span className="ins-kind-badge">{localizeVfxCategory(item.category)}</span>
+            {item.category && <span className="ins-kind-badge">{localizeVfxCategory(item.category)}</span>}
           </div>
           <div className="ins-meta-row">
             <span className="ins-meta-label">{t("定位")}</span>
@@ -607,7 +607,7 @@ export default function Inspector({
                   onChange={(e) => {
                     const actorId = e.target.value;
                     if (!actorId) {
-                      onUpdate(item.id, { socketBinding: undefined });
+                      onUpdate(item.id, { socketBinding: null });
                       return;
                     }
                     const bones = actorMeta[actorId]?.bones ?? [];

@@ -9,18 +9,12 @@ import { budgetCategories, gameBudgets, inspectGlb, type BudgetCategory } from "
 import { apiJson, saveMaster, type ModelMasters, type AssetRevision, type PublishTarget } from "../coreApi";
 import type { ProductionAsset } from "../useProduction";
 import type { EngineVersions } from "./deliveredVersions";
+import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "./EngineDelivery";
 import type { JointTryoutState } from "../JointTryout";
 import { jointKindLabel } from "../modelJoints";
 import type { EngineFolders } from "./deliveryPrefs";
 import { Prop, Section, Select } from "../shell/Plate";
 import { AutoRigSection, type AutoRigState } from "./AutoRig";
-
-export const ENGINE_LABELS: Record<PublishTarget, string> = {
-  blender: "Blender",
-  godot: "Godot",
-  unity: "Unity",
-  unreal: "Unreal",
-};
 
 export interface InspectReport {
   mesh_count?: number;
@@ -472,62 +466,18 @@ export default function ModelInspector({
                 >
                   <div className="engine-dirs">
                     {delivery.engines.map((e) => (
-                      <div key={e} className="engine-dir">
-                        <span className="engine-dir-name">{ENGINE_LABELS[e]}</span>
-                        <span className="engine-dir-path trunc" title={delivery.engineFolders[e] ?? t("没有选择工程目录，交付到应用的导出文件夹")}>
-                          {delivery.engineFolders[e] ?? t("应用的导出文件夹")}
-                        </span>
-                        {delivery.engineFolders[e] && (
-                          <button type="button" className="ibtn cmp"
-                            title={t("改为交付到应用的导出文件夹")}
-                            aria-label={t("改为交付到应用的导出文件夹")}
-                            onClick={() => delivery.clearProject(e)}>
-                            <X className="i" />
-                          </button>
-                        )}
-                        <button type="button" className="ibtn cmp"
-                          title={delivery.engineFolders[e] ?? t("绑定 {engine} 工程目录", { engine: ENGINE_LABELS[e] })}
-                          aria-label={t("选择 {engine} 工程目录", { engine: ENGINE_LABELS[e] })}
-                          onClick={() => delivery.pickProject(e)}>
-                          <FolderOpen className="i" />
-                        </button>
-                      </div>
+                      <EngineFolder key={e} engine={e} folder={delivery.engineFolders[e]} none={t("应用的导出文件夹")}
+                        noneTitle={t("没有选择工程目录，交付到应用的导出文件夹")} clear={t("改为交付到应用的导出文件夹")}
+                        onPick={() => delivery.pickProject(e)} onClear={() => delivery.clearProject(e)} />
                     ))}
                   </div>
                 </SubDisclosure>
               )}
-              {delivery.deliveredVersions.list.map(({ engine: e, options, error, replaces }) => {
-                const engine = ENGINE_LABELS[e];
-                if (error != null) {
-                  return (
-                    <p className="section-note" key={e}>
-                      {t("无法读取 {engine} 工程里已交付的版本：{reason}", { engine, reason: error instanceof Error ? error.message : String(error) })}
-                    </p>
-                  );
-                }
-                return options.length > 0 && (
-                  <Prop label={t("{engine} 工程", { engine })} top key={e}>
-                    <div className="engine-update">
-                      <Select
-                        className="fill"
-                        label={t("交付到 {engine} 的方式", { engine })}
-                        disabled={versions.showingParent}
-                        value={replaces ?? ""}
-                        onChange={(v) => delivery.deliveredVersions.choose(e, v || null)}
-                        options={[
-                          ...options.map((o) => ({ value: o.assetId, label: t("更新 {name}", { name: o.name.replace(/\.glb$/i, "") }) })),
-                          { value: "", label: t("作为新模型加入") },
-                        ]}
-                      />
-                      <p className="section-note">
-                        {replaces
-                          ? t("替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。")
-                          : t("工程里已有这个模型的其他版本，它们不会改变。")}
-                      </p>
-                    </div>
-                  </Prop>
-                );
-              })}
+              {delivery.deliveredVersions.list.map((version) => (
+                <DeliveryPlace key={version.engine} version={version} disabled={versions.showingParent} added={t("作为新模型加入")}
+                  replacing={t("替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。")} adding={t("工程里已有这个模型的其他版本，它们不会改变。")}
+                  onChoose={(replaces) => delivery.deliveredVersions.choose(version.engine, replaces)} />
+              ))}
             </Section>
 
             <Section

@@ -240,7 +240,6 @@ button { border: 0; background: none; padding: 0; cursor: default; }
 .seg.shrink > * { min-width: 0; flex: 0 1 auto; }
 .seg.shrink > .is-active { flex: none; }
 .seg.shrink > * > .lbl { overflow: hidden; text-overflow: ellipsis; }
-.seg .env-thumb { width: 24px; height: 15px; border-radius: var(--r-line); flex: none; object-fit: cover; box-shadow: 0 0 0 1px var(--line-strong); }
 .tabs { display: flex; align-items: stretch; gap: var(--sp-5); height: var(--h-plate-head); padding: 0 var(--sp-5); box-shadow: 0 -1px 0 var(--line) inset; flex: none; min-width: 0; }
 .tab { position: relative; display: flex; align-items: center; gap: var(--sp-3); color: var(--text-2); white-space: nowrap; font-weight: var(--fw-medium); font-size: var(--fs-sm); }
 .tab .i { color: var(--text-3); width: 14px; height: 14px; }
@@ -391,16 +390,6 @@ button { border: 0; background: none; padding: 0; cursor: default; }
 .socket i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--stage-joint), 0 0 0 3px var(--stage-chip); position: relative; }
 .socket i::after { content: ""; position: absolute; left: 5px; top: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--stage-joint); }
 .socket span { font-size: var(--fs-xs); color: var(--stage-text); background: var(--stage-chip); padding: 1px 5px; border-radius: var(--r-inner); }
-/* camera frame guide: a guide drawn on a larger view, outside masked */
-.frame-guide { position: absolute; box-shadow: 0 0 0 1px var(--stage-guide), 0 0 0 100vmax var(--stage-mask); pointer-events: none; }
-.frame-guide .crop { position: absolute; width: 14px; height: 14px; border: 0 solid var(--stage-text); }
-.frame-guide .c1 { left: 6px; top: 6px; border-width: 1.5px 0 0 1.5px; } .frame-guide .c2 { right: 6px; top: 6px; border-width: 1.5px 1.5px 0 0; }
-.frame-guide .c3 { left: 6px; bottom: 6px; border-width: 0 0 1.5px 1.5px; } .frame-guide .c4 { right: 6px; bottom: 6px; border-width: 0 1.5px 1.5px 0; }
-.frame-guide .lab { position: absolute; display: flex; align-items: center; gap: var(--sp-4); }
-.frame-guide .lab.top { left: 0; bottom: 100%; margin-bottom: 6px; }
-.frame-guide .lab.top-r { right: 0; bottom: 100%; margin-bottom: 6px; }
-.frame-guide .lab.bot { left: 0; top: 100%; margin-top: 6px; }
-.frame-guide .lab.bot-r { right: 0; top: 100%; margin-top: 6px; }
 .joint-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--stage-joint); box-shadow: 0 0 0 1.5px var(--stage-chip); }
 .joint-dot.sel { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: var(--accent); box-shadow: 0 0 0 2px var(--stage-chip); }
 

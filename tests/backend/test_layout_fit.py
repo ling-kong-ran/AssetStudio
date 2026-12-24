@@ -56,7 +56,7 @@ def test_mounted_prototype_shares_scale_only_between_equal_copies():
 def test_calibrate_moved_sign_preserves_door_opening_and_attachment():
     parts, camera, mask = _fixture()
     parts["sign"]["placements"][0]["centerYUp"][0] += .38
-    original = deepcopy(parts)
+    original, saved = deepcopy(parts), fit.snapshot(parts)
     result = fit.solve(parts, 4.5, camera, fit.Observation(mask), lambda: None)
     assert result is not None
     updated, view, report = result
@@ -71,6 +71,10 @@ def test_calibrate_moved_sign_preserves_door_opening_and_attachment():
             assert abs(gap) < .001
     assert updated["slider"]["joint"] == original["slider"]["joint"]
     assert updated["slider"]["placements"][0]["sizeYUp"] == original["slider"]["placements"][0]["sizeYUp"]
+    # The snapshot keeps every pose and joint through edits made in place.
+    parts["sign"]["placements"][0]["centerYUp"][1] += 1
+    parts["slider"]["joint"]["range"][0] -= 1
+    assert saved == {key: {"placements": item["placements"], "joint": item.get("joint")} for key, item in original.items()}
 
 
 def test_diagnostics_include_enclosed_negative_space_and_preserve_a_better_previous_plan():
@@ -136,12 +140,3 @@ def test_no_changes_after_cancel_or_for_an_unsupported_view():
     state = dict(order=list(parts), components=parts, targetLength=4.5)
     _, _, fit_report = fit.calibrate(state, mask, camera, lambda: None)
     assert fit_report["selected"] == "plan"
-
-
-def test_layout_snapshot_survives_in_place_pose_edits():
-    original = {"trim": {"placements": [{"centerYUp": [1, 2, 3]}], "joint": {"pivot": [4, 5, 6]}}}
-    saved = fit.snapshot(original)
-    original["trim"]["placements"][0]["centerYUp"][1] += 1
-    original["trim"]["joint"]["pivot"][1] += 1
-    assert saved["trim"]["placements"][0]["centerYUp"] == [1, 2, 3]
-    assert saved["trim"]["joint"]["pivot"] == [4, 5, 6]

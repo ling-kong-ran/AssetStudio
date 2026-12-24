@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, get_args
 
 from .i18n import tr
+from .scene_design.schema import LONGEST
 from .store import MAX_CAPTURE_BASE64_CHARS, MAX_CAPTURE_BYTES, Problem, Store
 from .vfx.schema import ID
 
@@ -91,8 +92,8 @@ def _get_note(db, note_id):
 
 
 def _validate_frame(frame):
-    if type(frame) is not int or not 0 <= frame <= 179:
-        raise Problem(422, tr("帧号必须是 0 到 179 之间的整数"))
+    if type(frame) is not int or not 0 <= frame <= LONGEST:
+        raise Problem(422, tr("帧号必须是 0 到 {most} 之间的整数", most=LONGEST))
 
 
 def _validate_status(status):
@@ -125,12 +126,6 @@ def list_notes(store: Store, *, status: NoteStatus | None = None, scope: NoteSco
         rows = db.execute(_NOTE_FIELDS + where + " ORDER BY frame, created_at, rowid", tuple(params))
         items = [_as_note(row) for row in rows]
     return projects.filter_items(store, "frame_note", items, project_key=None, project=project)
-
-
-def get_note(store: Store, note_id: str) -> dict:
-    with closing(store.connect()) as db:
-        _ensure_schema(db)
-        return _get_note(db, note_id)
 
 
 def create_note(store: Store, *, frame: int, comment: str, item_id: str | None = None,

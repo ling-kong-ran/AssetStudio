@@ -23,17 +23,14 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, sfx_engine, shared_files
+from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerValidationError,
-    get_humanoid_joints,
-    plan_motion,
     sanitize_name,
     validate_finite_float,
     validate_finite_int,
     validate_hex_color,
-    validate_prompt,
     validate_vec,
 )
 from .publish import bridge_scripts
@@ -61,23 +58,21 @@ CONTENT_TYPE_TO_EXT = {
     "video/mpeg": ".mpeg",
 }
 
-ALLOWED_REFINE_OPS = frozenset({
-    "normalize",
-    "quad_retopo",
-    "decimate",
-    "smooth",
-    "shade_smooth",
-    "recalc_normals",
-    "merge_vertices",
-    "smart_uv",
-    "subdivide",
-    "material_color",
-})
-RATIO_REFINE_OPS = frozenset({"decimate"})
-HEIGHT_REFINE_OPS = frozenset({"normalize"})
-LEVELS_REFINE_OPS = frozenset({"subdivide", "smooth"})
-DISTANCE_REFINE_OPS = frozenset({"merge_vertices"})
-COLOR_REFINE_OPS = frozenset({"material_color"})
+_BAKE_FIELDS = ("bakeMaps", "bakeResolution", "cageExtrusion", "maxRayDistance", "useAutoCage")
+# What each refine operation reads. Any other field is refused: one that is ignored would look applied.
+REFINE_FIELDS: dict[str, tuple[str, ...]] = {
+    "normalize": ("height",),
+    "quad_retopo": ("part", "targetFaces", "symmetry", "preserveSharp", "faceRetopo", "transferWeights", "bakeMaps", "bakeResolution"),
+    "decimate": ("part", "targetTriangles", "ratio", "preserveUv", "sharpAngle", *_BAKE_FIELDS),
+    "smooth": ("part", "mode", "levels", "sharpAngle"),
+    "shade_smooth": ("part", "sharpAngle"),
+    "recalc_normals": ("part",),
+    "merge_vertices": ("part", "distance"),
+    "smart_uv": ("part", "angle", "margin", "sharpAngle", "seamsFromSharp", "averageScale"),
+    "subdivide": ("part", "levels"),
+    "material_color": ("part", "color", "metallic", "roughness"),
+}
+ALLOWED_REFINE_OPS = frozenset(REFINE_FIELDS)
 
 _MANAGERS_LOCK = threading.Lock()
 
@@ -89,7 +84,6 @@ class QueueFullError(ProductionError):
 class RefineRequest(RequestBody):
     operation: str
     part: Optional[str] = None
-    value: Optional[float] = None
     color: Optional[str] = None
     ratio: Optional[float] = None
     targetFaces: Optional[StrictInt] = None
@@ -105,7 +99,6 @@ class RefineRequest(RequestBody):
     maxRayDistance: Optional[StrictFloat] = None
     useAutoCage: Optional[StrictBool] = None
     sharpAngle: Optional[StrictFloat] = None
-    autoSmoothAngle: Optional[StrictFloat] = None
     mode: Optional[Literal["geometry", "shading"]] = None
     seamsFromSharp: Optional[StrictBool] = None
     averageScale: Optional[StrictBool] = None
@@ -116,16 +109,6 @@ class RefineRequest(RequestBody):
     margin: Optional[float] = None
     metallic: Optional[float] = None
     roughness: Optional[float] = None
-
-
-class MotionTextRequest(RequestBody):
-    prompt: str
-    targetModelId: Optional[str] = None
-    provider: Literal["auto", "agent_ik", "local_neural", "cloud_api"] = "auto"
-    duration: Optional[float] = Field(default=None, gt=0.1, le=120.0)
-    fps: float = Field(default=30.0, gt=1.0, le=120.0)
-    seed: Optional[int] = None
-    rootMotionMode: Literal["world", "in_place"] = "world"
 
 
 class MotionEditRequest(RequestBody):
@@ -214,15 +197,6 @@ class MotionExportRequest(RequestBody):
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class MotionAuditRequest(RequestBody):
-    numFrames: int = 12
-    makeMp4: bool = True
-    includeHandCloseup: bool = True
-    runLinter: bool = True
-    fps: int = 30
-    mannequin: Optional[Literal["female", "male"]] = None
-
-
 class MotionPresetGenerateRequest(RequestBody):
     presetId: str
     targetModelId: Optional[str] = None
@@ -234,12 +208,6 @@ class MotionBlendRequest(RequestBody):
     overlayAssetId: str
     mask: Any = "upper_body"
     weight: float = 1.0
-    name: Optional[str] = None
-
-
-class MotionPackClipsRequest(RequestBody):
-    rigAssetId: str
-    clips: list[dict[str, Any]]
     name: Optional[str] = None
 
 
@@ -348,23 +316,6 @@ def _open_existing_asset(store: Any, asset_id: str, label: str | None = None):
         if not p.is_file():
             raise HTTPException(status_code=404, detail=tr("未找到指定的{label}文件", label=label or tr("资产")))
         yield p
-
-
-def _resolve_existing_asset(store: Any, asset_id: str, label: str | None = None) -> Path:
-    clean_id = _validate_asset_id(asset_id, label)
-    try:
-        p = Path(store.asset_path(clean_id))
-    except HTTPException:
-        raise
-    except Problem as exc:
-        if exc.code:
-            raise
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=404, detail=tr("未找到指定的{label}", label=label or tr("资产"))) from exc
-    if not p.is_file():
-        raise HTTPException(status_code=404, detail=tr("未找到指定的{label}文件", label=label or tr("资产")))
-    return p
 
 
 def _make_stage_tempdir(store: Any, prefix: str) -> Path:
@@ -721,6 +672,10 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             detail=tr("不支持的精修操作类型：{op}（可选：{allowed}）", op=body.operation, allowed=", ".join(sorted(ALLOWED_REFINE_OPS))),
         )
 
+    unread = sorted(body.model_fields_set - {"operation", *REFINE_FIELDS[op]})
+    if unread:
+        raise HTTPException(status_code=422, detail=tr(
+            "{op} 用不到这些参数：{names}（可用：{allowed}）", op=op, names=", ".join(unread), allowed=", ".join(REFINE_FIELDS[op])))
     args: dict[str, Any] = {"op": op}
     if body.part is not None and body.part.strip():
         part = body.part.strip()
@@ -750,11 +705,8 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             value = getattr(body, name)
             if value is not None:
                 args[name] = validate_finite_float(value, 0.0, 1000.0, name)
-        if body.sharpAngle is not None and body.autoSmoothAngle is not None:
-            raise HTTPException(status_code=400, detail="Specify only one of sharpAngle and autoSmoothAngle")
-        angle = body.sharpAngle if body.sharpAngle is not None else body.autoSmoothAngle
-        if angle is not None:
-            args["sharpAngle"] = validate_finite_float(angle, 0.0, 180.0, "sharpAngle")
+        if body.sharpAngle is not None:
+            args["sharpAngle"] = validate_finite_float(body.sharpAngle, 0.0, 180.0, "sharpAngle")
         for name in ("useAutoCage", "seamsFromSharp", "averageScale"):
             value = getattr(body, name)
             if value is not None:
@@ -776,30 +728,12 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             args["metallic"] = validate_finite_float(body.metallic, 0.0, 1.0, "metallic")
         if body.roughness is not None:
             args["roughness"] = validate_finite_float(body.roughness, 0.0, 1.0, "roughness")
-
-        if body.value is not None:
-            if op in RATIO_REFINE_OPS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=tr("decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value"),
-                )
-            elif op in HEIGHT_REFINE_OPS and "height" not in args:
-                args["height"] = validate_finite_float(body.value, 0.05, 100.0, "value")
-            elif op in LEVELS_REFINE_OPS and "levels" not in args:
-                max_lvl = 2 if op == "subdivide" else 20
-                args["levels"] = int(round(validate_finite_float(body.value, 1.0, float(max_lvl), "value")))
-            elif op in DISTANCE_REFINE_OPS and "distance" not in args:
-                args["distance"] = validate_finite_float(body.value, 1e-7, 0.1, "value")
-            else:
-                validate_finite_float(body.value, -1000.0, 1000.0, "value")
     except PlannerValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
-    if op == "shade_smooth":
-        if args.get("mode") not in (None, "shading"):
-            raise HTTPException(status_code=400, detail=tr("shade_smooth 操作仅支持 mode='shading'"))
-        args["mode"] = "shading"
-    if op in COLOR_REFINE_OPS and "color" not in args:
+    if op == "decimate" and not {"targetTriangles", "ratio"} & args.keys():
+        raise HTTPException(status_code=400, detail=tr("decimate 需要 targetTriangles 或 ratio"))
+    if op == "material_color" and "color" not in args:
         raise HTTPException(status_code=400, detail=tr("该精修操作需要提供有效的 #RRGGBB 颜色值"))
     return args
 
@@ -915,110 +849,6 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return _submit_or_http(manager, "refine", _run)
-
-
-@router.post("/production/motion/text")
-async def create_motion_text_job(body: MotionTextRequest, request: Request) -> dict[str, str]:
-    try:
-        prompt = validate_prompt(body.prompt)
-    except PlannerValidationError as exc:
-        raise HTTPException(status_code=400, detail=exc.user_message) from exc
-
-    store = _get_store(request)
-    manager = _get_manager(request)
-    target_id = _validate_asset_id(body.targetModelId, tr("目标角色资产")) if body.targetModelId else None
-    if target_id:
-        _check_existing_asset(store, target_id, tr("目标角色资产"))
-
-    def _run() -> dict[str, Any]:
-        try:
-            from core_daemon import motion_t2m
-        except Exception as exc:
-            raise ProductionError(tr("动作生成引擎模块不可用"), str(exc)) from exc
-
-        t2m_req = motion_t2m.T2MRequest(
-            prompt=prompt,
-            duration=body.duration,
-            fps=body.fps,
-            seed=body.seed,
-            root_motion_mode=body.rootMotionMode,
-        )
-        try:
-            t2m_res = motion_t2m.generate_text_motion(t2m_req, provider=body.provider, store=store)
-        except Problem:
-            raise
-        except PlannerValidationError as exc:
-            raise ProductionError(exc.user_message, str(exc)) from exc
-        except motion_t2m.T2MProviderError as exc:
-            raise ProductionError(str(exc), exc.detail) from exc
-        except Exception as exc:
-            raise ProductionError(tr("文本动作生成失败，请检查动作描述"), str(exc)) from exc
-
-        tmp_dir = _make_stage_tempdir(store, "prod_motion_text_")
-        try:
-            output_glb_path = _write_glb_result(t2m_res.glb_bytes, tmp_dir / "motion.glb", tr("文本动作生成"))
-            plan_meta = t2m_res.metadata.get("plan")
-            kin_meta = t2m_res.metadata.get("kinematics")
-            if target_id:
-                from core_daemon import motion_edit
-                target_meta = store.asset(target_id)
-                with _open_existing_asset(store, target_id, tr("目标角色资产")) as target_path:
-                    retargeted_bytes = motion_edit.retarget_motion(
-                        output_glb_path,
-                        target_path,
-                        align_rest_pose=True,
-                        ground_feet=True,
-                        loop_blend_frames=6,
-                        store=store,
-                        target_asset_id=target_id,
-                        source_skeleton_standard=t2m_res.skeleton_standard,
-                    )
-                output_glb_path = _write_glb_result(retargeted_bytes, tmp_dir / "motion_retargeted.glb", tr("文本动作重定向"))
-                op_ret: dict[str, Any] = {
-                    "kind": "motion_text_retarget",
-                    "prompt": prompt,
-                    "provider": t2m_res.provider,
-                    "modelId": target_id,
-                }
-                if plan_meta is not None:
-                    op_ret["plan"] = plan_meta
-                if kin_meta is not None:
-                    op_ret["kinematics"] = kin_meta
-                rec = _import_asset(
-                    store,
-                    output_glb_path,
-                    source="motion",
-                    parent_id=target_id,
-                    category=motion_asset_category(output_glb_path), operation=op_ret,
-                    name=f"{Path(target_meta['name']).stem}_{t2m_res.name}.glb",
-                    skeleton_standard=target_meta.get("skeletonStandard"),
-                    motion_category=t2m_res.motion_category,
-                )
-                motion_doc.copy_rig_profile(store, target_id, rec["id"])
-                return rec
-            operation: dict[str, Any] = {
-                "kind": "motion_text",
-                "prompt": prompt,
-                "provider": t2m_res.provider,
-            }
-            if plan_meta is not None:
-                operation["plan"] = plan_meta
-            if kin_meta is not None:
-                operation["kinematics"] = kin_meta
-            return _import_asset(
-                store,
-                output_glb_path,
-                source="motion",
-                parent_id=None,
-                category=motion_asset_category(output_glb_path), operation=operation,
-                name=t2m_res.name,
-                skeleton_standard=t2m_res.skeleton_standard,
-                motion_category=t2m_res.motion_category,
-            )
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _submit_or_http(manager, "motion_text", _run)
 
 
 def import_video_motion(
@@ -1758,48 +1588,6 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
     return _submit_or_http(manager, "motion_trim", _run)
 
 
-@router.post("/production/motion/audit/{id}")
-async def run_motion_audit_endpoint(id: str, body: MotionAuditRequest, request: Request) -> dict[str, Any]:
-    store = _get_store(request)
-    asset_id = _validate_asset_id(id, tr("动作资产"))
-    _check_existing_asset(store, asset_id, tr("动作资产"))
-    from core_daemon import motion_tools
-    try:
-        return await asyncio.to_thread(
-            motion_tools.render_motion_audit,
-            store,
-            asset_id,
-            num_frames=body.numFrames,
-            make_mp4=body.makeMp4,
-            include_hand_closeup=body.includeHandCloseup,
-            run_linter=body.runLinter,
-            fps=body.fps,
-            mannequin=body.mannequin,
-        )
-    except (Problem, blender.BlenderError):
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=tr("动作审片渲染失败: {exc}", exc=exc)) from exc
-
-
-@router.get("/production/motion/audit-file/{auditId}/{filename}")
-def get_motion_audit_file(auditId: str, filename: str, request: Request):
-    store = _get_store(request)
-    if not re.fullmatch(r"[A-Za-z0-9._-]{4,80}", auditId) or filename not in (
-        "front34_sheet.png",
-        "side_sheet.png",
-        "hand_closeup_sheet.png",
-        "motion_audit.mp4",
-    ):
-        raise HTTPException(status_code=400, detail=tr("无效的审片文件路径"))
-    path = (store.root / "motion_audits" / auditId / filename).resolve()
-    root = (store.root / "motion_audits").resolve()
-    if root not in path.parents or not path.is_file():
-        raise HTTPException(status_code=404, detail=tr("审片文件不存在"))
-    media_type = "video/mp4" if filename.endswith(".mp4") else "image/png"
-    return FileResponse(path, media_type=media_type)
-
-
 @router.get("/notes")
 def list_frame_notes(
     request: Request,
@@ -2008,72 +1796,16 @@ async def inspect_model_endpoint(id: str, request: Request) -> dict[str, Any]:
     return await run_in_threadpool(inspect_model_asset, store, asset_id)
 
 
-class SfxGenerateRequest(RequestBody):
-    prompt: str = ""
-    soundClass: Optional[str] = None
-    material: Optional[str] = None
-    weight: Optional[str] = None
-    source: Optional[Literal["recipe", "library"]] = None
-    name: Optional[str] = None
-    category: Literal["sfx", "ambient", "voice"] = "sfx"
-    durationSec: float = 2.0
-
-
-class SfxImportRequest(RequestBody):
-    wavBase64: str
-    name: Optional[str] = None
-    category: Literal["sfx", "ambient", "voice"] = "sfx"
-
-
 class UnifiedSceneSaveRequest(RequestBody):
-    id: Optional[str] = None
+    id: Optional[str] = Field(default=None, description="Saves under this id; without it the scene is a new one.")
     name: str
-    description: Optional[str] = ""
+    description: Optional[str] = Field(default=None, description="Left out, a scene that exists keeps the one it has.")
+    scene: dict[str, Any] = Field(description="A whole scene, format in scene_design/schema.py.")
+    revision: Optional[int] = Field(default=None, description="The revision that was changed; refused with SCENE_CHANGED when the stored one is another.")
+
+
+class SceneRequest(RequestBody):
     scene: dict[str, Any]
-
-
-@router.get("/audio")
-async def list_audio_endpoint(request: Request, project: str | None = None) -> dict[str, Any]:
-    items, unreadable = await run_in_threadpool(sfx_engine.read_library, _get_store(request), project=project)
-    return {"audio": items, "unreadable": unreadable}
-
-
-@router.post("/audio/generate")
-async def generate_audio_endpoint(body: SfxGenerateRequest, request: Request) -> dict[str, Any]:
-    try:
-        clip = await run_in_threadpool(
-            sfx_engine.generate_sfx,
-            _get_store(request),
-            prompt=body.prompt,
-            name=body.name,
-            category=body.category,
-            duration_sec=body.durationSec,
-            sound_class=body.soundClass,
-            material=body.material,
-            weight=body.weight,
-            source=body.source,
-        )
-    except PlannerValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    return {"ok": True, "audio": clip}
-
-
-@router.post("/audio/import")
-async def import_audio_endpoint(body: SfxImportRequest, request: Request) -> dict[str, Any]:
-    clip = await run_in_threadpool(
-        sfx_engine.import_sfx,
-        _get_store(request),
-        wav_base64=body.wavBase64,
-        name=body.name or tr("导入音效"),
-        category=body.category,
-    )
-    return {"ok": True, "audio": clip}
-
-
-@router.get("/audio/{audio_id}/file")
-async def get_audio_file_endpoint(audio_id: str, request: Request):
-    path = await run_in_threadpool(sfx_engine.audio_path, _get_store(request), audio_id)
-    return FileResponse(path, media_type="audio/wav")
 
 
 @router.get("/scenes")
@@ -2084,15 +1816,31 @@ async def list_scenes_endpoint(request: Request, project: str | None = None) -> 
 
 @router.post("/scenes")
 async def save_scene_endpoint(body: UnifiedSceneSaveRequest, request: Request) -> dict[str, Any]:
+    if body.id and body.revision is None:
+        raise Problem(422, tr("保存已有的场景要说明改的是哪一版（revision）。"), code="SCENE_REVISION")
     saved = await run_in_threadpool(
         scenes.save_scene,
         _get_store(request),
         name=body.name,
         scene=body.scene,
         scene_id=body.id,
-        description=body.description or "",
+        description=body.description,
+        revision=body.revision,
     )
     return {"ok": True, "scene": saved}
+
+
+@router.post("/scenes/convert")
+async def convert_scene_endpoint(body: SceneRequest, request: Request) -> dict[str, Any]:
+    """A scene of an older format, from a file or the browser, in the format of today. Nothing is stored. `unread`:
+    actors whose model could not be measured now, so that they may be shown in another size than before."""
+    from .scene_design import convert
+
+    if not convert.is_old(body.scene):
+        await run_in_threadpool(scenes.check_scene, body.scene)
+        return {"scene": body.scene, "notes": [], "unread": []}
+    made = await run_in_threadpool(convert.upgraded, _get_store(request), body.scene)
+    return {"scene": made.scene, "notes": made.notes, "unread": made.unread}
 
 
 @router.get("/scenes/{scene_id}")
@@ -2252,63 +2000,6 @@ async def blend_motion_endpoint(body: MotionBlendRequest, request: Request) -> d
             raise ProductionError(tr("分层动作融合失败"), str(exc)) from exc
 
     return _submit_or_http(manager, "motion_blend", _run)
-
-
-@router.post("/production/motion/pack-clips")
-async def pack_clips_endpoint(body: MotionPackClipsRequest, request: Request) -> dict[str, str]:
-    store = _get_store(request)
-    manager = _get_manager(request)
-    rig_id = _validate_asset_id(body.rigAssetId, tr("角色绑定资产"))
-    _check_existing_asset(store, rig_id, tr("角色绑定资产"))
-
-    def _run() -> dict[str, Any]:
-        from core_daemon import motion_library
-        try:
-            done = motion_library.pack_clips_into_glb(store, rig_id, body.clips, name=body.name)
-            return {**done["asset"], "warnings": done["warnings"]}
-        except Problem:
-            raise
-        except Exception as exc:
-            raise ProductionError(tr("多 Clip 打包失败"), str(exc)) from exc
-
-    return _submit_or_http(manager, "motion_pack_clips", _run)
-
-
-@router.post("/production/rig/diagnose/{id}")
-async def diagnose_rig_endpoint(
-    id: str,
-    request: Request,
-    mannequin: Optional[Literal["female", "male"]] = Query(default=None),
-) -> dict[str, Any]:
-    store = _get_store(request)
-    asset_id = _validate_asset_id(id, tr("角色资产"))
-    _check_existing_asset(store, asset_id, tr("角色资产"))
-    from core_daemon import rig_linter
-    try:
-        return await asyncio.to_thread(rig_linter.diagnose_asset, store, asset_id, mannequin=mannequin)
-    except (Problem, blender.BlenderError):
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=tr("骨架蒙皮体检失败: {exc}", exc=exc)) from exc
-
-
-@router.post("/production/rig/repair/{id}")
-async def repair_rig_endpoint(id: str, request: Request) -> dict[str, str]:
-    store = _get_store(request)
-    manager = _get_manager(request)
-    asset_id = _validate_asset_id(id, tr("角色资产"))
-    _check_existing_asset(store, asset_id, tr("角色资产"))
-
-    def _run() -> dict[str, Any]:
-        from core_daemon import rig_linter
-        try:
-            return rig_linter.repair_asset(store, asset_id)["asset"]
-        except (Problem, ProductionError):
-            raise
-        except Exception as exc:
-            raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
-
-    return _submit_or_http(manager, "rig_repair", _run)
 
 
 @router.post("/production/rig/propose/{id}")
@@ -2768,27 +2459,6 @@ async def test_ai_key_endpoint(body: AiKeyTestRequest, request: Request) -> dict
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
-@router.post("/production/ai/agent/chat")
-async def studio_agent_chat_endpoint(body: StudioAgentChatRequest, request: Request) -> dict[str, Any]:
-    from . import studio_agent
-    from .api import _extract_port_from_host
-
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    try:
-        return await run_in_threadpool(
-            studio_agent.run_studio_agent,
-            _get_store(request),
-            message=body.message,
-            history=body.history,
-            context=body.context,
-            provider_id=body.providerId,
-            mcp_port=req_port,
-            session_id=body.sessionId,
-        )
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
 @router.post("/production/ai/agent/turn")
 async def studio_agent_turn_start_endpoint(body: StudioAgentChatRequest, request: Request) -> dict[str, Any]:
     from . import studio_agent
@@ -3086,18 +2756,6 @@ async def generate_asset_variant_endpoint(
 # Agent-driven 3D Modeling Jobs & Local CLI Launcher (M4)
 # ---------------------------------------------------------------------------
 
-class AgentModelStartRequest(RequestBody):
-    componentWorkflow: bool = False
-    singleQuality: Literal["quick", "balanced", "premium"] | None = None
-    imageBase64: str | None = Field(default=None, max_length=35_000_000)
-    prompt: str = Field(default="", max_length=1200)
-    name: str | None = Field(default=None, max_length=80)
-    cli: str | None = Field(default=None, max_length=24)
-    budget: dict[str, Any] | None = None
-    parallelMode: Literal["auto", "parallel", "off"] | None = None
-    parallelConcurrency: int | None = Field(default=None, ge=1, le=8)
-
-
 class AgentCliSettingsRequest(RequestBody):
     preferredCli: str | None = Field(default=None, max_length=32)
     timeoutMinutes: int | None = Field(default=None, ge=1, le=240)
@@ -3139,13 +2797,6 @@ async def agent_model_capabilities_endpoint(request: Request) -> dict[str, Any]:
     return {"ok": True, **(await run_in_threadpool(agent_model_jobs.capabilities, _get_store(request)))}
 
 
-@router.get("/production/agent-model/settings")
-async def agent_model_get_settings_endpoint(request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
-
-    return {"ok": True, **(await run_in_threadpool(agent_model_jobs.get_cli_settings, _get_store(request)))}
-
-
 class EngineFolderRemoveRequest(RequestBody):
     path: str = Field(min_length=1, max_length=2048)
 
@@ -3167,12 +2818,24 @@ async def agent_engine_folder_remove_endpoint(body: EngineFolderRemoveRequest, r
     return {"ok": True, "removed": removed, "folders": await run_in_threadpool(engine_projects.entries, store)}
 
 
+@router.get("/production/placed/{target}")
+async def placed_endpoint(
+    target: str, request: Request, kind: str = Query(), ident: str = Query(min_length=1, max_length=160),
+    projectPath: str = Query(min_length=1, max_length=1024),
+) -> dict[str, Any]:
+    """Whether something other than a model is in a game project, and what of its kind there it could take the place of."""
+    from . import engine_place
+
+    return await run_in_threadpool(
+        engine_place.deliveries, _get_store(request), kind=kind, ident=ident, target=target, project_path=projectPath)
+
+
 @router.put("/production/agent-model/settings")
 async def agent_model_save_settings_endpoint(body: AgentCliSettingsRequest, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
+    from . import agent_cli
 
     saved = await run_in_threadpool(
-        agent_model_jobs.save_cli_settings,
+        agent_cli.save_cli_settings,
         _get_store(request),
         preferred_cli=body.preferredCli,
         timeout_minutes=body.timeoutMinutes,
@@ -3281,32 +2944,6 @@ async def batch_export_assets_endpoint(body: AssetBatchExportRequest, request: R
             row["path"] = str(store.asset_path(cid))
         items.append(row)
     return {"ok": True, **lic_fields, "count": len(items), "items": items}
-
-
-@router.post("/production/agent-model/start")
-async def agent_model_start_endpoint(body: AgentModelStartRequest, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs, projects
-    from .api import _extract_port_from_host
-
-    store = _get_store(request)
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    job = await run_in_threadpool(
-        agent_model_jobs.start_job,
-        store,
-        image_base64=body.imageBase64,
-        prompt=body.prompt,
-        name=body.name,
-        cli=body.cli,
-        mcp_port=req_port,
-        component_workflow=body.componentWorkflow,
-        single_quality=body.singleQuality,
-        budget=body.budget,
-        parallel_mode=body.parallelMode,
-        parallel_concurrency=body.parallelConcurrency,
-    )
-    if job and job.get("id"):
-        projects.record_item(store, "model_job", str(job["id"]))
-    return {"ok": True, "job": job}
 
 
 @router.get("/production/agent-model/jobs")
@@ -3425,136 +3062,25 @@ def agent_model_media_endpoint(job_id: str, filename: str, request: Request):
 
 
 # ---------------------------------------------------------------------------
-# Sound-class SFX Studio, Mastering & Auto-Foley Routes
-# ---------------------------------------------------------------------------
-
-class SfxSynthesizeRequest(RequestBody):
-    soundClass: str | None = Field(default=None, max_length=32)
-    material: str | None = Field(default=None, max_length=32)
-    weight: str | None = Field(default=None, max_length=16)
-    source: Literal["recipe", "library"] | None = None
-    prompt: str = Field(default="", max_length=300)
-    category: Literal["sfx", "ambient", "voice"] | None = None
-    durationSec: float | None = Field(default=None, ge=0.2, le=30.0)
-    params: dict[str, Any] | None = None
-    layers: dict[str, Any] | None = None
-    seed: int | None = None
-    variations: int = Field(default=1, ge=1, le=4)
-    name: str | None = Field(default=None, max_length=120)
-
-
-class SfxMasterRequest(RequestBody):
-    soundClass: str = Field(..., min_length=1, max_length=32)
-
-
-class SfxRenameRequest(RequestBody):
-    name: str = Field(default="", max_length=256)
-
-
-class SfxExportSetRequest(RequestBody):
-    ids: list[str] = Field(min_length=1, max_length=16)
-    name: str = Field(default="sfx", max_length=64)
-    format: Literal["wav", "ogg"] = "wav"
-
-
-@router.get("/production/sfx/status")
-def sfx_status_endpoint(request: Request) -> dict[str, Any]:
-    from . import sfx_engine
-
-    return sfx_engine.get_sfx_engine_status(_get_store(request))
-
-
-@router.get("/production/sfx/classes")
-def sfx_classes_endpoint() -> dict[str, Any]:
-    from . import sfx_engine
-
-    return sfx_engine.list_sound_classes()
-
-
-@router.get("/production/sfx/library")
-async def sfx_library_endpoint(request: Request, project: str | None = None) -> dict[str, Any]:
-    from . import sfx_engine
-
-    items, unreadable = await run_in_threadpool(sfx_engine.read_library, _get_store(request), project=project)
-    return {"items": items, "unreadable": unreadable}
-
-
-@router.post("/production/sfx/synthesize")
-async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) -> dict[str, Any]:
-    from . import planner, sfx_engine
-
-    store = _get_store(request)
-    kwargs = dict(params=body.params, layers=body.layers, seed=body.seed, variations=body.variations, name=body.name,
-                  duration_sec=body.durationSec, category=body.category, source=body.source)
-    if body.soundClass:
-        return await run_in_threadpool(sfx_engine.synthesize, store, sound_class=body.soundClass,
-                                       material=body.material, weight=body.weight, description=body.prompt.strip(), **kwargs)
-    clean_prompt = body.prompt.strip()
-    if not clean_prompt:
-        raise HTTPException(status_code=422, detail=tr("请选择声音类别或描述要生成的声音"))
-    await run_in_threadpool(sfx_engine.ready, store, body.source)
-    try:
-        planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
-    except PlannerValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    return await run_in_threadpool(
-        sfx_engine.synthesize,
-        store,
-        sound_class=planned["soundClass"],
-        material=body.material if body.material is not None else planned["material"],
-        weight=body.weight if body.weight is not None else planned["weight"],
-        description=clean_prompt,
-        **kwargs,
-    )
-
-
-@router.get("/production/sfx/file/{audio_id}")
-def sfx_file_endpoint(audio_id: str, request: Request, format: Literal["wav", "ogg"] = "wav"):
-    from . import sfx_engine
-
-    data, media_type, ext = sfx_engine.export_audio(_get_store(request), audio_id, format)
-    return Response(content=data, media_type=media_type, headers={"Cache-Control": "no-store"})
-
-
-@router.post("/production/sfx/{audio_id}/master")
-async def sfx_master_endpoint(audio_id: str, body: SfxMasterRequest, request: Request) -> dict[str, Any]:
-    from . import sfx_engine
-
-    return await run_in_threadpool(sfx_engine.master_audio, _get_store(request), audio_id, body.soundClass)
-
-
-@router.post("/production/sfx/{audio_id}/rename")
-async def sfx_rename_endpoint(audio_id: str, body: SfxRenameRequest, request: Request) -> dict[str, Any]:
-    from . import sfx_engine
-
-    return {"ok": True, "audio": await run_in_threadpool(sfx_engine.rename_audio, _get_store(request), audio_id, body.name)}
-
-
-@router.post("/production/sfx/export-set")
-async def sfx_export_set_endpoint(body: SfxExportSetRequest, request: Request) -> Response:
-    from . import sfx_engine
-
-    data = await run_in_threadpool(sfx_engine.export_set, _get_store(request), body.ids, body.name, body.format)
-    return Response(content=data, media_type="application/zip", headers={"Cache-Control": "no-store"})
-
-
-@router.delete("/production/sfx/{audio_id}")
-async def sfx_delete_endpoint(audio_id: str, request: Request) -> dict[str, Any]:
-    from . import sfx_engine
-
-    return await run_in_threadpool(sfx_engine.delete_audio, _get_store(request), audio_id)
-
-
-@router.post("/production/sfx/auto-foley")
-async def sfx_auto_foley_endpoint(payload: dict[str, Any], request: Request) -> dict[str, Any]:
-    from . import sfx_engine
-
-    return await run_in_threadpool(sfx_engine.plan_auto_foley, _get_store(request), payload)
-
-
-# ---------------------------------------------------------------------------
 # Scene Director AI Frame Editing & Scene Bundle Export Routes
 # ---------------------------------------------------------------------------
+
+@router.get("/production/scene/format")
+async def scene_format_endpoint() -> dict[str, Any]:
+    """The fields of a scene with their limits, for the forms of the app."""
+    from .scene_design import schema
+
+    return schema.tables()
+
+
+@router.post("/production/scene/shots/bake")
+async def scene_bake_endpoint(body: SceneRequest, request: Request) -> dict[str, Any]:
+    """The camera of every frame, worked out from the shots, and what is wrong with them."""
+    from .scene_design import camera
+
+    scenes.check_scene(body.scene)
+    return await run_in_threadpool(camera.bake, _get_store(request), body.scene)
+
 
 @router.post("/production/scene/ai-frame-edit")
 async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request) -> dict[str, Any]:

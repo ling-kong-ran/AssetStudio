@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { PLATFORMS, hostPlatform, cacheDir } = require("../../build/platform.cjs");
 const { CORE_EXE, createGateway } = require("../../desktop/service.cjs");
-const { suggestLibraryPath } = require("../../desktop/library.cjs");
 
 // The frozen backend name must be identical for the build script and the desktop launcher.
 assert.equal(CORE_EXE, hostPlatform().exe);
@@ -23,17 +22,6 @@ try {
 } finally {
   if (envLibrary !== undefined) process.env.ASSET_STUDIO_DATA_DIR = envLibrary;
 }
-// Suggestion never points to a hidden appdata directory and avoids the Windows system drive when another fixed drive exists.
-const winSug = suggestLibraryPath({
-  platform: "win32",
-  env: { SystemDrive: "C:", USERPROFILE: "C:\\Users\\dev" },
-  drives: [
-    { deviceId: "C:", driveType: 3, freeBytes: 500e9 },
-    { deviceId: "D:", driveType: 3, freeBytes: 200e9 },
-  ],
-});
-assert.equal(winSug.path, "D:\\AssetStudio");
-assert.equal(winSug.isSystemDrive, false);
 
 // Merging the per-arch macOS feeds keeps one entry per installer.
 const { mergeFeeds } = await import("../../build/merge-update-feeds.mjs");

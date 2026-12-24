@@ -1,8 +1,10 @@
 import asyncio
 import json
+import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -12,11 +14,16 @@ from image_channel import channel, flow, flow_model
 from PIL import Image, ImageDraw
 from playwright.sync_api import Error as BrowserError
 from test_engine_lods import _box
+from test_turnaround import _TONGUE, _drawn
 
-from core_daemon import agent_cli, single_asset
+from core_daemon import agent_cli, model_critic, single_asset
+from core_daemon.ai import channels
+from core_daemon import agent_model_jobs as jobs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.single_review import recent
 from core_daemon.store import Problem, Store, file_digest
+from material_fixtures import build_fixture_part
 from scripts.blind_asset_benchmark import evaluate, prepare
 
 
@@ -43,20 +50,63 @@ def _sheet(path):
     return str(path)
 
 
-def _passes(monkeypatch):
-    from core_daemon import model_critic
+INVENTORY = {"Panel": "broad blue face"}
+REVIEW = {"Panel": "checked against the drawings"}
 
+
+def _tool(store, name="model_3d"):
+    mcp = create_compact_mcp(store)
+
+    def call(**args):
+        res = asyncio.run(mcp.call_tool(name, args))
+        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+
+    return call
+
+
+def _passes(monkeypatch):
     monkeypatch.setattr(model_critic, "review", lambda *a: {
         "available": True, "shape": 8, "surface": 8, "clean": 8, "defects": [], "pass": True, "bar": 6, "seconds": 0})
 
 
+def _job(studio, monkeypatch, tmp_path, matches, **sheet):
+    """A job whose builds give a box and whose outline matches come in order. Returns preview(number) and the key."""
+    from core_daemon import game_asset, turnaround_check
+
+    store, config = studio
+    key = single_asset.create(store, dict(config, quality="quick"))["id"]
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png"), **sheet})
+    model = tmp_path / "box.glb"
+    _box(model, 4)
+    monkeypatch.setattr(store, "asset_path", lambda name: model)
+    matches = iter(matches)
+
+    def compare(glb, views_dir, out_dir, concept, trusted):
+        match = next(matches)
+        return {"ready": match >= 90, "verdict": "", "trustedViews": ["front", "side"], "sheetPath": str(model),
+                "meanMatch": match,
+                "views": {view: {"match": match, "iou": match} for view in ("front", "side", "back", "top")}}
+
+    monkeypatch.setattr(turnaround_check, "compare", compare)
+    lods = [{"level": 0, "triangles": 12, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
+    monkeypatch.setattr(game_asset, "build_game_asset",
+                        lambda *a, **k: {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip",
+                                         "asset": {"id": "box"}, "bundlePath": "godot.zip"})
+
+    def preview(number=None):
+        params = {} if number is None else {"script": f"import bpy  # {number}", "inventory": INVENTORY}
+        return single_asset.run(store, "asset_preview", key, params, lambda *a: ({"asset": {"id": "box"}}, model))
+
+    return preview, key
+
+
+def _deliver(store, key, review=REVIEW, **params):
+    return single_asset.run(store, "asset_deliver", key, {"review": review, **params})
+
+
 def test_mcp_create_status_and_input_lock(studio):
     store, config = studio
-    mcp = create_compact_mcp(store)
-
-    def call(**args):
-        res = asyncio.run(mcp.call_tool("model_3d", args))
-        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    call = _tool(store)
 
     created = call(action="create_asset", params=config)
     assert created["ok"] and "asset_views" in created["nextHint"]
@@ -80,14 +130,8 @@ def test_mcp_create_status_and_input_lock(studio):
 
 
 def test_views_hint_names_what_the_product_changed(studio, tmp_path):
-    from test_turnaround import _TONGUE, _drawn
-
     store, config = studio
-    mcp = create_compact_mcp(store)
-
-    def call(**args):
-        res = asyncio.run(mcp.call_tool("model_3d", args))
-        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    call = _tool(store)
 
     job = call(action="create_asset", params=config)["data"]
     # The side view faces the wrong way and the back view shows another outline.
@@ -285,10 +329,6 @@ def test_blind_freeze_before_scoring(tmp_path, studio):
 
 
 def test_cli_single_image_uses_new_job(studio, monkeypatch):
-    import sys
-
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     monkeypatch.setattr(
         jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None
@@ -323,8 +363,6 @@ def test_cli_single_image_uses_new_job(studio, monkeypatch):
 
 
 def test_launcher_says_why_nothing_was_delivered(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
@@ -347,20 +385,23 @@ def test_compact_textures_by_sampler_and_source(tmp_path):
     path = tmp_path / "packed.glb"
     doc = _box(path, 3)
     g = doc.gltf
-    refs = g["materials"][1]["pbrMetallicRoughness"]
-    idx = refs["metallicRoughnessTexture"]["index"]
+    idx = g["materials"][1]["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]
     before = len(g["textures"])
-    g["textures"].append(g["textures"][idx].copy())
-    g["textures"].append({**g["textures"][idx], "sampler": 17})
-    g["materials"][0]["occlusionTexture"] = {"index": before}
-    g["materials"][0]["normalTexture"] = {"index": before + 1}
+    g["textures"] += [g["textures"][idx].copy(), {**g["textures"][idx], "sampler": 17}]
+    glass = {"KHR_materials_transmission": {"transmissionFactor": 0.32, "transmissionTexture": {"index": before}},
+             "KHR_materials_ior": {"ior": 1.48}}
+    g["extensionsUsed"] = list(glass)
+    g["materials"][0].update(occlusionTexture={"index": before}, normalTexture={"index": before + 1}, extensions=glass)
     path.write_bytes(_dump_glb(doc))
     single_asset.compact_textures(path)
     after = _load_glb(path).gltf
+    material = after["materials"][0]
     assert len(after["textures"]) == before + 1
-    assert after["materials"][0]["occlusionTexture"]["index"] == idx
-    assert after["materials"][0]["normalTexture"]["index"] == before
-    assert after["textures"][before]["sampler"] == 17
+    assert material["occlusionTexture"]["index"] == idx
+    assert material["normalTexture"]["index"] == before and after["textures"][before]["sampler"] == 17
+    assert material["extensions"] == {
+        "KHR_materials_transmission": {"transmissionFactor": 0.32, "transmissionTexture": {"index": idx}},
+        "KHR_materials_ior": {"ior": 1.48}}
 
 
 def test_replay_protects_shared_images_with_custom_extensions(tmp_path):
@@ -380,22 +421,8 @@ def test_import_keeps_agent_metadata(studio, tmp_path):
     store, _ = studio
     path = tmp_path / "model.glb"
     _box(path, 3)
-    mcp = create_compact_mcp(store)
-    result = asyncio.run(
-        mcp.call_tool(
-            "assets",
-            {
-                "action": "import_glb",
-                "path": str(path),
-                "name": "Revision 2",
-                "category": "scene_prop",
-                "tags": ["verified"],
-            },
-        )
-    )
-    row = json.loads((result[0] if isinstance(result, tuple) else result)[0].text)[
-        "data"
-    ]["asset"]
+    row = _tool(store, "assets")(action="import_glb", path=str(path), name="Revision 2", category="scene_prop",
+                                 tags=["verified"])["data"]["asset"]
     assert row["name"] == "Revision 2"
     assert row["tags"] == ["verified"] and row["category"] == "scene_prop"
     assert file_digest(store.asset_path(row["id"])) == file_digest(path)
@@ -408,11 +435,7 @@ def test_measured_build_traces_paints_and_delivers(studio, monkeypatch, tmp_path
     from core_daemon.motion_edit import _load_glb
 
     store, config = studio
-    mcp = create_compact_mcp(store)
-
-    def call(**args):
-        res = asyncio.run(mcp.call_tool("model_3d", args))
-        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    call = _tool(store)
 
     job = call(action="create_asset", name="Crate", params=dict(config, quality="quick"))["data"]
     ready = call(action="asset_views", job_id=job["id"], params={"sheet_path": _sheet(tmp_path / "sheet.png")})
@@ -440,77 +463,8 @@ def test_measured_build_traces_paints_and_delivers(studio, monkeypatch, tmp_path
     assert set(mrep["missingParts"]) == {"Body", "Lid"}
     assert "Body" in mrep["partMeasurements"] and "Lid" in mrep["partMeasurements"]
 
-    # Author explicit distinct stacks for Body and Lid matching the measured blue colour (#3e75a8)
-    authored_materials = {
-        "Body": {
-            "layers": [
-                {
-                    "type": "noise",
-                    "mask": {"source": "all"},
-                    "opacity": 1.0,
-                    "blend": "normal",
-                    "color": "#3e75a8",
-                    "secondary_color": "#2b5277",
-                    "variation": 0.12,
-                    "scale": 10.0,
-                    "octaves": 3,
-                    "roughness": 0.55,
-                    "roughness_variation": 0.06,
-                    "metallic": 0.1,
-                    "height_strength": 0.12,
-                },
-                {
-                    "type": "dirt",
-                    "mask": {"source": "ao", "low": 0.15, "high": 0.75},
-                    "opacity": 0.40,
-                    "blend": "multiply",
-                    "color": "#1e3750",
-                    "variation": 0.08,
-                    "scale": 9.0,
-                    "octaves": 3,
-                    "roughness": 0.85,
-                    "roughness_variation": 0.04,
-                    "metallic": 0.0,
-                    "height_strength": -0.04,
-                },
-            ]
-        },
-        "Lid": {
-            "layers": [
-                {
-                    "type": "grain",
-                    "mask": {"source": "all"},
-                    "opacity": 1.0,
-                    "blend": "normal",
-                    "color": "#457db0",
-                    "secondary_color": "#2f577e",
-                    "variation": 0.14,
-                    "scale": 14.0,
-                    "ring_freq": 0.0,
-                    "anisotropy": 6.0,
-                    "direction": "along_horizontal",
-                    "roughness": 0.48,
-                    "roughness_variation": 0.06,
-                    "metallic": 0.25,
-                    "height_strength": 0.14,
-                },
-                {
-                    "type": "wear",
-                    "mask": {"source": "curvature_convex", "low": 0.25, "high": 0.85},
-                    "opacity": 0.35,
-                    "blend": "normal",
-                    "color": "#8cb5db",
-                    "variation": 0.10,
-                    "scale": 16.0,
-                    "scratch_anisotropy": 5.0,
-                    "roughness": 0.36,
-                    "roughness_variation": 0.05,
-                    "metallic": 0.55,
-                    "height_strength": 0.05,
-                },
-            ]
-        },
-    }
+    authored_materials = {part: build_fixture_part("metal_painted", color_overrides=[colour, "#2b5277", "#8cb5db"])
+                          for part, colour in (("Body", "#3e75a8"), ("Lid", "#457db0"))}
     built = call(action="asset_preview", job_id=job["id"],
                  params={"materials": authored_materials})
     assert built["ok"], built
@@ -529,73 +483,33 @@ def test_measured_build_traces_paints_and_delivers(studio, monkeypatch, tmp_path
 
 
 def test_delivery_waits_for_a_ready_revision(studio, monkeypatch, tmp_path):
-    from core_daemon import game_asset, turnaround_check
-
-    store, config = studio
+    store, _ = studio
     _passes(monkeypatch)
-    job = single_asset.create(store, dict(config, quality="quick"))
-    single_asset.run(store, "asset_views", job["id"], {"sheet_path": _sheet(tmp_path / "sheet.png")})
-    model = tmp_path / "box.glb"
-    _box(model, 4)
-    monkeypatch.setattr(store, "asset_path", lambda key: model)
-    matches = iter((70.0, 95.0, 80.0))
-
-    def compare(glb, views_dir, out_dir, concept, trusted):
-        match = next(matches)
-        return {"ready": match >= 90, "verdict": "", "trustedViews": ["front", "side"], "sheetPath": str(model),
-                "views": {view: {"match": match, "iou": match} for view in ("front", "side", "back", "top")}}
-
-    monkeypatch.setattr(turnaround_check, "compare", compare)
-    inventory = {"Panel": "broad blue face", "Second": "mirrored end"}
-    review = dict.fromkeys(inventory, "checked against the drawings")
-
-    def preview(number):
-        return single_asset.run(store, "asset_preview", job["id"], {"script": f"import bpy  # {number}",
-                                                                    "inventory": inventory},
-                                lambda *a: ({"asset": {"id": "box"}}, model))
-
+    preview, key = _job(studio, monkeypatch, tmp_path, (70.0, 95.0, 80.0))
     assert preview(1)["suggestedStep"] == "asset_preview"
     with pytest.raises(Problem, match="front matches at 70.0, side matches at 70.0.*3 previews remain"):
-        single_asset.run(store, "asset_deliver", job["id"], {"review": review})
+        _deliver(store, key)
     assert preview(2)["suggestedStep"] == "review"
     # A later attempt that got worse does not take the ready one away.
     assert preview(3)["suggestedStep"] == "asset_preview"
     with pytest.raises(Problem, match="Revision 2 is ready") as refused:
-        single_asset.run(store, "asset_deliver", job["id"], {"review": review})
+        _deliver(store, key)
     assert refused.value.extra["readyRevisions"] == [2]
-    lods = [{"level": 0, "triangles": 12, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
-    monkeypatch.setattr(game_asset, "build_game_asset",
-                        lambda *a, **k: {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip"})
-    done = single_asset.run(store, "asset_deliver", job["id"], {"review": review, "revision": 2})
+    done = _deliver(store, key, revision=2)
     assert done["stage"] == "completed" and done["selectedRevision"] == 2
 
 
 def test_replaced_drawings_need_a_new_preview(studio, monkeypatch, tmp_path):
-    from core_daemon import game_asset, turnaround_check
-
     store, config = studio
+    with pytest.raises(Problem, match="already registered"):
+        single_asset.run(store, "asset_views", single_asset.create(store, config)["id"], {"swap_front_rear": True})
     _passes(monkeypatch)
-    job = single_asset.create(store, dict(config, quality="quick"))
+    preview, key = _job(studio, monkeypatch, tmp_path, (95.0, 95.0), size=2.0)
 
     def views(**params):
-        return single_asset.run(store, "asset_views", job["id"], params)
+        return single_asset.run(store, "asset_views", key, params)
 
-    with pytest.raises(Problem, match="already registered"):
-        views(swap_front_rear=True)
-    views(sheet_path=_sheet(tmp_path / "sheet.png"), size=2.0)
-    model = tmp_path / "box.glb"
-    _box(model, 4)
-    monkeypatch.setattr(store, "asset_path", lambda key: model)
-    monkeypatch.setattr(turnaround_check, "compare", lambda glb, views_dir, out_dir, concept, trusted: {
-        "ready": True, "verdict": "", "trustedViews": list(trusted), "sheetPath": str(model),
-        "views": {view: {"match": 95.0, "iou": 95.0} for view in ("front", "side", "back", "top")}})
-    inventory = {"Panel": "broad blue face"}
-    review = {"Panel": "checked against the drawings"}
-
-    def preview(**params):
-        return single_asset.run(store, "asset_preview", job["id"], params, lambda *a: ({"asset": {"id": "box"}}, model))
-
-    assert preview(script="import bpy", inventory=inventory)["suggestedStep"] == "review"
+    assert preview(1)["suggestedStep"] == "review"
     # A box reads the same from either end: the drawings did not change and the revision stays good.
     turned = views(swap_front_rear=True)
     sheet = turned["turnaround"]
@@ -611,52 +525,26 @@ def test_replaced_drawings_need_a_new_preview(studio, monkeypatch, tmp_path):
     # What was built from the earlier drawings stays to look at and cannot ship.
     assert late["staleRevisions"] == [1] and late["suggestedStep"] == "asset_preview"
     with pytest.raises(Problem, match="since been replaced.*3 previews remain"):
-        single_asset.run(store, "asset_deliver", job["id"], {"review": review})
+        _deliver(store, key)
     # Without a script the selected revision is built again from the drawings in place now.
     again = preview()
     assert len(again["revisions"]) == 2 and again["staleRevisions"] == [1] and again["suggestedStep"] == "review"
     with pytest.raises(Problem, match="Revision 2 matches the current drawings"):
-        single_asset.run(store, "asset_deliver", job["id"], {"review": review, "revision": 1})
-    lods = [{"level": 0, "triangles": 12, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
-    monkeypatch.setattr(game_asset, "build_game_asset",
-                        lambda *a, **k: {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip"})
-    assert single_asset.run(store, "asset_deliver", job["id"], {"review": review})["stage"] == "completed"
+        _deliver(store, key, revision=1)
+    assert _deliver(store, key)["stage"] == "completed"
 
 
 def test_user_accepts_a_revision_below_the_bar(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon import game_asset, turnaround_check
-
-    store, config = studio
+    store, _ = studio
     _passes(monkeypatch)
-    key = single_asset.create(store, dict(config, quality="quick"))["id"]
-    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
-    model = tmp_path / "box.glb"
-    _box(model, 4)
-    monkeypatch.setattr(store, "asset_path", lambda name: model)
-    matches = iter((84.0, 95.0))
-    monkeypatch.setattr(turnaround_check, "compare", lambda glb, views_dir, out_dir, concept, trusted: (
-        lambda match: {"ready": match >= 90, "verdict": "", "trustedViews": ["front", "side"], "sheetPath": str(model),
-                       "meanMatch": match,
-                       "views": {view: {"match": match, "iou": match} for view in ("front", "side", "back", "top")}}
-    )(next(matches)))
-    inventory = {"Panel": "broad blue face"}
-
-    def preview(number):
-        return single_asset.run(store, "asset_preview", key, {"script": f"import bpy  # {number}", "inventory": inventory},
-                                lambda *a: ({"asset": {"id": "box"}}, model))
-
+    preview, key = _job(studio, monkeypatch, tmp_path, (84.0, 95.0))
     preview(1)
     preview(2)
     launched = {"id": "amj_0123456789abcdef", "singleAssetId": key, "stage": "failed"}
     monkeypatch.setattr(jobs, "_read_raw", lambda store_, name: launched)
     monkeypatch.setattr(jobs, "_write", lambda store_, row: None)
-    monkeypatch.setattr(jobs, "_JOB_ID_RE", __import__("re").compile(".*"))
+    monkeypatch.setattr(jobs, "_JOB_ID_RE", re.compile(".*"))
     (jobs._jobs_root(store) / "one").mkdir(parents=True, exist_ok=True)
-    lods = [{"level": 0, "triangles": 12, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
-    monkeypatch.setattr(game_asset, "build_game_asset",
-                        lambda *a, **k: {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip",
-                                         "asset": {"id": "box"}, "bundlePath": "godot.zip"})
     saved = store.exports / "single_assets" / key / "job.json"
     aged = json.loads(saved.read_text("utf8"))
     aged["createdAt"] -= 3600
@@ -683,21 +571,10 @@ def test_user_accepts_a_revision_below_the_bar(studio, monkeypatch, tmp_path):
 
 
 def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies):
-    """A measured job whose outline matches and review replies come in order. Returns preview(number) and the key."""
-    from core_daemon import model_critic, turnaround_check, vfx_model
+    """_job with a dialogue model whose review replies come in order. Also returns the calls it received."""
+    from core_daemon import vfx_model
 
-    store, config = studio
-    key = single_asset.create(store, dict(config, quality="quick"))["id"]
-    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
-    model = tmp_path / "box.glb"
-    _box(model, 4)
-    monkeypatch.setattr(store, "asset_path", lambda name: model)
-    matches = iter(matches)
-    monkeypatch.setattr(turnaround_check, "compare", lambda glb, views_dir, out_dir, concept, trusted: (
-        lambda match: {"ready": match >= 90, "verdict": "", "trustedViews": ["front", "side"], "sheetPath": str(model),
-                       "meanMatch": match,
-                       "views": {view: {"match": match, "iou": match} for view in ("front", "side", "back", "top")}}
-    )(next(matches)))
+    preview, key = _job(studio, monkeypatch, tmp_path, matches)
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(model_critic.secrets, "randbelow", lambda n: 654321)
     monkeypatch.setattr(vfx_model, "active", lambda store_: {"model": "vision-x"})
@@ -709,17 +586,6 @@ def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies):
         return next(replies)
 
     monkeypatch.setattr(vfx_model, "request", request)
-    inventory = {"Panel": "broad blue face"}
-
-    def preview(number):
-        return single_asset.run(store, "asset_preview", key, {"script": f"import bpy  # {number}", "inventory": inventory},
-                                lambda *a: ({"asset": {"id": "box"}}, model))
-
-    lods = [{"level": 0, "triangles": 12, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
-    from core_daemon import game_asset
-    monkeypatch.setattr(game_asset, "build_game_asset",
-                        lambda *a, **k: {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip",
-                                         "asset": {"id": "box"}, "bundlePath": "godot.zip"})
     return preview, key, calls
 
 
@@ -729,31 +595,30 @@ def _score(shape, proof="654321", defects=("Handle is a flat slab, should be a r
 
 def test_review_gates_delivery_with_its_defects(studio, monkeypatch, tmp_path):
     store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 95.0),
-                                        (_score(4), _score(8, defects=())))
-    review = {"Panel": "checked against the concept"}
+    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 95.0), (_score(4), _score(8, defects=())))
     first = preview(1)
     critic = first["revisions"][0]["check"]["review"]
     assert critic["available"] and not critic["pass"] and critic["shape"] == 4 and critic["model"] == "vision-x"
     assert first["usage"]["reviewSeconds"] >= 0 and first["suggestedStep"] == "asset_preview"
     # The outline matches, so the review is what stands in the way, and the agent learns what to fix.
     with pytest.raises(Problem, match=r"shape 4/10.*needs 6.*1\) Handle is a flat slab.*3 previews remain") as refused:
-        single_asset.run(store, "asset_deliver", key, {"review": review})
+        _deliver(store, key)
     assert refused.value.status == 409 and refused.value.extra["review"]["shape"] == 4
     assert preview(2)["suggestedStep"] == "review"
     # A cache hit returns the stored review without asking the model again.
-    assert preview(1)["selectedRevision"] == 1 and len(calls) == 2
+    spent = single_asset.run(store, "asset_status", key, {})["usage"]["reviewSeconds"]
+    again = preview(1)
+    assert again["selectedRevision"] == 1 and again["usage"]["cacheHits"] == 1
+    assert len(calls) == 2 and again["usage"]["reviewSeconds"] == spent
     with pytest.raises(Problem, match="Revision 2 passes"):
-        single_asset.run(store, "asset_deliver", key, {"review": review, "revision": 1})
-    done = single_asset.run(store, "asset_deliver", key, {"review": review, "revision": 2})
+        _deliver(store, key, revision=1)
+    done = _deliver(store, key, revision=2)
     assert done["stage"] == "completed" and done["delivery"]["modelReview"]["shape"] == 8 and len(calls) == 2
 
 
 def test_review_time_is_not_spent_from_the_agents_budget(studio, monkeypatch, tmp_path):
     import itertools
     from types import SimpleNamespace
-
-    from core_daemon import model_critic
 
     store, _ = studio
     preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(8, defects=()),))
@@ -775,11 +640,9 @@ def test_review_time_is_not_spent_from_the_agents_budget(studio, monkeypatch, tm
     assert state["remainingSeconds"] == pytest.approx(state["timeBudget"] - spent, abs=10)
 
 
-def test_preview_below_the_outline_bar_is_not_reviewed(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
+def test_a_preview_is_reviewed_only_once_its_outlines_agree(studio, monkeypatch, tmp_path):
     store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (80.0, 80.0), ())
+    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (80.0, 80.0, 95.0), (_score(8),))
     first = preview(1)
     check = first["revisions"][0]["check"]
     # No model call, no review, no review time: the revision cannot be delivered whatever a review would say.
@@ -788,51 +651,22 @@ def test_preview_below_the_outline_bar_is_not_reviewed(studio, monkeypatch, tmp_
     # The panel says why instead of showing nothing.
     shown = recent(store)[0]["revisions"][0]["review"]
     assert shown["available"] is False and "轮廓还没有对上图纸" in shown["reason"] and shown["shape"] is None
-    hint = _hint(store, key, tmp_path, "import bpy  # 2")
+    hint = _hint(store, key, tmp_path, 2)
     assert "hints" in hint and "no independent review yet" in hint and "runs once the outlines agree" in hint
     assert "shape" not in hint
-    assert calls == []
-
-
-def test_a_ready_preview_is_reviewed_once_and_a_cache_hit_does_not_review_again(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(8),))
-    first = preview(1)
-    assert len(calls) == 1 and first["revisions"][0]["check"]["review"]["available"]
-    seconds = first["usage"]["reviewSeconds"]
-    again = preview(1)
-    assert len(calls) == 1 and again["usage"]["cacheHits"] == 1 and again["usage"]["reviewSeconds"] == seconds
-    assert again["revisions"][0]["check"]["review"]["shape"] == 8
-
-
-def test_a_cached_unreviewed_revision_stays_unreviewed(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (80.0, 95.0), (_score(8),))
-    preview(1)
-    preview(1)
-    assert calls == [] and "review" not in single_asset.run(store, "asset_status", key, {})["revisions"][0]["check"]
-    # The next preview, which agrees with the drawings, is the first one to be reviewed.
-    preview(2)
-    assert len(calls) == 1
-
-
-def test_a_preview_with_blockers_is_not_reviewed(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(8),))
-    real = single_asset._structure
-    monkeypatch.setattr(single_asset, "_structure", lambda *a: {**real(*a), "blockers": ["Open edges"]})
+    # Building the same revision again comes from the cache and stays without a review.
     assert "review" not in preview(1)["revisions"][0]["check"] and calls == []
+    assert preview(3)["revisions"][2]["check"]["review"]["shape"] == 8 and len(calls) == 1
 
 
 def test_the_panel_always_gets_a_review_with_its_reason(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
     store, _ = studio
-    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0), ())
+    preview, _, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0), ())
     real = single_asset._structure
     monkeypatch.setattr(single_asset, "_structure", lambda *a: {**real(*a), "blockers": ["Open edges"]})
     preview(1)
     preview(2)
+    assert calls == []
     blocked, short = recent(store)[0]["revisions"]
     assert blocked["ready"] and blocked["blockers"] == ["Open edges"] and blocked["review"]["available"] is False
     assert "网格检查" in blocked["review"]["reason"] and "轮廓" in short["review"]["reason"]
@@ -845,52 +679,43 @@ def test_worth_reviewing_needs_no_blockers_and_matching_outlines():
     assert not worth({"blockers": [], "turnaround": {"ready": False}})
 
 
-def _hint(store, key, tmp_path, script="import bpy"):
+def _hint(store, key, tmp_path, number):
     real, model = single_asset.run, tmp_path / "box.glb"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(single_asset, "run", lambda store_, action, job, params, build=None: real(
             store_, action, job, params, lambda *a: ({"asset": {"id": "box"}}, model)))
-        res = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {
-            "action": "asset_preview", "job_id": key, "params": {"script": script, "inventory": {"Panel": "face"}}}))
-    return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)["nextHint"]
+        return _tool(store)(action="asset_preview", job_id=key,
+                            params={"script": f"import bpy  # {number}", "inventory": INVENTORY})["nextHint"]
 
 
-def test_failing_outlines_show_the_budget_and_a_passing_reviews_defects(studio, monkeypatch, tmp_path):
+def test_hints_name_the_defects_and_the_budget_that_matter_next(studio, monkeypatch, tmp_path):
     store, _ = studio
-    two = ("Handle is a flat slab", "Ears are plates", "Tail is missing")
-    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (80.0, 95.0), (_score(6, defects=two),))
-    hint = _hint(store, key, tmp_path)
+    three = ("Handle is a flat slab", "Ears are plates", "Tail is missing")
+    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (80.0, 95.0, 95.0, 95.0),
+                              (_score(4), _score(8), _score(6, defects=three)))
+    outlines = _hint(store, key, tmp_path, 1)
     job = single_asset.run(store, "asset_status", key, {})
     each = round(job["revisions"][0]["buildSeconds"] + 30)
     # The hint and this status are read a moment apart, so the remaining seconds may have ticked down.
-    told = re.search(r"Previews left: (\d+); about (\d+)s", hint)
+    told = re.search(r"Previews left: (\d+); about (\d+)s", outlines)
     assert told and int(told[1]) == job["maxPreviews"] - 1 and 0 <= int(told[2]) - job["remainingSeconds"] <= 5
-    assert f"roughly {min(job['maxPreviews'] - 1, int(told[2]) // each)} more at about {each}s" in hint
-    assert "a target, not a cutoff" in hint and "Handle is a flat slab" not in hint
-    # The review, and so its defects, arrive with the first preview whose outlines agree.
-    hint = _hint(store, key, tmp_path, "import bpy  # 2")
-    assert "passes narrowly: shape 6 against a bar of 6" in hint and "1) Handle is a flat slab 2) Ears are plates" in hint
-    assert "Tail is missing" not in hint and hint.count("Handle is a flat slab") == 1
+    assert f"roughly {min(job['maxPreviews'] - 1, int(told[2]) // each)} more at about {each}s" in outlines
+    assert "a target, not a cutoff" in outlines and "Handle is a flat slab" not in outlines
 
+    failed = _hint(store, key, tmp_path, 2)
+    assert failed.startswith("The outlines match. ") and "shape 4/10, below 6" in failed and "Previews left: 2;" in failed
+    assert "1) Handle is a flat slab" in failed and failed.count("Handle is a flat slab") == 1
 
-def test_matching_outlines_and_a_failed_review_show_the_defects_and_the_budget(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(4),))
-    hint = _hint(store, key, tmp_path)
-    assert hint.startswith("The outlines match. ") and "shape 4/10, below 6" in hint
-    assert "1) Handle is a flat slab" in hint and "Previews left: 3;" in hint and hint.count("Handle is a flat slab") == 1
+    passed = _hint(store, key, tmp_path, 3)
+    assert "asset_deliver" in passed and "Previews left" not in passed and "It still sees: 1) Handle" in passed
 
-
-def test_deliver_hints_have_no_budget_sentence(studio, monkeypatch, tmp_path):
-    store, _ = studio
-    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(8),))
-    hint = _hint(store, key, tmp_path)
-    assert "asset_deliver" in hint and "Previews left" not in hint and "It still sees: 1) Handle" in hint
+    narrow = _hint(store, key, tmp_path, 4)
+    assert "passes narrowly: shape 6 against a bar of 6" in narrow
+    assert "1) Handle is a flat slab 2) Ears are plates" in narrow and "Tail is missing" not in narrow
+    assert narrow.count("Handle is a flat slab") == 1
 
 
 def test_out_of_previews_after_failed_reviews_the_user_decides(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
     store, _ = studio
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0, 95.0, 95.0),
                                         [_score(5)] * 3)
@@ -899,7 +724,7 @@ def test_out_of_previews_after_failed_reviews_the_user_decides(studio, monkeypat
     status = single_asset.run(store, "asset_status", key, {})
     assert status["suggestedStep"] == "report_to_user"
     with pytest.raises(Problem, match="shape 5/10.*No previews remain.*desktop panel"):
-        single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}})
+        _deliver(store, key)
     assert len(calls) == 3
     shown = recent(store)[0]["revisions"][0]["review"]
     assert shown["shape"] == 5 and shown["pass"] is False and shown["defects"]
@@ -933,7 +758,8 @@ def test_light_model_delivers_when_only_far_lods_miss_their_targets(studio, monk
     from core_daemon import game_asset
 
     store, _ = studio
-    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(8),))
+    _passes(monkeypatch)
+    preview, key = _job(studio, monkeypatch, tmp_path, (95.0,))
     preview(1)
     model = tmp_path / "box.glb"
     lods = [{"level": 0, "triangles": 556, "target": 24000, "withinBudget": True, "sha256": file_digest(model)},
@@ -941,26 +767,21 @@ def test_light_model_delivers_when_only_far_lods_miss_their_targets(studio, monk
             {"level": 2, "triangles": 402, "target": 139, "withinBudget": False}]
     result = {"lods": lods, "path": str(model), "engineBundlePath": "engines.zip", "warnings": []}
     monkeypatch.setattr(game_asset, "build_game_asset", lambda *a, **k: result)
-    review = {"Panel": "checked against the concept"}
     lods[0].update(triangles=90000, withinBudget=False)
     with pytest.raises(Problem, match="LOD0 90000/24000"):
-        single_asset.run(store, "asset_deliver", key, {"review": review})
+        _deliver(store, key)
     lods[0].update(triangles=556, withinBudget=True)
-    done = single_asset.run(store, "asset_deliver", key, {"review": review})
+    done = _deliver(store, key)
     assert done["stage"] == "completed"
     assert "LOD1 500/278, LOD2 402/139" in done["delivery"]["warnings"][-1]
 
 
 def test_without_an_image_channel_the_job_waits_at_the_drawings(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
     store, config = studio
-    mcp = create_compact_mcp(store)
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     # The panel says so before anything was tried.
     assert "生图渠道" in recent(store)[0]["waitingFor"]
-    res = asyncio.run(mcp.call_tool("model_3d", {"action": "asset_views", "job_id": key, "params": {"generate": True}}))
-    refused = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    refused = _tool(store)(action="asset_views", job_id=key, params={"generate": True})
     assert not refused["ok"] and refused["error"]["details"]["code"] == "IMAGE_GEN_NOT_CONFIGURED"
     assert "AI 渠道" in refused["error"]["message"] and "recovery" not in refused["error"]
     assert refused["skill"]["name"].endswith("#IMAGE_GEN_NOT_CONFIGURED")
@@ -980,9 +801,6 @@ def test_without_an_image_channel_the_job_waits_at_the_drawings(studio, monkeypa
 
 
 def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):
-    from core_daemon.ai import channels
-    from core_daemon.single_review import recent
-
     store, config = studio
 
     def gone(store_, *a):
@@ -1002,9 +820,6 @@ def _turnaround(store, key):
 
 @pytest.mark.parametrize("failure", [TimeoutError("read timed out"), Problem(402, "read timed out")])
 def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypatch, tmp_path, failure):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     asked = channel(monkeypatch, [failure, failure, _sheet(tmp_path / "drawn.png")])
@@ -1036,9 +851,6 @@ def test_the_picture_budget_counts_the_sheets_that_were_drawn(studio, monkeypatc
 
 
 def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="premium"))["id"]
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "own.png")})
@@ -1056,9 +868,6 @@ def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio,
 
 @pytest.mark.parametrize("match, first", [(95.0, "任务已中断"), (80.0, "模型未达到交付标准，没有交付")])
 def test_a_failed_redraw_does_not_hide_what_else_a_job_lacks(studio, monkeypatch, tmp_path, match, first):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
     store, _ = studio
     preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (_score(9, proof="111111"),))
     preview(1)
@@ -1148,56 +957,48 @@ def test_the_whole_answer_of_the_provider_is_kept(studio, monkeypatch):
 
 
 def test_a_missing_review_stops_delivery_and_is_repeated_without_a_preview(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
     store, _ = studio
     # The first reply has the wrong proof code, so it is no review. The second attempt fails too, the third one works.
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (
         _score(9, proof="111111"), _score(9, proof="222222"), _score(8, defects=())))
-    review = {"Panel": "checked against the concept"}
     first = preview(1)
     assert first["revisions"][0]["check"]["review"]["available"] is False
     assert first["suggestedStep"] == "review_and_deliver" and len(calls) == 1
     shown = recent(store)[0]
     assert "校验码" in shown["waitingFor"] and "第 1 版" in shown["waitingFor"]
     with pytest.raises(Problem, match="no independent review.*Stop and tell the user.*without a preview") as refused:
-        single_asset.run(store, "asset_deliver", key, {"review": review})
+        _deliver(store, key)
     assert refused.value.status == 409 and refused.value.code == "REVIEW_UNAVAILABLE" and len(calls) == 2
-    done = single_asset.run(store, "asset_deliver", key, {"review": review})
+    done = _deliver(store, key)
     assert done["stage"] == "completed" and done["usage"]["previews"] == 1 and len(calls) == 3
     assert done["delivery"]["modelReview"]["shape"] == 8 and recent(store)[0]["waitingFor"] is None
 
 
 def test_a_worse_preview_does_not_hide_the_revision_that_waits_for_its_review(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
     store, _ = studio
     _, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0, 80.0, 80.0), (
         _score(9, proof="111111"), _score(8, defects=())))
     for number in range(1, 5):
-        hint = _hint(store, key, tmp_path, f"import bpy  # {number}")
+        hint = _hint(store, key, tmp_path, number)
     assert "Revision 1 matches the drawings and lacks only its independent review" in hint and "revision:1" in hint
     state = single_asset.run(store, "asset_status", key, {})
     assert state["selectedRevision"] == 4 and state["suggestedStep"] == "review_and_deliver"
     assert state["awaitsReview"]["revision"] == 1 and "第 1 版" in recent(store)[0]["waitingFor"]
-    res = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": "asset_status", "job_id": key}))
-    assert "revision:1" in json.loads((res[0] if isinstance(res, tuple) else res)[0].text)["nextHint"]
+    assert "revision:1" in _tool(store)(action="asset_status", job_id=key)["nextHint"]
     with pytest.raises(Problem, match="Revision 1 matches the drawings.*revision:1"):
-        single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}})
+        _deliver(store, key)
     record = store.exports / "single_assets" / key / "job.json"
     whole = record.read_text("utf8")
     faulty = json.loads(whole)
     faulty["revisions"][3]["check"]["blockers"] = ["Open edges"]
     record.write_text(json.dumps(faulty), "utf8")
     with pytest.raises(Problem, match="Correct the failed checks.*Revision 1 matches the drawings.*revision:1") as refused:
-        single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}})
+        _deliver(store, key)
     assert refused.value.extra["blockers"] == ["Open edges"]
     record.write_text(whole, "utf8")
     monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
     assert "第 1 版" in jobs.get_job(store, key)["error"]
-    _agent(monkeypatch, (lambda: single_asset.run(store, "asset_deliver", key, {
-        "review": {"Panel": "checked"}, "revision": 1}),))
+    _agent(monkeypatch, (lambda: _deliver(store, key, revision=1),))
     assert jobs.retry_job(store, key, run_async=False)["stage"] == "completed" and len(calls) == 2
 
 
@@ -1218,7 +1019,7 @@ def test_joints_are_declared_again_although_the_review_could_not_run(studio, mon
     monkeypatch.setattr(single_asset, "_motion", lambda *a: dict(clear))
     state = single_asset.run(store, "asset_preview", key, {"revision": 1, "joints": {}})
     assert state["awaitsReview"]["revision"] == 1 and state["suggestedStep"] == "review_and_deliver"
-    done = single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}})
+    done = _deliver(store, key)
     assert done["stage"] == "completed"
 
 
@@ -1227,21 +1028,19 @@ def test_a_repeated_review_can_fail_the_revision(studio, monkeypatch, tmp_path):
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"), _score(3)))
     preview(1)
     with pytest.raises(Problem, match="shape 3/10"):
-        single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}})
+        _deliver(store, key)
     assert len(calls) == 2 and single_asset.run(store, "asset_status", key, {})["suggestedStep"] == "asset_preview"
 
 
 def test_the_hint_for_a_missing_review_does_not_make_the_agent_the_reviewer(studio, monkeypatch, tmp_path):
     store, _ = studio
     _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"),))
-    hint = _hint(store, key, tmp_path)
+    hint = _hint(store, key, tmp_path, 1)
     assert "nothing is delivered without it" in hint and "asset_deliver" in hint and "tell the user" in hint
     assert "yourself" not in hint
 
 
 def test_the_person_can_deliver_an_unreviewed_revision_and_the_reason_is_kept(studio, monkeypatch, tmp_path):
-    from core_daemon.single_review import recent
-
     store, _ = studio
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"),))
     preview(1)
@@ -1256,10 +1055,6 @@ def test_the_person_can_deliver_an_unreviewed_revision_and_the_reason_is_kept(st
 
 def _agent(monkeypatch, acts=()):
     """An agent program that does what `acts` say, one per start. Returns the instructions it was given."""
-    import sys
-
-    from core_daemon import agent_model_jobs as jobs
-
     monkeypatch.setattr(jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
     monkeypatch.setattr(agent_cli, "_which_cli", lambda name: sys.executable if name == "claude" else None)
     told, acts = [], iter(acts)
@@ -1274,8 +1069,6 @@ def _agent(monkeypatch, acts=()):
 
 
 def test_a_retry_goes_on_at_the_drawings_when_a_channel_was_added(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     held = {}
 
@@ -1317,9 +1110,6 @@ def _draws(store, key):
 
 
 def test_one_retry_draws_again_after_the_app_closed_while_it_was_drawing(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-    from core_daemon.single_review import recent
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     asked = channel(monkeypatch, [KeyboardInterrupt(), _sheet(tmp_path / "drawn.png")])
@@ -1338,8 +1128,6 @@ def test_one_retry_draws_again_after_the_app_closed_while_it_was_drawing(studio,
 
 @pytest.mark.parametrize("cancelled", [True, False])
 def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypatch, tmp_path, cancelled):
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     asked = channel(monkeypatch, [TimeoutError("read timed out"), _sheet(tmp_path / "drawn.png")])
@@ -1362,14 +1150,12 @@ def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypa
 
 
 def test_a_retry_repeats_only_the_missing_review(studio, monkeypatch, tmp_path):
-    from core_daemon import agent_model_jobs as jobs
-
     store, _ = studio
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"), _score(8)))
     preview(1)
     monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
     assert "校验码" in jobs.get_job(store, key)["error"]
-    told = _agent(monkeypatch, (lambda: single_asset.run(store, "asset_deliver", key, {"review": {"Panel": "checked"}}),))
+    told = _agent(monkeypatch, (lambda: _deliver(store, key),))
     done = jobs.retry_job(store, key, run_async=False)
     assert key in told[0] and done["stage"] == "completed" and len(calls) == 2
     # A finished job starts again from the picture.
@@ -1377,8 +1163,6 @@ def test_a_retry_repeats_only_the_missing_review(studio, monkeypatch, tmp_path):
 
 
 def test_two_agents_do_not_work_on_one_job(studio, monkeypatch):
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     key = single_asset.create(store, config)["id"]
     with pytest.raises(Problem, match="仍在运行中"):  # its agent was active a moment ago
@@ -1386,10 +1170,6 @@ def test_two_agents_do_not_work_on_one_job(studio, monkeypatch):
 
 
 def test_a_second_retry_is_refused_while_an_agent_works_on_the_job(studio, monkeypatch):
-    import threading
-
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     working, finish = threading.Event(), threading.Event()
 
@@ -1417,10 +1197,6 @@ def test_a_second_retry_is_refused_while_an_agent_works_on_the_job(studio, monke
 
 
 def test_waiting_for_the_person_is_not_taken_from_the_time_budget(studio, monkeypatch):
-    import os
-
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
     record = store.exports / "single_assets" / key / "job.json"
@@ -1436,10 +1212,6 @@ def test_waiting_for_the_person_is_not_taken_from_the_time_budget(studio, monkey
 
 @pytest.mark.parametrize("code, first", [(1, "Invalid API key"), (0, "没有可用的生图渠道")])
 def test_an_agent_that_failed_itself_is_named_before_the_missing_channel(studio, monkeypatch, code, first):
-    import sys
-
-    from core_daemon import agent_model_jobs as jobs
-
     store, config = studio
     _agent(monkeypatch)
     monkeypatch.setattr(jobs, "_build_cli_command", lambda *a: (

@@ -63,7 +63,7 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 | **🧊 3D Modeling** | Explicit `assetType` dispatch (`rigid_assembly` · `organic_character` · `cutout_foliage`), modular component decomposition, rigid mechanical joints (`hinge`/`spin`/`slide`/`fixed`), palette refinement & texel-space weathering, dry-run sibling clearance pre-checks, selective prototype rebake, `rig_linter` character handoff, local **auto rig** for standing humanoids (joints read from the shape, you confirm them, then bind; no fingers or faces), double-sided `MASK` alpha-cutout foliage. | `GLB`, `FBX`, `.blend`, Godot/Unity/Unreal packs (`LOD0–LOD2`, colliders, ORM PBR, `materialMapping`) |
 | **🏃 Skeletal Motion** | Pluggable world-space 3D video mocap (**GVHMR** SMPL world root motion + **MediaPipe** CPU), pluggable Text-to-Motion (**Agent IK**, **Local Neural HY-Motion/MoMask**, **Cloud HTTP T2M**), transparent **Draco / Meshopt** GLB decompression, single/dual-leg **Foot-Contact IK** + ankle leveling, two-hand **Weapon Socket IK** + blade anti-clipping, v2 **Non-Humanoid** bone mapping (quadrupeds, wings, tails, cranes), physical kinematics linter (foot skating, penetration, angular spikes). | `GLB` (52-bone / custom), `FBX`, `BVH`, multi-clip baked character assemblies |
 | **🔥 Layered VFX** | One layered design of particles, ribbons and lightning, surface patterns, meshes, ray-marched volumes, gas simulated from the numbers of the design (WebGPU), lights and camera shake, in phases (wind-up, flight, impact, loop). A reference picture or video is enough to start, a video is split into timed key frames for the design model. A compiler turns the design into tables that the workshop and the engine player replay identically. | Godot 4 package (`effect.tscn`), Unity or Unreal package (`.studioeffect`): compiled tables and the player with its shaders |
-| **🔊 Game SFX** | Material-aware procedural sound synthesis by sound class (footsteps, slashes, impacts, blasts, ambience, UI clicks), multi-layer mastering with true-peak limiting, auto-foley cue timing aligned to motion frames. | `48 kHz WAV`, `OGG` (bundled `libsndfile`) |
+| **🔊 Game SFX** | Sounds designed as layers and rendered by a program, with takes that vary, measured loudness and true peak, import of recordings, and footsteps and other sounds dealt to the moments of a motion or effect in a scene. | `48 kHz WAV`, `OGG` (bundled `libsndfile`), Godot / Unity / Unreal sounds that play their takes in turn |
 | **🎨 Vector Game UI** | Editable vector HUD documents (health/mana bars, radial wheels, inventories, skill bars, tech trees, crafting screens) driven by shared design tokens and live screenshot inspection. | `SVG`, sliced `PNG`, Unity/Godot UI packages |
 | **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), layered VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene assembly + runtime timeline, Blender assembly script |
 
@@ -97,7 +97,7 @@ flowchart LR
     M3D["3D Solid / Organic / Foliage"]
     MOT["Motion (GVHMR / T2M / IK / Retarget)"]
     VFX["VFX (Layered Design / Compiler / Player)"]
-    SFX["SFX (48 kHz Mastering)"]
+    SFX["SFX (48 kHz)"]
     UIV["Vector UI Studio"]
     SCN["Scene Director (Hit-Frame Sync)"]
   end
@@ -142,8 +142,8 @@ uv venv --python 3.11 .venv
 uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Windows
 # uv pip install --python .venv/bin/python -r requirements.txt       # macOS / Linux
 
-# 4. Build the offline VFX WebGL review bundle & start the studio
-node scripts/build-vfx-review.mjs
+# 4. Build the offline pages that draw effects and interfaces & start the studio
+node scripts/build-pages.mjs
 npm run dev
 ```
 
@@ -222,9 +222,10 @@ AssetStudio/
 │   ├── workflow/             # Checkpointed LangGraph workflows (model3d, motion, vfx, scene, ui, sfx)
 │   ├── glb_codec.py          # Draco / Meshopt inspection & transparent decompression
 │   ├── motion_mocap.py       # Pluggable 3D video mocap protocol (GVHMR + MediaPipe)
-│   ├── motion_t2m.py         # Pluggable T2M adapters (Agent IK, Local Neural, Cloud HTTP)
+│   ├── motion_design/        # Motions designed as timed poses and contacts; the program solves and measures the body
+│   ├── motion_t2m.py         # Text-to-motion services you connect yourself (local neural, cloud HTTP)
 │   ├── vfx/                  # Effects: one compiler, played back by the workshop and the engine players
-│   ├── presets/bundled/      # Finished assets that ship with the app: motions, effects and the 13 Agent skills
+│   ├── presets/bundled/      # Finished assets that ship with the app: motions, effects, sounds, interfaces and the Agent skills
 │   └── locales/              # 13-language daemon i18n
 ├── src/                      # React 19 + TypeScript + Three.js studio UI (5 workshops + Scene Director)
 ├── bridges/                  # Native Godot, Unity, Unreal Engine 5.8 (C++ & Python), and Blender bridges
@@ -239,7 +240,7 @@ AssetStudio/
 
 ```bash
 # Backend core, motion, VFX & 3D modeling tests
-python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_core.py tests/backend/test_model3d_track_c.py
+python -m pytest tests/backend/test_motion_from_outside.py tests/backend/test_vfx_core.py tests/backend/test_model3d_material_delivery.py
 
 # Desktop auto-updater & platform packaging checks
 node tests/backend/test_updates.mjs

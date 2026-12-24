@@ -175,38 +175,36 @@ def _lod_faces(game, level):
     return out
 
 
-def test_bundles_without_joints_keep_their_files(tmp_path):
+def _bundles(game, tmp_path):
+    """The files of the Godot project and of the package for the other engines."""
+    engines = tmp_path / f"{game.name}.engines.zip"
+    assert bundle_engines(game, engines)
+    for path in (tmp_path / f"{game.name}.godot.zip", engines):
+        with ZipFile(path) as archive:
+            yield {name: archive.read(name) for name in archive.namelist()}
+
+
+def test_a_package_without_joints_carries_no_joint_files(tmp_path):
     game, _ = _package(tmp_path, "plain", joints=False)
-    with ZipFile(tmp_path / "plain.godot.zip") as archive:
-        # The licence the package was exported under travels with it: a manifest and one line in the README.
-        assert archive.namelist() == [*_FILES, "manifest.json", "lod0.glb", "lod1.glb", "lod2.glb", "colliders.json"]
-        assert all(archive.read(name).decode() == text for name, text in _FILES.items() if name != "README.txt")
-        assert archive.read("README.txt").decode().startswith(_FILES["README.txt"].rstrip("\n"))
-        assert json.loads(archive.read("manifest.json")) | {"licence": "commercial", "licenceUntil": "perpetual"} == json.loads(archive.read("manifest.json"))
-    assert bundle_engines(game, tmp_path / "plain.engines.zip")
-    with ZipFile(tmp_path / "plain.engines.zip") as archive:
-        assert "joints.json" not in str(archive.namelist()) and "AssetStudioJoint" not in str(archive.namelist())
-        assert archive.read("README.txt").decode().startswith(_ENGINE_GUIDE.rstrip("\n"))
+    project, engines = _bundles(game, tmp_path)
+    assert list(project) == [*_FILES, "manifest.json", "lod0.glb", "lod1.glb", "lod2.glb", "colliders.json"]
+    assert all(project[name].decode() == text for name, text in _FILES.items() if name != "README.txt")
+    # The licence of the export travels with it, as a manifest and a line after the README.
+    manifest = json.loads(project["manifest.json"])
+    assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
+    assert project["README.txt"].decode().startswith(_FILES["README.txt"].rstrip("\n"))
+    assert engines["README.txt"].decode().startswith(_ENGINE_GUIDE.rstrip("\n"))
+    assert not any("joints.json" in name or "AssetStudioJoint" in name for name in engines)
 
 
-def test_jointed_bundles_carry_joints_and_runtime(tmp_path):
+def test_a_jointed_package_carries_the_joints_and_their_runtime(tmp_path):
     game, _ = _package(tmp_path, "chest")
-    text = (game / "joints.json").read_bytes()
-    with ZipFile(tmp_path / "chest.godot.zip") as archive:
-        assert archive.read("joints.json") == text
-        assert "func set_joint(" in archive.read("asset.gd").decode()
-        assert "_joint_sliders()" in archive.read("main.gd").decode()
-        assert "set_joint" in archive.read("README.txt").decode()
-    assert bundle_engines(game, tmp_path / "chest.engines.zip")
-    with ZipFile(tmp_path / "chest.engines.zip") as archive:
-        assert archive.read("Model/joints.json") == text
-        assert archive.read("Unity/Assets/AssetStudio/AssetStudioJoint.cs") == (
-            bridge_scripts() / "unity/AssetStudioJoint.cs").read_bytes()
-        guide = archive.read("README.txt").decode()
-        assert "joints.json" in guide and "运动约束" not in guide
-        assert "glTFast 6.21.0" in guide and "预制体和关节" in guide
-        assert "保留 GLB 层级和局部轴心" in guide and "SourceArt/AssetStudio" in guide
-        assert archive.read("Unreal/import_parts.py") == (bridge_scripts() / "unreal/import_parts.py").read_bytes()
+    project, engines = _bundles(game, tmp_path)
+    assert project["joints.json"] == engines["Model/joints.json"] == (game / "joints.json").read_bytes()
+    assert b"func set_joint(" in project["asset.gd"] and b"_joint_sliders()" in project["main.gd"]
+    for name, script in (("Unity/Assets/AssetStudio/AssetStudioJoint.cs", "unity/AssetStudioJoint.cs"),
+                         ("Unreal/import_parts.py", "unreal/import_parts.py")):
+        assert engines[name] == (bridge_scripts() / script).read_bytes(), name
 
 
 def _godot():

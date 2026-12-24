@@ -152,6 +152,5 @@ def test_the_list_of_websites_is_complete_and_shipped():
         assert set(site) == {"label", "url", "domain"}
         url = urlsplit(site["url"])
         assert url.scheme == "https" and (url.hostname == site["domain"] or url.hostname.endswith("." + site["domain"]))
-    # Read by the packed desktop app and by the packed daemon: without the file neither of them starts.
+    # Read by the packed desktop app too, which does not start without it. test_agent_skills.py checks what the packed daemon gets.
     assert '"core_daemon/data/websites.json"' in (ROOT / "build/electron-builder.cjs").read_text(encoding="utf-8")
-    assert '"websites.json"' in (ROOT / "build/core.spec").read_text(encoding="utf-8")

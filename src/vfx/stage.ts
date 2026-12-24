@@ -1,23 +1,8 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { offsetFrom, wayOf, type Way } from "./effect";
-import { createEffectOutput } from "./output";
-import { createEffectPlayer, readSceneLight, type EffectPlayer, type EffectView } from "./player";
+import { createContent, throwCamera } from "../scene/picture/content";
 import type { GasSource } from "./gas";
-
-export type Placement = {
-  position: [number, number, number];
-  /** Degrees around the vertical axis. */
-  rotation: number;
-  scale: number;
-  startFrame: number;
-};
-export type EffectPlacement = Placement & { intensity: number };
-/** Keeps an effect at a bone of an actor, or at the actor itself when `bone` is empty, until `releaseFrame`. */
-export type Hold = { actor: number; bone: string; releaseFrame: number | null };
-/** An outside point that a bone of an actor moves, or the actor itself when `bone` is empty. `offset` is metres along its axes. */
-export type OutsidePoint = { point: string; actor: number; bone: string; offset: [number, number, number] };
-export type ActorPlacement = Placement & { clip: number; speed: number; loop: boolean; visible: boolean };
+import { createEffectOutput } from "./output";
+import { readSceneLight, type EffectView } from "./player";
 
 export type StageOptions = {
   // Stand-ins as tall as a person, at these places on the ground, so that light, size and shadow can be judged.
@@ -27,6 +12,10 @@ export type StageOptions = {
   fov: number;
   // 0 is night, 1 a bright studio.
   daylight: number;
+  // Of the frames that are asked for, and of the start frames of actors and effects.
+  fps: number;
+  // Metres around the middle that have shadows; the ground loses itself behind them.
+  reach: number;
 };
 
 function figure() {
@@ -49,7 +38,8 @@ function figure() {
   return group;
 }
 
-/** A plain place to look at effects and characters: ground, stand-ins, a key light and the workshop's picture output. */
+/** A plain place to look at effects and characters: ground, stand-ins, a key light and the workshop's picture output. Pictures of
+ * whole scenes are taken by scene/picture/stills.ts. */
 export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, options: StageOptions) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
   renderer.shadowMap.enabled = true;
@@ -57,19 +47,20 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   const scene = new THREE.Scene();
   const background = new THREE.Color();
   scene.background = background;
-  scene.fog = new THREE.Fog(background, 14, 46);
+  scene.fog = new THREE.Fog(background, options.reach * 1.55, options.reach * 5.1);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(options.reach * 22, options.reach * 22).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 }),
   );
   ground.receiveShadow = true;
   scene.add(ground);
   const key = new THREE.DirectionalLight(0xdfe8ff);
-  key.position.set(-5.4, 10, 6.8);
+  key.position.set(-5.4, 10, 6.8).multiplyScalar(options.reach / 9);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.camera.left = key.shadow.camera.bottom = -9;
-  key.shadow.camera.right = key.shadow.camera.top = 9;
+  key.shadow.camera.left = key.shadow.camera.bottom = -options.reach;
+  key.shadow.camera.right = key.shadow.camera.top = options.reach;
+  key.shadow.camera.far = options.reach * 4;
   key.shadow.bias = -0.0005;
   const sky = new THREE.HemisphereLight(0xa8b8d0, 0x4a4038);
   scene.add(key, sky);
@@ -93,71 +84,17 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     });
   }
   place(options.figures);
-  const camera = new THREE.PerspectiveCamera(options.fov, 1, 0.05, 200);
+  const camera = new THREE.PerspectiveCamera(options.fov, 1, 0.05, options.reach * 22);
   const output = createEffectOutput(renderer);
-  const moved = new THREE.Vector4(), target = new THREE.Vector3(...options.target);
-  const eye = new THREE.Vector3(...options.eye);
-  const effects: { player: EffectPlayer; place: EffectPlacement; root: THREE.Object3D; hold?: Hold; at?: THREE.Object3D; outside: Record<string, Way> }[] = [];
-  const actors: { mixer?: THREE.AnimationMixer; action?: THREE.AnimationAction; length: number; place: ActorPlacement; root: THREE.Object3D }[] = [];
-  const seat = (place: Placement) => {
-    const root = new THREE.Group();
-    root.position.set(...place.position);
-    root.rotation.y = (place.rotation * Math.PI) / 180;
-    root.scale.setScalar(place.scale);
-    scene.add(root);
-    return root;
-  };
-  const poseAt = ({ mixer, action, length, place }: (typeof actors)[number], frame: number) => {
-    if (!mixer || !action) return;
-    const seconds = (Math.max(0, frame - place.startFrame) / 30) * place.speed;
-    // Set on the action: a mixer that is moved to the end of a clip begins it again.
-    action.time = place.loop && length ? seconds % length : Math.min(seconds, length);
-    mixer.update(0);
-  };
-  const nodeOf = (actor: number, bone: string) => {
-    let at: THREE.Object3D | undefined = bone ? undefined : actors[actor].root;
-    // The loader renames nodes and keeps the name of the file beside it.
-    if (bone) actors[actor].root.traverse((o) => {
-      if (!at && (o.userData.name ?? o.name) === bone) at = o;
-    });
-    if (!at) throw new Error(`No bone ${bone}`);
-    return at;
-  };
+  const target = new THREE.Vector3(...options.target), eye = new THREE.Vector3(...options.eye);
+  const content = createContent(scene, gas, options.fps);
   return {
     renderer,
     camera,
     light,
     place,
-    /** Actors an effect is held by have to be there first. */
-    async addEffect(bytes: ArrayBuffer, place: EffectPlacement, hold?: Hold, points: OutsidePoint[] = []) {
-      const player = createEffectPlayer(gas);
-      const root = seat(place);
-      root.add(player.group);
-      const at = hold && nodeOf(hold.actor, hold.bone);
-      const outside = Object.fromEntries(points.map(({ point, actor, bone, offset }) => {
-        const node = nodeOf(actor, bone);
-        return [point, wayOf((n) => {
-          poseAt(actors[actor], place.startFrame + n);
-          actors[actor].root.updateWorldMatrix(true, true);
-          return offsetFrom(node.matrixWorld, offset);
-        })];
-      }));
-      effects.push({ player, place, root, hold, at, outside });
-      await player.load(bytes);
-      if (player.errors.length) throw new Error(player.errors.join("; "));
-      return player;
-    },
-    async addActor(bytes: ArrayBuffer, place: ActorPlacement) {
-      const { scene: body, animations } = await new GLTFLoader().parseAsync(bytes, "");
-      body.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
-      });
-      const root = seat(place);
-      root.add(body);
-      const clip = animations[place.clip];
-      const mixer = clip && new THREE.AnimationMixer(body);
-      actors.push({ mixer, action: mixer?.clipAction(clip).play(), length: clip?.duration ?? 0, place, root });
-    },
+    addEffect: content.addEffect,
+    addActor: content.addActor,
     setSize(width: number, height: number) {
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
@@ -170,33 +107,17 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       target.set(...at);
     },
     render(frame: number, layers: Pick<EffectView, "only" | "without" | "counting"> = {}) {
-      // The ways of outside points pose the actors at other moments, so they come first.
-      for (const { place, outside } of effects) for (const way of Object.values(outside)) way(Math.floor(frame - place.startFrame) + 2);
-      for (const actor of actors) {
-        poseAt(actor, frame);
-        actor.root.visible = actor.place.visible;
-      }
-      camera.position.copy(eye);
+      const thrown = content.show(frame, eye, layers);
       camera.up.set(0, 1, 0);
+      camera.position.copy(eye);
       camera.lookAt(target);
+      throwCamera(camera, thrown);
       scene.updateMatrixWorld();
-      const shift = new THREE.Vector4();
-      for (const { player, place, root, hold, at, outside } of effects) {
-        if (at && (hold!.releaseFrame === null || frame <= hold!.releaseFrame)) {
-          at.getWorldPosition(root.position);
-          root.updateMatrixWorld();
-        }
-        player.update(frame - place.startFrame, { intensity: place.intensity, outside, ...layers });
-        shift.add(player.shake(frame - place.startFrame, camera.position, moved));
-      }
-      camera.translateX(shift.x);
-      camera.translateY(shift.y);
-      camera.rotateZ((shift.w * Math.PI) / 180);
       readSceneLight(scene);
       output.render(scene, camera);
     },
     dispose() {
-      effects.forEach(({ player }) => player.dispose());
+      content.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatPercent, t, useT } from "./i18n";
+import { formatPercent, useT } from "./i18n";
 import { apiJson, errorCode } from "./coreApi";
 import { jsonPost } from "./useProduction";
 import {

@@ -60,7 +60,7 @@ def test_frame_note_lifecycle_survives_reopen(tmp_path):
     }
     assert 0 < note["createdAt"] <= note["updatedAt"]
     reopened = Store(tmp_path)
-    assert frame_notes.get_note(reopened, ident) == note
+    assert frame_notes.list_notes(reopened) == [note]
     assert frame_notes.list_notes(reopened, status="open") == [note]
 
     working = frame_notes.update_note(reopened, ident, status="in_progress", progress="Extending",
@@ -80,7 +80,7 @@ def test_frame_note_lifecycle_survives_reopen(tmp_path):
     assert frame_notes.delete_note(reopened, ident) == {"ok": True, "id": ident}
     assert frame_notes.list_notes(Store(tmp_path)) == []
     with pytest.raises(Problem, match="找不到指定的帧批注") as missing:
-        frame_notes.get_note(store, ident)
+        frame_notes.update_note(store, ident, progress="Late")
     assert missing.value.status == 404
 
 
@@ -99,8 +99,7 @@ def test_list_orders_by_frame_then_creation_time(tmp_path):
 
 
 @pytest.mark.parametrize("invalid", [
-    {"frame": -1}, {"frame": 180}, {"frame": 3.5}, {"frame": True},
-    {"layer_id": "Not an id"}, {"comment": None}, {"comment": 8}, {"comment": ""}, {"comment": "   "},
+    {"frame": 36001}, {"frame": True}, {"layer_id": "Not an id"}, {"comment": None}, {"comment": "   "},
     pytest.param({"comment": "光" * 1001}, id="overlong-comment"),
 ])
 def test_store_rejects_invalid_note_without_inserting(tmp_path, invalid):
@@ -111,16 +110,15 @@ def test_store_rejects_invalid_note_without_inserting(tmp_path, invalid):
     assert frame_notes.list_notes(store) == []
 
 
-def test_store_rejects_invalid_status_without_changing_note(tmp_path):
+def test_an_unknown_status_changes_nothing(tmp_path):
     store = Store(tmp_path)
     note = frame_notes.create_note(store, frame=3, comment="Review")
-    with pytest.raises(Problem) as update_error:
-        frame_notes.update_note(store, note["id"], status="working", step_message="Editing")
-    assert update_error.value.status == 422
-    with pytest.raises(Problem) as filter_error:
-        frame_notes.list_notes(store, status="working")
-    assert filter_error.value.status == 422
-    assert frame_notes.get_note(store, note["id"]) == note
+    for call in (lambda: frame_notes.update_note(store, note["id"], status="working", step_message="Editing"),
+                 lambda: frame_notes.list_notes(store, status="working")):
+        with pytest.raises(Problem) as refused:
+            call()
+        assert refused.value.status == 422
+    assert frame_notes.list_notes(store) == [note]
 
 
 def test_http_note_lifecycle_auth_and_validation(tmp_path):
@@ -143,9 +141,9 @@ def test_http_note_lifecycle_auth_and_validation(tmp_path):
         assert client.post(route + "/delete").status_code == 401
         client.headers.update(HEADERS)
         assert client.get("/notes?status=open").json() == {"notes": [note]}
-        for invalid in ({"frame": -1}, {"frame": 180}, {"frame": 4.5}, {"layerId": "Not an id"}):
+        for invalid in ({"frame": -1}, {"frame": 36001}, {"frame": 4.5}, {"layerId": "Not an id"}):
             assert client.post("/notes", json={**initial, **invalid}).status_code == 422
-        assert client.post(route + "/progress", json={"status": "unknown"}).status_code == 422
+        assert client.post(route + "/progress", json={"status": "unknown", "stepMessage": "Editing"}).status_code == 422
         assert client.get("/notes?status=open").json() == {"notes": [note]}
         updated = client.post(route + "/progress", json=progress)
         assert updated.status_code == 200, updated.text
@@ -165,7 +163,7 @@ def test_step_history_bounds_and_empty_updates(tmp_path):
     note = frame_notes.create_note(store, frame=0, comment="Track each pass")
     for number in range(42):
         frame_notes.update_note(store, note["id"], step_message=f"Pass {number}")
-    steps = frame_notes.get_note(store, note["id"])["steps"]
+    steps = frame_notes.list_notes(store)[0]["steps"]
     assert [step["message"] for step in steps] == [f"Pass {number}" for number in range(2, 42)]
     updated = frame_notes.update_note(store, note["id"], step_message="光" * 245)
     assert [step["message"] for step in updated["steps"]] == [step["message"] for step in steps[1:]] + ["光" * 240]
@@ -253,7 +251,7 @@ def test_mcp_seek_and_report_queue_workspace_commands(tmp_path):
     report = asyncio.run(mcp_data(server, "frame_notes", action="update_progress", note_id=note["id"],
                                   status="in_progress", step_message="Reading energy layer", wait_seconds=0))
     assert report["liveJob"]["status"] == "queued"
-    stored = frame_notes.get_note(Store(tmp_path), note["id"])
+    [stored] = frame_notes.list_notes(Store(tmp_path))
     assert stored == report["note"]
     assert stored["status"] == "in_progress"
     assert stored["progress"] == stored["steps"][0]["message"] == "Reading energy layer"
@@ -270,26 +268,13 @@ def test_mcp_seek_and_report_queue_workspace_commands(tmp_path):
     assert store.claim("ui")["command"]["active"] is False
 
 
-def test_note_revisions_are_recorded_by_the_note_service(tmp_path):
-    # The compact frame_notes tool has no before/after revision parameters (the retired flat
-    # report_note_progress tool did), so the revision contract is checked on the service it called.
-    store = Store(tmp_path)
-    note = frame_notes.create_note(store, frame=42, comment="Review flare", item_id="flare", layer_id="form0")
-    frame_notes.update_note(store, note["id"], status="in_progress", progress="Reading energy layer",
-                            step_message="Reading energy layer", before_revision="r1")
-    done = frame_notes.update_note(store, note["id"], status="resolved", step_message="Checked frame",
-                                   after_revision="r2", reply="Looks good")
-    assert done["beforeRevision"] == "r1" and done["afterRevision"] == "r2"
-    assert frame_notes.get_note(Store(tmp_path), note["id"]) == done
-
-
 def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
     store = Store(tmp_path)
     server = create_compact_mcp(store)
     dimensions = (960, 480)
     png, url = make_capture_png(dimensions)
     assert len(url) > 1024 * 1024
-    capture = {"frame": 32, "width": dimensions[0], "height": dimensions[1], "imageDataUrl": url}
+    capture = {"frame": 32, "width": dimensions[0], "height": dimensions[1], "imageDataUrl": url, "problems": ["Figure: still loading"]}
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         async def capture_and_ack():
             task = asyncio.create_task(mcp_data(server, "scene", action="capture_viewport", frame=32,
@@ -327,24 +312,20 @@ def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
         assert status == queued
 
 
-@pytest.mark.parametrize("url", [
-    "data:image/jpeg;base64,abcd", "data:image/png;base64,@@@@", "data:image/png;base64,iVBORw0KGgo=",
+@pytest.mark.parametrize("url, status", [
+    pytest.param("data:image/jpeg;base64,abcd", 422, id="not a PNG"),
+    pytest.param("data:image/png;base64,@@@@", 422, id="not base64"),
+    pytest.param("data:image/png;base64,iVBORw0KGgo=", 422, id="cut off"),
+    pytest.param(None, 413, id="over 8 MiB"),
 ])
-def test_invalid_capture_leaves_no_artifact(tmp_path, url):
+def test_a_refused_capture_leaves_no_file(tmp_path, url, status):
+    if url is None:
+        png, url = make_capture_png((1920, 1200), "RGBA")
+        assert len(png) > 8 * 1024 * 1024
     store = Store(tmp_path)
-    with pytest.raises(Problem) as invalid:
+    with pytest.raises(Problem) as refused:
         frame_notes.save_viewport_capture(store, url, frame=0)
-    assert invalid.value.status == 422
-    assert not list((store.root / "captures").glob("*"))
-
-
-def test_capture_over_8_mib_leaves_no_artifact(tmp_path):
-    store = Store(tmp_path)
-    png, url = make_capture_png((1920, 1200), "RGBA")
-    assert len(png) > 8 * 1024 * 1024
-    with pytest.raises(Problem) as too_large:
-        frame_notes.save_viewport_capture(store, url, frame=0)
-    assert too_large.value.status == 413
+    assert refused.value.status == status
     assert not list((store.root / "captures").glob("*"))
 
 

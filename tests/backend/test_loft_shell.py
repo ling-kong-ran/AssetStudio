@@ -1,13 +1,11 @@
 """Synthetic orthographic observations of a shell with an inset upper panel."""
 
-from io import BytesIO
-
 import numpy as np
 import pytest
-from PIL import Image
 
 from core_daemon.component_loft import _Assembly, _body, _panel_height, _wall_finishes
 from core_daemon.motion_edit import _load_glb, _read_accessor
+from test_loft_round import _image
 
 
 def _sloped_shell(start=0.20, observed=None):
@@ -138,16 +136,6 @@ def test_shell_normals_are_shared_across_projection_boundaries(tmp_path):
                 np.testing.assert_allclose(fields[side][point], fields[border][point], atol=1e-6)
 
 
-def _base_image(model, index):
-    writer = model.writer
-    tex = writer.materials[index]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-    image = writer.images[writer.textures[tex]["source"]]
-    view = writer.views[image["bufferView"]]
-    offset = view["byteOffset"]
-    with Image.open(BytesIO(writer.data[offset : offset + view["byteLength"]])) as png:
-        return np.asarray(png)
-
-
 def test_wall_projection_preserves_handedness_visibility_and_fades_only_on_turn():
     model = _Assembly(np.ones(3))
     y = np.linspace(0, 1, 51)
@@ -162,8 +150,8 @@ def test_wall_projection_preserves_handedness_visibility_and_fades_only_on_turn(
 
     side_pbr = {"metallic": 0.0, "roughness": 0.7}
     positive, negative = _wall_finishes(model, side, lateral, front, visible, section, side_pbr=side_pbr)
-    right = _base_image(model, positive)
-    left = _base_image(model, negative)
+    right = _image(model, positive)
+    left = _image(model, negative)
     np.testing.assert_array_equal(right[32, 1], front[32, -1])
     np.testing.assert_array_equal(left[32, 1], front[32, 0])
     for atlas in (right, left):
@@ -175,4 +163,4 @@ def test_wall_projection_preserves_handedness_visibility_and_fades_only_on_turn(
 
     section[..., 0] = 0.9
     for index in _wall_finishes(model, side, lateral, front, visible, section, side_pbr=side_pbr):
-        np.testing.assert_array_equal(_base_image(model, index), side)
+        np.testing.assert_array_equal(_image(model, index), side)

@@ -10,10 +10,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.delivery_audit import _Mapping, _stretched_area
 from core_daemon.game_asset import build_game_asset, _decision, _score
 from core_daemon.local_detail import transverse_bands, detail_grid, band_height, longitudinal_zones
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.motion_edit import _dump_glb, _load_glb
 from core_daemon.store import Store, Problem
 
 
@@ -76,8 +76,6 @@ def test_game_roundtrip_single_publish_and_exact_master(tmp_path):
 
 
 def test_existing_flat_named_glb_includes_editor_importers(tmp_path):
-    from core_daemon.motion_edit import _load_glb, _dump_glb
-
     store = Store(tmp_path / "store")
     generated = build_game_asset(
         store,
@@ -168,15 +166,3 @@ def test_band_needs_shoulder_evidence_and_stable_sampling():
     assert band_height(97 / 256, bands) == 1 and band_height(0.75, bands) == 0
     zones = longitudinal_zones([{"view": "top", "bbox01": [0.32, 0.5, 0.44, 0.61]}], True, (True, False))
     assert zones[0] == pytest.approx((0.545, 0.695))
-
-
-def test_uv_stretch_uses_actual_image_aspect_and_texture_transform():
-    faces = np.array([[0, 1, 2]])
-    pts = np.array([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    uv = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-    mapping = _Mapping(uv, np.array([False]), [1, 1], [0, 0], 0.0)
-    area = np.ones(1)
-    assert _stretched_area(pts, faces, area, mapping, (128, 64)) == 0
-    assert _stretched_area(pts, faces, area, mapping, (32, 128)) == 1
-    assert _stretched_area(pts, faces, area, mapping._replace(scale=[8, 1]), (32, 128)) == 0
-    assert _stretched_area(pts, faces, area, mapping._replace(rotation=np.pi / 2), (32, 128)) == 0

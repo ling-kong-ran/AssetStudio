@@ -115,7 +115,6 @@ def load_scene(path, *, owners=None, authoring=False, geometry_only=False, textu
                 sampler,
                 mat.get("alphaMode", "OPAQUE"),
                 mat.get("alphaCutoff", 0.5),
-                False,
             )
             scene.append((prim, normals))
             if materials is not None:
@@ -185,7 +184,7 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
             z = np.einsum("ij,ij->i", weights, coords[:, 2][tri])
             rgba = None
             if prim.alpha_mode != "OPAQUE":
-                rgba = _colors(prim, tri, weights, axes[2])
+                rgba = _colors(prim, tri, weights)
                 visible = rgba[:, 3] > 0
                 pixels, z, tri, weights, rgba = (x[visible] for x in (pixels, z, tri, weights, rgba))
             elif check_overlap:
@@ -196,7 +195,7 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
                     tie = tie[weights[tie].min(axis=1) > 1e-5]
                 if tie.size:
                     prior = colors[pixels[tie]]
-                    incoming = _colors(prim, tri[tie], weights[tie], axes[2])
+                    incoming = _colors(prim, tri[tie], weights[tie])
                     delta = np.abs(prior[:, :3].astype(np.int16) - incoming[:, :3])
                     hits = tie[(prior[:, 3] == 255) & (delta.max(axis=1) >= 24)]
                     np.maximum.at(conflict_depth, pixels[hits], z[hits])
@@ -205,7 +204,7 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
             at, tri, weights = pixels[take], tri[take], weights[take]
             if owners is not None:
                 owners[at] = owner_ids[index]
-            colors[at] = _colors(prim, tri, weights, axes[2]) if rgba is None else rgba[take]
+            colors[at] = _colors(prim, tri, weights) if rgba is None else rgba[take]
             if vertex_normals is None:
                 a, b, c = coords[tri].transpose(1, 0, 2)
                 n = np.cross(b - a, c - a)

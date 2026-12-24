@@ -1,225 +1,109 @@
-"""Stage 5 Pack & Export measurable tests.
-
-Verifies:
-  - Engine capability declarations (`generic`, `unreal`, `unity`, `godot`, `blender`)
-  - Engine texture packing (DirectX -Y normal for Unreal, OpenGL +Y for Unity/Godot/Generic,
-    ORM / MetallicSmoothness + AO, plus optional emission, transmission, and thickness maps)
-  - Real Blender Stage 4 -> Stage 5 GLB export with glTF 2.0 extensions:
-    `KHR_materials_emissive_strength`, `KHR_materials_transmission`, `KHR_materials_ior`,
-    `KHR_materials_volume` on ice/emissive materials, while opaque materials stay lean
-  - `delivery_audit.audit_delivery` passes and Blender re-imports the exported GLB cleanly
-"""
-
+"""Engine texture packs, and a real GLB export of opaque, glowing and transmissive materials."""
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "core_daemon" / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-
-from core_daemon import blender, deliver, delivery_audit, material_process  # noqa: E402
-from core_daemon.motion_edit import _load_glb  # noqa: E402
-from tests.backend.material_fixtures import build_fixture_part  # noqa: E402
+from core_daemon import blender, deliver, delivery_audit, material_process
+from core_daemon.motion_edit import _load_glb
+from material_fixtures import SCRIPTS_DIR, build_fixture_part
 
 
-def test_engine_material_capabilities_cover_all_presets_and_state_gaps():
-    caps = deliver.ENGINE_MATERIAL_CAPABILITIES
-    for eng in ("generic", "unreal", "unity", "godot", "blender"):
-        assert eng in caps
-        entry = caps[eng]
-        assert "maps" in entry and "lacks" in entry and "normalConvention" in entry
-        assert "albedo" in entry["maps"]
-        assert "emission" in entry["maps"]
-    assert caps["unreal"]["normalConvention"] == "DirectX (-Y)"
-    assert caps["unity"]["normalConvention"] == "OpenGL (+Y)"
-    assert caps["godot"]["normalConvention"] == "OpenGL (+Y)"
-    # Unity Built-in/URP explicitly states transmission/volume gaps
-    assert any("transmission" in x.lower() or "thickness" in x.lower() for x in caps["unity"]["lacks"])
-
-
-def test_pack_engine_textures_writes_extended_maps_and_flips_unreal_normal(tmp_path: Path):
-    raw_dir = tmp_path / "raw"
-    raw_dir.mkdir()
-    sz = 64
-
-    # Create synthetic raw maps
-    albedo = Image.fromarray(np.full((sz, sz, 3), [120, 150, 190], dtype=np.uint8), "RGB")
-    # OpenGL normal with distinct Y = 200 (so DirectX flip produces 255 - 200 = 55!)
-    normal = Image.fromarray(np.full((sz, sz, 3), [128, 200, 255], dtype=np.uint8), "RGB")
-    orm = Image.fromarray(np.full((sz, sz, 3), [210, 100, 180], dtype=np.uint8), "RGB")
-    emis = Image.fromarray(np.full((sz, sz, 3), [40, 210, 255], dtype=np.uint8), "RGB")
-    trans = Image.fromarray(np.full((sz, sz), 190, dtype=np.uint8), "L")
-    thick = Image.fromarray(np.full((sz, sz), 140, dtype=np.uint8), "L")
-
+def test_engine_packs_write_the_extended_maps_in_each_engines_convention(tmp_path: Path) -> None:
+    engines = ["generic", "unreal", "unity", "godot"]
+    colours = {
+        "albedo": (120, 150, 190), "normal": (128, 200, 255), "orm": (210, 100, 180), "emission": (40, 210, 255),
+        "transmission": 190, "thickness": 140,
+    }
     paths = {}
-    for name, im in (
-        ("albedo", albedo), ("normal", normal), ("ao", orm), ("roughness", orm),
-        ("metallic", orm), ("emission", emis), ("transmission", trans), ("thickness", thick),
-    ):
-        p = raw_dir / f"{name}.png"
-        im.save(p)
-        paths[name] = str(p)
-
-    raw_info = {
+    for name, colour in colours.items():
+        paths[name] = str(tmp_path / f"{name}.png")
+        Image.new("L" if isinstance(colour, int) else "RGB", (64, 64), colour).save(paths[name])
+    orm = paths.pop("orm")
+    raw = {
         "textureSets": 1,
-        "files": paths,
+        "files": {**paths, "ao": orm, "roughness": orm, "metallic": orm},
         "channels": {"ao": 0, "roughness": 1, "metallic": 2},
         "scalars": {"albedo": [0.5, 0.6, 0.75], "roughness": 0.4, "metallic": 0.7},
     }
-    packed = deliver.pack_engine_textures(
-        raw_info,
-        tex_size=64,
-        out_dir=tmp_path / "packed",
-        engines=["generic", "unreal", "unity", "godot"],
-    )
+    packed = deliver.pack_engine_textures(raw, tex_size=64, out_dir=tmp_path / "packed", engines=engines)
+    for engine in engines:
+        for name in ("emission", "transmission", "thickness"):
+            assert Path(packed[engine][name]).is_file(), (engine, name)
 
-    for eng in ("generic", "unreal", "unity", "godot"):
-        assert "emission" in packed[eng] and Path(packed[eng]["emission"]).is_file()
-        assert "transmission" in packed[eng] and Path(packed[eng]["transmission"]).is_file()
-        assert "thickness" in packed[eng] and Path(packed[eng]["thickness"]).is_file()
+    def texel(engine: str, name: str) -> list[int]:
+        return np.asarray(Image.open(packed[engine][name]))[0, 0].tolist()
 
-    # Unreal DirectX normal flips green channel (200 -> 55); Godot/Unity keep OpenGL +Y (200)
-    ue_n = np.asarray(Image.open(packed["unreal"]["normal_dx"]))
-    gd_n = np.asarray(Image.open(packed["godot"]["normal"]))
-    assert int(ue_n[0, 0, 1]) == 55
-    assert int(gd_n[0, 0, 1]) == 200
-
-    # ORM packing check (R=AO 210, G=Roughness 100, B=Metallic 180)
-    ue_orm = np.asarray(Image.open(packed["unreal"]["orm"]))
-    assert (int(ue_orm[0, 0, 0]), int(ue_orm[0, 0, 1]), int(ue_orm[0, 0, 2])) == (210, 100, 180)
-
-    # Unity MetallicSmoothness RGBA check (R=Metallic 180, A=255-Roughness = 155)
-    un_ms = np.asarray(Image.open(packed["unity"]["metallic_smoothness"]))
-    assert int(un_ms[0, 0, 0]) == 180
-    assert int(un_ms[0, 0, 3]) == 155
+    # Unreal takes DirectX normals, so green is turned around; the others take OpenGL normals.
+    assert texel("unreal", "normal_dx") == [128, 255 - 200, 255]
+    assert texel("godot", "normal") == [128, 200, 255]
+    assert texel("unreal", "orm") == [210, 100, 180]
+    metallic, *_, smoothness = texel("unity", "metallic_smoothness")
+    assert (metallic, smoothness) == (180, 255 - 100)
 
 
-@pytest.mark.blender
-def test_blender_glb_export_gltf_extensions_audit_and_reimport(tmp_path: Path):
-    """Export a 3-part fortress-style asset (opaque panelled armour + emissive strip + transmissive ice)
-    through the Standard Material Process and verify glTF extensions, delivery audit, texel density,
-    and Blender re-import.
-    """
-    out_glb = tmp_path / "fortress_sample.glb"
-    script = tmp_path / "export_check.py"
-    reimport_json = tmp_path / "reimport.json"
-    mats_json = tmp_path / "authored_mats.json"
-    mats_json.write_text(
-        json.dumps({
-            "ArmourWall": build_fixture_part("metal_armour_panel", color_overrides=["#5e7694", "#3b4c63", "#b8c6d8"]),
-            "IceShard": build_fixture_part("ice_glacier", color_overrides=["#6ec4eb", "#246da8", "#e8f6ff"]),
-            "LightStrip": build_fixture_part("emissive_strip", color_overrides=["#38c8ff", "#9ef0ff", "#1e2a38"]),
-        }),
-        encoding="utf-8",
-    )
-    script.write_text(
-        f"""
+EXPORT_SCRIPT = """
 import json, sys
 from pathlib import Path
 import bpy
 
-sys.path.insert(0, {str(SCRIPTS_DIR)!r})
+scripts, plan, glb, report = sys.argv[-4:]
+sys.path.insert(0, scripts)
 import studio_materials
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.6, 0.0, 0.5))
-armour = bpy.context.active_object
-armour.name = "ArmourWall"
-m_a = bpy.data.materials.new("ArmourMat")
-armour.data.materials.append(m_a)
-
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.55, 0.0, 0.5))
-ice = bpy.context.active_object
-ice.name = "IceShard"
-ice.scale = (0.7, 0.7, 1.1)
-bpy.ops.object.transform_apply(scale=True)
-m_i = bpy.data.materials.new("IceMat")
-ice.data.materials.append(m_i)
-
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(-0.6, -0.52, 0.5))
-strip = bpy.context.active_object
-strip.name = "LightStrip"
-strip.scale = (0.08, 0.04, 0.72)
-bpy.ops.object.transform_apply(scale=True)
-m_e = bpy.data.materials.new("StripMat")
-strip.data.materials.append(m_e)
-
-objs = [armour, ice, strip]
-authored = json.loads(Path({str(mats_json)!r}).read_text(encoding="utf-8"))
+objects = []
+for name, location, scale in (
+    ("ArmourWall", (-0.6, 0.0, 0.5), (1.0, 1.0, 1.0)),
+    ("IceShard", (0.55, 0.0, 0.5), (0.7, 0.7, 1.1)),
+    ("LightStrip", (-0.6, -0.52, 0.5), (0.08, 0.04, 0.72)),
+):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
+    obj = bpy.context.active_object
+    obj.name, obj.scale = name, scale
+    bpy.ops.object.transform_apply(scale=True)
+    obj.data.materials.append(bpy.data.materials.new(name))
+    objects.append(obj)
 studio_materials.apply_material_process(
-    objs,
-    budget={{"atlasSize": 256}},
-    materials=authored,
-    ao_samples=4,
-    thickness_samples=4,
-    bevel_samples=2,
+    objects, budget={"atlasSize": 256}, materials=json.loads(Path(plan).read_text(encoding="utf-8")),
+    ao_samples=4, thickness_samples=4, bevel_samples=2,
 )
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True, export_apply=True, export_tangents=True)
 
-bpy.ops.object.select_all(action="DESELECT")
-for o in objs:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = objs[0]
-bpy.ops.export_scene.gltf(
-    filepath={str(out_glb)!r},
-    export_format="GLB",
-    use_selection=True,
-    export_apply=True,
-    export_texcoords=True,
-    export_normals=True,
-    export_tangents=True,
-    export_materials="EXPORT",
-)
-
-# Re-import cleanly into a fresh Blender scene to verify zero broken links
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath={str(out_glb)!r})
-re_objs = [o.name for o in bpy.context.scene.objects if o.type == "MESH"]
-re_imgs = [(im.name, list(im.size)) for im in bpy.data.images if im.size[0] > 0]
-Path({str(reimport_json)!r}).write_text(json.dumps({{"objects": re_objs, "images": re_imgs}}), encoding="utf-8")
-""",
-        encoding="utf-8",
-    )
+bpy.ops.import_scene.gltf(filepath=glb)
+Path(report).write_text(json.dumps({
+    "objects": sum(obj.type == "MESH" for obj in bpy.context.scene.objects),
+    "images": sum(image.size[0] > 0 for image in bpy.data.images),
+}), encoding="utf-8")
+"""
 
-    blender.run(script, [], cwd=tmp_path, what="export", timeout=180)
-    assert out_glb.is_file() and out_glb.stat().st_size > 10_000
 
-    doc = _load_glb(out_glb)
-    mats = {m.get("name"): m for m in (doc.gltf.get("materials") or [])}
-    assert set(mats.keys()) >= {"ArmourMat", "IceMat", "StripMat"}
+@pytest.mark.blender
+def test_exported_glb_carries_only_the_extensions_each_material_needs(tmp_path: Path) -> None:
+    script, plan, glb, report = (tmp_path / name for name in ("export.py", "plan.json", "sample.glb", "report.json"))
+    script.write_text(EXPORT_SCRIPT, encoding="utf-8")
+    plan.write_text(json.dumps({
+        "ArmourWall": build_fixture_part("metal_armour_panel"),
+        "IceShard": build_fixture_part("ice_glacier"),
+        "LightStrip": build_fixture_part("emissive_strip"),
+    }), encoding="utf-8")
+    blender.run(script, [SCRIPTS_DIR, plan, glb, report], cwd=tmp_path, what="export", writes=[glb, report], timeout=180)
 
-    # Armour is opaque: no transmission or volume extension
-    armour_ext = mats["ArmourMat"].get("extensions") or {}
-    assert "KHR_materials_transmission" not in armour_ext
-    assert "KHR_materials_volume" not in armour_ext
+    materials = {material["name"]: material for material in _load_glb(glb).gltf["materials"]}
+    armour, ice, strip = (materials[name].get("extensions", {}) for name in ("ArmourWall", "IceShard", "LightStrip"))
+    assert not {"KHR_materials_transmission", "KHR_materials_volume"} & armour.keys()
+    assert {"KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_ior"} <= ice.keys()
+    assert "thicknessTexture" in ice["KHR_materials_volume"]
+    assert "emissiveTexture" in materials["LightStrip"]
+    assert strip["KHR_materials_emissive_strength"]["emissiveStrength"] > 1.0
 
-    # Ice carries transmission, IOR, and volume thickness
-    ice_ext = mats["IceMat"].get("extensions") or {}
-    assert "KHR_materials_transmission" in ice_ext
-    assert "KHR_materials_volume" in ice_ext
-    assert "thicknessTexture" in ice_ext["KHR_materials_volume"]
-    assert "KHR_materials_ior" in ice_ext
-
-    # LightStrip carries emissive texture + KHR_materials_emissive_strength
-    strip_ext = mats["StripMat"].get("extensions") or {}
-    assert "emissiveTexture" in mats["StripMat"]
-    assert "KHR_materials_emissive_strength" in strip_ext
-    assert float(strip_ext["KHR_materials_emissive_strength"]["emissiveStrength"]) > 1.0
-
-    # Delivery audit & texel density measurement
-    audit = delivery_audit.audit_delivery(out_glb)
-    assert (audit.get("surfaceMaterials") or {}).get("invalidMapCount", 0) == 0
-    dens = material_process.measure_glb_texel_density(out_glb)
-    assert dens["texelsPerMetre"] is not None and dens["texelsPerMetre"] > 20.0
-
-    # Re-import verified
-    re_info = json.loads(reimport_json.read_text(encoding="utf-8"))
-    assert len(re_info["objects"]) == 3
-    assert len(re_info["images"]) >= 5
+    assert delivery_audit.audit_delivery(glb)["surfaceMaterials"].get("invalidMapCount", 0) == 0
+    assert material_process.measure_glb_texel_density(glb)["texelsPerMetre"] > 20.0
+    reimported = json.loads(report.read_text(encoding="utf-8"))
+    assert reimported["objects"] == 3 and reimported["images"] >= 5

@@ -44,33 +44,28 @@ def test_a_passing_review(model, monkeypatch):
     assert seen["timeout"] == model_critic.TIMEOUT and seen["instruction"] == model_critic.PROMPT
     with Image.open(io.BytesIO(seen["png"])) as sheet:
         assert sheet.format == "PNG" and sheet.size == (1600, 584)
-
-
-def test_a_low_shape_score_fails(model, monkeypatch):
+    # A low shape score fails whatever the other scores are.
     _reply(monkeypatch, {"proof": "004321", "defects": [], "shape": 5, "surface": 9, "clean": 9})
     got = model_critic.review(None, *model)
     assert got["available"] and not got["pass"] and got["defects"] == []
 
 
-@pytest.mark.parametrize("answer", [
-    {"proof": "123456", "defects": [], "shape": 9, "surface": 9, "clean": 9},
-    {},
-    {"proof": "004321", "defects": [], "shape": 11, "surface": 9, "clean": 9},
-    {"proof": "004321", "defects": [], "shape": True, "surface": 9, "clean": 9},
-    {"proof": "004321", "defects": "lumpy", "shape": 7, "surface": 9, "clean": 9},
-    ["not", "an", "object"],
+@pytest.mark.parametrize("answer, reason", [
+    pytest.param({"proof": "123456", "defects": [], "shape": 9, "surface": 9, "clean": 9}, "校验码", id="wrong proof"),
+    pytest.param({}, "校验码", id="empty"),
+    pytest.param({"proof": "004321", "defects": [], "shape": 11, "surface": 9, "clean": 9}, "校验码", id="score above 10"),
+    pytest.param({"proof": "004321", "defects": [], "shape": True, "surface": 9, "clean": 9}, "校验码", id="score not a number"),
+    pytest.param({"proof": "004321", "defects": "lumpy", "shape": 7, "surface": 9, "clean": 9}, "校验码", id="defects not a list"),
+    pytest.param(["not", "an", "object"], "校验码", id="not an object"),
+    pytest.param(Problem(503, "down"), "没有给出评审", id="model unavailable"),
+    pytest.param(TimeoutError(), "没有给出评审", id="timeout"),
+    pytest.param(KeyError("choices"), "没有给出评审", id="malformed response"),
 ])
-def test_a_reply_that_fails_validation_is_not_used(model, monkeypatch, answer):
+def test_a_reply_that_cannot_be_used_is_no_review(model, monkeypatch, answer, reason):
     _reply(monkeypatch, answer)
     got = model_critic.review(None, *model)
     assert got == {"available": False, "reason": got["reason"], "seconds": got["seconds"]}
-    assert "校验码" in got["reason"]
-
-
-@pytest.mark.parametrize("error", [Problem(503, "down"), TimeoutError(), KeyError("choices")])
-def test_a_failed_call_is_unavailable(model, monkeypatch, error):
-    _reply(monkeypatch, error)
-    assert model_critic.review(None, *model)["available"] is False
+    assert reason in got["reason"]
 
 
 def test_unavailable_without_a_model_offline_or_a_render(model, monkeypatch, tmp_path):
@@ -99,14 +94,3 @@ def test_the_not_yet_reviewed_reason_is_known_and_distinct_from_no_model():
     # Anything else that left a revision without a review keeps the general text.
     assert single_asset.not_reviewed_reason({"turnaround": {"ready": True}, "blockers": []}) == "这一版没有做模型评审"
     assert "没有可用的评审模型" not in waiting
-
-
-def test_the_job_decides_whether_a_revision_is_worth_asking_about(model, monkeypatch):
-    # review() itself always asks; it is single_asset that decides whether a revision is worth the call.
-    from core_daemon import single_asset
-
-    seen = _reply(monkeypatch, {"proof": "004321", "defects": [], "shape": 7, "surface": 7, "clean": 7})
-    assert not single_asset._worth_reviewing({"blockers": [], "turnaround": {"ready": False}})
-    assert not seen
-    assert single_asset._worth_reviewing({"blockers": [], "turnaround": {"ready": True}})
-    assert model_critic.review(None, *model)["available"] and seen

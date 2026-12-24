@@ -1,6 +1,7 @@
 """A damaged local record of a skill stops only what needs it, and never the pane that repairs it."""
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from _skill_versions import install_version
 
 TOKEN = "t" * 43
 UI, SFX = "assetstudio-ui", "assetstudio-sfx"
-CHAPTER = "layering-and-foley"
+CHAPTER = "design"
 
 
 @pytest.fixture()
@@ -29,12 +30,17 @@ def pane(store: Store):
         yield web
 
 
-def _session(store: Store, tmp_path: Path, skills: tuple[str, ...] | None = None) -> dict[str, dict[str, str]]:
-    """Start a session of a workflow step, or of the assistant and a modelling job, which get every skill."""
+def _session(store: Store, tmp_path: Path) -> dict[str, dict[str, str]]:
+    """Start a session of the assistant or of a modelling job, which get every skill as files."""
     job = tmp_path / "job"
     job.mkdir(exist_ok=True)
-    agent_cli.build_mcp_command(store, "codex", "codex", "do it", job, "http://127.0.0.1:1/mcp", "tok", skills=skills)
+    agent_cli.build_mcp_command(store, "codex", "codex", "do it", job, "http://127.0.0.1:1/mcp", "tok")
     return {d.name: {f.name: f.read_text(encoding="utf-8") for f in d.iterdir()} for d in (job / ".agents/skills").iterdir()}
+
+
+def _step(store: Store, tmp_path: Path, *refs: str) -> str:
+    """What a workflow step that declares these texts is told, in a run of its own."""
+    return agent_skills.workflow_guidance(store, refs, refs, Path(tempfile.mkdtemp(dir=tmp_path)), project_id=None)
 
 
 def _row(pane: TestClient, skill: str = SFX) -> dict:
@@ -57,6 +63,7 @@ def _edit(store: Store, *, text: bytes | None = None, record: str | None = None)
 def test_the_record_beside_an_edit_stops_nobody_and_is_repaired_in_the_pane(store, pane, tmp_path, record, repair):
     _edit(store, record=record)
     assert _session(store, tmp_path)[SFX][f"{CHAPTER}.md"] == "# My layers\n", "the text is whole and is what counts"
+    assert "# My layers" in _step(store, tmp_path, f"{SFX}/{CHAPTER}")
     assert agent_skills.read_skill(SFX, CHAPTER, store=store)[3] == "# My layers\n"
 
     row = _row(pane)
@@ -74,8 +81,8 @@ def test_the_record_beside_an_edit_stops_nobody_and_is_repaired_in_the_pane(stor
 
 def test_an_edit_that_cannot_be_read_stops_only_the_sessions_that_get_it(store, pane, tmp_path):
     _edit(store, text=b"\xff\xfe\x00 not text")
-    assert UI in _session(store, tmp_path, (UI,)), "a step that does not use the skill works"
-    for wants in (lambda: _session(store, tmp_path, (SFX,)), lambda: _session(store, tmp_path),
+    assert _step(store, tmp_path, UI), "a step that does not use the skill works"
+    for wants in (lambda: _step(store, tmp_path, SFX), lambda: _step(store, tmp_path, f"{SFX}/{CHAPTER}"), lambda: _session(store, tmp_path),
                   lambda: agent_skills.read_skill(SFX, CHAPTER, store=store)):
         with pytest.raises(Problem) as stopped:
             wants()
@@ -117,10 +124,10 @@ def test_damaged_settings_stop_no_session_while_nothing_is_installed(store, pane
 def test_damaged_settings_stop_only_the_skill_they_say_something_about(store, pane, tmp_path, monkeypatch):
     """They hold the withdrawn versions, so nobody can say whether the installed one may be used."""
     monkeypatch.delenv("ASSET_STUDIO_CLOUD_URL", raising=False)
-    install_version(store, SFX, 2, {"SKILL.md": f"---\nname: {SFX}\ndescription: Sounds, v2.\n---\n# v2\n"})
+    install_version(store, SFX, 2, {"SKILL.md": f"---\nname: {SFX}\ndescription: Sounds, v2.\n---\n# v2\n", f"{CHAPTER}.md": "# Design, v2\n"})
     path = _damage_settings(store)
-    assert UI in _session(store, tmp_path, (UI,))
-    for wants in (lambda: _session(store, tmp_path, (SFX,)), lambda: agent_skills.read_skill(SFX, store=store)):
+    assert _step(store, tmp_path, UI)
+    for wants in (lambda: _step(store, tmp_path, SFX), lambda: _session(store, tmp_path), lambda: agent_skills.read_skill(SFX, store=store)):
         with pytest.raises(Problem) as stopped:
             wants()
         assert stopped.value.code == "SKILL_SETTINGS_CORRUPT" and "检查更新" in str(stopped.value)
@@ -128,7 +135,7 @@ def test_damaged_settings_stop_only_the_skill_they_say_something_about(store, pa
     # The button the message names repairs it, whether or not the cloud can be reached.
     assert pane.post("/production/skills/check-updates").status_code == 200
     assert [p.read_text(encoding="utf-8") for p in path.parent.glob(path.name + ".damaged-*")] == ["{broken"]
-    assert "# v2" in _session(store, tmp_path, (SFX,))[SFX]["SKILL.md"]
+    assert "# v2" in _step(store, tmp_path, SFX) and "# v2" in _session(store, tmp_path)[SFX]["SKILL.md"]
 
 
 def test_damaged_settings_do_not_keep_the_app_from_starting(store, monkeypatch):

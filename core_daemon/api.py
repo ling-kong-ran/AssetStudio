@@ -95,6 +95,32 @@ class ConceptDraftDeclineRequest(RequestBody):
     note: str = Field(min_length=1, max_length=1000)
 
 
+class ProjectSettings(RequestBody):
+    brief: str | None = None
+    targetEngine: str | None = None
+    platform: str | None = None
+
+
+class ProjectCreate(RequestBody):
+    name: str
+    settings: ProjectSettings | None = None
+    activate: bool = False
+
+
+class ProjectUpdate(RequestBody):
+    name: str | None = None
+    settings: ProjectSettings | None = None
+
+
+class ProjectItemsMove(RequestBody):
+    kind: str
+    ids: list[str]
+
+
+class AssetThumbnail(RequestBody):
+    dataUrl: str
+
+
 class ConceptDraftAnotherRequest(RequestBody):
     notes: str | None = Field(default=None, max_length=1000)
 
@@ -699,15 +725,9 @@ def create_app(
         return projects.list_projects(store, include_archived=includeArchived)
 
     @app.post("/projects", dependencies=auth)
-    def create_project_route(payload: dict):
+    def create_project_route(payload: ProjectCreate):
         from . import projects
-        proj = projects.create_project(
-            store,
-            name=str(payload.get("name") or ""),
-            settings=payload.get("settings") if isinstance(payload.get("settings"), dict) else None,
-            activate=bool(payload.get("activate")),
-        )
-        return {"ok": True, "project": proj}
+        return {"ok": True, "project": projects.create_project(store, **payload.model_dump())}
 
     @app.get("/projects/{project_id}", dependencies=auth)
     def get_project_route(project_id: str):
@@ -715,15 +735,9 @@ def create_app(
         return {"project": projects.get_project(store, project_id)}
 
     @app.patch("/projects/{project_id}", dependencies=auth)
-    def update_project_route(project_id: str, payload: dict):
+    def update_project_route(project_id: str, payload: ProjectUpdate):
         from . import projects
-        proj = projects.update_project(
-            store,
-            project_id,
-            name=payload.get("name") if "name" in payload else None,
-            settings=payload.get("settings") if "settings" in payload else None,
-        )
-        return {"ok": True, "project": proj}
+        return {"ok": True, "project": projects.update_project(store, project_id, **payload.model_dump())}
 
     @app.post("/projects/{project_id}/archive", dependencies=auth)
     def archive_project_route(project_id: str):
@@ -746,18 +760,10 @@ def create_app(
         from . import projects
         return projects.delete_project(store, project_id, move_to=moveTo)
 
-    @app.post("/projects/{project_id}/delete", dependencies=auth)
-    def delete_project_post_route(project_id: str, payload: dict | None = None, moveTo: str | None = Query(default=None, max_length=64)):
-        from . import projects
-        target = moveTo or (str((payload or {}).get("moveTo") or "").strip() or None)
-        return projects.delete_project(store, project_id, move_to=target)
-
     @app.post("/projects/{project_id}/items", dependencies=auth)
-    def move_project_items_route(project_id: str, payload: dict):
+    def move_project_items_route(project_id: str, payload: ProjectItemsMove):
         from . import projects
-        kind = str(payload.get("kind") or "").strip()
-        ids = payload.get("ids") if isinstance(payload.get("ids"), list) else []
-        return projects.move_items(store, project_id, kind, ids)
+        return projects.move_items(store, project_id, payload.kind, payload.ids)
 
     @app.get("/assets", dependencies=auth)
     def assets(category: str | None = Query(default=None, max_length=40),
@@ -892,7 +898,7 @@ def create_app(
         return Response(status_code=204)
 
     @app.post("/assets/{ident}/thumbnail", dependencies=auth)
-    def save_thumbnail(ident: str, payload: dict):
+    def save_thumbnail(ident: str, payload: AssetThumbnail):
         import base64 as _b64
         import re as _re
         safe = _re.sub(r"[^a-zA-Z0-9_-]", "", ident)
@@ -901,7 +907,7 @@ def create_app(
         if store.is_protected(ident):
             # Protected paid assets must not persist content-derived thumbnails on disk.
             return {"ok": True, "size": 0, "ephemeral": True}
-        raw = str(payload.get("dataUrl") or "").strip()
+        raw = payload.dataUrl.strip()
         if "," in raw and raw.lower().startswith("data:image"):
             raw = raw.split(",", 1)[1]
         if not raw:
@@ -980,166 +986,12 @@ def create_app(
     def status(ident: str):
         return store.job(ident)
 
-    # ── UI Vector Studio (Multi-Game UI Projects, Scene Graph, Tokens, Templates, Exporters) ──
-    @app.get("/ui/state", dependencies=auth)
-    def ui_state(projectId: str | None = Query(default=None), project: str | None = Query(default=None, max_length=64)):
-        from . import ui_vector
-        proj_info = ui_vector.list_projects(store, project=project)
-        if projectId:
-            doc = ui_vector.load_document(store, project_id=projectId)
-            hist_info = ui_vector.history_status(store, project_id=doc["projectId"])
-        elif proj_info["projects"]:
-            doc = ui_vector.load_document(store, project_id=proj_info["activeProjectId"])
-            hist_info = ui_vector.history_status(store, project_id=doc["projectId"])
-        else:
-            doc = None
-            hist_info = {"canUndo": False, "canRedo": False, "undoDepth": 0, "redoDepth": 0}
-        return {
-            "ok": True,
-            "document": doc,
-            **proj_info,
-            **hist_info,
-            "templates": list(ui_vector.UI_TEMPLATES.values()),
-            "themes": [
-                {"id": th["id"], "name": th["name"], "desc": th["desc"], "tokens": th["tokens"]}
-                for th in ui_vector.UI_THEMES.values()
-            ],
-            "icons": ui_vector.VECTOR_ICONS,
-        }
-
-    @app.get("/ui/projects", dependencies=auth)
-    def ui_list_projects(project: str | None = Query(default=None, max_length=64)):
-        from . import ui_vector
-        return {"ok": True, **ui_vector.list_projects(store, project=project)}
-
-    @app.post("/ui/projects", dependencies=auth)
-    def ui_create_project(payload: dict):
-        from . import ui_vector
-        name = str(payload.get("name") or "").strip() or tr("新游戏 UI 套件")
-        template_id = str(payload.get("templateId") or "").strip()
-        theme_id = str(payload.get("themeId") or "").strip()
-        if not template_id:
-            raise Problem(422, tr("缺少 UI 模板 templateId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_TEMPLATES)))
-        if not theme_id:
-            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
-        game_tag = str(payload.get("gameTag") or "").strip()
-        res = ui_vector.create_project(
-            store,
-            name=name,
-            template_id=template_id,
-            theme_id=theme_id,
-            game_tag=game_tag,
-        )
-        return {"ok": True, **res}
-
-    @app.post("/ui/projects/{project_id}/activate", dependencies=auth)
-    def ui_activate_project(project_id: str):
-        from . import ui_vector
-        return {"ok": True, **ui_vector.switch_project(store, project_id)}
-
-    @app.post("/ui/projects/{project_id}/duplicate", dependencies=auth)
-    def ui_duplicate_project(project_id: str, payload: dict | None = None):
-        from . import ui_vector
-        new_name = str((payload or {}).get("name") or "").strip() or None
-        return {"ok": True, **ui_vector.duplicate_project(store, project_id, name=new_name)}
-
-    @app.patch("/ui/projects/{project_id}", dependencies=auth)
-    def ui_rename_project(project_id: str, payload: dict):
-        from . import ui_vector
-        name = payload.get("name")
-        game_tag = payload.get("gameTag")
-        return {
-            "ok": True,
-            **ui_vector.rename_project(
-                store,
-                project_id,
-                name=str(name) if name is not None else None,
-                game_tag=str(game_tag) if game_tag is not None else None,
-            ),
-        }
-
-    @app.delete("/ui/projects/{project_id}", dependencies=auth)
-    def ui_delete_project(project_id: str):
-        from . import ui_vector
-        return {"ok": True, **ui_vector.delete_project(store, project_id)}
-
-    @app.post("/ui/template", dependencies=auth)
-    def ui_apply_template(payload: dict):
-        from . import ui_vector
-        template_id = str(payload.get("templateId") or "").strip()
-        if not template_id:
-            raise Problem(422, tr("缺少 UI 模板 templateId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_TEMPLATES)))
-        theme_id = str(payload.get("themeId") or "").strip()
-        project_id = payload.get("projectId")
-        mode = str(payload.get("mode") or "append").strip().lower()
-        if mode == "append":
-            res = ui_vector.append_template_to_project(
-                store,
-                template_id,
-                project_id=str(project_id) if project_id else None,
-            )
-            return {"ok": True, **res}
-        if not theme_id:
-            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
-        res = ui_vector.apply_template_to_project(
-            store,
-            template_id,
-            theme_id=theme_id,
-            project_id=str(project_id) if project_id else None,
-        )
-        return {"ok": True, **res}
-
-    @app.post("/ui/theme", dependencies=auth)
-    def ui_apply_theme(payload: dict):
-        from . import ui_vector
-        theme_id = str(payload.get("themeId") or "").strip()
-        if not theme_id:
-            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
-        project_id = payload.get("projectId")
-        res = ui_vector.apply_operations(
-            store,
-            [{"op": "apply_theme", "themeId": theme_id}],
-            project_id=str(project_id) if project_id else None,
-        )
-        return {"ok": True, **res}
-
-    @app.post("/ui/mutate", dependencies=auth)
-    def ui_mutate(payload: dict):
-        from . import ui_vector
-        ops = payload.get("operations")
-        project_id = payload.get("projectId")
-        res = ui_vector.apply_operations(
-            store,
-            ops if isinstance(ops, list) else [],
-            project_id=str(project_id) if project_id else None,
-        )
-        return {"ok": True, **res}
-
-    @app.post("/ui/undo", dependencies=auth)
-    def ui_undo(payload: dict | None = None):
-        from . import ui_vector
-        pid = (payload or {}).get("projectId")
-        return {"ok": True, **ui_vector.undo_project(store, project_id=str(pid) if pid else None)}
-
-    @app.post("/ui/redo", dependencies=auth)
-    def ui_redo(payload: dict | None = None):
-        from . import ui_vector
-        pid = (payload or {}).get("projectId")
-        return {"ok": True, **ui_vector.redo_project(store, project_id=str(pid) if pid else None)}
-
-    @app.post("/ui/export", dependencies=auth)
-    def ui_export(payload: dict):
-        from . import ui_vector
-        fmt = str(payload.get("format") or "svg")
-        ab_id = payload.get("artboardId")
-        project_id = payload.get("projectId")
-        exp = ui_vector.export_ui(
-            store,
-            fmt=fmt,
-            artboard_id=str(ab_id) if ab_id else None,
-            project_id=str(project_id) if project_id else None,
-        )
-        return {"ok": True, **exp}
+    from .ui_design.api import create_router as interfaces
+    app.include_router(interfaces(store), dependencies=auth)
+    from .scene_design.api import create_router as scene_sets
+    app.include_router(scene_sets(store), dependencies=auth)
+    from .sound_design.api import create_router as sounds
+    app.include_router(sounds(store), dependencies=auth)
 
     from . import cloud_client, cloud_gateway, skill_store
 

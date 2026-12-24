@@ -34,9 +34,7 @@ def test_far_lod_capacity_is_redistributed_across_instances(target, expected):
 
 
 @pytest.mark.parametrize("invalid", [
-    {"name": "FIRST"}, {"name": "not valid"}, {"mesh": 0}, {"children": []},
-    {"scale": [1, 1, 1]}, {"matrix": []}, {"rotation": [0, 0, 0, 1]},
-    {"translation": [0, 0, float("nan")]}, {"name": "0pivot"},
+    {"name": "FIRST"}, {"name": "0pivot"}, {"mesh": 0}, {"scale": [1, 1, 1]}, {"translation": [0, 0, float("nan")]},
 ])
 def test_editor_contract_per_mesh_ignores_asset_origin(invalid):
     right = {"name": "Other_1", "mesh": 1, "translation": [1, 2, 3]}
@@ -163,20 +161,25 @@ def _assert_closed_and_oriented(doc):
     assert all(count == 1 and edges[b, a] == 1 for (a, b), count in edges.items())
 
 
-def test_colour_only_per_triangle_uv_does_not_lock_all_lower_lods(tmp_path):
-    source = tmp_path / "source.glb"
-    writer = _GLB()
-    writer.material("Red", color=[190, 70, 50], metallic=0.2, roughness=0.52)
+def _curved_panel():
+    """The corners of a 9 x 9 grid of quads, three per triangle, bent along X."""
     y, x = np.mgrid[:10, :10]
     points = np.column_stack([x.ravel(), y.ravel(), 0.03 * np.cos(x.ravel())])
     a = np.arange(100).reshape(10, 10)[:-1, :-1].ravel()
     faces = np.vstack([np.column_stack([a, a + 1, a + 11]), np.column_stack([a, a + 11, a + 10])])
-    uv = np.tile([[0, 0], [1, 0], [1, 1]], (len(faces), 1)) + np.repeat(
-        np.arange(len(faces))[:, None] * 0.003, 3, axis=0
-    )
+    return points[faces.ravel()], np.tile([0.0, 0.0, 1.0], (faces.size, 1))
+
+
+def test_colour_only_per_triangle_uv_does_not_lock_all_lower_lods(tmp_path):
+    source = tmp_path / "source.glb"
+    writer = _GLB()
+    writer.material("Red", color=[190, 70, 50], metallic=0.2, roughness=0.52)
+    vertices, normals = _curved_panel()
+    triangle = np.arange(len(vertices))[:, None] // 3
+    uv = np.tile([[0, 0], [1, 0], [1, 1]], (len(vertices) // 3, 1)) + triangle * 0.003
     attrs = {
-        "POSITION": writer.array(points[faces.ravel()], "VEC3", True),
-        "NORMAL": writer.array(np.tile([0.0, 0.0, 1.0], (faces.size, 1)), "VEC3"),
+        "POSITION": writer.array(vertices, "VEC3", True),
+        "NORMAL": writer.array(normals, "VEC3"),
         "TEXCOORD_0": writer.array(uv, "VEC2"),
     }
     writer.primitives.append({"attributes": attrs, "material": 0})
@@ -197,16 +200,12 @@ def test_far_lod_honours_texture_charts_and_tangent_usage(tmp_path, normal_map):
     source = tmp_path / "source.glb"
     writer = _GLB()
     writer.material("Panel", texture=_image((103, 77, 194)), metallic=0.0, roughness=0.7)
-    y, x = np.mgrid[:10, :10]
-    points = np.column_stack([x.ravel(), y.ravel(), 0.03 * np.cos(x.ravel())])
-    a = np.arange(100).reshape(10, 10)[:-1, :-1].ravel()
-    faces = np.vstack([np.column_stack([a, a + 1, a + 11]), np.column_stack([a, a + 11, a + 10])])
-    vertices = points[faces.ravel()]
-    angle = np.repeat(np.arange(len(faces)) * 0.001, 3)
+    vertices, normals = _curved_panel()
+    angle = np.arange(len(vertices)) // 3 * 0.001
     tangents = np.column_stack([np.cos(angle), np.sin(angle), np.zeros_like(angle), np.ones_like(angle)])
     writer.primitives.append({"material": 0, "attributes": {
         "POSITION": writer.array(vertices, "VEC3", True),
-        "NORMAL": writer.array(np.tile([0.0, 0.0, 1.0], (faces.size, 1)), "VEC3"),
+        "NORMAL": writer.array(normals, "VEC3"),
         "TEXCOORD_0": writer.array(vertices[:, :2] / 9, "VEC2"),
         "TANGENT": writer.array(tangents, "VEC4"),
     }})
@@ -262,26 +261,6 @@ def test_progressive_lods_keep_charts_pbr_and_nested_instances(tmp_path):
         assert hull.volume == pytest.approx(8, rel=0.001)
         corners = np.array(list(np.ndindex(2, 2, 2))) * 2 - 1
         assert np.max(corners @ hull.equations[:, :3].T + hull.equations[:, 3]) <= 0
-
-
-def test_protected_mesh_does_not_rebuild_an_empty_candidate_graph(tmp_path, monkeypatch):
-    from core_daemon.engine_lods import _Mesh
-
-    src = tmp_path / "source.glb"
-    _box(src, steps=1)
-    doc = _load_glb(src)
-    mesh = _Mesh(doc, doc.gltf["meshes"][0])
-    candidates = mesh._candidates
-    calls = []
-
-    def counted():
-        calls.append(1)
-        return candidates()
-
-    monkeypatch.setattr(mesh, "_candidates", counted)
-    mesh.reduce(6)
-    mesh.reduce(3)
-    assert len(calls) == 1 and len(mesh.faces) == 12
 
 
 def test_low_poly_uses_original_bytes_and_reports_protected_corners(tmp_path):

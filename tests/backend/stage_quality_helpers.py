@@ -1,36 +1,16 @@
-"""Shared synthetic GLB builders, real-model paths, and JPEG contact-sheet helpers for stage quality tests."""
+"""Shared synthetic GLB builders for the stage quality tests."""
 from __future__ import annotations
 
 import io
 import json
-import math
-import os
-import tempfile
 import struct
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
-# Review sheets go to ASSET_STUDIO_STAGE_SHEETS_DIR (default: the system temp directory).
-SHEETS_DIR = Path(os.environ.get("ASSET_STUDIO_STAGE_SHEETS_DIR", Path(tempfile.gettempdir()) / "assetstudio-stage" / "sheets_stage"))
-
-
-def load_font(size: int = 13) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for cand in (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ):
-        if Path(cand).is_file():
-            try:
-                return ImageFont.truetype(cand, size=size)
-            except Exception:
-                pass
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError:
-        return ImageFont.load_default()
+from core_daemon.stage_quality import _analyze_part_topology
 
 
 def make_box_mesh(
@@ -286,240 +266,23 @@ def write_glb_parts(
     return path
 
 
-def load_glb_world_parts(glb_path: Path) -> list[dict[str, Any]]:
-    """Load world-space triangles, pivots, and UVs per node from a GLB."""
-    from core_daemon.delivery_audit import _geometry, _get, _instances
-    from core_daemon.motion_edit import _load_glb, _read_accessor
-
-    doc = _load_glb(glb_path)
-    gltf = doc.gltf
-    out: list[dict[str, Any]] = []
-    for idx, node, world, _ in _instances(gltf):
-        mesh = _get(gltf["meshes"], node["mesh"])
-        pts_list, faces_list, uv_list = [], [], []
-        off = 0
-        has_uv = True
-        for prim in mesh.get("primitives", []):
-            if prim.get("mode", 4) not in (4, 5, 6):
-                continue
-            pts, faces = _geometry(doc, prim, world)
-            if len(faces) == 0:
-                continue
-            pts_list.append(pts.astype(np.float64))
-            faces_list.append(faces.astype(np.int64) + off)
-            if "TEXCOORD_0" in prim["attributes"]:
-                uv_list.append(_read_accessor(doc, prim["attributes"]["TEXCOORD_0"], "VEC2").astype(np.float64))
-            else:
-                has_uv = False
-            off += len(pts)
-        if not faces_list:
-            continue
-        out.append({
-            "name": node.get("name") or mesh.get("name") or f"Mesh_{idx}",
-            "points": np.vstack(pts_list),
-            "faces": np.vstack(faces_list),
-            "uvs": np.vstack(uv_list) if (has_uv and len(uv_list) == len(pts_list)) else None,
-            "pivot": world[:3, 3].astype(np.float64),
-            "world": world.astype(np.float64),
-        })
-    return out
+def box_part(name: str, size: tuple[float, float, float], center: tuple[float, float, float] = (0.0, 0.0, 0.0),
+             *, subdiv: int = 1, **node: Any) -> dict[str, Any]:
+    """A `write_glb_parts` entry for one box; `node` adds or replaces entries such as translation or uvs."""
+    positions, faces, normals, uvs = make_box_mesh(size, center, subdiv=subdiv)
+    return {"name": name, "positions": positions, "faces": faces, "normals": normals, "uvs": uvs, **node}
 
 
-def ortho_camera_basis(azimuth_deg: float = 38.0, elevation_deg: float = 24.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return (right, up, view_dir_toward_eye) orthonormal basis in glTF +Y-up space."""
-    az = math.radians(azimuth_deg)
-    el = math.radians(elevation_deg)
-    eye = np.array([math.sin(az) * math.cos(el), math.sin(el), math.cos(az) * math.cos(el)], dtype=np.float64)
-    up_ref = np.array([0.0, 1.0, 0.0], dtype=np.float64)
-    if abs(float(np.dot(eye, up_ref))) > 0.98:
-        up_ref = np.array([0.0, 0.0, -1.0], dtype=np.float64)
-    right = np.cross(up_ref, eye)
-    right /= np.linalg.norm(right)
-    up = np.cross(eye, right)
-    up /= np.linalg.norm(up)
-    return right, up, eye
+def failed_checks(report: dict[str, Any]) -> set[str]:
+    """Names of the failed checks of a stage report, whose verdict has to agree with them."""
+    failed = {check["name"] for check in report["checks"] if not check["passed"]}
+    assert report["passed"] is (not failed), report["defects"]
+    return failed
 
 
-def render_shaded_tile(
-    meshes: Sequence[tuple[np.ndarray, np.ndarray, tuple[int, int, int] | np.ndarray]],
-    width: int,
-    height: int,
-    *,
-    azimuth_deg: float = 36.0,
-    elevation_deg: float = 22.0,
-    bounds: tuple[np.ndarray, np.ndarray] | None = None,
-    bg: tuple[int, int, int] = (24, 27, 33),
-    lines: Sequence[tuple[np.ndarray, np.ndarray, tuple[int, int, int], int]] | None = None,
-    markers: Sequence[tuple[np.ndarray, tuple[int, int, int], int, str | None]] | None = None,
-    fill_frac: float = 0.80,
-) -> Image.Image:
-    """Fast z-buffered orthographic software renderer with optional 3D line segments & point markers.
-
-    Each item in `meshes` is (points[V,3], faces[F,3], color_rgb_or_per_face_colors[F,3]).
-    """
-    rx, ry, eye = ortho_camera_basis(azimuth_deg, elevation_deg)
-    if bounds is not None:
-        lo, hi = np.asarray(bounds[0], dtype=np.float64), np.asarray(bounds[1], dtype=np.float64)
-    else:
-        all_pts = [p for p, f, _ in meshes if len(p) and len(f)]
-        if lines:
-            for a, b, _, _ in lines:
-                all_pts.append(np.asarray([a, b], dtype=np.float64))
-        stacked = np.vstack(all_pts) if all_pts else np.zeros((1, 3))
-        lo, hi = stacked.min(axis=0), stacked.max(axis=0)
-
-    ctr = 0.5 * (lo + hi)
-    corners = np.array([[lo[0] if i & 1 else hi[0], lo[1] if i & 2 else hi[1], lo[2] if i & 4 else hi[2]] for i in range(8)])
-    proj_x = (corners - ctr) @ rx
-    proj_y = (corners - ctr) @ ry
-    span_x = max(float(proj_x.max() - proj_x.min()), 1e-5)
-    span_y = max(float(proj_y.max() - proj_y.min()), 1e-5)
-    scale = min((fill_frac * width) / span_x, (fill_frac * height) / span_y)
-    cx, cy = 0.5 * width, 0.5 * height
-
-    def project(pts3: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        rel = pts3 - ctr
-        sx = (rel @ rx) * scale + cx
-        sy = cy - (rel @ ry) * scale
-        sz = rel @ eye  # larger = closer to camera
-        return sx, sy, sz
-
-    col = np.full((height, width, 3), bg, dtype=np.uint8)
-    zbuf = np.full((height, width), -np.inf, dtype=np.float32)
-    light1 = np.array([0.38, 0.62, 0.68], dtype=np.float64)
-    light1 /= np.linalg.norm(light1)
-
-    # Rasterize triangles via painter-order or fast z-buffer (vectorized per-bbox for crispness)
-    import cv2
-
-    # For large meshes (> 6000 tris) use depth-sorted painter's algorithm via cv2.fillConvexPoly (instant & clean);
-    # for smaller meshes also works cleanly with back-to-front sorting!
-    tri_list_2d = []
-    tri_depths = []
-    tri_colors = []
-
-    for pts, faces, color in meshes:
-        if len(pts) == 0 or len(faces) == 0:
-            continue
-        sx, sy, sz = project(pts)
-        p0, p1, p2 = pts[faces[:, 0]], pts[faces[:, 1]], pts[faces[:, 2]]
-        fn = np.cross(p1 - p0, p2 - p0)
-        fn_len = np.linalg.norm(fn, axis=1, keepdims=True)
-        valid = fn_len[:, 0] > 1e-12
-        if not valid.any():
-            continue
-        faces_v = faces[valid]
-        fn = fn[valid] / fn_len[valid]
-        fn_cam = np.column_stack([fn @ rx, fn @ ry, fn @ eye])
-        shade = np.clip(0.32 + 0.68 * np.abs(fn_cam @ light1), 0.25, 1.0)
-        depths = sz[faces_v].mean(axis=1)
-        if isinstance(color, np.ndarray) and color.ndim == 2:
-            c_arr = color[valid].astype(np.float64)
-        else:
-            c_arr = np.broadcast_to(np.asarray(color, dtype=np.float64), (len(faces_v), 3))
-        shaded = np.clip(np.rint(c_arr * shade[:, None]), 0, 255).astype(np.uint8)
-        poly2d = np.rint(np.stack([sx[faces_v], sy[faces_v]], axis=-1)).astype(np.int32)
-        tri_list_2d.append(poly2d)
-        tri_depths.append(depths)
-        tri_colors.append(shaded)
-
-    if tri_list_2d:
-        all_poly = np.concatenate(tri_list_2d, axis=0)
-        all_z = np.concatenate(tri_depths, axis=0)
-        all_c = np.concatenate(tri_colors, axis=0)
-        order = np.argsort(all_z)  # far to near
-        for idx in order:
-            c = all_c[idx]
-            cv2.fillConvexPoly(col, all_poly[idx], (int(c[0]), int(c[1]), int(c[2])))
-
-    img = Image.fromarray(col, mode="RGB")
-    draw = ImageDraw.Draw(img)
-    font = load_font(11)
-
-    if lines:
-        for a, b, lcol, lw in lines:
-            p2 = np.vstack([np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)])
-            sx, sy, _ = project(p2)
-            draw.line([(float(sx[0]), float(sy[0])), (float(sx[1]), float(sy[1]))], fill=lcol, width=int(lw))
-
-    if markers:
-        for pt, mcol, rad, label in markers:
-            sx, sy, _ = project(np.asarray([pt], dtype=np.float64))
-            x, y = float(sx[0]), float(sy[0])
-            draw.ellipse([x - rad, y - rad, x + rad, y + rad], fill=mcol, outline=(255, 255, 255), width=1)
-            if label:
-                draw.text((x + rad + 3, y - 6), label, fill=mcol, font=font)
-
-    return img
-
-
-def compose_contact_sheet(
-    tiles: Sequence[tuple[Image.Image, str, str, bool | None]],
-    *,
-    title: str,
-    subtitle: str = "",
-    cols: int = 4,
-    max_width: int = 1280,
-    footer_lines: Sequence[str] = (),
-) -> Image.Image:
-    """Arrange labeled tiles into a crisp dark-themed contact sheet <= max_width px wide."""
-    n = len(tiles)
-    cols = max(1, min(cols, n))
-    rows = math.ceil(n / cols)
-    pad = 10
-    header_h = 54 if subtitle else 36
-    tile_head_h = 40
-    footer_h = (18 * len(footer_lines) + 14) if footer_lines else 8
-
-    cell_w = (max_width - pad * (cols + 1)) // cols
-    # Keep aspect ratio of first tile
-    t0_w, t0_h = tiles[0][0].size
-    img_h = max(120, int(round(cell_w * t0_h / max(1, t0_w))))
-    cell_h = img_h + tile_head_h
-
-    total_w = pad * (cols + 1) + cell_w * cols
-    total_h = header_h + pad + rows * (cell_h + pad) + footer_h
-    sheet = Image.new("RGB", (total_w, total_h), (16, 18, 22))
-    draw = ImageDraw.Draw(sheet)
-    f_title = load_font(17)
-    f_sub = load_font(12)
-    f_cell = load_font(12)
-    f_small = load_font(11)
-
-    draw.text((pad, 8), title, fill=(240, 244, 250), font=f_title)
-    if subtitle:
-        draw.text((pad, 31), subtitle, fill=(168, 178, 194), font=f_sub)
-    draw.line([(0, header_h - 2), (total_w, header_h - 2)], fill=(48, 54, 64), width=1)
-
-    for idx, (tile_img, label, metrics_line, passed) in enumerate(tiles):
-        r, c = divmod(idx, cols)
-        x0 = pad + c * (cell_w + pad)
-        y0 = header_h + pad + r * (cell_h + pad)
-        border = (56, 188, 108) if passed is True else (230, 68, 68) if passed is False else (82, 92, 108)
-        draw.rectangle([x0 - 1, y0 - 1, x0 + cell_w, y0 + cell_h], outline=border, fill=(24, 27, 33), width=2)
-        resized = tile_img.resize((cell_w, img_h), Image.Resampling.LANCZOS)
-        sheet.paste(resized, (x0, y0 + tile_head_h))
-
-        badge = "PASS" if passed is True else "FAIL" if passed is False else "INFO"
-        bcol = (44, 176, 98) if passed is True else (220, 60, 60) if passed is False else (90, 110, 140)
-        draw.rectangle([x0 + 4, y0 + 4, x0 + 44, y0 + 20], fill=bcol)
-        draw.text((x0 + 9, y0 + 5), badge, fill=(255, 255, 255), font=f_small)
-        draw.text((x0 + 50, y0 + 4), label[:42], fill=(235, 240, 248), font=f_cell)
-        draw.text((x0 + 6, y0 + 23), metrics_line[:56], fill=(176, 186, 200), font=f_small)
-
-    if footer_lines:
-        fy = total_h - footer_h + 6
-        draw.line([(0, fy - 5), (total_w, fy - 5)], fill=(48, 54, 64), width=1)
-        for li, line in enumerate(footer_lines):
-            draw.text((pad, fy + li * 18), line, fill=(190, 198, 212), font=f_small)
-
-    return sheet
-
-
-def save_sheet_jpg(img: Image.Image, path: Path, *, max_width: int = 1280, quality: int = 86) -> Path:
-    if img.width > max_width:
-        h = int(round(img.height * max_width / img.width))
-        img = img.resize((max_width, h), Image.Resampling.LANCZOS)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, format="JPEG", quality=quality, optimize=True)
-    return path
+def topology_faults(points: np.ndarray, quads: np.ndarray) -> set[str]:
+    """Kinds of topology fault found in one quad mesh; empty for a closed skin."""
+    measured = _analyze_part_topology(points, quads[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3), None)
+    edges = {name for name in ("boundaryEdges", "nonManifoldEdges") if len(measured[name])}
+    masks = ("interiorMask", "inwardMask", "degenerateMask", "duplicateMask")
+    return edges | {name for name in masks if measured[name].any()}

@@ -8,7 +8,7 @@ import pytest
 
 from core_daemon.component_loft import _Assembly, UnsupportedShape
 from core_daemon.delivery_audit import audit_delivery
-from core_daemon.loft_round import _frontal_rings, _profile, round_pair
+from core_daemon.loft_round import _frontal_rings, round_pair
 
 
 def _rollers(shape="cylinder", *, shift=0, marked=True):
@@ -74,7 +74,7 @@ def _image(model, material):
 
 
 @pytest.mark.parametrize("shape", ["cylinder", "ellipsoid"])
-def test_profile_preserves_flat_faces_and_tracks_rounded_poles(shape):
+def test_profile_keeps_flat_faces_and_rounded_poles_whatever_is_painted_on_them(shape):
     views, pair, model = _rollers(shape, marked=False)
     round_pair(model, pair, 32, views=views)
     for part in model.pending.values():
@@ -88,8 +88,19 @@ def test_profile_preserves_flat_faces_and_tracks_rounded_poles(shape):
             assert max(measured[0], measured[-1]) < 0.04
             expected = np.sqrt(np.maximum(0, 1 - ((y - 0.5) / 0.4) ** 2))
             assert np.mean(np.abs(expected - measured)) < 0.025
+    painted, _, banded = _rollers(shape)
+    for rgb, mask in (painted["top"], painted["right"]):
+        rgb[:, 38:41][mask[:, 38:41]] = [18, 24, 28]
+    round_pair(banded, pair, 32, views=painted)
+    assert not banded.pending["posX"]["cells"]
+    np.testing.assert_allclose(banded.pending["posX"]["rings"], model.pending["posX"]["rings"])
+
+
+def test_an_empty_outline_is_not_a_round_part():
+    views, pair, model = _rollers()
+    views["top"][1][:] = False
     with pytest.raises(UnsupportedShape):
-        _profile(np.zeros_like(views["top"][1]), pair["members"][0])
+        round_pair(model, pair, 32, views=views)
 
 
 def test_camera_alignment_and_caps_survive_cylindrical_unwrap(tmp_path):
@@ -158,21 +169,6 @@ def test_front_registration_needs_a_concentric_edge():
     image[np.abs(distance - 15) < 1.5] = 38
     radial, colour = _frontal_rings((image, mask), 0.2, 0.5, 0.1, 0.2)
     assert radial[colour[:, 0].argmin()] == pytest.approx(15 / 24, abs=0.075)
-
-
-@pytest.mark.parametrize("shape", ["cylinder", "ellipsoid"])
-def test_high_contrast_bands_leave_smooth_profiles_unchanged(shape):
-    result = []
-    for marked in (False, True):
-        views, pair, model = _rollers(shape, marked=marked)
-        if marked:
-            for rgb, mask in (views["top"], views["right"]):
-                rgb[:, 38:41][mask[:, 38:41]] = [18, 24, 28]
-        round_pair(model, pair, 32, views=views)
-        pending = model.pending["posX"]
-        assert not pending["cells"]
-        result.append(pending["rings"])
-    np.testing.assert_allclose(*result)
 
 
 def test_flat_lugs_require_both_a_tangent_and_a_local_material_boundary():

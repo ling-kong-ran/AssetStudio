@@ -13,9 +13,12 @@ from joint_fixtures import box, chest, write_glb
 from PIL import Image
 from test_single_asset import _sheet
 
-from core_daemon import joints, single_asset
+from core_daemon import game_asset, joints, model_library, single_asset
 from core_daemon.api import create_app
+from core_daemon.game_asset import build_game_asset
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.motion_edit import _load_glb
+from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store, file_digest
 
 LID = {"type": "hinge", "axis": "X", "range": [-100, 0], "parent": "Body"}
@@ -27,6 +30,54 @@ def _check(path, declaration, **kw):
 
 def _by_name(block):
     return {r["name"]: r for r in block["joints"]}
+
+
+def _chest_parts():
+    return {"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
+            "Lid": (box((-.3, .3, -.2), (.3, .36, .2)), (0, .3, -.2))}
+
+
+WALL = {"Wall": (box((-.4, .3, -.5), (.4, 1, -.27)), (0, .3, -.4))}
+SPIN_PIVOT = [3.0, -2.0, 4.0]
+SCENES = {
+    "hinge": lambda: ({**_chest_parts(), **WALL}, {"Lid": LID}),
+    "wrong sign": lambda: (_chest_parts(), {"Lid": dict(LID, range=[0, 100])}),
+    # The drawer front stands 1 cm proud, so its sides cross the body's front at rest and keep doing so as it comes
+    # out, until it reaches the stop. Flush, the surfaces would first meet as it leaves, and that counts as a hit.
+    "slide": lambda: ({"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
+                      "Drawer": (box((-.25, .03, -.18), (.25, .12, .21)), (0, .075, .2)),
+                      "Front": (box((-.4, 0, .35), (.4, .3, .5)), (0, 0, .4))},
+                     {"Drawer": {"type": "slide", "axis": "Z", "range": [0, .3]}}),
+    "spin": lambda: ({"Bar": (box((1, -2.125, 3.9), (5, -1.875, 4.1)), SPIN_PIVOT),
+                     "Center": (md.Manifold.cylinder(.8, .08, circular_segments=36, center=True).translate(SPIN_PIVOT),
+                                SPIN_PIVOT),
+                     "Stop": (box((2.9, -.65, 3.9), (3.1, -.35, 4.1)), (3, -.5, 4))},
+                     {"Bar": {"type": "spin", "axis": "Z"}}),
+    "chain": lambda: ({**_chest_parts(),
+                       # The latch straddles the lid and the body at rest and leaves the body as the lid opens.
+                       "Latch": (box((-.04, .28, .18), (.04, .35, .23)), (0, .33, .2)),
+                       "Arm": (md.Manifold.cylinder(.04, .03, circular_segments=24).rotate((-90, 0, 0))
+                               .translate((0, .36, .05)), (0, .38, .05)),
+                       # Only the tip on top of the arm reaches the stop behind the open lid.
+                       "Tip": (box((-.02, .4, .03), (.02, .44, .07)), (0, .42, .05)),
+                       "Stop": (box((-.1, .5, -.4), (.1, .6, -.29)), (0, .55, -.35))},
+                      {"Lid": dict(LID, range=[-90, 0]), "Latch": {"type": "fixed", "parent": "Lid"},
+                       "Arm": {"type": "spin", "axis": "Y", "parent": "Lid"}, "Tip": {"type": "fixed", "parent": "Arm"}}),
+    # The lid carries a pin on its hinge line, through two knuckles beside the body and along the body's top rear
+    # edge: it crosses them at rest and all the way round, and only the wall behind is struck.
+    "seated pin": lambda: ({"Body": (box((-.3, 0, -.2), (.3, .3, .2)) + box((.31, .28, -.22), (.34, .32, -.18))
+                                     + box((-.34, .28, -.22), (-.31, .32, -.18)), (0, 0, 0)),
+                            "Lid": (box((-.3, .3, -.2), (.3, .36, .2)) + md.Manifold.cylinder(
+                                .72, .01, circular_segments=24, center=True).rotate((0, 90, 0)).translate((0, .3, -.2)),
+                                    (0, .3, -.2)),
+                            **WALL},
+                           {"Lid": LID}),
+}
+
+
+def _solve(tmp_path, scene):
+    parts, declared = SCENES[scene]()
+    return _check(write_glb(tmp_path / "scene.glb", parts), declared)
 
 
 def test_hinge_that_opens_clear_and_one_that_turns_into_the_body(tmp_path):
@@ -47,13 +98,8 @@ def test_hinge_that_opens_clear_and_one_that_turns_into_the_body(tmp_path):
 
 
 def test_hinge_that_collides_partway_reports_its_clear_range(tmp_path):
-    glb = chest(tmp_path / "wall.glb")
-    parts = {"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
-             "Lid": (box((-.3, .3, -.2), (.3, .36, .2)), (0, .3, -.2)),
-             # Past upright the lid's top face swings behind the hinge line into this wall.
-             "Wall": (box((-.4, .3, -.5), (.4, 1, -.27)), (0, .3, -.4))}
-    write_glb(glb, parts)
-    block = _check(glb, {"Lid": LID})
+    # Past upright the lid's top face swings behind the hinge line into the wall.
+    block = _solve(tmp_path, "hinge")
     lid = _by_name(block)["Lid"]
     assert not block["ready"] and lid["verified"]
     assert -93 < lid["range"][0] < -89 and lid["range"][1] == 0
@@ -65,45 +111,24 @@ def test_hinge_that_collides_partway_reports_its_clear_range(tmp_path):
 
 
 def test_slide_and_spin(tmp_path):
-    glb = tmp_path / "slide.glb"
-    write_glb(glb, {"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
-                    # The drawer sits inside the solid body: overlap at rest is not a collision.
-                    "Drawer": (box((-.25, .03, -.18), (.25, .12, .2)), (0, .075, .2)),
-                    "Back": (box((-.4, 0, -.5), (.4, .3, -.3)), (0, 0, -.4))})
-    out = _check(glb, {"Drawer": {"type": "slide", "axis": "Z", "range": [0, .3]}})
-    assert out["ready"] and _by_name(out)["Drawer"]["range"] == [0, .3]
-    pushed = _by_name(_check(glb, {"Drawer": {"type": "slide", "axis": "Z", "range": [-.3, 0]}}))["Drawer"]
-    # The drawer's back face reaches the back wall after 0.12 m.
-    assert -.125 < pushed["range"][0] < -.11 and pushed["hits"][0]["with"] == "Back"
-    pivot = [3.0, -2.0, 4.0]
-    spin = tmp_path / "spin.glb"
-    write_glb(spin, {"Bar": (box((1, -2.125, 3.9), (5, -1.875, 4.1)), pivot),
-                     "Center": (md.Manifold.cylinder(.8, .08, circular_segments=36, center=True).translate(pivot),
-                                pivot),
-                     "Stop": (box((2.9, -.65, 3.9), (3.1, -.35, 4.1)), (3, -.5, 4))})
-    turned = _by_name(_check(spin, {"Bar": {"type": "spin", "axis": "Z"}}))["Bar"]
+    clear = _by_name(_check(chest(tmp_path / "chest.glb", extra=True), {
+        # The drawer sits inside the solid body: overlap at rest is not a collision.
+        "Drawer": {"type": "slide", "axis": "Z", "range": [0, .3]}, "Wheel": {"type": "spin", "axis": "X"}}))
+    assert clear["Drawer"]["range"] == [0, .3] and clear["Wheel"]["range"] == [0, 360]
+    assert all(clear[name]["verified"] and clear[name]["hits"] == [] for name in clear)
+    # The drawer front reaches the stop after 0.14 m.
+    drawer = _by_name(_solve(tmp_path, "slide"))["Drawer"]
+    assert .13 < drawer["range"][1] < .145 and drawer["hits"][0]["with"] == "Front"
+    turned = _by_name(_solve(tmp_path, "spin"))["Bar"]
     assert turned["declaredRange"] == [0, 360] and turned["verified"]
     # The axle sits in the bar at rest and keeps doing so; only the stop is struck, first near 90 degrees.
     assert {h["with"] for h in turned["hits"]} == {"Stop"} and 60 < turned["range"][1] < 90
     assert turned["hits"][0]["at"] == 90 and turned["hits"][-1]["at"] == 270
-    wheel = _by_name(_check(chest(tmp_path / "wheel.glb", extra=True), {"Wheel": {"type": "spin", "axis": "X"}}))
-    assert wheel["Wheel"]["range"] == [0, 360] and wheel["Wheel"]["hits"] == [] and wheel["Wheel"]["verified"]
 
 
 def test_parent_chain_moves_children_and_fixed_followers(tmp_path):
-    glb = tmp_path / "chain.glb"
-    write_glb(glb, {"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
-                    "Lid": (box((-.3, .3, -.2), (.3, .36, .2)), (0, .3, -.2)),
-                    # The latch straddles the lid and the body at rest and leaves the body as the lid opens.
-                    "Latch": (box((-.04, .28, .18), (.04, .35, .23)), (0, .33, .2)),
-                    "Arm": (md.Manifold.cylinder(.04, .03, circular_segments=24).rotate((-90, 0, 0))
-                            .translate((0, .36, .05)), (0, .38, .05)),
-                    # Only the tip on top of the arm reaches the stop behind the open lid.
-                    "Tip": (box((-.02, .4, .03), (.02, .44, .07)), (0, .42, .05)),
-                    "Stop": (box((-.1, .5, -.4), (.1, .6, -.29)), (0, .55, -.35))})
-    lid = dict(LID, range=[-90, 0])
-    declared = {"Lid": lid, "Latch": {"type": "fixed", "parent": "Lid"},
-                "Arm": {"type": "spin", "axis": "Y", "parent": "Lid"}, "Tip": {"type": "fixed", "parent": "Arm"}}
+    parts, declared = SCENES["chain"]()
+    glb = write_glb(tmp_path / "chain.glb", parts)
     specs = joints.declare(declared, joints.part_names(glb))
     assert [s["name"] for s in specs][:2] == ["Lid", "Latch"] and specs[-1] == {
         "name": "Tip", "type": "fixed", "parent": "Arm"}
@@ -114,7 +139,7 @@ def test_parent_chain_moves_children_and_fixed_followers(tmp_path):
     assert by["Arm"]["hits"] == [] and by["Arm"]["verified"] and by["Latch"] == {
         "name": "Latch", "type": "fixed", "parent": "Lid"}
     # Without the chain the lid moves alone: it runs into the arm left standing at rest and passes under the stop.
-    struck = {h["with"] for h in _by_name(_check(glb, {"Lid": lid}))["Lid"]["hits"]}
+    struck = {h["with"] for h in _by_name(_check(glb, {"Lid": declared["Lid"]}))["Lid"]["hits"]}
     assert "Arm" in struck and "Stop" not in struck
 
 
@@ -158,47 +183,6 @@ def _opened(parts):
     return out
 
 
-def _chest_parts():
-    return {"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
-            "Lid": (box((-.3, .3, -.2), (.3, .36, .2)), (0, .3, -.2))}
-
-
-WALL = {"Wall": (box((-.4, .3, -.5), (.4, 1, -.27)), (0, .3, -.4))}
-SPIN_PIVOT = [3.0, -2.0, 4.0]
-SCENES = {
-    "hinge": lambda: ({**_chest_parts(), **WALL}, {"Lid": LID}),
-    "wrong sign": lambda: (_chest_parts(), {"Lid": dict(LID, range=[0, 100])}),
-    # The drawer front stands 1 cm proud, so its sides cross the body's front at rest and keep doing so as it comes
-    # out, until it reaches the stop. Flush, the surfaces would first meet as it leaves, and that counts as a hit.
-    "slide": lambda: ({"Body": (box((-.3, 0, -.2), (.3, .3, .2)), (0, 0, 0)),
-                      "Drawer": (box((-.25, .03, -.18), (.25, .12, .21)), (0, .075, .2)),
-                      "Front": (box((-.4, 0, .35), (.4, .3, .5)), (0, 0, .4))},
-                     {"Drawer": {"type": "slide", "axis": "Z", "range": [0, .3]}}),
-    "spin": lambda: ({"Bar": (box((1, -2.125, 3.9), (5, -1.875, 4.1)), SPIN_PIVOT),
-                     "Center": (md.Manifold.cylinder(.8, .08, circular_segments=36, center=True).translate(SPIN_PIVOT),
-                                SPIN_PIVOT),
-                     "Stop": (box((2.9, -.65, 3.9), (3.1, -.35, 4.1)), (3, -.5, 4))},
-                     {"Bar": {"type": "spin", "axis": "Z"}}),
-    "chain": lambda: ({**_chest_parts(),
-                       "Latch": (box((-.04, .28, .18), (.04, .35, .23)), (0, .33, .2)),
-                       "Arm": (md.Manifold.cylinder(.04, .03, circular_segments=24).rotate((-90, 0, 0))
-                               .translate((0, .36, .05)), (0, .38, .05)),
-                       "Tip": (box((-.02, .4, .03), (.02, .44, .07)), (0, .42, .05)),
-                       "Stop": (box((-.1, .5, -.4), (.1, .6, -.29)), (0, .55, -.35))},
-                      {"Lid": dict(LID, range=[-90, 0]), "Latch": {"type": "fixed", "parent": "Lid"},
-                       "Arm": {"type": "spin", "axis": "Y", "parent": "Lid"}, "Tip": {"type": "fixed", "parent": "Arm"}}),
-    # The lid carries a pin on its hinge line, through two knuckles beside the body and along the body's top rear
-    # edge: it crosses them at rest and all the way round, and only the wall behind is struck.
-    "seated pin": lambda: ({"Body": (box((-.3, 0, -.2), (.3, .3, .2)) + box((.31, .28, -.22), (.34, .32, -.18))
-                                     + box((-.34, .28, -.22), (-.31, .32, -.18)), (0, 0, 0)),
-                            "Lid": (box((-.3, .3, -.2), (.3, .36, .2)) + md.Manifold.cylinder(
-                                .72, .01, circular_segments=24, center=True).rotate((0, 90, 0)).translate((0, .3, -.2)),
-                                    (0, .3, -.2)),
-                            **WALL},
-                           {"Lid": LID}),
-}
-
-
 @pytest.mark.parametrize("scene", SCENES)
 def test_surface_sweep_of_opened_fixtures_agrees_with_the_solid_one(tmp_path, scene):
     parts, declared = SCENES[scene]()
@@ -217,19 +201,26 @@ def test_surface_sweep_of_opened_fixtures_agrees_with_the_solid_one(tmp_path, sc
         assert [h["with"] for h in solid["Lid"]["hits"]] == ["Wall"] and -93 < solid["Lid"]["range"][0] < -89
 
 
-@pytest.mark.parametrize("bad", [
-    [], {"Nope": {"type": "spin", "axis": "X"}}, {"Lid": {"type": "twist", "axis": "X"}},
-    {"Lid": {"type": "spin", "axis": "X", "speed": 1}}, {"Lid": {"type": "fixed", "parent": "Body", "axis": "X"}},
-    {"Lid": {"type": "fixed"}}, {"Lid": {"type": "spin", "axis": [0, 0, 0]}}, {"Lid": {"type": "spin", "axis": "W"}},
-    {"Lid": {"type": "spin", "axis": [1, 0]}}, {"Lid": {"type": "spin", "axis": "X", "range": [0, 90]}},
-    {"Lid": {"type": "hinge", "axis": "X"}}, {"Lid": {"type": "hinge", "axis": "X", "range": [10, 20]}},
-    {"Lid": {"type": "hinge", "axis": "X", "range": [0, 0]}}, {"Lid": {"type": "hinge", "axis": "X", "range": [-200, 200]}},
-    {"Lid": {"type": "slide", "axis": "X", "range": [0, True]}}, {"Lid": {"type": "spin", "axis": "X", "parent": "Lid"}},
-    {"Lid": {"type": "spin", "axis": "X", "parent": "Other"}}, {"Lid": {"type": "spin", "axis": "X", "origin": [0, 1]}},
-    {"Lid": {"type": "spin", "axis": "X", "parent": "Body"}, "Body": {"type": "fixed", "parent": "Lid"}},
+@pytest.mark.parametrize("bad, message", [
+    ([], "maps part names"),
+    ({"Nope": {"type": "spin", "axis": "X"}}, "not a part"),
+    ({"Lid": {"type": "twist", "axis": "X"}}, "type is hinge"),
+    ({"Lid": {"type": "spin", "axis": "X", "speed": 1}}, "unknown joint fields"),
+    ({"Lid": {"type": "fixed"}}, "only takes a parent"),
+    ({"Lid": {"type": "fixed", "parent": "Body", "axis": "X"}}, "only takes a parent"),
+    ({"Lid": {"type": "spin", "axis": [0, 0, 0]}}, "not all zero"),
+    ({"Lid": {"type": "spin", "axis": "W"}}, "not all zero"),
+    ({"Lid": {"type": "spin", "axis": "X", "range": [0, 90]}}, "takes no range"),
+    ({"Lid": {"type": "hinge", "axis": "X"}}, "range is"),
+    ({"Lid": {"type": "hinge", "axis": "X", "range": [10, 20]}}, "range is"),
+    ({"Lid": {"type": "hinge", "axis": "X", "range": [-200, 200]}}, "at most 360"),
+    ({"Lid": {"type": "slide", "axis": "X", "range": [0, True]}}, "range is"),
+    ({"Lid": {"type": "spin", "axis": "X", "parent": "Other"}}, "must be another part"),
+    ({"Lid": {"type": "spin", "axis": "X", "origin": [0, 1]}}, "origin is a point"),
+    ({"Lid": {"type": "spin", "axis": "X", "parent": "Body"}, "Body": {"type": "fixed", "parent": "Lid"}}, "form a loop"),
 ])
-def test_declaration_is_validated(bad):
-    with pytest.raises(Problem) as refused:
+def test_declaration_is_validated(bad, message):
+    with pytest.raises(Problem, match=message) as refused:
         joints.declare(bad, ["Body", "Lid"])
     assert refused.value.status == 422
 
@@ -294,7 +285,6 @@ def job(tmp_path, monkeypatch):
         return single_asset.run(store, "asset_preview", key, params, build)
 
     delivered = []
-    from core_daemon import game_asset
     lods = [{"level": 0, "triangles": 24, "target": 24000, "withinBudget": True, "sha256": file_digest(model)}]
     monkeypatch.setattr(game_asset, "build_game_asset", lambda *a, **k: delivered.append(k) or {
         "lods": lods, "path": str(model), "engineBundlePath": "engines.zip", "asset": {"id": "chest"}})
@@ -303,6 +293,15 @@ def job(tmp_path, monkeypatch):
 
 INVENTORY = {"Body": "the box", "Lid": "the slab on top"}
 REVIEW = {"Body": "checked", "Lid": "checked"}
+
+
+def _next_hint(store, key, state):
+    """What the agent is told after the preview that led to `state`."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(single_asset, "run", lambda *a, **k: state)
+        res = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {
+            "action": "asset_preview", "job_id": key, "params": {"joints": {"Lid": LID}}}))
+    return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)["nextHint"]
 
 
 def test_joints_alone_are_checked_again_without_a_build(job):
@@ -319,6 +318,9 @@ def test_joints_alone_are_checked_again_without_a_build(job):
     assert wrong["suggestedStep"] == "declare_joints" and wrong["jointsOnlyRevisions"] == [1]
     assert any("range sign or the pivot is probably wrong" in w for w in row["check"]["warnings"])
     assert not any("articulated" in w for w in row["check"]["warnings"])
+    hint = _next_hint(store, key, wrong)
+    assert hint.startswith("Every other check passes.") and "Lid hits Body" in hint and "costs no preview" in hint
+    assert "Previews left" not in hint
     with pytest.raises(Problem, match=r"Lid hits Body from .* deg.*costs no preview") as refused:
         single_asset.run(store, "asset_deliver", key, {"review": REVIEW})
     assert refused.value.status == 409 and refused.value.extra["joints"]["Lid"]["declaredRange"] == [0, 100]
@@ -326,6 +328,8 @@ def test_joints_alone_are_checked_again_without_a_build(job):
     row = good["revisions"][0]
     assert row["check"]["joints"]["ready"] and good["suggestedStep"] == "review" and len(builds) == 1
     assert not any("hits" in w for w in row["check"]["warnings"])
+    hint = _next_hint(store, key, good)
+    assert "posesPath" in hint and "asset_deliver" in hint
     assert Path(row["check"]["joints"]["posesPath"]).is_file()
     assert store.joints("chest") == json.loads(json.dumps(row["check"]["joints"]["joints"]))
     # The same declaration again is a plain cache hit.
@@ -347,25 +351,6 @@ def test_spent_previews_still_allow_declaring_joints(job):
     fixed = preview(revision=2, joints={"Lid": LID})
     assert fixed["selectedRevision"] == 2 and len(builds) == 4 and fixed["suggestedStep"] == "review_and_deliver"
     assert fixed["revisions"][1]["check"]["joints"]["ready"]
-
-
-def test_hint_tells_an_agent_with_only_joints_failing_to_declare_them(job, monkeypatch):
-    store, key, _, _, _ = job
-    model = store.asset_path("chest")
-    real = single_asset.run
-    monkeypatch.setattr(single_asset, "run", lambda store_, action, job_id, params, build=None: real(
-        store_, action, job_id, params, lambda *a: ({"asset": {"id": "chest"}}, model)))
-    mcp = create_compact_mcp(store)
-
-    def call(params):
-        res = asyncio.run(mcp.call_tool("model_3d", {"action": "asset_preview", "job_id": key, "params": params}))
-        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
-
-    hint = call({"script": "import bpy", "inventory": INVENTORY, "joints": {"Lid": dict(LID, range=[0, 100])}})["nextHint"]
-    assert hint.startswith("Every other check passes.") and "Lid hits Body" in hint and "costs no preview" in hint
-    assert "Previews left" not in hint
-    hint = call({"joints": {"Lid": LID}})["nextHint"]
-    assert "posesPath" in hint and "asset_deliver" in hint
 
 
 def test_user_accepts_colliding_joints_and_the_clear_range_ships(job):
@@ -393,8 +378,6 @@ def test_concept_rows_summarise_joints_and_serve_the_poses(job):
 
 
 def test_asset_joints_routes_mcp_action_and_presets(tmp_path, monkeypatch):
-    from core_daemon import model_library
-
     store = Store(tmp_path / "data")
     asset = store.import_path(chest(tmp_path / "chest.glb"))["id"]
     with TestClient(create_app(store, "test"), client=("127.0.0.1", 5000)) as client:
@@ -420,8 +403,6 @@ def test_asset_joints_routes_mcp_action_and_presets(tmp_path, monkeypatch):
 
 def _offer_preset(monkeypatch, glb, declared, dimensions):
     """Puts a model in the catalogue as `test_chest` for the length of the test, the way the cloud describes one."""
-    from core_daemon.presets import store as preset_store
-
     entry = {"id": "model.test_chest", "slug": "test_chest", "family": "model", "tier": "free", "access": "granted",
              "state": "ready", "i18n": {"zh-CN": {"name": "Chest"}},
              "meta": {"group": "场景类", "storeCategory": "scene_prop", "credit": "Test", "dimensions": dimensions, "joints": declared}}
@@ -441,8 +422,6 @@ def _shell(solid, hidden):
 
 def test_a_preset_of_open_shells_imports_with_exactly_its_declared_joints(tmp_path, monkeypatch):
     """Every kind of joint, a chain and a fixed follower. The parts are open meshes, so the surface sweep checks them."""
-    from core_daemon import model_library
-
     parts = {
         "Base": (_shell(box((-.5, 0, -.3), (.5, .4, .3)), (0, -1, 0)), (0, 0, 0)),
         "Arm": (_shell(box((-.1, .42, -.1), (.1, .5, .6)), (0, 0, -1)), (0, .42, -.1)),
@@ -479,8 +458,6 @@ def test_a_preset_of_open_shells_imports_with_exactly_its_declared_joints(tmp_pa
 def test_resized_presets_carry_their_joints(tmp_path, monkeypatch):
     """A uniform resize moves the hinge line with the model and stretches slides. A non-uniform one keeps turns about
     an axis it scales evenly across and drops the others, which it would shear."""
-    from core_daemon import model_library
-
     parts = {**_chest_parts(), **WALL, "Drawer": (box((-.25, .03, -.18), (.25, .12, .21)), (0, .075, .2)),
              "Knob": (md.Manifold.cylinder(.04, .03, circular_segments=24).rotate((-90, 0, 0)).translate((.2, .36, .1)),
                       (.2, .38, .1))}
@@ -519,9 +496,6 @@ def test_resized_presets_carry_their_joints(tmp_path, monkeypatch):
 
 
 def test_joints_json_is_written_only_for_assets_with_joints(tmp_path):
-    from core_daemon.game_asset import build_game_asset
-    from core_daemon.motion_edit import _load_glb
-
     store = Store(tmp_path / "data")
     asset = store.import_path(chest(tmp_path / "chest.glb", extra=True))["id"]
     plain = build_game_asset(store, asset_id=asset, budget=4000)

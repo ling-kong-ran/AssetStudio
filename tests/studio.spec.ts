@@ -1,7 +1,7 @@
 import { test, type Page } from '@playwright/test'
 import { expect, openDesign, openWorkshop } from './fixtures/vfxWorkshop'
 
-// The VFX workshop's scene: instances of an effect, the time cursor, the moving anchor, saved compositions and the
+// The VFX workshop's scene: instances of an effect, the time cursor, the moving anchor, saved scenes and the
 // narrow layout. The workshop carries no finished effects (they are cloud presets, tests/vfx-cloud-library.spec.ts), so
 // each test starts from one effect opened from a source.json file, "测试护盾", which is also what the library then offers.
 
@@ -20,6 +20,8 @@ async function readItems(page: Page): Promise<Item[]> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('asset-studio.v1.vfx-lab-draft') || '{"items":[]}').items)
 }
 
+/** The name a test saves its scene under. The library outlives a run, so it is another one each time. */
+let saved = ''
 const track = (page: Page, name = '测试护盾') => page.getByRole('button', { name: `选中轨道 ${name}`, exact: true })
 
 /** The workshop with one effect placed (selected, alone in the preview). */
@@ -32,6 +34,7 @@ async function withEffect(page: Page) {
 test.beforeEach(() => {
   // Software WebGL and a lazily loaded workshop: every step can be slow, and the scene never stops drawing.
   test.setTimeout(600_000)
+  saved = `特效试放 ${Date.now()}`
 })
 
 test('拖放在地面落点创建独立实例，修改单条轨道可以撤回', async ({ page }) => {
@@ -87,7 +90,7 @@ test('时间游标可逐帧定位，播放后可以暂停', async ({ page }) => 
   await expect(page.getByRole('button', { name: '播放场景', exact: true })).toBeVisible()
 })
 
-test('特效可吸附移动锚点，逐帧跟随并通过命名组合恢复绑定', async ({ page }) => {
+test('特效可吸附移动锚点，逐帧跟随并通过保存的场景恢复绑定', async ({ page }) => {
   await withEffect(page)
   const stage = page.getByTestId('scene-canvas')
   const anchorToggle = page.getByRole('button', { name: '显示移动锚点' })
@@ -116,15 +119,15 @@ test('特效可吸附移动锚点，逐帧跟随并通过命名组合恢复绑�
   await canvas.click({ position: await screenPoint() })
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('asset-studio.v1.vfx-lab-draft')!).selectedId)).toBe(trail.id)
 
-  await page.getByRole('button', { name: '保存组合', exact: true }).click()
+  await page.getByRole('button', { name: '保存场景', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('组合名称').fill('带轨迹的流光')
-  await dialog.getByRole('button', { name: '保存组合', exact: true }).click()
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
+  await dialog.getByLabel('场景名称').fill(saved)
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: '新建空场景' }).click()
   await expect.poll(() => readItems(page)).toHaveLength(0)
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
-  await dialog.getByRole('button', { name: /^带轨迹的流光/ }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
+  await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
   await expect.poll(() => readItems(page)).toEqual(original)
   await page.reload()
   await openWorkshop(page)
@@ -132,22 +135,22 @@ test('特效可吸附移动锚点，逐帧跟随并通过命名组合恢复绑�
   await expect.poll(() => readItems(page)).toEqual(original)
 })
 
-test('保存组合、另建空场景、刷新和重新载入都能保留独立实例', async ({ page }) => {
+test('保存场景、另建空场景、刷新和重新载入都能保留独立实例', async ({ page }) => {
   await withEffect(page)
   const expectedItems = await readItems(page)
-  await page.getByRole('button', { name: '保存组合', exact: true }).click()
+  await page.getByRole('button', { name: '保存场景', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('组合名称').fill('护盾试放')
-  await dialog.getByRole('button', { name: '保存组合', exact: true }).click()
+  await dialog.getByLabel('场景名称').fill(saved)
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: '新建空场景' }).click()
   await expect(track(page)).toHaveCount(0)
   await page.reload()
   await openWorkshop(page)
   await expect(page.getByText('添加场景实例后，可在此安排播放时间。')).toBeVisible()
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
-  await dialog.getByRole('button', { name: /^护盾试放/ }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
+  await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
   await expect(track(page)).toBeVisible()
   await expect.poll(() => readItems(page)).toEqual(expectedItems)
   await page.reload()
@@ -156,32 +159,28 @@ test('保存组合、另建空场景、刷新和重新载入都能保留独立�
   await expect.poll(() => readItems(page)).toEqual(expectedItems)
 })
 
-test('组合存储空间耗尽时保留表单，重试成功后可载入', async ({ page }) => {
+test('保存失败时保留表单并说明原因，重试成功后可载入', async ({ page }) => {
   await withEffect(page)
-  await page.evaluate(() => {
-    const setItem = Storage.prototype.setItem
-    Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith('asset-studio.v1.composition.')) {
-        Storage.prototype.setItem = setItem
-        throw new DOMException('Test quota exhausted', 'QuotaExceededError')
-      }
-      return setItem.call(this, key, value)
-    }
+  let full = true
+  await page.route('**/__studio/api/scenes', route => {
+    if (!full || route.request().method() !== 'POST') return route.fallback()
+    full = false
+    return route.fulfill({ status: 507, json: { detail: '磁盘空间不足' } })
   })
-  await page.getByRole('button', { name: '保存组合', exact: true }).click()
+  await page.getByRole('button', { name: '保存场景', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('组合名称').fill('存储恢复验证')
-  await dialog.getByRole('button', { name: '保存组合' }).click()
+  await dialog.getByLabel('场景名称').fill(saved)
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('alert')).toContainText(/失败|空间/)
-  await expect(dialog.getByLabel('组合名称')).toHaveValue('存储恢复验证')
-  await dialog.getByRole('button', { name: '保存组合' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('磁盘空间不足')
+  await expect(dialog.getByLabel('场景名称')).toHaveValue(saved)
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
   await dialog.getByRole('button', { name: '新建空场景' }).click()
   await expect(track(page)).toHaveCount(0)
-  await page.getByRole('button', { name: '打开组合', exact: true }).click()
-  await dialog.getByRole('button', { name: /^存储恢复验证/ }).click()
+  await page.getByRole('button', { name: '打开场景', exact: true }).click()
+  await dialog.getByRole('button', { name: new RegExp('^' + saved) }).click()
   await expect(track(page)).toBeVisible()
 })
 

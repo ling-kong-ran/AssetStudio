@@ -35,14 +35,15 @@ from PIL import Image
 
 
 def find_gpu_python() -> str | None:
-    """Return a Python interpreter that has PyTorch, or None.
-
-    Only two sources are used; the product never guesses at other local installations:
-      1. `ASSET_STUDIO_GPU_PYTHON` environment variable (path to a Python with PyTorch)
-      2. The current interpreter, if `torch` is installed in the app's own environment
-    """
+    """The Python named in ASSET_STUDIO_GPU_PYTHON, else this one when it has PyTorch, else None. Other installations are
+    never searched for, and a name that leads nowhere is an error."""
     env_py = os.environ.get("ASSET_STUDIO_GPU_PYTHON", "").strip()
-    if env_py and Path(env_py).is_file():
+    if env_py:
+        if not Path(env_py).is_file():
+            from .i18n import tr  # here, because the passes run in that other Python, which has none of the app's packages
+            from .store import Problem
+
+            raise Problem(422, tr("环境变量 {name} 指向的程序不存在：{path}", name="ASSET_STUDIO_GPU_PYTHON", path=env_py))
         return env_py
     try:
         import torch  # noqa: F401

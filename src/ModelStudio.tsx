@@ -11,7 +11,7 @@ import ModelViewer, { MODEL_VIEWER_FOCAL_MM, type ModelInfo, type ViewerJointApi
 import TryMotionDock, { jointReadout, shortNames, useJointTryout } from "./JointTryout";
 import ModelPresets from "./ModelPresets";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
-import { formatNumber, t, tcName, tRich, useT } from "./i18n";
+import { formatNumber, tcName, tRich, useT } from "./i18n";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
 import { useDeliveredVersions } from "./model/deliveredVersions";
 import { projectDraftKey } from "./projects";
@@ -22,6 +22,7 @@ import {
   downloadGlb,
   errorCode,
   fetchAssetHistory,
+  fetchDeliveries,
   publishAsset,
   type AssetRevision,
   type PublishReceipt,
@@ -37,7 +38,8 @@ import { StatusSlot } from "./shell/StatusLine";
 import EngineDrawer, { useEngineGenerate } from "./model/EngineDrawer";
 import ImportDrawer, { MODEL_IMPORT_ACCEPT, useModelImport } from "./model/ImportDrawer";
 import PartsDrawerBody from "./model/PartsDrawer";
-import ModelInspector, { ENGINE_LABELS, type InspectReport } from "./model/ModelInspector";
+import { ENGINE_LABELS } from "./model/EngineDelivery";
+import ModelInspector, { type InspectReport } from "./model/ModelInspector";
 import { useAutoRig } from "./model/AutoRig";
 import Composer from "./model/Composer";
 import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
@@ -52,35 +54,6 @@ import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
 import { chosenWorkflow, STANDARD_MODEL } from "./workflow/definitions";
 import { runNotice } from "./WorkshopComposer";
 import "./model/model.css";
-
-// Refine and LOD tools of the removed topology/material drawer (commit 030d16f, M8). Their handlers below are
-// kept for the agent pipeline's parameters but have no control in the workshop.
-const REFINE_OPS: Array<{
-  id: string;
-  label: string;
-  mode: "none" | "ratio" | "height" | "levels" | "distance" | "color";
-  defaultVal: string;
-  hint: string;
-}> = [
-  { id: "quad_retopo", get label() { return t("智能四边面重拓扑"); }, mode: "none", defaultVal: "", get hint() { return t("使用上方智能四边面设置"); } },
-  { id: "decimate", get label() { return t("减面重拓扑（按比例）"); }, mode: "ratio", defaultVal: "0.5", get hint() { return t("保留比例 (0.05–1.0)"); } },
-  { id: "normalize", get label() { return t("规范化归底与高度"); }, mode: "height", defaultVal: "1.6", get hint() { return t("目标高度 (m)"); } },
-  { id: "smooth", get label() { return t("几何平滑"); }, mode: "levels", defaultVal: "2", get hint() { return t("顶点平滑迭代次数 (1–10)"); } },
-  { id: "shade_smooth", get label() { return t("平滑着色"); }, mode: "none", defaultVal: "", get hint() { return t("平滑表面法线，保留顶点位置"); } },
-  { id: "subdivide", get label() { return t("网格细分"); }, mode: "levels", defaultVal: "1", get hint() { return t("细分级别 (1–2)"); } },
-  { id: "recalc_normals", get label() { return t("统一法线朝向"); }, mode: "none", defaultVal: "", get hint() { return t("修复翻转法线"); } },
-  { id: "merge_vertices", get label() { return t("合并重合顶点"); }, mode: "distance", defaultVal: "0.001", get hint() { return t("焊接距离 (m)"); } },
-  { id: "smart_uv", get label() { return t("智能 UV 展开"); }, mode: "none", defaultVal: "", get hint() { return t("自动切缝打包"); } },
-  { id: "material_color", get label() { return t("局部/整模材质改色"); }, mode: "color", defaultVal: "", get hint() { return t("目标基色 (#RRGGBB)"); } },
-];
-
-const LOD_PRESETS: Array<{ label: string; tris: number; desc: string }> = [
-  { get label() { return t("30K 影视"); }, tris: 30000, get desc() { return t("高精特写 / 过场"); } },
-  { label: "15K PC", tris: 15000, get desc() { return t("PC 主机主角标准"); } },
-  { get label() { return t("8K 手游"); }, tris: 8000, get desc() { return t("移动端动作游戏"); } },
-  { label: "3K LOD", tris: 3000, get desc() { return t("中远景 / 群怪"); } },
-];
-void LOD_PRESETS;
 
 const monoNum = (text: string) => <span className="num">{text}</span>;
 
@@ -116,29 +89,11 @@ export default function ModelStudio({
   const [compareParent, setCompareParent] = useState(false);
   const [parentPreview, setParentPreview] = useState<{ id: string; bytes: ArrayBuffer } | null>(null);
   const [parentInfo, setParentInfo] = useState<ModelInfo | null>(null);
-  const [op, setOp] = useState("normalize");
-  const [part, setPart] = useState("");
-  const [numVal, setNumVal] = useState("1.6");
-  const [colorVal, setColorVal] = useState("");
-  const [quadFaces, setQuadFaces] = useState("12000");
-  const [quadOptions, setQuadOptions] = useState({
-    faceRetopo: false, bakeMaps: true, transferWeights: true, symmetry: false,
-  });
-  const validQuadFaces = Number.isInteger(Number(quadFaces)) && Number(quadFaces) >= 500 && Number(quadFaces) <= 150000;
-  const [lodBakeMaps, setLodBakeMaps] = useState(true);
-  const [lodBakeRes, setLodBakeRes] = useState("2048");
-  const [lodTargetTris, setLodTargetTris] = useState("15000");
-  const [lodPreserveUv, setLodPreserveUv] = useState(true);
-  const [lodAutoCage, setLodAutoCage] = useState(false);
-  const [lodSharpAngle, setLodSharpAngle] = useState("");
-  const validSharpAngle = !lodSharpAngle || (Number.isFinite(Number(lodSharpAngle))
-    && Number(lodSharpAngle) >= 0 && Number(lodSharpAngle) <= 180);
-  void [setPart, setNumVal, setColorVal, setQuadFaces, setQuadOptions, setLodBakeMaps, setLodBakeRes, setLodTargetTris,
-    setLodPreserveUv, setLodAutoCage, setOp, validSharpAngle];
   const [publishing, setPublishing] = useState<string>("");
   const [receipt, setReceipt] = useState<PublishReceipt | null>(null);
   const { engines, toggleEngine, engineFolders, setEngineFolder, platform: projectPlatform } = useDeliveryPrefs();
-  const deliveredVersions = useDeliveredVersions(prod.selected || null, engines, engineFolders);
+  const deliveredVersions = useDeliveredVersions(
+    prod.selected ? { id: prod.selected, ask: (target, folder) => fetchDeliveries(prod.selected, target, folder) } : null, engines, engineFolders);
   const t = useT();
   const [leftDrawer, setLeftDrawer] = useState<LeftDrawerTab | null>(null);
   const [clickPickMode, setClickPickMode] = useState(false);
@@ -205,20 +160,6 @@ export default function ModelStudio({
   const quickRefInputRef = useRef<HTMLInputElement | null>(null);
   const quickPromptInputRef = useRef<HTMLInputElement | null>(null);
   const quickImport = useRef<HTMLInputElement>(null);
-  const [tunerParams] = useState<Record<string, number>>({
-    scale: 1.0,
-    heightScale: 1.0,
-    widthScale: 1.0,
-    hueShift: 0.0,
-    saturation: 1.0,
-    brightness: 1.0,
-    roughnessDelta: 0.0,
-    metallicDelta: 0.0,
-    normalStrength: 1.0,
-    displaceStrength: 0.0,
-    targetTris: 0,
-  });
-  const [tunerBusy, setTunerBusy] = useState(false);
   const [modelPlaying, setModelPlaying] = useState(true);
   const [viewportSelectedParts, setViewportSelectedParts] = useState<string[]>([]);
   const lastPartAnchorRef = useRef<string | null>(null);
@@ -530,8 +471,6 @@ export default function ModelStudio({
     return () => { alive = false; };
   }, [compareParent, parentId, parentPreview]);
 
-  const currentOp = REFINE_OPS.find((item) => item.id === op) ?? REFINE_OPS[0];
-
   async function handleInspect() {
     if (!prod.selected) return;
     setInspecting(true);
@@ -549,70 +488,6 @@ export default function ModelStudio({
       setInspecting(false);
     }
   }
-
-  function handleRefine(e: React.FormEvent) {
-    e.preventDefault();
-    if (!prod.selected) return;
-    const payload: Record<string, unknown> = { operation: op };
-    if (op === "quad_retopo") {
-      if (!validQuadFaces) return;
-      Object.assign(payload, quadOptions, { targetFaces: Number(quadFaces) });
-    }
-    if (part) payload.part = part;
-    if (currentOp.mode === "color") {
-      if (!colorVal) return;
-      payload.color = colorVal;
-    } else if (currentOp.mode !== "none") {
-      const parsed = Number(numVal);
-      if (Number.isFinite(parsed)) payload[currentOp.mode] = parsed;
-    }
-    void prod.start(
-      t("精修 · {name}", { name: currentOp.label }),
-      "/production/refine/" + encodeURIComponent(prod.selected),
-      jsonPost(payload),
-    );
-  }
-
-  function handleQuickLodDecimate() {
-    if (!prod.selected) return;
-    const parsed = Math.max(100, Math.min(2000000, Math.round(Number(lodTargetTris) || 15000)));
-    const labelK = parsed >= 1000 ? `${(parsed / 1000).toFixed(parsed % 1000 === 0 ? 0 : 1)}K` : String(parsed);
-    void prod.start(
-      t("游戏减面 LOD ({count} 三角面)", { count: labelK }),
-      "/production/refine/" + encodeURIComponent(prod.selected),
-      jsonPost({
-        operation: "decimate",
-        targetTriangles: parsed,
-        preserveUv: lodPreserveUv,
-        bakeMaps: lodBakeMaps,
-        bakeResolution: Number(lodBakeRes),
-        ...(lodBakeMaps && lodAutoCage && { useAutoCage: true }),
-        ...(lodSharpAngle && { sharpAngle: Number(lodSharpAngle) }),
-      }),
-    );
-  }
-
-  async function handleGenerateTunedVariant() {
-    if (!prod.selected || tunerBusy) return;
-    setTunerBusy(true);
-    prod.setError("");
-    try {
-      const res = await apiJson<{ ok: boolean; asset: { id: string; name: string } }>(
-        `/production/models/assets/${encodeURIComponent(prod.selected)}/variant`,
-        jsonPost({ params: tunerParams }),
-      );
-      if (res?.asset?.id) {
-        window.dispatchEvent(new CustomEvent("studio-assets-changed"));
-        await prod.refresh(res.asset.id);
-        prod.setNotice(t("已基于当前模型生成无损调校变体「{name}」", { name: res.asset.name }));
-      }
-    } catch (err) {
-      prod.setError(messageOf(err));
-    } finally {
-      setTunerBusy(false);
-    }
-  }
-  void [handleRefine, handleQuickLodDecimate, handleGenerateTunedVariant];
 
   /** 交付: import the selected model into every chosen engine, one after another. One that fails does not stop the others. */
   async function handleDeliver() {
@@ -744,6 +619,7 @@ export default function ModelStudio({
   const surface = useWorkflowSurface({
     onTouchUp: (r) => setTouchUp({ target: r.runId ? { kind: "run", runId: r.runId, assetId: r.assetId } : { kind: "asset", assetId: r.assetId }, tool: r.tool ?? "part", part: r.part ?? null }),
     domain: "model_3d",
+    starts: startsNew ? "prompt" : "edit",
     parts: viewportSelectedParts,
     snips: viewportSnips.map((s) => s.imageDataUrl),
     note: quickPrompt,

@@ -15,37 +15,41 @@ import threading
 from PIL import Image
 
 from . import agent_cli, live_turns, mcp_scopes
-from .ai import channels, image_channels
+from .ai import agent_pictures, channels, image_channels
 from .i18n import tr
 from .store import Problem
 
 
-def image_route(store, *, allow_agent=True, cli=None):
+def image_route(store, *, cli=None):
+    """Who draws pictures now: the channel of the settings, else "agent", the program `cli` or the selected one, and
+    "default" when no program can be started either. Whether a program is able to draw turns out when it is asked."""
     cfg = channels.get_active_image_config(store)
     if cfg:
         return "google_flow" if cfg["protocol"] == "google_flow" else "image_channel"
-    if allow_agent:
-        try:
-            selected = agent_cli.resolve_cli(store, cli)[0] if cli else agent_cli.resolve_cli(store)[0]
-        except Problem as exc:
-            if exc.code in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
-                selected = None
-            else:
-                raise
-        if selected == "codex":
-            return "codex_image"
-    return "default"
+    return "agent" if _an_agent(store, cli) else "default"
 
 
-def configured_image(store, prompt, refs=(), *, task=None):
-    """One picture from the configured channel, for drawings, drafts and texture layers.
+def _an_agent(store, cli):
+    try:
+        return bool(agent_cli.resolve_cli(store, cli))
+    except Problem as exc:
+        if exc.code in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
+            return False
+        raise
 
-    It is asked for once, at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
+
+def configured_image(store, prompt, refs=(), *, task=None, cli=None, ctx=None):
+    """One picture, for drawings, drafts and texture layers: from the channel of the settings, and without one from the agent
+    program `cli`, by default the selected one (see `ai/agent_pictures.py`). `ctx`: the run or turn it is for.
+
+    A channel is asked once, at the size it is set to. `warning` in the answer: the provider drew it smaller.
     `task` names what the picture is for: asked for it again, Google Flow first looks whether it has finished it by now.
     """
     cfg = channels.get_active_image_config(store)
     if not cfg:
-        raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
+        if not _an_agent(store, cli):
+            raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
+        return agent_pictures.picture(store, prompt, refs, cli=cli, ctx=ctx)
     flow = cfg["protocol"] == "google_flow"
     size = preferred_image_size(cfg)
     try:
@@ -115,30 +119,22 @@ def made(ctx, task):
     return found["value"] if found.get("state") == "done" else None
 
 
-def image(ctx, prompt, refs, task, *, channel=None):
-    """The picture `task`: the finished one when a run goes on, else a new one from `channel`, by default whoever draws now.
+def image(ctx, prompt, refs, task, *, cli=None):
+    """The picture `task`: the finished one when a run goes on, else a new one from whoever draws now (`image_route`).
     In the answer, `channel` is who drew it; `warning`: see `configured_image`."""
     from .references import GENERATED, clean_image
 
     if (finished := made(ctx, task)) is not None:
         return finished
     store = ctx.store
-    channel = channel or image_route(store)
-    if channel == "codex_image":
-        from .flow_media.codex import picture
-        path = picture(ctx, prompt, tuple(refs))
-        result = {"path": str(path), "channel": channel, "media": {"model": "GPT Image", "provider": channel}}
-    elif channel in {"google_flow", "image_channel"}:
-        drawn = configured_image(store, prompt, refs, task=task)
-        target = ctx.new_dir() / "original.png"
-        target.write_bytes(drawn["imageBytes"])
-        sanitized = clean_image(store, target, **GENERATED)
-        target.write_bytes(sanitized.read_bytes())
-        result = {"path": str(target), "channel": "google_flow" if drawn["source"] == "google_flow" else "image_channel",
-                  "warning": drawn.get("warning"),
-                  "media": drawn.get("media") or {"provider": drawn["channelName"], "model": drawn["model"]}}
-    else:
-        raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
+    drawn = configured_image(store, prompt, refs, task=task, cli=cli, ctx=ctx)
+    target = ctx.new_dir() / "original.png"
+    target.write_bytes(drawn["imageBytes"])
+    sanitized = clean_image(store, target, **GENERATED)
+    target.write_bytes(sanitized.read_bytes())
+    result = {"path": str(target), "channel": drawn["source"] if drawn["source"] in ("google_flow", "agent") else "image_channel",
+              "warning": drawn.get("warning"),
+              "media": drawn.get("media") or {"provider": drawn["channelName"], "model": drawn["model"]}}
     ctx.records.once_done(ctx.run_id, "global-image:" + task, result)
     return result
 
@@ -158,6 +154,7 @@ class _Turn:
         self.records = Records(store)
         self.run_id = "media-" + digest
         self.path = store.root / "generated_media" / "agent" / digest
+        self.cancel = live_turns.stop_event(turn_id)
 
     def new_dir(self):
         self.path.mkdir(exist_ok=True, parents=True)
@@ -169,6 +166,9 @@ class _Turn:
 
     def log(self, message):
         live_turns.append_event(self.turn_id, "status", message)
+
+    def spend(self, kind, amount):
+        """A turn has no limit to keep to."""
 
 
 # Activity follows a single local tool call, independent of any graph context.
@@ -210,7 +210,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
             if kind == "video":
                 result = video(store, prompt, seconds=seconds, task=key)
             else:
-                result = image(ctx, prompt, refs, key, channel=image_route(store, cli=turn.get("cli")))
+                result = image(ctx, prompt, refs, key, cli=turn.get("cli"))
         finally:
             active_turn.reset(token)
         details = result["media"]

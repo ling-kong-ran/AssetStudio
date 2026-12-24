@@ -37,6 +37,19 @@ def test_diagonally_touching_holes_no_longer_create_four_way_surface_edges():
     assert abs(result["filledVoxels"] - front.sum()*14) <= 14
 
 
+def test_zero_smoothing_keeps_sharp_corners():
+    square = np.zeros((160, 160), bool)
+    square[30:130, 30:130] = True
+    views = {"top": square, "right": square, "front": square}
+
+    def farthest(sigma):
+        verts = carve_multiview_voxel_mesh(views=views, resolution=48, target_extent=2.0, sdf_smooth_sigma=sigma)["_verts"]
+        return float(np.linalg.norm(verts - (0, 0, 1), axis=1).max())
+
+    # The corners of a 2 m cube lie sqrt(3) = 1.732 from its centre.
+    assert farthest(0.0) > 1.65 and farthest(0.0) > farthest(2.0) + 0.05
+
+
 def test_plan_confirmed_taper_is_round_and_preserves_elevations():
     n = 72
     y, x = np.indices((n, n))

@@ -26,39 +26,38 @@ def _project(store: Store, **settings) -> str:
     return projects.create_project(store, name="Harbour", settings=settings)["id"]
 
 
-def _sound_turn(store: Store) -> None:
-    agent_cli.workshop_turn(store, scope="sfx", prompt="a bell", turn_id="t", context={}, attachments=[],
+def _turn(store: Store, scope: str) -> None:
+    agent_cli.workshop_turn(store, scope=scope, prompt="a bell", turn_id="t", context={}, attachments=[],
                             cancel_event=threading.Event(), work_dir=store.root)
 
 
 def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monkeypatch):
-    sent: list[str] = []
+    sent: list[tuple[str, str]] = []
 
-    def turn(_store, instruction, **_):
-        sent.append(instruction)
+    def turn(_store, instruction, *, scope, **_):
+        sent.append((scope, instruction))
         return {"cli": "claude", "label": "Claude", "reply": "ok", "toolLogs": []}
 
     monkeypatch.setattr(agent_cli, "run_mcp_turn", turn)
-    harbour = _project(store, brief=BRIEF, targetEngine="unity", platform="vr")
-    with projects.use_project(harbour):
-        _sound_turn(store)
+    workshops = list(agent_cli._WORKSHOP_SCOPE_INSTRUCTIONS)
+    with projects.use_project(_project(store, brief=BRIEF, targetEngine="unity", platform="vr")):
+        for scope in workshops:
+            _turn(store, scope)
         chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {})
         system = studio_agent._system_prompt(store, {})
-    for text in (*sent, chat, system):
+    assert [scope for scope, _ in sent] == workshops  # each workshop's turn has that workshop's tools
+    for text in (*(text for _, text in sent), chat, system):
         assert BRIEF in text and "target engine: unity" in text and "target platform: vr" in text
-    assert sent[0].index(BRIEF) < sent[0].index("User request: a bell")
+    for _, text in sent:
+        assert text.index(BRIEF) < text.index("User request: a bell")
 
-    # Another project, and one with nothing filled in, stay as they were.
-    with projects.use_project(_project(store)):
-        _sound_turn(store)
-        assert projects.agent_lines(store) == []
-    assert BRIEF not in sent[1] and "Project settings" not in sent[1]
-
-
-def test_only_the_filled_in_settings_are_named(store: Store):
+    # Another project names only what is filled in there, and nothing at all when nothing is.
     with projects.use_project(_project(store, targetEngine="godot")):
-        lines = projects.agent_lines(store)
-    assert len(lines) == 2 and lines[1].strip() == "target engine: godot"
+        assert [line.strip() for line in projects.agent_lines(store)][1:] == ["target engine: godot"]
+    with projects.use_project(_project(store)):
+        _turn(store, workshops[0])
+        assert projects.agent_lines(store) == []
+    assert BRIEF not in sent[-1][1] and "Project settings" not in sent[-1][1]
 
 
 def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: Store, monkeypatch):

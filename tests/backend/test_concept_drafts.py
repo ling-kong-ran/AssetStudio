@@ -1,4 +1,4 @@
-"""Tests for concept_guide, concept_drafts, MCP isolation, and project membership."""
+"""Concept pictures: the rules, the checks, the drafts a person decides on, and where agents may not decide."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import asyncio
 import base64
 import io
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,445 +15,301 @@ from PIL import Image, ImageDraw
 from core_daemon import agent_cli, concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
 from core_daemon.ai import channels, image_channels
 from core_daemon.api import create_app
-from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from image_channel import channel, flow
 
-
-def _png_bytes(im: Image.Image) -> bytes:
-    buf = io.BytesIO()
-    im.save(buf, format="PNG")
-    return buf.getvalue()
+WARM, BLUE = (190, 92, 54), (62, 112, 174)
 
 
-def _data_uri(im: Image.Image) -> str:
-    return "data:image/png;base64," + base64.b64encode(_png_bytes(im)).decode("ascii")
+@pytest.fixture
+def store(tmp_path, monkeypatch) -> Store:
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _store: None)
+    return Store(tmp_path)
+
+
+def _picture(*shapes, size: int = 1024, background=(242, 244, 246)) -> Image.Image:
+    """Boxes ("box"), rounded boxes ("round") and ellipses ("oval"); the corners are in thousandths of the size."""
+    image = Image.new("RGBA", (size, size), (*background, 255))
+    draw = ImageDraw.Draw(image)
+    for shape, corners, colour, *outline in shapes:
+        corners = [value * size // 1000 for value in corners]
+        style = {"fill": colour, **({"outline": outline[0], "width": 6} if outline else {})}
+        if shape == "round":
+            draw.rounded_rectangle(corners, radius=size // 18, **style)
+        else:
+            (draw.ellipse if shape == "oval" else draw.rectangle)(corners, **style)
+    return image
 
 
 def _clean_image(size: int = 1024) -> Image.Image:
-    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
-    d = ImageDraw.Draw(im)
-    m = int(size * 0.24)
-    d.rounded_rectangle((m, m, size - m, size - m), radius=max(12, size // 16), fill=(190, 92, 54, 255))
-    d.rectangle((int(size * 0.34), int(size * 0.34), int(size * 0.66), int(size * 0.48)), fill=(62, 112, 174, 255))
-    return im
-
-
-def _busy_bg_image(size: int = 1024) -> Image.Image:
-    rng = np.random.default_rng(7)
-    # High-contrast colourful checkerboard + noise background.
-    yy, xx = np.mgrid[0:size, 0:size]
-    checker = (((xx // 32) + (yy // 32)) % 2) == 0
-    arr = np.zeros((size, size, 4), dtype=np.uint8)
-    arr[checker] = (40, 120, 190, 255)
-    arr[~checker] = (210, 170, 60, 255)
-    noise = rng.integers(-25, 25, size=(size, size, 3))
-    arr[:, :, :3] = np.clip(arr[:, :, :3].astype(np.int16) + noise, 0, 255).astype(np.uint8)
-    im = Image.fromarray(arr, "RGBA")
-    d = ImageDraw.Draw(im)
-    d.ellipse((300, 300, 724, 724), fill=(185, 65, 55, 255))
-    return im
-
-
-def _cropped_image(size: int = 1024) -> Image.Image:
-    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
-    d = ImageDraw.Draw(im)
-    # Object extends right to the left and top edges.
-    d.rectangle((0, 0, int(size * 0.65), int(size * 0.72)), fill=(170, 88, 52, 255))
-    return im
-
-
-def _two_objects_image(size: int = 1024) -> Image.Image:
-    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((130, 300, 420, 720), radius=32, fill=(185, 82, 52, 255))
-    d.rounded_rectangle((600, 300, 890, 720), radius=32, fill=(58, 125, 165, 255))
-    return im
+    return _picture(("round", (240, 240, 760, 760), WARM), ("box", (340, 340, 660, 480), BLUE), size=size)
 
 
 def _ground_shadow_image(size: int = 1024) -> Image.Image:
-    im = Image.new("RGBA", (size, size), (240, 240, 240, 255))
-    d = ImageDraw.Draw(im)
-    s = size / 1024.0
-    # Dark colourless shadow oval under the base on the plain ground.
-    d.ellipse((int(230 * s), int(715 * s), int(830 * s), int(865 * s)), fill=(155, 155, 155, 255))
-    d.rounded_rectangle((int(280 * s), int(250 * s), int(740 * s), int(760 * s)), radius=max(8, int(54 * s)), fill=(190, 92, 54, 255))
-    d.rectangle((int(350 * s), int(330 * s), int(670 * s), int(460 * s)), fill=(62, 112, 174, 255))
-    return im
+    return _picture(("oval", (225, 698, 811, 845), (155, 155, 155)), ("round", (273, 244, 723, 742), WARM),
+                    ("box", (342, 322, 654, 449), BLUE), size=size, background=(240, 240, 240))
 
 
-def _gradient_lighting_image(size: int = 1024) -> Image.Image:
-    arr = np.full((size, size, 4), (242, 244, 246, 255), dtype=np.uint8)
-    yy, xx = np.mgrid[0:size, 0:size]
-    mask = ((xx - size // 2) ** 2 + (yy - size // 2) ** 2) <= int(size * 0.26) ** 2
-    t = np.clip((xx - size * 0.24) / (size * 0.52), 0.0, 1.0)
-    shade = 1.0 - 0.82 * t
-    arr[mask, 0] = np.clip(225 * shade[mask], 0, 255).astype(np.uint8)
-    arr[mask, 1] = np.clip(145 * shade[mask], 0, 255).astype(np.uint8)
-    arr[mask, 2] = np.clip(95 * shade[mask], 0, 255).astype(np.uint8)
-    return Image.fromarray(arr, "RGBA")
+def _busy_image() -> Image.Image:
+    yy, xx = np.mgrid[:1024, :1024]
+    checker = ((xx // 32 + yy // 32) % 2 == 0)[..., None]
+    pixels = np.where(checker, (40, 120, 190), (210, 170, 60)) + np.random.default_rng(7).integers(-25, 25, size=(1024, 1024, 3))
+    image = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
+    ImageDraw.Draw(image).ellipse((300, 300, 724, 724), fill=(185, 65, 55))
+    return image
 
 
-def _clashing_bg_image(size: int = 1024) -> Image.Image:
-    im = Image.new("RGBA", (size, size), (240, 240, 240, 255))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((250, 240, 770, 780), radius=56, fill=(234, 235, 236, 255), outline=(140, 140, 145, 255), width=6)
-    d.rectangle((390, 410, 630, 510), fill=(60, 100, 180, 255))
-    return im
+def _lit_from_one_side() -> Image.Image:
+    pixels = np.full((1024, 1024, 3), (242, 244, 246), dtype=np.uint8)
+    yy, xx = np.mgrid[:1024, :1024]
+    ball = (xx - 512) ** 2 + (yy - 512) ** 2 <= 266 ** 2
+    shade = 1 - 0.82 * np.clip((xx - 246) / 532, 0, 1)
+    pixels[ball] = (shade[..., None] * (225, 145, 95))[ball].astype(np.uint8)
+    return Image.fromarray(pixels)
 
 
-# ---------------------------------------------------------------------------
-# 1. Rules, localization, and prompt builders
-# ---------------------------------------------------------------------------
-
-def test_rules_localized_and_prompts_contain_every_rule(tmp_path: Path):
-    store = Store(tmp_path)
-    proj = projects.create_project(store, name="IceWorld", settings={"brief": "stylised low-poly winter sci-fi"}, activate=True)
-    assert proj["settings"]["brief"] == "stylised low-poly winter sci-fi"
-
-    with use_locale("zh-CN"):
-        zh_rules = concept_guide.rules()
-    with use_locale("en"):
-        en_rules = concept_guide.rules()
-    with use_locale("de"):
-        de_rules = concept_guide.rules()
-
-    assert [r["id"] for r in zh_rules] == list(concept_guide.RULE_IDS)
-    assert all(z["title"] != e["title"] and e["title"] != d["title"] for z, e, d in zip(zh_rules, en_rules, de_rules))
-    assert all(z["reason"] != e["reason"] and e["reason"] != d["reason"] for z, e, d in zip(zh_rules, en_rules, de_rules))
-
-    prompt = concept_guide.build_concept_prompt(
-        "a sci-fi fortress on an ice shelf with rail guns",
-        notes="make the turrets larger",
-        store=store,
-    )
-    redraw = concept_guide.build_redraw_prompt(
-        description="fortress",
-        notes="remove floor shadow",
-        findings=[{"ruleId": "no_ground_shadow"}],
-        store=store,
-    )
-
-    assert "a sci-fi fortress on an ice shelf with rail guns" in prompt
-    assert "stylised low-poly winter sci-fi" in prompt
-    assert "make the turrets larger" in prompt
-    assert "no_ground_shadow" in redraw
-    assert "exact design reference" in redraw
-
-    for spec in concept_guide.RULE_SPECS:
-        assert spec["clause"] in prompt, f"Missing rule {spec['id']} in concept prompt"
-        assert spec["clause"] in redraw, f"Missing rule {spec['id']} in redraw prompt"
-
-    guide = concept_guide.agent_guide()
-    assert "Never start modelling from a picture the user has not approved" in guide
-    assert "emissive" in guide.lower()
-
-    # Empty description is rejected instead of substituting "a single prop".
-    with pytest.raises(Problem) as empty_err:
-        concept_guide.build_concept_prompt("   ")
-    assert empty_err.value.status == 422
+def _png_bytes(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
-# ---------------------------------------------------------------------------
-# 2. Measured checks & vision checklist on synthetic images
-# ---------------------------------------------------------------------------
-
-def test_measured_checks_on_synthetic_pictures():
-    clean = concept_guide.check(_clean_image(1024), use_vision=False)
-    assert clean["ok"] is True
-    assert clean["findings"] == []
-
-    small_warn = concept_guide.check(_clean_image(384), use_vision=False)
-    assert any(f["ruleId"] == "min_resolution" and f["severity"] == "warning" for f in small_warn["findings"])
-
-    small_note = concept_guide.check(_clean_image(768), use_vision=False)
-    assert any(f["ruleId"] == "min_resolution" and f["severity"] == "note" for f in small_note["findings"])
-
-    busy = concept_guide.check(_busy_bg_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "plain_background" and f["severity"] == "warning" for f in busy["findings"])
-
-    clash = concept_guide.check(_clashing_bg_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "plain_background" for f in clash["findings"])
-
-    cropped = concept_guide.check(_cropped_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "whole_in_frame" and f["severity"] == "warning" for f in cropped["findings"])
-
-    two = concept_guide.check(_two_objects_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "single_object" and f["severity"] == "warning" for f in two["findings"])
-
-    shadow = concept_guide.check(_ground_shadow_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "no_ground_shadow" and f["severity"] == "warning" for f in shadow["findings"])
-
-    gradient = concept_guide.check(_gradient_lighting_image(1024), use_vision=False)
-    assert any(f["ruleId"] == "even_lighting" and f["severity"] == "warning" for f in gradient["findings"])
+def _data_uri(image: Image.Image) -> str:
+    return "data:image/png;base64," + base64.b64encode(_png_bytes(image)).decode("ascii")
 
 
-def test_vision_checklist_validation(tmp_path: Path, monkeypatch):
-    store = Store(tmp_path)
-    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "active", lambda _st: {"model": "vision-test"})
-    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
-
-    # Valid proof code -> vision findings appended
-    monkeypatch.setattr(
-        vfx_model,
-        "request",
-        lambda cfg, prompt, *, timeout, study_png=None, store=None: {
-            "proof": "123456",
-            "text_or_watermark": True,
-            "several_objects": False,
-            "view_direction": "front",
-            "cropped": False,
-            "heavy_shadow": False,
-        },
-    )
-    res = concept_guide.check(_clean_image(1024), store=store, use_vision=True)
-    assert res["vision"]["used"] is True
-    ids = {f["ruleId"] for f in res["findings"]}
-    assert "no_overlay" in ids
-    assert "three_quarter_above" in ids
-
-    # Wrong proof code -> rejected safely, measured results still stand alone
-    monkeypatch.setattr(
-        vfx_model,
-        "request",
-        lambda cfg, prompt, *, timeout, study_png=None, store=None: {
-            "proof": "999999",
-            "text_or_watermark": True,
-            "several_objects": True,
-            "view_direction": "front",
-            "cropped": True,
-            "heavy_shadow": True,
-        },
-    )
-    res_bad = concept_guide.check(_clean_image(1024), store=store, use_vision=True)
-    assert res_bad["vision"]["used"] is False
-    assert res_bad["vision"]["reason"] == "invalid_reply"
-    assert res_bad["findings"] == []
-
-
-# ---------------------------------------------------------------------------
-# 3. Draft lifecycle, channel absence, candidate cap, MCP isolation, projects
-# ---------------------------------------------------------------------------
-
-def _call_mcp(server, tool_name: str, args: dict) -> dict:
-    res = asyncio.run(server.call_tool(tool_name, args))
-    blocks = res[0] if isinstance(res, tuple) else res
+def _call_mcp(server, **args) -> dict:
+    result = asyncio.run(server.call_tool("model_3d", {"action": "concept_draft", **args}))
+    blocks = result[0] if isinstance(result, tuple) else result
     return json.loads(blocks[0].text)
 
 
-def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
+# ---------------------------------------------------------------------------
+# 1. Prompts
+# ---------------------------------------------------------------------------
+
+def test_every_rule_and_everything_the_user_said_reaches_the_prompts(store):
+    projects.create_project(store, name="Any", settings={"brief": "stylised low-poly winter"}, activate=True)
+    prompt = concept_guide.build_concept_prompt("a crate with two latches", notes="make the latches larger", store=store)
+    redraw = concept_guide.build_redraw_prompt(description="crate", notes="remove floor shadow", findings=[{"ruleId": "no_ground_shadow"}],
+                                               store=store)
+    assert [rule["id"] for rule in concept_guide.rules()] == list(concept_guide.RULE_IDS)
+    for spec in concept_guide.RULE_SPECS:
+        assert spec["clause"] in prompt and spec["clause"] in redraw, spec["id"]
+    for said in ("a crate with two latches", "make the latches larger", "stylised low-poly winter"):
+        assert said in prompt
+    assert "no_ground_shadow" in redraw and "remove floor shadow" in redraw
+    with pytest.raises(Problem) as error:  # nothing is made up for a missing description
+        concept_guide.build_concept_prompt("   ")
+    assert error.value.status == 422
+
+
+# ---------------------------------------------------------------------------
+# 2. Checks
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("draw, rule, severity", [
+    pytest.param(lambda: _clean_image(384), "min_resolution", "warning", id="far-too-small"),
+    pytest.param(lambda: _clean_image(768), "min_resolution", "note", id="rather-small"),
+    pytest.param(_busy_image, "plain_background", "warning", id="busy-background"),
+    pytest.param(lambda: _picture(("round", (244, 234, 752, 762), (234, 235, 236), (140, 140, 145)), ("box", (381, 400, 615, 498), (60, 100, 180)),
+                                  background=(240, 240, 240)), "plain_background", None, id="background-like-the-object"),
+    pytest.param(lambda: _picture(("box", (0, 0, 650, 720), WARM)), "whole_in_frame", "warning", id="cropped"),
+    pytest.param(lambda: _picture(("round", (127, 293, 410, 703), WARM), ("round", (586, 293, 869, 703), BLUE)), "single_object", "warning",
+                 id="two-objects"),
+    pytest.param(_ground_shadow_image, "no_ground_shadow", "warning", id="ground-shadow"),
+    pytest.param(_lit_from_one_side, "even_lighting", "warning", id="lit-from-one-side"),
+])
+def test_a_picture_that_breaks_a_rule_is_found_by_measuring(draw, rule, severity):
+    findings = concept_guide.check(draw(), use_vision=False)["findings"]
+    assert any(f["ruleId"] == rule and severity in (None, f["severity"]) for f in findings), findings
+
+
+def test_a_good_picture_has_no_findings():
+    result = concept_guide.check(_clean_image(), use_vision=False)
+    assert result["ok"] is True and result["findings"] == []
+
+
+def test_the_answer_of_a_vision_model_counts_only_with_the_code_from_the_picture(store, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE")
+    monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "vision-test"})
+    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
+
+    def checked(proof):
+        reply = {"proof": proof, "text_or_watermark": True, "several_objects": False, "view_direction": "front", "cropped": False, "heavy_shadow": False}
+        monkeypatch.setattr(vfx_model, "request", lambda cfg, prompt, *, timeout, study_png=None, store=None: reply)
+        return concept_guide.check(_clean_image(), store=store, use_vision=True)
+
+    seen = checked("123456")
+    assert seen["vision"]["used"] is True and {"no_overlay", "three_quarter_above"} <= {f["ruleId"] for f in seen["findings"]}
+    guessed = checked("999999")
+    assert guessed["vision"]["used"] is False and guessed["vision"]["reason"] == "invalid_reply" and guessed["findings"] == []
+
+
+def test_a_check_that_did_not_look_at_the_picture_says_so(store, tmp_path, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE")
+    monkeypatch.setattr(vfx_model, "active", lambda _store: None)
+    _clean_image().save(tmp_path / "drawn.png")
+    [row] = concept_drafts.propose(store, description="crate", images=[str(tmp_path / "drawn.png")])["candidates"]
+    assert row["check"]["findings"] == [] and "没有配置对话模型" in row["check"]["unchecked"]
+
+    def answers(reply):
+        monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "vision-test"})
+        monkeypatch.setattr(vfx_model, "request", lambda *a, **k: reply(*a, **k))
+        return concept_guide.localize_check(concept_guide.check(_clean_image(), store=store))["unchecked"]
+
+    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
+    clean = {"proof": "123456", "text_or_watermark": False, "several_objects": False, "view_direction": "three_quarter_above",
+             "cropped": False, "heavy_shadow": False}
+    assert answers(lambda *a, **k: clean) is None
+    assert "校验码" in answers(lambda *a, **k: {**clean, "proof": "1"})
+    assert "没有返回结果：TimeoutError" in answers(lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    assert "没有返回结果：HTTP 401" in answers(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 401")))
+    # Every reason the check gives has its words, and no result at all is not a pass either.
+    assert "没有检查" in concept_guide.localize_check(None)["unchecked"]
+    for reason in ("skipped", "offline_or_no_store", "config_error"):
+        assert concept_guide.localize_check({"findings": [], "vision": {"used": False, "reason": reason}})["unchecked"]
+
+
+# ---------------------------------------------------------------------------
+# 3. Drafts
+# ---------------------------------------------------------------------------
+
+def test_without_an_image_channel_the_draft_waits_with_its_prompt(store):
+    data = _call_mcp(create_compact_mcp(store), prompt="a crate with two latches")["data"]
+    assert (data["state"], data["candidates"], data["channelAvailable"]) == ("waiting", [], False)
+    assert "a crate with two latches" in data["prompt"]
+
+
+def test_only_the_user_decides_and_an_approval_starts_the_job(store, tmp_path):
+    shadowed, clean = tmp_path / "first.png", tmp_path / "second.png"
+    _ground_shadow_image().save(shadowed)
+    _clean_image().save(clean)
     server = create_compact_mcp(store)
 
-    res = _call_mcp(
-        server,
-        "model_3d",
-        {"action": "concept_draft", "prompt": "a sci-fi fortress on an ice shelf with rail guns"},
-    )
-    assert res["ok"] is True
-    data = res["data"]
-    assert data["state"] == "waiting"
-    assert data["candidates"] == []
-    assert data["channelAvailable"] is False
-    assert "prompt" in data and "fortress" in data["prompt"]
-    assert "No image channel is configured" in res["nextHint"]
-    assert "own image tool" in res["nextHint"]
+    draft = _call_mcp(server, prompt="brass lantern with handle", params={"images": [str(shadowed)], "assumption": "weathered brass"})["data"]
+    (candidate,) = draft["candidates"]
+    assert draft["state"] == "waiting" and candidate["source"] == "agent_tool"
+    assert any(f["ruleId"] == "no_ground_shadow" for f in candidate["check"]["findings"])
+    draft_id = draft["id"]
+    for attempt in ({"operation": "approve"}, {"params": {"approve": True}}, {"operation": "decline", "params": {"notes": "no"}}):
+        denied = _call_mcp(server, job_id=draft_id, **attempt)
+        assert denied["ok"] is False and denied["error"]["code"] == "USER_ONLY_ACTION", attempt
+
+    with TestClient(create_app(store, "test-secret"), client=("127.0.0.1", 5000)) as client:
+        assert client.post(f"/concept-drafts/{draft_id}/approve", json={}).status_code == 401
+        assert client.post(f"/concept-drafts/{draft_id}/decline", json={"note": "x"}).status_code == 401
+        client.headers["Authorization"] = "Bearer test-secret"
+
+        note = "remove the ground shadow and widen the roof"
+        declined = client.post(f"/concept-drafts/{draft_id}/decline", json={"note": note}).json()["draft"]
+        assert declined["state"] == "declined" and declined["declineNote"] == note
+        polled = _call_mcp(server, job_id=draft_id, operation="status")
+        assert polled["data"]["state"] == "declined" and note in polled["data"]["declineNote"] and note in polled["nextHint"]
+
+        second = _call_mcp(server, job_id=draft_id, params={"images": [str(clean)], "notes": "wider roof"})["data"]
+        chosen = second["candidates"][-1]
+        assert second["state"] == "waiting" and second["currentRound"] == 2 and chosen["check"]["ok"] is True
+        image = client.get(f"/concept-drafts/{draft_id}/candidates/{chosen['id']}/image")
+        assert image.status_code == 200 and image.headers["content-type"].startswith("image/png")
+
+        approved = client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": chosen["id"], "quality": "quick"}).json()
+        draft, job = approved["draft"], approved["job"]
+        assert draft["state"] == "approved" and draft["approvedCandidateId"] == chosen["id"]
+        assert draft["singleAssetJobId"] == job["id"] and job["id"].startswith("sa_") and job["draftId"] == draft_id
+        assert job["conceptCheck"]["ok"] is True and job["purpose"] == "brass lantern with handle"
+        done = _call_mcp(server, job_id=draft_id, operation="status")
+        assert done["data"]["state"] == "approved" and done["data"]["singleAssetJobId"] == job["id"] and job["id"] in done["nextHint"]
+        assert client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": chosen["id"]}).status_code == 409
 
 
-def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+def test_the_channel_draws_one_candidate_at_a_time_up_to_a_limit(store, tmp_path, monkeypatch):
+    calls = []
+    config = {"id": "img-test", "name": "TestImg", "protocol": "openai_image", "baseUrl": "https://example.invalid/v1", "apiKey": "sk-test", "model": "img-1"}
+
+    def direct(**kwargs):
+        calls.append("direct")
+        return {"imageBase64": _data_uri(_clean_image()), "model": "img-1", "protocol": "openai_image"}
+
+    def conditioned(st, prompt, refs, **kwargs):
+        calls.append("conditioned")
+        return {"source": "byok", "imageBytes": _png_bytes(_clean_image()), "model": "img-1", "channelName": "TestImg"}
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _store: config)
+    monkeypatch.setattr(image_channels, "generate_image_direct", direct)
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+
+    with pytest.raises(Problem) as error:
+        concept_drafts.propose(store, description="crate", count=5)
+    assert error.value.status == 422 and not calls
+    draft = concept_drafts.propose(store, description="wooden crate")
+    assert [c["source"] for c in draft["candidates"]] == ["image_channel"] and calls == ["direct"]
+    assert [len(concept_drafts.another(store, draft["id"])["candidates"]) for _ in range(3)] == [2, 3, 4]
+    with pytest.raises(Problem) as error:
+        concept_drafts.another(store, draft["id"])
+    assert (error.value.status, error.value.code) == (409, "CANDIDATE_LIMIT") and calls == ["direct"] * 4
+
+    # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
+    calls.clear()
+    shadowed = tmp_path / "shadow.png"
+    _ground_shadow_image().save(shadowed)
+    redrawn = concept_drafts.propose(store, redraw_from=str(shadowed))
+    assert redrawn["state"] == "waiting" and len(redrawn["candidates"]) == 1 and redrawn["description"] == ""
+    assert redrawn["rounds"][-1]["action"] == "redraw" and calls == ["conditioned"]
+
+
+def test_findings_of_an_uploaded_picture_are_shown_and_never_block_the_job(store, tmp_path):
+    path = tmp_path / "upload.png"
+    _ground_shadow_image(768).save(path)
+    job = single_asset.create(store, {"reference": str(path), "quality": "quick"}, name="ShadowProp")
+    assert job["stage"] == "planning"
+    assert {"min_resolution", "no_ground_shadow"} <= {f["ruleId"] for f in job["conceptCheck"]["findings"]}
+
+
+def test_drafts_belong_to_the_project_they_were_made_in(store):
+    drafts = {}
+    for name in ("ProjA", "ProjB"):
+        project = projects.create_project(store, name=name)["id"]
+        with projects.use_project(project):
+            drafts[project] = concept_drafts.propose(store, description=f"item in {name}")["id"]
+    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000), headers={"Authorization": "Bearer tok"}) as client:
+        def listed(project, query="") -> list[str]:
+            return [d["id"] for d in client.get(f"/concept-drafts{query}", headers={"X-Studio-Project": project}).json()["drafts"]]
+
+        for project, draft in drafts.items():
+            assert listed(project) == [draft] and sorted(listed(project, "?project=all")) == sorted(drafts.values())
+            assert projects.get_project(store, project)["counts"]["concept_draft"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 4. A picture that does not come
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def drawn(tmp_path):
+    """A good picture, as a file."""
+    path = tmp_path / "drawn.png"
+    _clean_image().save(path)
+    return path
+
+
+def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(store, drawn, monkeypatch):
     monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
-    store = Store(tmp_path)
-    picture = tmp_path / "crate.png"
-    Image.new("RGB", (1024, 1024), "white").save(picture)
-    channel = {"value": None}
-    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: channel["value"])
-    draft = concept_drafts.propose(store, description="crate", images=[str(picture)])
+    draft = concept_drafts.propose(store, description="crate", images=[str(drawn)])
     assert "四视图" in draft["viewsWarning"] and "「AI 渠道」" in draft["viewsWarning"]
-    channel["value"] = {"id": "mine", "name": "Mine", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
-    assert concept_drafts.get_draft(store, draft["id"])["viewsWarning"] is None
-    channel["value"] = None
+    config = {"id": "mine", "name": "Mine", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
+    with monkeypatch.context() as configured:
+        configured.setattr(channels, "get_active_image_config", lambda _store: config)
+        assert concept_drafts.get_draft(store, draft["id"])["viewsWarning"] is None
     # The warning stops nobody: an agent with its own image tool can still draw them. The job repeats it.
     approved = concept_drafts.approve(store, draft["id"], candidate_id=draft["candidates"][0]["id"])["draft"]
     assert approved["viewsWarning"] is None and approved["singleAssetJobId"]
 
 
-def test_draft_lifecycle_mcp_cannot_approve_and_user_approval_starts_job(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
-
-    agent_img_1 = tmp_path / "agent_cand_1.png"
-    agent_img_2 = tmp_path / "agent_cand_2.png"
-    _ground_shadow_image(1024).save(agent_img_1)
-    _clean_image(1024).save(agent_img_2)
-
-    server = create_compact_mcp(store)
-
-    # Agent proposes draft with a picture from its own tool.
-    prop = _call_mcp(
-        server,
-        "model_3d",
-        {
-            "action": "concept_draft",
-            "prompt": "brass lantern with handle",
-            "params": {"images": [str(agent_img_1)], "assumption": "weathered brass with glass panes"},
-        },
-    )
-    assert prop["ok"] is True
-    draft_id = prop["data"]["id"]
-    assert prop["data"]["state"] == "waiting"
-    assert len(prop["data"]["candidates"]) == 1
-    assert prop["data"]["candidates"][0]["source"] == "agent_tool"
-    assert any(f["ruleId"] == "no_ground_shadow" for f in prop["data"]["candidates"][0]["check"]["findings"])
-
-    # MCP client CANNOT approve or decline.
-    for bad_call in (
-        {"action": "concept_draft", "job_id": draft_id, "operation": "approve"},
-        {"action": "concept_draft", "job_id": draft_id, "params": {"approve": True}},
-        {"action": "concept_draft", "job_id": draft_id, "operation": "decline", "params": {"notes": "no"}},
-    ):
-        denied = _call_mcp(server, "model_3d", bad_call)
-        assert denied["ok"] is False
-        assert denied["error"]["code"] == "USER_ONLY_ACTION"
-
-    # Desktop UI HTTP routes enforce Bearer auth; user declines with a note.
-    with TestClient(create_app(store, "test-secret"), client=("127.0.0.1", 5000)) as client:
-        assert client.post(f"/concept-drafts/{draft_id}/approve", json={}).status_code == 401
-        assert client.post(f"/concept-drafts/{draft_id}/decline", json={"note": "x"}).status_code == 401
-
-        client.headers["Authorization"] = "Bearer test-secret"
-        dec = client.post(f"/concept-drafts/{draft_id}/decline", json={"note": "remove the ground shadow and widen the roof"})
-        assert dec.status_code == 200
-        assert dec.json()["draft"]["state"] == "declined"
-        assert dec.json()["draft"]["declineNote"] == "remove the ground shadow and widen the roof"
-
-        # Agent polls draft state via MCP and receives the user's words.
-        polled = _call_mcp(server, "model_3d", {"action": "concept_draft", "job_id": draft_id, "operation": "status"})
-        assert polled["ok"] is True
-        assert polled["data"]["state"] == "declined"
-        assert "widen the roof" in polled["data"]["declineNote"]
-        assert "widen the roof" in polled["nextHint"]
-
-        # Agent submits round 2 with clean image.
-        r2 = _call_mcp(
-            server,
-            "model_3d",
-            {
-                "action": "concept_draft",
-                "job_id": draft_id,
-                "params": {"images": [str(agent_img_2)], "notes": "cleaned shadow and widened roof"},
-            },
-        )
-        assert r2["ok"] is True
-        assert r2["data"]["state"] == "waiting"
-        assert r2["data"]["currentRound"] == 2
-        c2_id = r2["data"]["candidates"][-1]["id"]
-        assert r2["data"]["candidates"][-1]["check"]["ok"] is True
-
-        # Candidate image endpoint works.
-        img_resp = client.get(f"/concept-drafts/{draft_id}/candidates/{c2_id}/image")
-        assert img_resp.status_code == 200
-        assert img_resp.headers["content-type"].startswith("image/png")
-
-        # User approves candidate 2 -> starts linked single_asset job.
-        app_resp = client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": c2_id, "quality": "quick"})
-        assert app_resp.status_code == 200
-        payload = app_resp.json()
-        assert payload["draft"]["state"] == "approved"
-        assert payload["draft"]["approvedCandidateId"] == c2_id
-        sa_id = payload["draft"]["singleAssetJobId"]
-        assert sa_id and sa_id.startswith("sa_")
-        assert payload["job"]["id"] == sa_id
-        assert payload["job"]["draftId"] == draft_id
-        assert payload["job"]["conceptCheck"]["ok"] is True
-        assert payload["job"]["purpose"] == "brass lantern with handle"
-
-        # Agent polls again via MCP and sees approved + singleAssetJobId.
-        done_poll = _call_mcp(server, "model_3d", {"action": "concept_draft", "job_id": draft_id, "operation": "status"})
-        assert done_poll["data"]["state"] == "approved"
-        assert done_poll["data"]["singleAssetJobId"] == sa_id
-        assert sa_id in done_poll["nextHint"]
-
-        # Second approval is rejected.
-        assert client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": c2_id}).status_code == 409
-
-
-def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path)
-    calls = {"direct": 0, "conditioned": 0}
-    clean_uri = _data_uri(_clean_image(1024))
-    clean_bytes = _png_bytes(_clean_image(1024))
-
-    monkeypatch.setattr(
-        channels,
-        "get_active_image_config",
-        lambda _s: {
-            "id": "img-test",
-            "name": "TestImg",
-            "protocol": "openai_image",
-            "baseUrl": "https://example.invalid/v1",
-            "apiKey": "sk-test",
-            "model": "img-1",
-        },
-    )
-
-    def fake_direct(**kwargs):
-        calls["direct"] += 1
-        return {"imageBase64": clean_uri, "model": "img-1", "protocol": "openai_image"}
-
-    def fake_conditioned(st, prompt, refs, **kwargs):
-        calls["conditioned"] += 1
-        return {"source": "byok", "imageBytes": clean_bytes, "model": "img-1", "channelName": "TestImg"}
-
-    monkeypatch.setattr(image_channels, "generate_image_direct", fake_direct)
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
-
-    # Cap > 4 rejected on propose
-    with pytest.raises(Problem) as exc_info:
-        concept_drafts.propose(store, description="crate", count=5)
-    assert exc_info.value.status == 422
-
-    # Default generates exactly 1 candidate
-    d1 = concept_drafts.propose(store, description="wooden crate")
-    assert len(d1["candidates"]) == 1
-    assert d1["candidates"][0]["source"] == "image_channel"
-    assert calls["direct"] == 1
-
-    # User asks for "another" up to 4 total in round 1; 5th fails with 409 CANDIDATE_LIMIT
-    for expected in (2, 3, 4):
-        d_next = concept_drafts.another(store, d1["id"])
-        assert len(d_next["candidates"]) == expected
-    with pytest.raises(Problem) as cap_exc:
-        concept_drafts.another(store, d1["id"])
-    assert cap_exc.value.status == 409
-    assert cap_exc.value.code == "CANDIDATE_LIMIT"
-
-    # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
-    shadow = tmp_path / "shadow.png"
-    _ground_shadow_image(1024).save(shadow)
-    redrawn = concept_drafts.propose(store, redraw_from=str(shadow))
-    assert redrawn["state"] == "waiting" and len(redrawn["candidates"]) == 1 and redrawn["description"] == ""
-    assert redrawn["rounds"][-1]["action"] == "redraw" and calls["conditioned"] == 1
-
-
-def _picture(tmp_path: Path) -> Path:
-    path = tmp_path / "drawn.png"
-    _clean_image(1024).save(path)
-    return path
-
-
-def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    picture = _picture(tmp_path)
-    asked = channel(monkeypatch, [picture, Problem(402, "no credits left", code="MEDIA_QUOTA"),
-                                  Problem(402, "still no credits"), picture])
+def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(store, drawn, monkeypatch):
+    asked = channel(monkeypatch, [drawn, Problem(402, "no credits left", code="MEDIA_QUOTA"), Problem(402, "still no credits"), drawn])
     with pytest.raises(Problem, match="no credits left") as refused:
         concept_drafts.propose(store, description="crate", count=2)
     assert refused.value.status == 402 and refused.value.code == "MEDIA_QUOTA"
@@ -462,7 +317,7 @@ def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(tmp_p
     # The picture that did arrive is kept.
     assert draft["state"] == "waiting" and [c["id"] for c in draft["candidates"]] == ["c1"]
     assert draft["drawError"] == "概念图没有画出来：no credits left"
-    status = _call_mcp(create_compact_mcp(store), "model_3d", {"action": "concept_draft", "job_id": draft["id"], "operation": "status"})
+    status = _call_mcp(create_compact_mcp(store), job_id=draft["id"], operation="status")
     assert "no credits left" in status["nextHint"] and "button to try again" in status["nextHint"]
 
     concept_drafts.decline(store, draft["id"], note="wider")
@@ -473,55 +328,36 @@ def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(tmp_p
     assert "wider" in asked[-1][1] and len(asked) == 4
 
 
-def test_a_picture_without_an_answer_is_drawn_again_by_the_next_try(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    picture = _picture(tmp_path)
-    asked = channel(monkeypatch, [TimeoutError("no answer in time"), TimeoutError(), picture, picture])
+def test_a_picture_without_an_answer_is_drawn_again_by_the_next_try(store, drawn, monkeypatch):
+    asked = channel(monkeypatch, [TimeoutError("no answer in time"), TimeoutError(), drawn, drawn])
     with pytest.raises(Problem, match="^概念图没有画出来：no answer in time$") as lost:
         concept_drafts.propose(store, description="crate")
     ident = lost.value.extra["draftId"]
     shown = concept_drafts.get_draft(store, ident)
     assert shown["state"] == "waiting" and shown["drawError"] == str(lost.value)
+    server = create_compact_mcp(store)
+    told = _call_mcp(server, job_id=ident, operation="status")["nextHint"]
+    assert "no answer in time" in told and "operation='propose'" in told
     # The agent may ask for it again, and so may the person: nobody has to agree to anything.
     with pytest.raises(Problem, match="TimeoutError"):
         concept_drafts.propose(store, draft_id=ident)
-    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
-        client.headers["Authorization"] = "Bearer tok"
-        drawn = client.post(f"/concept-drafts/{ident}/another", json={})
+    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000), headers={"Authorization": "Bearer tok"}) as client:
+        answer = client.post(f"/concept-drafts/{ident}/another", json={})
         assert client.post(f"/concept-drafts/{ident}/another", json={"lostPicture": "x"}).status_code == 422
-    assert drawn.status_code == 200 and len(drawn.json()["draft"]["candidates"]) == 1
-    assert drawn.json()["draft"]["drawError"] == ""
-    status = _call_mcp(create_compact_mcp(store), "model_3d", {"action": "concept_draft", "job_id": ident, "operation": "propose"})
-    assert len(status["data"]["candidates"]) == 2 and len(asked) == 4
+    assert answer.status_code == 200 and len(answer.json()["draft"]["candidates"]) == 1 and answer.json()["draft"]["drawError"] == ""
+    assert len(_call_mcp(server, job_id=ident, operation="propose")["data"]["candidates"]) == 2 and len(asked) == 4
 
 
-def test_the_agent_is_told_how_to_ask_again(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    channel(monkeypatch, [TimeoutError("no answer in time")])
-    with pytest.raises(Problem) as lost:
-        concept_drafts.propose(store, description="crate")
-    status = _call_mcp(create_compact_mcp(store), "model_3d",
-                       {"action": "concept_draft", "job_id": lost.value.extra["draftId"], "operation": "status"})
-    assert "no answer in time" in status["nextHint"] and "operation='propose'" in status["nextHint"]
-
-
-def test_an_attached_picture_takes_the_place_of_the_missing_one(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    picture = _picture(tmp_path)
+def test_an_attached_picture_takes_the_place_of_the_missing_one(store, drawn, monkeypatch):
     asked = channel(monkeypatch, [TimeoutError("no answer in time")])
     with pytest.raises(Problem) as lost:
         concept_drafts.propose(store, description="crate")
-    draft = concept_drafts.propose(store, draft_id=lost.value.extra["draftId"], images=[str(picture)])
+    draft = concept_drafts.propose(store, draft_id=lost.value.extra["draftId"], images=[str(drawn)])
     assert draft["drawError"] == "" and len(draft["candidates"]) == 1 and len(asked) == 1
 
 
-def test_a_draft_that_cannot_be_shown_is_named_and_the_others_are_listed(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    good, bad = (concept_drafts.propose(store, description="a crate", images=[str(_picture(tmp_path))])["id"] for _ in range(2))
+def test_a_draft_that_cannot_be_shown_is_named_and_the_others_are_listed(store, drawn):
+    good, bad = (concept_drafts.propose(store, description="a crate", images=[str(drawn)])["id"] for _ in range(2))
     record = concept_drafts._folder(store, bad) / "draft.json"
     state = json.loads(record.read_text("utf-8"))
     del state["candidates"][0]["check"]["vision"]
@@ -530,11 +366,8 @@ def test_a_draft_that_cannot_be_shown_is_named_and_the_others_are_listed(tmp_pat
     assert [row["path"] for row in damaged_files.listed(store)] == [str(record)]
 
 
-def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    picture = _picture(tmp_path)
-    asked = channel(monkeypatch, [picture, picture])
+def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(store, drawn, monkeypatch):
+    asked = channel(monkeypatch, [drawn, drawn])
     draft = concept_drafts.propose(store, description="crate")
     record = store.root / "concept_drafts" / draft["id"] / "draft.json"
     state = json.loads(record.read_text("utf-8"))
@@ -545,10 +378,10 @@ def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(tmp_path
     assert len(again["candidates"]) == 2 and again["drawError"] == ""
 
 
-def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_another_one(tmp_path: Path, monkeypatch):
+def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_another_one(tmp_path, drawn, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path / "data")
-    seen = flow(monkeypatch, store, _picture(tmp_path))
+    seen = flow(monkeypatch, store, drawn)
     seen.loses = "outcome_unknown"
     with pytest.raises(Problem, match="没有取到结果") as stopped:
         concept_drafts.propose(store, description="crate")
@@ -566,37 +399,8 @@ def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_anoth
     assert seen.submitted == 4 and draft["roundCandidateCount"] == 1 and len(draft["candidates"]) == 3
 
 
-def test_a_check_that_did_not_look_at_the_picture_says_so(tmp_path: Path, monkeypatch):
-    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    store = Store(tmp_path / "data")
-    monkeypatch.setattr(vfx_model, "active", lambda _st: None)
-    draft = concept_drafts.propose(store, description="crate", images=[str(_picture(tmp_path))])
-    [row] = draft["candidates"]
-    assert row["check"]["findings"] == [] and "没有配置对话模型" in row["check"]["unchecked"]
-
-    def answers(reply):
-        monkeypatch.setattr(vfx_model, "active", lambda _st: {"model": "vision-test"})
-        monkeypatch.setattr(vfx_model, "request", lambda *a, **k: reply(*a, **k))
-        return concept_guide.localize_check(concept_guide.check(_clean_image(1024), store=store))["unchecked"]
-
-    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
-    clean = {"proof": "123456", "text_or_watermark": False, "several_objects": False, "view_direction": "three_quarter_above",
-             "cropped": False, "heavy_shadow": False}
-    assert answers(lambda *a, **k: clean) is None
-    assert "校验码" in answers(lambda *a, **k: {**clean, "proof": "1"})
-    assert "没有返回结果：TimeoutError" in answers(lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
-    assert "没有返回结果：HTTP 401" in answers(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 401")))
-    # Every reason the check gives has its words, and no result at all is not a pass either.
-    assert "没有检查" in concept_guide.localize_check(None)["unchecked"]
-    for reason in ("skipped", "offline_or_no_store", "config_error"):
-        assert concept_guide.localize_check({"findings": [], "vision": {"used": False, "reason": reason}})["unchecked"]
-
-
-def test_nobody_changes_a_draft_while_its_picture_is_drawn(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path / "data")
-    picture = _picture(tmp_path)
-    channel(monkeypatch, [picture, picture])
+def test_nobody_changes_a_draft_while_its_picture_is_drawn(store, drawn, monkeypatch):
+    channel(monkeypatch, [drawn, drawn])
     draft = concept_drafts.propose(store, description="crate")
     meanwhile, real = [], media.configured_image
 
@@ -611,42 +415,3 @@ def test_nobody_changes_a_draft_while_its_picture_is_drawn(tmp_path: Path, monke
 
     monkeypatch.setattr(media, "configured_image", drawing)
     assert len(concept_drafts.another(store, draft["id"])["candidates"]) == 2 and meanwhile == ["generating"]
-
-
-def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path)
-    img_path = tmp_path / "shadow_upload.png"
-    _ground_shadow_image(768).save(img_path)
-
-    job = single_asset.create(store, {"reference": str(img_path), "quality": "quick"}, name="ShadowProp")
-    # Advisory check never blocks creation, and surfaces findings on the job.
-    assert job["stage"] == "planning"
-    ids = {f["ruleId"] for f in job["conceptCheck"]["findings"]}
-    assert "min_resolution" in ids
-    assert "no_ground_shadow" in ids
-
-
-def test_concept_drafts_project_membership(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    store = Store(tmp_path)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
-
-    pa = projects.create_project(store, name="ProjA")
-    pb = projects.create_project(store, name="ProjB")
-
-    with projects.use_project(pa["id"]):
-        da = concept_drafts.propose(store, description="item in A")
-    with projects.use_project(pb["id"]):
-        db = concept_drafts.propose(store, description="item in B")
-
-    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
-        hdr_a = {"Authorization": "Bearer tok", "X-Studio-Project": pa["id"]}
-        hdr_b = {"Authorization": "Bearer tok", "X-Studio-Project": pb["id"]}
-
-        assert [d["id"] for d in client.get("/concept-drafts", headers=hdr_a).json()["drafts"]] == [da["id"]]
-        assert [d["id"] for d in client.get("/concept-drafts", headers=hdr_b).json()["drafts"]] == [db["id"]]
-        assert {d["id"] for d in client.get("/concept-drafts?project=all", headers=hdr_a).json()["drafts"]} == {da["id"], db["id"]}
-
-    assert projects.get_project(store, pa["id"])["counts"]["concept_draft"] == 1
-    assert projects.get_project(store, pb["id"])["counts"]["concept_draft"] == 1

@@ -73,10 +73,24 @@ def test_an_answer_that_is_not_yes_is_asked_again_after_a_while(store, judge, mo
         assert provider_login.check(store, "tripo") is True and len(judge.prompts) == 2  # "yes" holds until a session finds otherwise
 
 
-def test_steps_that_ask_together_share_one_answer(store, judge):
-    with Desktop(store) as desktop:
-        out: list = []
-        threads = [threading.Thread(target=lambda: out.append(provider_login.check(store, "tripo", fresh=True))) for _ in range(5)]
+def test_steps_that_ask_together_share_one_answer(store, judge, monkeypatch):
+    monkeypatch.setattr(website_task, "REPLY_S", 10.0)
+    out: list = []
+    page, asking = Page(), threading.Semaphore(0)
+
+    def session(_command):
+        for _ in range(5):  # who asks only after the answer is there gets one of their own
+            asking.acquire(timeout=5)
+        time.sleep(0.05)
+        return {"ok": True, "hasCookies": True}
+
+    def ask():
+        asking.release()
+        out.append(provider_login.check(store, "tripo", fresh=True))
+
+    page.answers["session"] = session
+    with Desktop(store, page) as desktop:
+        threads = [threading.Thread(target=ask) for _ in range(5)]
         for t in threads:
             t.start()
         for t in threads:

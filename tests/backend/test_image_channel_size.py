@@ -23,7 +23,7 @@ from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 
 from _workflow_model3d_helpers import fake_sheet_png
-from test_workflow_model3d_graph import _parts, _settled, _wait, concept, flow  # noqa: F401  (concept, flow: fixtures)
+from test_workflow_model3d_graph import _parts, _until, concept, flow, offline, runtime  # noqa: F401  (fixtures, from concept on)
 
 
 def picture(*size):
@@ -158,8 +158,8 @@ def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size
     provider.makes = lambda side, _: base64.b64encode(fake_sheet_png([1, 1, 1], n=side)).decode()  # four views, one in each quarter
     channel(store)
     runtime, rid = flow(draw=None)
-    stopped = _wait(runtime, rid, _settled)
-    assert stopped["status"] == "failed" and not _parts(runtime, rid, "build"), "nothing is built without its sheet"
+    _until(runtime, rid, "failed")
+    assert not _parts(runtime, rid, "build"), "nothing is built without its sheet"
     sheets_ = _parts(runtime, rid, "sheet")
     assert {part["status"] for part in sheets_.values()} == {"failed"}
     for part in sheets_.values():
@@ -167,8 +167,7 @@ def test_an_unattended_run_stops_at_the_sheet_and_asks_once_more_at_the_new_size
     assert provider.sizes == ["2048x2048"] * 2, "one request for each of the two sheets"
     channels.configure_ai_provider(store, "own", image_size="1024x1024")
     runtime.recover(rid)
-    done = _wait(runtime, rid, _settled)
-    assert done["status"] == "completed", done["error"]
+    _until(runtime, rid, "completed")
     assert provider.sizes == ["2048x2048"] * 2 + ["1024x1024"] * 2
 
 
@@ -330,21 +329,22 @@ def test_after_a_picture_without_an_answer_the_same_turn_may_ask_again(store, pa
     assert failed is None and all(answer["ok"] for answer in answers)
 
 
-def test_after_a_change_of_channel_the_same_turn_draws_with_the_new_one(store, painter, workshop, monkeypatch, tmp_path):
-    from core_daemon.flow_media import codex, config
+def test_after_a_change_of_channel_the_same_turn_draws_with_the_new_one(store, painter, workshop, monkeypatch, agent_draws):
+    from core_daemon.ai import agent_pictures
+    from core_daemon.flow_media import config
     from core_daemon.workflow.records import Records
 
-    made = tmp_path / "made.png"
-    made.write_bytes(base64.b64decode(picture(64, 64)))
-    monkeypatch.setattr(codex, "picture", lambda ctx, prompt, refs: made)
+    asked = []
+    monkeypatch.setattr(agent_pictures, "picture", lambda store, prompt, refs, *, cli, ctx: asked.append(cli) or {
+        "source": "agent", "imageBytes": base64.b64decode(picture(64, 64)), "model": "Codex CLI", "channelName": "Codex CLI"})
     channel(store, "mcp_image")
     turn = workshop.turn()
     workshop.run(turn, "a crate")
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_, **__: ("codex", "codex"))
-    assert media.image_route(store, cli="codex") == "codex_image"
+    assert media.image_route(store, cli="codex") == "agent"
     (answer,), failed = workshop.run(turn, "a crate")
-    assert failed is None and answer["data"]["provider"] == "codex_image" and len(painter.prompts) == 1
+    assert failed is None and answer["data"]["provider"] == "Codex CLI" and len(painter.prompts) == 1 and asked == ["codex"]
 
 
 def test_a_picture_cut_off_with_the_app_is_asked_for_again(store, painter, workshop):

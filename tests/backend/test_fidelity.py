@@ -4,9 +4,18 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
-from core_daemon.fidelity import _rows_meet, fidelity_report, reference_ceiling, reference_check, score_geometry_masks
+from core_daemon.blueprint_vision import _foreground_mask, _sheet_split_lines
+from core_daemon.fidelity import (
+    _rows_meet,
+    fidelity_report,
+    hull_alignment,
+    load_reference_views,
+    reference_ceiling,
+    reference_check,
+    score_geometry_masks,
+)
 
 BG = (246, 248, 252)
 
@@ -143,6 +152,36 @@ def test_ceiling_resolves_mirrored_top_view(tmp_path: Path):
     rep = reference_check(_sheet(mirrored, tmp_path / "m.png"))
     assert rep["flips"]["topLengthMirrored"] is True
     assert rep["geometryCeiling"] >= 95.0, rep
+    assert tuple(hull_alignment(views)["flip"]) == (False, False)
+    # This vehicle fits either way: the drawing stays as it is
+    either = _views(_shape())
+    assert tuple(hull_alignment({**either, "top": either["top"][:, ::-1]})["flip"]) == (False, False)
+
+
+def test_split_follows_the_gutter_when_a_view_crosses_the_centre(tmp_path: Path):
+    V = _shape()
+    views = _views(V)
+    qw, qh = 420, 320
+    sheet = Image.new("RGB", (qw * 2, qh * 2 + 60), BG)
+    sheet.paste(_place(_colorize(views["side"]), 1.6, (qw, qh)), (0, 0))
+    top = _place(_colorize(views["top"]), 2.0, (qw, qh + 40))  # taller panel: its part reaches past the centre line
+    sheet.paste(top, (qw, 20))
+    sheet.paste(_place(_colorize(views["front"]), 2.6, (qw, qh)), (0, qh + 60))
+    sheet.paste(_place(_colorize(views["side"]), 2.2, (qw, qh)), (qw, qh + 60))
+    # draw a fan-like disc on the top view that hangs below the exact centre row
+    ImageDraw.Draw(sheet).ellipse((qw + 160, qh - 40, qw + 260, qh + 30), fill=(120, 90, 180))
+    p = tmp_path / "crossing.png"
+    sheet.save(p)
+    rs, _, _ = _sheet_split_lines(sheet)
+    arr = np.asarray(sheet, dtype=np.int16)
+    art_rows = np.nonzero((np.abs(arr - np.array(BG)).max(axis=2) > 24).any(axis=1))[0]
+    disc_bottom = qh + 30
+    bottom_art_top = int(art_rows[art_rows > disc_bottom + 1].min())
+    assert disc_bottom < rs < bottom_art_top  # in the blank gutter, below the part that crosses the centre
+    side_mask = load_reference_views(p)["side"][1]
+    ys, _ = np.nonzero(side_mask)
+    # the side panel holds only the side view: no fragment of the disc at its top edge
+    assert ys.min() > 20
 
 
 def test_appearance_tolerates_lighting_but_catches_wrong_colours(tmp_path: Path):
@@ -164,10 +203,6 @@ def test_structure_and_hints_catch_missing_part(tmp_path: Path):
     assert rep["geometryScore"] < 90.0
     assert any(h["kind"] == "missing" and h["view"] == "side" for h in rep["hints"]), rep["hints"]
 
-
-# ---------------------------------------------------------------------------
-# v2: fitted iso view, construction vs held-out views
-# ---------------------------------------------------------------------------
 
 def test_held_out_views_set_the_headline(tmp_path: Path):
     """A model carved from top/side/front matches them by construction; only the unseen iso view counts."""
@@ -192,29 +227,22 @@ def test_held_out_views_set_the_headline(tmp_path: Path):
     assert rep["weights"]["views"] == {"iso": 1.0}
 
 
-def test_unfitted_iso_and_unnamed_roles_keep_the_v1_numbers(tmp_path: Path):
-    V = _shape()
-    vw = _views(V)
-    ref = _sheet(vw, tmp_path / "ref.png")
-    renders = _renders(vw, tmp_path / "r")
-    plain = fidelity_report(ref, renders, with_ceiling=False)
+def test_without_named_roles_every_view_counts_and_iso_only_with_a_fitted_camera(tmp_path: Path):
+    views = _views(_shape())
+    ref = _sheet(views, tmp_path / "ref.png")
+    renders = _renders(views, tmp_path / "r")
     renders["iso"] = renders["side"]
-    unfitted = fidelity_report(ref, renders, with_ceiling=False)  # iso camera not fitted: iso is not scored
+    unfitted = fidelity_report(ref, renders, with_ceiling=False)
     assert unfitted["isoScored"] is False and "iso" not in unfitted["perView"]
-    assert plain["geometryScore"] == unfitted["geometryScore"]
-    g = [plain["perView"][k]["geometry"]["score"] for k in ("top", "side", "front")]
-    assert abs(plain["geometryScore"] - sum(g) / 3) < 0.02
-    assert plain["heldOutViews"] == [] and plain["constructionScore"] is None
-    # fitted iso with no roles: every view counts, iso twice as much as each orthographic view
+    each = [unfitted["perView"][k]["geometry"]["score"] for k in ("top", "side", "front")]
+    assert abs(unfitted["geometryScore"] - sum(each) / 3) < 0.02
+    assert unfitted["heldOutViews"] == [] and unfitted["constructionScore"] is None
+    # iso counts twice as much as each orthographic view
     fitted = fidelity_report(ref, renders, iso_camera_fitted=True, with_ceiling=False)
     assert fitted["weights"]["views"] == {"top": 0.2, "side": 0.2, "front": 0.2, "iso": 0.4}
 
 
 def test_reference_mask_drops_a_dark_cool_cast_shadow_but_keeps_grey_parts():
-    from PIL import ImageDraw, ImageFilter
-
-    from core_daemon.blueprint_vision import _foreground_mask
-
     w, h = 420, 320
     bg = np.array((240, 242, 250), np.float32)
     shade = np.array((120, 122, 136), np.float32)  # dark core of a studio contact shadow: lum ~123, bluish

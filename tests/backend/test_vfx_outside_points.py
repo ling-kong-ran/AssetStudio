@@ -1,10 +1,9 @@
 """Ribbons held by places outside the effect: what is accepted, and that the tables put them where the places are.
-The pictures at the end need ASSET_STUDIO_BROWSER, the path of a Chromium."""
+The pictures at the end need Edge or Chrome and Node."""
 
 import copy
 import io
 import json
-import os
 from pathlib import Path
 
 import numpy as np
@@ -162,8 +161,7 @@ def runs(row):
     return int(bright[0]) + int((bright[1:] & ~bright[:-1]).sum())
 
 
-@pytest.mark.skipif(not os.environ.get("ASSET_STUDIO_BROWSER"), reason="ASSET_STUDIO_BROWSER is not set")
-def test_what_the_places_do_to_the_picture():
+def test_what_the_places_do_to_the_picture(page_browser):
     bolt = dict(type="bolt", end=[1, 0.5, 0.5], jitter=0.3, branches=2, hold=30)
     ends = dict(a=dict(STILL, position=[0, 0, 0]), b=dict(STILL, position=[1, 0.5, 0.5]))
     apart = lambda metres: dict(a=dict(STILL, position=[-metres / 2, 0, 0]), b=dict(STILL, position=[metres / 2, 0, 0]))

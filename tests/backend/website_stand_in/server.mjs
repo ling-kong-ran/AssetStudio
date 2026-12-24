@@ -150,8 +150,8 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
   return {audit, port, files: FILES,
     /** The file of the work that was started last on a site. */
     lastModel: site => model(works[site][0].id),
-    /** What Chromium has to be started with. */
-    switches: {'host-resolver-rules': `MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, 'ignore-certificate-errors': ''},
+    /** What Chromium has to be started with. A proxy of the computer does not know these hosts. */
+    switches: {'host-resolver-rules': `MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, 'ignore-certificate-errors': '', 'no-proxy-server': ''},
     close: () => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); }};
 }
 

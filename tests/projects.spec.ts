@@ -1,33 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import { touchupGlb } from "./fixtures/touchupGlb";
 
-test("项目切换、资产隔离、全部项目展示、移动资产与迁移删除完整流程", async ({ page, request }) => {
-  // Start from a clean default project even when earlier specs left models in the shared pw-data dir.
-  const headers = { "X-Studio-Client": "workspace" };
-  const projRes = await request.get("/__studio/api/projects", { headers });
-  if (projRes.ok()) {
-    const projJson = (await projRes.json()) as { projects?: Array<{ id: string; name: string }> };
-    const defaultProj = projJson.projects?.find((p) => p.name === "默认项目");
-    for (const p of projJson.projects ?? []) {
-      if (p.name === "星穹远征" && defaultProj) {
-        await request.post(`/__studio/api/projects/${encodeURIComponent(p.id)}/delete`, {
-          headers,
-          data: { moveToProjectId: defaultProj.id },
-        });
-      }
-    }
-    if (defaultProj) {
-      await request.post(`/__studio/api/projects/${encodeURIComponent(defaultProj.id)}/activate`, { headers });
-    }
-  }
-  const assetsRes = await request.get("/__studio/api/assets", { headers });
-  if (assetsRes.ok()) {
-    const assetsJson = (await assetsRes.json()) as { assets?: Array<{ id: string }> };
-    for (const a of assetsJson.assets ?? []) {
-      await request.delete(`/__studio/api/assets/${encodeURIComponent(a.id)}`, { headers });
-    }
-  }
+const headers = { "X-Studio-Client": "workspace" };
 
+/** The daemon's data outlives a run: back to the default project alone, with no assets. */
+async function onlyTheDefaultProject(request: APIRequestContext) {
+  await expect.poll(async () => (await request.get("/__studio/api/projects", { headers })).ok()).toBe(true); // the daemon is starting
+  const { projects } = (await (await request.get("/__studio/api/projects", { headers })).json()) as { projects: Array<{ id: string; name: string }> };
+  const home = projects.find((p) => p.name === "默认项目")!.id;
+  expect((await request.post(`/__studio/api/projects/${encodeURIComponent(home)}/activate`, { headers })).ok()).toBe(true);
+  for (const p of projects.filter((p) => p.name === "星穹远征"))
+    expect((await request.delete(`/__studio/api/projects/${encodeURIComponent(p.id)}?moveTo=${encodeURIComponent(home)}`, { headers })).ok()).toBe(true);
+  const { assets } = (await (await request.get("/__studio/api/assets", { headers })).json()) as { assets: Array<{ id: string }> };
+  for (const a of assets) await request.delete("/__studio/api/assets/" + encodeURIComponent(a.id), { headers });
+}
+
+test("项目切换、资产隔离、全部项目展示、移动资产与迁移删除完整流程", async ({ page, request }) => {
+  await onlyTheDefaultProject(request);
   await page.addInitScript(() => {
     localStorage.setItem("asset-studio.theme", "dark");
     localStorage.setItem("assetstudio.locale", "zh-CN");
@@ -68,9 +57,10 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   // Switcher updates to the new project
   await expect(switcher).toContainText("星穹远征");
 
-  // 4. Open library drawer in the second project and see an empty library
+  // 4. A project opens a workshop of its own, with its drawers closed: open the library and see it empty
+  await expect(libList).toHaveCount(0);
   await libraryRailBtn.click();
-  await expect(page.locator(".lib-scroll")).not.toContainText("测试模型");
+  await expect(libList).not.toContainText("测试模型");
   // The empty stage offers the import again
   await expect(importBtn).toBeVisible();
 
@@ -78,8 +68,9 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   await switcher.click();
   await page.getByTestId("project-switcher-menu").getByRole("menuitemradio", { name: "默认项目" }).click();
   await expect(switcher).toContainText("默认项目");
+  await expect(libList).toHaveCount(0);
   await libraryRailBtn.click();
-  await expect(page.locator(".lib-scroll")).toContainText("测试模型");
+  await expect(libList).toContainText("测试模型");
 
   // 6. Select "全部项目" and see the model with its project name as quiet text
   await switcher.click();
@@ -130,8 +121,6 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   await switcher.click();
   await page.getByTestId("project-switcher-menu").getByRole("menuitemradio", { name: "默认项目" }).click();
   await expect(switcher).toContainText("默认项目");
-  if (!(await page.locator(".lib-scroll").isVisible())) {
-    await libraryRailBtn.click();
-  }
-  await expect(page.locator(".lib-scroll")).toContainText("测试模型");
+  if (!(await libList.isVisible())) await libraryRailBtn.click();
+  await expect(libList).toContainText("测试模型");
 });

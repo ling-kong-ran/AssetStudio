@@ -71,17 +71,6 @@ def test_sheet_without_margins_is_rejected(tmp_path):
         turnaround.ingest(tmp_path / "views", sheet=_sheet(tmp_path / "sheet.png", gap=False))
 
 
-def test_views_that_disagree_are_flagged(tmp_path):
-    path = _sheet(tmp_path / "sheet.png")
-    image = Image.open(path)
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((512, 512, 1023, 1023), fill="white")
-    # A top view far deeper than the side view allows.
-    draw.rectangle((512 + 166, 512 + 106, 512 + 345, 512 + 405), fill=BODY)
-    image.save(path)
-    assert not turnaround.ingest(tmp_path / "views", sheet=path)["consistency"]["consistent"]
-
-
 def _drawn(path, cells):
     """A sheet from rectangles (u0, v0, u1, v1) per cell, in units from the cell centre with v up."""
     cell, unit = 512, 300
@@ -131,6 +120,13 @@ def test_top_view_that_contradicts_the_outline_is_not_a_target(tmp_path):
     assert conflict["view"] == "front" and conflict["leftOut"] == "top"
     # The middle of the front drawing has nothing under it in the top drawing.
     assert conflict["box"][0] == pytest.approx(-0.33, abs=0.03) and conflict["box"][2] == pytest.approx(0.33, abs=0.03)
+
+
+def test_a_top_view_of_other_proportions_is_flagged(tmp_path):
+    # Far deeper than the side view allows.
+    cells = {"front": [(-.3, -.5, .3, .5)], "side": [(-.15, -.5, .15, .5)], "back": [(-.3, -.5, .3, .5)], "top": [(-.3, -.5, .3, .5)]}
+    sheet = turnaround.ingest(tmp_path / "views", sheet=_drawn(tmp_path / "sheet.png", cells))["consistency"]
+    assert not sheet["consistent"] and sheet["topAspect"] > turnaround.SPREAD_LIMIT
 
 
 def test_background_avoids_subject_colours(tmp_path):
@@ -221,13 +217,7 @@ def test_wide_side_by_side_views_are_not_mistaken_for_divider_lines(tmp_path):
     image = Image.new("RGB", (1024, 1024), (255, 255, 255))
     draw = ImageDraw.Draw(image)
     # Each cell spans ~46% of total width (combined ~92% > 85%), separated by a clean center gap.
-    cells = [
-        (20, 120, 488, 490),   # front
-        (536, 120, 1004, 490), # side
-        (20, 632, 488, 1002),  # back
-        (536, 536, 1004, 1004),# top
-    ]
-    for x0, y0, x1, y1 in cells:
+    for x0, y0, x1, y1 in ((20, 120, 488, 490), (536, 120, 1004, 490), (20, 632, 488, 1002), (536, 536, 1004, 1004)):
         draw.rectangle((x0, y0, x1, y1), fill=(70, 110, 160))
         # Wide lower base flange on every view
         draw.rectangle((x0 - 8, y1 - 45, x1 + 8, y1), fill=(110, 170, 220))

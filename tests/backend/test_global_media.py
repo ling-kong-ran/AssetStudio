@@ -5,10 +5,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, media, component_sheets, run_program, live_turns
-from core_daemon.ai import channels
-from core_daemon.flow_media import config, provider
+from core_daemon import (
+    agent_cli, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
+)
+from core_daemon.ai import channels, image_channels, net
+from core_daemon.flow_media import config, editor, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
@@ -59,8 +63,6 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
 
 
 def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
-    from core_daemon.flow_media import editor
-
     monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
     events, calls = [], []
     monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
@@ -95,8 +97,6 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
 
 def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
     """The session of a retry is a new one. In its own words it would order both videos again."""
-    from core_daemon.flow_media import editor
-
     submitted, found = [], []
 
     def render(store, prompt, *, seconds, task):
@@ -166,24 +166,6 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
     assert channels.get_active_image_config(store) is None
 
 
-def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(store,monkeypatch):
-    providers = [{"id":k, "configured":True, "enabled":True, "shortName":k, "protocol":"mcp_image",
-                  "capability":"image", "model":"test","baseUrl":"local", "imageSize":""} for k in ("one","two")]
-    monkeypatch.setattr(channels, "list_ai_providers", lambda store:{"providers":providers})
-    monkeypatch.setattr(channels, "get_decrypted_key", lambda *args:"test-private")
-    rec = Records(store)
-    rec.put_setting(config.KEY, config.Preferences(imageSource="two").model_dump())
-    assert channels.get_active_image_config(store)["id"] == "two"
-    assert "two" in component_sheets.resolve_image_backend(store)["model"]
-    assert media.image_route(store) == "image_channel"
-    assert "test-private" not in str(config.status(store))
-    providers.pop()
-    with pytest.raises(Problem):
-        channels.get_active_image_config(store)
-    with pytest.raises(Problem):
-        component_sheets.resolve_image_backend(store)
-
-
 def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypatch):
     ctx = SimpleNamespace(store=store)
     monkeypatch.setattr(steps, "_ctx", lambda:ctx)
@@ -203,7 +185,6 @@ def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypat
 
 
 def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):
-    from core_daemon import vfx_textures
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
     monkeypatch.setenv("VFX_IMAGE_API_KEY", "legacy-test")
     calls = []
@@ -218,46 +199,59 @@ def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):
     assert len(calls) == 1 and "test mask" in calls[0]
 
 
-def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilities(store, monkeypatch):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from core_daemon import agent_model_jobs, turnaround_draw
-
-    providers = [{
-        "id": "byok_img", "configured": True, "enabled": True, "shortName": "BYOK Image",
-        "protocol": "openai_image", "capability": "image", "model": "gpt-image-1",
-        "baseUrl": "https://api.example.invalid/v1", "imageSize": "",
-    }]
+def test_the_chosen_channel_is_used_everywhere_and_a_missing_one_is_not_replaced(store, monkeypatch):
+    providers = [{"id": key, "configured": True, "enabled": True, "shortName": key, "protocol": "openai_image", "capability": "image",
+                  "model": f"model-{key}", "baseUrl": "https://api.example.invalid/v1", "imageSize": ""} for key in ("one", "two")]
     monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"providers": list(providers)})
     monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)
-
     app = FastAPI()
     app.include_router(config.router_for(store))
     client = TestClient(app)
 
-    # Default auto with connected Flow routes to google_flow.
-    assert media.image_route(store, allow_agent=False) == "google_flow"
+    def choose(images: str, videos: str) -> None:
+        assert client.put("/workflow/media/google-flow", json={"imageSource": images, "videoSource": videos}).status_code == 200
 
-    # Explicitly switching to BYOK channel selects image_channel even while Flow is connected.
-    resp = client.put("/workflow/media/google-flow", json={"imageSource": "byok_img", "videoSource": "off"})
-    assert resp.status_code == 200
-    assert media.image_route(store, allow_agent=False) == "image_channel"
-    assert channels.get_active_image_config(store)["id"] == "byok_img"
+    # With nothing chosen, a connected Flow is used; a chosen channel wins over it, and Flow can be chosen back.
+    assert media.image_route(store) == "google_flow"
+    choose("two", "off")
+    assert media.image_route(store) == "image_channel"
+    assert channels.get_active_image_config(store)["id"] == "two"
+    assert component_sheets.resolve_image_backend(store)["model"] == "model-two"
+    assert "secret-test-key" not in str(config.status(store))
+    choose("google_flow", "google_flow")
+    assert media.image_route(store) == "google_flow"
 
-    # Switching back to google_flow selects Flow without touching BYOK.
-    resp = client.put("/workflow/media/google-flow", json={"imageSource": "google_flow", "videoSource": "google_flow"})
-    assert resp.status_code == 200
-    assert media.image_route(store, allow_agent=False) == "google_flow"
-
-    # Switching to BYOK and then removing that provider fails loudly on generation (no silent fallback)
-    # while read-only capabilities probes report unavailable cleanly instead of raising 422.
-    assert client.put("/workflow/media/google-flow", json={"imageSource": "byok_img", "videoSource": "auto"}).status_code == 200
-    providers.clear()
-    with pytest.raises(Problem) as exc:
-        media.configured_image(store, "draw a crate")
-    assert exc.value.code == "MEDIA_SOURCE"
+    # A chosen channel that is gone fails when a picture is asked for; the page that only asks what is possible says so.
+    choose("two", "auto")
+    providers.pop()
+    for ask in (lambda: media.configured_image(store, "draw a crate"), lambda: channels.get_active_image_config(store),
+                lambda: component_sheets.resolve_image_backend(store)):
+        with pytest.raises(Problem) as err:
+            ask()
+        assert err.value.code == "MEDIA_SOURCE"
     caps = agent_model_jobs.capabilities(store)
-    assert caps["componentImageAvailable"] is False
-    assert caps["componentImageError"]
+    assert caps["componentImageAvailable"] is False and caps["componentImageError"]
     assert turnaround_draw.available(store) is False
+
+
+@pytest.mark.parametrize("protocol, channel", [
+    (None, "agent"), ("mcp_image", "image_channel"), ("openai_image", "image_channel"), ("gemini_image", "image_channel"),
+    ("google_flow", "google_flow")])
+def test_a_picture_channel_comes_before_the_agents_own_pictures(store, monkeypatch, agent_draws, protocol, channel):
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("any", "any.exe"))
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"protocol": protocol} if protocol else None)
+    assert media.image_route(store) == channel
+
+
+def test_an_unknown_agent_or_picture_size_is_refused_before_anything_is_asked(store, monkeypatch, agent_draws):
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s: None)
+    with pytest.raises(Problem) as err:
+        media.image_route(store, cli="nonexistent_cli_xyz")
+    assert err.value.code == "INVALID_AGENT_CLI"
+    monkeypatch.setattr(net, "post_json", lambda *_a, **_k: pytest.fail("the size is checked before the request"))
+    for size in ("bad_size", "abcxdef", "0x1024"):
+        with pytest.raises(Problem) as err:
+            image_channels.generate_image_direct(protocol="gemini_image", base_url="https://generativelanguage.googleapis.com", api_key="fake-key",
+                                          model="gemini-2.5-flash-image", prompt="red lantern", size=size)
+        assert err.value.status == 422, size

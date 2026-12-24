@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import runpy
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,7 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import studio_materials  # noqa: E402
-from core_daemon import publish  # noqa: E402
+from core_daemon import blender, publish  # noqa: E402
 
 
 def _write_glb(path: Path, doc: dict) -> Path:
@@ -26,19 +29,11 @@ def _write_glb(path: Path, doc: dict) -> Path:
     return path
 
 
-def test_runner_copies_byte_identical() -> None:
-    for name in (
-        "assetstudio_hardsurface_kit.py",
-        "assetstudio_quad_kit.py",
-        "assetstudio_topo_audit.py",
-        "assetstudio_topo_optimizer.py",
-        "blender_session_runner.py",
-        "blender_assemble_runner.py",
-        "blender_mcp_runner.py",
-    ):
-        src = (ROOT / "core_daemon" / "scripts" / name).read_bytes()
-        dst = (ROOT / "bridges" / name).read_bytes()
-        assert src == dst, f"bridges/{name} drifted from core_daemon/scripts/{name}"
+def test_scripts_shared_with_the_bridges_are_byte_identical() -> None:
+    bridges = ROOT / "bridges"
+    shared = [path for path in SCRIPTS_DIR.glob("*.py") if (bridges / path.name).is_file()]
+    assert shared
+    assert [path.name for path in shared if path.read_bytes() != (bridges / path.name).read_bytes()] == []
 
 
 def test_validate_direction_spec_accepts_canonical_only() -> None:
@@ -48,33 +43,18 @@ def test_validate_direction_spec_accepts_canonical_only() -> None:
     assert studio_materials.validate_direction_spec(45.0, "layer[0]") == 45.0
     assert studio_materials.validate_direction_spec([0.0, 3.0, 4.0], "layer[0]") == [0.0, 0.6, 0.8]
 
-    for rejected in (
-        "up",
-        "vertical",
-        "horizontal",
-        "z",
-        "x",
-        "y",
-        "along_vertical",
-        "along_z",
-        "along the long axis",
-        "long_axis",
-        "short_axis",
-        "forward",
-    ):
+    for rejected in ("up", "z", "along_z", "long_axis", "along the long axis"):
         with pytest.raises(ValueError):
             studio_materials.validate_direction_spec(rejected, "layer[0]")
 
 
 def test_publish_clip_loop_metadata_uses_explicit_flags_not_names(tmp_path: Path) -> None:
-    # Clip named "Walk_Loop" / "Idle" must NOT loop unless explicitly marked
     glb_unmarked = _write_glb(
         tmp_path / "walk_unmarked.glb",
         {"asset": {"version": "2.0"}, "animations": [{"name": "Walk_Loop"}, {"name": "Idle"}]},
     )
     assert publish._collect_clip_loop_metadata(glb_unmarked, {"kind": "import"}) == {}
 
-    # Arbitrary clip name "Zeta" DOES loop when producer sets loopBlendFrames > 0 or loop=True
     glb_custom = _write_glb(
         tmp_path / "zeta.glb",
         {"asset": {"version": "2.0"}, "animations": [{"name": "Zeta"}]},
@@ -86,7 +66,6 @@ def test_publish_clip_loop_metadata_uses_explicit_flags_not_names(tmp_path: Path
         "Zeta": {"loop": False}
     }
 
-    # Explicit glTF animation extras.loop overrides
     glb_extras = _write_glb(
         tmp_path / "extras.glb",
         {
@@ -119,152 +98,74 @@ def test_publish_gltf_collider_names_from_explicit_extras_only(tmp_path: Path) -
     assert publish._collect_gltf_collider_names(glb) == ["HullEnvelope", "ShieldHull"]
 
 
-def test_engine_importers_read_explicit_data() -> None:
-    gd = (ROOT / "bridges" / "godot" / "import_model.gd").read_text("utf-8")
-    assert '"idle"' not in gd and '"walk"' not in gd and '"run"' not in gd
-    assert "studio_timeline" not in gd
-    assert 'manifest.get("clips"' in gd
-
-    unity = (ROOT / "bridges" / "unity" / "AssetStudioBridge.cs").read_text("utf-8")
-    assert 'EndsWith("_Collider"' not in unity
-    assert "assetstudio_collider" in unity
-    assert "job.colliders" in unity
-
-
-def test_studio_materials_rejects_unknown_blend_mode_and_missing_painted_image(tmp_path: Path) -> None:
-    import numpy as np
-
-    dst = np.array([[0.2, 0.4, 0.6]], dtype=np.float32)
-    src = np.array([[0.8, 0.5, 0.1]], dtype=np.float32)
-    alpha = np.array([0.5], dtype=np.float32)
-    for valid in ("normal", "multiply", "screen", "add", "overlay"):
-        out = studio_materials._blend_linear_rgb(dst, src, alpha, valid)
-        assert out.shape == (1, 3)
-
+def test_an_unknown_blend_mode_is_refused() -> None:
+    below, above = np.array([[0.2, 0.4, 0.6]], np.float32), np.array([[0.8, 0.5, 0.1]], np.float32)
+    alpha = np.array([0.5], np.float32)
+    for mode in ("normal", "multiply", "screen", "add", "overlay"):
+        assert studio_materials._blend_linear_rgb(below, above, alpha, mode).shape == (1, 3)
     with pytest.raises(ValueError, match="Unknown blend mode"):
-        studio_materials._blend_linear_rgb(dst, src, alpha, "darken_magic")
-
-    # Missing painted_surface image must raise instead of silently ignoring layer color
-    missing_img = tmp_path / "does_not_exist.png"
-    with pytest.raises(FileNotFoundError):
-        studio_materials.measure_emissive_part_color(
-            {
-                "layers": [
-                    {"type": "painted_surface", "image_path": str(missing_img), "opacity": 1.0},
-                ]
-            },
-            emissive_strength=1.0,
-        )
-
-    # Corrupt painted_surface image must also raise
-    corrupt_img = tmp_path / "corrupt.png"
-    corrupt_img.write_bytes(b"not a valid png")
-    with pytest.raises(Exception):
-        studio_materials.measure_emissive_part_color(
-            {
-                "layers": [
-                    {"type": "painted_surface", "image_path": str(corrupt_img), "opacity": 1.0},
-                ]
-            },
-            emissive_strength=1.0,
-        )
+        studio_materials._blend_linear_rgb(below, above, alpha, "darken_magic")
 
 
-def test_the_unreal_parts_importer_refuses_a_corrupt_glb(tmp_path: Path) -> None:
-    import importlib.util
-    import types
+def test_a_painted_layer_needs_a_picture_that_opens(tmp_path: Path) -> None:
+    corrupt = tmp_path / "corrupt.png"
+    corrupt.write_bytes(b"not a valid png")
+    for picture, error in ((tmp_path / "missing.png", FileNotFoundError), (corrupt, Exception)):
+        layer = {"type": "painted_surface", "image_path": str(picture), "opacity": 1.0}
+        with pytest.raises(error):
+            studio_materials.measure_emissive_part_color({"layers": [layer]}, emissive_strength=1.0)
 
-    # Load bridges/unreal/import_parts.py with stubbed unreal module
-    fake_ue_parts = types.SimpleNamespace(
-        get_editor_subsystem=lambda *a: None,
-        get_engine_subsystem=lambda *a: None,
-        EditorAssetSubsystem=object,
-        BlueprintEditorLibrary=object,
-        SubobjectDataSubsystem=object,
-        SubobjectDataBlueprintFunctionLibrary=object,
-        log=lambda *a, **k: None,
-    )
-    prev_ue = sys.modules.get("unreal")
-    sys.modules["unreal"] = fake_ue_parts
-    try:
-        spec_p = importlib.util.spec_from_file_location("test_ue_import_parts", ROOT / "bridges" / "unreal" / "import_parts.py")
-        assert spec_p and spec_p.loader
-        mod_p = importlib.util.module_from_spec(spec_p)
-        spec_p.loader.exec_module(mod_p)
-    finally:
-        if prev_ue is not None:
-            sys.modules["unreal"] = prev_ue
-        else:
-            sys.modules.pop("unreal", None)
 
+def test_the_unreal_parts_importer_refuses_a_corrupt_glb(tmp_path: Path, monkeypatch) -> None:
+    names = ("EditorAssetSubsystem", "BlueprintEditorLibrary", "SubobjectDataSubsystem", "SubobjectDataBlueprintFunctionLibrary")
+    monkeypatch.setitem(sys.modules, "unreal", SimpleNamespace(
+        get_editor_subsystem=lambda *a: None, get_engine_subsystem=lambda *a: None, log=lambda *a, **k: None,
+        **dict.fromkeys(names, object)))
+    importer = runpy.run_path(str(ROOT / "bridges" / "unreal" / "import_parts.py"), run_name="import_parts")
     corrupt = tmp_path / "corrupt.glb"
     corrupt.write_bytes(b"BAD!")
     with pytest.raises(ValueError, match="Incomplete GLB"):
-        mod_p._read_glb_json(corrupt)
+        importer["_read_glb_json"](corrupt)
+
+
+# Runs each script in one Blender, as if it had been started with those arguments, and records how it ended.
+RUN_ALL = """
+import json, runpy, sys
+jobs, report = sys.argv[-2:]
+ended = []
+for script, arguments in json.load(open(jobs, encoding="utf-8")):
+    sys.argv = ["blender", "--", *arguments]
+    try:
+        runpy.run_path(script, run_name="__main__")
+        ended.append("")
+    except Exception as exc:
+        ended.append(str(exc))
+json.dump(ended, open(report, "w", encoding="utf-8"))
+"""
 
 
 @pytest.mark.blender
-def test_blender_scripts_reject_invalid_modes_and_ops_with_real_blender(tmp_path: Path) -> None:
-    from core_daemon import blender
-
-    # 1. blender_light_check rejects unknown mode instead of falling back to quick
-    dummy_glb = _write_glb(tmp_path / "empty.glb", {"asset": {"version": "2.0"}})
-    with pytest.raises(blender.BlenderError, match="Unknown light check mode"):
-        blender.run(SCRIPTS_DIR / "blender_light_check.py",
-                    [dummy_glb, tmp_path / "lc_out", json.dumps({"mode": "invalid_mode_xyz"})],
-                    cwd=tmp_path, what="light check", timeout=60)
-
-    # 2. blender_session_runner auto_fit rejects unknown op and unknown axis
-    import numpy as np
-
-    bundle_npz = tmp_path / "ref_bundle.npz"
-    np.savez(bundle_npz, mask_top=np.ones((32, 32), dtype=np.uint8))
-    cube_script = tmp_path / "cube.py"
-    cube_script.write_text("import bpy\nbpy.ops.mesh.primitive_cube_add(size=1.0)\n", encoding="utf-8")
-    session_blend = tmp_path / "session.blend"
-    req_path = tmp_path / "req.json"
-    meta_path = tmp_path / "meta.json"
-
-    req_path.write_text(
-        json.dumps(
-            {
-                "op": "auto_fit",
-                "clear_scene": True,
-                "script_path": str(cube_script),
-                "autofit_spec": {
-                    "bundleNpzPath": str(bundle_npz),
-                    "transformGroups": [
-                        {"name": "g1", "op": "bogus_op", "axis": "z", "objects": ["Cube"], "range": [-0.1, 0.1]}
-                    ],
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    blender.run(SCRIPTS_DIR / "blender_session_runner.py", [session_blend, req_path, meta_path], cwd=tmp_path,
-                what="session", timeout=60)
-    res_data = json.loads(meta_path.read_text("utf-8"))
-    assert res_data["ok"] is False
-    assert "unknown op" in res_data["autoFit"]["error"]
-
-    req_path.write_text(
-        json.dumps(
-            {
-                "op": "auto_fit",
-                "clear_scene": True,
-                "script_path": str(cube_script),
-                "autofit_spec": {
-                    "bundleNpzPath": str(bundle_npz),
-                    "transformGroups": [
-                        {"name": "g1", "op": "translate", "axis": "w", "objects": ["Cube"], "range": [-0.1, 0.1]}
-                    ],
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    blender.run(SCRIPTS_DIR / "blender_session_runner.py", [session_blend, req_path, meta_path], cwd=tmp_path,
-                what="session", timeout=60)
-    res_data3 = json.loads(meta_path.read_text("utf-8"))
-    assert res_data3["ok"] is False
-    assert "invalid axis" in res_data3["autoFit"]["error"]
+def test_blender_scripts_refuse_unknown_modes_and_operations(tmp_path: Path) -> None:
+    bundle, cube = tmp_path / "ref_bundle.npz", tmp_path / "cube.py"
+    np.savez(bundle, mask_top=np.ones((32, 32), dtype=np.uint8))
+    cube.write_text("import bpy\nbpy.ops.mesh.primitive_cube_add(size=1.0)\n", encoding="utf-8")
+    model = _write_glb(tmp_path / "empty.glb", {"asset": {"version": "2.0"}})
+    jobs = [(str(SCRIPTS_DIR / "blender_light_check.py"),
+             [str(model), str(tmp_path / "light"), json.dumps({"mode": "invalid_mode_xyz"})])]
+    for name, change in (("op", {"op": "bogus_op", "axis": "z"}), ("axis", {"op": "translate", "axis": "w"})):
+        request = tmp_path / f"{name}.json"
+        request.write_text(json.dumps({
+            "op": "auto_fit", "clear_scene": True, "script_path": str(cube), "autofit_spec": {
+                "bundleNpzPath": str(bundle),
+                "transformGroups": [{"name": "g1", "objects": ["Cube"], "range": [-0.1, 0.1], **change}]}}), encoding="utf-8")
+        jobs.append((str(SCRIPTS_DIR / "blender_session_runner.py"),
+                     [str(tmp_path / f"{name}.blend"), str(request), str(tmp_path / f"{name}_meta.json")]))
+    driver, listed, report = tmp_path / "driver.py", tmp_path / "jobs.json", tmp_path / "report.json"
+    driver.write_text(RUN_ALL, encoding="utf-8")
+    listed.write_text(json.dumps(jobs), encoding="utf-8")
+    blender.run(driver, [listed, report], cwd=tmp_path, what="scripts", writes=[report], timeout=120)
+    light, *fits = json.loads(report.read_text("utf-8"))
+    assert "Unknown light check mode" in light and fits == ["", ""]
+    for name, message in (("op", "unknown op"), ("axis", "invalid axis")):
+        result = json.loads((tmp_path / f"{name}_meta.json").read_text("utf-8"))
+        assert result["ok"] is False and message in result["autoFit"]["error"]

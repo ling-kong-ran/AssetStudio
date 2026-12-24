@@ -171,6 +171,16 @@ def tr(text: str, /, _: str | None = None, **params) -> str:
     return _interpolate(text, params)
 
 
+def retranslate(text: str) -> str:
+    """A text `tr` made while the source language was current, such as a constant of a module, in the language of the
+    request. Only texts without parameters."""
+    for locale in _chain(current_locale()):
+        entry = _catalog(locale).get(text)
+        if isinstance(entry, str) and entry:
+            return entry
+    return text
+
+
 class LocaleMiddleware:
     """ASGI middleware: the X-Studio-Locale header sets the language for the request."""
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from core_daemon.silhouette_fit import fit_npz, fit_silhouettes, match_proportions
@@ -52,23 +53,6 @@ def test_fit_turns_sphere_into_boxy_target():
     assert np.isfinite(new_v).all() and new_v.shape == v.shape
 
 
-def test_fit_leaves_matching_mesh_alone():
-    v, f = _uv_sphere()
-    masks = _superellipsoid_masks(a=1.0, b=1.0, c=1.0, p=2.0)
-    new_v, rep = fit_silhouettes(v, f, masks, iters=80)
-    assert rep["meanIoUBefore"] >= 95.0
-    assert rep["meanIoUAfter"] >= rep["meanIoUBefore"] - 0.5
-    assert rep["meanDisplacementRatio"] < 0.01, rep
-
-
-def test_fixed_vertices_do_not_move():
-    v, f = _uv_sphere()
-    fixed = v[:, 2] > 0.3
-    new_v, rep = fit_silhouettes(v, f, _superellipsoid_masks(), fixed_mask=fixed, proportions=False, iters=60, mode="vertex")
-    assert np.allclose(new_v[fixed], v[fixed])
-    assert not np.allclose(new_v[~fixed], v[~fixed])
-
-
 def test_match_proportions_scales_x_and_z_only():
     v, _ = _uv_sphere()
     out, rep = match_proportions(v, _superellipsoid_masks(a=0.5, b=1.0, c=0.35, p=2.0))
@@ -114,23 +98,26 @@ def test_lattice_keeps_separate_parts_sealed():
     assert np.abs(vert_v[seam_a] - vert_v[seam_b]).max() > 0.01
 
 
-def test_lattice_moves_fixed_pieces_rigidly():
+@pytest.mark.parametrize("radii", [(1.0, 1.0, 1.0), (0.6, 1.0, 0.6)], ids=["same shape", "scaled sphere"])
+def test_outlines_explained_by_proportions_are_not_deformed_for_noise_level_gains(radii):
     v, f = _uv_sphere()
-    fixed = v[:, 2] > 0.6  # one connected cap
-    # proportions=False isolates the deformation stage (the global aspect match scales every part alike)
-    new_v, rep = fit_silhouettes(v, f, _superellipsoid_masks(), fixed_mask=fixed, iters=80, proportions=False, min_gain_iou=0.0)
-    d = new_v[fixed] - v[fixed]
-    assert np.linalg.norm(new_v - v, axis=1).max() > 1e-3  # the field did move the mesh
-    assert rep["lattice"]["rigidPieces"] == 1
-    assert np.abs(d - d.mean(0)).max() < 1e-9  # pure translation
-
-
-def test_small_gains_keep_the_proportion_match():
-    """When proportions already explain the silhouettes, the deformation must not be kept for noise-level gains."""
-    v, f = _uv_sphere()
-    masks = _superellipsoid_masks(a=0.6, b=1.0, c=0.6, p=2.0)  # an ellipsoid: exactly a scaled sphere
+    masks = _superellipsoid_masks(*radii, p=2.0)
     new_v, rep = fit_silhouettes(v, f, masks, iters=80)
-    assert rep["proportions"]["applied"] is True
-    assert rep["deformationKept"] is False
-    sx = (new_v[:, 0].max() - new_v[:, 0].min()) / (new_v[:, 1].max() - new_v[:, 1].min())
-    assert abs(sx - 0.6) < 0.03
+    assert rep["deformationKept"] is False, rep
+    assert rep["meanIoUAfter"] >= max(95.0, rep["meanIoUBefore"] - 0.5), rep
+    size = np.ptp(new_v, axis=0)
+    assert np.allclose(size / size[1], radii, atol=0.03)
+
+
+def test_fixed_pieces_stay_or_move_rigidly():
+    v, f = _uv_sphere()
+    cap = v[:, 2] > 0.6  # one connected piece
+    # proportions=False isolates the deformation stage (the global aspect match scales every part alike)
+    fit = dict(fixed_mask=cap, proportions=False, iters=80)
+    vertex, _ = fit_silhouettes(v, f, _superellipsoid_masks(), mode="vertex", **fit)
+    assert np.allclose(vertex[cap], v[cap]) and not np.allclose(vertex[~cap], v[~cap])
+    lattice, rep = fit_silhouettes(v, f, _superellipsoid_masks(), min_gain_iou=0.0, **fit)
+    moved = lattice[cap] - v[cap]
+    assert np.linalg.norm(lattice - v, axis=1).max() > 1e-3  # the field did move the mesh
+    assert rep["lattice"]["rigidPieces"] == 1
+    assert np.abs(moved - moved.mean(0)).max() < 1e-9  # pure translation

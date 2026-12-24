@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import planner
+from core_daemon import designing, planner
 from core_daemon.store import Problem
 from core_daemon.vfx import design, gas, measure, schema
 
@@ -67,17 +67,18 @@ def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(m
 
 @pytest.mark.parametrize("shapes,columns", [
     ([(960, 270)] * 16, 2), ([(1280, 720)] * 16, 3), ([(720, 1280)] * 16, 6), ([(500, 500)], 1), ([(640, 360)] * 2, 1)])
-def test_pictures_on_a_sheet_are_as_large_as_it_allows(shapes, columns):
-    pictures = []
-    for size in shapes:
+def test_a_sheet_shows_every_picture_as_large_as_it_allows(shapes, columns):
+    colours, pictures = [(255, 0, 0), (0, 255, 0), (0, 0, 255)], []
+    for i, size in enumerate(shapes):
         data = io.BytesIO()
-        Image.new("RGB", size, "red").save(data, "PNG")
-        pictures.append(design.Picture("x", data.getvalue()))
-    with Image.open(io.BytesIO(design.sheet(pictures))) as im:
-        assert max(im.size) <= design.SHEET
-        assert round(design._columns(shapes, design.SHEET)[0]) == columns
-        area = (np.asarray(im.convert("RGB")) == (255, 0, 0)).all(-1).mean()
-    assert len(shapes) < 3 or area > 0.6
+        Image.new("RGB", size, colours[i % 3]).save(data, "PNG")
+        pictures.append(designing.Picture("x", data.getvalue()))
+    with Image.open(io.BytesIO(designing.sheet(pictures))) as im:
+        assert max(im.size) <= designing.SHEET
+        assert round(designing._columns(shapes, designing.SHEET)[0]) == columns
+        areas = [(np.asarray(im.convert("RGB")) == colour).all(-1).mean() for colour in colours[:len(shapes)]]
+    assert min(areas) > 0 and (len(shapes) < 3 or sum(areas) > 0.6)
+    assert designing.sheet([]) is None
 
 
 def test_the_result_follows_the_answer_and_never_the_words():
@@ -108,7 +109,7 @@ def test_a_model_that_never_gets_it_right_is_an_error_after_a_fixed_number_of_ca
     model = Model(broken)
     with pytest.raises(planner.PlannerValidationError) as caught:
         design.plan(None, "x", invoke=model)
-    assert len(model.questions) == 1 + design.CORRECTIONS and "layers[0].kind" in caught.value.user_message
+    assert len(model.questions) == 1 + designing.CORRECTIONS and "layers[0].kind" in caught.value.user_message
 
 
 def test_a_design_that_does_not_compile_goes_back():
@@ -224,23 +225,6 @@ def test_no_model_no_design(monkeypatch):
     for words in ("x", "陨石 meteor", "冰棱 ice spike"):
         with pytest.raises(Problem, match="需要已连接的模型"):
             design.plan(None, words)
-
-
-def test_the_sheet_shows_every_picture():
-    pictures = []
-    for i, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))):
-        data = io.BytesIO()
-        Image.new("RGB", (400 + 100 * i, 300), color).save(data, "PNG")
-        pictures.append(design.Picture(f"REFERENCE {i + 1}", data.getvalue()))
-    sheet = Image.open(io.BytesIO(design.sheet(pictures)))
-    colors = {c for _, c in sheet.getcolors(1 << 20)}
-    assert {(255, 0, 0), (0, 255, 0), (0, 0, 255)} <= colors and max(sheet.size) <= 2 * design.SHEET
-    assert design.sheet([]) is None
-
-
-def test_the_chapter_is_about_craft_and_not_about_one_effect():
-    text, trace = design.guide(None)
-    assert trace["chapters"] and "Time first" in text
 
 
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():

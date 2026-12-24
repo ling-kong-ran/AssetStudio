@@ -72,41 +72,6 @@ def wall_levels(side, ys, ceiling, height, extension, stations=12):
     return levels, np.exp(-0.5 * ((levels - center) / sigma) ** 2)
 
 
-def radial_profile(top, member, samples):
-    """Measure radius along an axial component, using the exposed half of both silhouettes."""
-    x, _, _ = member["pivot01"]
-    x = min(x, 1 - x)
-    box = member["bbox01"]
-    y0, y1 = box["y"]
-    r = np.ptp(box["x"]) / 2
-    h, w = top.shape
-    # Short gaps in highlights must not split the same surface.
-    mask = ndi.binary_closing(top | top[::-1], structure=np.ones((max(1, round(h * r * 0.1)), 1)))
-    ys = []
-    radii = []
-    for column in range(max(0, int(y0 * w)), min(w, int(np.ceil(y1 * w)))):
-        runs = np.flatnonzero(np.diff(np.r_[False, mask[:, column], False])).reshape(-1, 2) / h
-        for left, right in runs:
-            if left <= x <= right:
-                radius = (x - left) / r
-                if 0.04 < radius < 1.4:
-                    ys.append((column + 0.5) / w)
-                    radii.append(radius)
-                break
-    if len(ys) < max(4, 0.42 * (y1 - y0) * w):
-        return None
-    # Do not add a collar or a taper where neither silhouette shows one.
-    values = np.clip(ndi.median_filter(radii, size=3, mode="nearest"), 0.06, 1.05)
-    smooth = ndi.gaussian_filter1d(values, max(0.6, len(values) / samples * 0.22), mode="nearest")
-    positions = np.linspace(y0, y1, samples)
-    radius = np.interp(positions, ys, smooth)
-    # Estimate end radii by the observed local derivative, constrained to
-    # the silhouette. A cut cylinder can have two nonzero end sections.
-    for end, neighbor in ((0, 1), (-1, -2)):
-        radius[end] = np.clip(2 * radius[end] - radius[neighbor], 0.06, 1.05)
-    return positions, radius
-
-
 def profile_width(ys, fg, pairs):
     """Measure the centre component from the mask; paint cannot set its width.
 

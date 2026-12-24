@@ -8,6 +8,27 @@ from .i18n import tr
 from .store import Problem
 
 
+# Where the answer of a service says what the request used.
+USED = {
+    "openai": ("usage", ("total_tokens",)),
+    "ollama": ("usage", ("total_tokens",)),
+    "anthropic": ("usage", ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")),
+    "gemini": ("usageMetadata", ("totalTokenCount",)),
+}
+
+
+def _spent(protocol, response):
+    """Counts the request against the cap of the run it belongs to. A service that reports no numbers cannot be counted."""
+    from .workflow import gates
+
+    ctx, (place, names) = gates.current(), USED[protocol]
+    used = response.get(place)
+    if ctx is None or not isinstance(used, dict):
+        return
+    if tokens := sum(used[name] for name in names if isinstance(used.get(name), int)):
+        ctx.spend("tokens", tokens)
+
+
 def require_model(mode="auto"):
     if mode == "local" or not planner._should_use_agy():
         raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
@@ -69,7 +90,7 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
         headers = {"x-goog-api-key": key}
         body = {"contents": [{"parts": chat.user_content(protocol, instruction, pictures)}]}
     else:
-        raise Problem(503, "当前模型不支持特效规划", code="CHANNEL_UNUSABLE")
+        raise Problem(503, tr("当前模型不能用来做设计，请在设置里换一个"), code="CHANNEL_UNUSABLE")
 
     def unusable(status, said):
         if key:
@@ -83,6 +104,7 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
     if not 200 <= status < 300:
         raise unusable(status, said)
     try:
+        _spent(protocol, response)
         if protocol == "anthropic":
             answer = "".join(p.get("text", "") for p in response["content"])
         elif protocol == "gemini":

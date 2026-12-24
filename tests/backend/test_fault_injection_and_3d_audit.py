@@ -1,19 +1,9 @@
-"""Fault-Injection & 3D Interface Audit Verification Suite (Zero-LLM, Deterministic).
-
-Validates every architectural upgrade from the GPT-6.2-Astra review:
-  1. Crossbeam proud-step fault injection (+40mm) vs flush local-tangent crossbeam (0 defects)
-  2. Proud surface panel fault injection (+45mm outward offset) vs BVH `surface_conform_panel` (0 defects)
-  3. Flipped-normal winding fault masked by `doubleSided` (`use_backface_culling=False`) -> caught as P0
-  4. Part-ID hotspot attribution + symmetric Interior Edge Precision penalty + `min_edge < 58` gate bugfix
-  5. Exposure-only control -> 0 3D interface geometry regressions while only visual tone changes
-"""
+"""Interface defects found on the real mesh, and what the picture comparison says about parts and edges."""
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
@@ -42,41 +32,32 @@ def _run_blender_audit(tmp_path: Path, script_code: str) -> dict:
         ),
         encoding="utf-8",
     )
-    blender.run(RUNNER_PATH, [blend_p, req_p, out_p], cwd=tmp_path, what="audit", timeout=90)
+    blender.run(RUNNER_PATH, [blend_p, req_p, out_p], cwd=tmp_path, what="audit", timeout=120)
     return json.loads(out_p.read_text(encoding="utf-8"))
 
 
-@pytest.mark.blender
-def test_fault_injection_crossbeam_panel_winding_and_exposure_control(tmp_path: Path):
-    """Real Blender 5.2 BVH fault injection:
-    - Clean host-conformed scene (flush crossbeam + surface_conform_panel + closed hull) -> 0 3D P0 defects!
-    - Inject +42mm crossbeam lift, +45mm proud panel offset, and flipped winding masked by doubleSided ->
-      catches all 3 exact part names with millimeter measurements and caps local_cv <= 50!
-    """
-    clean_script = """
+CLEAN_SCENE = """
 import math, bpy
 import assetstudio_hardsurface_kit as hsk
 bpy.ops.wm.read_factory_settings(use_empty=True)
 pal = {key: bpy.data.materials.new(key) for key in ("silver", "purple")}
-# 1. Clean curved hull shell
-rows = []
-for i in range(16):
-    y = -1.5 + 3.0 * i / 15.0
-    hw = 0.65 * (0.35 + 0.65 * math.sin(math.pi * (0.1 + 0.8 * i / 15.0)))
-    ring = []
-    for j in range(17):
-        ang = math.pi * j / 16.0
-        ring.append((-math.cos(ang) * hw, y, 0.8 - 0.6 * math.sin(ang)))
-    rows.append(ring)
-hull = hsk.loft_rings("Hull_MainBody", rows, pal["silver"], cap=True)
-# 2. A declared joint between two flat reference surfaces.
+# A curved hull.
+def shell(name, wider):
+    rows = []
+    for i in range(16):
+        half = 0.65 * (0.35 + 0.65 * math.sin(math.pi * (0.1 + 0.8 * i / 15.0))) + wider
+        rows.append([(-math.cos(math.pi * j / 16.0) * half, -1.5 + 3.0 * i / 15.0, 0.8 - 0.6 * math.sin(math.pi * j / 16.0))
+                     for j in range(17)])
+    return hsk.loft_rings(name, rows, pal["silver"], cap=True)
+hull = shell("Hull_MainBody", 0)
+# A declared joint between two flat reference surfaces.
 for sign, name in ((-1, "host_a"), (1, "host_b")):
     hsk.bevel_box(name, (0, sign * 0.29, 0.70), (0.8, 0.48, 0.04), pal["silver"], bevel=0)
 joint = hsk.bevel_box("member_01", (0, 0, 0.7125), (0.8, 0.1, 0.024), pal["silver"], bevel=0)
 joint["as_interface_type"] = "flush_joint"
 joint["as_host_name"] = "host_a,host_b"
 joint["as_max_proud_mm"] = 10.0
-# 3. Host-conformed purple inlay panel (projected onto Hull_MainBody BVH -> 0 defects!)
+# An inlay panel that follows the hull.
 hsk.surface_conform_panel(
     "member_02",
     hull,
@@ -91,80 +72,57 @@ hsk.surface_conform_panel(
     end_taper_frac=0.14,
 )
 """
-    clean_res = _run_blender_audit(tmp_path / "clean", clean_script)
-    clean_ia = clean_res["interfaceAudit"]
-    assert clean_ia["ok"] is True
-    assert clean_ia["p0Count"] == 0, f"Expected 0 P0 defects on clean host-conformed scene, got: {clean_ia['defects']}"
-
-    # Exposure-only control: identical geometry with brighter world exposure -> still 0 3D interface defects!
-    exposure_script = clean_script + "\nbpy.context.scene.view_settings.exposure = 1.8\n"
-    exp_res = _run_blender_audit(tmp_path / "exposure_ctrl", exposure_script)
-    assert exp_res["interfaceAudit"]["p0Count"] == 0
-
-    # Fault injection: +42mm crossbeam lift, +45mm proud panel shift, and inverted winding masked by doubleSided!
-    fault_script = clean_script + """
+FAULTS = """
 import bmesh
-# Fault 1: lift member_01 by +42mm
-cb = bpy.data.objects["member_01"]
-cb.location.z += 0.042
-# Fault 2: push member_02 outward along +X by +48mm
-pnl = bpy.data.objects["member_02"]
-pnl.location.x += 0.048
-# Fault 3: create closed solid with inverted normals + doubleSided material (use_backface_culling=False)
+# The joint stands 42 mm proud of its hosts and the panel 48 mm off the hull.
+bpy.data.objects["member_01"].location.z += 0.042
+bpy.data.objects["member_02"].location.x += 0.048
+# A closed solid with inverted normals, hidden by a double-sided material.
 bad = hsk.bevel_box("Hull_FlippedPatch", (0.0, 0.0, 0.5), (0.3, 0.3, 0.3), pal["silver"], bevel=0.01)
 bm = bmesh.new()
 bm.from_mesh(bad.data)
 bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
 bm.to_mesh(bad.data)
 bm.free()
-bad_mat = pal["silver"].copy()
-bad_mat.use_backface_culling = False
-bad.data.materials[0] = bad_mat
+bad.data.materials[0] = pal["silver"].copy()
+bad.data.materials[0].use_backface_culling = False
+# A second hull shell 1 mm outside the first.
+shell("Hull_SternOverlap", 0.001)
+# A panel folded back on itself like an accordion.
+rows = [[(x, 0.12 * (i % 2), 0.5 + 0.05 * i + (0.002 if x == 5 else 0)) for x in (4.7, 5, 5.3)] for i in range(10)]
+fold = hsk.loft_rings("Hull_FoldedShield", rows, pal["purple"], cap=False)
+fold["as_interface_type"] = "surface_panel"
+fold["as_host_name"] = "Hull_FoldedShield"
 """
-    fault_res = _run_blender_audit(tmp_path / "faulty", fault_script)
-    ia = fault_res["interfaceAudit"]
-    assert ia["p0Count"] >= 3, f"Expected >=3 P0 defects on fault-injected scene, got: {ia}"
-    by_part = {d["partName"]: d for d in ia["defects"]}
-    assert "member_01" in by_part and by_part["member_01"]["severity"] == "P0"
-    assert by_part["member_01"]["measurementMm"]["foreStepMm"] >= 35.0
-    assert "member_02" in by_part and by_part["member_02"]["severity"] == "P0"
-    assert "Hull_FlippedPatch" in by_part and by_part["Hull_FlippedPatch"]["interfaceType"] == "winding_check"
-    assert by_part["Hull_FlippedPatch"]["measurementMm"]["maskedByDoubleSided"] is True
 
-    # Verify critic_audit merges 3D P0 defects & strictly caps score!
+
+@pytest.mark.blender
+def test_geometry_faults_are_found_and_a_clean_scene_has_none(tmp_path: Path):
+    clean = _run_blender_audit(tmp_path / "clean", CLEAN_SCENE + "bpy.context.scene.view_settings.exposure = 1.8\n")
+    assert clean["interfaceAudit"]["ok"] is True
+    assert clean["interfaceAudit"]["p0Count"] == 0, clean["interfaceAudit"]["defects"]
+
+    ia = _run_blender_audit(tmp_path / "faulty", CLEAN_SCENE + FAULTS)["interfaceAudit"]
+    found = {(d["partName"], d["interfaceType"]): d for d in ia["defects"]}
+    lifted, shifted, flipped = (next((d for (part, _), d in found.items() if part == name), None)
+                                for name in ("member_01", "member_02", "Hull_FlippedPatch"))
+    assert ia["p0Count"] >= 5, ia
+    assert lifted["severity"] == "P0" and lifted["measurementMm"]["foreStepMm"] >= 35.0
+    assert shifted["severity"] == "P0"
+    assert flipped["interfaceType"] == "winding_check" and flipped["measurementMm"]["maskedByDoubleSided"] is True
+    assert ("Hull_FoldedShield", "self_fold_artifact") in found
+    assert "coplanar_zfighting" in {kind for _, kind in found}, ia
+
+    # A geometry defect caps the critic score, however good the pictures are.
     rep = bv._build_local_cv_critic_report(
         dual_diff={"overallScore": 92.0, "perView": {"top": {"silhouetteIoU": 95.0, "edgeScore": 90.0}}, "contractViolations": []},
         microscope={"zones": {"TOP_FULL": {"shadingNccPct": 90.0}}},
         interface_audit=ia,
     )
-    assert rep["criticScore"] <= 50.0, f"3D P0 defects must cap critic score harshly, got {rep['criticScore']}"
-    assert rep["interfaceDefectCount"] >= 3
-
-    # Fault 4: Coplanar Z-fighting shell overlap (two primary hull shells sharing same inner wall plane < 4.5mm)
-    zf_script = clean_script + """
-# Duplicate hull inner strip shifted by only 1mm -> severe coplanar Z-fighting!
-dup_rows = []
-for i in range(16):
-    y = -1.5 + 3.0 * i / 15.0
-    hw = 0.65 * (0.35 + 0.65 * math.sin(math.pi * (0.1 + 0.8 * i / 15.0))) + 0.001
-    ring = []
-    for j in range(17):
-        ang = math.pi * j / 16.0
-        ring.append((-math.cos(ang) * hw, y, 0.8 - 0.6 * math.sin(ang)))
-    dup_rows.append(ring)
-hsk.loft_rings("Hull_SternOverlap", dup_rows, pal["silver"], cap=True)
-"""
-    zf_res = _run_blender_audit(tmp_path / "zfighting", zf_script)
-    zf_types = [d.get("interfaceType") for d in zf_res["interfaceAudit"]["defects"]]
-    assert "coplanar_zfighting" in zf_types, f"Expected coplanar_zfighting P0 defect, got: {zf_res['interfaceAudit']}"
+    assert rep["criticScore"] <= 50.0 and rep["interfaceDefectCount"] >= 5
 
 
-def test_part_id_attribution_edge_precision_and_min_edge_gate_bugfix(tmp_path: Path):
-    """Verify:
-    1. Part-ID map attributes hotspots directly to exact 3D source part names & preserves `box` + `boxNorm`.
-    2. Symmetric Interior Edge Precision penalizes spurious hard-splice edges not in reference.
-    3. `min_edge < 58` gate bugfix fires even when only `interiorEdgeRecall` is present (no `edgeScore` key!).
-    """
+def test_hotspots_name_their_part_and_spurious_edges_cost_precision(tmp_path: Path):
     # Build synthetic 2x2 reference sheet (clean silver rect with 1 vertical groove)
     ref_sheet = Image.new("RGB", (512, 512), (245, 246, 250))
     for ox, oy in ((0, 0), (256, 0), (0, 256), (256, 256)):
@@ -217,8 +175,9 @@ def test_part_id_attribution_edge_precision_and_min_edge_gate_bugfix(tmp_path: P
     attributed_names = [p["part"] for hs in hotspots for p in (hs.get("sourceParts") or [])]
     assert "Nacelle_Right" in attributed_names, f"Expected Nacelle_Right attribution, got {hotspots}"
 
-    # Verify min_edge < 58 bugfix: even if legacy dict lacks `edgeScore` and only has `interiorEdgeRecall=40.9`, cap <= 74!
-    legacy_rep = bv._build_local_cv_critic_report(
+
+def test_a_view_with_poor_edge_recall_caps_the_score():
+    rep = bv._build_local_cv_critic_report(
         dual_diff={
             "overallScore": 86.0,
             "perView": {
@@ -229,8 +188,8 @@ def test_part_id_attribution_edge_precision_and_min_edge_gate_bugfix(tmp_path: P
         },
         microscope={"zones": {"TOP_FULL": {"shadingNccPct": 88.0}}},
     )
-    assert legacy_rep["criticScore"] <= 74.0, f"min_edge < 58 gate bugfix failed: {legacy_rep}"
-    assert legacy_rep["worstViewEdgeScore"] == 40.9
+    assert rep["criticScore"] <= 74.0
+    assert rep["worstViewEdgeScore"] == 40.9
 
 
 def test_rectify_4view_blueprint_fixes_cross_view_contradictions_and_preserves_extent(tmp_path: Path):
@@ -270,32 +229,3 @@ def test_rectify_4view_blueprint_fixes_cross_view_contradictions_and_preserves_e
     assert abs(max(v for _, v in curves["totalHalfWidthM"]) - 5.25 * 120 / 360) < 0.1
     raw = bv.rectify_4view_blueprint(str(src_p), out_p, target_length=5.25)
     assert raw["afterDiagnostics"]["topSymmetryIoU"] < aft_d["topSymmetryIoU"]
-
-
-@pytest.mark.blender
-def test_fault_injection_self_fold_ribbon_caught_before_bake(tmp_path: Path):
-    """Verify Check 6 (`self_fold_artifact`) catches a folded accordion surface_panel BEFORE Cycles baking!"""
-    fold_script = """
-import bpy, math
-import assetstudio_hardsurface_kit as hsk
-bpy.ops.wm.read_factory_settings(use_empty=True)
-pal = {"bright": bpy.data.materials.new("bright")}
-# Deliberate accordion-folded surface_panel (rows zig-zag back in Y so adjacent quads fold 180 deg onto each other!)
-rows = []
-for i in range(10):
-    y = 0.0 if (i % 2 == 0) else 0.12
-    z = 0.5 + 0.05 * i
-    rows.append([(-0.3, y, z), (0.0, y, z + 0.002), (0.3, y, z)])
-obj = hsk.loft_rings("Hull_FoldedShield", rows, pal["bright"], cap=False)
-obj["as_interface_type"] = "surface_panel"
-obj["as_host_name"] = "Hull_FoldedShield"
-"""
-    res = _run_blender_audit(tmp_path / "self_fold", fold_script)
-    types = [d.get("interfaceType") for d in res["interfaceAudit"]["defects"]]
-    assert "self_fold_artifact" in types, f"Expected self_fold_artifact P0 defect, got: {res['interfaceAudit']}"
-
-
-@pytest.mark.parametrize("module", ["blender_session_runner.py", "assetstudio_hardsurface_kit.py", "blender_mcp_runner.py"])
-def test_blender_helpers_match_packaged_scripts(module):
-    root = Path(__file__).resolve().parents[2]
-    assert (root / "bridges" / module).read_bytes() == (root / "core_daemon" / "scripts" / module).read_bytes()

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import { deflateSync } from "node:zlib";
 import { presetRow, servePresets, type State } from "./presets";
+import { png } from "./touchupGlb";
 import { design, fields, type DesignName } from "./vfxDesigns";
 
 // What every browser spec of the VFX workshop does first. The app opens on the 3D model workshop; the VFX workshop is a
@@ -70,47 +70,6 @@ export async function openDesign(page: Page, name: DesignName, title?: string) {
 
 // ---- the cloud catalogue, served by the test --------------------------------------------------------------------
 
-/** A plain RGB picture (the daemon serves a preset's public thumbnail as a PNG). */
-export function png(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
-  const rows = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const at = y * (width * 3 + 1) + 1 + x * 3;
-      rows[at] = Math.min(255, r + x);
-      rows[at + 1] = Math.min(255, g + y);
-      rows[at + 2] = b;
-    }
-  const table = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (bytes: Buffer) => {
-    let c = 0xffffffff;
-    for (const byte of bytes) c = table[(c ^ byte) & 255] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type: string, data: Buffer) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const sum = Buffer.alloc(4);
-    sum.writeUInt32BE(crc(body));
-    return Buffer.concat([length, body, sum]);
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(width, 0);
-  head.writeUInt32BE(height, 4);
-  head[8] = 8;
-  head[9] = 2;
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", head),
-    chunk("IDAT", deflateSync(rows)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
 export interface CataloguePreset {
   slug: string;
   name: string;
@@ -168,7 +127,7 @@ export async function serveCatalogue(
   );
   await servePresets(page, () => ({ rows: { vfx: state.presets.map(item) }, signedIn, online: signedIn ? online : null }));
   await page.route("**/__studio/api/production/presets/*/thumbnail", (route) =>
-    route.fulfill({ contentType: "image/png", body: png(96, 96, [40, 80, 120]) }),
+    route.fulfill({ contentType: "image/png", body: png(96, () => [40, 80, 120]) }),
   );
   await page.route(/\/__studio\/api\/production\/vfx\/presets\/([^/]+)\/preview$/, (route) => {
     const slug = /presets\/([^/]+)\/preview/.exec(route.request().url())![1];
@@ -230,7 +189,7 @@ export async function serveRuns(page: Page) {
       const run = {
         id: "run-test-" + started.length, domain: body.workflow.split(".")[0], workflow: body.workflow, workflowVersion: 1,
         workflowLabel: "测试工作流", fits: true, title: body.title ?? "", status: "running", currentNode: "make", currentLabel: "Agent 制作",
-        assetId: null, error: null, createdAt: now, updatedAt: now, mode: "auto", recoverable: false, pending: 0, passed: null,
+        assetId: null, error: null, createdAt: now, updatedAt: now, mode: "auto", recoverable: false, restartable: true, pending: 0, passed: null,
         input: body.input, stages: [{ id: "make", label: "制作" }],
         nodes: [{ id: "make", label: "Agent 制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null }],
         children: [], interrupts: [], history: [], doubts: [], spent: {}, policy: { mode: "auto", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: seq,

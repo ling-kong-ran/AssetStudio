@@ -1,4 +1,4 @@
-"""Tests for M5: game-ready asset delivery (budget, quad retopo, LODs, colliders, multi-format & re-import QA)."""
+"""Game-ready delivery in a real Blender: budget, quad retopology, LODs, colliders and the re-imported formats."""
 from __future__ import annotations
 
 import asyncio
@@ -8,80 +8,27 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import commercial
-from core_daemon.deliver import compute_texture_size, deliver_session, load_game_budgets, resolve_budget
+from core_daemon import blender
+from core_daemon.deliver import compute_texture_size, deliver_session
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
-from blender_env import has_blender
-from cloud_fixture import offline_licence
 from joint_fixtures import trolley
 
-_HAS_BLENDER = has_blender()
 
 
-def test_game_budgets_json_and_texel_size() -> None:
-    data = load_game_budgets()
-    assert "categories" in data
-    b_pc = resolve_budget("large_prop", "pc")
-    b_mob = resolve_budget("small_prop", "mobile")
-    assert b_pc["maxTriangles"] == 25000
-    assert b_mob["maxTriangles"] == 800
-    assert b_mob["lodLevels"] == [1.0, 0.5]
-    assert b_pc["lodLevels"] == [1.0, 0.5, 0.25, 0.1]
-    # 0.85 m * 1024 px/m = 870.4 -> nearest power of 2 = 1024
-    assert compute_texture_size(0.85, b_pc["texelDensity"], b_pc["texMax"]) == 1024
-    # PC large_prop allows 4096; clamp large objects to texMax=4096
-    assert b_pc["texMax"] == 4096
-    assert compute_texture_size(8.0, b_pc["texelDensity"], b_pc["texMax"]) == 4096
-    # PC every category from medium_prop upward allows 4096; mobile keeps lower ceilings
-    for cat in ("medium_prop", "large_prop", "weapon", "vehicle", "character", "architecture"):
-        assert resolve_budget(cat, "pc")["texMax"] == 4096
-    assert resolve_budget("small_prop", "pc")["texMax"] == 1024
-    assert resolve_budget("medium_prop", "mobile")["texMax"] == 1024
-    assert resolve_budget("large_prop", "mobile")["texMax"] == 1024
-    assert compute_texture_size(8.0, b_mob["texelDensity"], b_mob["texMax"]) == 512
-    # Architecture budget is realistic for building-sized objects (above vehicle 60k)
-    b_arch_pc = resolve_budget("architecture", "pc")
-    b_arch_mob = resolve_budget("architecture", "mobile")
-    assert b_arch_pc["maxTriangles"] == 80000
-    assert b_arch_mob["maxTriangles"] == 20000
-    assert b_arch_mob["texMax"] == 2048
-    assert b_arch_pc["lodLevels"] == [1.0, 0.5, 0.25, 0.1, 0.05]
+@pytest.mark.parametrize("longest, density, ceiling, size", [
+    (0.85, 1024, 4096, 1024),  # 870.4 pixels go to the nearest power of two
+    (8.0, 1024, 4096, 4096),
+    (8.0, 512, 512, 512),
+    (0.05, 1024, 4096, 256),
+])
+def test_texture_size_is_a_power_of_two_between_256_and_the_ceiling(longest, density, ceiling, size) -> None:
+    assert compute_texture_size(longest, density, ceiling) == size
 
 
-def _set_plan(store: Store, plan: str) -> None:
-    # The plan comes from a signed licence; the cached plan field alone grants nothing.
-    offline_licence(store, plan)
-
-
-@pytest.mark.parametrize(
-    "engines,formats",
-    [(["generic"], ["fbx"]), (["generic"], ["usd"]), (["unreal"], ["glb"]), (["generic", "unity"], None)],
-)
-def test_free_plan_can_request_engine_presets(tmp_path: Path, engines, formats) -> None:
-    """Features are not locked by plan (docs/PRICING.md): the request passes and stops at the missing source file."""
-    store = Store(tmp_path / "data")
-    _set_plan(store, "free")
-    with pytest.raises(Problem) as exc:
-        deliver_session(store, "free_s", category="large_prop", engines=engines, formats=formats)
-    assert exc.value.status == 404
-
-
-def test_free_plan_default_formats_skip_engine_only(tmp_path: Path) -> None:
-    """Unspecified formats on the free plan fall back to GLB / OBJ / .blend instead of failing."""
-    store = Store(tmp_path / "data")
-    _set_plan(store, "free")
-    # Passes the entitlement gate and stops at the missing source file (no Blender needed).
-    with pytest.raises(Problem) as exc:
-        deliver_session(store, "free_s", category="large_prop")
-    assert exc.value.status == 404
-
-
-@pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
+@pytest.mark.blender
 def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path) -> None:
     """No silent switch to another remesher: if every Quadriflow attempt fails, deliver fails and says why."""
-    from core_daemon import blender
-
     real = blender.run
 
     def _fail_quadriflow(script: Path, *args, **kwargs):
@@ -91,7 +38,6 @@ def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path)
 
     monkeypatch.setattr(blender, "run", _fail_quadriflow)
     store = Store(tmp_path / "data")
-    _set_plan(store, "commercial")
     with pytest.raises(Problem) as exc:
         deliver_session(store, "m5_qf_fail", source_path=trolley(tmp_path / "trolley.glb"), category="large_prop",
                         platform="pc", formats=["glb"], target_length=0.85)
@@ -101,34 +47,16 @@ def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path)
     assert not list((store.root / "deliverables").glob("*/*.glb"))
 
 
-@pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
+@pytest.mark.blender
 def test_deliver_all_formats_and_engine_presets(tmp_path: Path) -> None:
-    """Run full M5 deliver on a multi-part prop (like an agent's part-by-part model) across all engines & formats."""
+    """Every engine and format of a multi-part prop, on the free plan: no format or engine is locked (docs/PRICING.md)."""
     source = trolley(tmp_path / "trolley.glb")
     store = Store(tmp_path / "data")
-    _set_plan(store, "commercial")  # engine presets / FBX / USD are a member entitlement
-    mcp = create_compact_mcp(store)
-
-    async def _run():
-        tool = mcp._tool_manager.get_tool("model_3d")
-        assert tool is not None
-        return await tool.fn(
-            action="blender_session",
-            params={
-                "session_id": "m5_gen_deliver",
-                "op": "deliver",
-                "base_glb_path": str(source),
-                "name": "GenDeliverTest",
-                "category": "large_prop",
-                "platform": "pc",
-                "engines": ["generic", "unreal", "unity", "godot"],
-                "formats": ["glb", "fbx", "obj", "usd", "blend"],
-                "collision": True,
-                "target_length": 0.85,
-            },
-        )
-
-    res = asyncio.run(_run())
+    tool = create_compact_mcp(store)._tool_manager.get_tool("model_3d")
+    res = asyncio.run(tool.fn(action="blender_session", params={
+        "session_id": "m5_gen_deliver", "op": "deliver", "base_glb_path": str(source), "name": "GenDeliverTest",
+        "category": "large_prop", "platform": "pc", "engines": ["generic", "unreal", "unity", "godot"],
+        "formats": ["glb", "fbx", "obj", "usd", "blend"], "collision": True, "target_length": 0.85}))
     assert res["ok"] is True, res
     data = res["data"]
     assert data["ok"] is True

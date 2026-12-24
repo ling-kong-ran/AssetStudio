@@ -48,11 +48,13 @@ const sceneLight = {
   ambient: { value: new THREE.Color(0, 0, 0) },
 };
 
-/** Before a scene is drawn: gas takes the strongest of its suns as its key, and what fills the shadows as ambient. */
-export function readSceneLight(scene: THREE.Scene) {
+/** Before a scene is drawn: gas takes the strongest of its suns as its key, and what fills the shadows as ambient. `around` is
+ * the mean radiance of a sky that is not one of the lamps. */
+export function readSceneLight(scene: THREE.Scene, around?: THREE.Color) {
   let key: THREE.DirectionalLight | undefined;
   const { keyDirection, keyColor, ambient } = sceneLight;
-  ambient.value.setRGB(0, 0, 0);
+  if (around) ambient.value.copy(around);
+  else ambient.value.setRGB(0, 0, 0);
   scene.traverseVisible((o) => {
     if (o instanceof THREE.DirectionalLight) {
       if (!key || o.intensity > key.intensity) key = o;
@@ -122,7 +124,7 @@ async function lattice(bytes: Uint8Array<ArrayBuffer>) {
 /** three's own lit material, with its vertices read from the tables and its colours from the look. */
 function litMaterial(look: Look, uniforms: Uniforms) {
   const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide });
-  const vertex = (source: string) =>
+  const vertex = (source: string, view = "viewMatrix") =>
     source
       .replace("void main() {", `${litVertexHead}\nvoid main() {\n  readInstance(position, normal, uv);`)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = instanceNormal;")
@@ -130,7 +132,7 @@ function litMaterial(look: Look, uniforms: Uniforms) {
       .replace("#include <begin_vertex>", "vec3 transformed = instancePoint;")
       .replace(
         "#include <project_vertex>",
-        "vec4 mvPosition = viewMatrix * vec4(transformed, 1.);\n  gl_Position = projectionMatrix * mvPosition;",
+        `vec4 mvPosition = ${view} * vec4(transformed, 1.);\n  gl_Position = projectionMatrix * mvPosition;`,
       )
       .replace("#include <worldpos_vertex>", "vec4 worldPosition = vec4(transformed, 1.);");
   material.onBeforeCompile = (shader) => {
@@ -156,7 +158,8 @@ function litMaterial(look: Look, uniforms: Uniforms) {
   const shadow = <M extends THREE.Material>(m: M) => {
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = vertex(shader.vertexShader);
+      // For the six looks of a point lamp three.js turns one camera and does not always send its viewMatrix again.
+      shader.vertexShader = vertex(shader.vertexShader, "modelViewMatrix * inverse(modelMatrix)");
       shader.fragmentShader = shader.fragmentShader.replace(/void main ?\(\) \{/, `${litFragmentHead}
 void main() {
   vec3 worn = pattern();
@@ -462,6 +465,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         lamp.shadow.mapSize.set(1024, 1024);
         lamp.shadow.bias = -0.002;
         lamp.shadow.radius = 4;
+        // For copies in a set (scene/picture/levels.ts): what is finer than the blur is not seen.
+        lamp.shadow.camera.userData.pixels = 256;
         lamp.shadow.camera.near = 0.05;
         group.add(lamp);
         return lamp;
@@ -475,8 +480,9 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           if (state && phase.fade)
             k *= Math.min(1, state.entered / phase.fade) * (state.left < 0 ? 1 : Math.max(0, 1 - state.left / phase.fade));
           lamps.forEach((lamp, i) => {
-            // Dark lamps stay in the scene: adding one would rebuild every material.
+            // Dark lamps stay in the scene: adding one would rebuild every material. Only their shadows are not drawn.
             lamp.intensity = 0;
+            lamp.shadow.autoUpdate = false;
             if (!at) return;
             const a = (draw.rows + (at.a * draw.count + i) * 2) * 4,
               b = (draw.rows + (at.b * draw.count + i) * 2) * 4;
@@ -487,6 +493,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             lamp.distance = mix(3) * group.getWorldScale(scratch).x;
             lamp.color.setRGB(r / top, g / top, blue / top);
             lamp.intensity = top * k;
+            lamp.shadow.autoUpdate = lamp.intensity > 0;
           });
         },
         dispose: () => lamps.forEach((lamp) => lamp.dispose()),

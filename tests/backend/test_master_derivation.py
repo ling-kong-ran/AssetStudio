@@ -9,7 +9,8 @@ import pytest
 from _workflow_model3d_helpers import run_context
 from PIL import Image
 
-from core_daemon import model_masters, solid_surfaces, stage_quality
+from core_daemon import blender, delivery_audit, finish_layers, model_masters, solid_surfaces, stage_quality
+from core_daemon import store as limits
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.model3d import (
@@ -20,6 +21,39 @@ from core_daemon.workflow.model3d import (
     module_lods,
 )
 from core_daemon.workflow.model3d import deliver_steps as ds
+
+
+def _built(folder, finishes):
+    """One prototype with a drum for each finish, placed twice."""
+    recipe = {
+        "size": [0.5, 0.5, 0.5],
+        "density": 1024,
+        "tileSize": 512,
+        "purpose": "highpoly",
+        "palette": solid_surfaces.validate_palette(finishes),
+        "solids": [["cylinder", name, 0, 0, 0, 100 - 30 * i, 100, 100, {"bevel": 3}] for i, name in enumerate(finishes)],
+    }
+    proto, design = folder / "prototype.glb", folder / "prototype.json"
+    proto.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells(recipe), recipe["palette"], tile_size=512))
+    design.write_text(json.dumps(recipe), encoding="utf8")
+    placements = [{"id": f"drum_{i}", "centerYUp": [i, 0.25, 0], "sizeYUp": recipe["size"], "rotationYDeg": 0} for i in (1, 2)]
+    return {
+        "name": "M",
+        "assetType": "rigid_assembly",
+        "order": ["part"],
+        "targetLength": 1.5,
+        "inputKind": "concept",
+        "components": {"part": {"id": "part", "label": "Drum", "placements": placements}},
+        "modulePlan": {"titles": {"m": "Module"}},
+        "built": {
+            "part": {
+                "glbPath": str(proto),
+                "sha256": file_digest(proto),
+                "constructionPath": str(design),
+                "constructionSha256": file_digest(design),
+            }
+        },
+    }
 
 
 def _build(tmp_path, monkeypatch):
@@ -34,46 +68,7 @@ def _build(tmp_path, monkeypatch):
 
     monkeypatch.setattr(engineering, "_run", native)
     store = Store(tmp_path / "catalogue")
-    proto = tmp_path / "prototype.glb"
-    recipe = {
-        "size": [0.5, 0.5, 0.5],
-        "density": 1024,
-        "tileSize": 512,
-        "purpose": "highpoly",
-        "palette": solid_surfaces.validate_palette({"coat": ["286ba1", 0.34, 0.22]}),
-        "solids": [["cylinder", "coat", 0, 0, 0, 100, 100, 100, {"bevel": 3}]],
-    }
-    proto.write_bytes(
-        solid_surfaces.export_glb(module_lods.detail_shells(recipe), recipe["palette"], tile_size=512)
-    )
-    design = tmp_path / "prototype.json"
-    design.write_text(json.dumps(recipe), encoding="utf8")
-    component = {
-        "id": "part",
-        "label": "Drum",
-        "placements": [
-            {"id": f"drum_{i}", "centerYUp": [i, 0.25, 0], "sizeYUp": recipe["size"], "rotationYDeg": 0}
-            for i in (1, 2)
-        ],
-    }
-    state = {
-        "name": "M",
-        "assetType": "rigid_assembly",
-        "order": ["part"],
-        "targetLength": 1.5,
-        "inputKind": "concept",
-        "budget": {"category": "medium_prop"},
-        "components": {"part": component},
-        "modulePlan": {"titles": {"m": "Module"}},
-        "built": {
-            "part": {
-                "glbPath": str(proto),
-                "sha256": file_digest(proto),
-                "constructionPath": str(design),
-                "constructionSha256": file_digest(design),
-            }
-        },
-    }
+    state = {**_built(tmp_path, {"coat": ["286ba1", 0.34, 0.22]}), "budget": {"category": "medium_prop"}}
     with run_context(store) as ctx:
         ctx.node_id = "join"
         state.update(assemble.join(state))
@@ -83,8 +78,6 @@ def _build(tmp_path, monkeypatch):
 
 
 def test_rejected_remesh_retains_proven_game_derivative_and_gate_errors(tmp_path, monkeypatch):
-    from core_daemon import blender
-
     store, state = _build(tmp_path, monkeypatch)
     source = Path(state["master"]["path"])
     with run_context(store) as ctx:
@@ -123,9 +116,6 @@ def test_rejected_remesh_retains_proven_game_derivative_and_gate_errors(tmp_path
 
 
 def test_internal_repair_accepts_large_bound_master_only(tmp_path, monkeypatch):
-    from core_daemon import delivery_audit
-    from core_daemon import store as limits
-
     store, state = _build(tmp_path, monkeypatch)
     master = state["master"]
     path = Path(master["path"])
@@ -231,39 +221,18 @@ def test_invalid_ambiguous_or_overwritten_asset_cannot_be_silently_used(tmp_path
 
 
 @pytest.mark.blender
-@pytest.mark.parametrize(
-    "surface, flags, absorbs",
-    [
+def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_factory):
+    finishes = {
         # Transmission and IOR without a volume, with render flags after the seventh entry.
-        ({"layers": [["noise", 3, -2, [0.1, -0.05, 0], 0.1, 0.2, 0.05, 0.1]], "transmission": [0.8, 1.45]},
-         [{"doubleSided": True}], False),
-        ({"layers": [["ridge", 2, 5, 0.1, 0.1, 0.2]], "transmission": [0.6, 1.3], "volume": ["ccddee", 0.5, 0.02]},
-         [], True),
-    ],
-)
-def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_factory, surface, flags, absorbs):
-    from core_daemon import blender, finish_layers
-
+        "pane": ["9fc4d8", 0.08, 0.0, {"layers": [["noise", 3, -2, [0.1, -0.05, 0], 0.1, 0.2, 0.05, 0.1]],
+                                       "transmission": [0.8, 1.45]}, 0, 1, 1, {"doubleSided": True}],
+        "gel": ["9fc4d8", 0.08, 0.0, {"layers": [["ridge", 2, 5, 0.1, 0.1, 0.2]],
+                                      "transmission": [0.6, 1.3], "volume": ["ccddee", 0.5, 0.02]}, 0, 1, 1],
+    }
     # Blender opens no path over 259 characters on Windows, and this test's own folder has a long name.
     library = tmp_path_factory.mktemp("lib")
-    store = Store(library)
-    palette = solid_surfaces.validate_palette({"glass": ["9fc4d8", 0.08, 0.0, surface, 0, 1, 1, *flags]})
-    recipe = {"size": [0.5, 0.5, 0.5], "density": 1024, "tileSize": 512, "purpose": "highpoly", "palette": palette,
-              "solids": [["cylinder", "glass", 0, 0, 0, 100, 100, 100, {"bevel": 3}]]}
-    proto = tmp_path / "prototype.glb"
-    proto.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells(recipe), palette, tile_size=512))
-    design = tmp_path / "prototype.json"
-    design.write_text(json.dumps(recipe), encoding="utf8")
-    state = {
-        "name": "M", "assetType": "rigid_assembly", "order": ["part"], "targetLength": 1.5, "inputKind": "concept",
-        "components": {"part": {"id": "part", "label": "Drum", "placements": [
-            {"id": f"drum_{i}", "centerYUp": [i, 0.25, 0], "sizeYUp": recipe["size"], "rotationYDeg": 0}
-            for i in (1, 2)]}},
-        "modulePlan": {"titles": {"m": "Module"}},
-        "built": {"part": {"glbPath": str(proto), "sha256": file_digest(proto),
-                           "constructionPath": str(design), "constructionSha256": file_digest(design)}},
-    }
-    with run_context(store) as ctx:
+    state = _built(tmp_path, finishes)
+    with run_context(Store(library)) as ctx:
         ctx.node_id = "join"
         state.update(assemble.join(state))
         surfaced = tmp_path / "surface.glb"
@@ -276,11 +245,13 @@ def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_fa
     found = blender.result(blender.run_source(
         "import bpy, json, sys\n"
         "bpy.ops.wm.open_mainfile(filepath=json.load(open(sys.argv[-1], encoding='utf-8')))\n"
-        "m = bpy.data.materials['glass']\n"
-        "print('ASTUDIO_RESULT ' + json.dumps({'profile': m['assetstudio_profile'], 'culling': m.use_backface_culling,"
-        " 'labels': [n.label for n in m.node_tree.nodes], 'objects': len(bpy.data.objects)}))",
+        "print('ASTUDIO_RESULT ' + json.dumps({'objects': len(bpy.data.objects), 'materials': {m.name: {"
+        "'profile': m['assetstudio_profile'], 'culling': m.use_backface_culling,"
+        " 'labels': [n.label for n in m.node_tree.nodes]} for m in bpy.data.materials if 'assetstudio_profile' in m}}))",
         str(blend), cwd=tmp_path, what="probe"))
-    assert json.loads(found["profile"]) == palette["glass"]
-    assert found["culling"] is not bool(flags)
-    assert ("Absorption" in found["labels"]) is absorbs
-    assert found["objects"] == 2
+    assert found["objects"] == 2 and set(found["materials"]) == set(finishes)
+    for name, absorbs in (("pane", False), ("gel", True)):
+        material = found["materials"][name]
+        assert json.loads(material["profile"]) == solid_surfaces.validate_palette(finishes)[name], name
+        assert material["culling"] is absorbs, name
+        assert ("Absorption" in material["labels"]) is absorbs, name

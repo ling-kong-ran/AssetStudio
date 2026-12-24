@@ -16,6 +16,8 @@ export default function DocRow({
   onHistory,
   onOpenScene,
   onSave,
+  onSaveAs,
+  unsaved,
   compact,
   primarySave = true,
 }: {
@@ -29,6 +31,9 @@ export default function DocRow({
   onHistory?: () => void;
   onOpenScene?: () => void;
   onSave?: () => void;
+  onSaveAs?: () => void;
+  /** Something changed since the scene was opened or saved. */
+  unsaved?: boolean;
   /** Split view: undo and redo only. */
   compact?: boolean;
   primarySave?: boolean;
@@ -40,8 +45,9 @@ export default function DocRow({
       {title !== undefined && onOpenScene && (
         <div className="doc-title-group">
           {label && <span className="doc-kind">{label}</span>}
-          <button type="button" className="btn btn-quiet doc-title-btn" title={t("切换或打开特效组合")} onClick={onOpenScene}>
+          <button type="button" className="btn btn-quiet doc-title-btn" title={t("打开场景")} onClick={onOpenScene}>
             <span className="doc-title trunc">{title}</span>
+            {unsaved && <span className="dot" role="img" aria-label={t("有没保存的修改")} title={t("有没保存的修改")} />}
             <ChevronDown className="i sm" aria-hidden="true" />
           </button>
         </div>
@@ -60,14 +66,17 @@ export default function DocRow({
         )}
       </div>
       {!compact && onOpenScene && (
-        <button type="button" className="btn btn-secondary has-icon" aria-label={t("打开组合")} onClick={onOpenScene}>
-          <FolderOpen className="i" />{t("打开组合")}
+        <button type="button" className="btn btn-secondary has-icon" onClick={onOpenScene}>
+          <FolderOpen className="i" />{t("打开场景")}
         </button>
       )}
       {!compact && onSave && (
         <button type="button" className={"btn has-icon " + (primarySave ? "btn-primary" : "btn-secondary")} onClick={onSave}>
-          <Save className="i" />{t("保存组合")}
+          <Save className="i" />{t("保存场景")}
         </button>
+      )}
+      {!compact && onSaveAs && (
+        <button type="button" className="btn btn-secondary" onClick={onSaveAs}>{t("另存为")}</button>
       )}
     </div>
     </div>

@@ -8,7 +8,6 @@ parts raise explicit errors rather than falling back to defaults.
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import math
@@ -75,14 +74,6 @@ def load_vocabulary(path: str | Path | None = None, *, reload: bool = False) -> 
     if path is None:
         _VOCAB_CACHE = data
     return data
-
-
-def list_layer_types() -> list[str]:
-    return sorted(load_vocabulary().get("layer_types", {}).keys())
-
-
-def list_mask_sources() -> list[str]:
-    return sorted(load_vocabulary().get("mask_sources", {}).keys())
 
 
 # ---------------------------------------------------------------------------
@@ -2153,12 +2144,6 @@ def extract_concept_part_measurements(
     return out
 
 
-def extract_concept_part_colors(objects, sheet, *, max_tris_per_obj: int = 8000) -> dict[str, str]:
-    """Pure measurement helper returning `{part_name: lit_median_hex}` from turnaround views."""
-    meas = extract_concept_part_measurements(objects, sheet, max_tris_per_obj=max_tris_per_obj)
-    return {k: v["measuredHex"] for k, v in meas.items() if v.get("measuredHex")}
-
-
 # ---------------------------------------------------------------------------
 # Stage 4: Evaluate Authored Layered Material Stack onto Mesh UV Atlas
 # ---------------------------------------------------------------------------
@@ -2949,60 +2934,6 @@ def wire_generated_maps_in_blender(objects, maps: dict[str, Any], *, name_suffix
         "usesVolume": bool(maps["uses_volume"]),
         "coverage": maps["coverage_check"],
     }
-
-
-def create_check_swatch_mesh(
-    shape_spec: dict[str, Any] | None = None,
-    *,
-    name: str = "SwatchPart",
-) -> Any:
-    """Create a Blender verification swatch mesh matching the crop's own shape.
-
-    For a single elongated feature (`shape == "bar"`), builds an elongated bevelled bar tilted to
-    `longAxisDeg` in the front plane (facing -Y) so light strips, pipes, and trim lines render as
-    one elongated bar rather than on a square panel. Otherwise builds a near-square bevelled panel.
-    """
-    if bpy is None:
-        raise RuntimeError("create_check_swatch_mesh requires Blender (`bpy`)")
-
-    spec = dict(shape_spec or {})
-    mode = str(spec.get("shape") or "panel").strip().lower()
-    if mode not in ("panel", "bar"):
-        raise ValueError(f"Unknown swatch shape: {mode!r} (expected 'panel' or 'bar')")
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.5))
-    ob = bpy.context.active_object
-    ob.name = name
-
-    if mode == "bar":
-        aspect = float(np.clip(float(spec.get("aspectRatio") or 6.0), 3.5, 8.0))
-        long_deg = float(spec.get("longAxisDeg") if spec.get("longAxisDeg") is not None else 90.0)
-        bar_len = 1.0
-        bar_w = bar_len / aspect
-        bar_d = min(bar_w * 0.85, 0.12)
-        ob.scale = (bar_w, bar_d, bar_len)
-        bpy.ops.object.transform_apply(scale=True)
-        # Rotate around world Y (camera look axis) so front-plane image projection matches `longAxisDeg`
-        # (90 deg = vertical along Z, 0 deg = horizontal along X, 80 deg = tilted top-left to bottom-right).
-        ob.rotation_euler = (0.0, math.radians(long_deg - 90.0), 0.0)
-        bpy.ops.object.transform_apply(rotation=True)
-        bev_w = min(bar_w * 0.20, 0.022)
-    else:
-        ob.scale = (0.96, 0.24, 0.96)
-        bpy.ops.object.transform_apply(scale=True)
-        bev_w = 0.032
-
-    mod = ob.modifiers.new("Bevel", "BEVEL")
-    mod.width = bev_w
-    mod.segments = 2
-    bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.modifier_apply(modifier="Bevel")
-    for p in ob.data.polygons:
-        p.use_smooth = True
-    m = bpy.data.materials.new(f"Mat_{name}")
-    m.use_nodes = True
-    ob.data.materials.append(m)
-    return ob
 
 
 def _required_part_keys_from_blender(objects) -> list[str]:

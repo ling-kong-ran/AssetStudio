@@ -124,9 +124,11 @@
   --track-vfx: #c79ad0;
   --track-sfx: #7fc0a9;
   --track-note: #d9cfc2;
+  --track-shot: #d6b07c;
   --clip-motion: #2e3a47;
   --clip-vfx: #3c3143;
   --clip-sfx: #2b3d37;
+  --clip-shot: #41372a;
   --clip-text: #ece4d9;
 
   /* shadows */
@@ -200,9 +202,11 @@
   --track-vfx: #9a5ea6;
   --track-sfx: #3f8b72;
   --track-note: #6b5f54;
+  --track-shot: #96672f;
   --clip-motion: #dfe7f0;
   --clip-vfx: #ece0ef;
   --clip-sfx: #dcebe5;
+  --clip-shot: #f0e5d6;
   --clip-text: #2d2620;
 
   --shadow-plate: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 1px 2px rgba(60, 40, 20, 0.10);

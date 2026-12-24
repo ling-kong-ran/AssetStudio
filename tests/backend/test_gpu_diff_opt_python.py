@@ -1,9 +1,9 @@
-"""find_gpu_python only trusts ASSET_STUDIO_GPU_PYTHON and the app's own interpreter."""
+"""find_gpu_python only trusts ASSET_STUDIO_GPU_PYTHON and the app's own interpreter, and says when the name is wrong."""
 from __future__ import annotations
 
 import asyncio
-import builtins
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -13,43 +13,22 @@ from core_daemon import gpu_diff_opt
 from core_daemon.store import Problem, Store
 
 
-def _block_torch(monkeypatch):
-    real_import = builtins.__import__
-
-    def fake(name, *a, **k):
-        if name == "torch":
-            raise ImportError("no torch")
-        return real_import(name, *a, **k)
-
-    monkeypatch.setattr(builtins, "__import__", fake)
-
-
-def test_env_variable_wins(monkeypatch, tmp_path):
-    py = tmp_path / "python"
-    py.write_text("")
-    monkeypatch.setenv("ASSET_STUDIO_GPU_PYTHON", str(py))
-    assert gpu_diff_opt.find_gpu_python() == str(py)
-
-
-def test_does_not_probe_third_party_installations(monkeypatch, tmp_path):
-    # A ComfyUI-style virtualenv exists, but the product must not look at it.
-    for sub in (("Scripts", "python.exe"), ("bin", "python")):
-        f = tmp_path / "ComfyUI" / ".venv" / Path(*sub)
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text("")
+def test_the_named_interpreter_wins_and_no_other_installation_is_searched(monkeypatch, tmp_path):
+    for python in (tmp_path / "named" / "python", tmp_path / "ComfyUI" / ".venv" / "Scripts" / "python.exe",
+                   tmp_path / "ComfyUI" / ".venv" / "bin" / "python"):
+        python.parent.mkdir(parents=True)
+        python.write_text("")
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.setenv("COMFYUI_DIR", str(tmp_path / "ComfyUI"))
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    monkeypatch.delenv("ASSET_STUDIO_GPU_PYTHON", raising=False)
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
-    _block_torch(monkeypatch)
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setenv("ASSET_STUDIO_GPU_PYTHON", str(tmp_path / "named" / "python"))
+    assert gpu_diff_opt.find_gpu_python() == str(tmp_path / "named" / "python")
+    monkeypatch.setenv("ASSET_STUDIO_GPU_PYTHON", str(tmp_path / "gone" / "python"))
+    with pytest.raises(Problem, match="gone"):
+        gpu_diff_opt.find_gpu_python()
+    monkeypatch.delenv("ASSET_STUDIO_GPU_PYTHON")
     assert gpu_diff_opt.find_gpu_python() is None
-
-
-def test_hint_names_the_two_ways_to_enable_it_and_no_third_party_tool():
-    hint = gpu_diff_opt.GPU_PYTHON_HINT
-    assert "ASSET_STUDIO_GPU_PYTHON" in hint and "PyTorch" in hint
-    assert "ComfyUI" not in hint
 
 
 def _session(store, params):
@@ -60,26 +39,28 @@ def _session(store, params):
 
 
 def test_a_configured_python_without_pytorch_does_not_count(monkeypatch, tmp_path):
-    bare = tmp_path / "python"
-    bare.write_text("#!/bin/sh\nexit 1\n")
+    bare, answer = (tmp_path / "python.bat", "@exit /b {}\n") if os.name == "nt" else (tmp_path / "python", "#!/bin/sh\nexit {}\n")
+    bare.write_text(answer.format(1))
     bare.chmod(0o755)
     monkeypatch.setenv("ASSET_STUDIO_GPU_PYTHON", str(bare))
     with pytest.raises(Problem, match="need a Python with PyTorch") as refused:
         gpu_diff_opt.require_gpu_python()
     assert refused.value.status == 422
-    bare.write_text("#!/bin/sh\nexit 0\n")
+    bare.write_text(answer.format(0))
     assert gpu_diff_opt.require_gpu_python() == str(bare)
 
 
 @pytest.mark.parametrize("does, answer", [
-    ("cp \"$4\" \"$5\"", {"ok": True, "steps": 3}),
-    ("echo '[1]' > \"$5\"", "output JSON was not an object"),
-    ("echo '{' > \"$5\"; exit 1", "unreadable/corrupt JSON"),
-    ("echo 'no card' >&2; exit 3", "exit=3: no card"),
-])
+    ("shutil.copy(given, result)", {"ok": True, "steps": 3}),
+    ("open(result, 'w').write('[1]')", "output JSON was not an object"),
+    ("open(result, 'w').write('{'); sys.exit(1)", "unreadable/corrupt JSON"),
+    ("sys.exit('no card')", "exit=1: no card"),
+], ids=["an answer", "a list", "half an answer", "none"])
 def test_an_optimizer_run_gives_its_answer_or_says_why_there_is_none(tmp_path, does, answer):
-    python = tmp_path / "python"
-    python.write_text(f'#!/bin/sh\n[ "$2 $3" = "core_daemon.gpu_diff_opt geometry" ] || exit 9\n{does}\n')
+    script = tmp_path / "optimizer.py"
+    script.write_text(f"import shutil, sys\n*what, given, result = sys.argv[1:]\nassert what == ['-m', 'core_daemon.gpu_diff_opt', 'geometry']\n{does}\n")
+    python = tmp_path / ("python.bat" if os.name == "nt" else "python")
+    python.write_text(f'@"{sys.executable}" "{script}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
     python.chmod(0o755)
     out = gpu_diff_opt.run_gpu_opt(str(python), "geometry", {"ok": True, "steps": 3}, "r1_geo", folder=tmp_path, timeout=20)
     if isinstance(answer, dict):
@@ -114,12 +95,12 @@ class _Studio:
 
     def __init__(self, monkeypatch, tmp_path, scores: int = 0):
         from glb_fixture import sample_glb
-        from test_blueprint_vision import _make_mock_4view
+        from test_blueprint_vision import sheet, tile
 
         from core_daemon import blender, blueprint_vision, silhouette_fit
 
         self.store, self.asked, self.reviewed, self.toned = Store(tmp_path / "data"), [], [], []
-        self.sheet = _make_mock_4view(tmp_path / "ref.png")
+        self.sheet = sheet(tmp_path / "ref.png", tile(([(60, 95), (340, 205)], (180, 178, 182)), ([(120, 125), (300, 175)], (198, 128, 48))))
         self.blend = self.store.root / "blender_sessions" / "s" / "scene.blend"
 
         def run(script, args, **_):

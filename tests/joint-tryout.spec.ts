@@ -5,12 +5,6 @@ import { boxesGlb, type Box } from "./fixtures/touchupGlb";
 
 test.use({ locale: "zh-CN" });
 // Software WebGL in CI-like runs is slow.
-// Set JOINT_SHOTS_DIR to keep screenshots of the panel for review.
-const shots = process.env.JOINT_SHOTS_DIR;
-const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, name + ".png") });
-};
-
 const rig: Box[] = [
   { name: "rig_base", size: [0.5, 0.04, 2.4], at: [0, 0.02, 0] },
   { name: "rig_frame", size: [0.5, 0.2, 1.3], at: [0, 0.3, -0.3] },
@@ -69,8 +63,6 @@ test("试动面板按关节摆放部件，父链联动，碰撞区间标红", as
   await expect(panel.locator('.joint[data-joint="rig_block"]')).toContainText("未校验");
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __assetStudioJoints?: Hook })
     .__assetStudioJoints?.partMatrix("rig_arm"))).toBe(true);
-  await page.waitForTimeout(400);
-  await shot(page, "1-rest");
 
   const tip: [number, number, number] = [0, 0.6, 1.15];
   expectNear(await placed(page, "rig_arm", tip), tip);
@@ -96,16 +88,10 @@ test("试动面板按关节摆放部件，父链联动，碰撞区间标红", as
   const armRow = panel.locator('.joint[data-joint="rig_arm"]');
   await expect(armRow).toHaveClass(/is-hit/);
   await expect(armRow).toContainText("撞到 block");
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(300);
-  await shot(page, "3-collision");
 
   await slider(page, "rig_arm").fill("4");
   await expect(armRow).not.toHaveClass(/is-hit/);
   await expect(armRow.locator(".joint-hit")).toHaveCount(0);
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(300);
-  await shot(page, "2-mid-travel");
 
   // Demo sweeps inside the clear range only, then reset restores the rest pose exactly.
   await panel.getByRole("button", { name: "演示" }).click();
@@ -160,8 +146,6 @@ async function openModel(page: Page, name: string, boxes: Box[], joints: Record<
   await expect(panel.locator(".joint")).toHaveCount(Object.keys(joints).length);
   await expect.poll(() => page.evaluate(name => !!(window as unknown as { __assetStudioJoints?: Hook })
     .__assetStudioJoints?.partMatrix(name), part), { timeout: 60_000 }).toBe(true);
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(400);
   return panel;
 }
 
@@ -173,16 +157,19 @@ const rotated = (p: number[], o: number[], axis: "X" | "Y" | "Z", deg: number) =
   return r.map((v, i) => v + o[i]);
 };
 
-test("导入的模型声明关节后可以试动：盖子绕后沿转动，抽屉平移", async ({ page }) => {
-  const panel = await openModel(page, "带盖的箱子", [
+test("导入的模型声明关节后可以试动：盖子和门绕自己的轴转，抽屉平移，轮子原地转", async ({ page }) => {
+  const panel = await openModel(page, "带盖的箱子和门", [
     { name: "crate_body", size: [0.9, 0.42, 0.5], at: [0, 0.21, 0] },
     { name: "crate_lid", size: [0.9, 0.1, 0.5], at: [0, 0.48, 0] },
     { name: "crate_drawer", size: [0.6, 0.12, 0.1], at: [0, 0.2, 0.31] },
+    { name: "gate", size: [0.9, 2, 0.06], at: [1.96, 1, 0] },
+    { name: "wheel", size: [0.05, 0.3, 0.3], at: [-1.3, 0.5, 0] },
   ], {
     crate_lid: { type: "hinge", axis: [-1, 0, 0], origin: [0, 0.43, -0.25], range: [0, 110] },
     crate_drawer: { type: "slide", axis: "Z", range: [0, 0.2] },
+    gate: { type: "hinge", axis: "Y", origin: [2.41, 0, 0], range: [0, 90] },
+    wheel: { type: "spin", axis: "X", origin: [-1.3, 0.5, 0] },
   }, "crate_lid");
-  await shot(page, "crate-0-rest");
   const lid = panel.locator('.joint[data-joint="crate_lid"]');
   await expect(lid).toContainText("铰链");
   await expect(lid).not.toContainText("未校验");
@@ -207,36 +194,14 @@ test("导入的模型声明关节后可以试动：盖子绕后沿转动，抽�
   await slider(page, "crate_lid").fill("110");
   await slider(page, "crate_drawer").fill("0.15");
   expectNear(await placed(page, "crate_drawer", [0, 0.2, 0.36]), [0, 0.2, 0.51]);
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(300);
-  await shot(page, "crate-1-open");
+  // The free edge of the gate comes forward about its post; the wheel turns on the spot.
+  await slider(page, "gate").fill("90");
+  expectNear(await placed(page, "gate", [1.51, 1.5, 0]), [2.41, 1.5, 0.9]);
+  const hub: [number, number, number] = [-1.3, 0.5, 0], rim: [number, number, number] = [-1.3, 0.65, 0];
+  await slider(page, "wheel").fill("90");
+  expectNear(await placed(page, "wheel", hub), hub);
+  expectNear(await placed(page, "wheel", rim), rotated(rim, hub, "X", 90));
   await expect(panel.locator(".joint.is-hit")).toHaveCount(0);
-});
-
-test("导入的模型声明关节后可以试动：两扇门各绕自己的轴，轮子原地转", async ({ page }) => {
-  const panel = await openModel(page, "双开门", [
-    { name: "gate_left", size: [0.9, 2, 0.06], at: [-0.46, 1, 0] },
-    { name: "gate_right", size: [0.9, 2, 0.06], at: [0.46, 1, 0] },
-    { name: "gate_wheel", size: [0.05, 0.3, 0.3], at: [1.3, 0.5, 0] },
-  ], {
-    gate_left: { type: "hinge", axis: "Y", origin: [-0.91, 0, 0], range: [-90, 0] },
-    gate_right: { type: "hinge", axis: "Y", origin: [0.91, 0, 0], range: [0, 90] },
-    gate_wheel: { type: "spin", axis: "X", origin: [1.3, 0.5, 0] },
-  }, "gate_left");
-  await shot(page, "gate-0-rest");
-  // Both free edges come forward, each about its own post.
-  await slider(page, "gate_left").fill("-90");
-  expectNear(await placed(page, "gate_left", [-0.01, 1.5, 0]), [-0.91, 1.5, 0.9]);
-  await slider(page, "gate_right").fill("90");
-  expectNear(await placed(page, "gate_right", [0.01, 1.5, 0]), [0.91, 1.5, 0.9]);
-  const hub: [number, number, number] = [1.3, 0.5, 0], rim: [number, number, number] = [1.3, 0.65, 0];
-  await slider(page, "gate_wheel").fill("90");
-  expectNear(await placed(page, "gate_wheel", hub), hub);
-  expectNear(await placed(page, "gate_wheel", rim), rotated(rim, hub, "X", 90));
-  await expect(panel.locator(".joint.is-hit")).toHaveCount(0);
-  await page.mouse.move(700, 450);
-  await page.waitForTimeout(300);
-  await shot(page, "gate-1-open");
 });
 
 test("单图任务的版本列出活动部件、碰撞部件和姿态图", async ({ page }) => {
@@ -271,8 +236,6 @@ test("单图任务的版本列出活动部件、碰撞部件和姿态图", async
   await expect(watch).toContainText("Agent 不能交付这一版");
   // A colliding declaration blocks the agent, but the user may still accept the revision.
   await expect(watch.getByRole("button", { name: "仍按 V2 交付…" })).toBeVisible();
-  await page.waitForTimeout(300);
-  await shot(page, "6-concept-panel");
   await watch.getByRole("button", { name: "V1", exact: true }).click();
   await expect(watch.locator("summary", { hasText: "活动部件" })).toHaveText("活动部件 · 1 个");
 });

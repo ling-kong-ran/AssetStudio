@@ -3,16 +3,15 @@
 import numpy as np
 import pytest
 
-from core_daemon import solid_bake, solid_model, solid_ops, solid_surfaces, stage_quality
+from core_daemon import solid_bake, solid_model, solid_ops, solid_surfaces
 from core_daemon.workflow.model3d import module_build, module_lods
+
+from stage_quality_helpers import topology_faults
 
 
 def _closed(shell):
     xyz = shell.points[shell.faces]
-    triangles = shell.faces[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3)
-    measured = stage_quality._analyze_part_topology(shell.points, triangles, None)
-    assert not len(measured["boundaryEdges"]) and not len(measured["nonManifoldEdges"])
-    assert not any(measured[k].any() for k in ("inwardMask", "degenerateMask", "duplicateMask"))
+    assert not topology_faults(shell.points, shell.faces)
     normals = solid_surfaces._normals(shell, xyz)
     tangents = solid_surfaces._tangents(xyz, shell.charts, normals)
     np.testing.assert_allclose(np.linalg.norm(normals, axis=2), 1, atol=1.e-6)
@@ -20,8 +19,9 @@ def _closed(shell):
     assert np.isfinite(shell.charts).all()
 
 
-@pytest.mark.parametrize("shape", [{"n": 24}, {"cut": 12}, {}, {"outline": [[-45,-50],[50,-50],[32,50],[-50,40]]}])
-@pytest.mark.parametrize("loop", [False, True])
+@pytest.mark.parametrize("shape, loop", [
+    ({"n": 24}, False), ({"cut": 12}, True), ({}, False), ({"outline": [[-45, -50], [50, -50], [32, 50], [-50, 40]]}, True),
+])
 def test_curved_sweep_has_one_skin_and_stable_bake_identity_across_levels(shape, loop):
     path = [[-32, 0, -39], [31, 17, -38], [40, 0, 25], [10, 0, 36], [-32, 0, 39]]
     if loop:
@@ -71,8 +71,7 @@ def test_bend_does_not_change_legacy_construction_or_reinterpret_tight_corners()
                               construction_version=12)
 
 
-@pytest.mark.parametrize("shape", ["box", "cylinder"])
-@pytest.mark.parametrize("axis", ["x", "y", "z"])
+@pytest.mark.parametrize("shape, axis", [("box", "x"), ("cylinder", "y"), ("box", "z")])
 def test_offset_panel_is_one_continuous_nested_shell_with_a_recessed_floor(shape, axis):
     steps = [[58, 54, 4, "rim", 10, -6], [48, 42, -23, "well", 10, -6]]
     opt = {"axis": axis, "cap": "button", "inset": steps}

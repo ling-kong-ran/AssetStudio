@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import Field
 
 from .. import planner, vfx_textures
+from ..formats import HEX
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
@@ -58,6 +59,11 @@ class PackageBody(RequestBody):
     expectedCredits: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
+class SendBody(PackageBody):
+    projectPath: str = Field(min_length=1, max_length=1024)
+    replaces: str | None = Field(default=None, min_length=1, max_length=160)
+
+
 def refusal(exc: schema.SpecError) -> Problem:
     return Problem(422, tr("特效方案不符合格式：{problem}", problem=str(exc)), code="VFX_FORMAT")
 
@@ -84,7 +90,7 @@ def report(graph: Any) -> dict[str, Any]:
 @router.post("/production/vfx/compile")
 async def compile_effect(body: DesignBody):
     """The tables every player replays, as one binary file."""
-    if body.color is not None and not schema.HEX.fullmatch(body.color):
+    if body.color is not None and not HEX.fullmatch(body.color):
         raise Problem(422, tr("特效颜色需要六位 RGB（#RRGGBB）"))
 
     def run():
@@ -113,7 +119,7 @@ async def effect_format() -> dict[str, Any]:
 
 def as_pictures(rows) -> list:
     """Pictures as they arrive, with the labels the sheet shows. `rows` have shows, seconds and image."""
-    from .design import Picture
+    from ..designing import Picture
 
     out = []
     for i, row in enumerate(rows, 1):
@@ -207,6 +213,25 @@ async def engine_package(target: str, body: PackageBody, request: Request):
         native.package, item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code)
     return Response(grant.apply_export_bytes(content, family="vfx"), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="AssetStudio-{target}.zip"'})
+
+
+@router.post("/production/vfx/send/{target}")
+async def send_to_project(target: str, body: SendBody, request: Request) -> dict[str, Any]:
+    """Puts the effect into a game project, or over what an earlier version of it left there. `item.id` says which effect it is."""
+    from .. import engine_projects
+    from ..presets import paid_export
+    from . import native
+    from .item import source
+
+    native.check_target(target)
+    item, ident, store = await run_in_threadpool(source, body.item), body.item.get("id"), request.app.state.store
+    if not isinstance(ident, str) or not ident:
+        raise Problem(422, tr("{where} 缺少 {field}。", where=tr("特效"), field="id"), code="VFX_FORMAT")
+    # The folder comes from the system dialog in the app: remember it, an MCP agent may use only these.
+    engine_projects.approve(store, body.projectPath)
+    await run_in_threadpool(native.check_can_send, store, target, body.projectPath)
+    grant = paid_export.authorize_export(store, target=f"vfx_{target}", vfx_items=[body.item], expected_credits=body.expectedCredits)
+    return await run_in_threadpool(native.send, store, item, target, body.projectPath, grant, ident=ident, replaces=body.replaces)
 
 
 @router.post("/vfx/textures/generate")

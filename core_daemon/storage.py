@@ -24,6 +24,7 @@ ALWAYS_SAFE_CACHE_DIRS: tuple[str, ...] = (
     "production/mannequin_cache",
     "ui_captures",
     "drop_previews",
+    "scene_sets",
 )
 TASK_GATED_CACHE_DIRS: tuple[str, ...] = (
     "staging",
@@ -50,6 +51,8 @@ _ASSET_PREFIXES: tuple[str, ...] = (
     "sfx_audio",
     "vfx_textures",
     "ui_projects",
+    "ui_files",
+    "scene_pictures",
     "production/private_blobs",
 )
 _ASSET_TOP_FILES: tuple[str, ...] = (

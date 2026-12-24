@@ -5,7 +5,7 @@ import copy
 import numpy as np
 import pytest
 
-from core_daemon.workflow.model3d import blockout
+from core_daemon.workflow.model3d import assemble, blockout
 from core_daemon.workflow.model3d import contour_fit as cf
 from core_daemon.workflow.model3d import reference_fit as rf
 
@@ -35,6 +35,13 @@ def test_projected_bounds_with_partial_or_complete_hulls(distance):
             geo.support(step - 1)
         bounds = geo.projected_bounds(target, x, aspect)
         np.testing.assert_allclose(bounds, [view.min(0), view.max(0)], rtol=1.0e-11, atol=1.0e-12)
+
+
+def _seen(geo, camera):
+    """The camera values, the ids and hits a render of `geo` gives, and that render as the reference picture."""
+    x = rf.camera_values(camera)
+    ids, trace = geo.trace(camera["target"], x, (320, 234))
+    return x, ids, trace, rf.Reference(np.zeros((234, 320, 3)), ids >= 0, 320)
 
 
 def _body(tmp_path):
@@ -69,9 +76,7 @@ def test_internal_footprint_uses_only_visible_and_undersized_ends():
 def test_contact_adjusted_lens_recovers_principal_point_without_cropping(tmp_path):
     geo, _ = _body(tmp_path)
     cam = _camera()
-    x = rf.camera_values(cam)
-    frame, _ = geo.trace(cam["target"], x, (320, 234))
-    ref = rf.Reference(np.zeros((234, 320, 3)), frame >= 0, 320)
+    x, _, _, ref = _seen(geo, cam)
     start = x.copy()
     start[4:] += [4 / 320, -3 / 234]
     pts = geo.triangles.reshape(-1, 3)
@@ -86,14 +91,12 @@ def test_contact_adjusted_lens_recovers_principal_point_without_cropping(tmp_pat
 def test_pixels_and_overscan_round_trip(tmp_path):
     geo, _ = _body(tmp_path)
     camera = _camera()
-    x = rf.camera_values(camera)
+    x, frame, trace, target = _seen(geo, camera)
     np.testing.assert_allclose(rf.camera_values(rf.as_camera(camera, x)), x)
-    frame, trace = geo.trace(camera["target"], x, (320, 234))
     samples = np.flatnonzero(frame >= 0)[::29]
     assert len(samples) > 65
     xy = rf.project(geo.points(trace, samples), camera["target"], x, 234 / 320) * 320
     np.testing.assert_allclose(xy, rf._coords(samples, 320), atol=2.0e-4)
-    target = rf.Reference(np.zeros((234, 320, 3)), frame >= 0, 320)
     padded, adjusted, ratio, shift, undo = cf._padding(target, x)
     np.testing.assert_allclose(undo(adjusted), x)
     big, _ = geo.trace(camera["target"], adjusted, padded.size)
@@ -131,8 +134,6 @@ def test_ground_normalization_keeps_the_same_view_and_joint(tmp_path):
 def test_camera_tie_needs_real_mesh_landmarks_lines_and_a_unique_winner(tmp_path):
     pytest.importorskip("embreex")
     camera = _camera()
-    x = rf.camera_values(camera)
-    size = (320, 234)
     placements = [
         {
             "id": f"p{i}",
@@ -143,8 +144,7 @@ def test_camera_tie_needs_real_mesh_landmarks_lines_and_a_unique_winner(tmp_path
     ]
     geo = rf.Triangles.load(blockout.boxes_glb(placements, tmp_path / "layout.glb"))
     parts = {"part": {"placements": placements}}
-    frame, _ = geo.trace(camera["target"], x, size)
-    ref = rf.Reference(np.zeros((234, 320, 3)), frame >= 0, 320)
+    x, _, _, ref = _seen(geo, camera)
     for i, p in enumerate(placements):
         xyz = geo.triangles[geo.nodes == geo.owners.index(p["id"])].reshape(-1, 3)
         projected = rf.project(xyz, camera["target"], x, ref.aspect) / [1, ref.aspect]
@@ -168,8 +168,6 @@ def test_camera_tie_needs_real_mesh_landmarks_lines_and_a_unique_winner(tmp_path
 
 
 def test_first_valid_layout_gets_one_attempt_and_never_displaces_user_placements():
-    from core_daemon.workflow.model3d import assemble
-
     state = {"reviewRound": 1, "bestAssembly": {"interfaces": {"ok": False}}}
     assert assemble._initial_alignment(state)
     assert not assemble._initial_alignment({"reviewRound": 1})
@@ -207,9 +205,7 @@ def test_embedded_repeats_require_a_measured_seat_and_keep_the_foot(tmp_path):
         "posts": {"id": "posts", "embedIn": ["base"], "placements": posts},
     }
     camera = _camera()
-    x = rf.camera_values(camera)
-    image = geo.trace(camera["target"], x, (320, 234))[0]
-    ref = rf.Reference(np.zeros((234, 320, 3)), image >= 0, 320)
+    x, _, _, ref = _seen(geo, camera)
     evidence = {"interfaceChecks": [], "joints": {"joints": []}, "seats": [["p0", "base"], ["p2", "base"]]}
     fit = cf.SceneFit(geo, parts, camera["target"], x, ref)
     fit.bind(parts, evidence)
@@ -230,9 +226,7 @@ def test_embedded_repeats_require_a_measured_seat_and_keep_the_foot(tmp_path):
 def test_static_mount_does_not_gain_rotation_from_a_contour(tmp_path):
     geo, parts = _body(tmp_path)
     camera = _camera()
-    x = rf.camera_values(camera)
-    ids, _ = geo.trace(camera["target"], x, (320, 234))
-    ref = rf.Reference(np.zeros((234, 320, 3)), ids >= 0, 320)
+    x, _, _, ref = _seen(geo, camera)
     del parts["leaf"]["joint"]
     parts["leaf"]["mountOn"] = ["base"]
     report = {"interfaceChecks": [{"nodes": ["leaf", "base"], "contactRequired": True}],
@@ -247,9 +241,7 @@ def test_static_mount_does_not_gain_rotation_from_a_contour(tmp_path):
 def test_registration_cancellation_is_not_treated_as_an_alignment(tmp_path):
     geo, parts = _body(tmp_path)
     camera = _camera()
-    x = rf.camera_values(camera)
-    frame, _ = geo.trace(camera["target"], x, (320, 234))
-    ref = rf.Reference(np.zeros((234, 320, 3)), frame >= 0, 320)
+    x, _, _, ref = _seen(geo, camera)
     solver = cf.SceneFit(geo, parts, camera["target"], x, ref)
 
     class Aborted(Exception):
@@ -265,9 +257,7 @@ def test_registration_cancellation_is_not_treated_as_an_alignment(tmp_path):
 def test_moving_ray_queries_match_full_bvh_with_nonuniform_scale_and_occlusion(tmp_path):
     geo, parts = _body(tmp_path)
     camera = _camera()
-    x = rf.camera_values(camera)
-    image = geo.trace(camera["target"], x, (320, 234))[0]
-    ref = rf.Reference(np.zeros((234, 320, 3)), image >= 0, 320)
+    x, _, _, ref = _seen(geo, camera)
     fit = cf.SceneFit(geo, parts, camera["target"], x, ref)
     fit.bind(parts, {"interfaceChecks": [], "joints": {"joints": []}})
     config = np.array(

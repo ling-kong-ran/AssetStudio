@@ -299,11 +299,10 @@ def effective_plan(store: Store) -> str:
     return entitlement_view(store)["plan"]
 
 
-def get_cloud_auth_token(store: Store | None) -> str:
-    """The signed-in user's cloud session token (client -> /cloud/* calls)."""
-    from . import cloud_client
-
-    return cloud_client.session_token(store) if store is not None else ""
+def paid_offered(store: Store) -> bool:
+    """Whether what only a subscription opens has a place in the app: the operator opened subscriptions, or this account
+    has one already."""
+    return bool(_read_state(store).get("cloudSubscriptionOpen")) or bool(entitlement_view(store)["commercial"])
 
 
 def _state_for_saving(store: Store) -> dict[str, Any]:

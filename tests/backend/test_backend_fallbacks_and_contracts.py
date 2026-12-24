@@ -1,202 +1,151 @@
-"""Regression & failure-propagation tests for BACKEND pass-2 cleanup:
-- Single canonical parameter spelling (MCP snake_case, JSON specs camelCase).
-- Lowercase forward_axis ('-y', '+y', '+x', '-x') matching blender_session_runner.
-- Silent fallbacks replaced with explicit errors or recorded warnings/errors.
-"""
+"""What cannot be done, checked or read is said, wherever it happens: no step may carry on as if it had worked."""
 from __future__ import annotations
 
-import asyncio
+import builtins
+import importlib.util
 import json
 import sys
+import types
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
 
+import httpx
+import numpy
 import pytest
 from PIL import Image
 
 from core_daemon import (
-    blender,
-    agent_model_jobs,
-    agent_skills,
-    blueprint_vision,
-    component_contracts,
-    component_steps,
-    fidelity,
-    game_bundle,
-    production,
-    reference_jobs,
-    stage_quality,
-    ui_vector,
+    agent_cli, agent_skills, blueprint_vision, cloud_client, component_parallel, component_parallel_assembly,
+    component_steps, concept_drafts, concept_guide, editor_updates, fidelity_benchmark, inspection_rays, mcp_workflows,
+    mesh_clearance, model_critic, planner, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
+    turnaround_draw, vfx_model,
 )
-from core_daemon.ai import channels, image_channels, net
-from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.store import Problem, Store
-from core_daemon.workflow.model3d import agent_step, deliver_steps
+from core_daemon.ai import channels
+from core_daemon.store import Problem, Store, file_digest
+from core_daemon.workflow import api as workflow_api, gates, registry, runtime
+from core_daemon.workflow.channels import desktop_os, settings as channel_settings
+from core_daemon.workflow.model3d import agent_step, assemble, build, placement_fit, studio_light, surface, visible_review
+from core_daemon.workflow.motion_steps import steps as motion_steps
+from core_daemon.workflow.records import Records
 from glb_fixture import sample_glb
 
 
-def _make_4view(path: Path) -> Path:
-    im = Image.new("RGB", (512, 384), (245, 245, 248))
-    for ox, oy in ((0, 0), (256, 0), (0, 192), (256, 192)):
-        for y in range(oy + 40, oy + 150):
-            for x in range(ox + 60, ox + 196):
-                im.putpixel((x, y), (72, 118, 168))
-    im.save(path)
-    return path
+@pytest.fixture()
+def store(tmp_path: Path) -> Store:
+    return Store(tmp_path / "data")
 
 
-def _call_mcp(mcp: Any, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
-    tool = mcp._tool_manager.get_tool(tool_name)
-    assert tool is not None
-    return asyncio.run(tool.fn(**args))
+def failing(error: Exception):
+    def fail(*_args, **_options):
+        raise error
+    return fail
 
 
-def test_mcp_blueprint_analyze_single_spelling_and_lowercase_forward_axis(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    ref_p = _make_4view(tmp_path / "sheet.png")
-
-    # All four canonical lowercase axes are accepted and echoed unchanged.
-    for axis in ("-y", "+y", "+x", "-x"):
-        res = _call_mcp(
-            mcp,
-            "model_3d",
-            {
-                "action": "blueprint_analyze",
-                "params": {
-                    "ref_image_path": str(ref_p),
-                    "samples": 17,
-                    "target_length": 3.5,
-                    "forward_axis": axis,
-                    "forward_origin": -1.75,
-                },
-            },
-        )
-        assert res["ok"] is True, res
-        cf = res["data"]["semanticAnchors"]["coordinateFrame"]
-        assert cf == {"targetLength": 3.5, "forwardAxis": axis, "forwardOrigin": -1.75, "zOrigin": 0.0}
-
-    # Uppercase or Z-axis values are rejected with 422.
-    for bad in ("+Y", "-Y", "+Z", "-Z", "+z"):
-        bad_res = _call_mcp(
-            mcp,
-            "model_3d",
-            {
-                "action": "blueprint_analyze",
-                "params": {"ref_image_path": str(ref_p), "forward_axis": bad},
-            },
-        )
-        assert bad_res["ok"] is False
-        assert bad_res["error"]["code"] == "HTTP_422"
-
-    # Non-canonical camelCase spellings (refImagePath, targetLength, forwardAxis) are NOT accepted.
-    wrong_ref = _call_mcp(
-        mcp,
-        "model_3d",
-        {"action": "blueprint_analyze", "params": {"refImagePath": str(ref_p)}},
-    )
-    assert wrong_ref["ok"] is False
-
-    # Passing only camelCase targetLength / forwardAxis does NOT override defaults.
-    camel_only = _call_mcp(
-        mcp,
-        "model_3d",
-        {
-            "action": "blueprint_analyze",
-            "params": {"ref_image_path": str(ref_p), "targetLength": 9.0, "forwardAxis": "-x"},
-        },
-    )
-    assert camel_only["ok"] is True
-    cf_default = camel_only["data"]["semanticAnchors"]["coordinateFrame"]
-    assert cf_default["targetLength"] == 2.0
-    assert cf_default["forwardAxis"] == "+y"
+# --- A question that cannot be answered is not answered with "no" -----------------------------
 
 
-def test_mcp_blender_session_base_glb_spec_passes_forward_axis_unchanged(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    glb = tmp_path / "base.glb"
-    glb.write_bytes(sample_glb())
-    recorded: list[dict[str, Any]] = []
-
-    def _fake_runner(script: Path, args: list, **_kw):
-        req_p = Path(args[1])
-        meta_p = Path(args[2])
-        recorded.append(json.loads(req_p.read_text(encoding="utf-8")))
-        meta_p.write_text(json.dumps({"ok": True, "meshCount": 1, "triangles": 12}), encoding="utf-8")
-
-    monkeypatch.setattr(blender, "run", _fake_runner)
-
-    res = _call_mcp(
-        mcp,
-        "model_3d",
-        {
-            "action": "blender_session",
-            "params": {
-                "op": "init",
-                "session_id": "fwd_test",
-                "base_glb_path": str(glb),
-                "target_length": 4.2,
-                "forward_axis": "-y",
-            },
-        },
-    )
-    assert res["ok"] is True, res
-    assert recorded and recorded[0]["base_glb_spec"]["forwardAxis"] == "-y"
-    assert recorded[0]["base_glb_spec"]["targetLength"] == 4.2
-
-    bad = _call_mcp(
-        mcp,
-        "model_3d",
-        {
-            "action": "blender_session",
-            "params": {
-                "op": "init",
-                "session_id": "fwd_bad",
-                "base_glb_path": str(glb),
-                "forward_axis": "+Y",
-            },
-        },
-    )
-    assert bad["ok"] is False
-    assert bad["error"]["code"] == "HTTP_422"
+def _verified(store: Store) -> bool:
+    master = store.root / "m.glb"
+    master.write_bytes(b"glTFdata")
+    return component_parallel._is_verified_done(store, {"state": "done", "masterPath": str(master), "masterSha256": file_digest(master), "assetId": "a"})
 
 
-def test_agent_skills_rejects_unknown_scope_and_aliases(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
+def _dialogue_model(store: Store):
+    channels.configure_ai_provider(store, "local_engine", enabled=True, set_active=True)
+    return channels.get_active_llm_config(store)
+
+
+QUESTIONS = {
+    "are there running tasks": (Store, "connect", storage.list_active_tasks),
+    "is a job running": (Store, "connect", skill_store.has_running_job),
+    "how much room is left": (storage.shutil, "disk_usage", storage.storage_info),
+    "is a component finished": (Store, "asset", _verified),
+    "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._channel_configured),
+    "can a view be redrawn": (channels, "get_active_image_config", turnaround_draw.available),
+    "which dialogue model answers": (channels, "get_decrypted_key", _dialogue_model),
+    "which programs are there": (agent_cli, "list_cli_capabilities", lambda store: build.gather_facts(
+        SimpleNamespace(store=store, cancel=None, records=SimpleNamespace(run=lambda _run_id: {"input": {}}), root_run_id="r1",
+                        log=lambda _line: None), {})),
+    "what is the project about": (projects, "resolve_write_project", concept_guide.active_project_brief),
+    "how do you recover from this": (agent_skills, "read_skill_layered", lambda store: agent_skills.extract_error_recovery("BOOM", "boom", store=store)),
+    "do two parts touch": (mesh_clearance, "_Part", lambda store: mesh_clearance.measure([(SimpleNamespace(indices=[(0, 1, 2)]), None)] * 2, ["a", "b"])),
+    "which workflows are there": (registry.importlib, "import_module", lambda store: registry.load_builtin()),
+    "were the latest versions kept": (Path, "write_text", lambda store: editor_updates._save_cache(store, {"blender": {}})),
+}
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+def test_a_failure_is_not_taken_for_an_answer(store: Store, monkeypatch, question: str):
+    where, name, ask = QUESTIONS[question]
+    monkeypatch.setattr(where, name, failing(Problem(500, "it broke")))
+    with pytest.raises(Problem, match="it broke"):
+        ask(store)
+
+
+def test_a_cloud_answer_that_is_not_json_is_an_error(monkeypatch):
+    answer = SimpleNamespace(status_code=200, json=failing(ValueError("not json")))
+    monkeypatch.setattr(cloud_client, "cloud_url", lambda: "https://cloud.example.test")
+    monkeypatch.setattr(httpx.Client, "get", lambda *_a, **_k: answer)
     with pytest.raises(Problem) as err:
-        agent_skills.record_lesson_from_mcp(
-            store,
-            {
-                "skill": "assetstudio-modeling",
-                "situation": "testing scope validation",
-                "lesson": "reject invalid scope",
-                "scope": "global",
-            },
-        )
+        skill_store._public_cloud_get("/cloud/skills/keys")
+    assert err.value.code == "CLOUD_BAD_RESPONSE"
+
+
+def test_an_error_while_reading_a_programs_output_reaches_the_caller(tmp_path: Path):
+    with pytest.raises(ValueError, match="callback exploded"):
+        run_program.run([sys.executable, "-c", "print('hello')"], cwd=tmp_path, stdin_bytes=None, timeout=10.0,
+                                       on_stdout_line=failing(ValueError("callback exploded")))
+
+
+# --- Values nobody can use are refused ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("parse, file", [
+    (component_parallel_assembly._parse_assembly_result, "assembly_result.json"), (component_steps._parse_review_json, "review.json"),
+], ids=["assembly", "component"])
+def test_a_review_without_a_verdict_does_not_pass(tmp_path: Path, parse, file: str):
+    with pytest.raises(Problem) as err:
+        parse(tmp_path, "plain prose without json")
     assert err.value.status == 422
-    assert "scope" in str(err.value)
-
-    # Alias 'name' instead of canonical 'skill' fails validation.
-    with pytest.raises(Problem) as alias_err:
-        agent_skills.record_lesson_from_mcp(
-            store,
-            {
-                "name": "assetstudio-modeling",
-                "situation": "testing single spelling",
-                "lesson": "reject name alias",
-            },
-        )
-    assert alias_err.value.status == 422
+    (tmp_path / file).write_text("{broken", encoding="utf-8")
+    with pytest.raises(Problem) as err:
+        parse(tmp_path, "")
+    assert err.value.status == 422
 
 
-def test_a_session_is_named_by_its_canonical_key_only() -> None:
-    assert agent_model_jobs._session_id_for_round({"session_id": "sess_a"}, "fallback") == "sess_a"
-    assert agent_model_jobs._session_id_for_round({"sessionId": "sess_b"}, "fallback") == "fallback"
+def _concept(store: Store) -> Path:
+    picture = store.root / "concept.png"
+    Image.new("RGB", (64, 64), (120, 140, 180)).save(picture)
+    return picture
 
 
-def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_program(tmp_path: Path) -> None:
-    store, mark = Store(tmp_path / "library"), tmp_path / "started"
+def _chosen_model_that_does_not_exist(store: Store) -> None:
+    (store.root / "output.glb").write_bytes(sample_glb())
+    (store.root / "output.json").write_text(json.dumps({"assetId": "glb-does-not-exist"}), encoding="utf-8")
+    agent_step._keep_chosen(store, store.root, store.root / "output.glb")
+
+
+LESSON = {"situation": "testing validation", "lesson": "reject it"}
+REFUSED = {
+    "a lesson for a scope there is not": (lambda s: agent_skills.record_lesson_from_mcp(
+        s, {**LESSON, "skill": "assetstudio-modeling", "scope": "global"}), "scope"),
+    "a lesson that calls its skill a name": (lambda s: agent_skills.record_lesson_from_mcp(s, {**LESSON, "name": "assetstudio-modeling"}), ""),
+    "a place in the messages": (lambda s: desktop_os.DesktopOSChannel().pending(after="not-an-int"), ""),
+    "a platform without a category": (lambda s: reference_jobs.start_concept(s, source_path=_concept(s), platform="pc"), ""),
+    "a chosen model": (_chosen_model_that_does_not_exist, ""),
+}
+
+
+@pytest.mark.parametrize("what", REFUSED)
+def test_an_unusable_value_is_refused(store: Store, what: str):
+    send, named = REFUSED[what]
+    with pytest.raises(Problem) as err:
+        send(store)
+    assert err.value.status == 422 and named in str(err.value)
+
+
+def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_program(store: Store, tmp_path: Path):
+    mark = tmp_path / "started"
     address = f"stdio:{sys.executable} -c \"open(r'{mark}', 'w').close()\""
     asked = {"api_key": "a token", "base_url": address, "protocol": "mcp_image"}
     for call in (channels.test_ai_provider, channels.fetch_provider_models):
@@ -209,9 +158,8 @@ def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_progra
     assert "生图 MCP" in offered and "stdio" not in offered
 
 
-@pytest.mark.parametrize("channel,draws", [("mcp_image", True), ("openai_image", False)])
-def test_a_channel_that_needs_no_key_goes_on_without_it(tmp_path: Path, channel, draws) -> None:
-    store = Store(tmp_path / "library")
+@pytest.mark.parametrize("channel, draws", [("mcp_image", True), ("openai_image", False)])
+def test_a_channel_that_needs_no_key_goes_on_without_it(store: Store, channel: str, draws: bool):
     channels.configure_ai_provider(store, channel, api_key="a token", base_url="http://127.0.0.1:8188/mcp")
     assert channels.get_active_image_config(store)["id"] == channel
     [row] = [p for p in channels.configure_ai_provider(store, channel, clear_key=True)["providers"] if p["id"] == channel]
@@ -219,113 +167,207 @@ def test_a_channel_that_needs_no_key_goes_on_without_it(tmp_path: Path, channel,
     assert bool(channels.get_active_image_config(store)) is draws
 
 
-def test_ai_keys_rejects_invalid_image_size_format(monkeypatch) -> None:
-    monkeypatch.setattr(net, "post_json", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
-    for bad in ("bad_size", "abcxdef", "0x1024"):
-        with pytest.raises(Problem) as err:
-            image_channels.generate_image_direct(
-                protocol="gemini_image",
-                base_url="https://generativelanguage.googleapis.com",
-                api_key="fake-key",
-                model="gemini-2.5-flash-image",
-                prompt="red lantern",
-                size=bad,
-            )
-        assert err.value.status == 422
-
-
-def test_component_contracts_corrupt_budgets_raises(tmp_path: Path, monkeypatch) -> None:
-    bad = tmp_path / "bad_budgets.json"
-    bad.write_text("{not json", encoding="utf-8")
-    monkeypatch.setattr(component_contracts, "_budgets_file", lambda: bad)
-    with pytest.raises(ValueError):
-        component_contracts.load_parallel_thresholds()
-
-
-def test_component_steps_inspect_glb_textures_raises_on_corrupt_glb(tmp_path: Path) -> None:
-    corrupt = tmp_path / "broken.glb"
-    corrupt.write_bytes(b"NOT_A_GLB")
-    with pytest.raises(Exception):
-        component_steps._inspect_glb_texture_sizes(corrupt)
-
-
-def test_fidelity_load_construction_record_raises_on_corrupt_json(tmp_path: Path) -> None:
-    sess = tmp_path / "sess"
-    sess.mkdir()
-    (sess / "construction.json").write_text("{corrupt", encoding="utf-8")
-    with pytest.raises(ValueError):
-        fidelity.load_construction_record(sess)
-
-
-def test_game_bundle_material_mapping_propagates_errors(tmp_path: Path) -> None:
-    corrupt = tmp_path / "broken.glb"
-    corrupt.write_bytes(b"NOT_A_GLB")
-    with pytest.raises(Exception):
-        game_bundle._material_mapping(corrupt)
-
-
-def test_stage_quality_no_medium_prop_fallback(tmp_path: Path) -> None:
+def test_a_model_without_a_category_gets_no_triangle_budget(tmp_path: Path):
     glb = tmp_path / "unit.glb"
     glb.write_bytes(sample_glb())
-
-    # Without category or max_triangles, topology skips triangle_budget instead of inventing medium_prop.
-    topo = stage_quality.check_topology(glb, require_closed=False)
-    assert topo["metrics"]["category"] is None
-    assert topo["metrics"]["triangleBudget"] is None
-    assert all(c["name"] != "triangle_budget" for c in topo["checks"])
-
-    # With explicit category, triangle_budget IS checked.
-    topo_cat = stage_quality.check_topology(glb, category="small_prop", require_closed=False)
-    assert topo_cat["metrics"]["category"] == "small_prop"
-    assert any(c["name"] == "triangle_budget" for c in topo_cat["checks"])
-
-    # Unknown platform in check_uvs raises Problem(422) instead of substituting medium_prop.
+    for category in (None, "small_prop"):
+        report = stage_quality.check_topology(glb, category=category, require_closed=False)
+        assert report["metrics"]["category"] == category
+        assert (report["metrics"]["triangleBudget"] is not None) is (category is not None)
+        assert ("triangle_budget" in [c["name"] for c in report["checks"]]) is (category is not None)
     with pytest.raises(Problem) as err:
         stage_quality.check_uvs(glb, platform="arcade")
     assert err.value.status == 422
 
 
-def test_reference_jobs_start_concept_requires_category_when_platform_given(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    img = tmp_path / "concept.png"
-    Image.new("RGB", (64, 64), (120, 140, 180)).save(img)
+# --- An optional step that failed is named in the result ------------------------------------------
 
+
+def test_a_look_at_the_pictures_that_cannot_happen_says_why(store: Store, tmp_path: Path, monkeypatch):
+    for key in ("GEMINI", "GOOGLE", "ANTHROPIC", "DASHSCOPE", "OPENROUTER", "OPENAI"):
+        monkeypatch.delenv(f"{key}_API_KEY", raising=False)
+    monkeypatch.setattr(planner, "_should_use_agy", lambda: True)
+    monkeypatch.setattr(vfx_model, "active", failing(Problem(500, "keys are broken")))
+    monkeypatch.setattr(channels, "list_ai_providers", failing(Problem(500, "keys are broken")))
+
+    answer, reason = blueprint_vision._call_byok_vlm_critic([], store=store)
+    assert answer is None and reason.startswith("byok_config_error:") and "keys are broken" in reason
+    review = model_critic.review(store, tmp_path / "a.glb", tmp_path / "c.png")
+    assert review["available"] is False and "keys are broken" in review["reason"]
+    findings, meta = concept_guide._vision_check(store, Image.new("RGB", (64, 64)))
+    assert findings == [] and meta["reason"] == "config_error" and "keys are broken" in meta["error"]
+
+    state = {"conceptPath": str(tmp_path / "missing.png"),
+             "assembly": {"owners": {"a": "a"}, "procedural": True, "triangles": 100, "glbPath": str(tmp_path / "m.glb")},
+             "camera": {"target": [0, 0, 0], "distance": 2.0, "azimuthDeg": 0.0, "elevationDeg": 10.0,
+                        "image": {"aspect": [1, 1], "offset": [0.5, 0.5], "scale": 1.0}}}
+    measured = visible_review.measure(state, tmp_path / "lit.png")
+    assert measured["unavailable"] is True and measured["reason"]
+
+
+def test_a_skill_result_that_could_not_be_recorded_warns_the_agent(store: Store, monkeypatch):
+    monkeypatch.setattr(skill_store, "record_outcome", failing(RuntimeError("outcome disk error")))
+    res = {"ok": False, "error": {"code": "SOME_ERR", "message": "failed"}}
+    agent_skills.SkillDeliveryTracker(store=store).attach("model_3d", "inspect", res)
+    assert any("outcome disk error" in w for w in res["warnings"])
+
+
+def test_a_run_names_the_files_it_cannot_find(store: Store, monkeypatch):
+    detail = {"stages": [], "nodes": [], "interrupts": [], "lastSeq": 0, "inputPicture": "missing_in.png", "doubts": [], "spent": {},
+              "children": [{"title": "body", "status": "done", "currentLabel": "build", "error": None, "preview": "missing.png"}]}
+    services = SimpleNamespace(runtime=SimpleNamespace(detail=lambda _id: detail, node_outputs=lambda _id, _done: {}),
+                               records=SimpleNamespace(events=lambda _root, **_k: []))
+    monkeypatch.setattr(mcp_workflows, "_services", lambda _s: services)
+    monkeypatch.setattr(mcp_workflows, "_workflow_status", lambda _svc, _rec: {"runId": "r1", "status": "done"})
+    monkeypatch.setattr(workflow_api, "resolve_run_file", failing(Problem(404, "not found")))
+    shown = mcp_workflows._workflow_detail(store, {"run_id": "r1", "root_run_id": "r1"})
+    assert len(shown["unresolvedFiles"]) == 2 and shown["warnings"]
+
+
+def test_a_webhook_secret_that_cannot_be_read_is_shown_as_such(store: Store):
+    records = Records(store)
+    records.put_setting(channel_settings._CHANNELS_KEY, {
+        "desktop": {"enabled": True, "delaySeconds": 30},
+        "webhook": {"enabled": True, "url": "https://example.test/hook", "includePaths": False, "secretEntry": {"fernetKey": "corrupted-ciphertext"}},
+    })
     with pytest.raises(Problem) as err:
-        reference_jobs.start_concept(store, source_path=img, platform="pc")
-    assert err.value.status == 422
+        channel_settings.webhook_secret(records)
+    assert err.value.code == "CHANNEL_SECRET_UNREADABLE"
+    webhook = channel_settings.load_channels(records)["webhook"]
+    assert webhook["secretUnreadable"] is True and webhook["secretError"]
 
 
-def test_asset_export_request_has_no_medium_prop_default() -> None:
-    req = production.AssetExportRequest()
-    assert req.category is None
+def test_a_benchmark_with_a_failed_model_ends_with_an_error(tmp_path: Path, monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        fidelity_benchmark.main(["--out", str(tmp_path / "none")])
+    assert "--glb" in capsys.readouterr().err and not (tmp_path / "none").exists()
+    for step, fit, report in (("benchmark_model", False, "benchmark.md"), ("fit_demo_model", True, "fit_demo.md")):
+        monkeypatch.setattr(fidelity_benchmark, step, failing(RuntimeError(f"{step} crashed")))
+        args = SimpleNamespace(rescore_3d=False, rescore=False, fit_demo=fit, width=64, height=64, samples=1, reuse_renders=False)
+        assert fidelity_benchmark._run(args, tmp_path, [], [tmp_path / "m.glb"]) == 1
+        assert f"{step} crashed" in (tmp_path / report).read_text(encoding="utf-8")
 
 
-def test_ui_vector_apply_operations_rejects_dual_spellings(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    doc = ui_vector.create_project(store, name="HUD", template_id="combat_hud", theme_id="tactical_slate")["document"]
-    pid = doc["projectId"]
-
-    # Alias 'type' instead of 'op' is rejected.
-    with pytest.raises(Problem):
-        ui_vector.apply_operations(store, [{"type": "apply_theme", "themeId": "cyber_neon"}], project_id=pid)
-
-    # Snake-case 'theme_id' instead of camelCase 'themeId' is rejected.
-    with pytest.raises(Problem):
-        ui_vector.apply_operations(store, [{"op": "apply_theme", "theme_id": "cyber_neon"}], project_id=pid)
-
-    # Canonical camelCase works.
-    res = ui_vector.apply_operations(store, [{"op": "apply_theme", "themeId": "cyber_neon"}], project_id=pid)
-    assert res["document"]["themeId"] == "cyber_neon"
+# --- Workflow steps ----------------------------------------------------------------------------------
 
 
-def test_agent_step_keep_chosen_raises_on_invalid_output_json(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    work = tmp_path / "work"
-    work.mkdir()
-    glb = work / "output.glb"
-    glb.write_bytes(sample_glb())
+@pytest.fixture()
+def step(tmp_path: Path):
+    """The context of a running step; `step.logs` is what the user reads."""
+    logs: list[str] = []
+    context = SimpleNamespace(new_dir=lambda: tmp_path, log=logs.append, logs=logs, check_cancelled=lambda: None, store=Store(tmp_path / "data"))
+    token = gates.set_context(context)
+    yield context
+    gates.reset_context(token)
 
-    (work / "output.json").write_text(json.dumps({"assetId": "glb-does-not-exist"}), encoding="utf-8")
+
+def test_surface_and_placement_name_the_checks_they_had_to_skip(step, tmp_path: Path, monkeypatch):
+    broken = tmp_path / "bad.glb"
+    broken.write_bytes(b"not a glb")
+    monkeypatch.setattr(surface, "_run_blender", lambda *a, **k: {"error": "blender failed", "code": None})
+    out = surface.uv({"shape": {"glbPath": str(broken)}, "budget": {"category": "small_prop"}, "platform": "pc"})
+    assert out["unwrapped"]["error"] == "blender failed"
+    assert any("input UV audit unavailable" in line for line in step.logs)
+
+    monkeypatch.setattr(placement_fit, "_bodies", lambda _src: {})
+    monkeypatch.setattr(placement_fit, "propose", lambda *a, **k: {})
+    monkeypatch.setattr(placement_fit, "_align_static", failing(ValueError("bad proj")))
+    checks = {"clearanceStatus": "ready", "ok": True, "interfaceChecks": [], "joints": {"joints": [], "motionMargins": {"a": 1.0}}}
+    assert placement_fit.resolve({"assembly": {"glbPath": str(broken)}, "components": {}}, checks, step) == {}
+    assert any("combined alignment trial skipped" in line for line in step.logs)
+
+
+def test_a_picture_in_the_concepts_light_that_cannot_be_read_stops_the_step(step, tmp_path: Path, monkeypatch):
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (64, 64), (255, 255, 255)).save(concept)
+    (tmp_path / "m.glb").write_bytes(b"glTF")
+    frame = SimpleNamespace(rgba=numpy.full((16, 16, 4), 255, dtype="uint8"))
+    monkeypatch.setattr(inspection_rays, "Inspector", lambda *a, **k: SimpleNamespace(frame=lambda *_a, **_k: frame))
+    monkeypatch.setattr(studio_light, "estimate", failing(ValueError("no light hint")))
+    monkeypatch.setattr("core_daemon.blender.run",
+                        lambda *a, **k: (tmp_path / "concept_lit.png").write_bytes(b"corrupt png bytes"))
     with pytest.raises(Problem) as err:
-        agent_step._keep_chosen(store, work, glb)
-    assert err.value.status == 422
+        assemble.render({
+            "modulePlan": {"palette": {}}, "assembly": {"glbPath": str(tmp_path / "m.glb"), "procedural": False}, "conceptPath": str(concept),
+            "camera": {"azimuthDeg": 30.0, "elevationDeg": 20.0, "target": [0, 0, 0]}})
+    assert err.value.code == "WORKFLOW_RENDER_FAILED"
+    assert any("standard studio lighting" in line for line in step.logs)
+
+
+def test_a_motion_check_without_its_video_says_so_in_the_result_and_the_review(step, tmp_path: Path, monkeypatch):
+    sheet = tmp_path / "sheet.png"
+    Image.new("RGB", (64, 64), (20, 20, 20)).save(sheet)
+    error = "ImportError: No module named 'cv2'"
+    monkeypatch.setattr(motion_steps, "_frame_items", lambda *_a, **_k: [])
+    monkeypatch.setattr(motion_steps.motion_tools, "render_motion_audit", lambda *_a, **_k: {
+        "frontSheetPath": str(sheet), "sideSheetPath": str(sheet), "handSheetPath": None, "videoPath": None, "videoError": error,
+        "warnings": [f"Audit MP4 unavailable: {error}"], "startFrame": 1, "endFrame": 10,
+        "linter": {"pass": True, "healthScore": 95, "issues": []}})
+    made = motion_steps.audit({"rigged": {"assetId": "ast_m1"}})["audit"]
+    shown = motion_steps.review_audit({"rigged": {"assetId": "ast_m1"}, "audit": made})["data"]
+    for result in (made, shown):
+        assert result["videoError"] == error and result["warnings"]
+    assert any("Audit MP4 unavailable" in line for line in step.logs)
+
+
+def test_a_run_that_breaks_outside_its_steps_is_marked_or_noted(store: Store, monkeypatch):
+    rt = runtime.WorkflowRuntime(store)
+
+    def run(run_id: str, status: str = "running") -> str:
+        rt.records.create_run(run_id=run_id, project_id="default", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
+                              graph="main", title="t", status=status, root_run_id=run_id, policy={}, input={}, locale="zh-CN",
+                              created_at=1.0, updated_at=1.0)
+        return run_id
+
+    def noted(run_id: str, text: str) -> bool:
+        return any(e["kind"] == "log" and text in e["payload"].get("text", "") for e in rt.events(run_id))
+
+    rt.bus = SimpleNamespace(finished=failing(RuntimeError("bus down")))
+    rt._bus("finished", {"run_id": run("r-bus")}, "done")
+    assert noted("r-bus", "bus down")
+
+    rt._pending[run("r-crash")] = [runtime._Job({})]
+    rt._active.add("r-crash")
+    monkeypatch.setattr(rt, "_run_job", failing(RuntimeError("outer crash")))
+    rt._drain("r-crash")
+    crashed = rt.records.run("r-crash")
+    assert crashed["status"] == "failed" and "outer crash" in crashed["error"]
+
+    node = SimpleNamespace(label="Look", judge=failing(RuntimeError("judge exploded")))
+    monkeypatch.setattr(registry, "of_run", lambda run, live=False: SimpleNamespace(node=lambda _id: node))
+    monkeypatch.setattr(rt, "_graph", lambda run: SimpleNamespace(get_state=lambda cfg: SimpleNamespace(values={})))
+    rt._autopilot({"run_id": run("r-auto", "waiting_human"), "interrupt_id": "int-1", "node_id": "n1"})
+    # The step now waits for a person, who sees which one it is and why on the run's page, also when the run is done.
+    told = [doubt["what"] for doubt in rt.records.doubts("r-auto")]
+    assert len(told) == 1 and "Look" in told[0] and "judge exploded" in told[0]
+    rt.close()
+
+
+# --- Blender -------------------------------------------------------------------------------------------
+
+
+def test_a_blender_without_usd_tools_reports_the_maps_it_could_not_write(tmp_path: Path, monkeypatch):
+    fakes = {"bpy": {"types": SimpleNamespace(Object=object, Material=object, Image=object, ShaderNode=object)},
+             "bmesh": {}, "mathutils": {"Vector": object, "Matrix": object}}
+    for name, content in fakes.items():
+        module = types.ModuleType(name)
+        vars(module).update(content)
+        monkeypatch.setitem(sys.modules, name, module)
+    spec = importlib.util.spec_from_file_location("blender_deliver_without_pxr", Path(__file__).resolve().parents[2] / "bridges/blender_deliver.py")
+    deliver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(deliver)
+
+    real_import = builtins.__import__
+
+    def without_pxr(name, *args, **kwargs):
+        if name.split(".")[0] == "pxr":
+            raise ImportError("No module named 'pxr'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_pxr)
+    usd, notices = tmp_path / "out.usdc", []
+    usd.write_bytes(b"PXR-USDC")
+    with pytest.raises(RuntimeError, match="pxr"):
+        deliver._patch_usd_occlusion_maps(usd, {"MatA": {"image": object(), "channel": "r"}}, notices=notices)
+    assert "pxr" in notices[0]
+    assert deliver._inspect_usd_file_occlusion_materials(usd) is None

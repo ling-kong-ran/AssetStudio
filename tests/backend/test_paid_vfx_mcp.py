@@ -18,6 +18,7 @@ from core_daemon.presets import store as preset_store
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
 from core_daemon.store import Store
+from scene_fixtures import effect, scene as whole_scene
 from vfx_designs import synthetic
 
 PAID = "AS_PAID_DROP_SECRET_MARKER_71C3E9"
@@ -101,16 +102,17 @@ def test_a_paid_effect_is_placed_by_reference_and_no_result_or_job_carries_its_d
         paid_item = {"id": "paid", "assetId": "vfx.bought_drop", "originPreset": "vfx.bought_drop", "vfx": _marked(PAID)}
         free_item = {"id": "free", "assetId": "vfx.free_flame", "vfx": _marked(FREE)}
         answer = {"ok": True, "revision": "r", "data": {
-            "items": [own_item, paid_item, free_item],
-            "customAssets": [{"id": "vfx.bought_drop", "name": "x", "vfx": _marked(PAID)}, {"id": "fx-own", "vfx": _marked(OWN)}]}}
+            "scene": {"items": [own_item, paid_item, free_item],
+                      "customAssets": [{"id": "vfx.bought_drop", "name": "x", "vfx": _marked(PAID)}, {"id": "fx-own", "vfx": _marked(OWN)}]}}}
         buyer.ack("read-1", "app", claimed["lease"], answer)
         shown = call(server, "studio_info", action="command_status", command_id="read-1")["data"]["result"]
         text = json.dumps(shown)
         assert PAID not in text and OWN in text and FREE in text
-        by_id = {item["id"]: item for item in shown["data"]["items"]}
+        by_id = {item["id"]: item for item in shown["data"]["scene"]["items"]}
         assert by_id["paid"]["originPreset"] == "vfx.bought_drop" and by_id["paid"]["vfxWithheld"] is True and "vfx" not in by_id["paid"]
         assert "vfx" in by_id["own"] and "vfxWithheld" not in by_id["own"] and "vfx" in by_id["free"]
-        assert "vfx" not in shown["data"]["customAssets"][0] and "vfx" in shown["data"]["customAssets"][1]
+        kinds = shown["data"]["scene"]["customAssets"]
+        assert "vfx" not in kinds[0] and "vfx" in kinds[1]
 
         # Nothing of the paid design is in any jobs row, whatever the agent asked for.
         assert PAID not in database_text(buyer)
@@ -151,10 +153,9 @@ def test_a_paid_preset_that_cannot_be_opened_now_fails_before_anything_is_queued
 
 
 def test_a_saved_scene_is_unsealed_for_the_interface_and_withheld_from_every_mcp_caller(buyer):
-    scene = {"name": "Mixed", "items": [
-        {"id": "paid", "assetId": "vfx.bought_drop", "originPreset": "vfx.bought_drop", "vfx": _marked(PAID)},
-        {"id": "free", "assetId": "vfx.free_flame", "vfx": _marked(FREE)},
-        {"id": "own", "assetId": "fx-own", "vfx": _marked(OWN)}]}
+    scene = whole_scene(items=[
+        effect("paid", assetId="vfx.bought_drop", originPreset="vfx.bought_drop", vfx=_marked(PAID)),
+        effect("free", assetId="vfx.free_flame", vfx=_marked(FREE)), effect("own", assetId="fx-own", vfx=_marked(OWN))])
     saved = scenes.save_scene(buyer, name="Mixed", scene=scene)
     stored = json.dumps(scenes.stored_scene_json(scene))
     assert PAID not in stored

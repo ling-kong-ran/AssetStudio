@@ -19,11 +19,11 @@ const chunk = (type: string, data: Buffer) => {
   return Buffer.concat([len, t, data, sum]);
 };
 
-/** An RGBA PNG: a grey base with a faint coarse checker, so edits show and an untouched pixel is easy to tell. */
-export function png(size: number, pixel: (x: number, y: number) => [number, number, number] = (x, y) => (((x >> 5) + (y >> 5)) & 1 ? [150, 150, 150] : [120, 120, 120])): Buffer {
+/** An RGBA PNG, square unless a height is given: a grey base with a faint coarse checker, so edits show and an untouched pixel is easy to tell. */
+export function png(size: number, pixel: (x: number, y: number) => [number, number, number] = (x, y) => (((x >> 5) + (y >> 5)) & 1 ? [150, 150, 150] : [120, 120, 120]), height = size): Buffer {
   const row = size * 4 + 1;
-  const raw = Buffer.alloc(row * size);
-  for (let y = 0; y < size; y++) {
+  const raw = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) {
     raw[y * row] = 0;
     for (let x = 0; x < size; x++) {
       const [r, g, b] = pixel(x, y);
@@ -32,7 +32,7 @@ export function png(size: number, pixel: (x: number, y: number) => [number, numb
   }
   const head = Buffer.alloc(13);
   head.writeUInt32BE(size, 0);
-  head.writeUInt32BE(size, 4);
+  head.writeUInt32BE(height, 4);
   head.set([8, 6, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
 }

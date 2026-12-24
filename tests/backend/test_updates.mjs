@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createUpdates } = require("../../desktop/updates.cjs");
 
+const channel = "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download";
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "assetstudio-updates-test-"));
 
 try {
@@ -20,13 +21,13 @@ try {
   assert.throws(() => devUpd.configure("https://user:pass@example.com/feed"), /credentials/);
   assert.throws(() => devUpd.configure("https://example.com/feed?token=1"), /query/);
 
-  const saved = devUpd.configure("https://releases.example.com/assetstudio/");
-  assert.equal(saved.url, "https://releases.example.com/assetstudio");
+  const saved = devUpd.configure(`${channel}/`);
+  assert.equal(saved.url, channel);
   devUpd.dispose();
 
   // 2. Persisted channel reload
   const reloaded = createUpdates({ app: devApp, configDir: tmpDir });
-  assert.equal(reloaded.getState().url, "https://releases.example.com/assetstudio");
+  assert.equal(reloaded.getState().url, channel);
   reloaded.configure(null);
   assert.equal(reloaded.getState().url, null);
   reloaded.dispose();
@@ -42,24 +43,35 @@ try {
   localUpd.configure(null);
   localUpd.dispose();
 
-  // 4. GitHub Releases generic feed URL validation & bundled update-channel.json autoload
-  const ghFeed = "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download/";
-  const ghUpd = createUpdates({ app: devApp, configDir: tmpDir });
-  assert.equal(ghUpd.configure(ghFeed).url, "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download");
-  ghUpd.configure(null);
-  ghUpd.dispose();
+  // A channel that cannot be used is an error, wherever it comes from: updates must not stop without a word.
+  const channelFile = path.join(tmpDir, "release-channel.json");
+  const start = () => createUpdates({ app: devApp, configDir: tmpDir }).dispose();
+  fs.writeFileSync(channelFile, "{not json");
+  assert.throws(start, SyntaxError);
+  fs.rmSync(channelFile);
+  const envUrl = process.env.ASSET_STUDIO_UPDATE_URL;
+  process.env.ASSET_STUDIO_UPDATE_URL = "http://insecure.example.com/feed";
+  try {
+    assert.throws(start, /HTTPS/);
+  } finally {
+    if (envUrl === undefined) delete process.env.ASSET_STUDIO_UPDATE_URL;
+    else process.env.ASSET_STUDIO_UPDATE_URL = envUrl;
+  }
 
+  // 4. The channel the installer brings along is used when the user chose none.
   const fakeRes = fs.mkdtempSync(path.join(os.tmpdir(), "assetstudio-res-"));
   const origRes = process.resourcesPath;
   try {
     fs.writeFileSync(
       path.join(fakeRes, "update-channel.json"),
-      JSON.stringify({ url: "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download", signed: true }),
+      JSON.stringify({ url: channel, signed: true }),
     );
     Object.defineProperty(process, "resourcesPath", { value: fakeRes, configurable: true });
     const bundledUpd = createUpdates({ app: devApp, configDir: tmpDir });
-    assert.equal(bundledUpd.getState().url, "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download");
+    assert.equal(bundledUpd.getState().url, channel);
     bundledUpd.dispose();
+    fs.writeFileSync(path.join(fakeRes, "update-channel.json"), "{broken");
+    assert.throws(start, SyntaxError);
   } finally {
     Object.defineProperty(process, "resourcesPath", { value: origRes, configurable: true });
     fs.rmSync(fakeRes, { recursive: true, force: true });

@@ -124,19 +124,15 @@ def test_unreliable_donor_leaves_real_scalar_color(case):
     assert writer.inferred(idx) == idx
 
 
-def test_inferred_solid_color_does_not_create_texture_coverage():
+def test_plain_colour_never_becomes_a_texture_or_detail():
     writer = _GLB()
-    image = np.full((32, 32, 3), 193, np.uint8)
-    idx = surface_material(writer, "Back", image=image, metallic=0.0, roughness=0.55, inferred=True)
-    assert not writer.textures and writer.materials[idx]["extras"]["surfaceSource"] == "constant"
+    plain = np.full((72, 85, 3), 137, np.uint8)
+    back = surface_material(writer, "Back", image=plain, metallic=0.0, roughness=0.55, inferred=True)
+    assert not writer.textures and writer.materials[back]["extras"]["surfaceSource"] == "constant"
 
-
-def test_flat_color_regions_do_not_generate_roughness_along_borders():
-    writer = _GLB()
-    image = np.full((72, 85, 3), 137, np.uint8)
-    image[21:36, 48:62] = [56, 130, 82]
-    idx = surface_material(writer, "Strip", image=image, metallic=.27, roughness=.55)
-    pbr, source, _ = _material(writer, idx)
+    plain[21:36, 48:62] = [56, 130, 82]
+    strip = surface_material(writer, "Strip", image=plain, metallic=.27, roughness=.55)
+    pbr, source, _ = _material(writer, strip)
     assert source == "projected" and pbr["metallicFactor"] == .27
     assert "metallicRoughnessTexture" not in pbr
 

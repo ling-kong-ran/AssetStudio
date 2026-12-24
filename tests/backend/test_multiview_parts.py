@@ -159,24 +159,16 @@ def test_fully_occluded_peer_requires_two_matching_observed_colors(tmp_path, mis
     assert np.allclose(colors, ((np.array([202, 47.5, 35]) / 255 + 0.055) / 1.055) ** 2.4)
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"name": "piece 0"},
-        {"pivot": [0, np.nan, 1]},
-        {"start": 7},
-        {"stop": 15},
-    ],
-)
-def test_reject_invalid_parts(change):
+@pytest.mark.parametrize("changes", [
+    pytest.param({1: {"name": "piece 0"}}, id="same-name"),
+    pytest.param({1: {"pivot": [0, np.nan, 1]}}, id="pivot-not-finite"),
+    pytest.param({1: {"start": 7}}, id="overlap"),
+    pytest.param({1: {"stop": 15}}, id="gap"),
+    pytest.param({0: {"stop": 7}, 1: {"start": 7}}, id="face-across-two-parts"),
+])
+def test_reject_invalid_parts(changes):
     mesh, views = _scene()
-    mesh["_parts"][1].update(change)
-    with pytest.raises(ValueError, match="part"):
-        build_textured_glb(mesh, views, metallic=0.1, roughness=0.65)
-
-
-def test_reject_faces_spanning_multiple_parts():
-    mesh, views = _scene()
-    mesh["_parts"][0]["stop"] = mesh["_parts"][1]["start"] = 7
+    for index, change in changes.items():
+        mesh["_parts"][index].update(change)
     with pytest.raises(ValueError, match="part"):
         build_textured_glb(mesh, views, metallic=0.1, roughness=0.65)

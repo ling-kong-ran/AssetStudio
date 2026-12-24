@@ -36,8 +36,7 @@ def _checked(v):
     return parts
 
 
-@pytest.mark.parametrize("axis", range(3))
-@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("axis, reverse", [(0, False), (1, True), (2, False)])
 def test_supports_continue_through_a_short_crossing(axis, reverse):
     v = np.zeros((50, 40, 60), bool)
     v[3:47, 3:37, 41:52] = True

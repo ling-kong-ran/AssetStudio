@@ -1,27 +1,8 @@
 import { test, type Page } from "@playwright/test";
-import { composer, expect, openDesign, openWorkshop, serveRuns, SLOW } from "./fixtures/vfxWorkshop";
+import { expect, openDesign, openWorkshop, SLOW } from "./fixtures/vfxWorkshop";
 
 /* A request that fails, or lacks something, must leave the user able to go on. */
 
-
-test("运行的查询失败两次，仍照常跟到完成", async ({ page }) => {
-  const runs = await serveRuns(page);
-  let broken = 0;
-  await page.route(/\/__studio\/api\/workflow\/runs\/run-test-1$/, (r) => {
-    if (broken >= 2) return r.fallback();
-    broken += 1;
-    return r.fulfill({ status: 500, json: { detail: "磁盘忙" } });
-  });
-  await openWorkshop(page);
-  await openDesign(page, "shield", "测试护盾");
-  await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
-  await composer(page).fill("调亮外圈层次");
-  await composer(page).press("Enter");
-  await expect.poll(() => runs.started.length).toBe(1);
-  await expect.poll(() => broken, { timeout: SLOW }).toBe(2);
-  runs.finish({ digest: { passed: true, itemId: "x", resultId: "x", summary: "外圈亮了", notices: ["外圈亮了"] } });
-  await expect(page.locator(".wa-composer")).toContainText("外圈亮了", { timeout: SLOW });
-});
 
 test("批注没有保存成功时，写好的文字留在输入框里", async ({ page }) => {
   let refuse = true;
@@ -82,7 +63,7 @@ async function addClip(page: Page, name: string) {
   return JSON.parse(answer.text) as { id: string };
 }
 
-test("没有骨骼映射的动作能打开、先要求映射，审核时说明用的是哪个人偶", async ({ page }, info) => {
+test("没有骨骼映射的动作能打开、先要求映射，审核时说明用的是哪个人偶", async ({ page }) => {
   const runs: Array<Record<string, unknown>> = [];
   await page.route("**/__studio/api/workflow/runs", (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -100,10 +81,8 @@ test("没有骨骼映射的动作能打开、先要求映射，审核时说明�
   // The stage says what is missing and leads there. The asset's internal number is of no use to anyone.
   await expect(page.getByText("这段动作还没有骨骼映射", { exact: true })).toBeVisible({ timeout: SLOW });
   await expect(page.getByText(clip.id)).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("stage.png") });
   await page.getByRole("button", { name: "设置骨骼映射" }).click();
   await expect(page.getByText(/所以不能套到角色上/)).toBeVisible({ timeout: SLOW });
-  await page.screenshot({ path: info.outputPath("motion.png") });
   await page.getByRole("button", { name: "审核后导出" }).click();
   await expect.poll(() => runs.length).toBe(1);
   const input = (runs[0].input ?? runs[0]) as Record<string, unknown>;

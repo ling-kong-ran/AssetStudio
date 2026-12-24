@@ -445,13 +445,6 @@ def _isometric_match(groups, mask):
     }
 
 
-def held_out_mesh(mesh, mask):
-    """Compatibility with the pre-export Surface Nets diagnostic."""
-    if mask is None:
-        return None
-    return _isometric_match([(mesh["_verts"], mesh["_quads"])], mask)
-
-
 def _structure(nodes, expected_parts, size):
     if expected_parts is None:
         expected_parts = []
@@ -879,6 +872,24 @@ def audit_master_geometry(path: Path) -> dict:
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
             return _audit(path, {}, None, "y_horiz", (False, False), None, False, authoring_geometry=True)
+    except _INPUT_ERRORS as exc:
+        raise Problem(422, tr("无法验收 GLB：{exc}", exc=exc)) from exc
+
+
+def longest_side(glb_path: str | Path) -> float:
+    """How long the model is in metres along the longest side of its box, as it stands in its scene."""
+    try:
+        doc = _load_glb(Path(glb_path))
+        corners = []
+        for _, node, world, _ in _instances(doc.gltf):
+            for prim in _get(doc.gltf["meshes"], node["mesh"])["primitives"]:
+                if prim.get("mode", 4) in (4, 5, 6):
+                    points, faces = _geometry(doc, prim, world)
+                    used = points[np.unique(faces)]
+                    corners += [used.min(0), used.max(0)]
+        if not corners:
+            raise ValueError(tr("场景没有非退化的三角面"))
+        return float(np.ptp(corners, axis=0).max())
     except _INPUT_ERRORS as exc:
         raise Problem(422, tr("无法验收 GLB：{exc}", exc=exc)) from exc
 

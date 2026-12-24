@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import subprocess
 import threading
@@ -264,12 +263,6 @@ def _unregister_proc(job_id: str, proc_key: str) -> None:
         entry = _ACTIVE_RUNS.get(job_id)
         if entry is not None:
             entry["procs"].pop(proc_key, None)
-
-
-def is_job_cancelled(job_id: str) -> bool:
-    with _STATE_LOCK:
-        entry = _ACTIVE_RUNS.get(job_id)
-        return bool(entry and entry["cancel"].is_set())
 
 
 def cancel_parallel_job(store: Store, job_id: str, job_dir: Path | None = None) -> dict[str, Any]:

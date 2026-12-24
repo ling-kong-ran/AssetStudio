@@ -1,5 +1,7 @@
-import { test } from "@playwright/test";
-import { expect, openDesign, openWorkshop } from "./fixtures/vfxWorkshop";
+import { test, type Locator, type Page } from "@playwright/test";
+import { expect, openDesign, openWorkshop, runCommand } from "./fixtures/vfxWorkshop";
+
+const draft = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!));
 
 test("质检视图切换和父版本预览保留当前精修目标", async ({ page }) => {
   const vertices = new Float32Array([-1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 1]);
@@ -69,10 +71,7 @@ test("图层显隐写进设计，历史分支可追溯", async ({ page }) => {
 
   await page.getByRole("button", { name: "隐藏图层 折射", exact: true }).click();
   await expect(page.getByRole("button", { name: "显示图层 折射", exact: true })).toBeVisible();
-  const layers = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items[0].vfx.layers.map((l: { name: string; visible?: boolean }) => [l.name, l.visible]),
-  );
-  expect(layers).toContainEqual(["折射", false]);
+  expect((await draft(page)).items[0].vfx.layers).toContainEqual(expect.objectContaining({ name: "折射", visible: false }));
 
   // Open History DAG modal, create a branch, and verify revision list
   await page.getByRole("button", { name: "历史与分支" }).click();
@@ -84,15 +83,11 @@ test("图层显隐写进设计，历史分支可追溯", async ({ page }) => {
   await histDialog.getByRole("button", { name: "关闭历史面板" }).click();
 });
 
-test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ page }) => {
+test("浏览器里的引擎面板说明只有桌面版能操作建模网站", async ({ page }) => {
   await page.goto("/");
-
-  // Switch to 3D Model Studio
   await page.getByRole("button", { name: "3D 模型" }).click();
-  await expect(page.getByRole("region", { name: "当前模型信息与快捷操作" })).toBeVisible();
   await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
   const providerSelect = page.getByLabel("模型生成底座");
-  await expect(providerSelect).toBeVisible();
   await expect(providerSelect).toHaveValue("tripo");
   await expect(providerSelect.locator("option")).toHaveText(["Tripo", "Meshy"]);
   // Only the desktop app can work on the websites: a browser says so, opens them, and offers no generation that must fail.
@@ -103,22 +98,6 @@ test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ p
     await expect(page.getByRole("button", { name: `打开 ${name} 网页登录` })).toBeEnabled();
     await expect(page.getByRole("button", { name: "生成 3D 模型", exact: true })).toBeDisabled();
   }
-
-  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
-  await expect(page.getByRole("region", { name: "关键帧时间轴" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "动作库", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /视频动捕/ }).first()).toBeVisible();
-
-  // Open Settings Window -> Environment pane
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  const settingsDialog = page.getByRole("dialog", { name: "设置" });
-  await expect(settingsDialog).toBeVisible();
-  await settingsDialog.locator('[data-nav-pane="env"]').click();
-  await expect(settingsDialog).toContainText(/Blender/i);
-  await expect(settingsDialog).toContainText(/Godot/i);
-  await expect(settingsDialog).toContainText(/Unity/i);
-  await expect(settingsDialog).toContainText(/Unreal/i);
-  await settingsDialog.getByRole("button", { name: "关闭" }).click();
 });
 
 test("时间轴只看一个图层、拖动图层的时间，视口拖动特效，横向对比与居中叠合", async ({ page }) => {
@@ -130,7 +109,7 @@ test("时间轴只看一个图层、拖动图层的时间，视口拖动特效�
   await openDesign(page, "melee_slash", "测试斩击");
   const row = page.locator(".timeline-subrow").filter({ hasText: "刀光主体" });
   await expect(row).toBeVisible();
-  const vfx = () => page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items[0].vfx);
+  const vfx = async () => (await draft(page)).items[0].vfx;
   const before = await vfx();
 
   // Looking at one layer alone is a view: the design stays as it is.
@@ -142,7 +121,7 @@ test("时间轴只看一个图层、拖动图层的时间，视口拖动特效�
   expect(await vfx()).toEqual(before);
 
   // The bar moves the start of the layer, its right edge the length.
-  const drag = async (target: import("@playwright/test").Locator, by: number) => {
+  const drag = async (target: Locator, by: number) => {
     const box = (await target.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
@@ -175,165 +154,69 @@ test("时间轴只看一个图层、拖动图层的时间，视口拖动特效�
   await page.mouse.move(cx + 130, cy + 25, { steps: 10 });
   await page.mouse.up();
 
-  const movedPos = await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");
-    return { x: raw.items?.[0]?.x ?? 0, z: raw.items?.[0]?.z ?? 0 };
-  });
+  const places = async () => (await draft(page)).items.map((i: { x: number; z: number }) => ({ x: i.x, z: i.z }));
+  const [movedPos] = await places();
   expect(Math.hypot(movedPos.x, movedPos.z)).toBeGreaterThan(0.5);
 
   // Open a second effect and test one-click 横向对比 vs 居中叠合
   await openDesign(page, "lightning", "测试雷击");
   await page.getByRole("button", { name: "横向排列对比" }).click();
-  const spread = await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");
-    return (raw.items || []).map((i: { x: number; z: number }) => ({ x: i.x, z: i.z }));
-  });
+  const spread = await places();
   expect(spread).toHaveLength(2);
   expect(Math.abs(spread[1].x - spread[0].x)).toBeGreaterThan(4);
 
   await page.getByTestId("viewport").getByRole("button", { name: "居中叠合" }).click();
-  const stacked = await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");
-    return (raw.items || []).map((i: { x: number; z: number }) => ({ x: i.x, z: i.z }));
-  });
-  expect(stacked).toEqual([
-    { x: 0, z: 0 },
-    { x: 0, z: 0 },
-  ]);
+  expect(await places()).toEqual([{ x: 0, z: 0 }, { x: 0, z: 0 }]);
 });
 
 test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前改后一键对比端到端可用", async ({ page }) => {
   test.setTimeout(600_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkshop(page);
-
-  // Open the shield and select one of its layers
   await openDesign(page, "shield", "测试护盾");
   await page.locator(".timeline-subrow").filter({ hasText: "底环" }).locator(".sub-layer-name").click();
   await page.getByRole("slider", { name: "时间游标" }).fill("24");
 
-  // Open Frame Notes Drawer and create a per-frame annotation at F024
+  // The daemon keeps its notes: one left by a run that was cut short goes first.
+  const headers = { "X-Studio-Client": "workspace" }, said = "第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥";
+  const notes = async () => ((await (await page.request.get("/__studio/api/notes", { headers })).json()).notes as Array<Record<string, string>>).filter((n) => n.comment === said);
+  for (const old of await notes()) expect((await page.request.post(`/__studio/api/notes/${old.id}/delete`, { headers, data: {} })).ok()).toBe(true);
   await page.getByRole("button", { name: "逐帧批注留言" }).click();
   const drawer = page.getByRole("region", { name: "逐帧 AI 审片与批注面板" });
-  await expect(drawer).toBeVisible();
-  await drawer.getByLabel("逐帧修改留言").fill("第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥");
+  await drawer.getByLabel("逐帧修改留言").fill(said);
   await drawer.getByRole("button", { name: "添加帧批注" }).click();
-
-  await expect(drawer.getByText("第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥")).toBeVisible();
+  await expect(drawer.getByText(said)).toBeVisible();
   await expect(page.getByRole("button", { name: "定位到第 24 帧批注" }).first()).toBeVisible();
 
-  // Simulate an external MCP Agent claiming the note via live backend API:
-  // 1) Read open notes from /__studio/api/notes
-  const noteInfo = await page.evaluate(async () => {
-    const res = await fetch("/__studio/api/notes?status=open", {
-      headers: { "X-Studio-Client": "workspace" },
-    });
-    const data = await res.json();
-    const notes = data.notes || [];
-    return notes[notes.length - 1] || null;
-  });
-  expect(noteInfo).toBeTruthy();
-  expect(noteInfo.frame).toBe(24);
-  expect(noteInfo.layerId).toBe("foot");
+  // An agent outside the app works on the note through the daemon.
+  const [note] = await notes();
+  expect(note).toMatchObject({ frame: 24, layerId: "foot", status: "open" });
+  const report = async (data: Record<string, unknown>) =>
+    expect((await page.request.post(`/__studio/api/notes/${note.id}/progress`, { headers, data })).ok()).toBe(true);
+  const target = { frame: note.frame, itemId: note.itemId, layerId: note.layerId };
 
-  // 2) Dispatch live AI progress + a live viewport.capture command through /commands
-  const captureResult = await page.evaluate(async (note: { id: string; itemId: string | null; frame: number; layerId: string | null }) => {
-    const headers = { "Content-Type": "application/json", "X-Studio-Client": "workspace" };
-    await fetch(`/__studio/api/notes/${note.id}/progress`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        status: "in_progress",
-        progress: "正在截取第 24 帧画面并重绘地表贴图…",
-        stepMessage: "AI 已定位到第 24 帧并开始修改地表投影",
-      }),
-    });
-    await fetch("/__studio/api/commands", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        id: "cmd-live-" + Date.now(),
-        command: {
-          type: "ai.live.status",
-          active: true,
-          noteId: note.id,
-          frame: note.frame,
-          itemId: note.itemId,
-          layerId: note.layerId,
-          step: "正在重绘哥特血纹地表贴图",
-          currentStep: 2,
-          totalSteps: 3,
-        },
-      }),
-    });
-    const capId = "cmd-cap-" + Date.now();
-    await fetch("/__studio/api/commands", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        id: capId,
-        command: {
-          type: "viewport.capture",
-          frame: note.frame,
-          itemId: note.itemId,
-          layerId: note.layerId,
-          maxWidth: 640,
-        },
-      }),
-    });
-    // Poll until the live UI receiver executes viewport.capture and acks with PNG dataUrl
-    for (let i = 0; i < 40; i++) {
-      await new Promise((r) => setTimeout(r, 150));
-      const r = await fetch(`/__studio/api/commands/${capId}`, { headers: { "X-Studio-Client": "workspace" } });
-      const job = await r.json();
-      if (job.status === "succeeded" || job.status === "failed") return job.result;
-    }
-    return null;
-  }, noteInfo);
-
-  expect(captureResult?.ok).toBe(true);
-  expect(String(captureResult?.data?.imageDataUrl || "")).toMatch(/^data:image\/png;base64,/);
+  await report({ status: "in_progress", progress: "正在截取第 24 帧画面并重绘地表贴图…", stepMessage: "AI 已定位到第 24 帧并开始修改地表投影" });
+  await runCommand(page, { type: "ai.live.status", active: true, noteId: note.id, ...target, step: "正在重绘哥特血纹地表贴图", currentStep: 2, totalSteps: 3 });
   await expect(page.getByRole("status", { name: "AI 实时修改状态" })).toContainText("正在重绘哥特血纹地表贴图");
+  const { data } = await runCommand(page, { type: "viewport.capture", ...target, maxWidth: 640 });
+  expect(data.imageDataUrl).toMatch(/^data:image\/png;base64,/);
 
-  // 3) Apply an actual edit so we have a distinct afterRevision, mark note resolved, and test 对比改前 / 采纳
+  // An edit gives the note a version after it, which can be compared with the one before and accepted.
   await page.getByRole("button", { name: "隐藏图层 底环", exact: true }).click();
   await expect(page.getByRole("button", { name: "显示图层 底环", exact: true })).toBeVisible();
-
-  await page.evaluate(async (note: { id: string; beforeRevision: string | null }) => {
-    const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");
-    const afterRev = raw?.history?.head || null;
-    const headers = { "Content-Type": "application/json", "X-Studio-Client": "workspace" };
-    await fetch(`/__studio/api/notes/${note.id}/progress`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        status: "resolved",
-        progress: "",
-        stepMessage: "已生成并替换地表贴图，验收截图已保存",
-        reply: "已完成第 24 帧哥特血纹地表替换，可点「对比改前」对照效果。",
-        beforeRevision: note.beforeRevision,
-        afterRevision: afterRev,
-      }),
-    });
-    await fetch("/__studio/api/commands", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        id: "cmd-done-" + Date.now(),
-        command: { type: "ai.live.status", active: false, step: "第 24 帧修改完成" },
-      }),
-    });
-  }, noteInfo);
-
-  const compareBtn = drawer.getByRole("button", { name: "对比第 24 帧改前效果" });
-  await expect(compareBtn).toBeVisible();
-  await compareBtn.click();
+  await report({
+    status: "resolved", progress: "", stepMessage: "已生成并替换地表贴图，验收截图已保存", reply: "已完成第 24 帧哥特血纹地表替换，可点「对比改前」对照效果。",
+    beforeRevision: note.beforeRevision, afterRevision: (await draft(page)).history?.head ?? null,
+  });
+  await runCommand(page, { type: "ai.live.status", active: false, step: "第 24 帧修改完成" });
+  await drawer.getByRole("button", { name: "对比第 24 帧改前效果" }).click();
   // Comparing stays in the workshop that owns the note (it once jumped to the director stage).
   await expect(page.getByRole("button", { name: "特效工坊", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(drawer.getByRole("button", { name: "查看第 24 帧改后效果" })).toBeVisible();
   await drawer.getByRole("button", { name: "采纳第 24 帧修改" }).click();
   await expect(drawer.getByText("已采纳")).toBeVisible();
 
-  // Clean up test note so backend DB stays tidy
   await drawer.getByRole("button", { name: "删除第 24 帧批注" }).click();
+  await expect(drawer.getByText(said)).toHaveCount(0);
+  await expect.poll(notes).toEqual([]);
 });

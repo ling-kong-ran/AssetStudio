@@ -1,12 +1,18 @@
 """Projection evidence, true detail transfer and immutable geometry reuse."""
 
+import sys
+from contextlib import nullcontext
+from io import BytesIO
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from PIL import Image
 
+from core_daemon import bake_backend, solid_surfaces, surface_detail, texture_plan
 from core_daemon import solid_bake as sb
-from core_daemon import solid_surfaces, surface_detail, texture_plan
 from core_daemon.store import Problem
+from core_daemon.workflow import runtime
 from core_daemon.workflow.model3d import game_surface, geometry_cache, module_lods
 
 
@@ -17,6 +23,17 @@ def _design():
         "palette": solid_surfaces.validate_palette({"base": ["101522", 0.6, 0.2], "mark": ["ca1205", 0.35, 0.6]}),
         "solids": [["box", "base", 0, 0, 0, 100, 90, 100], ["box", "mark", 0, 48, 0, 32, 9, 32, {"detail": 3}]],
     }
+
+
+def _with_flat_mark():
+    """The mark is projected onto a base without it: detailed and low shells, atlas UVs and one colour per operation."""
+    rec = _design()
+    high = module_lods.detail_shells(rec)
+    low = module_lods.detail_shells({**rec, "purpose": "game", "bakeOnly": [1]})
+    uv, report = sb.unwrap(low, rec["palette"], 128)
+    assert report["triangles"] == 12
+    colours = [np.full((32, 32, 3), colour, np.uint8) for colour in ((16, 21, 34), (202, 18, 5))]
+    return rec, high, low, uv, colours
 
 
 def test_variable_tessellation_mitre_regrouping_preserves_every_rod(tmp_path):
@@ -47,12 +64,7 @@ def test_variable_tessellation_mitre_regrouping_preserves_every_rod(tmp_path):
 
 
 def test_removed_detail_projects_material_id_ao_thickness_and_true_source_colour(tmp_path):
-    rec = _design()
-    high = module_lods.detail_shells(rec)
-    low = module_lods.detail_shells({**rec, "purpose": "game", "bakeOnly": [1]})
-    uv, report = sb.unwrap(low, rec["palette"], 128)
-    assert report["triangles"] == 12
-    base = [np.full((32, 32, 3), c, np.uint8) for c in ((16, 21, 34), (202, 18, 5))]
+    rec, high, low, uv, base = _with_flat_mark()
     with pytest.raises(ValueError, match="operations differ"):
         sb.maps(high, low, rec["palette"], uv, 128, tmp_path)
     result = sb.maps(high, low, rec["palette"], uv, 128, tmp_path, bake_only=[1], base=base)
@@ -131,8 +143,6 @@ def test_strip_refinement_keeps_periodic_neighbours_across_chunk_edges():
 
 
 def test_large_projection_and_small_jobs_complete_in_source_order(monkeypatch):
-    from core_daemon.workflow import runtime
-
     monkeypatch.setattr(runtime, "available_memory_gb", lambda: 0.1)
     submitted = []
 
@@ -147,8 +157,6 @@ def test_large_projection_and_small_jobs_complete_in_source_order(monkeypatch):
 
 
 def test_cuda_failure_only_retries_regular_errors_and_respects_cpu_mode(monkeypatch):
-    from core_daemon import bake_backend as backend
-
     monkeypatch.setenv("ASSET_STUDIO_BAKE_BACKEND", "cuda")
     calls = []
 
@@ -161,10 +169,10 @@ def test_cuda_failure_only_retries_regular_errors_and_respects_cpu_mode(monkeypa
         args[5]()
         raise RuntimeError("driver error")
 
-    monkeypatch.setattr(backend, "_cuda", fail)
+    monkeypatch.setattr(bake_backend, "_cuda", fail)
 
     def invoke(check=lambda: None):
-        return backend.sample(cpu, None, None, None, 1024, 12, check, None, None)
+        return bake_backend.sample(cpu, None, None, None, 1024, 12, check, None, None)
 
     assert invoke()[2] == {"backend": "cpu", "cudaFallback": "RuntimeError"}
     assert calls == ["cuda", "cpu"]
@@ -206,7 +214,6 @@ def test_bake_does_not_infer_optics_or_material_from_colour_and_thickness(tmp_pa
     }
     tint = sb.paint({"maps": maps, "finishes": list(palette), "resolution": 6}, palette)["tint"]
     np.testing.assert_allclose(tint, 1)
-    from io import BytesIO
 
     palette["warm"][3] = {"edge": [0.6, 0.2, 0.5]}
     palette["warm"][6] = 1
@@ -218,35 +225,23 @@ def test_bake_does_not_infer_optics_or_material_from_colour_and_thickness(tmp_pa
 
 
 def test_busy_adapter_is_not_permanently_disabled(monkeypatch):
-    import sys
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
-    from core_daemon import bake_backend as backend
-
     def busy(_):
         raise RuntimeError("Failed to acquire primary context for device")
 
     driver = SimpleNamespace(ScopedDevice=busy)
     device = SimpleNamespace(free_memory=2 << 30)
     monkeypatch.setitem(sys.modules, "warp", driver)
-    monkeypatch.setattr(backend, "nvidia_free_bytes", lambda: 3 << 30)
-    assert backend._free_bytes(device) == 0
+    monkeypatch.setattr(bake_backend, "nvidia_free_bytes", lambda: 3 << 30)
+    assert bake_backend._free_bytes(device) == 0
     driver.ScopedDevice = nullcontext
-    assert backend._free_bytes(device) == device.free_memory
+    assert bake_backend._free_bytes(device) == device.free_memory
 
 
 def test_optional_cuda_respects_source_ids_cage_uv_and_sampling(tmp_path, monkeypatch):
-    from core_daemon import bake_backend as backend
-
     pytest.importorskip("warp")
-    if not backend._get_device() or backend._free_bytes(backend._get_device()) < 600 * 1024**2:
+    if not bake_backend._get_device() or bake_backend._free_bytes(bake_backend._get_device()) < 600 * 1024**2:
         pytest.skip("no compatible CUDA adapter with free memory")
-    rec = _design()
-    high = module_lods.detail_shells(rec)
-    low = module_lods.detail_shells({**rec, "purpose": "game", "bakeOnly": [1]})
-    uv, _ = sb.unwrap(low, rec["palette"], 128)
-    base = [np.full((32, 32, 3), c, np.uint8) for c in ((16, 21, 34), (202, 18, 5))]
+    rec, high, low, uv, base = _with_flat_mark()
     output = {}
     for mode in ("cpu", "cuda"):
         monkeypatch.setenv("ASSET_STUDIO_BAKE_BACKEND", mode)

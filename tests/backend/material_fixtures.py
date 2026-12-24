@@ -1,310 +1,188 @@
-"""Test-only material stack fixtures (moved out of product code/data under AUTHORED, NOT PICKED).
+"""Authored material stacks and synthetic geometry bakes for the material tests.
 
-Product code ships ONLY layer types and mask sources (`core_daemon/data/materials.json`).
-These fixtures exist strictly for deterministic unit tests and stage-verification sheets.
+Importing this module puts `core_daemon/scripts` on the import path, so that `studio_materials` can be imported next.
 """
-
 from __future__ import annotations
 
-import copy
 import json
+import math
+import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "core_daemon" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from studio_bakes import compute_material_proximity  # noqa: E402
+
 FIXTURES_JSON = Path(__file__).resolve().parent / "fixtures" / "material_stacks.json"
-_CACHE: dict[str, Any] | None = None
 
 
-def load_fixture_stacks() -> dict[str, dict[str, Any]]:
-    global _CACHE
-    if _CACHE is None:
-        _CACHE = json.loads(FIXTURES_JSON.read_text(encoding="utf-8")).get("fixtures", {})
-    return _CACHE
-
-
-def list_fixture_names() -> list[str]:
-    return sorted(load_fixture_stacks().keys())
-
-
-def build_fixture_part(
-    name: str,
-    *,
-    color_overrides: list[str] | None = None,
-    extra_tags: list[str] | None = None,
-) -> dict[str, Any]:
-    """Return a fresh explicit authored material dict (`{'layers': [...], 'tags': [...]}`) from a test fixture."""
-    fixtures = load_fixture_stacks()
-    if name not in fixtures:
-        raise KeyError(f"Unknown test fixture stack: {name!r}")
-    spec = copy.deepcopy(fixtures[name])
-    layers = spec["layers"]
+def build_fixture_part(name: str, *, color_overrides: list[str] | None = None) -> dict[str, Any]:
+    """A fresh authored part, optionally in three other colours: main, secondary and wear."""
+    part = json.loads(FIXTURES_JSON.read_text(encoding="utf-8"))[name]
     if color_overrides:
-        c0 = color_overrides[0]
-        c1 = color_overrides[1] if len(color_overrides) > 1 else c0
-        c2 = color_overrides[2] if len(color_overrides) > 2 else c1
-        if layers and "color" in layers[0]:
-            layers[0]["color"] = c0
-        if layers and "secondary_color" in layers[0] and len(color_overrides) > 1:
-            layers[0]["secondary_color"] = c1
-        if layers and "attenuation_color" in layers[0] and len(color_overrides) > 1:
-            layers[0]["attenuation_color"] = c1
-        for lyr in layers[1:]:
-            if lyr.get("type") == "wear" and len(color_overrides) > 2:
-                lyr["color"] = c2
-    tags = sorted(set(spec.get("tags") or []) | set(extra_tags or []))
-    return {"layers": layers, "tags": tags}
+        main, second, worn = color_overrides
+        first, *others = part["layers"]
+        first["color"] = main
+        for key in {"secondary_color", "attenuation_color"} & first.keys():
+            first[key] = second
+        for wear in others:
+            if wear["type"] == "wear":
+                wear["color"] = worn
+    return part
 
 
-def build_synthetic_bakes(
-    size: int = 128,
-    *,
-    shape: str = "cube",
-    part_names: list[str] | None = None,
-    bar_angle_deg: float = 90.0,
-    bar_aspect: float = 6.0,
-) -> dict[str, Any]:
-    """Build deterministic synthetic Stage 2 geometry bakes in pure NumPy for unit tests.
-
-    Supported shapes:
-      - "cube": beveled box with convex edges, concave groove, upward top face, height gradient, thickness.
-      - "bar": elongated bevelled bar masked to its own silhouette at `bar_angle_deg` (0=horiz, 90=vert).
-      - "two_island_box": two separate UV islands meeting along an identical 3D world seam (for seam continuity tests).
-      - "ice_and_metal": two parts side-by-side (`MetalPlate` + `IceShard`) with proximity field.
-    """
-    import math
-    import numpy as np
-    from studio_bakes import compute_material_proximity
-
-    sz = int(size)
-    u = (np.arange(sz, dtype=np.float32) + 0.5) / sz
-    v = (np.arange(sz, dtype=np.float32) + 0.5) / sz
-    uu, vv = np.meshgrid(u, v)
-
-    covered = np.ones((sz, sz), dtype=bool)
-    pos = np.zeros((sz, sz, 3), dtype=np.float32)
-    nor = np.zeros((sz, sz, 3), dtype=np.float32)
-    tan = np.zeros((sz, sz, 3), dtype=np.float32)
-    bit = np.zeros((sz, sz, 3), dtype=np.float32)
-    ao = np.ones((sz, sz), dtype=np.float32)
-    curv = np.zeros((sz, sz), dtype=np.float32)
-    thk = np.full((sz, sz), 0.7, dtype=np.float32)
-    part_id = np.zeros((sz, sz), dtype=np.int32)
-    slot_id = np.zeros((sz, sz), dtype=np.int32)
-    tnorm = np.zeros((sz, sz, 3), dtype=np.float32)
-    tnorm[:, :, 0] = 0.5
-    tnorm[:, :, 1] = 0.5
-    tnorm[:, :, 2] = 1.0
-    proximity: dict[str, np.ndarray] = {}
-
-    if shape == "two_island_box":
-        # Two disjoint UV islands (left [0.06, 0.44] and right [0.56, 0.94]) that represent
-        # two adjacent halves of a continuous 3D surface meeting cleanly at X = 0.0!
-        # Right edge of island 0 (u=0.44) has X = 0.0; left edge of island 1 (u=0.56) has X = 0.0!
-        # Even better: island 1 is rotated 90 degrees in UV space to verify UV-rotation invariance!
-        covered[:] = False
-        m0 = (uu >= 0.06) & (uu <= 0.44) & (vv >= 0.12) & (vv <= 0.88)
-        m1 = (uu >= 0.56) & (uu <= 0.94) & (vv >= 0.12) & (vv <= 0.88)
-        covered = m0 | m1
-
-        # Island 0: X in [-0.5, 0.0], Z in [0.0, 1.0], Y = 0.0
-        tx0 = (uu[m0] - 0.06) / (0.44 - 0.06)  # 0..1 -> X in [-0.5, 0.0]
-        tz0 = (vv[m0] - 0.12) / (0.88 - 0.12)  # 0..1 -> Z in [0.0, 1.0]
-        pos[m0, 0] = -0.5 + 0.5 * tx0
-        pos[m0, 1] = 0.0
-        pos[m0, 2] = tz0
-        nor[m0] = (0.0, -1.0, 0.0)
-        tan[m0] = (1.0, 0.0, 0.0)
-        bit[m0] = (0.0, 0.0, 1.0)
-
-        # Island 1: adjacent half X in [0.0, +0.5], Z in [0.0, 1.0], Y = 0.0
-        # Rotated 90 deg in UV so V maps to X and U maps to Z!
-        tx1 = (vv[m1] - 0.12) / (0.88 - 0.12)  # 0..1 -> X in [0.0, +0.5]
-        tz1 = (uu[m1] - 0.56) / (0.94 - 0.56)  # 0..1 -> Z in [0.0, 1.0]
-        pos[m1, 0] = 0.5 * tx1
-        pos[m1, 1] = 0.0
-        pos[m1, 2] = tz1
-        nor[m1] = (0.0, -1.0, 0.0)
-        tan[m1] = (0.0, 0.0, 1.0)
-        bit[m1] = (1.0, 0.0, 0.0)
-
-        part_id[~covered] = -1
-        slot_id[~covered] = -1
-        pnames = part_names or ["SeamPanel"]
-        paxes = {
-            0: {
-                "name": pnames[0],
-                "centroid": [0.0, 0.0, 0.5],
-                "axes": [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
-                "local_min": [-0.5, -0.5, -0.01],
-                "local_max": [0.5, 0.5, 0.01],
-                "local_span": [1.0, 1.0, 0.02],
-                "world_min": [-0.5, 0.0, 0.0],
-                "world_max": [0.5, 0.0, 1.0],
-            }
-        }
-        bbox_min = np.array([-0.5, -0.05, 0.0], np.float32)
-        bbox_max = np.array([0.5, 0.05, 1.0], np.float32)
-    elif shape == "ice_and_metal":
-        # Left half: MetalPlate at X in [-1.0, 0.0]; Right half: IceShard at X in [0.0, 1.0]
-        m0 = uu < 0.5
-        m1 = ~m0
-        pos[:, :, 0] = (uu - 0.5) * 2.0
-        pos[:, :, 1] = 0.0
-        pos[:, :, 2] = vv
-        nor[:, :, 1] = -1.0
-        # Top strip faces upward
-        top_strip = vv > 0.75
-        nor[top_strip] = (0.0, 0.0, 1.0)
-        tan[:, :, 0] = 1.0
-        bit[:, :, 2] = 1.0
-        bit[top_strip] = (0.0, 1.0, 0.0)
-        part_id[m0] = 0
-        part_id[m1] = 1
-        slot_id[m0] = 0
-        slot_id[m1] = 1
-        thk[m1] = np.clip(1.0 - np.abs(uu[m1] - 0.75) * 4.0, 0.05, 1.0)
-        pnames = part_names or ["MetalPlate", "IceShard"]
-        bbox_min = np.array([-1.0, -0.1, 0.0], np.float32)
-        bbox_max = np.array([1.0, 0.1, 1.0], np.float32)
-        proximity["ice"] = compute_material_proximity(pos, covered, pos[m1], bbox_min, bbox_max, falloff=0.5)
-        proximity[f"part:{pnames[1].lower()}"] = proximity["ice"]
-        proximity[f"part:{pnames[0].lower()}"] = compute_material_proximity(pos, covered, pos[m0], bbox_min, bbox_max, falloff=0.5)
-        paxes = {
-            0: {
-                "name": pnames[0],
-                "centroid": [-0.5, 0.0, 0.5],
-                "axes": [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
-                "local_min": [-0.5, -0.5, -0.1],
-                "local_max": [0.5, 0.5, 0.1],
-                "local_span": [1.0, 1.0, 0.2],
-                "world_min": [-1.0, -0.1, 0.0],
-                "world_max": [0.0, 0.1, 1.0],
-            },
-            1: {
-                "name": pnames[1],
-                "centroid": [0.5, 0.0, 0.5],
-                "axes": [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
-                "local_min": [-0.5, -0.5, -0.1],
-                "local_max": [0.5, 0.5, 0.1],
-                "local_span": [1.0, 1.0, 0.2],
-                "world_min": [0.0, -0.1, 0.0],
-                "world_max": [1.0, 0.1, 1.0],
-            },
-        }
-    elif shape == "bar":
-        # Elongated bevelled bar tilted in front plane at `bar_angle_deg` (image convention: 0=horiz, 90=vert;
-        # note v increases upward in UV/world Z, so image y_down = 1 - v).
-        aspect = float(np.clip(float(bar_aspect), 3.2, 10.0))
-        rad = math.radians(float(bar_angle_deg))
-        dx = uu - np.float32(0.5)
-        dy_down = np.float32(0.5) - vv
-        along = dx * np.float32(math.cos(rad)) + dy_down * np.float32(math.sin(rad))
-        across = -dx * np.float32(math.sin(rad)) + dy_down * np.float32(math.cos(rad))
-        half_len = np.float32(0.45)
-        half_w = np.float32(half_len / aspect)
-        covered = (np.abs(along) <= half_len) & (np.abs(across) <= half_w)
-
-        pos[:, :, 0] = uu - np.float32(0.5)
-        pos[:, :, 1] = np.float32(0.0)
-        pos[:, :, 2] = vv
-        s_across = np.clip(across / np.maximum(half_w, np.float32(1e-4)), -1.0, 1.0)
-        ex = np.float32(-math.sin(rad))
-        ez = np.float32(-math.cos(rad))
-        nx_c = s_across * np.float32(0.35) * ex
-        nz_c = s_across * np.float32(0.35) * ez
-        ny_c = -np.sqrt(np.maximum(np.float32(1.0) - nx_c * nx_c - nz_c * nz_c, np.float32(0.05)))
-        nor[:, :, 0] = nx_c
-        nor[:, :, 1] = ny_c
-        nor[:, :, 2] = nz_c
-        tan[:, :, 0] = np.float32(1.0)
-        bit = np.cross(nor, tan).astype(np.float32)
-        bit /= np.maximum(np.linalg.norm(bit, axis=-1, keepdims=True), np.float32(1e-8))
-
-        edge_margin = np.minimum(half_w - np.abs(across), half_len - np.abs(along))
-        curv = np.where(
-            covered,
-            np.clip(np.float32(1.0) - edge_margin / np.maximum(half_w * np.float32(0.35), np.float32(1e-4)), 0.0, 1.0),
-            0.0,
-        )
-        ao = np.where(covered, np.float32(0.95) - curv * np.float32(0.10), np.float32(1.0))
-        thk = np.where(covered, np.clip(np.float32(1.0) - np.abs(s_across) * np.float32(0.6), 0.1, 1.0), np.float32(0.1))
-        part_id[~covered] = -1
-        slot_id[~covered] = -1
-        pnames = part_names or ["StripPart"]
-        e_maj = np.array([math.cos(rad), 0.0, -math.sin(rad)], dtype=np.float64)
-        e_min = np.array([-math.sin(rad), 0.0, -math.cos(rad)], dtype=np.float64)
-        e_dep = np.array([0.0, -1.0, 0.0], dtype=np.float64)
-        bbox_min = np.array([-0.5, -0.05, 0.0], np.float32)
-        bbox_max = np.array([0.5, 0.05, 1.0], np.float32)
-        paxes = {
-            0: {
-                "name": pnames[0],
-                "centroid": [0.0, 0.0, 0.5],
-                "axes": [e_maj.tolist(), e_min.tolist(), e_dep.tolist()],
-                "frame_axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-                "local_min": [float(-half_len), float(-half_w), -0.05],
-                "local_max": [float(half_len), float(half_w), 0.05],
-                "local_span": [float(2.0 * half_len), float(2.0 * half_w), 0.10],
-                "world_min": [-0.5, -0.05, 0.0],
-                "world_max": [0.5, 0.05, 1.0],
-            }
-        }
-    else:
-        # Synthetic cube/panel with rich variation across all geometry channels
-        pos[:, :, 0] = uu - 0.5
-        pos[:, :, 1] = (vv - 0.5) * 0.2
-        pos[:, :, 2] = vv
-        # Smooth normal tilt from front-facing (bottom) to upward-facing (top)
-        nz = np.clip((vv - 0.3) / 0.4, 0.0, 1.0)
-        ny = -np.sqrt(np.maximum(1.0 - nz * nz, 0.0))
-        nor[:, :, 0] = 0.0
-        nor[:, :, 1] = ny
-        nor[:, :, 2] = nz
-        tan[:, :, 0] = 1.0
-        bit = np.cross(nor, tan).astype(np.float32)
-        bit /= np.maximum(np.linalg.norm(bit, axis=-1, keepdims=True), 1e-8)
-
-        # Convex ridge near borders, concave crease down center u=0.5
-        border_dist = np.minimum(np.minimum(uu, 1.0 - uu), np.minimum(vv, 1.0 - vv))
-        convex = np.clip(1.0 - border_dist / 0.12, 0.0, 1.0)
-        concave = np.clip(1.0 - np.abs(uu - 0.5) / 0.08, 0.0, 1.0)
-        curv = np.clip(convex - concave, -1.0, 1.0)
-        ao = np.clip(1.0 - 0.75 * concave - 0.25 * (1.0 - vv), 0.1, 1.0)
-        thk = np.clip(border_dist * 2.5, 0.05, 1.0)
-        pnames = part_names or ["TestPart"]
-        bbox_min = np.array([-0.5, -0.1, 0.0], np.float32)
-        bbox_max = np.array([0.5, 0.1, 1.0], np.float32)
-        paxes = {
-            0: {
-                "name": pnames[0],
-                "centroid": [0.0, 0.0, 0.5],
-                "axes": [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
-                "local_min": [-0.5, -0.5, -0.1],
-                "local_max": [0.5, 0.5, 0.1],
-                "local_span": [1.0, 1.0, 0.2],
-                "world_min": [-0.5, -0.1, 0.0],
-                "world_max": [0.5, 0.1, 1.0],
-            }
-        }
-
-    longest = float(np.max(bbox_max - bbox_min))
+def layer(kind: str, *, mask: str | dict[str, Any] = "all", blend: str = "normal", opacity: float = 1.0, **params: Any) -> dict[str, Any]:
+    """One authored layer; it covers the whole part unless told otherwise."""
     return {
-        "size": sz,
-        "covered": covered,
-        "position_ws": pos,
-        "normal_ws": nor,
-        "tangent_ws": tan,
-        "bitangent_ws": bit,
-        "ao": ao,
-        "curvature": curv,
-        "thickness": thk,
-        "tangent_normal": tnorm,
-        "part_id": part_id,
-        "slot_id": slot_id,
-        "part_names": pnames,
-        "part_axes": paxes,
-        "material_proximity": proximity,
-        "bbox_min": bbox_min,
-        "bbox_max": bbox_max,
-        "longest": max(longest, 1e-4),
+        "type": kind, "mask": {"source": mask} if isinstance(mask, str) else mask, "blend": blend, "opacity": opacity, **params,
     }
+
+
+def _part_frame(name: str, x: tuple[float, float], half_depth: float, half_span: tuple[float, float, float],
+                axes: list | None = None) -> dict[str, Any]:
+    """Local frame and bounds of a part one metre tall, as `compute_part_principal_axes` reports them."""
+    return {
+        "name": name,
+        "centroid": [(x[0] + x[1]) / 2, 0.0, 0.5],
+        "axes": axes or [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+        "local_min": [-half for half in half_span],
+        "local_max": list(half_span),
+        "local_span": [2.0 * half for half in half_span],
+        "world_min": [x[0], -half_depth, 0.0],
+        "world_max": [x[1], half_depth, 1.0],
+    }
+
+
+def _cube(bakes: dict[str, Any], uu: np.ndarray, vv: np.ndarray) -> None:
+    """Panel with convex borders and a concave crease at u=0.5, turning from the front (v=0) to face up (v=1)."""
+    pos, nor = bakes["position_ws"], bakes["normal_ws"]
+    pos[..., 0], pos[..., 1], pos[..., 2] = uu - 0.5, (vv - 0.5) * 0.2, vv
+    nor[..., 2] = np.clip((vv - 0.3) / 0.4, 0.0, 1.0)
+    nor[..., 1] = -np.sqrt(np.maximum(1.0 - nor[..., 2] ** 2, 0.0))
+    bakes["tangent_ws"][..., 0] = 1.0
+    border = np.minimum(np.minimum(uu, 1.0 - uu), np.minimum(vv, 1.0 - vv))
+    concave = np.clip(1.0 - np.abs(uu - 0.5) / 0.08, 0.0, 1.0)
+    bakes["curvature"] = np.clip(np.clip(1.0 - border / 0.12, 0.0, 1.0) - concave, -1.0, 1.0)
+    bakes["ao"] = np.clip(1.0 - 0.75 * concave - 0.25 * (1.0 - vv), 0.1, 1.0)
+    bakes["thickness"] = np.clip(border * 2.5, 0.05, 1.0)
+    bakes["part_axes"] = {0: _part_frame(bakes["part_names"][0], (-0.5, 0.5), 0.1, (0.5, 0.5, 0.1))}
+
+
+def _bar(bakes: dict[str, Any], uu: np.ndarray, vv: np.ndarray, angle: float, aspect: float) -> None:
+    """Bevelled bar masked to its silhouette; `angle` is measured in the image, 0 lying and 90 upright."""
+    cos, sin = np.float32(math.cos(math.radians(angle))), np.float32(math.sin(math.radians(angle)))
+    dx, dy = uu - 0.5, 0.5 - vv
+    along, across = dx * cos + dy * sin, dy * cos - dx * sin
+    half_length = np.float32(0.45)
+    half_width = np.float32(half_length / aspect)
+    covered = (np.abs(along) <= half_length) & (np.abs(across) <= half_width)
+    side = np.clip(across / half_width, -1.0, 1.0)
+    pos, nor = bakes["position_ws"], bakes["normal_ws"]
+    pos[..., 0], pos[..., 2] = dx, vv
+    nor[..., 0], nor[..., 2] = -0.35 * side * sin, -0.35 * side * cos
+    nor[..., 1] = -np.sqrt(np.maximum(1.0 - nor[..., 0] ** 2 - nor[..., 2] ** 2, 0.05))
+    bakes["tangent_ws"][..., 0] = 1.0
+    edge = np.minimum(half_width - np.abs(across), half_length - np.abs(along))
+    curvature = np.where(covered, np.clip(1.0 - edge / (half_width * 0.35), 0.0, 1.0), 0.0)
+    bakes["covered"], bakes["curvature"] = covered, curvature
+    bakes["ao"] = np.where(covered, 0.95 - curvature * 0.10, 1.0)
+    bakes["thickness"] = np.where(covered, np.clip(1.0 - np.abs(side) * 0.6, 0.1, 1.0), 0.1)
+    axes = [[float(cos), 0.0, float(-sin)], [float(-sin), 0.0, float(-cos)], [0.0, -1.0, 0.0]]
+    bakes["part_axes"] = {
+        0: _part_frame(bakes["part_names"][0], (-0.5, 0.5), 0.05, (float(half_length), float(half_width), 0.05), axes)
+    }
+
+
+def _two_island_box(bakes: dict[str, Any], uu: np.ndarray, vv: np.ndarray) -> None:
+    """Front panel cut at X=0 into two UV islands; the right one is turned by 90 degrees in the UV map."""
+    pos = bakes["position_ws"]
+    rows = (vv >= 0.12) & (vv <= 0.88)
+    left, right = rows & (uu >= 0.06) & (uu <= 0.44), rows & (uu >= 0.56) & (uu <= 0.94)
+    pos[left, 0], pos[left, 2] = -0.5 + 0.5 * (uu[left] - 0.06) / 0.38, (vv[left] - 0.12) / 0.76
+    pos[right, 0], pos[right, 2] = 0.5 * (vv[right] - 0.12) / 0.76, (uu[right] - 0.56) / 0.38
+    bakes["covered"] = left | right
+    bakes["normal_ws"][left | right] = (0.0, -1.0, 0.0)
+    bakes["tangent_ws"][left], bakes["bitangent_ws"][left] = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+    bakes["tangent_ws"][right], bakes["bitangent_ws"][right] = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)
+    bakes["part_axes"] = {0: _part_frame(bakes["part_names"][0], (-0.5, 0.5), 0.05, (0.5, 0.5, 0.01))}
+
+
+def _ice_and_metal(bakes: dict[str, Any], uu: np.ndarray, vv: np.ndarray) -> None:
+    """Metal for X in [-1, 0] touching ice for X in [0, 1]; the top strip faces up."""
+    pos, nor, ice, top = bakes["position_ws"], bakes["normal_ws"], uu >= 0.5, vv > 0.75
+    pos[..., 0], pos[..., 2] = (uu - 0.5) * 2.0, vv
+    nor[..., 1] = -1.0
+    nor[top] = (0.0, 0.0, 1.0)
+    bakes["tangent_ws"][..., 0] = 1.0
+    bakes["part_id"] = ice.astype(np.int32)
+    bakes["thickness"][ice] = np.clip(1.0 - np.abs(uu[ice] - 0.75) * 4.0, 0.05, 1.0)
+    bakes["part_axes"] = {
+        0: _part_frame(bakes["part_names"][0], (-1.0, 0.0), 0.1, (0.5, 0.5, 0.1)),
+        1: _part_frame(bakes["part_names"][1], (0.0, 1.0), 0.1, (0.5, 0.5, 0.1)),
+    }
+
+
+_SHAPES = {
+    "cube": (_cube, ["TestPart"]),
+    "bar": (_bar, ["StripPart"]),
+    "two_island_box": (_two_island_box, ["SeamPanel"]),
+    "ice_and_metal": (_ice_and_metal, ["MetalPlate", "IceShard"]),
+}
+
+
+def build_synthetic_bakes(size: int, shape: str, *, part_names: list[str] | None = None, **options: float) -> dict[str, Any]:
+    """Geometry bakes of a simple shape, computed without Blender. `bar` takes `angle` and `aspect`."""
+    texel = (np.arange(size, dtype=np.float32) + 0.5) / size
+    uu, vv = np.meshgrid(texel, texel)
+    build, names = _SHAPES[shape]
+    bakes: dict[str, Any] = {
+        "size": size,
+        "covered": np.ones((size, size), dtype=bool),
+        **{key: np.zeros((size, size, 3), np.float32) for key in ("position_ws", "normal_ws", "tangent_ws", "bitangent_ws")},
+        "ao": np.ones((size, size), np.float32),
+        "curvature": np.zeros((size, size), np.float32),
+        "thickness": np.full((size, size), 0.7, np.float32),
+        "tangent_normal": np.broadcast_to(np.float32([0.5, 0.5, 1.0]), (size, size, 3)).copy(),
+        "part_id": np.zeros((size, size), np.int32),
+        "part_names": part_names or names,
+        "material_proximity": {},
+    }
+    build(bakes, uu, vv, **options)
+    covered = bakes["covered"]
+    if shape != "two_island_box":
+        bitangent = np.cross(bakes["normal_ws"], bakes["tangent_ws"])
+        bakes["bitangent_ws"] = (bitangent / np.linalg.norm(bitangent, axis=-1, keepdims=True)).astype(np.float32)
+    bakes["part_id"][~covered] = -1
+    bakes["slot_id"] = bakes["part_id"]
+    frames = bakes["part_axes"].values()
+    low = np.min([frame["world_min"] for frame in frames], axis=0).astype(np.float32)
+    high = np.max([frame["world_max"] for frame in frames], axis=0).astype(np.float32)
+    bakes.update(bbox_min=low, bbox_max=high, longest=float((high - low).max()))
+    if len(names) > 1:
+        for index, name in enumerate(bakes["part_names"]):
+            points = bakes["position_ws"][bakes["part_id"] == index]
+            bakes["material_proximity"][f"part:{name.lower()}"] = compute_material_proximity(
+                bakes["position_ws"], covered, points, low, high, falloff=0.5
+            )
+        bakes["material_proximity"]["ice"] = bakes["material_proximity"][f"part:{bakes['part_names'][1].lower()}"]
+    return bakes
+
+
+def seam_bakes(size: int, x: float) -> tuple[dict[str, Any], tuple, tuple]:
+    """`two_island_box` whose two seam edges hold the same 3D points at `x`, with the texel indices of both edges."""
+    bakes = build_synthetic_bakes(size, "two_island_box")
+    ys, xs = np.nonzero(bakes["covered"])
+    left, right = xs < size // 2, xs >= size // 2
+    column, row = xs[left].max(), ys[right].min()
+    rows, columns = np.unique(ys[left]), np.unique(xs[right])
+    count = min(len(rows), len(columns))
+    edges = (rows[:count], np.full(count, column)), (np.full(count, row), columns[:count])
+    for edge in edges:
+        bakes["position_ws"][(*edge, 0)] = x
+        bakes["position_ws"][(*edge, 2)] = np.linspace(0.08, 0.92, count, dtype=np.float32)
+    return bakes, *edges

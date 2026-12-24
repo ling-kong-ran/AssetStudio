@@ -133,10 +133,8 @@ def _bake_in_use(store: Store, assembly_id: str, asset_id: str) -> bool:
     if any(asset_id in (other["rigAssetId"], other["bakedAssetId"]) for other in list_assemblies(store) if other["id"] != assembly_id):
         return True
     from . import scenes
-    for summary in scenes.list_scenes(store):
-        actors = (scenes.get_scene(store, summary["id"]).get("scene") or {}).get("actors", [])
-        if any(actor.get("assetId") == asset_id for actor in actors):
-            return True
+    if asset_id in scenes.models_in_use(store):
+        return True
     with closing(store.connect()) as db:
         rows = db.execute("SELECT asset_id FROM publications WHERE receipt IS NOT NULL").fetchall()
     # Keys are [project, engine, asset]; rows from before projects had their own are the bare asset id.

@@ -17,7 +17,8 @@ export interface LiveAiStatusEvent {
 }
 
 export interface DirectorHandlers {
-  onSeek?: (frame: number, itemId?: string | null, layerId?: string | null) => void;
+  /** Says at which frame it is afterwards: a scene may end before the one that was asked for. */
+  onSeek?: (frame: number, itemId?: string | null, layerId?: string | null) => number;
   onCapture?: (opts: {
     frame?: number;
     itemId?: string | null;
@@ -27,9 +28,7 @@ export interface DirectorHandlers {
   }) => Promise<CommandResult>;
   onLiveStatus?: (status: LiveAiStatusEvent) => void;
   onWorkspaceView?: (opts: { tab?: string; directorMode?: string }) => void;
-  onSceneDirectorControl?: (command: Record<string, unknown>) => Promise<CommandResult> | CommandResult;
   onUiSync?: () => Promise<void> | void;
-  onUiCapture?: (artboardId?: string) => Promise<CommandResult>;
   onCommandExecuted?: (command: Record<string, unknown>, result: CommandResult) => void;
 }
 
@@ -68,15 +67,14 @@ export function useCommandReceiver(
         if (!Number.isFinite(rawFrame)) {
           return { ok: false, revision: "", error: "Invalid frame number", code: "INVALID" };
         }
-        const f = Math.max(0, Math.min(179, Math.round(rawFrame)));
+        const f = Math.max(0, Math.round(rawFrame));
         const itemId =
           typeof command.itemId === "string" ? command.itemId : undefined;
         const layerId =
           typeof command.layerId === "string" || command.layerId === null
             ? (command.layerId as string | null)
             : undefined;
-        dir?.onSeek?.(f, itemId, layerId);
-        return { ok: true, revision: "", data: { frame: f } };
+        return { ok: true, revision: "", data: { frame: dir?.onSeek?.(f, itemId, layerId) ?? f } };
       }
       if (type === "viewport.capture") {
         if (!dir?.onCapture) {
@@ -89,7 +87,7 @@ export function useCommandReceiver(
         }
         const frame =
           typeof command.frame === "number" && Number.isFinite(command.frame)
-            ? Math.max(0, Math.min(179, Math.round(command.frame)))
+            ? Math.max(0, Math.round(command.frame))
             : undefined;
         const itemId =
           typeof command.itemId === "string" ? command.itemId : undefined;
@@ -110,22 +108,9 @@ export function useCommandReceiver(
         dir?.onWorkspaceView?.({ tab: tabVal, directorMode: modeVal });
         return { ok: true, revision: "", data: { tab: tabVal, directorMode: modeVal } };
       }
-      if (type === "scene.environment" || type === "scene.camera") {
-        if (dir?.onSceneDirectorControl) {
-          return await dir.onSceneDirectorControl(command);
-        }
-        return { ok: false, revision: "", error: "Director stage is currently unavailable", code: "UNAVAILABLE" };
-      }
       if (type === "ui.sync") {
         await dir?.onUiSync?.();
         return { ok: true, revision: "", data: { synced: true } };
-      }
-      if (type === "ui.capture") {
-        if (dir?.onUiCapture) {
-          const abId = typeof command.artboardId === "string" ? command.artboardId : undefined;
-          return await dir.onUiCapture(abId);
-        }
-        return { ok: false, revision: "", error: "UI vector studio is not ready", code: "UNAVAILABLE" };
       }
       if (type === "ai.live.status") {
         const status: LiveAiStatusEvent = {
@@ -134,7 +119,7 @@ export function useCommandReceiver(
           scope: command.scope === "scene" ? "scene" : "vfx",
           frame:
             typeof command.frame === "number" && Number.isFinite(command.frame)
-              ? Math.max(0, Math.min(179, Math.round(command.frame)))
+              ? Math.max(0, Math.round(command.frame))
               : undefined,
           itemId:
             typeof command.itemId === "string" ? command.itemId : null,

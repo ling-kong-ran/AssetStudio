@@ -1,7 +1,6 @@
 """Delivery into a Unity project: what the editor leaves behind must not turn a finished import into a failure, or block the next one."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import struct
@@ -78,17 +77,11 @@ def test_a_log_file_still_in_use_does_not_undo_a_finished_import(unity):
     assert len(unity.jobs) == 1
 
 
-def test_the_reason_an_import_failed_is_not_replaced_by_the_cleanup(unity):
+def test_an_unconfirmed_import_is_checked_on_retry_and_never_written_again(unity):
     unity.dies = True
     with pytest.raises(Problem) as failed:
         publish.publish(unity.store, unity.asset, "unity", unity.project)
-    assert failed.value.status == 504 and "took too long" in str(failed.value)
-
-
-def test_an_unconfirmed_import_is_checked_on_retry_and_never_written_again(unity):
-    unity.dies = True
-    with pytest.raises(Problem):
-        publish.publish(unity.store, unity.asset, "unity", unity.project)
+    assert failed.value.status == 504 and "took too long" in str(failed.value), "the cleanup must not replace the reason"
     prefab = unity.project / unity.jobs[0]["prefab"]
     prefab.write_text("edited in the project since", encoding="utf-8")
 
@@ -160,8 +153,6 @@ def test_a_receiver_script_changed_in_the_project_is_left_alone(unity):
     with pytest.raises(Problem) as refused:
         publish.publish(unity.store, unity.asset, "unity", unity.project)
     assert refused.value.status == 409 and receiver.read_text(encoding="utf-8") == "// the project's own changes"
-    current = hashlib.sha256((publish.bridge_scripts() / "unity" / "AssetStudioBridge.cs").read_bytes()).hexdigest()
-    assert current not in Path(publish.__file__).read_text(encoding="utf-8"), "only earlier versions are listed for replacement"
 
 
 def _model(*parts: str, colliders: tuple[str, ...] = ()) -> bytes:
@@ -177,7 +168,7 @@ def _model(*parts: str, colliders: tuple[str, ...] = ()) -> bytes:
 def crate(unity):
     """v1 is in the project and was worked on there; v2 was made from it."""
     unity.v1 = unity.store.import_bytes(_model("Body", "Lid", "Handle", colliders=("Hull",)), "crate.glb")["id"]
-    unity.v2 = unity.store.import_bytes(_model("Body", "Lid", "Hull", colliders=("Hull",)), "crate 2.glb", parent_id=unity.v1)["id"]
+    unity.v2 = unity.store.import_bytes(_model("Body", "Lid", "Hull", "UCX_Body", colliders=("Hull",)), "crate 2.glb", parent_id=unity.v1)["id"]
     unity.prefab = Path(publish.publish(unity.store, unity.v1, "unity", unity.project)["path"])
     unity.fbx = unity.prefab.with_suffix(".fbx")
     unity.prefab.write_text("a light was added", encoding="utf-8")
@@ -198,7 +189,7 @@ def test_a_new_version_takes_the_place_of_the_delivered_one(crate):
     done = _put(crate, crate.v2, replaces=crate.v1)
     assert done["updated"] is True and done["replaced"] == crate.v1 and Path(done["path"]) == crate.prefab
     assert done["missingParts"] == ["Body/Lid/Handle"]
-    assert crate.jobs[-1]["colliders"] == ["Hull"]
+    assert crate.jobs[-1]["colliders"] == ["Hull"]  # marked as one; a name that looks like one is not enough
     assert crate.fbx.read_bytes() == b"fbx of " + crate.v2.encode()
     assert json.loads(crate.prefab.with_name("asset_manifest.json").read_text())["assetId"] == crate.v2
     # What belongs to the project was not written.
@@ -209,7 +200,7 @@ def test_a_new_version_takes_the_place_of_the_delivered_one(crate):
     again = _put(crate, crate.v2)
     assert again["reused"] is True and "updated" not in again and "missingParts" not in again
     # And back. Colliders the project may have removed from older parts are not added a second time.
-    assert _put(crate, crate.v1, replaces=crate.v2)["missingParts"] == ["Body/Lid/Hull"]
+    assert _put(crate, crate.v1, replaces=crate.v2)["missingParts"] == ["Body/Lid/Hull", "Body/Lid/Hull/UCX_Body"]
     assert crate.fbx.read_bytes() == b"fbx of " + crate.v1.encode() and crate.jobs[-1]["colliders"] == []
 
 

@@ -13,11 +13,11 @@ Please read [`AGENTS.md`](./AGENTS.md) before submitting a pull request. In brie
 ## Local Checks Before Opening a PR
 
 ```bash
-node scripts/build-vfx-review.mjs
+node scripts/build-pages.mjs
 npm run i18n:check
 python scripts/i18n_check.py
 npm run build
 node tests/backend/test_updates.mjs
 node tests/backend/test_platform_build.mjs
-python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_core.py tests/backend/test_model3d_track_c.py
+python -m pytest tests/backend/test_motion_from_outside.py tests/backend/test_vfx_core.py tests/backend/test_model3d_material_delivery.py
 ```

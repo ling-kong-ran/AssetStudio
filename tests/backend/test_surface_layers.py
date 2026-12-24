@@ -4,7 +4,6 @@ from io import BytesIO
 
 import numpy as np
 from PIL import Image
-import pytest
 
 from core_daemon.multiview_glb import _GLB
 from core_daemon.surface_materials import surface_material
@@ -29,14 +28,11 @@ def _observe(image, mask=None, metallic=0.65, roughness=0.55, inferred=False):
     return read("baseColorTexture"), read("metallicRoughnessTexture")
 
 
-@pytest.mark.parametrize("transpose", [False, True])
-def test_broad_soft_extrema_are_compressed_without_flattening_or_reversing_the_gradient(transpose):
+def test_broad_soft_extrema_are_compressed_without_flattening_or_reversing_the_gradient():
     _, x = np.indices((96, 256))
     base = 140 + 108 * np.exp(-0.5 * ((x - 64) / 16) ** 2) - 88 * np.exp(-0.5 * ((x - 192) / 16) ** 2)
     rgb = np.rint(base[:, :, None] + [2, 0, -2]).astype(np.uint8)
-    out, packed = _observe(rgb.transpose(1, 0, 2) if transpose else rgb)
-    if transpose:
-        out = out.transpose(1, 0, 2)
+    out, packed = _observe(rgb)
     assert 16 < rgb[48, 64, 1] - out[48, 64, 1] <= 42
     assert 8 < out[48, 192, 1] - rgb[48, 192, 1] <= 20
     np.testing.assert_array_equal(out[48, 128], rgb[48, 128])

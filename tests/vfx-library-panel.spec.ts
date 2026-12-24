@@ -1,11 +1,10 @@
 import { test } from "@playwright/test";
 import { expect, serveCatalogue, type CataloguePreset } from "./fixtures/vfxWorkshop";
 
-// The left panel of the VFX workshop (src/AssetLibrary.tsx) in every language the app speaks to a user of this
-// workshop's checks: category tabs, filter buttons, tag chips, the price badge on a thumbnail, the unlock bar under a
+// The left panel of the VFX workshop (src/AssetLibrary.tsx) in two short and two long languages: category tabs, filter buttons, tag chips, the price badge on a thumbnail, the unlock bar under a
 // card, a card's name and tags. Long German and Russian words used to run together, be cut mid-word or stick out of
 // their card. Nothing may extend beyond its parent's box or be clipped (scrollWidth, scrollHeight), and nothing is
-// shortened with an ellipsis: what does not fit wraps. The widths are the default window, the smallest desktop
+// shortened with an ellipsis: what does not fit wraps. The tabs keep apart from each other. The widths are the default window, the smallest desktop
 // window (840 px, desktop/main.cjs) and a phone. One card per state a preset can be in for the account.
 
 const PANEL_PRESETS: CataloguePreset[] = [
@@ -20,10 +19,12 @@ const PANEL_PRESETS: CataloguePreset[] = [
 
 /** What is wrong with the panel's layout right now, as readable lines (none when it is right). */
 async function layoutProblems(page: import("@playwright/test").Page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
     const checks: Array<[string, string]> = [
       [".asset-library-heading > *", ".asset-library-heading"],
       [".asset-filter-row button", ".asset-filter-row"],
+      [".asset-filter-row button", ".asset-library"],
       [".asset-tag-chip", ".asset-tag-row"],
       [".as-vfx-price-badge", ".asset-tile-cover"],
       [".as-vfx-unlock-bar", ".as-vfx-tile-wrap"],
@@ -53,6 +54,12 @@ async function layoutProblems(page: import("@playwright/test").Page) {
           problems.push(`${selector} "${text}" is shortened with an ellipsis`);
       }
     }
+    const tabs = [...library.querySelector(".asset-filter-row")!.querySelectorAll("button")].map((b) => ({ text: b.textContent, box: b.getBoundingClientRect() }));
+    tabs.forEach((a, i) => tabs.slice(i + 1).forEach((b) => {
+      const sameLine = a.box.top < b.box.bottom && b.box.top < a.box.bottom;
+      const gap = Math.max(b.box.left - a.box.right, a.box.left - b.box.right);
+      if (sameLine && gap < 2) problems.push(`the tabs "${a.text}" and "${b.text}" are ${gap} px apart`);
+    }));
     const scroll = library.querySelector<HTMLElement>(".asset-library-scroll")!;
     if (scroll.scrollWidth > scroll.clientWidth + 1) problems.push("the card list scrolls sideways");
     return problems;
@@ -60,24 +67,29 @@ async function layoutProblems(page: import("@playwright/test").Page) {
 }
 
 for (const [lang, name] of [["zh-CN", "中文"], ["en", "英语"], ["de", "德语"], ["ru", "俄语"]] as const) {
-  for (const [width, height] of [[1440, 900], [840, 600], [390, 844]] as const) {
-    test(`特效库左侧面板在${name}下，窗口 ${width} 像素宽：标签、徽标、解锁条、名称和标签都不超出所在框也不被截断`, async ({ page }) => {
-      await serveCatalogue(page, { signedIn: true, presets: PANEL_PRESETS });
+  test(`特效库左侧面板在${name}下：标签、徽标、解锁条、名称和标签在三种窗口宽度里都不超出所在框、不被截断、不相互重叠`, async ({ page }) => {
+    await serveCatalogue(page, { signedIn: true, presets: PANEL_PRESETS });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((l) => localStorage.setItem("assetstudio.locale", l), lang);
+    await page.goto("/");
+    // The navigation is redrawn while the language file loads: click again until the workshop is the current one.
+    const nav = page.locator(".wsnav button").nth(2);
+    await expect(async () => {
+      await nav.click({ timeout: 20_000 });
+      await expect(nav).toHaveAttribute("aria-current", "page");
+    }).toPass({ timeout: 120_000 });
+    await expect(page.locator(".asset-tile")).toHaveCount(PANEL_PRESETS.length, { timeout: 120_000 });
+    await expect(page.locator(".as-vfx-price-badge")).toHaveCount(PANEL_PRESETS.length - 1);
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[1440, 900], [840, 600], [390, 844]] as const) {
       await page.setViewportSize({ width, height });
-      await page.addInitScript((l) => localStorage.setItem("assetstudio.locale", l), lang);
-      await page.goto("/");
-      // The navigation is redrawn while the language file loads: click again until the workshop is the current one.
-      const nav = page.locator(".wsnav button").nth(2);
-      await expect(async () => {
-        await nav.click({ timeout: 20_000 });
-        await expect(nav).toHaveAttribute("aria-current", "page", { timeout: 10_000 });
-      }).toPass({ timeout: 120_000 });
       if (width < 700) await page.locator("button.mobile-tab").first().click();
-      await expect(page.locator(".asset-tile")).toHaveCount(PANEL_PRESETS.length, { timeout: 120_000 });
-      await expect(page.locator(".as-vfx-price-badge")).toHaveCount(PANEL_PRESETS.length - 1);
-      await page.evaluate(() => document.fonts.ready);
+      const tabs = page.locator(".asset-filter-row").first().locator("button");
+      await expect(tabs).toHaveCount(4);
+      await expect(tabs.first()).toBeVisible();
+      await expect(page.locator(".asset-tile").first()).toBeVisible();
       // The words and the layout settle after the first paint (the language file, the pictures): wait for that.
-      await expect.poll(() => layoutProblems(page)).toEqual([]);
-    });
-  }
+      await expect.poll(() => layoutProblems(page), { message: `${width} px`, timeout: 20_000 }).toEqual([]);
+    }
+  });
 }

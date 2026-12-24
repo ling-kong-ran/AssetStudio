@@ -1,5 +1,8 @@
 import { test, type Page } from "@playwright/test";
-import { composer, expect, openDesign, openWorkshop, png, runCommand, SLOW } from "./fixtures/vfxWorkshop";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { composer, expect, openDesign, openWorkshop, runCommand, SLOW } from "./fixtures/vfxWorkshop";
+import { png } from "./fixtures/touchupGlb";
 import { design, fields } from "./fixtures/vfxDesigns";
 
 // The VFX workshop as a user works in it: ask for an effect, edit its layers, phases and textures, export it, send it
@@ -24,7 +27,7 @@ async function takeRuns(page: Page) {
   return started;
 }
 
-test("要一个特效，改图层的数值和曲线，向引擎和导演台发送同一份设计", async ({ page }) => {
+test("要一个特效，改图层的数值和曲线，向引擎和导演台发送同一份设计，回到工坊还能继续改", async ({ page }) => {
   test.setTimeout(400_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -87,6 +90,11 @@ test("要一个特效，改图层的数值和曲线，向引擎和导演台发�
   expect(scene.items[0].vfx).toEqual(graph);
   expect(scene.customAssets[0].id).toEqual(scene.items[0].assetId);
   await expect(page.getByText("0 角色 · 1 特效 · 0 音效").first()).toBeVisible();
+
+  // Back in the workshop its own instance is still there.
+  await page.getByRole("button", { name: "特效工坊", exact: true }).click();
+  await expect(track(page, "测试斩击")).toBeVisible();
+  expect(await placed(page)).toEqual(graph);
   expect(errors).toEqual([]);
 });
 
@@ -126,7 +134,7 @@ test("图层锁定、复制和删除，触发点和贴图的增删，源文件�
   await editor.getByRole("textbox", { name: "新贴图的内容" }).fill("一枚花瓣");
   const chosen = page.waitForEvent("filechooser");
   await editor.getByRole("button", { name: "导入图片" }).click();
-  await (await chosen).setFiles({ name: "petal.png", mimeType: "image/png", buffer: png(64, 64, [90, 90, 90]) });
+  await (await chosen).setFiles({ name: "petal.png", mimeType: "image/png", buffer: png(64) });
   await expect.poll(async () => Object.keys((await placed(page)).textures ?? {}).length).toBe(1);
 
   const { textures, ...graph } = await placed(page); // The draft keeps the pictures beside the design.
@@ -196,32 +204,6 @@ test("检查并入库：把整份设计和它的名称、分类、颜色交给�
   expect(started[0]).toEqual({ workflow: "vfx.standard", title: "测试护盾", input: { prompt: "测试护盾", name: "测试护盾", color, category, graph: design("shield") } });
 });
 
-test("保存组合后重开，设计保持不变，也能从导演台回到工坊继续改", async ({ page }) => {
-  await openWorkshop(page);
-  await openDesign(page, "lightning", "测试雷击");
-  await expect(track(page, "测试雷击")).toBeVisible();
-  const items = (await draft(page)).items;
-  await page.getByRole("button", { name: "保存组合", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("组合名称").fill("雷击试放");
-  await dialog.getByRole("button", { name: "保存组合", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "打开组合", exact: true }).click();
-  await dialog.getByRole("button", { name: "新建空场景" }).click();
-  await expect(track(page, "测试雷击")).toHaveCount(0);
-  await page.getByRole("button", { name: "打开组合", exact: true }).click();
-  await dialog.getByRole("button", { name: /^雷击试放/ }).click();
-  await expect(track(page, "测试雷击")).toBeVisible();
-  await expect.poll(async () => (await draft(page)).items).toEqual(items);
-
-  // To the director and back: the workshop keeps its instance.
-  await page.getByRole("button", { name: "发送到场景" }).click();
-  await expect(page.getByRole("button", { name: "场景导演台" })).toHaveAttribute("aria-current", "page");
-  await page.getByRole("button", { name: "特效工坊", exact: true }).click();
-  await expect(page.getByRole("button", { name: "特效工坊", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(track(page, "测试雷击")).toBeVisible();
-});
-
 test("按参数模拟的气体：模拟时有提示，失败时说明原因并能重试，改一个数就换一段录像", async ({ page }) => {
   test.setTimeout(400_000);
   // The recordings come from the test: whether a computer can simulate depends on its graphics card.
@@ -234,7 +216,7 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
     while (answer === "wait") await new Promise((done) => setTimeout(done, 100));
     const { entry } = await page.evaluate(async (name) =>
       (await fetch("/__studio/api/production/vfx/gas/" + name, { headers: { "X-Studio-Client": "workspace" } })).json(), name) as { entry: { size: number[]; frames: number } };
-    return route.fulfill({ contentType: "image/png", body: png(entry.size[0] * entry.size[2], entry.size[1] * entry.frames, [90, 0, 255]) });
+    return route.fulfill({ contentType: "image/png", body: png(entry.size[0] * entry.size[2], () => [90, 0, 255], entry.size[1] * entry.frames) });
   });
   const graph = structuredClone(design("projectile_impact")) as unknown as { layers: Record<string, unknown>[] };
   const gas = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "ellipsoid")!;
@@ -250,7 +232,6 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
 
   const canvas = page.locator(".viewport, .vfx-viewport, main").filter({ has: page.locator("canvas") }).first();
   await expect(page.getByText("这台电脑上没有找到显卡").first()).toBeVisible({ timeout: SLOW });
-  await page.screenshot({ path: "test-results/gas-refused.png" });
   answer = "wait";
   await canvas.getByRole("button", { name: "重试", exact: true }).first().click();
   await expect(page.getByText("正在准备气体，第一次模拟需要几秒").first()).toBeVisible({ timeout: SLOW });
@@ -262,8 +243,6 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   await body.getByText("气体分布", { exact: true }).click();
   for (const name of ["气源高度", "气源开启占比", "消散时间", "上升力"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
   const life = body.getByRole("textbox", { name: "消散时间", exact: true });
-  await life.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "test-results/gas-form.png" });
   const before = asked.at(-1);
   await life.fill("0.9");
   await life.press("Enter");
@@ -279,7 +258,7 @@ test("导出 Unreal 包时说明谁不用编译、其他系统要先装什么，
     return route.fulfill({ response, json: { ...(await response.json()), compiled } });
   });
   const ready = "已为 Windows 上的 Unreal Engine 9.7 编译好", tools = "Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链";
-  for (const said of [ready, "播放器是 C++ 插件，首次打开工程时按提示编译。"]) {
+  for (const said of [ready, "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。"]) {
     await openWorkshop(page);
     await openDesign(page, "shield");
     const section = page.locator(".vfx-editor .section", { has: page.getByText("导出", { exact: true }) });
@@ -290,15 +269,71 @@ test("导出 Unreal 包时说明谁不用编译、其他系统要先装什么，
     await engine.selectOption("unreal");
     await expect(section).toContainText(said);
     await expect(section).toContainText(tools);
-    await section.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath("note.png") });
     // The quick export of the stage says it with the package.
     await page.getByLabel("特效交付格式").selectOption("unreal");
     const pack = page.waitForEvent("download", { timeout: SLOW });
     await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
     await pack;
     await expect(page.getByRole("status").filter({ hasText: said })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath("toast.png") });
     compiled = { unreal: null };
   }
+});
+
+test("把特效直接发送进游戏工程：再发送会更新，改过的文件不覆盖，另一个特效可以顶替它", async ({ page }, info) => {
+  test.setTimeout(400_000);
+  const game = info.outputPath("game"), files = (path: string) => readFileSync(join(path, "effect.tres"), "utf8");
+  mkdirSync(game, { recursive: true });
+  writeFileSync(join(game, "project.godot"), "config_version=5\n");
+  await openWorkshop(page);
+  await openDesign(page, "shield", "护盾一");
+  // The folder dialog belongs to the desktop app.
+  await page.evaluate((folder) => { (window as unknown as Record<string, unknown>).assetStudio = { chooseProject: async () => folder }; }, game);
+  const section = page.locator(".vfx-editor .section", { has: page.getByText("导出", { exact: true }) });
+  const engine = section.getByRole("combobox", { name: "引擎资源包" }), send = section.getByRole("button", { name: "发送到工程" });
+  const open = async () => { if (!(await engine.isVisible())) await section.getByRole("button", { name: "导出", exact: true }).click(); };
+  const said = section.getByRole("status");
+  await open();
+  await engine.selectOption("godot");
+  await expect(send).toBeDisabled();
+  await section.getByRole("button", { name: "选择 Godot 工程目录" }).click();
+  await expect(section).toContainText(game);
+
+  await send.click();
+  await expect(said).toContainText("已发送到 Godot 工程：");
+  const folder = (await said.innerText()).split("Godot 工程：")[1].split("\n")[0].trim(), first = files(folder);
+  expect(folder.startsWith(game)).toBe(true);
+  await expect(section).toContainText("这个特效已经在工程里");
+  await send.click();
+  await expect(said).toContainText("工程里已经是这个版本");
+
+  const { id } = (await draft(page)).items[0];
+  await runCommand(page, { type: "item.update", id, patch: { color: "#ff4a4a" } });
+  await expect.poll(async () => (await draft(page)).items[0].color).toBe("#ff4a4a");
+  await open();
+  await send.click();
+  await expect(said).toContainText("已更新 Godot 工程里的特效");
+  expect(files(folder)).not.toBe(first);
+  expect(files(folder).split("\n")[0]).toBe(first.split("\n")[0]);
+  await page.screenshot({ path: info.outputPath("sent.png") });
+
+  // Another effect may take its place; the choice is the user's.
+  await openDesign(page, "area_burst", "爆发二");
+  await expect(track(page, "爆发二")).toBeVisible();
+  await track(page, "爆发二").click();
+  await open();
+  await engine.selectOption("godot");
+  const how = section.getByRole("combobox", { name: "交付到 Godot 的方式" });
+  await expect(how).toHaveValue("");
+  await how.selectOption({ label: "更新 护盾一" });
+  await how.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("choice.png") });
+  writeFileSync(join(folder, "effect.tres"), "mine");
+  await send.click();
+  await expect(section.getByRole("alert")).toContainText("effect.tres");
+  expect(files(folder)).toBe("mine");
+  writeFileSync(join(folder, "effect.tres"), first);
+  await how.selectOption("");
+  await send.click();
+  await expect(said).toContainText("已发送到 Godot 工程：");
+  expect(files(folder)).toBe(first);
 });

@@ -41,6 +41,20 @@ except ImportError:
     preset_login = pytest.fixture(name="preset_login")(_needs_cloud)
 
 
+@pytest.fixture(scope="session")
+def page_browser():
+    """Skips where the pages of the app cannot be drawn: no Edge or Chrome, or no Node to build them."""
+    from core_daemon import headless
+    from core_daemon.store import Problem
+
+    try:
+        headless.which()
+        for page in headless.PAGES:
+            headless.script(page)
+    except Problem as exc:
+        pytest.skip(str(exc))
+
+
 def _short_windows_basetemp(config) -> None:
     """Windows refuses paths over 260 characters, and the desktop shell refuses library folders deeper than 100
     characters (desktop/library.cjs). Tests build libraries in their temp folders, so a deep system temp folder (a
@@ -93,6 +107,24 @@ def _a_computer_that_can_simulate(monkeypatch):
     from core_daemon.vfx import gas
 
     monkeypatch.setattr(gas, "_card", [""])
+
+
+@pytest.fixture(autouse=True)
+def _no_agent_draws():
+    """Without an image channel the installed agent program is asked for pictures. That would use the account of whoever runs
+    the tests, so here there is none; a test that brings its own asks for `agent_draws`. It has a patch of its own, so that a
+    test that takes back its patches does not take back this one."""
+    from core_daemon import media
+
+    looked_up = media._an_agent
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(media, "_an_agent", lambda store, cli: False)
+        yield lambda: patch.setattr(media, "_an_agent", looked_up)
+
+
+@pytest.fixture
+def agent_draws(_no_agent_draws):
+    _no_agent_draws()
 
 
 @pytest.fixture(autouse=True)
