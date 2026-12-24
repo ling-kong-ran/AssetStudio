@@ -4393,6 +4393,9 @@
   "打开 {name}": "{name} öffnen",
   "正在开始…": "Wird gestartet…",
   "请先安装或配置本地 Agent 命令行。": "Bitte zuerst eine lokale Agent-CLI installieren oder konfigurieren.",
+  "从动作库选择，或用文字描述来生成。": "Aus der Bewegungsbibliothek wählen oder in Worten beschreiben und erzeugen.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hallo! Ich bin der globale AssetStudio KI-Assistent für alle Studios: 3D-Modellierung & Teilezerlegung, Bewegung & Retargeting, VFX, SFX-Synthese, UI-Vektoren und Szenenregie.\n\nDirekt per MCP mit deinem lokalen Agent-CLI verbunden – oder nutze deinen eigenen API-Key in den KI-Kanälen.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Ihre Bewegungsbibliothek ist noch leer. Beschreiben Sie eine Bewegung in Worten, um sie zu erzeugen, oder fügen Sie eine integrierte hinzu.",
   "云端动作": "Cloud-Bewegungen",
   "云端动作没有读出来：{reason}": "Cloud-Bewegungen konnten nicht geladen werden: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "Mit einer anderen Version des Workflows erstellt; die Eingabe passt nicht zu dieser Version. Fortsetzen und Neustart sind nicht möglich. Starte im Eingabefeld einen neuen Lauf",
@@ -5305,8 +5308,5 @@
   "{n} 段声音": "{n} Klänge",
   "{n} 段视频": "{n} Videos",
   "{n} 个文件": "{n} Dateien",
-  "这个文件读不出来": "Diese Datei konnte nicht gelesen werden.",
-  "从动作库选择，或用文字描述来生成。": "Aus der Bewegungsbibliothek wählen oder in Worten beschreiben und erzeugen.",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hallo! Ich bin der globale AssetStudio KI-Assistent für alle Studios: 3D-Modellierung & Teilezerlegung, Bewegung & Retargeting, VFX, SFX-Synthese, UI-Vektoren und Szenenregie.\n\nDirekt per MCP mit deinem lokalen Agent-CLI verbunden – oder nutze deinen eigenen API-Key in den KI-Kanälen.",
-  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Ihre Bewegungsbibliothek ist noch leer. Beschreiben Sie eine Bewegung in Worten, um sie zu erzeugen, oder fügen Sie eine integrierte hinzu."
+  "这个文件读不出来": "Diese Datei konnte nicht gelesen werden."
 }

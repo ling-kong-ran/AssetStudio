@@ -4330,6 +4330,9 @@
   "打开 {name}": "Open {name}",
   "正在开始…": "Starting…",
   "请先安装或配置本地 Agent 命令行。": "Install or configure a local Agent CLI first.",
+  "从动作库选择，或用文字描述来生成。": "Pick one from the motion library, or describe it in words to generate one.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hi! I am the AssetStudio Global AI Assistant. I can operate across every studio: 3D modeling & part splitting, motion generation & retargeting, VFX planning, SFX synthesis, UI vectors, and scene direction.\n\nConnected directly to your local Agent CLI via MCP, or configure your own API key in AI Channels.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Your motion library is empty. Describe a motion in words to generate it, or add one of the built-in motions.",
   "云端动作": "Cloud motions",
   "云端动作没有读出来：{reason}": "Could not load the cloud motions: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "It was made with a different version of the workflow, and its input does not fit this version: it can be neither resumed nor started over. Start a new run from the input box",
@@ -5242,8 +5245,5 @@
   "{n} 段声音": "{n} sounds",
   "{n} 段视频": "{n} videos",
   "{n} 个文件": "{n} files",
-  "这个文件读不出来": "This file could not be read.",
-  "从动作库选择，或用文字描述来生成。": "Pick one from the motion library, or describe it in words to generate one.",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hi! I am the AssetStudio Global AI Assistant. I can operate across every studio: 3D modeling & part splitting, motion generation & retargeting, VFX planning, SFX synthesis, UI vectors, and scene direction.\n\nConnected directly to your local Agent CLI via MCP, or configure your own API key in AI Channels.",
-  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Your motion library is empty. Describe a motion in words to generate it, or add one of the built-in motions."
+  "这个文件读不出来": "This file could not be read."
 }

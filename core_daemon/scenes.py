@@ -85,6 +85,21 @@ def _item_paid_origin(item: dict) -> str | None:
     return None
 
 
+def seal_design(graph: dict, origin: str, ident: str) -> dict:
+    """The design of a paid preset, or one made from it, as it may lie on disk: `vfxProtected`. Asks the cloud for the
+    account's leave. `ident` is what the envelope belongs to; it opens for nothing else."""
+    raw = json.dumps(graph, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    blob, versions = preset_store.seal_derivative([origin], raw, ident)
+    return {"originPreset": origin, "originVersions": versions, "blob": preset_crypto.b64u(blob)}
+
+
+def open_design(protected: dict, origin: str, ident: str) -> dict:
+    """The design of such an envelope, or the reason why this account cannot open it now."""
+    versions = protected.get("originVersions") if isinstance(protected.get("originVersions"), dict) else {}
+    raw = preset_store.open_derivative([origin], versions, preset_crypto.unb64u(str(protected["blob"])), ident)
+    return json.loads(raw.decode("utf-8"))
+
+
 def _protect_scene_for_storage(scene: dict) -> dict:
     """Encrypt the VFX design graph of any paid cloud VFX preset in the scene so no clear copy stays on disk."""
     items = scene.get("items")
@@ -100,14 +115,7 @@ def _protect_scene_for_storage(scene: dict) -> dict:
         item["originPreset"] = origin
         graph = item.get("vfx")
         if isinstance(graph, dict):
-            item_id = str(item.get("id") or f"vfx-{idx}")
-            raw = json.dumps(graph, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            enc_blob, versions = preset_store.seal_derivative([origin], raw, f"scene-vfx:{item_id}")
-            item["vfxProtected"] = {
-                "originPreset": origin,
-                "originVersions": versions,
-                "blob": preset_crypto.b64u(enc_blob),
-            }
+            item["vfxProtected"] = seal_design(graph, origin, f"scene-vfx:{item.get('id') or f'vfx-{idx}'}")
             item.pop("vfx", None)
             item.pop("unavailable", None)
     return out
@@ -121,12 +129,17 @@ def _unseal(item: dict, index: int) -> None:
     """Puts the design of a sealed effect back into the item, or raises why this account cannot open it now."""
     prot = item["vfxProtected"]
     origin = str(prot.get("originPreset") or item.get("originPreset") or "")
-    versions = prot.get("originVersions") if isinstance(prot.get("originVersions"), dict) else {}
     item["originPreset"] = origin
-    raw = preset_store.open_derivative([origin], versions, preset_crypto.unb64u(str(prot["blob"])), f"scene-vfx:{item.get('id') or f'vfx-{index}'}")
-    item["vfx"] = json.loads(raw.decode("utf-8"))
+    item["vfx"] = open_design(prot, origin, f"scene-vfx:{item.get('id') or f'vfx-{index}'}")
     item.pop("unavailable", None)
     item.pop("vfxProtected", None)
+
+
+def unseal_items(items) -> None:
+    """Gives the sealed effects among `items` their design back. Raises when the account cannot open one now."""
+    for index, item in enumerate(items or ()):
+        if _is_sealed(item):
+            _unseal(item, index)
 
 
 def _unprotect_scene_for_load(scene: dict) -> dict:
@@ -193,6 +206,14 @@ def replaced_previews(names: list[str]) -> str:
 WITHHELD = "vfxWithheld"
 # The design of an effect with everything that says where it came from.
 _DESIGN_FIELDS = ("vfx", "vfxProtected", "originPreset", "previewOnly", "previewWatermarked")
+
+
+def refuse_origin(patch) -> None:
+    """A change of a placed effect that comes from an agent or a script cannot say where its design came from: with another
+    answer a paid design would count as the person's own, and be shown, saved and exported as that."""
+    named = [key for key in (*_DESIGN_FIELDS, WITHHELD) if key != "vfx" and isinstance(patch, dict) and key in patch]
+    if named:
+        raise Problem(422, tr("特效的来源不能修改：{fields}", fields=", ".join(named)), code="VFX_ORIGIN")
 
 
 def put_back_withheld(scene: dict, saved: dict) -> dict:

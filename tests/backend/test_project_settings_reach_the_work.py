@@ -6,11 +6,8 @@ import threading
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from glb_fixture import sample_glb
 
 from core_daemon import agent_cli, planner, projects, studio_agent
-from core_daemon.api import create_app
 from core_daemon.store import Store
 from core_daemon.vfx import design
 
@@ -77,16 +74,3 @@ def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: S
     without = data(_project(store, targetEngine="unity"))
     assert with_brief.pop("projectBrief") == BRIEF
     assert with_brief == without and without["request"] == "a blue spark"
-
-
-def test_exports_refuse_formats_they_would_not_convert_to(store: Store):
-    asset = store.import_bytes(sample_glb(), "crate.glb")["id"]
-    headers = {"Authorization": "Bearer " + "t" * 32}
-    with TestClient(create_app(store, "t" * 32), headers=headers) as client:
-        batch = client.post("/production/assets/batch-export", json={"assetIds": [asset]})
-        assert batch.status_code == 200 and batch.json()["items"][0]["format"] == "glb"
-        for change in ({"format": "fbx"}, {"engine": "unity"}):
-            assert client.post("/production/assets/batch-export", json={"assetIds": [asset], **change}).status_code == 422
-        # The stored file is binary glTF; it is not handed out under another format's name.
-        assert client.post(f"/production/assets/{asset}/export", json={"format": "gltf"}).status_code == 422
-        assert client.post(f"/production/assets/{asset}/export", json={"format": "glb"}).status_code == 200

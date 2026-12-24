@@ -22,6 +22,7 @@ KEEP = {"keep": True}  # the answer when nothing has to be changed after a look
 CORRECTIONS = 2  # how often a design that breaks the format goes back to the model
 TIMEOUT = 420
 TOKENS = 24000
+_ANSWER = "model-answer"  # what the envelope of a kept answer belongs to
 SHEET = 2048  # longest side of the sheet a model looks at
 LABEL = 22  # line above every picture
 LOOK = "Use view_file to inspect the supplied ./study.png in the current directory."  # vfx_model rewords it for channels that take pictures
@@ -144,10 +145,13 @@ def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
     return sent
 
 
-def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: bytes | None, invoke=None, on_call=None) -> tuple[Any, int]:
+def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: bytes | None, origin: str | None = None,
+        invoke=None, on_call=None) -> tuple[Any, int]:
     """The checked answer and how many requests it took. `check` returns what the answer became and all that is wrong with
     it. `on_call` hears about every request to the model before it is sent. A step of a run keeps every answer: when it goes
-    on after a stop it asks only for what is missing, and when it is tried again after a refused design it asks anew."""
+    on after a stop it asks only for what is missing, and when it is tried again after a refused design it asks anew.
+    `origin`: the paid preset whose design is in `text`. The answer is made from it, so the run keeps it sealed."""
+    from . import scenes
     from .workflow import gates, pictures
 
     ctx = gates.current()
@@ -156,11 +160,19 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
         config, question, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
+
+    def answered(attempt: int) -> Any:
+        if ctx is None:
+            return send(question)
+        if origin is None:
+            return ctx.kept(f"{asked}:{attempt}", lambda: send(question))
+        return scenes.open_design(ctx.kept(f"{asked}:{attempt}", lambda: scenes.seal_design(send(question), origin, _ANSWER)), origin, _ANSWER)
+
     question, wrong = text, []
     for attempt in range(1 + CORRECTIONS):
         if on_call:
             on_call(attempt)
-        raw = ctx.kept(f"{asked}:{attempt}", lambda: send(question)) if ctx else send(question)
+        raw = answered(attempt)
         broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why"}
         result, wrong = (None, [SpecError("answer", f"不是一个完整的 JSON 对象：{raw['why']}")]) if broken else check(raw)
         if not wrong:

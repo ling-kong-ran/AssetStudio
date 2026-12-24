@@ -217,11 +217,12 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, pictures=(), found=(), measured=(), view=None, filmed=False,
-         invoke=None, on_call=None):
+def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, origin=None, pictures=(), found=(), measured=(), view=None,
+         filmed=False, invoke=None, on_call=None):
     """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `measured` rows of `measure.picture` for moments of the reference and of the current state,
     `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
+    `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
     vfx_model.require_model()
     prompt = planner.validate_prompt(prompt) if prompt or not pictures else ""
@@ -233,7 +234,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
                         labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed),
-                                  study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
+                                  study=designing.sheet(list(pictures)), origin=origin, invoke=invoke, on_call=on_call)
     _, cli, model = designing.channel(store)
     notices = list(result["notes"])
     if calls > 1:

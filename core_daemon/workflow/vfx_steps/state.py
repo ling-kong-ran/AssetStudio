@@ -1,5 +1,7 @@
 """State of the VFX graph. Every checkpoint keeps the whole state, so pictures are paths here: `graph` holds its
-textures without their bytes and `textures` says where these lie."""
+textures without their bytes and `textures` says where these lie. A design that came from a paid preset
+(`effect.originPreset`) never lies on disk in clear: `sealed` names the file that holds it, with its own pictures, in place
+of `graph`."""
 
 from __future__ import annotations
 
@@ -16,10 +18,11 @@ class VfxState(TypedDict, total=False):
     engines: list[str]
     pictures: list[dict[str, Any]]  # references: {"path", "seconds"}
     referencesPath: str | None  # all of them on one sheet, when there are several
-    # The effect: name, category, colour and design.
+    # The effect: name, category, colour, the paid preset it came from (`originPreset`), if any, and its design.
     effect: dict[str, Any]
     graph: dict[str, Any]
-    textures: dict[str, Any]  # name in the design to {"path", "textureId", "source", "prompt"}
+    sealed: str
+    textures: dict[str, Any]  # name in the design to {"path", "textureId", "source", "prompt"}; for a sealed one what was drawn here
     plan: dict[str, Any]
     # What the next pass has to change, and the step it begins with.
     change: str

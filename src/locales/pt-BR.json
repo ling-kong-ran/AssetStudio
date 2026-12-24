@@ -4390,6 +4390,9 @@
   "打开 {name}": "Abrir {name}",
   "正在开始…": "Iniciando…",
   "请先安装或配置本地 Agent 命令行。": "Instale ou configure um Agent CLI local primeiro.",
+  "从动作库选择，或用文字描述来生成。": "Escolha na biblioteca de movimentos ou descreva em palavras para gerar.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Olá! Sou o assistente global de IA do AssetStudio: modelagem 3D, animações e retargeting, VFX, síntese SFX, vetores UI e direção de cenas.\n\nConectado ao seu CLI de agente local via MCP, ou configure sua própria API Key em Canais de IA.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Sua biblioteca de movimentos está vazia. Descreva um movimento em palavras para gerá-lo ou adicione um dos integrados.",
   "云端动作": "Movimentos na nuvem",
   "云端动作没有读出来：{reason}": "Não foi possível carregar os movimentos da nuvem: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "Foi feito com outra versão do fluxo de trabalho, e a entrada não serve para esta versão: não dá para continuar nem recomeçar. Inicie uma nova execução na caixa de entrada",
@@ -5304,8 +5307,5 @@
   "{n} 段声音": "{n} sons",
   "{n} 段视频": "{n} vídeos",
   "{n} 个文件": "{n} arquivos",
-  "这个文件读不出来": "Não foi possível ler este arquivo.",
-  "从动作库选择，或用文字描述来生成。": "Escolha na biblioteca de movimentos ou descreva em palavras para gerar.",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Olá! Sou o assistente global de IA do AssetStudio: modelagem 3D, animações e retargeting, VFX, síntese SFX, vetores UI e direção de cenas.\n\nConectado ao seu CLI de agente local via MCP, ou configure sua própria API Key em Canais de IA.",
-  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Sua biblioteca de movimentos está vazia. Descreva um movimento em palavras para gerá-lo ou adicione um dos integrados."
+  "这个文件读不出来": "Não foi possível ler este arquivo."
 }

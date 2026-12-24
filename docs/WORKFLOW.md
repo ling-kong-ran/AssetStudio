@@ -132,6 +132,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 确认方式有四种：`auto`（默认，无人托管）、`key`（关键处）、`every`（每步）、`custom`（逐个节点）。每次到确认关时现读，运行中可以切换。
 - 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。`interrupt()` 靠抛异常暂停，外面不能有会吞掉它的 `try`。详见 `gates.py` 开头的规则。
 - 耗时的调用用 `ctx.kept` 记下结果。做完的直接取结果；失败或做到一半进程没了就没有结果，运行继续时自动再做一次。回退到某一步时，从这一步起记下的结果和标记都作废，所以重做一定得到新的；更早的步骤记下的保留。回退撤不回来的事（例如已经写进资产库的内容）用 `ctx.mark(…, lasting=True)` 记，回退后仍然算数。`ctx.once` 只给能查出上次做成没有的步骤用。让图像模型画图用 `media.image`，由谁来画用 `workflow/pictures.py`。
+- 输入、状态、检查点和 `ctx.kept`、`ctx.records` 记下的结果都原样写进 `workflows.db`，运行文件夹里的文件也是。付费素材的内容和由它改出来的内容要先封存再交给它们，用到时在内存里打开：特效方案用 `scenes.seal_design` 和 `open_design`，整个场景用 `_protect_scene_for_storage`；请模型改这样的方案时把来源写进 `designing.ask` 的 `origin`。模型和动作用 `store.import_bytes` 入库，并写明 `parent_id` 或 `origin_presets`。
 - 停止不是失败，也不是结果：它是 `Cancelled`，属于 `BaseException`，步骤里的 `except Exception` 接不到它，被停下的步骤不留结果，继续时重做。出错或停止时都要做的收尾写在 `finally` 或 `except BaseException` 里。
 - 程序没跑成（崩溃、超时、读写失败）不是对作品的结论：步骤报错停下，重试时再查一次，不存成检查结果。检查自己说明做不了的（模型超出它能量的范围、这台电脑没装要用的软件）记为“没有运行”，不算通过，写进没把握清单。
 - 做零件的 Agent 会话中断时（程序出错、超时、网络断了），已经建好的最后一版照样用；一版都没建出来就报错停下，不算用掉一次返工，重试时从它留下的脚本接着做。会话正常结束却没给出能用的模型，才算一次返工。
