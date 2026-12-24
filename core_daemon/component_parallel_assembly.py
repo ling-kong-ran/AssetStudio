@@ -22,7 +22,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from . import agent_cli, joints, mesh_clearance
+from . import agent_cli, agent_files, joints, mesh_clearance
 from .component_assembly import assemble_components
 from .component_contacts import inspect_contacts
 from .component_contracts import isolated_contract_payload, placement_box
@@ -629,7 +629,7 @@ def run_assembly_with_sendback(
         # 3. Assembly agent review in its own isolated scratch directory (Binding Constraints #1-#3)
         agent_decision: dict[str, Any] = {"accept": iface_report["ok"], "send_back": []}
         if run_assembly_agent:
-            work_dir = agent_cli.make_scratch_dir(store, f"asm_{job_id}_r{round_idx}_")
+            work_dir = agent_files.make_scratch_dir(store, f"asm_{job_id}_r{round_idx}_")
             try:
                 contracts_clean = {
                     **{k: v for k, v in manifest.items() if k != "components"},
@@ -692,7 +692,7 @@ def run_assembly_with_sendback(
                 )
             finally:
                 # Delete scratch directory BEFORE marking done or proceeding (Binding Constraint #2)
-                agent_cli._remove_work_dir(work_dir)
+                agent_files.remove_work_dir(work_dir)
 
         # Apply any placement overrides suggested by assembly agent and re-verify
         if isinstance(agent_decision.get("placement_overrides"), dict) and agent_decision["placement_overrides"]:

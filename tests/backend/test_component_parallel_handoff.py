@@ -6,7 +6,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from core_daemon import agent_cli, component_contracts, component_parallel_assembly
+from core_daemon import agent_files, component_contracts, component_parallel_assembly
 from core_daemon.store import Store
 
 from _component_parallel_helpers import (
@@ -86,7 +86,7 @@ def test_handoff_to_assembly_obeys_isolation_and_cleanup_order(tmp_path: Path) -
     asm_ev = asm_evs[0]
     asm_cwd = Path(asm_ev["cwd"]).resolve()
 
-    scratch_root = agent_cli.agent_scratch_root(store).resolve()
+    scratch_root = agent_files.scratch_root(store).resolve()
     assert asm_cwd.is_relative_to(scratch_root)
     assert asm_cwd not in comp_cwds
     # All scratch dirs (component + assembly) are deleted BEFORE marked done (Binding Constraint #2)

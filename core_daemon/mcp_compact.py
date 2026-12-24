@@ -158,11 +158,11 @@ _PATH_PARAMS = (
 def _confine_run_paths(store, p: dict[str, Any]) -> None:
     if not (MCP_CLIENT_INFO.get() or {}).get("appRun"):
         return
-    from .agent_cli import confine_agent_file
+    from . import agent_files
 
     def one(value: Any, field: str, *, allow_cli_images: bool = False) -> None:
         if isinstance(value, str) and value.strip() and not value.strip().lower().startswith(("data:", "http:", "https:")):
-            confine_agent_file(store, value, f"params.{field}", assets=True, allow_cli_images=allow_cli_images)
+            agent_files.confine(store, value, f"params.{field}", assets=True, allow_cli_images=allow_cli_images)
 
     def walk(value: Any, field: str, *, allow_cli_images: bool = False) -> None:
         if isinstance(value, str):
@@ -203,10 +203,10 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
 
 def _validate_script_file(store, raw_path: Any, field: str) -> Path:
     """A Blender program file the agent names: it must sit in an agent job directory, not anywhere on disk."""
-    from .agent_cli import confine_agent_file
+    from . import agent_files
 
     try:
-        return confine_agent_file(store, raw_path, field)
+        return agent_files.confine(store, raw_path, field)
     except Problem as exc:
         if exc.code == "PATH_OUTSIDE_JOB_DIR":
             raise Problem(422, f"{exc} Or pass the code inline as params.script.", code=exc.code) from exc
@@ -1310,7 +1310,7 @@ def create_compact_mcp(
     }
 
     def _shape_worker() -> bool:
-        from .agent_cli import workflow_work_dir
+        from .agent_files import workflow_work_dir
         folder = workflow_work_dir(store)
         return bool(folder and folder.parent.parent.name == "shape")
 
@@ -2422,7 +2422,7 @@ def create_compact_mcp(
                 res = await asyncio.to_thread(model_library.generate_asset_variant, store, aid, params=p, name=name)
                 return _ok("model_3d", action, res)
             if action in ("blender_build", "asset_preview"):
-                from .agent_cli import hand_to_workflow, workflow_work_dir
+                from .agent_files import hand_to_workflow, workflow_work_dir
                 from .production import _import_asset, _make_stage_tempdir
 
                 preview_request = p
@@ -3223,7 +3223,7 @@ def create_compact_mcp(
                     return bundle
 
                 def _import_baked_export(meta: dict[str, Any], out_glb_p: Path, cap_dir: Path, ts_tag_v: str, ref_4view_v: Any, ref_views_v: Any) -> dict[str, Any]:
-                    from .agent_cli import hand_to_workflow, workflow_work_dir
+                    from .agent_files import hand_to_workflow, workflow_work_dir
 
                     if not out_category:
                         raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
@@ -6851,7 +6851,7 @@ def create_compact_mcp(
         wait: up to `seconds` (1-80) until the page, a download, or `element` changes. For anything that takes time.
         finish: ends the session. Always `reason`; `outcome` model with `asset_id` from `filed`, needs_person with `what`, or failed.
         Skill: provider-browser-3d."""
-        from . import agent_cli, website_task
+        from . import agent_files, website_task
 
         given = {"view": view, "element": element, "x": x, "y": y, "key": key, "text": text, "url": url, "direction": direction,
                  "seconds": seconds, "outcome": outcome, "asset_id": asset_id, "what": what, "reason": reason}
@@ -6860,7 +6860,7 @@ def create_compact_mcp(
         async def _run():
             nonlocal jpeg
             try:
-                reply, jpeg = await website_task.act(store, agent_cli.workflow_work_dir(store), action,
+                reply, jpeg = await website_task.act(store, agent_files.workflow_work_dir(store), action,
                                                      **{name: value for name, value in given.items() if value is not None})
             except Problem as refused:
                 if refused.code is None:

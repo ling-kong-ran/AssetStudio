@@ -22,7 +22,7 @@ except ImportError:
 
 from PIL import Image
 
-from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
+from . import agent_files, ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
 from .i18n import tr
 from .presets import library
 from .references import clean_image
@@ -772,7 +772,7 @@ def _build_local_cli_assistant_prompt(
     context: dict[str, Any],
     earlier: Sequence[str] = (),
 ) -> str:
-    from . import agent_cli, projects
+    from . import projects
 
     summary = context.get("workspaceSummary") or {}
     ctx_lines = [
@@ -781,7 +781,7 @@ def _build_local_cli_assistant_prompt(
     ]
     if project_lines := projects.agent_lines(store):
         ctx_lines.append("\n".join(project_lines))
-    att_lines = agent_cli.format_attachments_lines(store, context.get("attachments"))
+    att_lines = agent_files.attachment_lines(store, context.get("attachments"))
     if att_lines:
         ctx_lines.extend(att_lines)
     recent = [
@@ -816,12 +816,10 @@ def _picture(store: Store, path: Any) -> tuple[str, bytes]:
 def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
     """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
     shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
-    from . import agent_cli
-
     if cfg is None:
-        return agent_cli.format_attachments_lines(store, attachments), []
+        return agent_files.attachment_lines(store, attachments), []
     lines, pictures, unseen = [], [], []
-    for name, _kind, path in agent_cli.attachment_files(store, attachments):
+    for name, _kind, path in agent_files.attachment_files(store, attachments):
         try:
             pictures.append(_picture(store, path))
         except Problem:
@@ -843,10 +841,8 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
     newest first, as many as one message may have. Not those another model has answered to (`shownTo`): this one may take
     no pictures and refuse everything said after them."""
-    from . import agent_cli
-
-    seen = {path for _name, _kind, path in agent_cli.attachment_files(store, attachments)}
-    room = agent_cli.MAX_ATTACHMENTS - len(seen)
+    seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
+    room = agent_files.MAX_ATTACHMENTS - len(seen)
     lines: list[str] = []
     pictures: list[tuple[str, bytes]] = []
     many: list[str] = []
@@ -854,7 +850,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     others: list[str] = []
     unanswered: list[str] = []
     for item in reversed(history[-10:]):
-        for name, _kind, path in agent_cli.attachment_files(store, item.get("attachments"), gone):
+        for name, _kind, path in agent_files.attachment_files(store, item.get("attachments"), gone):
             if path in seen:
                 continue
             seen.add(path)
@@ -879,7 +875,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      "Pictures of earlier messages, shown to you after any above and in this order:")
     notes = []
     if many:
-        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_cli.MAX_ATTACHMENTS, names=", ".join(many)))
+        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_files.MAX_ATTACHMENTS, names=", ".join(many)))
     if gone:
         notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
     if others:

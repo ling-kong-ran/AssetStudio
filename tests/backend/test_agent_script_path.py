@@ -7,7 +7,7 @@ import pytest
 
 from links import link_folder
 from test_single_asset import _sheet
-from core_daemon import agent_cli, mcp_compact, single_asset
+from core_daemon import agent_files, mcp_compact, single_asset
 from core_daemon.local_reconstruction import local_file
 from core_daemon.store import Problem, Store
 
@@ -18,7 +18,7 @@ def store(tmp_path: Path) -> Store:
 
 
 def test_work_roots_cover_the_job_directories(store: Store, tmp_path: Path) -> None:
-    roots = agent_cli.agent_work_roots(store)
+    roots = agent_files.work_roots(store)
     assert (store.root / "agent_model_jobs").resolve() in roots
     assert (store.root / "agent_turns").resolve() in roots
     assert tmp_path.resolve() not in roots and Path.home().resolve() not in roots

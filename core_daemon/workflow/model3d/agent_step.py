@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from ... import agent_cli, agent_skills, planner, run_program
+from ... import agent_cli, agent_files, agent_skills, planner, run_program
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, packs
@@ -215,7 +215,7 @@ def run_cli(
         stage = "json_output"
     cmd, extra_env, temp_cfg = agent_cli.build_mcp_command(
         store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token,
-        custom_cli=settings, scope=scope, read_dirs=agent_cli.agent_read_dirs(store), codex_model=model,
+        custom_cli=settings, scope=scope, read_dirs=agent_files.read_dirs(store), codex_model=model,
         workflow_stage=stage or None,
         **({"output_schema": output_schema} if output_schema is not None else {}),
     )
@@ -493,7 +493,7 @@ def _keep_chosen(store: Any, work_dir: Path, glb: Path) -> None:
     versioned = (work_dir / ".builds" / "latest.json").is_file()
     if versioned:
         # The CLI may have edited build.py after the last successful call.
-        agent_cli.restore_workflow_build(store, work_dir)
+        agent_files.restore_workflow_build(store, work_dir)
     if not choice.is_file():
         return
     try:
@@ -502,7 +502,7 @@ def _keep_chosen(store: Any, work_dir: Path, glb: Path) -> None:
             raise ValueError("output.json must contain a non-empty assetId")
         asset_id = str(raw_choice["assetId"])
         if versioned:
-            agent_cli.restore_workflow_build(store, work_dir, asset_id)
+            agent_files.restore_workflow_build(store, work_dir, asset_id)
         else:
             shutil.copyfile(store.asset_path(asset_id), glb)
     except (ValueError, KeyError, TypeError, OSError, Problem) as exc:
@@ -520,7 +520,7 @@ def build_glb(
 ) -> dict:
     """One CLI session with the AssetStudio MCP (scope model_3d) that must leave output.glb and build.py.
 
-    The Blender tools put what they build into the session's folder (`agent_cli.hand_to_workflow`); a session that
+    The Blender tools put what they build into the session's folder (`agent_files.hand_to_workflow`); a session that
     runs out of time still counts when its model and script are there.
     """
     ctx: Any = gates.context()

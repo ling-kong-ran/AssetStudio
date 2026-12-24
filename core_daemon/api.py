@@ -299,10 +299,10 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
 def _tidy_agent_scratch(store: Store) -> None:
     """Startup housekeeping for agent working directories; a failure here must never stop the app."""
     try:
-        from . import agent_cli
+        from . import agent_cli, agent_files
 
-        agent_cli.cleanup_legacy_temp_dirs(store)
-        agent_cli.sweep_stale_scratch_dirs(store)
+        agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders() | agent_cli.live_turn_folders())
+        agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
     except Exception:
         pass
 

@@ -64,13 +64,13 @@ def _target(uri: str, base: Path) -> Path | None:
 
 def check_model_uris(store, path: Path, field: str) -> None:
     """Raise 422 PATH_OUTSIDE_JOB_DIR when `path` (a .gltf or .glb) refers to a file outside the allowed folders."""
-    from .agent_cli import agent_file_roots
+    from .agent_files import file_roots
 
     try:
         doc = _document(path)
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         raise Problem(422, f"{field}: {path.name} is not a readable glTF/GLB model ({exc}).", code="MODEL_NOT_READABLE") from exc
-    roots = agent_file_roots(store, assets=True)
+    roots = file_roots(store, assets=True)
     base = path.resolve().parent
     for section in ("buffers", "images"):
         for index, item in enumerate(doc.get(section) or []):

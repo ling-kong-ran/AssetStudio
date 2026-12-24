@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import damaged_files, local_secrets, run_program
+from core_daemon import agent_files, damaged_files, local_secrets, run_program
 from core_daemon.store import Problem, Store
 
 
@@ -69,7 +69,7 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
         return real_read_text(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", fail_turn_read)
-    assert bool(agent_cli._referenced_by_store(store, turn_dir)) is True
+    assert bool(agent_files._referenced_by_store(store, turn_dir)) is True
     monkeypatch.setattr(Path, "read_text", real_read_text)
 
 

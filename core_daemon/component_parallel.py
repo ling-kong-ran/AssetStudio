@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_cli, gltf_guard
+from . import agent_cli, agent_files, gltf_guard
 from .component_contracts import isolated_contract_payload
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store, file_digest, inspect_glb_meta
@@ -354,7 +354,7 @@ def _stage_component_workdir(
 ) -> Path:
     """Create a fresh isolated scratch directory under `<data>/agent_scratch` and copy ONLY this component's inputs."""
     cid = str(contract["id"])
-    work_dir = agent_cli.make_scratch_dir(store, f"comp_{job_id}_{cid}_")
+    work_dir = agent_files.make_scratch_dir(store, f"comp_{job_id}_{cid}_")
     isolated = isolated_contract_payload(contract)
     (work_dir / "contract.json").write_text(json.dumps(isolated, ensure_ascii=False, indent=2), encoding="utf-8")
     src_sheet = contract.get("sourceSheetPath")
@@ -401,7 +401,7 @@ def _run_isolated_cli_process(
         mcp_token,
         custom_cli=custom_cli,
         scope="model_3d",
-        read_dirs=agent_cli.agent_read_dirs(store),
+        read_dirs=agent_files.read_dirs(store),
     )
     env = agent_cli.build_isolated_env(extra=extra_env, cli_name=cli_name)
     timed_out = False
@@ -572,7 +572,7 @@ def run_single_component(
                 build_cmd_fn=build_cmd_fn,
             )
             if cancel_event.is_set():
-                agent_cli._remove_work_dir(work_dir)
+                agent_files.remove_work_dir(work_dir)
                 _update_component(job_dir, state, cid, state="cancelled", currentStep=None)
                 return state["components"][cid]
             if timed_out:
@@ -590,7 +590,7 @@ def run_single_component(
             )
             _append_timeline(job_dir, state, cid, step="model", status="modeling", started_at=step_start, finished_at=time.time(), ok=True)
             # Remove scratch dir BEFORE moving to checking / marking done.
-            agent_cli._remove_work_dir(work_dir)
+            agent_files.remove_work_dir(work_dir)
 
             # Execute post-modeling steps (data-driven list from core_daemon/data/component_steps.json)
             step_results: dict[str, Any] = {"model": {"ok": True, "assetId": asset_id, "masterSha256": master_sha}}
@@ -673,7 +673,7 @@ def run_single_component(
             )
             # Keep failed scratch dir cleaned up before next fresh retry so no stale files leak
             if work_dir.exists():
-                agent_cli._remove_work_dir(work_dir)
+                agent_files.remove_work_dir(work_dir)
             feedback = err_msg
             if attempt_idx < max_attempts and not cancel_event.is_set():
                 _update_component(

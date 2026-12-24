@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli
+from core_daemon import agent_cli, agent_files
 from core_daemon.store import Store
 
 MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
@@ -20,7 +20,7 @@ def _build(cli: str, tmp_path: Path, read_dirs):
 
 def test_the_read_dir_is_the_export_folder(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
-    assert agent_cli.agent_read_dirs(store) == [store.exports.resolve()]
+    assert agent_files.read_dirs(store) == [store.exports.resolve()]
 
 
 def test_claude_adds_the_folder_for_reading_only(tmp_path: Path, monkeypatch) -> None:

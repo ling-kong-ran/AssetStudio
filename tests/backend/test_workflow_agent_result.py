@@ -15,7 +15,7 @@ from _workflow_model3d_helpers import run_context
 from blender_env import has_blender
 from stage_quality_helpers import make_box_mesh, write_glb_parts
 
-from core_daemon import agent_cli, agent_skills
+from core_daemon import agent_cli, agent_files, agent_skills
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.model3d import agent_step
@@ -52,8 +52,8 @@ def asset(store: Store, tmp_path: Path, width: float = 1.0) -> str:
 
 def test_a_built_model_lands_in_the_steps_folder(store, step, tmp_path):
     first, second = asset(store, tmp_path), asset(store, tmp_path, 2.0)
-    agent_cli.hand_to_workflow(store, first)
-    assert agent_cli.hand_to_workflow(store, second) == str(step.resolve() / "output.glb")
+    agent_files.hand_to_workflow(store, first)
+    assert agent_files.hand_to_workflow(store, second) == str(step.resolve() / "output.glb")
     assert (step / "output.glb").read_bytes() == store.asset_path(second).read_bytes()
     assert [p.name for p in step.iterdir()] == ["output.glb"]
 
@@ -64,7 +64,7 @@ def test_only_a_steps_own_folder_is_written(store, tmp_path, where):
     folder.mkdir(parents=True, exist_ok=True)
     token = MCP_CLIENT_INFO.set({"mcp": True, "appRun": True, "workDir": str(folder)})
     try:
-        assert agent_cli.hand_to_workflow(store, asset(store, tmp_path)) is None
+        assert agent_files.hand_to_workflow(store, asset(store, tmp_path)) is None
     finally:
         MCP_CLIENT_INFO.reset(token)
     assert not (folder / "output.glb").exists()
@@ -76,9 +76,9 @@ def test_a_step_may_run_the_script_it_wrote(store, step):
     other = step.parent / "2" / "build.py"
     other.parent.mkdir()
     other.write_text("import bpy\n", encoding="utf-8")
-    assert agent_cli.confine_agent_file(store, script, "params.script_path") == script.resolve()
+    assert agent_files.confine(store, script, "params.script_path") == script.resolve()
     with pytest.raises(Problem):
-        agent_cli.confine_agent_file(store, other, "params.script_path")
+        agent_files.confine(store, other, "params.script_path")
 
 
 @pytest.mark.skipif(not has_blender(), reason="needs Blender")
@@ -121,17 +121,17 @@ def test_long_receipt_atomic_write_keeps_temporary_name_short(tmp_path, monkeypa
         original(src, dst)
 
     monkeypatch.setattr(agent_cli.os, "replace", replace)
-    agent_cli._publish_file(target, b"{}")
+    agent_files._publish_file(target, b"{}")
     assert target.read_bytes() == b"{}"
 
 
 def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_path):
     first, second = asset(store, tmp_path), asset(store, tmp_path, 2.0)
-    agent_cli.hand_to_workflow(store, first, script=b"first")
-    agent_cli.hand_to_workflow(store, second, script=b"second")
+    agent_files.hand_to_workflow(store, first, script=b"first")
+    agent_files.hand_to_workflow(store, second, script=b"second")
     (step / "build.py").write_bytes(b"failed edit")
     (step / "output.glb").unlink()
-    assert agent_cli.restore_workflow_build(store, step)
+    assert agent_files.restore_workflow_build(store, step)
     assert (step / "build.py").read_bytes() == b"second"
     (step / "output.json").write_text(json.dumps({"assetId": first}))
     agent_step._keep_chosen(store, step, step / "output.glb")

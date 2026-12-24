@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, ai_keys, studio_agent
+from core_daemon import agent_cli, agent_files, ai_keys, studio_agent
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
@@ -142,9 +142,9 @@ def test_a_missing_attachment_is_named_and_nothing_is_sent(store, model, client,
     assert said.status_code == 422 and "my sketch" in said.text and "box.png" not in said.text
     for given in (files, [{"name": "no path"}], "box.png", files[:1] * 13):
         with pytest.raises(Problem) as refused:
-            agent_cli.format_attachments_lines(store, given)
+            agent_files.attachment_lines(store, given)
         assert refused.value.status == 422
-    assert not sent and agent_cli.format_attachments_lines(store, None) == []
+    assert not sent and agent_files.attachment_lines(store, None) == []
 
 
 SHOWN = {"id": "own", "model": "talker"}
@@ -192,7 +192,7 @@ def test_a_picture_that_is_attached_again_is_sent_once(store, model):
 @pytest.mark.parametrize("why", ["many", "gone", "other model"])
 def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model, client, why):
     sent = model("openai", DONE["openai"])
-    history = before(store, *(f"p{i}.png" for i in range(agent_cli.MAX_ATTACHMENTS)))
+    history = before(store, *(f"p{i}.png" for i in range(agent_files.MAX_ATTACHMENTS)))
     new = []
     if why == "many":
         new = [staged(store, "new.png")]
@@ -216,7 +216,7 @@ def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model,
     assert not note["ok"] and words in note["summary"] and all(name in note["summary"] for name in left)
     assert "p0.png" not in note["summary"] and note["summary"] in [event["text"] for event in turn["events"]]
     text, pictures = everything("openai", sent[0])
-    assert len(pictures) == agent_cli.MAX_ATTACHMENTS - (why == "gone")
+    assert len(pictures) == agent_files.MAX_ATTACHMENTS - (why == "gone")
     assert "not shown now: " + ", ".join(left) in text, "the model knows as well that it does not see them"
 
 

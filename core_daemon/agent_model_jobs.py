@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_skills, damaged_files, projects, shared_files
+from . import agent_cli, agent_files, agent_skills, damaged_files, projects, shared_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -642,7 +642,7 @@ def _build_cli_command(
 ) -> tuple[list[str], dict[str, str], Path | None]:
     return agent_cli.build_mcp_command(
         store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token, custom_cli=custom_cli, scope="model_3d",
-        read_dirs=agent_cli.agent_read_dirs(store),
+        read_dirs=agent_files.read_dirs(store),
     )
 
 
@@ -2255,7 +2255,7 @@ def model_turn(
     reference = work_dir / "reference.png" if reference_path else None
     if reference is not None:
         shutil.copyfile(str(reference_path), reference)
-    att_lines = agent_cli.format_attachments_lines(store, attachments)
+    att_lines = agent_files.attachment_lines(store, attachments)
 
     lines = [
         "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",

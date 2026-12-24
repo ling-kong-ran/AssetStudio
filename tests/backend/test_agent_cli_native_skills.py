@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store
+from core_daemon import (
+    agent_cli, agent_files, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store,
+)
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
@@ -273,7 +275,7 @@ def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: S
         for path in (*plugin.iterdir(), plugin):
             os.utime(path, (1, 1))
     assert _folder(store, job) == after
-    agent_cli.sweep_stale_scratch_dirs(store)
+    agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
     assert not running.exists() and after.is_dir()
 
 

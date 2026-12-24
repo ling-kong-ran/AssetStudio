@@ -16,7 +16,7 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.errors import GraphBubbleUp
 
-from .. import agent_cli, agent_model_jobs, delivery_audit, motion_tools, sfx_engine, turn_work, ui_vector
+from .. import agent_cli, agent_files, agent_model_jobs, delivery_audit, motion_tools, sfx_engine, turn_work, ui_vector
 from ..i18n import tr
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
@@ -308,7 +308,7 @@ def make(state: State) -> dict[str, Any]:
                 retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": cli}, allocate_work_dir=True,
                 turn_id=turn_id, cancel_event=ctx.cancel)
             raw = {"cli": cli, "resumeId": None}
-        work_dir = agent_cli._turn_dir(store, turn_id) / "work"
+        work_dir = agent_files.turn_folder(store, turn_id) / "work"
         work_dir.mkdir(parents=True, exist_ok=True)
         session = {
             "prompt": state.get("prompt") or "", "turn_id": turn_id, "attachments": state.get("attachments") or [],
@@ -476,7 +476,7 @@ def _model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def attachments_of(store: Any, raw: Any) -> list[dict[str, Any]]:
-    agent_cli.attachment_files(store, raw)  # refuses what is not there
+    agent_files.attachment_files(store, raw)  # refuses what is not there
     return [dict(row) for row in raw or []]
 
 

@@ -748,7 +748,7 @@ def _preview(store, root, state, p, build):
     if "script_path" in p and "script" in p:
         raise Problem(422, "Use one script source")
     if "script_path" in p:
-        from .agent_cli import current_work_roots
+        from .agent_files import current_work_roots
 
         script = local_file(p["script_path"], within=current_work_roots(store)).read_text(encoding="utf-8-sig")
     elif "script" in p:

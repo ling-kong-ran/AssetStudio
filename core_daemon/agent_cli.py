@@ -17,7 +17,6 @@ import re
 import shlex
 import shutil
 import socket
-import stat
 import subprocess
 import tempfile
 import threading
@@ -27,7 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_skills, damaged_files, run_program, turn_work
+from . import agent_files, agent_skills, damaged_files, run_program, turn_work
 from .i18n import tr
 from .presets import store as preset_store
 from .store import Problem, Store
@@ -57,7 +56,6 @@ UNRESTRICTED_CLIS: tuple[str, ...] = ("cursor", "opencode", "qwen", "custom")
 
 # The programs `build_mcp_command` can start with one tool, the page of a model website, and no files or commands.
 WEBSITE_CLIS: tuple[str, ...] = ("claude", "codex", "antigravity")
-
 
 
 # The reasons are user-facing, so each is a literal tr() call (the i18n scan reads these).
@@ -145,20 +143,7 @@ _LIVE_TURN_CANCELS: dict[str, threading.Event] = {}
 _MAX_LIVE_TURNS = 120
 _MAX_PERSISTED_COMPLETED = 80
 _MAX_TURN_EVENTS = 240
-_TURN_ID_RE = re.compile(r"^turn_[0-9a-f]{8,24}$")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-
-
-def _turns_root(store: Store) -> Path:
-    root = store.root / "agent_turns"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
-
-
-def _turn_dir(store: Store, turn_id: str) -> Path:
-    if not _TURN_ID_RE.fullmatch(str(turn_id or "")):
-        raise Problem(400, tr("无效的会话 ID"))
-    return _turns_root(store) / turn_id
 
 
 def _persist_turn_locked(turn: dict[str, Any]) -> None:
@@ -195,10 +180,10 @@ def _persist_turn_locked(turn: dict[str, Any]) -> None:
 
 
 def _prune_persisted_completed(store: Store) -> None:
-    root = _turns_root(store)
+    root = agent_files.turns_root(store)
     completed: list[tuple[float, Path, str]] = []
     for sub in root.iterdir():
-        if not sub.is_dir() or not _TURN_ID_RE.fullmatch(sub.name):
+        if not sub.is_dir() or not agent_files.TURN_ID.fullmatch(sub.name):
             continue
         jp = sub / "turn.json"
         if not jp.is_file():
@@ -220,7 +205,7 @@ def _prune_persisted_completed(store: Store) -> None:
 
 
 def _load_turn_from_disk_locked(store: Store, turn_id: str) -> dict[str, Any] | None:
-    if not _TURN_ID_RE.fullmatch(str(turn_id or "")):
+    if not agent_files.TURN_ID.fullmatch(str(turn_id or "")):
         return None
     existing = _LIVE_TURNS.get(turn_id)
     if existing is not None and existing.get("_storeRoot") in (None, str(store.root)):
@@ -254,13 +239,13 @@ def _load_turn_from_disk_locked(store: Store, turn_id: str) -> dict[str, Any] | 
 
 def _sync_store_turns_locked(store: Store) -> list[dict[str, Any]]:
     """Every readable turn of the store; a damaged record is reported through damaged_files."""
-    root = _turns_root(store)
+    root = agent_files.turns_root(store)
     found: dict[str, dict[str, Any]] = {}
     for tid, t in list(_LIVE_TURNS.items()):
         if t.get("_storeRoot") == str(store.root):
             found[tid] = t
     for sub in root.iterdir():
-        if not sub.is_dir() or not _TURN_ID_RE.fullmatch(sub.name):
+        if not sub.is_dir() or not agent_files.TURN_ID.fullmatch(sub.name):
             continue
         if sub.name in found:
             continue
@@ -301,7 +286,7 @@ def create_live_turn(
     cancel_ev = cancel_event or threading.Event()
     work_dir_str: str | None = None
     if store is not None and allocate_work_dir:
-        wdir = _turn_dir(store, turn_id) / "work"
+        wdir = agent_files.turn_folder(store, turn_id) / "work"
         wdir.mkdir(parents=True, exist_ok=True)
         work_dir_str = str(wdir)
     turn: dict[str, Any] = {
@@ -448,6 +433,11 @@ def note_media_call(turn_id: str, call: dict[str, Any], path: str | None = None)
             _persist_turn_locked(turn)
 
 
+def live_turn_folders() -> set[str]:
+    with _LIVE_TURNS_LOCK:
+        return {str(Path(t["workDir"]).resolve()) for t in _LIVE_TURNS.values() if t.get("workDir")}
+
+
 def update_live_turn_cli(turn_id: str, cli: str, label: str) -> None:
     with _LIVE_TURNS_LOCK:
         turn = _LIVE_TURNS.get(turn_id)
@@ -468,16 +458,6 @@ def set_live_turn_resume_id(turn_id: str, resume_id: str) -> None:
             turn["resumeId"] = rid
             turn["updatedAt"] = round(time.time(), 3)
             _persist_turn_locked(turn)
-
-
-def _remove_work_dir(path: Path) -> None:
-    """Delete a turn's scratch directory; one more try after a moment when something (a scanner, a late writer) held it."""
-    for attempt in range(3):
-        shutil.rmtree(path, ignore_errors=True)
-        if not path.exists():
-            return
-        time.sleep(0.05 * (attempt + 1))
-    _LOG.warning("agent turn scratch directory could not be removed, it stays referenced by the turn: %s", path)
 
 
 def finish_live_turn(
@@ -504,7 +484,7 @@ def finish_live_turn(
                 return None
             work_dir = Path(str(known["workDir"])) if known.get("workDir") else None
         if work_dir is not None:
-            _remove_work_dir(work_dir)
+            agent_files.remove_work_dir(work_dir)
     with _LIVE_TURNS_LOCK:
         turn = _LIVE_TURNS.get(turn_id)
         if turn is None:
@@ -635,7 +615,7 @@ def cancel_live_turn(turn_id: str, *, store: Store | None = None) -> dict[str, A
 def delete_live_turn_record(store: Store, turn_id: str) -> bool:
     """Permanently delete a turn's history record and any preserved work context."""
     tid = str(turn_id or "").strip()
-    tdir = _turn_dir(store, tid)
+    tdir = agent_files.turn_folder(store, tid)
     with _LIVE_TURNS_LOCK:
         ev = _LIVE_TURN_CANCELS.pop(tid, None)
         if ev is not None:
@@ -678,6 +658,11 @@ def reset_session(session_id: str) -> bool:
     return entry is not None
 
 
+def session_folders() -> set[str]:
+    with _SESSIONS_LOCK:
+        return {str(Path(e["workDir"]).resolve()) for e in _SESSIONS.values() if e.get("workDir")}
+
+
 def _get_or_create_session(session_id: str, cli_name: str, store: Store | None = None) -> dict[str, Any]:
     with _SESSIONS_LOCK:
         existing = _SESSIONS.get(session_id)
@@ -691,7 +676,7 @@ def _get_or_create_session(session_id: str, cli_name: str, store: Store | None =
             old = _SESSIONS.pop(oldest_key, None)
             if old and old.get("workDir"):
                 shutil.rmtree(Path(old["workDir"]), ignore_errors=True)
-        work_dir = make_scratch_dir(store, "assetstudio_session_")
+        work_dir = agent_files.make_scratch_dir(store, "assetstudio_session_")
         entry = {"cli": cli_name, "workDir": str(work_dir), "resumeId": None}
         _SESSIONS[session_id] = entry
         return entry
@@ -710,159 +695,6 @@ def split_custom_args(template: str) -> list[str]:
         raise Problem(422, tr("自定义 Agent 参数格式无效（引号未闭合）：{exc}", exc=exc)) from exc
 
 
-SCRATCH_DIR = "agent_scratch"
-WORKFLOW_RUNS_DIR = "workflow_runs"
-# Prefixes of the working directories the app used to create in the system temp directory.
-LEGACY_TEMP_PREFIXES = ("assetstudio_session_", "assetstudio_assistant_", "assetstudio_cli_plan_", "assetstudio_model_turn_")
-
-
-def agent_scratch_root(store: Store) -> Path:
-    """Session, assistant and single-turn working directories live here, in the app data directory."""
-    root = store.root / SCRATCH_DIR
-    root.mkdir(parents=True, exist_ok=True)
-    return root
-
-
-def make_scratch_dir(store: Store | None, prefix: str) -> Path:
-    return Path(tempfile.mkdtemp(prefix=prefix, dir=agent_scratch_root(store) if store is not None else None))
-
-
-def agent_work_roots(store: Store) -> list[Path]:
-    """Directories an agent run uses as its job directory (the only places it may name a script file in)."""
-    return [r.resolve() for r in (
-        store.root / "agent_model_jobs", store.root / "agent_turns", store.root / SCRATCH_DIR,
-        store.root / WORKFLOW_RUNS_DIR,
-    )]
-
-
-def workflow_work_dir(store: Store) -> Path | None:
-    """The folder of the workflow step whose agent makes this MCP call; None for every other caller."""
-    from .mcp_compact import MCP_CLIENT_INFO
-
-    declared = (MCP_CLIENT_INFO.get() or {}).get("workDir")
-    if not declared:
-        return None
-    own = Path(str(declared)).resolve()
-    root = (store.root / WORKFLOW_RUNS_DIR).resolve()
-    return own if own != root and own.is_relative_to(root) and own.is_dir() else None
-
-
-_BUILD_LOCK = threading.RLock()
-# Build files sit deep inside a workflow run, so they are named by a hash prefix: Windows refuses paths over 260
-# characters. Every file is checked against the full hash recorded in its receipt before it is used.
-_BUILD_KEY = 16
-
-
-def _build_file(versions: Path, digest: str, suffix: str) -> Path:
-    """`digest` is a SHA-256 hex digest, optionally prefixed like an asset id (`glb-...`)."""
-    prefix, _, hexdigest = digest.rpartition("-")
-    return versions / f"{prefix + '-' if prefix else ''}{hexdigest[:_BUILD_KEY]}{suffix}"
-
-
-def _publish_file(path: Path, content: bytes) -> None:
-    # Keep the sibling temporary path shorter than a SHA-256 receipt on Windows.
-    temp = path.with_name(f".{uuid.uuid4().hex}.tmp")
-    try:
-        temp.write_bytes(content)
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = None) -> bool:
-    """Recover the exact successful pair even after an interrupted write or a later failed edit."""
-    with _BUILD_LOCK:
-        versions = folder / ".builds"
-        if not (versions / "latest.json").is_file():
-            return False
-        if asset_id is not None and not re.fullmatch(r"glb-[0-9a-f]{64}", asset_id):
-            return False
-        manifest = _build_file(versions, asset_id, ".json") if asset_id else versions / "latest.json"
-        if not manifest.is_file():
-            return False
-        version = json.loads(manifest.read_text(encoding="utf-8"))
-        ident, digest = version["assetId"], version["scriptSha256"]
-        if not re.fullmatch(r"glb-[0-9a-f]{64}", ident) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-            raise ValueError("Invalid workflow build receipt")
-        if asset_id and asset_id != ident:
-            raise ValueError("Mismatched workflow build receipt")
-        script = _build_file(versions, digest, ".py").read_bytes()
-        if not script or hashlib.sha256(script).hexdigest() != digest:
-            raise ValueError("Workflow script checksum mismatch")
-        model = store.asset_path(ident).read_bytes()
-        if "glb-" + hashlib.sha256(model).hexdigest() != ident:
-            raise ValueError("Workflow model checksum mismatch")
-        _publish_file(folder / "build.py", script)
-        _publish_file(folder / "output.glb", model)
-        return True
-
-
-def hand_to_workflow(store: Store, asset_id: str, *, script: bytes | None = None) -> str | None:
-    """Put a model a tool just built into the calling workflow step's folder as output.glb.
-
-    The agent of a step has no command to copy files with, and a build may finish after its CLI stopped waiting for
-    the tool; either way the step finds the model where it looks for it.
-    """
-    own = workflow_work_dir(store)
-    if own is None:
-        return None
-    target = own / "output.glb"
-    if script:
-        with _BUILD_LOCK:
-            versions = own / ".builds"
-            versions.mkdir(exist_ok=True)
-            digest = hashlib.sha256(script).hexdigest()
-            receipt = json.dumps({"assetId": asset_id, "scriptSha256": digest}).encode()
-            _publish_file(_build_file(versions, digest, ".py"), script)
-            _publish_file(_build_file(versions, asset_id, ".json"), receipt)
-            _publish_file(versions / "latest.json", receipt)
-            restore_workflow_build(store, own)
-        return str(target)
-    temp = own / f".output-{uuid.uuid4().hex}.glb"
-    try:
-        shutil.copyfile(store.asset_path(asset_id), temp)
-        os.replace(temp, target)
-    finally:
-        temp.unlink(missing_ok=True)
-    return str(target)
-
-
-def current_work_roots(store: Store) -> list[Path]:
-    """The job directory of the run making this MCP call; every job directory when the caller is not an app-started run.
-
-    An app-started CLI carries its own directory in the MCP url (`workdir=`, added by `build_mcp_command`), so a
-    run can name files in its own job directory but not in another job's.
-    """
-    from .mcp_compact import MCP_CLIENT_INFO
-
-    declared = (MCP_CLIENT_INFO.get() or {}).get("workDir")
-    if declared:
-        own = Path(str(declared)).resolve()
-        if any(own.is_relative_to(root) for root in agent_work_roots(store)):
-            return [own]
-    return agent_work_roots(store)
-
-
-def agent_file_roots(store: Store, *, assets: bool = False) -> list[Path]:
-    """Where a file an agent names may live: its own job directory, and with `assets` the asset store too."""
-    roots = current_work_roots(store)
-    if assets:
-        # The asset store and the folders the app's own tools write their results into.
-        roots += [
-            store.objects.resolve(), store.exports.resolve(), store.stage.resolve(),
-            *(store.root / name for name in (
-                "captures", "concept_drafts", "reference3d_jobs", "vfx_textures", "sfx_audio", "deliverables", "agent_attachments",
-            )),
-        ]
-        roots = [r.resolve() for r in roots]
-    return roots
-
-
-def agent_read_dirs(store: Store) -> list[Path]:
-    """Folders a run may read besides its job directory: where the app's tools write what they show the agent."""
-    return [store.exports.resolve()]
-
-
 def _ancestor_skills_dirs(work_dir: Path) -> list[Path]:
     """Read-only `.agents/skills` dirs that Antigravity CLI auto-discovers (ancestor repo or user home)."""
     out: list[Path] = []
@@ -879,183 +711,6 @@ def _ancestor_skills_dirs(work_dir: Path) -> list[Path]:
                 seen.add(resolved)
                 out.append(resolved)
     return out
-
-
-_CLI_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
-
-
-def _cli_image_artifact_roots() -> list[Path]:
-    """Artifact dirs where sandboxed CLIs (e.g. Antigravity CLI image-generator) write generated images."""
-    out: list[Path] = []
-    try:
-        home = Path.home()
-    except Exception:
-        return out
-    for rel in ((".gemini", "antigravity-cli", "brain"), (".gemini", "antigravity", "brain")):
-        cand = home.joinpath(*rel)
-        if cand.is_dir():
-            out.append(cand.resolve())
-    return out
-
-
-def _is_verified_cli_image(path: Path) -> bool:
-    """True only for a real raster image directly produced inside a CLI image-artifact dir (never `.system_generated`)."""
-    if path.suffix.lower() not in _CLI_IMAGE_EXTS:
-        return False
-    if ".system_generated" in path.parts:
-        return False
-    roots = _cli_image_artifact_roots()
-    if not roots or not any(path.is_relative_to(root) for root in roots):
-        return False
-    try:
-        from PIL import Image
-
-        with Image.open(path) as im:
-            im.verify()
-        return True
-    except Exception:
-        return False
-
-
-def confine_agent_file(
-    store: Store,
-    raw_path: Any,
-    field: str,
-    *,
-    assets: bool = False,
-    allow_cli_images: bool = False,
-) -> Path:
-    """An existing file the agent named, resolved (symlinks included) and kept inside `agent_file_roots`."""
-    text = str(raw_path or "").strip()
-    if not text:
-        raise Problem(422, f"Provide {field}")
-    if text.startswith(("\\\\", "//")):
-        raise Problem(422, f"UNC/network paths are not allowed for {field}")
-    path = Path(text).expanduser().resolve()
-    if not path.is_file():
-        raise Problem(404, f"{field} not found: {path}")
-    if not any(path.is_relative_to(root) for root in agent_file_roots(store, assets=assets)):
-        if allow_cli_images and _is_verified_cli_image(path):
-            return path
-        where = "your job directory or the AssetStudio asset store" if assets else "your job directory"
-        raise Problem(
-            422,
-            f"{field} must be a file in {where} ({path.name} is not). Copy or write the file into your working directory first.",
-            code="PATH_OUTSIDE_JOB_DIR",
-        )
-    return path
-
-
-def _referenced_by_store(store: Store, folder: Path) -> list[str]:
-    """Where the app's own records still name `folder`: turn and job files, and the catalogue.
-
-    Looks for the directory's own name, which mkdtemp made unique. The whole path is not found reliably: Windows paths are
-    stored with their backslashes escaped, once more for every level of JSON inside JSON.
-    """
-    needle = folder.name
-    hits: list[str] = []
-    candidates = [*(store.root / "agent_turns").glob("*/*.json"), *(store.root / "agent_model_jobs").glob("*/job.json")]
-    for path in candidates:
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except FileNotFoundError:
-            continue
-        except OSError:
-            hits.append(f"unreadable {path.relative_to(store.root).as_posix()}")
-            continue
-        if needle in text:
-            hits.append(path.relative_to(store.root).as_posix())
-    try:
-        from contextlib import closing
-
-        with closing(store.connect()) as db:
-            for table, column in (("jobs", "body"), ("jobs", "result"), ("revisions", "operation")):
-                if db.execute(f"SELECT 1 FROM {table} WHERE instr({column}, ?) > 0 LIMIT 1", (needle,)).fetchone():
-                    hits.append(f"catalogue {table}.{column}")
-    except Exception:  # an unreadable catalogue must not stop the sweep: treat as referenced
-        hits.append("catalogue unreadable")
-    return sorted(set(hits))
-
-
-def _newest_mtime(folder: Path) -> float:
-    newest = folder.lstat().st_mtime
-    try:
-        for child in folder.iterdir():
-            newest = max(newest, child.lstat().st_mtime)
-    except OSError:
-        pass
-    return newest
-
-
-def cleanup_legacy_temp_dirs(store: Store, *, dry_run: bool = False, min_age_s: float = 3600.0) -> dict[str, list[str]]:
-    """One time per data directory: remove (or move into the app data directory, when the app's own records
-    still point at them) the working directories this app left in the system temp directory.
-
-    Touches only directories directly in the temp directory whose name starts with one of our old prefixes,
-    that belong to the current user, are not symbolic links, are not in use by a live session and have not
-    changed within `min_age_s`. Nothing is followed out of them: `shutil.rmtree` unlinks a link, never its target.
-    """
-    marker = store.root / ".legacy_agent_tmp_cleaned"
-    report: dict[str, list[str]] = {"removed": [], "moved": [], "kept": [], "skipped": []}
-    if marker.exists() and not dry_run:
-        return report
-    tmp = Path(tempfile.gettempdir())
-    uid = os.getuid() if hasattr(os, "getuid") else None
-    with _SESSIONS_LOCK:
-        live = {str(Path(e["workDir"]).resolve()) for e in _SESSIONS.values() if e.get("workDir")}
-    with _LIVE_TURNS_LOCK:
-        live |= {str(Path(t["workDir"]).resolve()) for t in _LIVE_TURNS.values() if t.get("workDir")}
-    try:
-        entries = sorted(tmp.iterdir())
-    except OSError:
-        return report
-    for entry in entries:
-        if not entry.name.startswith(LEGACY_TEMP_PREFIXES):
-            continue
-        try:
-            st = entry.lstat()
-            if entry.is_symlink() or not stat.S_ISDIR(st.st_mode) or (uid is not None and st.st_uid != uid):
-                report["skipped"].append(f"{entry.name}: not a plain directory of ours")
-                continue
-            if str(entry.resolve()) in live or time.time() - _newest_mtime(entry) < min_age_s:
-                report["kept"].append(f"{entry.name}: in use or changed within the last hour")
-                continue
-            refs = _referenced_by_store(store, entry)
-            if refs:
-                target = agent_scratch_root(store) / f"legacy_{entry.name}"
-                if not dry_run:
-                    shutil.move(str(entry), str(target))
-                report["moved"].append(f"{entry.name} -> {target.name} (referenced by {', '.join(refs)})")
-            else:
-                if not dry_run:
-                    shutil.rmtree(entry)
-                report["removed"].append(entry.name)
-        except OSError as exc:
-            report["skipped"].append(f"{entry.name}: {exc}")
-    if not dry_run:
-        marker.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    return report
-
-
-def sweep_stale_scratch_dirs(store: Store, *, min_age_s: float = 3600.0) -> int:
-    """Sessions do not survive a restart, so what they left in the scratch folder is dead weight. Returns the count removed."""
-    root = store.root / SCRATCH_DIR
-    if not root.is_dir():
-        return 0
-    with _SESSIONS_LOCK:
-        live = {str(Path(e["workDir"]).resolve()) for e in _SESSIONS.values() if e.get("workDir")}
-    removed = 0
-    for entry in root.iterdir():
-        try:
-            if entry.is_symlink() or not entry.is_dir() or entry.name.startswith("legacy_"):
-                continue
-            if str(entry.resolve()) in live or time.time() - _newest_mtime(entry) < min_age_s:
-                continue
-            shutil.rmtree(entry)
-            removed += 1
-        except OSError:
-            continue
-    return removed
 
 
 def _settings_path(store: Store) -> Path:
@@ -1640,14 +1295,14 @@ def _claude_skill_plugin(store: Store, skills: dict[str, dict[str, bytes]]) -> P
     """The skills as a Claude Code plugin. Skills in the job directory would only be read together with the settings there,
     which the agent can write. The plugin lies beside the job directories, where the agent may read it and nothing else.
     Its name is a hash of the content, so an edit or another step never changes the folder of a running session;
-    `sweep_stale_scratch_dirs` removes the ones no longer used."""
+    `agent_files.sweep_stale_scratch_dirs` removes the ones no longer used."""
     folders = {".claude-plugin": {"plugin.json": json.dumps({"name": CLAUDE_PLUGIN}).encode()},
                **{f"skills/{skill}": files for skill, files in skills.items()}}
     content = hashlib.sha256()
     for folder, files in sorted(folders.items()):
         for name, data in sorted(files.items()):
             content.update(f"{folder}/{name}\0{len(data)}\0".encode() + data)
-    root = agent_scratch_root(store).resolve() / f"claude_skills_{content.hexdigest()[:_BUILD_KEY]}"
+    root = agent_files.scratch_root(store).resolve() / f"claude_skills_{content.hexdigest()[:agent_files.BUILD_KEY]}"
     with _CLAUDE_PLUGIN_LOCK:
         _write_folders(root, folders)
         os.utime(root)
@@ -2606,7 +2261,7 @@ def invoke_json(
 
     settings = get_cli_settings(store) if cli_name == "custom" else None
     with tempfile.TemporaryDirectory(
-        prefix="assetstudio_cli_plan_", dir=agent_scratch_root(store) if store is not None else None, ignore_cleanup_errors=True
+        prefix="assetstudio_cli_plan_", dir=agent_files.scratch_root(store) if store is not None else None, ignore_cleanup_errors=True
     ) as tmp_dir:
         work_dir = Path(tmp_dir)
         cmd, stdin_bytes, extra_env, stop_on_result = build_print_command(
@@ -2740,7 +2395,7 @@ def run_mcp_turn(
         session_entry = _get_or_create_session(session_id, cli_name, store)
         work_dir = Path(session_entry["workDir"])
     else:
-        owned_tmp_dir = make_scratch_dir(store, "assetstudio_assistant_")
+        owned_tmp_dir = agent_files.make_scratch_dir(store, "assetstudio_assistant_")
         work_dir = owned_tmp_dir
 
     prior_turn = get_live_turn(turn_id, store=store) if turn_id else None
@@ -2807,7 +2462,7 @@ def run_mcp_turn(
             scope=scope,
             resume_id=resume_id,
             turn_id=turn_id,
-            read_dirs=agent_read_dirs(store),
+            read_dirs=agent_files.read_dirs(store),
             skills=skills,
             # A single media job may take much longer than the CLI's default tool timeout.
             # Keep the outer turn deadline and cancellation.
@@ -2915,44 +2570,6 @@ _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
 }
 
 
-MAX_ATTACHMENTS = 12
-
-
-def attachment_files(store: Store, attachments: Any, gone: list[str] | None = None) -> list[tuple[str, str, Path]]:
-    """(name, kind, file) of the staged attachments. One that is gone, or lies outside the staging folders, is refused,
-    or its name goes to `gone` when the caller gives one."""
-    if attachments is None:
-        return []
-    if (not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS
-            or not all(isinstance(row, dict) and str(row.get("path") or "").strip() for row in attachments)):
-        raise Problem(422, tr("附件最多 {n} 个，每个都要有文件路径", n=MAX_ATTACHMENTS), code="ATTACHMENTS")
-    roots = [(store.exports / "agent_attachments").resolve(), (store.root / "agent_attachments").resolve()]
-    found, missing = [], []
-    for row in attachments:
-        path = Path(str(row["path"]).strip())
-        name = str(row.get("name") or path.name)
-        try:
-            resolved = path.resolve()
-            there = any(resolved.is_relative_to(root) for root in roots) and resolved.is_file()
-        except (OSError, ValueError):
-            there = False
-        if there:
-            found.append((name, str(row.get("kind") or "file"), resolved))
-        else:
-            missing.append(name)
-    if gone is not None:
-        gone += missing
-    elif missing:
-        raise Problem(422, tr("找不到附件 {names}。请移除后重新添加，再发送", names=", ".join(missing)), code="ATTACHMENTS")
-    return found
-
-
-def format_attachments_lines(store: Store, attachments: Any) -> list[str]:
-    """The prompt lines that point an agent at the staged attachments."""
-    items = [f"  - {name} ({kind}): {path}" for name, kind, path in attachment_files(store, attachments)]
-    return ["- Attached local files (inspect/read/import directly from disk):\n" + "\n".join(items)] if items else []
-
-
 def workshop_turn(
     store: Store,
     *,
@@ -2980,7 +2597,7 @@ def workshop_turn(
     ctx_bits = [f"{k}={v}" for k, v in context.items() if v is not None and str(v).strip() != ""]
     if ctx_bits:
         lines.append("- Active workspace context: " + ", ".join(ctx_bits))
-    lines.extend(format_attachments_lines(store, attachments))
+    lines.extend(agent_files.attachment_lines(store, attachments))
     if corrections:
         lines.append("- Intent rule: the item named in the context is your previous result for this request. Correct it, do not start over:\n" + corrections)
     elif context.get("createNew"):
