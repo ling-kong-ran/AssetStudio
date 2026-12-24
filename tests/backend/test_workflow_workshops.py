@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, planner, sfx_engine, skill_store, turn_work, ui_vector
+from core_daemon import agent_cli, run_program, sfx_engine, skill_store, turn_work, ui_vector
 from core_daemon.api import create_app
 from core_daemon.store import Problem
 from core_daemon.workflow import api as workflow_api, registry, workshop_steps
@@ -196,7 +196,7 @@ def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_session_starts(rt,
         return 0, b'{"type":"result","is_error":false,"result":"done"}', b"", False
 
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "codex", sys.executable))
-    monkeypatch.setattr(planner, "run_subprocess_bounded", session)
+    monkeypatch.setattr(run_program, "run", session)
     skill_store.save_override(rt.store, sound, "layering-and-foley", "# My layers\n")
     run = rt.start("sfx.make", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")

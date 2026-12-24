@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_daemon import agent_cli, ai_keys, media, component_sheets
+from core_daemon import agent_cli, ai_keys, media, component_sheets, run_program
 from core_daemon.flow_media import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -94,7 +94,6 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
 
 def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
     """The session of a retry is a new one. In its own words it would order both videos again."""
-    from core_daemon import planner
     from core_daemon.flow_media import editor
 
     submitted, found = [], []
@@ -114,7 +113,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
     monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
     told = []
-    monkeypatch.setattr(planner, "run_subprocess_bounded", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
+    monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
     turn, _ = agent_cli.create_live_turn("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
     caller = {"turnId": turn["id"], "scope": "motion"}

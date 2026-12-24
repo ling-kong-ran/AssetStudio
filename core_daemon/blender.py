@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from . import planner
+from . import run_program
 from .editors import discover_editor
 from .i18n import tr
 from .store import ProductionError
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 300)
 RESULT_PREFIX = "ASTUDIO_RESULT "
-KEPT_OUTPUT_BYTES = planner.MAX_SUBPROCESS_OUTPUT_BYTES  # of each stream, its end: the result comes last
+KEPT_OUTPUT_BYTES = run_program.MAX_OUTPUT_BYTES  # of each stream, its end: the result comes last
 # Windows refuses a command line above 32767 characters, and a part with many materials has a longer recipe.
 MAX_ARGS_CHARS = 16_000
 _ARGS_FILE_SCRIPT = Path(__file__).resolve().parent / "scripts" / "blender_args_file.py"
@@ -142,7 +142,7 @@ def run(
         command = [str(program), "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
                    "--python", str(script), "--", *argv]
         try:
-            code, out, err, timed_out = planner.run_subprocess_bounded(
+            code, out, err, timed_out = run_program.run(
                 command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch), cancel_event=cancel_event,
                 max_output_bytes=KEPT_OUTPUT_BYTES,
             )

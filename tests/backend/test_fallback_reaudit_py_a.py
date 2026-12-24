@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import damaged_files
+from core_daemon import damaged_files, run_program
 from core_daemon.store import Problem, Store
 
 
@@ -716,7 +716,7 @@ def test_planner_reraises_callback_error_and_sandbox_probe_timeout(tmp_path: Pat
         raise ValueError("callback exploded")
 
     with pytest.raises(ValueError, match="callback exploded"):
-        planner.run_subprocess_bounded(
+        run_program.run(
             [sys.executable, "-c", "print('hello')"],
             cwd=tmp_path,
             stdin_bytes=None,
@@ -726,8 +726,8 @@ def test_planner_reraises_callback_error_and_sandbox_probe_timeout(tmp_path: Pat
 
     planner._SANDBOX_SUPPORT_CACHE.clear()
     monkeypatch.setattr(
-        planner,
-        "run_subprocess_bounded",
+        run_program,
+        "run",
         lambda *_a, **_k: (-1, b"", b"", True),
     )
     with pytest.raises(planner.PlannerUnavailableError):

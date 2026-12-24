@@ -222,7 +222,7 @@ def _terminate_proc(proc: subprocess.Popen) -> None:
         return
     if os.name == "nt":
         # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
-        from .planner import kill_process_tree
+        from .run_program import kill_process_tree
 
         kill_process_tree(proc)
         return

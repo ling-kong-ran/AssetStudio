@@ -5,21 +5,16 @@ import math
 import os
 import re
 import shutil
-import signal
-import subprocess
 import tempfile
 import threading
-import time
-from collections import deque
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
+from . import run_program
 from .i18n import tr
-from .workflow import procs
 
 DEFAULT_AGY_MODEL = (os.environ.get("ASSET_STUDIO_AGY_MODEL") or "gemini-4-neon-high").strip() or "gemini-4-neon-high"
 DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
-MAX_SUBPROCESS_OUTPUT_BYTES = 4 * 1024 * 1024
 MAX_MODEL_OBJECTS = 64
 MIN_MOTION_DURATION = 0.2
 MAX_MOTION_DURATION = 20.0
@@ -164,222 +159,6 @@ def get_humanoid_joints() -> tuple[str, ...]:
     return STANDARD_HUMANOID_JOINTS
 
 
-def kill_process_tree(proc: subprocess.Popen[Any]) -> None:
-    if proc.poll() is not None:
-        return
-    pid = proc.pid
-    if os.name == "nt":
-        try:
-            sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-            taskkill = Path(sys_root) / "System32" / "taskkill.exe"
-            exe = str(taskkill) if taskkill.is_file() else (shutil.which("taskkill") or "taskkill")
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run(
-                [exe, "/F", "/T", "/PID", str(pid)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5.0,
-                check=False,
-                shell=False,
-                creationflags=creationflags,
-            )
-        except Exception:
-            pass
-    else:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except Exception:
-            pass
-    try:
-        if proc.poll() is None:
-            proc.kill()
-    except Exception:
-        pass
-    try:
-        proc.wait(timeout=3.0)
-    except Exception:
-        pass
-
-
-class _End:
-    """The end of a stream. A run says last how it ended and what it used up, and one that prints in a loop must not
-    fill the memory."""
-
-    def __init__(self, limit: int):
-        self.limit, self.size = limit, 0
-        self.pieces: deque[bytes] = deque()
-
-    def add(self, piece: bytes) -> None:
-        self.pieces.append(piece)
-        self.size += len(piece)
-        while self.pieces and self.size - len(self.pieces[0]) >= self.limit:
-            self.size -= len(self.pieces.popleft())
-
-    def kept(self) -> bytes:
-        return b"".join(self.pieces)[-self.limit:] if self.limit else b""
-
-
-def run_subprocess_bounded(
-    cmd: Sequence[str],
-    *,
-    cwd: Path,
-    stdin_bytes: bytes | None = None,
-    timeout: float = 120.0,
-    env: Mapping[str, str] | None = None,
-    max_output_bytes: int = MAX_SUBPROCESS_OUTPUT_BYTES,
-    stop_on_result_event: bool = False,
-    on_stdout_line: Callable[[str], None] | None = None,
-    on_stderr_line: Callable[[str], None] | None = None,
-    cancel_event: threading.Event | None = None,
-) -> tuple[int, bytes, bytes, bool]:
-    """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time."""
-    popen_kwargs: dict[str, Any] = {
-        "cwd": str(cwd),
-        "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "shell": False,
-        "env": dict(env) if env is not None else None,
-    }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
-    else:
-        popen_kwargs["start_new_session"] = True
-
-    proc = subprocess.Popen(list(cmd), **popen_kwargs)
-    procs.started(proc.pid, str(cmd[0]))
-    out, err = _End(max_output_bytes), _End(max_output_bytes)
-    reader_errors: list[BaseException] = []
-    reader_errors_lock = threading.Lock()
-    result_seen = threading.Event()
-
-    def _record_reader_error(exc: BaseException) -> None:
-        with reader_errors_lock:
-            reader_errors.append(exc)
-
-    def _read_stdout() -> None:
-        assert proc.stdout is not None
-        try:
-            while True:
-                line = proc.stdout.readline()
-                if not line:
-                    break
-                out.add(line)
-                decoded: str | None = None
-                if on_stdout_line is not None:
-                    decoded = line.decode("utf-8", errors="replace")
-                    try:
-                        on_stdout_line(decoded)
-                    except Exception as exc:
-                        _record_reader_error(exc)
-                        break
-                if stop_on_result_event and b"result" in line:
-                    try:
-                        obj = json.loads(decoded if decoded is not None else line.decode("utf-8", errors="replace"))
-                        if isinstance(obj, dict) and obj.get("event") == "result":
-                            result_seen.set()
-                    except ValueError:
-                        pass
-        except (OSError, ValueError):
-            pass
-        except Exception as exc:
-            _record_reader_error(exc)
-        finally:
-            try:
-                proc.stdout.close()
-            except Exception:
-                pass
-
-    def _read_stderr() -> None:
-        assert proc.stderr is not None
-        try:
-            while True:
-                # `read1` hands over what is there. `read` would wait for more from a program that outlives this one.
-                chunk = proc.stderr.readline() if on_stderr_line is not None else proc.stderr.read1(8192)
-                if not chunk:
-                    break
-                err.add(chunk)
-                if on_stderr_line is not None:
-                    try:
-                        on_stderr_line(chunk.decode("utf-8", errors="replace"))
-                    except Exception as exc:
-                        _record_reader_error(exc)
-                        break
-        except (OSError, ValueError):
-            pass
-        except Exception as exc:
-            _record_reader_error(exc)
-        finally:
-            try:
-                proc.stderr.close()
-            except Exception:
-                pass
-
-    t_out = threading.Thread(target=_read_stdout, daemon=True)
-    t_err = threading.Thread(target=_read_stderr, daemon=True)
-    t_out.start()
-    t_err.start()
-
-    def _write_stdin() -> None:
-        if proc.stdin is None:
-            return
-        try:
-            if stdin_bytes:
-                proc.stdin.write(stdin_bytes)
-                proc.stdin.flush()
-        except Exception:
-            pass
-        finally:
-            try:
-                proc.stdin.close()
-            except Exception:
-                pass
-
-    t_in: threading.Thread | None = None
-    if stdin_bytes is not None:
-        t_in = threading.Thread(target=_write_stdin, daemon=True)
-        t_in.start()
-
-    deadline = time.monotonic() + max(1.0, float(timeout))
-    timed_out = finished = False
-    try:
-        while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                kill_process_tree(proc)
-                break
-            now = time.monotonic()
-            if now >= deadline:
-                timed_out = True
-                kill_process_tree(proc)
-                break
-            if stop_on_result_event and result_seen.is_set():
-                grace_end = min(deadline, now + 2.0)
-                while proc.poll() is None and time.monotonic() < grace_end:
-                    time.sleep(0.05)
-                if proc.poll() is None:
-                    finished = True  # it answered and does not exit: ending it here is no failure of the turn
-                    kill_process_tree(proc)
-                break
-            time.sleep(0.05)
-    finally:
-        if proc.poll() is None:
-            kill_process_tree(proc)
-        procs.ended(proc.pid)
-        if t_in is not None:
-            t_in.join(timeout=1.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
-
-    if reader_errors:
-        raise reader_errors[0]
-
-    exit_code = 0 if finished else proc.returncode if proc.returncode is not None else -1
-    return (exit_code, out.kept(), err.kept(), timed_out)
-
-
 def find_agy_executable() -> Path:
     candidates: list[Path] = []
     for env_key in ("ASSET_STUDIO_AGY", "AGY_BIN"):
@@ -461,7 +240,7 @@ def _supports_sandbox(agy_exe: Path) -> bool:
 
     supported = False
     with tempfile.TemporaryDirectory(prefix="assetstudio_agy_probe_") as tmp_dir:
-        rc, out, err, timed_out = run_subprocess_bounded(
+        rc, out, err, timed_out = run_program.run(
             [str(agy_exe), "--help"],
             cwd=Path(tmp_dir),
             stdin_bytes=None,

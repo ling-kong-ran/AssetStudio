@@ -10,7 +10,7 @@ import pytest
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, ai_keys, blender, sfx_layering
+from core_daemon import agent_model_jobs, ai_keys, blender, run_program, sfx_layering
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
@@ -193,7 +193,7 @@ def test_a_locked_temporary_file_does_not_hide_the_blender_result(monkeypatch, t
         return real(*args, **kwargs)
 
     monkeypatch.setattr(blender.tempfile, "TemporaryDirectory", folder)
-    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", lambda *a, **k: (0, b"", b"", True))
+    monkeypatch.setattr(run_program, "run", lambda *a, **k: (0, b"", b"", True))
     monkeypatch.setattr(blender, "executable", lambda _store: "blender")
     with pytest.raises(blender.TimedOut):
         blender.run(__file__, [], cwd=tmp_path, what="x", timeout=1)

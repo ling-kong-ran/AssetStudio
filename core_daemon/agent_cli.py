@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_skills, damaged_files, turn_work
+from . import agent_skills, damaged_files, run_program, turn_work
 from .i18n import tr
 from .presets import store as preset_store
 from .store import Problem, Store
@@ -2620,13 +2620,13 @@ def invoke_json(
             **({"output_schema": output_schema} if output_schema else {}),
         )
         try:
-            rc, stdout_bytes, stderr_bytes, timed_out = planner.run_subprocess_bounded(
+            rc, stdout_bytes, stderr_bytes, timed_out = run_program.run(
                 cmd,
                 cwd=work_dir,
                 stdin_bytes=stdin_bytes,
                 timeout=timeout,
                 env=build_isolated_env(extra=extra_env, cli_name=cli_name),
-                max_output_bytes=planner.MAX_SUBPROCESS_OUTPUT_BYTES,
+                max_output_bytes=run_program.MAX_OUTPUT_BYTES,
                 stop_on_result_event=stop_on_result,
             )
             # A structured final result excludes intermittent CLI commentary and avoids
@@ -2635,7 +2635,7 @@ def invoke_json(
             broke_off = turn_failure(rc, stdout_bytes.decode("utf-8", errors="replace"), stderr_bytes.decode("utf-8", errors="replace"))
             if (cli_name == "codex" and output_schema is not None and not broke_off and not timed_out
                     and last.is_file() and not last.is_symlink()
-                    and 0 < last.stat().st_size <= planner.MAX_SUBPROCESS_OUTPUT_BYTES):
+                    and 0 < last.stat().st_size <= run_program.MAX_OUTPUT_BYTES):
                 return planner._strip_fences_and_parse_json(last.read_text("utf-8-sig"))
         except FileNotFoundError as exc:
             raise planner.PlannerUnavailableError(
@@ -2709,7 +2709,6 @@ def run_mcp_turn(
     - Pass `skills` to give the CLI only these skills instead of all of them.
     - Pass `turn_id` / `on_event` / `cancel_event` to stream live progress, persist `resumeId`, and support cancellation.
     """
-    from . import planner
 
     cli_name, cli_exe = resolve_cli(store, cli)
     label = active_cli_label(store, cli_name)
@@ -2821,13 +2820,13 @@ def run_mcp_turn(
             # Use the same UTF-8 transport as print turns, including on retries.
             stdin_bytes = cmd.pop().encode("utf-8")
             cmd.append("-")
-        rc, stdout_bytes, stderr_bytes, timed_out = planner.run_subprocess_bounded(
+        rc, stdout_bytes, stderr_bytes, timed_out = run_program.run(
             cmd,
             cwd=work_dir,
             stdin_bytes=stdin_bytes,
             timeout=timeout,
             env=build_isolated_env(extra=extra_env, cli_name=cli_name),
-            max_output_bytes=planner.MAX_SUBPROCESS_OUTPUT_BYTES,
+            max_output_bytes=run_program.MAX_OUTPUT_BYTES,
             stop_on_result_event=False,
             on_stdout_line=_handle_stdout_line if want_stream else None,
             on_stderr_line=_handle_stderr_line if want_stream else None,
