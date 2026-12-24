@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, single_asset, turnaround, turnaround_draw
+from core_daemon import ai_keys, media, single_asset, turnaround, turnaround_draw
 from core_daemon.store import Problem
 
 sys.path.insert(0, str(Path(turnaround.__file__).with_name("scripts")))
@@ -30,12 +30,12 @@ import studio_uv  # noqa: E402
 def test_nothing_draws_in_place_of_a_missing_image_channel(monkeypatch, tmp_path):
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
     assert turnaround_draw.available(None) is False
-    kept = []
+    asked = []
+    monkeypatch.setattr(media, "configured_image", lambda *args, **kwargs: asked.append(args))
     with pytest.raises(Problem) as missing:
-        turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png", None,
-                             lambda asked, drawn: kept.append(asked), project="p")
+        turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png", task="job")
     assert missing.value.status == 422 and missing.value.code == "IMAGE_GEN_NOT_CONFIGURED"
-    assert "「AI 渠道」" in str(missing.value) and kept == [] and not (tmp_path / "out.png").exists()
+    assert "「AI 渠道」" in str(missing.value) and asked == [] and not (tmp_path / "out.png").exists()
 
 
 def test_part_b_compact_textures_preserves_pbr_extensions_and_deduplicates(tmp_path):
