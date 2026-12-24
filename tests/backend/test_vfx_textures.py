@@ -3,6 +3,8 @@ import asyncio
 import base64
 import hashlib
 import json
+import socket
+import threading
 from io import BytesIO
 
 import numpy as np
@@ -10,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import media, vfx_textures
+from core_daemon import ai_keys, media, vfx_textures
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -19,6 +21,7 @@ from vfx_designs import synthetic, textured
 
 TOKEN = "vfx-texture-integration-test-token"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+DRAW = media.configured_image
 
 
 def encode(image, fmt="PNG"):
@@ -105,6 +108,25 @@ def test_the_words_reach_the_provider_unchanged(client, provider):
         assert prompt in provider[-1]
     client.post("/vfx/textures/generate", json={"prompt": "smoke", "grid": [4, 2]})
     assert "4 columns and 2 rows" in provider[-1] and len(provider) == 4
+
+
+@pytest.mark.parametrize("answers", [False, True])
+def test_a_channel_that_cannot_be_reached_is_named_with_the_reason(tmp_path, monkeypatch, answers):
+    """Nobody listens at its address, or the connection is closed without an answer."""
+    monkeypatch.setattr(media, "configured_image", DRAW)
+    with socket.create_server(("127.0.0.1", 0)) as server, TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as client:
+        ai_keys.configure_ai_provider(client.app.state.store, "openai_image", base_url=f"http://127.0.0.1:{server.getsockname()[1]}/v1",
+                                      model="painter", api_key="sk-test-0123456789", enabled=True)
+        if answers:
+            def close():
+                with server.accept()[0] as line:
+                    line.recv(65536)
+
+            threading.Thread(target=close, daemon=True).start()
+        else:
+            server.close()
+        told = client.post("/vfx/textures/generate", json={"prompt": "a spark"})
+    assert told.status_code == 502 and told.json()["detail"].startswith("生图渠道出错（") and len(told.json()["detail"]) > 12
 
 
 def test_a_failed_provider_is_an_error_and_never_a_stand_in(tmp_path, monkeypatch):

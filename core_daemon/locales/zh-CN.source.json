@@ -13171,6 +13171,15 @@
       "core_daemon/ai_keys.py"
     ]
   },
+  "生图渠道出错（{reason}）": {
+    "text": "生图渠道出错（{reason}）",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
   "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}": {
     "text": "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}",
     "params": [
@@ -17867,6 +17876,15 @@
     "text": "重新生成的结果与已退回图片完全相同，请修改描述或种子",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": {
+    "text": "重新画四视图没有成功，仍在用之前的那组。{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/single_asset.py"
     ]
   },
   "重新编排并保存场景": {

@@ -300,7 +300,8 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
     assert getattr(exc_info.value, "status", None) == 409
 
 
-def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", [TimeoutError("read timed out"), TimeoutError()], ids=["with words", "without words"])
+def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
     from core_daemon import ai_keys
     from core_daemon.store import Store
 
@@ -316,7 +317,7 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
     def conditioned(st, prompt, refs, *, size, task_id=None):
         asked.append(len(refs))
         if len(asked) == 1:
-            raise TimeoutError("read timed out")
+            raise failure
         chosen("second_tool")  # the person picks another one while the close-up is drawn
         return {"source": "byok", "imageBytes": closeup if len(asked) == 2 else sheet, "model": "m", "channelName": "x"}
 
@@ -331,7 +332,8 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", conditioned)
     spec = _spec("part", isolate_first=True)
     job = settled(component_sheets.component_views(store, ref_4view_path=_sheet(tmp_path / "whole.png"), target_length=2.0, components=[spec]))
-    assert job["stage"] == "incomplete" and "read timed out" in job["errors"][0]["message"] and len(asked) == 1
+    assert job["stage"] == "incomplete" and len(asked) == 1
+    assert job["errors"][0]["message"] == f"生图渠道出错（{str(failure) or 'TimeoutError'}）"
     job = settled(component_sheets.component_views(store, job_id=job["id"], components=[spec]))
     row = _rows(job)["part"]
     assert len(asked) == 3 and "second_tool" in row["generation"]["model"] and "first_tool" not in row["generation"]["model"]

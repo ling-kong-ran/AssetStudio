@@ -366,7 +366,7 @@ def review_again(public):
 
 
 def waiting_for(state, undrawn):
-    """What the person has to know before the job can go on, or None. `undrawn()` says why nobody draws views here."""
+    """What the person has to know about a job that is not finished, or None. `undrawn()` says why nobody draws views here."""
     from .model_critic import localize_reason
 
     if state["stage"] == "completed":
@@ -374,10 +374,11 @@ def waiting_for(state, undrawn):
     block = state["turnaround"]
     if block["status"] != "ready":
         return block.get("problem") or undrawn()
-    if row := _awaits_review(state):
-        return tr("第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
-                  revision=row["revision"], reason=localize_reason(row["check"]["review"]["reason"]))
-    return None
+    row = _awaits_review(state)
+    review = row and tr("第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
+                        revision=row["revision"], reason=localize_reason(row["check"]["review"]["reason"]))
+    kept = block.get("problem") and tr("重新画四视图没有成功，仍在用之前的那组。{reason}", reason=block["problem"])
+    return "\n\n".join(filter(None, (review, kept))) or None
 
 
 def reopen(store, key):

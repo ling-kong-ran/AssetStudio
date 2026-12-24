@@ -1349,7 +1349,7 @@ def _generate_rows(folder, data, views, keep, *, store=None):
                 )
             rows.append(row)
         except Exception as exc:  # noqa: BLE001 - keep other independent components recoverable
-            data["errors"].append({"id": spec["id"], "message": str(exc)})
+            data["errors"].append({"id": spec["id"], "message": str(exc) or type(exc).__name__})
         if spec["id"] in plan["regenerate"]:
             _record_generation_usage(folder / "parts" / spec["id"], data["generationUsage"])
     # Include the last completed row even if the owner exits writing review.html.

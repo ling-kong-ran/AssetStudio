@@ -48,8 +48,9 @@ test("没有生图渠道时，单图任务说明停在四视图以及去哪里�
   await expect(watch.getByRole("status")).toHaveCount(0);
 });
 
-test("缺评审和没画出来的四视图同时存在时，两条说明分段显示", async ({ page }) => {
-  const both = ["第 1 版还缺模型评审：" + noReviewer, "四视图没有画出来：连接超时"].join("\n\n");
+test("缺评审、重画四视图也没有成功时，两条说明分段显示", async ({ page }) => {
+  const both = [`第 1 版还缺模型评审：${noReviewer}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。`,
+    "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：生图渠道出错（连接超时）"].join("\n\n");
   const watch = await openJob(page, () => job({ waitingFor: both, revisions: [revision(1, 95, missing)] }));
   await expect(watch.getByRole("status")).toBeVisible();
   expect(await watch.getByRole("status").innerText()).toBe(both);

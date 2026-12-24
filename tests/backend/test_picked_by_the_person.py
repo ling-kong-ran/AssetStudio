@@ -8,7 +8,6 @@ import sys
 import time
 from urllib import request as url_request
 
-import httpx
 import pytest
 from PIL import Image
 
@@ -111,7 +110,7 @@ def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     ai_keys.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
-    with pytest.raises(httpx.ConnectError):
+    with pytest.raises(Problem, match="生图渠道出错（.+）"):
         media.configured_image(store, "a crate")
 
 

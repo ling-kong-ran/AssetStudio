@@ -228,14 +228,14 @@ def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, conce
     assert len(channel.prompts) == 2
 
 
-@pytest.mark.parametrize("ending", [TimeoutError("cut off"), KeyboardInterrupt("cut off")], ids=repr)
-def test_a_drawing_that_was_cut_off_is_asked_for_again_without_a_question(store, concept, monkeypatch, ending):
+@pytest.mark.parametrize("ending, told", [(TimeoutError("cut off"), Problem), (KeyboardInterrupt("cut off"), KeyboardInterrupt)], ids=repr)
+def test_a_drawing_that_was_cut_off_is_asked_for_again_without_a_question(store, concept, monkeypatch, ending, told):
     channel = Channel(monkeypatch, [ending, ending, fake_sheet_png(SIZE)])
     asked = ask(monkeypatch)
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
         for _ in range(2):
-            with pytest.raises(type(ending), match="cut off"):
+            with pytest.raises(told, match="cut off"):
                 sheets.draw(state)
         update = sheets.draw(state)
     assert not asked and Path(update["sheet"]["path"]).is_file() and len(channel.prompts) == 3

@@ -3070,5 +3070,7 @@
   "正在 Google Flow 里找上次提交的结果": "Son isteğin sonucu Google Flow’da aranıyor",
   "Google Flow 明确表示生成失败": "Google Flow üretimin başarısız olduğunu bildirdi",
   "Google Flow 收到了请求，但没有取到结果": "Google Flow isteği aldı ama sonuç alınamadı",
-  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Görsel modelinin çizdiği görsel indirilemedi ({reason}). Yeniden denendiğinde yeni bir görsel çizilir."
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Görsel modelinin çizdiği görsel indirilemedi ({reason}). Yeniden denendiğinde yeni bir görsel çizilir.",
+  "生图渠道出错（{reason}）": "Görsel kanalında hata oluştu ({reason})",
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Dört görünüm yeniden çizilemedi, önceki görünümler kullanılmaya devam ediyor. {reason}"
 }

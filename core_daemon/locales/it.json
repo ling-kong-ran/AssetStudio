@@ -3159,5 +3159,7 @@
   "正在 Google Flow 里找上次提交的结果": "Ricerca in Google Flow del risultato dell’ultima richiesta",
   "Google Flow 明确表示生成失败": "Google Flow ha segnalato che la generazione non è riuscita",
   "Google Flow 收到了请求，但没有取到结果": "Google Flow ha ricevuto la richiesta, ma non è arrivato alcun risultato",
-  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Impossibile scaricare l’immagine disegnata dal modello ({reason}). Riprovando ne verrà disegnata una nuova."
+  "图像模型画好的图片没有下载下来（{reason}）。重试会重新画一张。": "Impossibile scaricare l’immagine disegnata dal modello ({reason}). Riprovando ne verrà disegnata una nuova.",
+  "生图渠道出错（{reason}）": "Errore del canale immagini ({reason})",
+  "重新画四视图没有成功，仍在用之前的那组。{reason}": "Non è stato possibile ridisegnare le quattro viste; restano in uso le precedenti. {reason}"
 }

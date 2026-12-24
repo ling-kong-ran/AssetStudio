@@ -1035,17 +1035,41 @@ def test_the_picture_budget_counts_the_sheets_that_were_drawn(studio, monkeypatc
     assert drawn == len(asked) == state["maxImageCalls"] == state["usage"]["imageCalls"]
 
 
-def test_a_failed_redraw_leaves_the_sheet_it_should_replace(studio, monkeypatch, tmp_path):
+def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio, monkeypatch, tmp_path):
+    from core_daemon import agent_model_jobs as jobs
     from core_daemon.single_review import recent
 
     store, config = studio
     key = single_asset.create(store, dict(config, quality="premium"))["id"]
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "own.png")})
     channel(monkeypatch, [TimeoutError("read timed out")])
-    with pytest.raises(Problem, match="read timed out"):
-        single_asset.run(store, "asset_views", key, {"generate": True})
-    held = _turnaround(store, key)
-    assert held["status"] == "ready" and "read timed out" in held["problem"] and recent(store)[0]["waitingFor"] is None
+    _agent(monkeypatch, (_draws(store, key),))
+    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    task = jobs.retry_job(store, key, run_async=False)
+    assert _turnaround(store, key)["status"] == "ready" and task["stage"] == "failed"
+    # The person reads it wherever the job is shown, not that a program ended early.
+    told = "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：read timed out"
+    assert [recent(store)[0]["waitingFor"], jobs.get_job(store, key)["error"], jobs.get_job(store, task["id"])["error"]] == [told] * 3
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "other.png")})
+    assert recent(store)[0]["waitingFor"] is None
+
+
+@pytest.mark.parametrize("match, first", [(95.0, "任务已中断"), (80.0, "模型未达到交付标准，没有交付")])
+def test_a_failed_redraw_does_not_hide_what_else_a_job_lacks(studio, monkeypatch, tmp_path, match, first):
+    from core_daemon import agent_model_jobs as jobs
+    from core_daemon.single_review import recent
+
+    store, _ = studio
+    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (_score(9, proof="111111"),))
+    preview(1)
+    channel(monkeypatch, [TimeoutError("read timed out")])
+    _agent(monkeypatch, (_draws(store, key),))
+    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    task = jobs.retry_job(store, key, run_async=False)
+    lacks, redraw = task["error"].split("\n\n")
+    assert task["message"] == first and redraw == "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：read timed out"
+    assert ("第 1 版还缺模型评审" if match > 90 else "80.0%") in lacks
+    assert recent(store)[0]["waitingFor"] == (task["error"] if match > 90 else redraw)
 
 
 def _flow_job(studio, monkeypatch, tmp_path, quality="quick"):

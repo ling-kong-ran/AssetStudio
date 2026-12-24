@@ -262,6 +262,8 @@ class Receipt:
                 return ready
             self.restart()  # it was handed over: outside of a run, asking again is asking for another one
         self.looking = "intent" in self.data
+        if self.data and not self.looking:
+            self.restart()  # nothing was submitted: the next try is bound to neither its project nor its account
         while not _browser_lock.acquire(timeout=0.5):
             self.check()
         try:

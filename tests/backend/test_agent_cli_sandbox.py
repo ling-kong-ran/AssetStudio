@@ -54,18 +54,18 @@ def store(tmp_path: Path, monkeypatch) -> Store:
     return Store(tmp_path / "data")
 
 
-def test_media_retry_distinguishes_transport_from_generation(tmp_path):
+def test_a_retry_is_told_of_media_by_what_was_made_not_by_the_events_of_the_tool(tmp_path):
     events = [
         {"kind": "tool", "tool": "studio_media", "ok": True, "text": "transport"},
-        {"kind": "tool", "tool": "studio_media.video", "ok": False, "text": "incomplete"},
+        {"kind": "tool", "tool": "studio_media.video", "ok": True, "text": "studio_media · video"},
         {"kind": "tool", "tool": "studio_info", "ok": True, "text": "other work"},
     ]
-    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events)
-    assert "transport" not in prefix and "other work" in prefix
-    assert "Incomplete operation studio_media.video" in prefix and "EXACT" in prefix
-    events.append({"kind": "tool", "tool": "studio_media.video", "ok": True, "text": "downloaded"})
-    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events)
-    assert "Incomplete operation" not in prefix and "downloaded" in prefix
+    call = {"kind": "video", "prompt": "跳过箱子 " + "x" * 400, "seconds": 4}
+    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events, media_calls=[{"call": call, "path": None}])
+    assert "transport" not in prefix and "studio_media · video" not in prefix and "other work" in prefix
+    assert "Unfinished studio_media call" in prefix and json.dumps(call, ensure_ascii=False) in prefix
+    prefix = agent_cli._build_retry_context_prefix(tmp_path, prev_events=events, media_calls=[{"call": call, "path": "/made/v1.mp4"}])
+    assert "Unfinished" not in prefix and "/made/v1.mp4" in prefix and "跳过箱子" in prefix and "x" * 301 not in prefix
 
 
 def test_codex_workshop_turn_preserves_multiline_mcp_input(store, tmp_path, monkeypatch):

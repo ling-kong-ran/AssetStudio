@@ -368,6 +368,7 @@ def _snapshot_turn(turn: dict[str, Any]) -> dict[str, Any]:
         "hasContext": bool(resume_id or has_work),
         "canRetry": turn["status"] in RETRYABLE_TURNS.get((turn.get("retrySpec") or {}).get("kind"), ()),
         "retryCount": int(turn.get("retryCount") or 0),
+        "mediaCalls": list(turn.get("mediaCalls") or []),
     }
 
 
@@ -430,6 +431,17 @@ def append_turn_event(
             del events[: len(events) - _MAX_TURN_EVENTS]
         turn["updatedAt"] = now
         if not append:
+            _persist_turn_locked(turn)
+
+
+def note_media_call(turn_id: str, call: dict[str, Any], path: str | None = None) -> None:
+    """Keep what a turn asked studio_media for, in the arguments of that tool, and the file that came of it. The session
+    of a retry is a new one and knows of both only from here."""
+    with _LIVE_TURNS_LOCK:
+        turn = _LIVE_TURNS.get(turn_id)
+        if turn is not None:
+            others = [row for row in turn.get("mediaCalls") or [] if row["call"] != call]
+            turn["mediaCalls"] = [*others, {"call": call, "path": path}]
             _persist_turn_locked(turn)
 
 
@@ -1483,6 +1495,7 @@ def _build_retry_context_prefix(
     work_dir: Path,
     *,
     prev_events: list[dict[str, Any]] | None = None,
+    media_calls: list[dict[str, Any]] | None = None,
     prev_resume_id: str | None = None,
     cli_name: str = "",
 ) -> str:
@@ -1500,22 +1513,22 @@ def _build_retry_context_prefix(
         lines.append(
             f"- Preserved work_dir: {work_dir}" + (f" (files: {', '.join(kept)})" if kept else "")
         )
+    for row in sorted(media_calls or [], key=lambda row: not row["path"]):  # the finished ones first
+        if row["path"]:
+            made = {**row["call"], "prompt": row["call"]["prompt"][:300]}
+            lines.append(f"- Finished studio_media result, use this file and do not make it again: {row['path']} "
+                         f"(made by {json.dumps(made, ensure_ascii=False)})")
+        else:
+            lines.append("- Unfinished studio_media call, resume it by calling studio_media again with exactly these arguments, "
+                         "word for word (the provider may have the result by now, other words order a new one): "
+                         f"{json.dumps(row['call'], ensure_ascii=False)}. Leave it out only if a finished file above took its place.")
     if prev_events:
-        outcomes = _media_outcomes(prev_events)
         done_tools = [
             str(ev.get("text") or "").strip()[:120]
             for ev in prev_events
             if ev.get("kind") == "tool" and ev.get("ok") is True
-            and ev.get("tool") != "studio_media"
-            and (ev.get("tool") not in outcomes or outcomes[ev["tool"]] is ev)
+            and not str(ev.get("tool") or "").startswith("studio_media")
         ][-8:]
-        for name, outcome in outcomes.items():
-            if not outcome["ok"]:
-                lines.append(
-                    f"- Incomplete operation {name}. The tool returned an error, not a result. "
-                    "This explicit user retry resumes the unfinished step: call studio_media again "
-                    "with the original arguments, including the original prompt and duration."
-                )
         last_errs = [
             str(ev.get("text") or "").strip()[:160]
             for ev in prev_events
@@ -2707,7 +2720,8 @@ def run_mcp_turn(
         # the unified prior-attempt context prefix so ALL CLIs preserve progress cleanly.
         effective_instruction = _build_retry_context_prefix(
             work_dir,
-            prev_events=list(prior_turn.get("events") or []) if prior_turn else None,
+            prev_events=prior_turn["events"],
+            media_calls=prior_turn["mediaCalls"],
             prev_resume_id=prior_resume_id,
             cli_name=cli_name,
         ) + instruction

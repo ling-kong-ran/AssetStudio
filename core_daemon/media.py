@@ -60,10 +60,12 @@ def configured_image(store, prompt, refs=(), *, task=None):
             result = {"source": "byok", "imageBytes": base64.b64decode(encoded),
                       "model": drawn.get("model") or cfg.get("model") or "",
                       "channelName": cfg.get("name") or cfg.get("id") or ""}
-    except Problem as exc:
-        if exc.code != "IMAGE_REFUSED":
+    except Exception as exc:
+        if getattr(exc, "code", None) == "IMAGE_REFUSED":
+            raise _about_size(exc, size) from exc
+        if flow or isinstance(exc, Problem):  # Flow words its own errors, and stops here when a run is cancelled
             raise
-        raise _about_size(exc, size) from exc
+        raise not_drawn(exc, lambda reason: tr("生图渠道出错（{reason}）", reason=reason)) from exc
     warning = _smaller(result["imageBytes"], size, flow)
     return {**result, "warning": warning} if warning else result
 
@@ -184,14 +186,15 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     turn = agent_cli.get_live_turn(tid) if tid and not caller.get("isRemote") else None
     if scope not in SCOPES or not turn or turn["scope"] != scope or turn["status"] != "running":
         raise Problem(403, tr("不支持的工坊作用域：{scope}", scope=scope), code="MEDIA_LOCAL_TURN")
-    if kind not in {"image", "video"} or not prompt.strip() or len(prompt) > 12000:
+    prompt = prompt.strip()
+    if kind not in {"image", "video"} or not prompt or len(prompt) > 12000:
         raise Problem(422, tr("请输入指令描述"), code="MEDIA_INPUT")
     if kind == "video" and (attachments or seconds not in (4, 6, 8)):
         raise Problem(422, tr("视频时长仅支持 4、6 或 8 秒"), code="MEDIA_INPUT")
     refs = [Path(p) for p in workshop_images(store, attachments)]
     project = projects.current_project()
     ref_ids = [p.name for p in refs]
-    identity = [project, tid, scope, kind, prompt.strip(), seconds if kind == "video" else None, ref_ids]
+    identity = [project, tid, scope, kind, prompt, seconds if kind == "video" else None, ref_ids]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     # The same call again, such as after its answer was lost, gets the finished result.
     with _locks[int(key[:2], 16) % len(_locks)]:
@@ -200,6 +203,9 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
         previous = ctx.records.once_get(ctx.run_id, "output")
         if previous:
             return previous["value"]
+        call = {"kind": kind, "prompt": prompt, **({"seconds": seconds} if kind == "video" else {}),
+                **({"attachments": attachments} if attachments else {})}
+        agent_cli.note_media_call(tid, call)
         token = active_turn.set(ctx)
         try:
             if kind == "video":
@@ -215,6 +221,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                   "provider": details.get("provider"), "credits": details.get("credits"),
                   **({"warning": result["warning"]} if result.get("warning") else {})}
         ctx.records.once_done(ctx.run_id, "output", output)
+        agent_cli.note_media_call(tid, call, output["path"])
         return output
 
 

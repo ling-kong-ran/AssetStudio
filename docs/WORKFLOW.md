@@ -80,7 +80,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 确认方式有四种：`auto`（默认，无人托管）、`key`（关键处）、`every`（每步）、`custom`（逐个节点）。每次到确认关时现读，运行中可以切换。
 - 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。`interrupt()` 靠抛异常暂停，外面不能有会吞掉它的 `try`。详见 `gates.py` 开头的规则。
 - 耗时的调用用 `ctx.kept` 记下结果。做完的直接取结果；失败或做到一半进程没了就没有结果，运行继续时自动再做一次。`ctx.once` 只给能查出上次做成没有的步骤用。让图像模型画图用 `media.image`，由谁来画用 `workflow/pictures.py`。
-- 后端重启时，没跑完的运行标为 `interrupted`，进度保留，由用户决定是否继续。
+- 后端重启时，没跑完的运行标为 `interrupted`，进度保留。确认方式是 `auto` 的随后自己接着跑，其他方式的等用户点「接着做」。用户停下的和失败的运行不会自己接着跑。
 
 ## 手工微调
 

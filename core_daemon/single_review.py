@@ -91,13 +91,13 @@ def recent(store, limit=10, *, project: str | None = None):
         if raw is None or raw.get("id") != root.name:
             continue
         try:
-            items.append(_item(store, root, raw, undrawn))
+            items.append(_item(root, raw, undrawn))
         except (KeyError, TypeError) as exc:  # not a record this version writes
             damaged_files.skipped(store, path, exc)
     return projects.filter_items(store, "single_asset", items, project=project)[: max(1, int(limit))]
 
 
-def _item(store, root, raw, undrawn):
+def _item(root, raw, undrawn):
     job = _public(raw)
     item = {
         k: job[k]

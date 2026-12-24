@@ -309,6 +309,37 @@ def test_a_retry_that_finds_nothing_in_flow_draws_again(store, workflow, flow_dr
     assert flow_draws.looked == [provider.LOOK_S], "a request of long ago is not waited for as long as a new one"
 
 
+@pytest.mark.parametrize("in_a_run", [True, False])
+@pytest.mark.parametrize("since", ["another account", "a reference is left in the project", "the project was deleted"])
+def test_a_try_that_submitted_nothing_does_not_bind_the_next_one(store, workflow, flow_draws, monkeypatch, since, in_a_run):
+    if not in_a_run:
+        gates.set_context(None)
+    account, cards, opened = ["identity1"], {}, []
+
+    def open_project(home, existing, *, save, begin):
+        if existing and since == "the project was deleted":
+            raise browser.FlowError("project_changed")
+        opened.append(existing or f"https://flow.google.com/project/abc-{len(opened):08d}")
+        return SimpleNamespace(url=opened[-1])
+
+    def prepare(page, req, log):
+        cards[page.url] = ["the uploaded reference"]
+        if len(opened) == 1:
+            raise browser.FlowError("generate_disabled")
+        return {"credits": 0, "model": "nano-banana-3"}
+
+    monkeypatch.setattr(browser, "account_fingerprint", lambda page: account[0])
+    monkeypatch.setattr(editor, "open_project", open_project)
+    monkeypatch.setattr(editor, "prepare", prepare)
+    if since == "a reference is left in the project":
+        monkeypatch.setattr(editor, "media", lambda page, kind: cards.get(page.url, []))
+    with pytest.raises(Problem, match="generate_disabled"):
+        provider.generate(store, REQ, "form0")
+    if since == "another account":
+        account[0] = "identity2"
+    assert provider.generate(store, REQ, "form0").path.is_file() and flow_draws.submitted == 1
+
+
 def test_a_retry_with_another_account_draws_there(store, workflow, flow_draws):
     provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other",
                                               selection={"credits": 0, "model": "nano-banana-3"})

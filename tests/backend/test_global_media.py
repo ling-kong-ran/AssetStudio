@@ -92,6 +92,50 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
     assert len({task for task, _, _ in calls}) == 4
 
 
+def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_waits_for(store, tmp_path, monkeypatch):
+    """The session of a retry is a new one. In its own words it would order both videos again."""
+    from core_daemon import planner
+    from core_daemon.flow_media import editor
+
+    submitted, found = [], []
+
+    def render(store, prompt, *, seconds, task):
+        receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
+        if receipt.read():
+            found.append(prompt)
+        else:
+            receipt.set(status="intent", intent=12)
+            submitted.append(prompt)
+            if prompt.startswith("a kick"):
+                raise Problem(503, "outcome unknown", code="FLOW_OUTCOME_UNKNOWN")
+        return SimpleNamespace(path=tmp_path / f"{len(submitted)}{len(found)}.mp4", details={"provider": "google_flow", "model": "veo-3.1-lite"})
+
+    monkeypatch.setattr(provider, "video", render)
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
+    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
+    told = []
+    monkeypatch.setattr(planner, "run_subprocess_bounded", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
+        0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
+    turn, _ = agent_cli.create_live_turn("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
+    caller = {"turnId": turn["id"], "scope": "motion"}
+    made = media.workshop(store, caller, "video", "a jump, seen from the side ", seconds=4)
+    with pytest.raises(Problem, match="outcome unknown"):
+        media.workshop(store, caller, "video", " a kick\nwith \"both\" feet", seconds=8)
+    agent_cli.finish_live_turn(turn["id"], status="failed", error="the CLI ended")
+    agent_cli._LIVE_TURNS.clear()  # the app was started again in between
+    agent_cli.reopen_live_turn_for_retry(store, turn["id"])
+    agent_cli.run_mcp_turn(store, "make them", timeout=30, cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
+    finished, waiting = [line for line in told[0].splitlines() if "studio_media" in line and line.startswith("- ")][:2]
+    assert finished.startswith("- Finished") and made["path"] in finished and "a jump" in finished
+    assert waiting.startswith("- Unfinished")
+    call, _ = json.JSONDecoder().raw_decode(waiting[waiting.index("{"):])
+    assert call == {"kind": "video", "prompt": 'a kick\nwith "both" feet', "seconds": 8}
+    media.workshop(store, caller, **call)
+    assert found == [call["prompt"]] and len(submitted) == 2
+    assert [row["path"] is None for row in agent_cli.get_live_turn(turn["id"])["mediaCalls"]] == [False, False]
+    agent_cli.cancel_live_turn(turn["id"])
+
+
 def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
     server = create_compact_mcp(store)
     turn, _ = agent_cli.create_live_turn("test", store=store, scope="ui")

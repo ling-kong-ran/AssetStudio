@@ -203,14 +203,15 @@ def opened(monkeypatch):
     return state
 
 
-@pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), TimeoutError("cut off")])
+@pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), TimeoutError("cut off"), TimeoutError()])
 def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_back(studio, opened, cause):
     studio.designs = {"first": _drawn_design("ring"), "second": _drawn_design("star", "dust")}
     studio.refused["dust"] = cause
     asked = [{"prompt": "first", "x": 2, "startFrame": 7}, {"id": "mine", "prompt": "second", "color": "#112233", "quality": "low"}]
     with pytest.raises(Problem) as stopped:
         compose_scene(studio.store, {"items": asked, "vfxIds": ["forest_fireflies"]})
-    assert stopped.value.extra["texture"] == "dust" and str(cause) in str(stopped.value) and not scenes.list_scenes(studio.store)
+    assert str(stopped.value) == f"贴图 dust 没有画成：{str(cause) or 'TimeoutError'}" and stopped.value.extra["texture"] == "dust"
+    assert stopped.value.code == getattr(cause, "code", None) and not scenes.list_scenes(studio.store)
     assert asked[0] == {"prompt": "first", "x": 2, "startFrame": 7}, "the request itself is left alone"
     back = json.loads(json.dumps(stopped.value.extra["items"]))
     assert [row["name"] for row in back] == [studio.designs[k]["name"] for k in ("first", "second")] and "base64" not in json.dumps(back)

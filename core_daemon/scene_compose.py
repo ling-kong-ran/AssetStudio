@@ -9,7 +9,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai_keys, planner, scene_director, scenes, sfx_engine, vfx_textures
+from . import ai_keys, media, planner, scene_director, scenes, sfx_engine, vfx_textures
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store, inspect_glb_meta
@@ -241,12 +241,10 @@ def _make(store, rows, opened, target, keep):
     for row, name, prompt, grid in todo:
         try:
             made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=grid)
-        except Problem as exc:
-            exc.extra = {**exc.extra, "texture": name}
-            raise
-        except Exception as exc:  # the connection to the provider was cut off, for one
-            raise Problem(502, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)[:200]), code="VFX_TEXTURE",
-                          extra={"texture": name}) from exc
+        except Exception as exc:
+            stopped = media.not_drawn(exc, lambda reason: tr("贴图 {name} 没有画成：{reason}", name=name, reason=reason))
+            stopped.extra["texture"] = name
+            raise stopped from exc
         if made.get("warning"):
             notes.append({"assetId": row["assetId"], "status": "smaller", "code": "VFX_TEXTURE", "texture": name, "message": made["warning"]})
         row["vfx"] = {**row["vfx"], "textures": {**row["vfx"]["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}

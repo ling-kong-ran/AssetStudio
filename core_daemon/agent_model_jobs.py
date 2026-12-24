@@ -703,8 +703,14 @@ def _single_instruction(store, job, directory):
 
 def _single_shortfall(store, state):
     """Why a single-concept job delivered nothing, as a headline and what the person can do, or None."""
-    if reason := _waiting_for(store, state):
-        return tr("任务已中断"), reason
+    told = _waiting_for(store, state)
+    if state["turnaround"]["status"] == "ready" and not state["awaitsReview"] and (missed := _missed_bar(state)):
+        return missed[0], "\n\n".join(filter(None, (missed[1], told)))
+    return (tr("任务已中断"), told) if told else None
+
+
+def _missed_bar(state):
+    """What every revision falls short of, as a headline and the way on, or None."""
     if stuck := state["jointsOnlyRevisions"]:
         return (tr("活动部件的关节检查未通过，没有交付"),
                 tr("第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。", revision=stuck[-1]))
