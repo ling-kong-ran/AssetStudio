@@ -11,7 +11,6 @@ import os
 import re
 import signal
 import tempfile
-import threading
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -65,10 +64,6 @@ class TimedOut(BlenderError):
     status = 504
 
 
-class Cancelled(BlenderError):
-    """Ended because the caller's cancel event was set."""
-
-
 def executable(store: Any = None) -> Path:
     info = discover_editor("blender", store=store)
     if not info["path"]:
@@ -119,13 +114,13 @@ def run(
     writes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
-    cancel_event: threading.Event | None = None,
 ) -> str:
     """Run a script file in a background Blender and return what it printed; anything but success is a BlenderError.
 
     `what` names the action in the user's words and starts the message of a run that failed. `writes` are the files the
     script has to leave: an operator that gives up leaves none and still ends without an error. Blender's temporary
-    files go into a scratch folder inside `cwd`, which is removed afterwards.
+    files go into a scratch folder inside `cwd`, which is removed afterwards. In a workflow a stop of the run ends
+    Blender: `workflow.types.Cancelled`.
     """
     script = Path(script).absolute()
     if not script.is_file():
@@ -143,7 +138,7 @@ def run(
                    "--python", str(script), "--", *argv]
         try:
             code, out, err, timed_out = run_program.run(
-                command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch), cancel_event=cancel_event,
+                command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch),
                 max_output_bytes=KEPT_OUTPUT_BYTES,
             )
         except OSError as exc:
@@ -154,8 +149,6 @@ def run(
     missing = [path.name for path in writes if not path.is_file() or path.stat().st_size == 0]
     if code == 0 and not timed_out and not missing:
         return output
-    if cancel_event is not None and cancel_event.is_set():
-        raise Cancelled(tr("{what}已取消", what=what))
     log = f"{output[-_LOG_CHARS:]}\n{errors[-_LOG_CHARS:]}".strip()
     if timed_out:
         message = tr("{what}超时，请降低复杂度后重试", what=what)
@@ -184,15 +177,13 @@ def run_source(
     writes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
-    cancel_event: threading.Event | None = None,
 ) -> str:
     """`run` for a script held as text. It gets one argument, the path of a JSON file with `config`."""
     with tempfile.TemporaryDirectory(dir=Path(cwd).absolute(), prefix="as-s-", ignore_cleanup_errors=True) as folder:
         script, config_file = Path(folder) / "script.py", Path(folder) / "config.json"
         script.write_text(source, encoding="utf-8")
         config_file.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-        return run(script, [config_file], cwd=cwd, what=what, writes=writes, timeout=timeout, store=store,
-                   cancel_event=cancel_event)
+        return run(script, [config_file], cwd=cwd, what=what, writes=writes, timeout=timeout, store=store)
 
 
 def result(output: str) -> dict[str, Any]:

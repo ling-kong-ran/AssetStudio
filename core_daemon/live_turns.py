@@ -17,6 +17,7 @@ from typing import Any, Callable
 from . import agent_files, damaged_files, turn_work
 from .i18n import tr
 from .store import Problem, Store
+from .workflow.types import Cancelled
 
 _LOCK = threading.Lock()
 _TURNS: dict[str, dict[str, Any]] = {}
@@ -536,12 +537,12 @@ def clear_completed(store: Store) -> int:
 
 
 def carry_out(turn_id: str, cancel_ev: threading.Event, work: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    """Run `work` as the body of a live turn and close the turn's record with its outcome. A failure is raised again."""
+    """Run `work` as the body of a live turn and close the turn's record with its outcome. A failure or a stop is raised again."""
     try:
         res = work()
-    except Exception as exc:
-        stopped = cancel_ev.is_set() or (isinstance(exc, Problem) and exc.code == "TURN_CANCELLED")
-        text = str(exc) or tr("Agent 执行异常")
+    except BaseException as exc:
+        stopped = cancel_ev.is_set() or isinstance(exc, Cancelled) or (isinstance(exc, Problem) and exc.code == "TURN_CANCELLED")
+        text = str(exc) or (tr("任务已取消") if stopped else tr("Agent 执行异常"))
         append_event(turn_id, "status" if stopped else "error", text)
         finish(turn_id, status="cancelled" if stopped else "failed", error=text, cleanup_work_on_success=False)
         raise

@@ -1101,7 +1101,7 @@ def start_job(
             component_workflow = True
 
         cli_name, cli_exe = resolve_cli(store, cli)
-    except Exception:
+    except BaseException:
         shutil.rmtree(jd, ignore_errors=True)
         raise
 

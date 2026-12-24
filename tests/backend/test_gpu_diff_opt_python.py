@@ -11,6 +11,7 @@ import pytest
 
 from core_daemon import gpu_diff_opt
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.types import Cancelled
 
 
 def _block_torch(monkeypatch):
@@ -166,6 +167,23 @@ def test_a_loop_stopped_by_its_reviewer_keeps_the_best_state(monkeypatch, tmp_pa
     assert studio.reviewed == ["scene 1", "scene 3"] and studio.blend.read_text() == "scene 1"
     assert details["blendPath"] == str(studio.blend) and [row["pass"] for row in details["roundHistory"]] == ["baseline"]
     assert details["criticAudit"]["criticScore"] == 1.0 and "auto_refine_loop without script" in out["error"]["message"]
+
+
+def test_a_loop_that_a_person_stops_keeps_the_best_state(monkeypatch, tmp_path):
+    from core_daemon import blueprint_vision
+
+    studio = _Studio(monkeypatch, tmp_path)
+
+    def critic(*a, **k):
+        studio.reviewed.append(studio.blend.read_text())
+        if len(studio.reviewed) > 1:
+            raise Cancelled()
+        return {"criticScore": 1.0, "defects": []}
+
+    monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
+    with pytest.raises(Cancelled):
+        studio.call("auto_refine_loop", script="import bpy")
+    assert studio.reviewed == ["scene 1", "scene 3"] and studio.blend.read_text() == "scene 1"
 
 
 @pytest.mark.parametrize("broken_from, kept, rounds", [(1, "scene 1", 0), (2, "scene 1", 1)])

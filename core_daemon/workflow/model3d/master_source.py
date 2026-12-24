@@ -96,7 +96,7 @@ def _publish(path, data):
         raise _failure()
 
 
-def archive(state, store, source, digest, check=lambda: None, cancel=None, *, version=None):
+def archive(state, store, source, digest, check=lambda: None, *, version=None):
     """Keep the recipe beside the catalogue, independent of workflow retention.
 
     Only local, hash-verified procedural geometry can be reconstructed. Edits
@@ -187,7 +187,7 @@ def archive(state, store, source, digest, check=lambda: None, cancel=None, *, ve
                     "recipeSha256": old.stem,
                     **material_source.verify(root, previous["sourceAssets"]),
                 }
-        assets = engineering.publish(store, root, source, design, check, cancel)
+        assets = engineering.publish(store, root, source, design, check)
         data = material_source._json({**design, "sourceAssets": assets, "identity": identity})
         key = sha256(data).hexdigest()
         path = root / (key + ".json")
@@ -203,7 +203,7 @@ def archive(state, store, source, digest, check=lambda: None, cancel=None, *, ve
             raise _failure()
         assets = json.loads(path.read_bytes()).get("sourceAssets")
     else:
-        return {**result, **engineering.imported(store, root, preview, check, cancel)}
+        return {**result, **engineering.imported(store, root, preview)}
     result.update(recipePath=str(path), recipeSha256=key)
     if assets:
         result.update(material_source.verify(root, assets))

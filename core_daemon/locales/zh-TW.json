@@ -2501,7 +2501,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "素材 {id} 的資訊不完整，缺少 {names}",
   "{what}失败：{reason}": "{what}失敗：{reason}",
   "{what}超时，请降低复杂度后重试": "{what}超時，請降低複雜度後重試",
-  "{what}已取消": "{what}已取消",
   "没有生成文件 {name}": "沒有產生檔案 {name}",
   "Blender 脚本没有返回可用的结果": "Blender 指令碼沒有回傳可用的結果",
   "Blender 意外退出（{code}）": "Blender 意外結束（{code}）",

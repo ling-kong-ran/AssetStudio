@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .workflow import procs
+from .workflow.types import Cancelled
 
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024
 
@@ -75,7 +76,14 @@ def run(
     """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time.
 
     Once its work is done it gets a moment to exit by itself and is ended then, which is no failure (exit code 0). That it is done
-    says its output (`stop_on_result_event`), or `done_event`, which is set from outside while the program still has to round off."""
+    says its output (`stop_on_result_event`), or `done_event`, which is set from outside while the program still has to round off.
+
+    In a run the program ends when the run is stopped: `Cancelled`, whatever it had done by then. A caller that has something to do
+    first gives a `cancel_event` of its own instead: the program ends when that is set, and the caller gets what it said so far."""
+    run_stop = procs.stop_event() if cancel_event is None else None
+    if run_stop is not None and run_stop.is_set():
+        raise Cancelled()
+    stop = cancel_event or run_stop
     popen_kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
@@ -115,7 +123,7 @@ def run(
                     decoded = line.decode("utf-8", errors="replace")
                     try:
                         on_stdout_line(decoded)
-                    except Exception as exc:
+                    except BaseException as exc:  # it is raised where the program is waited for
                         _record_reader_error(exc)
                         break
                 if stop_on_result_event and b"result" in line:
@@ -147,7 +155,7 @@ def run(
                 if on_stderr_line is not None:
                     try:
                         on_stderr_line(chunk.decode("utf-8", errors="replace"))
-                    except Exception as exc:
+                    except BaseException as exc:
                         _record_reader_error(exc)
                         break
         except (OSError, ValueError):
@@ -190,7 +198,7 @@ def run(
     ends_at: float | None = None
     try:
         while proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
+            if stop is not None and stop.is_set():
                 kill_process_tree(proc)
                 break
             now = time.monotonic()
@@ -217,6 +225,9 @@ def run(
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
 
+    # It may also have ended by the hand of `procs.kill_run`. One that ended by itself in this moment has a result.
+    if run_stop is not None and run_stop.is_set() and proc.returncode != 0 and not finished:
+        raise Cancelled()
     if reader_errors:
         raise reader_errors[0]
 

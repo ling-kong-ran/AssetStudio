@@ -126,9 +126,14 @@ class ChildResult(TypedDict, total=False):
     error: str | None
 
 
-class Cancelled(Exception):
-    """Raised inside a node when its run was cancelled. A text says what the person should know about it: something that goes on
-    without the run, for instance. It is kept as the `error` of the run."""
+class Cancelled(BaseException):
+    """The work this belongs to was stopped, by the person or because the app closes. In a step it ends the run as cancelled or
+    interrupted.
+
+    A `BaseException`, like Python's own `CancelledError`: a stop is no failure of what was under way, and no `except Exception` may
+    turn it into a result. Clean-up around work that can be stopped stands in a `finally` or an `except BaseException`.
+    A text says what the person should know about the stop: something that goes on without the run, for instance. It is kept as the
+    `error` of the run."""
 
 
 class RunContext(Protocol):

@@ -107,7 +107,7 @@ def _make_open_foliage_card_glb(path: Path, *, transferred_normal: tuple[float, 
 
 def _build_two_prototype_master(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Store, dict[str, Any]]:
     """Build a real 2-prototype archived analytic master for selective rebake & disk-peak tests."""
-    def fake_native(store, folder, scene, check, cancel=None):
+    def fake_native(store, folder, scene):
         out = folder / "source.blend"
         out.write_bytes(b"blend-stub")
         return out

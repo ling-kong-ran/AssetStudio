@@ -2884,7 +2884,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "Le informazioni della risorsa {id} sono incomplete, manca: {names}",
   "{what}失败：{reason}": "{what} non riuscito: {reason}",
   "{what}超时，请降低复杂度后重试": "Timeout di {what}. Riduci la complessità e riprova.",
-  "{what}已取消": "{what}: annullato",
   "没有生成文件 {name}": "il file {name} non è stato generato",
   "Blender 脚本没有返回可用的结果": "Lo script di Blender non ha restituito un risultato utilizzabile",
   "Blender 意外退出（{code}）": "Blender si è chiuso in modo imprevisto ({code})",

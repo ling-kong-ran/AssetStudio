@@ -2841,7 +2841,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "Die Angaben zum Asset {id} sind unvollständig, es fehlt: {names}",
   "{what}失败：{reason}": "{what} fehlgeschlagen: {reason}",
   "{what}超时，请降低复杂度后重试": "Zeitüberschreitung bei {what}. Komplexität verringern und erneut versuchen.",
-  "{what}已取消": "{what} abgebrochen",
   "没有生成文件 {name}": "die Datei {name} wurde nicht erzeugt",
   "Blender 脚本没有返回可用的结果": "Das Blender-Skript hat kein verwertbares Ergebnis geliefert",
   "Blender 意外退出（{code}）": "Blender wurde unerwartet beendet ({code})",

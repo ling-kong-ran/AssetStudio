@@ -760,8 +760,7 @@ def measure_glb_texel_density(glb_path: str | Path) -> dict[str, Any]:
     }
 
 
-def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, timeout: float, store: Any = None,
-                  cancel_event=None) -> None:
+def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, timeout: float, store: Any = None) -> None:
     """Run `blender_light_check.py`, which writes its renders into `out`, and `light_check.json` unless it only renders."""
     from .bake_backend import render_device
 
@@ -770,7 +769,7 @@ def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, t
     blender.run(
         SCRIPTS_DIR / "blender_light_check.py",
         [glb, out, json.dumps({**options, "renderDevice": device}, ensure_ascii=False)],
-        cwd=out, what=what, timeout=timeout, store=store, cancel_event=cancel_event,
+        cwd=out, what=what, timeout=timeout, store=store,
         writes=[out / ("concept_lit.png" if options["mode"] == "concept_preview" else "light_check.json")],
     )
 
@@ -850,7 +849,6 @@ def run_light_check(
     concept_projection: dict[str, Any] | None = None,
     max_seam_step_8bit: float = 28.0,
     inspected_surfaces=None,
-    cancel_event=None,
     timeout: float = 360.0,
     store: Any = None,
 ) -> dict[str, Any]:
@@ -871,7 +869,7 @@ def run_light_check(
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else None,
         "conceptProjection": concept_projection,
     }
-    render_lights(glb, out, opts, what=tr("灯光渲染"), timeout=timeout, store=store, cancel_event=cancel_event)
+    render_lights(glb, out, opts, what=tr("灯光渲染"), timeout=timeout, store=store)
     report_path = out / "light_check.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
 

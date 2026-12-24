@@ -2969,7 +2969,6 @@
   "素材 {id} 的信息不完整，缺少 {names}": "Informacje o zasobie {id} są niepełne, brakuje: {names}",
   "{what}失败：{reason}": "{what} – niepowodzenie: {reason}",
   "{what}超时，请降低复杂度后重试": "{what}: przekroczono limit czasu. Zmniejsz złożoność i spróbuj ponownie.",
-  "{what}已取消": "{what}: anulowano",
   "没有生成文件 {name}": "plik {name} nie został utworzony",
   "Blender 脚本没有返回可用的结果": "Skrypt Blendera nie zwrócił użytecznego wyniku",
   "Blender 意外退出（{code}）": "Blender nieoczekiwanie zakończył działanie ({code})",

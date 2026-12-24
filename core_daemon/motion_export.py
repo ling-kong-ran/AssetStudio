@@ -572,7 +572,7 @@ def export_motion_package(
             "sizeBytes": final_path.stat().st_size,
             "downloadUrl": f"/production/motion/export-file/{token}/{filename}",
         }
-    except Exception:
+    except BaseException:
         shutil.rmtree(exports_dir, ignore_errors=True)
         raise
     finally:

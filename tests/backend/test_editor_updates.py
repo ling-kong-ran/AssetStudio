@@ -27,6 +27,7 @@ from core_daemon.editor_versions import (
     support_summary,
 )
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.types import Cancelled
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="uses shell-script fake editors")
 
@@ -629,7 +630,7 @@ def test_cancel_during_extraction(tmp_path):
     archive.write_bytes(_zip_bytes({"a": b"1", "b": b"2"}))
     ev = threading.Event()
     ev.set()
-    with pytest.raises(eu._Cancelled):
+    with pytest.raises(Cancelled):
         eu.extract_zip(archive, tmp_path / "out", lambda f: None, ev)
 
 

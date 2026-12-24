@@ -22,6 +22,9 @@ from core_daemon import blender, run_program
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import _looks_like_gpu_crash, create_compact_mcp
 from core_daemon.store import Problem, ProductionError, Store
+from core_daemon.workflow import procs
+from core_daemon.workflow.records import Records
+from core_daemon.workflow.types import Cancelled
 
 ROOT = Path(__file__).resolve().parents[2]
 WHAT = "烘焙贴图"
@@ -240,12 +243,12 @@ def test_timeout_ends_blender_and_its_children(stand_in, start, job, caplog):
     assert _ends(int((job / "pid").read_text()))
 
 
-def test_cancel_ends_blender(stand_in, start):
-    cancel = threading.Event()
-    threading.Timer(1, cancel.set).start()
+def test_a_stop_of_the_run_ends_blender(stand_in, start, tmp_path):
+    stop = threading.Event()
+    threading.Timer(1, stop.set).start()
     began = time.monotonic()
-    with pytest.raises(blender.Cancelled):
-        start("import time\ntime.sleep(60)", cancel_event=cancel)
+    with procs.bind(Records(Store(tmp_path / "library")), "run", lambda: "step", stop=stop), pytest.raises(Cancelled):
+        start("import time\ntime.sleep(60)")
     assert time.monotonic() - began < 20
 
 
@@ -403,7 +406,7 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
             "repair": lambda: rig_linter.repair_asset(store, ident),
             "materials": lambda: material_process.bake_glb_materials_for_delivery(
                 model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}}, store=store),
-            "project": lambda: engineering.imported(store, tmp_path / "masters", model, lambda: None),
+            "project": lambda: engineering.imported(store, tmp_path / "masters", model),
             "round_trip": lambda: deliver_steps._run_export_roundtrip_probe(model, tmp_path / "work", ["godot"], store=store),
         }[site]()
     assert held and held[0].exists()

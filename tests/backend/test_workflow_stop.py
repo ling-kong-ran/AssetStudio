@@ -1,0 +1,289 @@
+"""A stop is a stop, never a result: what runs below a step ends with its run, and nothing on the way takes that for a finding."""
+
+from __future__ import annotations
+
+import ast
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+import workflow_fixture as fx
+from glb_fixture import sample_glb
+from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+from core_daemon import live_turns, production, reference_jobs, run_program, scene_compose, scenes, shared_files
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import procs
+from core_daemon.workflow.model3d import delivery_checks, game_surface
+from core_daemon.workflow.records import Records
+from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.types import Cancelled
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def stop(tmp_path_factory):
+    """The stop of a run in whose step this test stands."""
+    event = threading.Event()
+    records = Records(Store(tmp_path_factory.mktemp("run")))
+    with procs.bind(records, "run", lambda: "step", stop=event):
+        yield event
+
+
+def _python(source: str, cwd: Path, **options):
+    return run_program.run([sys.executable, "-c", source], cwd=cwd, **{"timeout": 30, **options})
+
+
+# ------------------------------------------------------------ a program of a run
+
+
+def test_a_stopped_run_starts_no_program(stop, tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_options: pytest.fail("started"))
+    stop.set()
+    with pytest.raises(Cancelled):
+        _python("pass", tmp_path)
+
+
+@pytest.mark.parametrize("after", ["time.sleep(60)", "sys.exit(9)"], ids=["is ended", "was ended by another hand"])
+def test_a_program_that_ends_by_the_stop_has_no_result(stop, tmp_path, after):
+    began = time.monotonic()
+    with pytest.raises(Cancelled):
+        _python(f"import sys, time\nprint('up', flush=True)\ntime.sleep(0.3)\n{after}", tmp_path, on_stdout_line=lambda _: stop.set())
+    assert time.monotonic() - began < 15
+
+
+def test_a_caller_with_a_stop_of_its_own_gets_what_the_program_said(stop, tmp_path):
+    own = threading.Event()
+    stop.set()
+    code, out, _, timed_out = _python("import time\nprint('up', flush=True)\ntime.sleep(60)", tmp_path, cancel_event=own,
+                                      on_stdout_line=lambda _: own.set())
+    assert code != 0 and out.strip() == b"up" and not timed_out
+
+
+def test_outside_of_a_run_nothing_stops_a_program(tmp_path):
+    assert procs.stop_event() is None
+    procs.log("nobody reads this")
+    assert _python("import sys\nsys.exit(9)", tmp_path)[0] == 9
+
+
+def test_a_stop_noticed_while_reading_the_output_ends_the_program(tmp_path):
+    def noticed(_line: str) -> None:
+        raise Cancelled("going on elsewhere")
+
+    with pytest.raises(Cancelled, match="going on elsewhere"):
+        _python("print('up', flush=True)\nimport time\ntime.sleep(3)", tmp_path, on_stdout_line=noticed)
+
+
+# ------------------------------------------------------------ steps
+
+
+def test_a_step_that_forgives_every_failure_does_not_forgive_a_stop(rt, counter, tmp_path):
+    findings: list[str] = []
+
+    def forgiving(_run_id: str) -> None:
+        try:
+            _python("import time\ntime.sleep(60)", tmp_path, timeout=120)
+        except Exception as exc:
+            findings.append(str(exc))
+
+    fx.hooks["assemble"] = forgiving
+    run_id = rt.start("demo.standard", {})["run_id"]
+    wait_for(lambda: rt.records.procs())
+    rt.cancel(run_id)
+    finish(rt, run_id, "cancelled")
+    wait_for(lambda: run_id not in rt._active)
+    assert findings == [] and not rt.records.procs()
+    fx.hooks.clear()
+    rt.recover(run_id)
+    finish(rt, run_id)
+    assert fx.node_counts(counter)["assemble"] == 2  # nothing was saved for it, so it ran again
+
+
+def test_a_line_from_below_a_step_stands_in_the_log_of_the_run(rt):
+    fx.hooks["assemble"] = lambda _run_id: procs.log("starting it once more")
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    assert [(e["nodeId"], e["payload"]["text"]) for e in rt.events(run_id, 0, 1000) if e["kind"] == "log"] == \
+        [("assemble", "starting it once more")]
+
+
+def _step_beside_a_run(rt, tmp_path):
+    """`run_step` with a program that does not end by itself, in a thread as a request has it; returns how it ended."""
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    ended: list[BaseException] = []
+
+    def ask() -> None:
+        try:
+            rt.run_step(run_id, "deliver", lambda: _python("import time\ntime.sleep(60)", tmp_path, timeout=120))
+        except BaseException as exc:
+            ended.append(exc)
+
+    thread = threading.Thread(target=ask)
+    thread.start()
+    wait_for(lambda: rt.records.procs())
+    return run_id, thread, ended
+
+
+@pytest.mark.parametrize("by", ["cancel", "close"])
+def test_a_step_beside_the_graph_answers_that_it_was_stopped(rt, tmp_path, by):
+    run_id, thread, ended = _step_beside_a_run(rt, tmp_path)
+    rt.cancel(run_id) if by == "cancel" else rt.close()
+    thread.join(15)
+    ((stopped,)) = ended
+    assert isinstance(stopped, Problem) and (stopped.status, str(stopped), stopped.code) == (409, "任务已取消", "TURN_CANCELLED")
+
+
+def test_a_worker_outlives_whatever_its_work_raises(tmp_path):
+    def out() -> None:
+        raise Cancelled()
+
+    runtime, done = WorkflowRuntime(Store(tmp_path / "store"), workers=1), threading.Event()
+    try:
+        runtime._submit(out, "tree")
+        runtime._submit(done.set, "tree")
+        assert done.wait(5)
+    finally:
+        runtime.close()
+
+
+def test_a_stop_outside_a_step_leaves_no_run_that_counts_as_worked_on(rt, monkeypatch):
+    def out(_run_id, _job) -> None:
+        raise Cancelled()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rt, "_run_job", out)
+        run_id = rt.start("demo.standard", {})["run_id"]
+        finish(rt, run_id, "failed")
+        wait_for(lambda: run_id not in rt._active)
+    rt.recover(run_id)
+    finish(rt, run_id)
+
+
+def test_going_back_that_is_broken_off_leaves_the_run_as_it_was(rt, monkeypatch):
+    run_id = rt.start("demo.standard", {})["run_id"]
+    before = finish(rt, run_id)
+    wait_for(lambda: run_id not in rt._active)
+    graph = rt._graph(before)
+
+    def out(*_args, **_options):
+        raise Cancelled()
+
+    monkeypatch.setattr(type(graph), "update_state", out)
+    with pytest.raises(Cancelled):
+        rt.rollback(run_id, node_id="assemble")
+    after = rt.records.run(run_id)
+    assert (after["status"], after["finished_at"]) == ("completed", before["finished_at"])
+
+
+# ------------------------------------------------------------ threads a step starts
+
+
+def test_programs_of_parallel_bakes_belong_to_the_run(stop):
+    seen = []
+
+    def project(entry):
+        seen.append(procs.stop_event())
+        return entry[1], {}
+
+    rows = {key: {"side": 64, "triangles": 10} for key in ("a", "b")}
+    game_surface._run_projections([(0, "a"), (1, "b")], rows, project, lambda: None)
+    assert seen == [stop, stop]
+
+
+def test_work_that_two_share_is_stopped_for_both():
+    began = []
+
+    def job():
+        began.append(1)
+        raise Cancelled("stopped")
+
+    read = delivery_checks.once(job)
+    for _ in range(2):
+        with pytest.raises(Cancelled, match="stopped"):
+            read()
+    assert began == [1]
+
+
+# ------------------------------------------------------------ records and files on the way
+
+
+def test_an_agent_turn_that_is_stopped_is_closed_as_stopped(tmp_path):
+    store = Store(tmp_path / "library")
+    turn, cancel = live_turns.create("make it", store=store, scope="vfx", cli="codex")
+
+    def work():
+        raise Cancelled()
+
+    with pytest.raises(Cancelled):
+        live_turns.carry_out(turn["id"], cancel, work)
+    closed = live_turns.get(turn["id"], store=store)
+    assert (closed["status"], closed["error"]) == ("cancelled", "任务已取消")
+
+
+def test_the_queue_of_background_jobs_outlives_a_stop(stop, tmp_path):
+    manager = production.ProductionJobManager(Store(tmp_path / "library"))
+    try:
+        def stopped():
+            stop.set()
+            return _python("pass", tmp_path)
+
+        first = manager.submit("bake", stopped)
+        record = wait_for(lambda: (r := manager._read_job_raw(first)) and r["status"] == "failed" and r)
+        assert (record["error"], record["errorCode"]) == ("任务已取消", "TURN_CANCELLED")
+        second = manager.submit("bake", lambda: {"id": "made"})
+        assert wait_for(lambda: (r := manager._read_job_raw(second)) and r["status"] == "succeeded" and r)["asset"] == {"id": "made"}
+    finally:
+        manager._stop_event.set()
+
+
+def test_a_reference_job_that_is_stopped_does_not_stay_under_way(tmp_path, monkeypatch):
+    store = Store(tmp_path / "library")
+    job = {"id": "r3d_" + "a" * 12, "stage": "preparing", "name": "Crate"}
+    reference_jobs._job_dir(store, job["id"]).mkdir(parents=True)
+    reference_jobs._write(store, job)
+
+    def out(*_args):
+        raise Cancelled()
+
+    monkeypatch.setattr(reference_jobs, "_prepare_views", out)
+    with pytest.raises(Cancelled):
+        reference_jobs._run_locked(store, job["id"])
+    left = reference_jobs._read(reference_jobs._job_dir(store, job["id"]))
+    assert (left["stage"], left["error"], left["errorCode"]) == ("failed", "任务已取消", "TURN_CANCELLED")
+
+
+def test_half_a_scene_and_half_a_record_are_removed(tmp_path, monkeypatch):
+    store = Store(tmp_path / "library")
+    (tmp_path / "sign.glb").write_bytes(sample_glb())
+    actor = {"id": "one", "assetId": store.import_path(tmp_path / "sign.glb")["id"]}
+
+    def out(*_args, **_options):
+        raise Cancelled()
+
+    monkeypatch.setattr(scenes, "save_scene", out)
+    with pytest.raises(Cancelled):
+        scene_compose.compose_scene(store, {"actors": [actor]}, name="Yard")
+    assert not list((store.root / "exports" / "scenes").iterdir())
+    monkeypatch.setattr(shared_files, "replace", out)
+    with pytest.raises(Cancelled):
+        production._atomic_write_json(tmp_path / "records" / "a.json", {})
+    assert not list((tmp_path / "records").iterdir())
+
+
+def test_clean_up_that_hands_the_failure_on_also_runs_on_a_stop():
+    """`except Exception:` with a bare `raise` cleans up after a failure only: a stop passes it by. Write `except BaseException:`."""
+    found = []
+    for path in (ROOT / "core_daemon").rglob("*.py"):
+        if path.parent.name == "scripts":  # they run inside Blender, where a stop ends the process
+            continue
+        source = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)) if "except Exception:" in source else ():
+            if (isinstance(node, ast.ExceptHandler) and node.name is None and isinstance(node.type, ast.Name)
+                    and node.type.id == "Exception" and any(isinstance(line, ast.Raise) and line.exc is None for line in node.body)):
+                found.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}")
+    assert found == []

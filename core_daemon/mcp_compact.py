@@ -3494,7 +3494,7 @@ def create_compact_mcp(
                                     )
                                     after_caps = _persist_captures(av_meta.get("captures") or {}, cap_dir, f"{ts_tag}_fitafter")
                                     after_fid = _fidelity_for(_extract_std_map(after_caps), ref_diff_img, quads_arg, cap_dir / f"fidelity_{sid}_{ts_tag}_after.png")
-                                except Exception:
+                                except BaseException:
                                     shutil.copy2(backup_blend, blend_p)  # never leave an unscored fit in the session
                                     raise
                                 b_score = float(before_fid.get("overallScore") or 0.0)
@@ -5203,7 +5203,7 @@ def create_compact_mcp(
                             if unscored:
                                 raise _kept(unscored[0], out_data, only_the_audit)
                             return out_data
-                        except Problem:
+                        except BaseException:
                             # A refine loop that stops halfway leaves the best state it scored, not the step it was judging.
                             if (tmp_dir / "best_scene.blend").is_file():
                                 shutil.copy2(tmp_dir / "best_scene.blend", blend_p)
