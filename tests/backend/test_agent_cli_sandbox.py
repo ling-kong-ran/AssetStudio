@@ -110,11 +110,12 @@ def test_claude_allows_only_mcp_and_the_job_directory(tmp_path: Path) -> None:
     assert _flag(cmd, "--permission-mode") == "dontAsk"
     assert "--strict-mcp-config" in cmd and _flag(cmd, "--mcp-config") == str(cfg)
     assert _flag(cmd, "--setting-sources") == ""
-    assert _flag(cmd, "--tools") == "Read,Write,Edit,Glob,Grep"
+    assert _flag(cmd, "--tools") == "Read,Write,Edit,Glob,Grep,Skill"
     allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
     assert allowed[0] == "mcp__assetstudio__*"
     rule = agent_cli._claude_path_rule(job)
-    assert rule.startswith("//") and allowed[1] == f"Edit({rule}/**)" and len(allowed) == 2
+    skills = agent_cli._claude_path_rule(Path(_flag(cmd, "--plugin-dir")))
+    assert rule.startswith("//") and allowed[1:] == [f"Edit({rule}/**)", f"Read({skills}/**)"]
     denied = cmd[cmd.index("--disallowedTools") + 1 : cmd.index("--allowedTools")]
     assert {"Bash", "PowerShell", "WebFetch", "WebSearch"} <= set(denied)
     assert "--resume" not in cmd

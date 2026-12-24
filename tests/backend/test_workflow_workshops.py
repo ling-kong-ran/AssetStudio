@@ -190,12 +190,12 @@ def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_session_starts(rt,
     seen: list[dict[str, dict[str, str]]] = []
 
     def session(cmd, *, cwd, **_):
-        seen.append({d.name: {f.name: f.read_text(encoding="utf-8") for f in d.iterdir()} for d in (Path(cwd) / ".claude" / "skills").iterdir()})
+        seen.append({d.name: {f.name: f.read_text(encoding="utf-8") for f in d.iterdir()} for d in (Path(cwd) / ".agents" / "skills").iterdir()})
         if len(seen) == 1:
             return 1, b'{"type":"result","is_error":true,"result":"half-way"}', b"", False
         return 0, b'{"type":"result","is_error":false,"result":"done"}', b"", False
 
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "claude", sys.executable))
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "codex", sys.executable))
     monkeypatch.setattr(planner, "run_subprocess_bounded", session)
     skill_store.save_override(rt.store, sound, "layering-and-foley", "# My layers\n")
     run = rt.start("sfx.make", {"prompt": "x"})

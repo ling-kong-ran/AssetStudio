@@ -49,9 +49,10 @@ def test_claude_gets_only_the_provider_part_of_the_user_settings(tmp_path: Path,
     assert env["AWS_REGION"] == "eu-west-1" and env["HTTPS_PROXY"] == "http://proxy:3128" and env["API_TIMEOUT_MS"] == "600000"
     assert env["NO_PROXY"] == "corp.example,127.0.0.1,localhost"
     assert not {"NODE_OPTIONS", "LD_PRELOAD", "PATH", "BASH_ENV"} & set(env)
-    # Still no settings source; only the credential commands ride along on --settings.
+    # Still no settings source; only the credential commands ride along on --settings, beside what the app sets itself.
     assert _flag(cmd, "--setting-sources") == ""
-    assert json.loads(_flag(cmd, "--settings")) == {"apiKeyHelper": "/usr/local/bin/get-key", "awsAuthRefresh": "aws sso login"}
+    assert json.loads(_flag(cmd, "--settings")) == {"apiKeyHelper": "/usr/local/bin/get-key", "awsAuthRefresh": "aws sso login",
+                                                    **agent_cli.CLAUDE_SKILL_SETTINGS}
     assert _flag(cmd, "--permission-mode") == "dontAsk"
     assert "Bash" in cmd[cmd.index("--disallowedTools") : cmd.index("--allowedTools")]
     assert "bypassPermissions" not in cmd
@@ -64,7 +65,7 @@ def test_claude_without_usable_user_settings_adds_nothing(tmp_path: Path, monkey
     else:
         _settings(tmp_path, monkeypatch, content)
     cmd, env, _cfg = _build("claude", tmp_path / "job")
-    assert "--settings" not in cmd
+    assert json.loads(_flag(cmd, "--settings")) == agent_cli.CLAUDE_SKILL_SETTINGS, "only what the app sets itself"
     assert not [k for k in env if k.startswith("ANTHROPIC_")]
     assert agent_cli.claude_user_provider_config() == ({}, {})
 

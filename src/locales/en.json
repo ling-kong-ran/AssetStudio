@@ -4521,7 +4521,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "The footstep weight must be light, medium or heavy.",
   "还没有可用的声音来源，暂时不能配音。": "No sound source is available yet, so sounds cannot be added for now.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "These files cannot be read, so their records are missing from the lists. Nothing else is affected. Repair or delete the files, then click \"Detect again\".",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "The files of these update packages are incomplete or were changed. They are turned off and an earlier version is in use. Checking for updates downloads them again.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "This motion has no bone mapping yet, so it cannot be applied to a character, and its center of mass, paths and foot contacts are not shown. First choose the skeleton standard of the motion itself, or assign the bones by hand.",
   "选齐后才会生效。": "It takes effect once everything is chosen.",
   "配音": "Sound",
@@ -5012,5 +5011,7 @@
   "没有做模型评审：{reason}": "No model review: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "Nobody else has checked the shape; compare it with the original yourself.",
   "自定义生图 MCP 扩展（HTTP）": "Custom image MCP extension (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "At most {n} files can be attached at a time. Not added: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "At most {n} files can be attached at a time. Not added: {names}",
+  "本地修改已损坏": "Local edit damaged",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "The files of these update packages are incomplete, were changed, or lack chapters this version of the app needs. They are turned off and an earlier version is in use. Checking for updates downloads a version that works."
 }

@@ -1,4 +1,4 @@
-"""The skills are put where each agent CLI looks for its own project skills, as they are in effect on this computer."""
+"""The skills are put where each agent CLI looks for its own skills, as they are in effect on this computer."""
 from __future__ import annotations
 
 import asyncio
@@ -21,19 +21,24 @@ from test_fidelity import _shape, _sheet, _views
 
 MCP_URL = "http://127.0.0.1:4178/mcp?scope=motion"
 
-SUPPORTED = {
+IN_JOB = {
     "antigravity": ".agents/skills",
-    "claude": ".claude/skills",
     "codex": ".agents/skills",
     "gemini": ".gemini/skills",
     "opencode": ".opencode/skills",
     "qwen": ".qwen/skills",
 }
+SUPPORTED = ("claude", *IN_JOB)  # Claude Code gets a plugin outside the job directory
 UNSUPPORTED = ("cursor", "copilot", "custom")
 
 
 def _build(cli: str, work_dir: Path):
     return agent_cli.build_mcp_command(Store(work_dir / "data"), cli, cli, "do it", work_dir, MCP_URL, "tok")
+
+
+def _skills_of(cli: str, cmd: list[str], work_dir: Path) -> Path:
+    """The folder in which the session that `cmd` starts finds its skills."""
+    return Path(cmd[cmd.index("--plugin-dir") + 1]) / "skills" if cli == "claude" else work_dir / IN_JOB[cli]
 
 
 @pytest.fixture()
@@ -52,16 +57,15 @@ def fake_root(tmp_path: Path, monkeypatch) -> Path:
 
 
 def test_table_covers_only_verified_builtin_clis() -> None:
-    assert agent_cli.NATIVE_SKILLS_DIR_BY_CLI == SUPPORTED
+    assert agent_cli.NATIVE_SKILLS_DIR_BY_CLI == IN_JOB
     assert set(SUPPORTED) <= set(agent_cli.BUILTIN_CLI_IDS)
 
 
-@pytest.mark.parametrize("cli,rel", sorted(SUPPORTED.items()))
-def test_supported_cli_gets_skills_in_its_directory(tmp_path: Path, fake_root: Path, cli: str, rel: str) -> None:
+@pytest.mark.parametrize("cli", SUPPORTED)
+def test_supported_cli_gets_skills_in_its_directory(tmp_path: Path, fake_root: Path, cli: str) -> None:
     work = tmp_path / "job"
     work.mkdir()
-    _build(cli, work)
-    dest = work / rel
+    dest = _skills_of(cli, _build(cli, work)[0], work)
     assert sorted(p.name for p in dest.iterdir()) == ["assetstudio-sfx", "assetstudio-vfx", "provider-browser-3d"]
     text = (dest / "assetstudio-vfx" / "SKILL.md").read_text(encoding="utf-8")
     assert text == (fake_root / "assetstudio-vfx" / "SKILL.md").read_text(encoding="utf-8")
@@ -76,31 +80,30 @@ def test_cli_aliases_are_rejected(tmp_path: Path, fake_root: Path) -> None:
     for alias in ("claude-code", "claude_code", "agy", "cursor-agent"):
         with pytest.raises(Problem):
             _build(alias, tmp_path)
-    _build("claude", tmp_path)
-    assert (tmp_path / ".claude" / "skills" / "assetstudio-vfx" / "SKILL.md").is_file()
+    _build("codex", tmp_path)
+    assert (tmp_path / ".agents" / "skills" / "assetstudio-vfx" / "SKILL.md").is_file()
 
 
 @pytest.mark.parametrize("cli", UNSUPPORTED)
 def test_unsupported_cli_gets_no_skills(tmp_path: Path, fake_root: Path, cli: str) -> None:
     assert agent_cli.install_native_skills(Store(tmp_path / "data"), cli, tmp_path) is None
     _build(cli, tmp_path)
-    for rel in set(SUPPORTED.values()):
+    for rel in set(IN_JOB.values()):
         assert not (tmp_path / rel / "assetstudio-vfx").exists()
 
 
 def test_real_skills_keep_front_matter_for_every_supported_cli(tmp_path: Path) -> None:
     expected = {d.name for d in agent_skills.skills_root().iterdir() if d.is_dir()}
     assert len(expected) == 13
-    for cli, rel in SUPPORTED.items():
+    for cli in SUPPORTED:
         work = tmp_path / cli
         work.mkdir()
-        _build(cli, work)
-        installed = {d.name for d in (work / rel).iterdir()}
-        assert installed == expected
+        there = _skills_of(cli, _build(cli, work)[0], work)
+        assert {d.name for d in there.iterdir()} == expected
         for name in expected:
-            meta, _ = agent_skills.parse_frontmatter((work / rel / name / "SKILL.md").read_text(encoding="utf-8"))
+            meta, _ = agent_skills.parse_frontmatter((there / name / "SKILL.md").read_text(encoding="utf-8"))
             assert meta.get("name") == name and meta.get("description")
-            assert {p.suffix for p in (work / rel / name).iterdir()} == {".md"}
+            assert {p.suffix for p in (there / name).iterdir()} == {".md"}
 
 
 def test_second_call_does_not_duplicate_or_corrupt(tmp_path: Path, fake_root: Path) -> None:
@@ -148,9 +151,9 @@ def test_a_damaged_skill_folder_propagates(tmp_path: Path, fake_root: Path) -> N
 
 def test_unwritable_target_raises(tmp_path: Path, fake_root: Path, monkeypatch) -> None:
     # A plain file where the skills directory must go: mkdir fails on every platform, root or not.
-    (tmp_path / ".claude").write_text("not a directory", encoding="utf-8")
+    (tmp_path / ".agents").write_text("not a directory", encoding="utf-8")
     with pytest.raises(OSError):
-        _build("claude", tmp_path)
+        _build("codex", tmp_path)
 
     # A read-only directory (skipped where permissions are not enforced, e.g. running as root or on Windows).
     ro = tmp_path / "ro"
@@ -207,16 +210,61 @@ def job(tmp_path: Path) -> Path:
 
 def _start(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> dict[str, str]:
     """Start a session in `job`; returns the sound skill its CLI finds there."""
-    agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", skills=skills)
-    return _read(job / SUPPORTED[cli] / SFX)
+    return _read(_folder(store, job, cli, skills) / SFX)
 
 
-@pytest.mark.parametrize("cli", sorted(SUPPORTED))
+def _folder(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> Path:
+    cmd, _env, _cfg = agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", skills=skills)
+    return _skills_of(cli, cmd, job)
+
+
+@pytest.mark.parametrize("cli", SUPPORTED)
 def test_every_cli_gets_the_chapter_as_the_user_changed_it(store: Store, job: Path, cli: str) -> None:
     skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n\nThree at most.\n")
-    assert _start(store, job, cli) == {**_bundled(), "layering-and-foley.md": "# My layers\n\nThree at most.\n"}
+    there = _folder(store, job, cli)
+    assert _read(there / SFX) == {**_bundled(), "layering-and-foley.md": "# My layers\n\nThree at most.\n"}
     # The other skills are as they ship.
-    assert _read(job / SUPPORTED[cli] / "assetstudio-motion") == _bundled("assetstudio-motion")
+    assert _read(there / "assetstudio-motion") == _bundled("assetstudio-motion")
+
+
+def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store, job: Path) -> None:
+    """Skills in the job directory stay unseen: no setting source is read. Checked with the program itself, see docs/AGENT_SKILLS.md 3a."""
+    def flag(name: str) -> str:
+        return cmd[cmd.index(name) + 1]
+
+    def start(**kwargs) -> list[str]:
+        return agent_cli.build_mcp_command(store, "claude", "claude", "do it", job, MCP_URL, "tok", **kwargs)[0]
+
+    cmd = start()
+    plugin = Path(flag("--plugin-dir"))
+    assert json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")) == {"name": "assetstudio"}
+    assert not plugin.is_relative_to(job) and not (job / ".claude").exists()
+    assert flag("--setting-sources") == "" and flag("--tools").split(",") == ["Read", "Write", "Edit", "Glob", "Grep", "Skill"]
+    assert json.loads(flag("--settings")) == {
+        "disableBundledSkills": True, "skillOverrides": {"plugin-authoring": "off"}, "disableSkillShellExecution": True}
+    # The chapters may be read there, and written nowhere but in the job directory.
+    allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
+    assert allowed == ["mcp__assetstudio__*", f"Edit({agent_cli._claude_path_rule(job)}/**)", f"Read({agent_cli._claude_path_rule(plugin)}/**)"]
+
+    cmd = start(skills=(SFX,))
+    assert [p.name for p in (Path(flag("--plugin-dir")) / "skills").iterdir()] == [SFX], "a step gets what it declares"
+    for cmd in (start(skills=()), start(workflow_stage="shape")):
+        assert "--plugin-dir" not in cmd and "Skill" not in flag("--tools") and not [a for a in cmd if a.startswith("Read(")]
+
+
+def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: Store, job: Path) -> None:
+    running = _folder(store, job)
+    assert _folder(store, job) == running
+    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
+    after = _folder(store, job)
+    assert _read(running / SFX) == _bundled() and _read(after / SFX)["layering-and-foley.md"] == "# My layers\n"
+    # What no session starts with any more goes with the other scratch folders, the one in use stays.
+    for plugin in (running.parent, after.parent):
+        for path in (*plugin.iterdir(), plugin):
+            os.utime(path, (1, 1))
+    assert _folder(store, job) == after
+    agent_cli.sweep_stale_scratch_dirs(store)
+    assert not running.exists() and after.is_dir()
 
 
 def test_an_installed_newer_version_replaces_the_one_that_ships(store: Store, job: Path) -> None:
@@ -261,10 +309,10 @@ def test_a_version_that_may_not_be_used_leaves_the_next_one(store: Store, job: P
 def test_a_retry_finds_the_folder_as_the_version_in_effect_and_nothing_else_touched(store: Store, job: Path) -> None:
     v2 = _version("v2", layering_and_foley="# Layers, v2\n", mastering="# Mastering\n")
     install_version(store, SFX, 2, v2)
-    _start(store, job)
-    root = job / ".claude" / "skills"
+    _start(store, job, "codex")
+    root = job / ".agents" / "skills"
     others = {root / "mine" / "SKILL.md": "the person's own skill", root / "notes.md": "lies next to the skills",
-              job / ".claude" / "settings.json": "{}", job / "half.txt": "work"}
+              job / ".agents" / "settings.json": "{}", job / "half.txt": "work"}
     for path, text in others.items():
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding="utf-8")
@@ -272,7 +320,7 @@ def test_a_retry_finds_the_folder_as_the_version_in_effect_and_nothing_else_touc
     os.utime(same, (1, 1))
     v3 = {**_version("v3"), "layering-and-foley.md": v2["layering-and-foley.md"]}
     install_version(store, SFX, 3, v3)
-    assert _start(store, job) == v3, "mastering is gone with the version that had it"
+    assert _start(store, job, "codex") == v3, "mastering is gone with the version that had it"
     assert same.stat().st_mtime == 1, "an unchanged file is not written again"
     assert {path: path.read_text(encoding="utf-8") for path in others} == others
 
@@ -282,9 +330,9 @@ def test_the_copied_files_and_the_tools_give_the_same_text_and_only_the_tools_br
     install_version(store, "assetstudio-motion", 2, {"SKILL.md": "---\nname: assetstudio-motion\ndescription: Motion.\n---\n\n# Motion, v2\n"})
     skill_store.add_lesson(store, skill=SFX, chapter="layering-and-foley", situation="A heavy door closes.", lesson="Add a low thud.",
                            author_kind="user")
-    _start(store, job)
+    there = _folder(store, job)
     for skill in agent_skills.list_skills(store=store):
-        files = _read(job / ".claude" / "skills" / skill["name"])
+        files = _read(there / skill["name"])
         assert {f"{chapter}.md" for chapter in ("SKILL", *skill["chapters"])} == set(files) - {"INDEX.md"}
         for name, text in files.items():
             assert text == agent_skills.read_skill_layered(skill["name"], name, store=store)["baseContent"], (skill["name"], name)
@@ -293,24 +341,25 @@ def test_the_copied_files_and_the_tools_give_the_same_text_and_only_the_tools_br
     assert row["deliveredCount"] == 0, "a copied file is no delivery"
 
 
-def test_an_edit_without_front_matter_does_not_hide_the_skill_from_the_agent(store: Store, job: Path) -> None:
-    """A CLI lists a skill by its name and description; a person who rewrites the text need not know that."""
-    skill_store.save_override(store, SFX, "SKILL", "# My own way\n")
-    text = _start(store, job)["SKILL.md"]
-    official, _ = agent_skills.parse_frontmatter(_bundled()["SKILL.md"])
-    assert agent_skills.parse_frontmatter(text) == (official, "# My own way\n")
-    skill_store.save_override(store, SFX, "SKILL", f"---\nname: {SFX}\ndescription: Mine.\n---\n# My own way\n")
-    assert _start(store, job)["SKILL.md"].startswith(f"---\nname: {SFX}\ndescription: Mine.\n")
-    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SFX)["description"] == "Mine."
-
-
-def test_a_damaged_edit_stops_the_start_and_is_named(store: Store, job: Path) -> None:
+@pytest.mark.parametrize("text", [
+    "# My own way\n",
+    f"---\nname: {SFX}\n---\n# My own way\n",
+    f"---\nname: {SFX}\ndescription:\n---\n# My own way\n",
+    "---\ndescription: Mine.\n---\n# My own way\n",
+    "---\nname: my-sounds\ndescription: Mine.\n---\n# My own way\n",
+    f"\n---\nname: {SFX}\ndescription: Mine.\n---\n# My own way\n",
+])
+def test_an_edit_by_which_no_agent_would_find_the_skill_is_not_saved(store: Store, job: Path, text: str) -> None:
+    with pytest.raises(Problem) as refused:
+        skill_store.save_override(store, SFX, "SKILL", text)
+    assert (refused.value.status, refused.value.code) == (422, "SKILL_FRONT_MATTER") and f"name: {SFX}" in str(refused.value)
+    assert skill_store.get_override(store, SFX, "SKILL") is None
+    # Any other description is the person's to write, and other chapters need none.
+    mine = f"---\nname: {SFX}\ndescription: Mine.\n---\n# My own way\n"
+    skill_store.save_override(store, SFX, "SKILL", mine)
     skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
-    for broken in ("{bad", "[]"):
-        (skill_store.overrides_root(store) / SFX / "layering-and-foley.meta.json").write_text(broken, encoding="utf-8")
-        with pytest.raises(Problem) as stopped:
-            _start(store, job)
-        assert stopped.value.code == "SKILL_OVERRIDE_CORRUPT" and "layering-and-foley" in str(stopped.value)
+    assert _start(store, job)["SKILL.md"] == mine
+    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SFX)["description"] == "Mine."
 
 
 def test_a_modelling_chapter_is_found_by_its_own_name_in_the_version_in_effect(store: Store) -> None:
@@ -352,22 +401,23 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
 
 def test_a_modelling_job_gets_the_skills_as_they_are_in_effect(store: Store, tmp_path: Path, monkeypatch) -> None:
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
-    build = agent_model_jobs._build_cli_command
+    build, built = agent_model_jobs._build_cli_command, []
 
     def command(*args, **kwargs):
-        _cmd, env, cfg = build(*args, **kwargs)
+        cmd, env, cfg = build(*args, **kwargs)
+        built.append(cmd)
         return [sys.executable, "-c", "pass"], env, cfg
 
     monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
     monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
-    made = agent_model_jobs.start_job(store, ref_image_path=_sheet(_views(_shape()), tmp_path / "ref.png"), run_async=False)
-    there = store.root / "agent_model_jobs" / made["id"] / ".claude" / "skills" / "assetstudio-modeling"
+    agent_model_jobs.start_job(store, ref_image_path=_sheet(_views(_shape()), tmp_path / "ref.png"), run_async=False)
+    there = _skills_of("claude", built[0], tmp_path) / "assetstudio-modeling"
     assert _read(there) == {**_bundled("assetstudio-modeling"), "materials.md": "# My materials\n"}
 
 
 def test_an_agent_that_builds_one_part_gets_the_skills_as_they_are_in_effect(store: Store, job: Path, tmp_path: Path) -> None:
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
     component_parallel._run_isolated_cli_process(
-        store, job_id="job", proc_key="part", work_dir=job, instruction="build", cli_name="claude", cli_exe=sys.executable,
+        store, job_id="job", proc_key="part", work_dir=job, instruction="build", cli_name="codex", cli_exe=sys.executable,
         mcp_port=None, timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "part.log")
-    assert _read(job / ".claude" / "skills" / "assetstudio-modeling")["materials.md"] == "# My materials\n"
+    assert _read(job / ".agents" / "skills" / "assetstudio-modeling")["materials.md"] == "# My materials\n"

@@ -183,7 +183,8 @@ def test_the_list_of_skills_is_a_list_of_finished_assets(signed_out: Store, monk
     the names and descriptions agents know, both in the same state. The cloud has no family of skills and is not asked."""
     cloud = _Cloud(422)
     monkeypatch.setattr(preset_store, "_client", lambda: cloud)
-    skill_store.save_override(signed_out, "assetstudio-sfx", "SKILL", "# My own way")
+    official = (agent_skills.skills_root() / "assetstudio-sfx" / "SKILL.md").read_text(encoding="utf-8")
+    skill_store.save_override(signed_out, "assetstudio-sfx", "SKILL", official + "\nMy own way.\n")
     web = TestClient(create_app(signed_out, TOKEN), headers={"Authorization": "Bearer " + TOKEN})
     for signed_in in (False, True):
         monkeypatch.setattr(preset_store, "_token", lambda: "t" if signed_in else None)

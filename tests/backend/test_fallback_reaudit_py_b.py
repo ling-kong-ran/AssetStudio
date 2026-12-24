@@ -89,14 +89,13 @@ def test_skill_store_rejects_corrupt_settings_keys_overrides_and_non_json_200(
         skill_store.pin_skill_keys(store, [{"kid": "k1", "publicKey": "not-valid-base64!!!"}])
     assert e_pin.value.code == "SKILL_KEYS_INVALID"
 
-    # Corrupt override metadata must raise
+    # Corrupt override metadata must be named, not read as version 1; the text beside it is whole
     md_path, meta_path = skill_store._override_paths(store, "assetstudio-vfx", "SKILL")
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text("# override", encoding="utf-8")
     meta_path.write_text("{bad", encoding="utf-8")
-    with pytest.raises(Problem) as e_ov:
-        skill_store.get_override(store, "assetstudio-vfx", "SKILL")
-    assert e_ov.value.code == "SKILL_OVERRIDE_CORRUPT"
+    override = skill_store.get_override(store, "assetstudio-vfx", "SKILL")
+    assert (override["content"], override["baseVersion"]) == ("# override", None) and override["damaged"]
 
     # Corrupt job.json in extract_job_evidence must raise instead of returning found=False
     sa_dir = store.exports / "single_assets" / ("sa_" + "b" * 20)

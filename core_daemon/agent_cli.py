@@ -1540,12 +1540,12 @@ def _build_retry_context_prefix(
 # (see docs/AGENT_SKILLS.md, "Native skills in agent CLIs"); each of these CLIs wants a folder
 # per skill holding `SKILL.md` with `name`/`description` front matter, which is what a skill
 # (agent_skills.files_in_effect) is made of, so writing its files is enough.
+# Claude Code is not here: it gets them as a plugin, see `_claude_skill_plugin`.
 # Deliberately absent (unverified, so no guess): "cursor" (its docs do not document the
 # cursor-agent CLI's skill directories), "copilot" (documented only for a trusted git repository
 # checkout, which the job directory is not), "custom" (unknown program).
 NATIVE_SKILLS_DIR_BY_CLI: dict[str, str] = {
     "antigravity": ".agents/skills",
-    "claude": ".claude/skills",
     "codex": ".agents/skills",
     "gemini": ".gemini/skills",
     "opencode": ".opencode/skills",
@@ -1554,25 +1554,35 @@ NATIVE_SKILLS_DIR_BY_CLI: dict[str, str] = {
 
 
 def install_native_skills(store: Store, cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
-    """Put the skills, as they are in effect on this computer, into `work_dir` where `cli_name` discovers its own
-    skills: all of them for the general assistant, only those its step declares (`skills`) for a workflow.
+    """Put the skills, as they are in effect on this computer, where `cli_name` finds them: all of them for the general
+    assistant, only those its step declares (`skills`) for a workflow.
 
-    Returns the destination directory, or None when the CLI has no verified location. The directory may hold what an
-    earlier session got: the folder of each skill is made equal to the version in effect (a file is written only when
-    its bytes differ, one that version does not have is removed), and nothing beside these folders is touched.
+    Returns the plugin folder for Claude Code, for the others the folder in `work_dir` where they discover their own
+    skills. None when there is nothing to put, or no verified location for the CLI.
     """
-    rel = NATIVE_SKILLS_DIR_BY_CLI.get(str(cli_name or "").strip().lower())
-    if not rel:
+    cli_name = str(cli_name or "").strip().lower()
+    rel = NATIVE_SKILLS_DIR_BY_CLI.get(cli_name)
+    if not rel and cli_name != "claude":
         return None
     there = [entry["slug"] for entry in preset_store.bundled(agent_skills.FAMILY).values()]
     if not there:
         raise Problem(500, tr("内置技能目录不存在：{root}", root=agent_skills.skills_root()))
     if unknown := sorted(set(skills or ()) - set(there)):
         raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
-    dest_root = Path(work_dir) / rel
-    for skill in there if skills is None else skills:
-        files = agent_skills.files_in_effect(store, skill)
-        folder = dest_root / skill
+    texts = {skill: agent_skills.files_in_effect(store, skill) for skill in (there if skills is None else skills)}
+    if not texts:
+        return None
+    if not rel:
+        return _claude_skill_plugin(store, texts)
+    _write_folders(Path(work_dir) / rel, texts)
+    return Path(work_dir) / rel
+
+
+def _write_folders(root: Path, folders: dict[str, dict[str, bytes]]) -> None:
+    """Make each of these folders under `root` hold exactly its files. What an earlier session got may lie there: a file is
+    written only when its bytes differ, one the version in effect does not have is removed. Nothing beside them is touched."""
+    for name, files in folders.items():
+        folder = root / name
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.iterdir():
             if old.is_file() and old.name not in files:
@@ -1581,7 +1591,33 @@ def install_native_skills(store: Store, cli_name: str, work_dir: Path, skills: t
             dst = folder / name
             if not (dst.is_file() and dst.read_bytes() == data):
                 dst.write_bytes(data)
-    return dest_root
+
+
+CLAUDE_PLUGIN = "assetstudio"  # Claude Code lists a skill as `assetstudio:<skill>`
+# What the Skill tool could start besides our skills is switched off: those that come with Claude Code (some start further
+# sessions) and the one of its built-in plugin. A `!` command inside a skill's text is not run either.
+CLAUDE_SKILL_SETTINGS: dict[str, Any] = {
+    "disableBundledSkills": True, "skillOverrides": {"plugin-authoring": "off"}, "disableSkillShellExecution": True,
+}
+_CLAUDE_PLUGIN_LOCK = threading.Lock()
+
+
+def _claude_skill_plugin(store: Store, skills: dict[str, dict[str, bytes]]) -> Path:
+    """The skills as a Claude Code plugin. Skills in the job directory would only be read together with the settings there,
+    which the agent can write. The plugin lies beside the job directories, where the agent may read it and nothing else.
+    Its name is a hash of the content, so an edit or another step never changes the folder of a running session;
+    `sweep_stale_scratch_dirs` removes the ones no longer used."""
+    folders = {".claude-plugin": {"plugin.json": json.dumps({"name": CLAUDE_PLUGIN}).encode()},
+               **{f"skills/{skill}": files for skill, files in skills.items()}}
+    content = hashlib.sha256()
+    for folder, files in sorted(folders.items()):
+        for name, data in sorted(files.items()):
+            content.update(f"{folder}/{name}\0{len(data)}\0".encode() + data)
+    root = agent_scratch_root(store).resolve() / f"claude_skills_{content.hexdigest()[:_BUILD_KEY]}"
+    with _CLAUDE_PLUGIN_LOCK:
+        _write_folders(root, folders)
+        os.utime(root)
+    return root
 
 
 CODEX_DISABLED_FEATURES: tuple[str, ...] = (
@@ -1725,8 +1761,7 @@ def build_mcp_command(
     read_dirs = [Path(d).resolve() for d in read_dirs]
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
-    if not workflow_stage:
-        install_native_skills(store, cli_name, work_dir, skills)
+    skills_at = None if workflow_stage else install_native_skills(store, cli_name, work_dir, skills)
     instruction = f"{UNTRUSTED_CONTENT_NOTICE}\n\n{instruction}"
     auth_headers: dict[str, str] = {}
     if mcp_token:
@@ -1808,6 +1843,7 @@ def build_mcp_command(
         }
         cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         provider_env, provider_commands = claude_user_provider_config()
+        settings = {**provider_commands, **(CLAUDE_SKILL_SETTINGS if skills_at is not None else {})}
         args = [
             "-p",
             instruction,
@@ -1821,10 +1857,11 @@ def build_mcp_command(
             "dontAsk",
             "--setting-sources",
             "",
-            *(["--settings", json.dumps(provider_commands, ensure_ascii=False)] if provider_commands else []),
+            *(["--settings", json.dumps(settings, ensure_ascii=False)] if settings else []),
+            *(["--plugin-dir", str(skills_at)] if skills_at is not None else []),
             *[a for d in read_dirs for a in ("--add-dir", str(d))],
             "--tools",
-            "Read,Write,Edit,Glob,Grep",
+            "Read,Write,Edit,Glob,Grep" + (",Skill" if skills_at is not None else ""),
             "--disallowedTools",
             "Bash",
             "PowerShell",
@@ -1833,6 +1870,7 @@ def build_mcp_command(
             "--allowedTools",
             "mcp__assetstudio__*",
             f"Edit({_claude_path_rule(work_dir)}/**)",
+            *([f"Read({_claude_path_rule(skills_at)}/**)"] if skills_at is not None else []),
             "--output-format",
             "stream-json",
             "--verbose",

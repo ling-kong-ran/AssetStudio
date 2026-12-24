@@ -16,6 +16,8 @@ import {
 interface SkillChapterSummary {
   id: string;
   modified: boolean;
+  /** What is wrong with the local edit when it, or the record next to it, cannot be read. */
+  damaged: string;
   overrideBaseVersion: number | null;
   updateAvailable: boolean;
 }
@@ -77,7 +79,7 @@ interface SkillSettingsState {
 interface SkillsOverview {
   ok: boolean;
   appVersion: string;
-  /** Installed packages that were passed over: their files are not the signed ones. */
+  /** Installed packages that were passed over: their files are not the signed ones, or a chapter the workflows need is missing. */
   damagedPackages: SkillSettingsState["lastCheckFailures"];
   skills: SkillSummary[];
   lessons: SkillLesson[];
@@ -418,6 +420,7 @@ export default function AgentSkillsPane({
                       <span className="mono sw-skill-ver">v{String(sk.version)}</span>
                       <span className="tag">{sk.source === "updated" ? t("已更新") : t("内置")}</span>
                       {sk.modified && <span className="tag sw-skill-mod">{t("已本地修改")}</span>}
+                      {sk.chapters.some((ch) => ch.damaged) && <span className="tag sw-skill-upd">{t("本地修改已损坏")}</span>}
                       {sk.updateAvailable && <span className="tag sw-skill-upd">{t("有新官方版本")}</span>}
                     </div>
                   </div>
@@ -432,6 +435,7 @@ export default function AgentSkillsPane({
                               <div className="sw-skill-ch-title">
                                 <span className="mono">{ch.id === "SKILL" ? "SKILL.md" : `${ch.id}.md`}</span>
                                 {ch.modified && <span className="tag sw-skill-mod">{t("已本地修改")}</span>}
+                                {ch.damaged && <span className="tag sw-skill-upd">{t("本地修改已损坏")}</span>}
                                 {ch.updateAvailable && <span className="tag sw-skill-upd">{t("可对比新版")}</span>}
                               </div>
                               <div className="sw-skill-ch-actions">
@@ -463,6 +467,7 @@ export default function AgentSkillsPane({
                                 )}
                               </div>
                             </div>
+                            {ch.damaged && <div className="sw-err-inline">{ch.damaged}</div>}
                             {isResetting && (
                               <InlineConfirm
                                 message={t("放弃「{chapter}」的本地修改并恢复官方版本？", { chapter: ch.id })}
@@ -490,7 +495,9 @@ export default function AgentSkillsPane({
                 </span>
                 <span className="dim">
                   {activeChapter.detail.modified
-                    ? t("本地修改（基线 v{ver}）", { ver: String(activeChapter.detail.overrideBaseVersion ?? 1) })
+                    ? activeChapter.detail.overrideBaseVersion === null
+                      ? t("已本地修改")
+                      : t("本地修改（基线 v{ver}）", { ver: String(activeChapter.detail.overrideBaseVersion) })
                     : t("官方版本 v{ver}", { ver: String(activeChapter.detail.officialVersion) })}
                 </span>
                 <div className="sw-skill-panel-acts">
@@ -718,7 +725,7 @@ export default function AgentSkillsPane({
           </SettingsRow>
 
           {data && data.damagedPackages.length > 0 && (
-            <SettingsRow label={t("已损坏的更新包")} help={t("这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。")} top>
+            <SettingsRow label={t("已损坏的更新包")} help={t("这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。")} top>
               <div className="sw-skill-failures">
                 {data.damagedPackages.map((f) => (
                   <div key={`${f.skill}-${f.version}`} className="sw-err-inline">

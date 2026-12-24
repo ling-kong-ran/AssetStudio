@@ -424,3 +424,54 @@ for (const open of [false, true]) {
     for (const pane of ["plans", "drops"]) await expect(page.locator(`[data-nav-pane="${pane}"]`)).toHaveCount(open ? 1 : 0);
   });
 }
+
+test("损坏的技能修改在技能页里标出来，点恢复就能修好", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("asset-studio.theme", "dark");
+    localStorage.setItem("assetstudio.locale", "zh-CN");
+  });
+  const reason = "这处本地修改的版本记录读不出来，文字仍在使用。";
+  let damaged = true;
+  const chapter = (id: string, bad = false) => ({ id, modified: bad, damaged: bad ? reason : "", overrideBaseVersion: null, updateAvailable: false });
+  await page.route("**/__studio/api/production/skills", (r) =>
+    r.fulfill({
+      json: {
+        ok: true, appVersion: "1.0.0", damagedPackages: [], lessons: [],
+        skills: [
+          { name: "assetstudio-sfx", description: "Sounds.", version: 1, source: "bundled", modified: damaged, updateAvailable: false,
+            chapters: [chapter("SKILL"), chapter("layering-and-foley", damaged)] },
+          { name: "assetstudio-ui", description: "UI.", version: 1, source: "bundled", modified: false, updateAvailable: false, chapters: [chapter("SKILL")] },
+        ],
+        settings: { telemetryEnabled: false, lastCheckAt: null, lastCheckStatus: "error", lastCheckError: "设置文件读不出来，点一次「检查更新」。",
+          lastCheckFailures: [], lastTelemetryUploadAt: null, pendingTelemetryCount: 0, cloudConfigured: false, signedIn: false },
+      },
+    }));
+  await page.route("**/__studio/api/production/skills/assetstudio-sfx/chapters/layering-and-foley", (r) =>
+    r.fulfill({
+      json: { skill: "assetstudio-sfx", chapter: "layering-and-foley", officialVersion: 1, source: "bundled", officialContent: "# Official", content: "# Mine",
+        modified: true, overrideBaseVersion: null, overrideUpdatedAt: null, updateAvailable: false, diff: "" },
+    }));
+  await page.route("**/__studio/api/production/skills/assetstudio-sfx/chapters/layering-and-foley/override", (r) => {
+    expect(r.request().method()).toBe("DELETE");
+    damaged = false;
+    return r.fulfill({ json: {} });
+  });
+
+  await page.goto("/");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "agent_skills" } })));
+  const dialog = page.locator('.sw-window[data-pane="agent_skills"]');
+  await expect(dialog.getByText("设置文件读不出来，点一次「检查更新」。")).toBeVisible();
+  const row = dialog.locator('[data-skill-row="assetstudio-sfx"]');
+  await expect(row.getByText("本地修改已损坏")).toHaveCount(1);
+  await expect(dialog.locator('[data-skill-row="assetstudio-ui"]').getByText("本地修改已损坏")).toHaveCount(0);
+  await row.locator(".sw-skill-toggle").click();
+  await expect(row.getByText(reason)).toBeVisible();
+  // The version it was made from is not known, so none is shown.
+  await row.getByRole("button", { name: "查看" }).nth(1).click();
+  await expect(dialog.getByTestId("skill-chapter-panel")).toContainText("已本地修改");
+  await expect(dialog.getByTestId("skill-chapter-panel")).not.toContainText("基线");
+  await row.getByRole("button", { name: "恢复官方版本" }).click();
+  await row.locator(".sw-confirm").getByRole("button", { name: "恢复官方版本" }).click();
+  await expect(row.getByText("本地修改已损坏")).toHaveCount(0);
+  await expect(row.getByText(reason)).toHaveCount(0);
+});

@@ -3132,5 +3132,10 @@
   "对话模型没有给出评审：{error}": "Das Chat-Modell hat keine Bewertung geliefert: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "Dem Modell können höchstens {n} Bilder auf einmal gezeigt werden. {names} aus früheren Nachrichten wurden diesmal nicht gesendet. Fügen Sie sie bei Bedarf erneut hinzu.",
   "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "{names} aus früheren Nachrichten lassen sich nicht mehr öffnen und wurden diesmal nicht gesendet. Fügen Sie sie bei Bedarf erneut hinzu.",
-  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names} aus früheren Nachrichten wurden einem anderen Modell gezeigt und diesmal nicht gesendet. Fügen Sie sie erneut hinzu, damit „{model}“ sie sieht."
+  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names} aus früheren Nachrichten wurden einem anderen Modell gezeigt und diesmal nicht gesendet. Fügen Sie sie erneut hinzu, damit „{model}“ sie sieht.",
+  "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。": "Die Einstellungsdatei der Agent-Skills, {path}, ist nicht lesbar ({reason}). Öffnen Sie Einstellungen → Agent-Skills und klicken Sie einmal auf „Nach Updates suchen“, um sie neu anzulegen. Die alte Datei bleibt daneben erhalten.",
+  "缺少工作流要用的章节或小节：{parts}": "Es fehlen Kapitel oder Abschnitte, die die Workflows brauchen: {parts}",
+  "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": "Ihre lokale Änderung am Kapitel „{chapter}“ des Skills {skill} ist nicht lesbar ({reason}). Stellen Sie das Original dieses Kapitels unter Einstellungen → Agent-Skills wieder her und versuchen Sie es erneut.",
+  "这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。": "Der Versionseintrag dieser lokalen Änderung ist nicht lesbar ({reason}). Der Text wird weiter verwendet. Speichern Sie die Änderung noch einmal oder stellen Sie das Original wieder her, um das zu beheben.",
+  "SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。": "SKILL.md muss mit einem Block zwischen zwei Zeilen --- beginnen, der name: {skill} und description: mit einem Satz dazu enthält, wann der Skill verwendet wird. Agenten finden den Skill über diese beiden Zeilen und nutzen ihn sonst nie."
 }

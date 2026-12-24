@@ -163,6 +163,11 @@ def _atomic_write_text(target: Path, text: str) -> None:
         Path(tmp).unlink(missing_ok=True)
 
 
+def _unreadable_settings(target: Path, reason: Any) -> Problem:
+    return Problem(500, tr("Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。",
+                           path=target, reason=reason), code="SKILL_SETTINGS_CORRUPT")
+
+
 def read_settings(store: Store) -> dict[str, Any]:
     with _LOCK:
         target = _settings_file(store)
@@ -171,9 +176,9 @@ def read_settings(store: Store) -> dict[str, Any]:
             try:
                 loaded = json.loads(target.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
-                raise Problem(500, f"Skill settings unreadable ({target}): {exc}", code="SKILL_SETTINGS_CORRUPT") from exc
+                raise _unreadable_settings(target, exc) from exc
             if not isinstance(loaded, dict):
-                raise Problem(500, f"Skill settings corrupt ({target}): expected JSON object", code="SKILL_SETTINGS_CORRUPT")
+                raise _unreadable_settings(target, "expected a JSON object")
             data = loaded
         changed = False
         if not isinstance(data.get("installationId"), str) or not data["installationId"].startswith("inst_"):
@@ -359,52 +364,55 @@ def resolve_official_skill(
     """Pick the newest installed official version newer than the bundled baseline, else bundled.
 
     `files` in the result are the names of the files that version consists of; the folder of an installed one also holds
-    its package.json. `damaged` lists the installed versions that were passed over because their files are not the signed ones."""
+    its package.json. `damaged` lists the newer installed versions that were passed over: their files are not the signed ones,
+    or a part is missing that the workflows of this app hand to their steps. `unsure` is the error when the settings, which
+    hold the withdrawn versions, cannot be read and an installed version was picked: lists and the settings pane go on, an
+    agent gets no text of this skill (agent_skills._text_in_effect)."""
     from . import agent_skills
 
     ours = agent_skills.shipped(skill_id)
     bundled_ver = library.fields(ours, "version")["version"] if ours is not None else 0
-    best: dict[str, Any] | None = None
     damaged: list[dict[str, Any]] = []
+    unsure: Problem | None = None
 
-    if store is not None:
+    installed = [] if store is None else sorted(
+        (int(folder.name) for folder in official_root(store).glob("*") if folder.name.isdigit()
+         and int(folder.name) > max(1, bundled_ver) and (folder / skill_id / "package.json").is_file()), reverse=True)
+    if installed:
         cur_v = current_app_version or skill_packages.app_version()
-        settings = read_settings(store)
-        withdrawn = set((settings.get("withdrawnVersions") or {}).get(skill_id) or [])
-        base = official_root(store)
-        if base.is_dir():
-            for ver_dir in base.iterdir():
-                if not ver_dir.is_dir() or not ver_dir.name.isdigit():
-                    continue
-                ver = int(ver_dir.name)
-                if ver < 2 or ver <= bundled_ver or ver in withdrawn:
-                    continue
-                sdir = ver_dir / skill_id
-                if not (sdir / "package.json").is_file():
-                    continue
-                try:
-                    pkg_meta = _read_installed_package(sdir, skill_id, ver)
-                except Problem as exc:
-                    # Never used, and never in the way of the older version or of the update that replaces it.
-                    logger.warning("installed skill %s v%s skipped: %s", skill_id, ver, exc)
-                    damaged.append({"skill": skill_id, "version": ver, "code": exc.code, "detail": str(exc)})
-                    continue
+        withdrawn: set[int] = set()
+        try:
+            withdrawn = set((read_settings(store).get("withdrawnVersions") or {}).get(skill_id) or [])
+        except Problem as exc:
+            unsure = exc
+        for ver in installed:
+            if ver in withdrawn:
+                continue
+            sdir = official_root(store) / str(ver) / skill_id
+            try:
+                pkg_meta = _read_installed_package(sdir, skill_id, ver)
                 manifest = pkg_meta["manifest"]
                 if not skill_packages.is_app_compatible(cur_v, manifest.get("minAppVersion"), manifest.get("maxAppVersion")):
                     continue
-                if best is None or ver > best["version"]:
-                    best = {
-                        "skill": skill_id,
-                        "version": ver,
-                        "source": "updated",
-                        "dir": sdir,
-                        "files": sorted(manifest["files"]),
-                        "manifest": manifest,
-                        "installedAt": pkg_meta.get("installedAt"),
-                    }
-
-    if best is not None:
-        return {**best, "damaged": damaged}
+                if lacking := agent_skills.lacking_parts(
+                        skill_id, {Path(name).stem: (sdir / name).read_text(encoding="utf-8") for name in manifest["files"]}):
+                    raise Problem(422, tr("缺少工作流要用的章节或小节：{parts}", parts=", ".join(lacking)), code="SKILL_PACKAGE_INCOMPLETE")
+            except Problem as exc:
+                # Never used, and never in the way of the older version or of the update that replaces it.
+                logger.warning("installed skill %s v%s skipped: %s", skill_id, ver, exc)
+                damaged.append({"skill": skill_id, "version": ver, "code": exc.code, "detail": str(exc)})
+                continue
+            return {
+                "skill": skill_id,
+                "version": ver,
+                "source": "updated",
+                "dir": sdir,
+                "files": sorted(manifest["files"]),
+                "manifest": manifest,
+                "installedAt": pkg_meta.get("installedAt"),
+                "damaged": damaged,
+                "unsure": unsure,
+            }
 
     if ours is not None:
         return {
@@ -416,6 +424,7 @@ def resolve_official_skill(
             "manifest": None,
             "installedAt": None,
             "damaged": damaged,
+            "unsure": None,
         }
     return None
 
@@ -504,30 +513,50 @@ def _override_paths(store: Store, skill_id: str, chapter_id: str) -> tuple[Path,
     return base / f"{chapter_id}.md", base / f"{chapter_id}.meta.json"
 
 
-def get_override(store: Store | None, skill_id: str, chapter_id: str) -> dict[str, Any] | None:
+def override_text(store: Store | None, skill_id: str, chapter_id: str) -> str | None:
+    """The user's own text of a chapter, None without an edit. It is all an agent needs of one."""
     if store is None:
         return None
-    md_path, meta_path = _override_paths(store, skill_id, chapter_id)
+    md_path, _ = _override_paths(store, skill_id, chapter_id)
     if not md_path.is_file():
         return None
+    try:
+        return md_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Problem(500, tr("技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。",
+                              skill=skill_id, chapter=chapter_id, reason=exc), code="SKILL_OVERRIDE_CORRUPT") from exc
+
+
+def get_override(store: Store | None, skill_id: str, chapter_id: str) -> dict[str, Any] | None:
+    """The user's edit of a chapter with the record saved next to it. `damaged` says that the record cannot be read: the
+    text still counts, only the version it was made from is unknown (`baseVersion` None)."""
+    text = override_text(store, skill_id, chapter_id)
+    if text is None:
+        return None
+    _, meta_path = _override_paths(store, skill_id, chapter_id)
     meta: dict[str, Any] = {}
+    base: int | None = 1
+    damaged = ""
     if meta_path.is_file():
         try:
-            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
-        except ValueError:
-            loaded = None
-        if not isinstance(loaded, dict):
-            raise Problem(500, f"Corrupted skill override metadata: {meta_path}", code="SKILL_OVERRIDE_CORRUPT")
-        meta = loaded
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not isinstance(meta, dict):
+                raise ValueError("expected a JSON object")
+            base = int(meta.get("baseVersion") or 1)
+        except (OSError, ValueError, TypeError) as exc:
+            meta, base = {}, None
+            damaged = tr("这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。", reason=exc)
     return {
-        "content": md_path.read_text(encoding="utf-8"),
-        "baseVersion": int(meta.get("baseVersion") or 1),
+        "content": text,
+        "baseVersion": base,
         "baseSha256": str(meta.get("baseSha256") or ""),
         "updatedAt": meta.get("updatedAt"),
+        "damaged": damaged,
     }
 
 
 def list_overrides_for_skill(store: Store | None, skill_id: str) -> dict[str, dict[str, Any]]:
+    """The edits of a skill by chapter, as `get_override` has them; of one whose text cannot be read, only what is damaged."""
     if store is None:
         return {}
     sdir = overrides_root(store) / skill_id
@@ -535,7 +564,10 @@ def list_overrides_for_skill(store: Store | None, skill_id: str) -> dict[str, di
         return {}
     out: dict[str, dict[str, Any]] = {}
     for md in sorted(sdir.glob("*.md")):
-        rec = get_override(store, skill_id, md.stem)
+        try:
+            rec = get_override(store, skill_id, md.stem)
+        except Problem as exc:
+            rec = {"baseVersion": None, "damaged": str(exc)}
         if rec is not None:
             out[md.stem] = rec
     return out
@@ -564,14 +596,20 @@ def save_override(store: Store, skill_id: str, chapter: str, content: str | None
         raise Problem(422, tr("章节内容不能为空"), code="EMPTY_CHAPTER")
     if len(body.encode("utf-8")) > 64 * 1024:
         raise Problem(422, tr("章节内容不能超过 64 KB"), code="CHAPTER_TOO_LARGE")
+    front = agent_skills.parse_frontmatter(body)[0]
+    if content is not None and ch == "SKILL" and (front.get("name") != skill_id or not front.get("description")):
+        raise Problem(422, tr("SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。",
+                              skill=skill_id), code="SKILL_FRONT_MATTER")
     lacking = [part.partition("#")[2] for part in agent_skills.lacking_parts(skill_id, {ch: body}) if part.startswith(ch + "#")]
     if content is not None and lacking:
         raise Problem(422, tr("工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}",
                               sections=", ".join("## " + name for name in lacking)), code="CHAPTER_SECTIONS")
     md_path, meta_path = _override_paths(store, skill_id, ch)
-    existing = get_override(store, skill_id, ch)
-    base_ver = existing["baseVersion"] if existing is not None else official_ver
-    base_sha = existing["baseSha256"] if existing is not None else skill_packages.sha256_text(official_text)
+    existing = list_overrides_for_skill(store, skill_id).get(ch)
+    if existing is not None and not existing["damaged"]:
+        base_ver, base_sha = existing["baseVersion"], existing["baseSha256"]
+    else:
+        base_ver, base_sha = official_ver, skill_packages.sha256_text(official_text)
     now = round(time.time(), 3)
     with _LOCK:
         _atomic_write_text(md_path, body)
@@ -602,7 +640,7 @@ def get_chapter_detail(store: Store, skill_id: str, chapter: str) -> dict[str, A
     official_text, official_ver, source = read_official_chapter(store, skill_id, ch)
     ov = get_override(store, skill_id, ch)
     modified = ov is not None
-    update_available = bool(ov is not None and official_ver > int(ov["baseVersion"]))
+    update_available = ov is not None and ov["baseVersion"] is not None and official_ver > ov["baseVersion"]
     diff_text = ""
     if ov is not None:
         diff_text = "".join(
@@ -1472,7 +1510,8 @@ def check_for_updates(
 
     Never runs while a job is active. Automatic checks run at most once every 24 hours.
     """
-    settings = read_settings(store)
+    # The user's click repairs a damaged settings file.
+    settings = damaged_files.for_saving(store, _settings_file(store), lambda: read_settings(store)) if force else read_settings(store)
     now = round(time.time(), 3)
 
     if has_running_job(store):
@@ -1569,7 +1608,11 @@ def start_background_update_check(store: Store) -> None:
     """Kick off a non-blocking startup check (at most once a day, never during a running job)."""
     if not cloud_client.cloud_url():
         return
-    settings = read_settings(store)
+    try:
+        settings = read_settings(store)
+    except Problem as exc:  # the app starts all the same; the user is told, and repairs it in Settings
+        damaged_files.skipped(store, _settings_file(store), exc)
+        return
     last_at = settings.get("lastCheckAt")
     if isinstance(last_at, (int, float)) and (time.time() - float(last_at)) < UPDATE_CHECK_INTERVAL:
         return
@@ -1737,7 +1780,10 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
     # `name` and `description` are the skill's own, as agents read them.
     skills = [{**skill, **agent_skills.local_state(store, skill["name"])} for skill in agent_skills.list_skills(store=store)]
     damaged = [record for skill in skills for record in resolve_official_skill(store, skill["name"])["damaged"]]
-    settings = read_settings(store)
+    try:
+        settings = read_settings(store)
+    except Problem as exc:  # the pane that repairs the file opens without it and shows why; nothing is uploaded meanwhile
+        settings = {"telemetryEnabled": False, "lastCheckStatus": "error", "lastCheckError": str(exc)}
     lessons = list_lessons(store, project=project)
     with closing(store.connect()) as db:
         ensure_schema(db)

@@ -184,7 +184,7 @@ def test_a_text_missing_from_the_local_version_stops_the_run_and_is_named(store,
 def test_only_a_missing_chapter_is_called_missing(store, step):
     """Something else that is wrong with the skill is told as what it is."""
     older_edit(store, "## shape\nMine.\n")
-    (store.root / "skills" / "overrides" / "assetstudio-modeling" / "workflow-nodes.meta.json").write_text("[]", encoding="utf-8")
+    (store.root / "skills" / "overrides" / "assetstudio-modeling" / "workflow-nodes.md").write_bytes(b"\xff\xfe")
     with pytest.raises(Problem) as stopped:
         agent_skills.workflow_guidance(store, ("assetstudio-modeling/workflow-nodes#shape",), (), step)
     assert stopped.value.code == "SKILL_OVERRIDE_CORRUPT"
@@ -200,7 +200,7 @@ def test_a_local_version_without_a_section_the_workflows_use_is_not_saved(store)
     assert skill_store.get_override(store, "assetstudio-modeling", "workflow-nodes") is None
     changed = official.replace("## shape\n", "## shape\nKeep the silhouette first.\n")
     assert skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", changed)["modified"]
-    assert skill_store.save_override(store, "assetstudio-sfx", "SKILL", "# My own way")["modified"], "a chapter no workflow cuts up"
+    assert skill_store.save_override(store, "assetstudio-sfx", "layering-and-foley", "# My own way")["modified"], "a chapter no workflow cuts up"
 
 
 # ---------------------------------------------------------------- build_glb

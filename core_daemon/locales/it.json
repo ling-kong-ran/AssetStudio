@@ -3170,5 +3170,10 @@
   "对话模型没有给出评审：{error}": "Il modello di chat non ha dato una valutazione: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "Al modello si possono mostrare al massimo {n} immagini alla volta. {names}, da messaggi precedenti, questa volta non sono state inviate. Aggiungile di nuovo se servono.",
   "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "{names}, da messaggi precedenti, non si possono più aprire e questa volta non sono stati inviati. Aggiungili di nuovo se servono.",
-  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names}, da messaggi precedenti, sono stati mostrati a un altro modello e questa volta non sono stati inviati. Aggiungili di nuovo perché «{model}» li veda."
+  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names}, da messaggi precedenti, sono stati mostrati a un altro modello e questa volta non sono stati inviati. Aggiungili di nuovo perché «{model}» li veda.",
+  "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。": "Il file delle impostazioni delle competenze dell'agente, {path}, non è leggibile ({reason}). Apri Impostazioni → Competenze agente e premi una volta \"Verifica aggiornamenti\" per ricrearlo. Il vecchio file resta accanto.",
+  "缺少工作流要用的章节或小节：{parts}": "Mancano capitoli o sezioni che servono ai flussi di lavoro: {parts}",
+  "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": "La tua modifica locale del capitolo \"{chapter}\" della skill {skill} non è leggibile ({reason}). Ripristina la versione ufficiale di questo capitolo in Impostazioni → Competenze agente, poi riprova.",
+  "这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。": "Il record di versione di questa modifica locale non è leggibile ({reason}). Il testo resta in uso. Salvala di nuovo o ripristina la versione ufficiale per ripararlo.",
+  "SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。": "SKILL.md deve iniziare con un blocco tra due righe --- che contiene name: {skill} e description: seguito da una frase che dice quando usarla. Gli agenti trovano la skill grazie a queste due righe e senza di esse non la usano mai."
 }

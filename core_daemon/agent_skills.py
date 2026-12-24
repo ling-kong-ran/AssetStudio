@@ -46,15 +46,17 @@ def local_state(store: Any, skill_id: str) -> dict[str, Any]:
 
     active = skill_store.resolve_official_skill(store, skill_id)
     changed = skill_store.list_overrides_for_skill(store, skill_id)
-    chapters = [
-        {
+    chapters = []
+    for chapter in ("SKILL", *_chapters(active["files"])):
+        own = changed.get(chapter) or {}
+        base = own.get("baseVersion")
+        chapters.append({
             "id": chapter,
             "modified": chapter in changed,
-            "overrideBaseVersion": changed[chapter]["baseVersion"] if chapter in changed else None,
-            "updateAvailable": chapter in changed and active["version"] > changed[chapter]["baseVersion"],
-        }
-        for chapter in ("SKILL", *_chapters(active["files"]))
-    ]
+            "damaged": own.get("damaged") or "",  # what is wrong with the user's edit, to be shown
+            "overrideBaseVersion": base,
+            "updateAvailable": base is not None and active["version"] > base,
+        })
     return {
         "version": active["version"],
         "source": active["source"],
@@ -87,19 +89,26 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 def list_skills(*, store: Any = None) -> list[dict[str, Any]]:
     """Every skill as agents are told about it: when to use it (the front matter's description), its chapters, and the
-    version in use and where that came from."""
+    version in use and where that came from. `damagedChapters` are those whose edit by the user is damaged, if there are any."""
     from . import skill_store
 
     out: list[dict[str, Any]] = []
     for entry in preset_store.bundled(FAMILY).values():
         active = skill_store.resolve_official_skill(store, entry["slug"])
-        meta, _ = parse_frontmatter(_findable_text(store, active))
+        try:
+            text = _text_in_effect(store, active, "SKILL")[0]
+        except Problem:  # reading the skill says what is wrong; the list goes on with the official description
+            text = (active["dir"] / "SKILL.md").read_text(encoding="utf-8")
+        meta, _ = parse_frontmatter(text)
+        damaged = [chapter for chapter, own in skill_store.list_overrides_for_skill(store, entry["slug"]).items()
+                   if own["damaged"] and f"{chapter}.md" in active["files"]]
         out.append({
             "name": entry["slug"],
             "description": meta.get("description") or "",
             "chapters": _chapters(active["files"]),
             "version": active["version"],
             "source": active["source"],
+            **({"damagedChapters": damaged} if damaged else {}),
         })
     return out
 
@@ -108,19 +117,12 @@ def _text_in_effect(store: Any, active: dict[str, Any], chapter: str) -> tuple[s
     """A chapter of the version `active` (resolve_official_skill) as agents get it, and whether it is the user's own text."""
     from . import skill_store
 
-    own = skill_store.get_override(store, active["skill"], chapter)
+    if active["unsure"] is not None:
+        raise active["unsure"]
+    own = skill_store.override_text(store, active["skill"], chapter)
     if own is not None:
-        return own["content"], True
+        return own, True
     return (active["dir"] / f"{chapter}.md").read_text(encoding="utf-8"), False
-
-
-def _findable_text(store: Any, active: dict[str, Any]) -> str:
-    """SKILL.md with the front matter agents find the skill by: an edit that left it out keeps the official one."""
-    text, own = _text_in_effect(store, active, "SKILL")
-    if own and not _FRONTMATTER_RE.match(text):
-        head = _FRONTMATTER_RE.match((active["dir"] / "SKILL.md").read_text(encoding="utf-8"))
-        return (head[0] if head else "") + text
-    return text
 
 
 def files_in_effect(store: Any, skill_id: str) -> dict[str, bytes]:
@@ -132,8 +134,7 @@ def files_in_effect(store: Any, skill_id: str) -> dict[str, bytes]:
     active = skill_store.resolve_official_skill(store, skill_id)
     if active is None:
         raise Problem(404, f"Skill not found: {skill_id!r}")
-    return {name: (_findable_text(store, active) if name == "SKILL.md"
-                   else _text_in_effect(store, active, Path(name).stem)[0]).encode("utf-8") for name in active["files"]}
+    return {name: _text_in_effect(store, active, Path(name).stem)[0].encode("utf-8") for name in active["files"]}
 
 
 def _resolve_chapter_base(

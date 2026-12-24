@@ -240,6 +240,25 @@ def test_a_skill_package_without_a_chapter_the_workflows_need_is_not_installed(t
         assert (in_use["version"], in_use["source"], in_use["damaged"]) == (version, source, [])
 
 
+def test_an_installed_version_that_lacks_what_the_workflows_need_is_passed_over_and_named(tmp_path, monkeypatch):
+    """An older app installed it; a workflow that came with this one needs the chapter, and the bundled version has it."""
+    store = Store(tmp_path)
+    _install_skill(store, 2)
+    with monkeypatch.context() as older_app:
+        older_app.setattr(agent_skills, "lacking_parts", lambda *_: [])
+        _install_skill(store, 3, without="design.md")
+    for left in (2, 1):
+        picked = skill_store.resolve_official_skill(store, "assetstudio-vfx", current_app_version="1.0.0")
+        assert (picked["version"], picked["source"]) == (left, "updated" if left == 2 else "bundled")
+        assert "design.md" in picked["files"]
+        assert [(d["version"], d["code"]) for d in picked["damaged"]] == [(3, "SKILL_PACKAGE_INCOMPLETE")]
+        assert "design" in picked["damaged"][0]["detail"]
+        skill_store.update_settings(store, {"withdrawnVersions": {"assetstudio-vfx": [2]}})
+    # Once a newer complete one is in use, the older one is nothing to report.
+    _install_skill(store, 4)
+    assert skill_store.resolve_official_skill(store, "assetstudio-vfx", current_app_version="1.0.0")["damaged"] == []
+
+
 def test_the_missing_parts_of_a_skill_are_named_down_to_the_section():
     chapter = (agent_skills.skills_root() / "assetstudio-part-sheets" / "workflow-nodes.md").read_text(encoding="utf-8")
     assert agent_skills.lacking_parts("assetstudio-part-sheets", {"workflow-nodes": chapter}) == []

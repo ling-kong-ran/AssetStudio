@@ -4593,7 +4593,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "Die Schwere der Schritte muss light, medium oder heavy sein.",
   "还没有可用的声音来源，暂时不能配音。": "Es ist noch keine Klangquelle verfügbar, daher lassen sich vorerst keine Sounds hinzufügen.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Diese Dateien können nicht gelesen werden, daher fehlen ihre Einträge in den Listen. Alles andere ist nicht betroffen. Reparieren oder löschen Sie die Dateien und klicken Sie auf „Erneut erkennen“.",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "Die Dateien dieser Update-Pakete sind unvollständig oder wurden verändert. Sie sind deaktiviert, eine frühere Version wird verwendet. Bei der Suche nach Updates werden sie erneut heruntergeladen.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Diese Bewegung hat noch keine Knochenzuordnung. Sie lässt sich daher nicht auf einen Charakter übertragen, und Schwerpunkt, Bahnen und Fußkontakte werden nicht angezeigt. Wählen Sie zuerst den Skelett-Standard der Bewegung selbst oder ordnen Sie die Knochen von Hand zu.",
   "选齐后才会生效。": "Wird wirksam, sobald alles gewählt ist.",
   "配音": "Sound",
@@ -5087,5 +5086,7 @@
   "没有做模型评审：{reason}": "Kein Modell-Review durchgeführt: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "Die Form wurde nicht unabhängig geprüft; bitte selbst mit dem Original vergleichen.",
   "自定义生图 MCP 扩展（HTTP）": "Eigene Bild-MCP-Erweiterung (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "Es können höchstens {n} Dateien auf einmal angehängt werden. Nicht hinzugefügt: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Es können höchstens {n} Dateien auf einmal angehängt werden. Nicht hinzugefügt: {names}",
+  "本地修改已损坏": "Lokale Änderung beschädigt",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "Die Dateien dieser Update-Pakete sind unvollständig, wurden verändert, oder es fehlen Kapitel, die diese Version der App braucht. Sie sind deaktiviert, eine frühere Version wird verwendet. Bei der Suche nach Updates wird eine brauchbare Version heruntergeladen."
 }

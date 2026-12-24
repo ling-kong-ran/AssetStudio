@@ -4555,7 +4555,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "A força dos passos deve ser light, medium ou heavy.",
   "还没有可用的声音来源，暂时不能配音。": "Ainda não há fonte de som disponível, então por enquanto não é possível adicionar sons.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Não foi possível ler estes arquivos, por isso os registros deles não aparecem nas listas. O restante não é afetado. Corrija ou exclua os arquivos e clique em \"Detectar novamente\".",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "Os arquivos destes pacotes estão incompletos ou foram alterados. Eles foram desativados e uma versão anterior está em uso. Verificar atualizações baixa tudo de novo.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Este movimento ainda não tem mapeamento de ossos, por isso não pode ser aplicado a um personagem, e o centro de massa, as trajetórias e os contatos dos pés não aparecem. Escolha primeiro o padrão de esqueleto do próprio movimento ou indique os ossos manualmente.",
   "选齐后才会生效。": "Passa a valer quando tudo estiver escolhido.",
   "配音": "Som",
@@ -5052,5 +5051,7 @@
   "没有做模型评审：{reason}": "Sem revisão do modelo: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "A forma não passou por uma verificação independente; compare você mesmo com a imagem original.",
   "自定义生图 MCP 扩展（HTTP）": "Extensão MCP de imagens personalizada (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "É possível anexar no máximo {n} arquivos por vez. Não adicionados: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "É possível anexar no máximo {n} arquivos por vez. Não adicionados: {names}",
+  "本地修改已损坏": "Edição local danificada",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "Os arquivos destes pacotes estão incompletos, foram alterados ou não têm capítulos de que esta versão do aplicativo precisa. Eles foram desativados e uma versão anterior está em uso. Verificar atualizações baixa uma versão que funcione."
 }

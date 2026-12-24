@@ -3170,5 +3170,10 @@
   "对话模型没有给出评审：{error}": "O modelo de chat não deu uma avaliação: {error}",
   "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": "O modelo pode ver no máximo {n} imagens por vez. {names}, de mensagens anteriores, não foram enviadas desta vez. Adicione-as novamente se precisar.",
   "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": "{names}, de mensagens anteriores, não podem mais ser abertos e não foram enviados desta vez. Adicione-os novamente se precisar.",
-  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names}, de mensagens anteriores, foram mostrados a outro modelo e não foram enviados desta vez. Adicione-os novamente para que “{model}” os veja."
+  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": "{names}, de mensagens anteriores, foram mostrados a outro modelo e não foram enviados desta vez. Adicione-os novamente para que “{model}” os veja.",
+  "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。": "Não foi possível ler o arquivo de configurações das habilidades do agente, {path} ({reason}). Abra Configurações → Habilidades do agente e clique uma vez em \"Verificar atualizações\" para criá-lo de novo. O arquivo antigo fica guardado ao lado.",
+  "缺少工作流要用的章节或小节：{parts}": "Faltam capítulos ou seções de que os fluxos de trabalho precisam: {parts}",
+  "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": "Não foi possível ler sua edição local do capítulo \"{chapter}\" da habilidade {skill} ({reason}). Restaure a versão oficial deste capítulo em Configurações → Habilidades do agente e tente novamente.",
+  "这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。": "Não foi possível ler o registro de versão desta edição local ({reason}). O texto continua em uso. Salve a edição de novo ou restaure a versão oficial para corrigir isso.",
+  "SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。": "SKILL.md precisa começar com um bloco entre duas linhas --- que contenha name: {skill} e description: seguido de uma frase dizendo quando usar. Os agentes encontram a habilidade por essas duas linhas e, sem elas, nunca a usam."
 }
