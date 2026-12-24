@@ -58,6 +58,14 @@ def of(store: Any, turn_id: str, kind: str) -> list[str]:
     return [ident for ident, _ in times(store, turn_id, kind)]
 
 
+def all_of(store: Any, turn_id: str) -> list[tuple[str, str]]:
+    """(kind, id) of everything a turn made or changed, the earliest first."""
+    with closing(store.connect()) as db:
+        db.execute(_SCHEMA)
+        return [(str(row[0]), str(row[1])) for row in db.execute(
+            "SELECT kind, itemId FROM turn_work WHERE turnId=? ORDER BY at, rowid", (turn_id,))]
+
+
 def forget(store: Any, turn_id: str) -> None:
     with store.write() as db:
         db.execute(_SCHEMA)
