@@ -151,12 +151,12 @@ def _atlas_size(state: dict[str, Any]) -> int:
 
 def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
                  timeout: float) -> dict[str, str | None] | None:
-    """None when the script ran, otherwise what went wrong, with the code the script gave it (a missing Blender is not
-    caught: nothing can run)."""
+    """None when the script ran, otherwise what it said was wrong with the part, with the code it gave. A Blender that is missing,
+    crashed or ran out of time has said nothing about the part: the step fails, and taking up the run repeats it."""
     try:
         blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes, timeout=timeout,
                     store=ctx.store)
-    except blender.NotInstalled:
+    except (blender.NotInstalled, blender.Crashed, blender.TimedOut):
         raise
     except blender.BlenderError as exc:
         return {"error": exc.user_message, "code": exc.code}
@@ -545,40 +545,36 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
     if not crop or not Path(crop).is_file():
         return {"skipped": "no concept crop"}
     camera = (state.get("contract") or {}).get("conceptCameraDir")
-    try:
-        if len(parts) != 1 or len(recipe) > 1:
-            import numpy as np
-            folder = out / "concept_check"
-            folder.mkdir(parents=True, exist_ok=True)
-            opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
-            material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=CONCEPT_CHECK_TIMEOUT,
-                                           store=store)
-            report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
-            with np.load(folder / "domains.npz", allow_pickle=False) as archive:
-                gate = _domain_metrics(dict(archive), report, recipe, Path(crop))
-            # Matching a view vector and two rectangles does not register individual
-            # pixels. The concept crop can contain neighbours and occluders. A
-            # projected mesh ID is not a segmentation mask of the original photo.
-            gate["registration"] = "extent_only"
-            if not camera:
-                gate.update(approximateView=True, passed=False)
-            (folder / "authoring_check.json").write_text(json.dumps(gate, ensure_ascii=False), encoding="utf-8")
-            return gate
-        gate = material_process.run_part_concept_check(
-            glb,
-            {parts[0]: recipe[parts[0]]},
-            {parts[0]: crop},
-            out / "concept_check",
-            concept_camera_dir=camera,
-            timeout=CONCEPT_CHECK_TIMEOUT,
-            store=store,
-        )
-        if not gate.get("parts"):
-            gate.update(passed=False, skipped="part not visible in calibrated views")
+    if list(recipe) != parts:  # several parts, or a part with a material for each of its surfaces
+        import numpy as np
+        folder = out / "concept_check"
+        folder.mkdir(parents=True, exist_ok=True)
+        opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
+        material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=CONCEPT_CHECK_TIMEOUT,
+                                       store=store)
+        report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
+        with np.load(folder / "domains.npz", allow_pickle=False) as archive:
+            gate = _domain_metrics(dict(archive), report, recipe, Path(crop))
+        # Matching a view vector and two rectangles does not register individual
+        # pixels. The concept crop can contain neighbours and occluders. A
+        # projected mesh ID is not a segmentation mask of the original photo.
+        gate["registration"] = "extent_only"
+        if not camera:
+            gate.update(approximateView=True, passed=False)
+        (folder / "authoring_check.json").write_text(json.dumps(gate, ensure_ascii=False), encoding="utf-8")
         return gate
-    except (RuntimeError, KeyError, ValueError, OSError) as exc:
-        logger.warning("concept check failed: %s", exc)
-        return {"skipped": f"concept check failed: {exc}"}
+    gate = material_process.run_part_concept_check(
+        glb,
+        {parts[0]: recipe[parts[0]]},
+        {parts[0]: crop},
+        out / "concept_check",
+        concept_camera_dir=camera,
+        timeout=CONCEPT_CHECK_TIMEOUT,
+        store=store,
+    )
+    if not gate.get("parts"):
+        gate.update(passed=False, skipped="part not visible in calibrated views")
+    return gate
 
 
 def _bake_budget(state: dict[str, Any]) -> dict[str, Any]:

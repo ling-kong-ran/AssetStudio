@@ -12,6 +12,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 from blender_env import has_blender
@@ -20,7 +21,7 @@ from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli, provider_login, website_task
+from core_daemon import agent_cli, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, image_channels
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
@@ -1184,6 +1185,51 @@ def test_an_edit_whose_texturing_fails_never_passes_the_old_part_off_as_new(harn
         working.append(True)  # what stopped it is put right, and the run is taken up again
         assert Path(surface.maps(state)["textured"]["glbPath"]).is_file()
         assert harness.records.doubts(ctx.root_run_id) == []
+
+
+def blender_that(monkeypatch, *ends) -> None:
+    """Each start of Blender ends as the next of `ends` says: an error, or None when it leaves its files."""
+    ends = list(ends)
+
+    def run(script, args, *, writes=(), **kwargs):
+        if error := ends.pop(0):
+            raise error
+        for path in map(Path, writes):
+            path.write_text("{}") if path.suffix == ".json" else box_glb(path)
+
+    monkeypatch.setattr(blender, "run", run)
+
+
+@pytest.mark.parametrize("step", [surface.uv, surface.maps])
+@pytest.mark.parametrize("failure", [blender.Crashed("Blender ended unexpectedly"), blender.TimedOut("too slow")], ids=["crash", "time-limit"])
+def test_a_blender_that_gave_no_answer_is_not_a_fault_of_the_part(harness, tmp_path, monkeypatch, step, failure):
+    state = part_state(tmp_path, shape=good_shape(tmp_path), unwrapped=good_shape(tmp_path), materials=ICE, checks={"next": "uv"})
+    said = blender.BlenderError("this mesh has no faces", code="UV_INVALID")
+    blender_that(monkeypatch, failure, said, None)
+    with harness.node(step.__name__):
+        with pytest.raises(type(failure)):
+            step(state)
+        assert list(step(state).values()) == [{"error": "this mesh has no faces", "code": "UV_INVALID"}]
+        assert Path(next(iter(step(state).values()))["glbPath"]).is_file()
+
+
+@pytest.mark.parametrize("recipe", [ICE, {"tower_body:frame": ICE["tower_body"]}], ids=["one-material", "a-material-of-one-surface"])
+def test_a_concept_check_that_failed_to_run_is_made_again_and_not_skipped(harness, tmp_path, monkeypatch, recipe):
+    crop = tmp_path / "crop.png"
+    Image.new("RGB", (32, 32)).save(crop)
+    state = part_state(tmp_path, unwrapped=good_shape(tmp_path), materials=recipe)
+    state["component"]["cropPath"] = str(crop)
+    blender_that(monkeypatch, None, blender.Crashed("Blender ended unexpectedly"), None)
+    with harness.node("maps"):
+        with pytest.raises(blender.Crashed):
+            surface.maps(state)
+        measured = {"parts": {"tower_body": {}}, "passed": True}
+        monkeypatch.setattr(material_process, "render_lights", lambda glb, out, *a, **kw: (
+            (out / "light_check.json").write_text(json.dumps({"domains": list(recipe)})), np.savez(out / "domains.npz", ids=np.zeros(1))))
+        monkeypatch.setattr(material_process, "evaluate_authoring_check_gate", lambda *a, **kw: dict(measured))
+        monkeypatch.setattr(surface, "_domain_metrics", lambda *a: dict(measured))
+        concept = surface.maps(state)["textured"]["concept"]
+    assert concept["parts"] == measured["parts"] and "skipped" not in concept
 
 
 def test_the_version_a_person_accepted_is_delivered_and_not_a_higher_scoring_one(harness, tmp_path):
