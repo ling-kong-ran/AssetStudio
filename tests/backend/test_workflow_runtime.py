@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 
 import pytest
@@ -9,7 +10,7 @@ import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from core_daemon.store import Problem
 from core_daemon.store import Store
-from core_daemon.workflow import policy as policy_rules, registry
+from core_daemon.workflow import checkpointer, policy as policy_rules, registry
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 NORMAL = {"plan": 1, "spawn": 1, "assemble": 1, "submit": 1, "collect": 1, "grind": 1, "deliver": 1,
@@ -441,6 +442,54 @@ def test_close_leaves_no_non_daemon_threads(tmp_path, monkeypatch, counter):
     leftovers = [t for t in threading.enumerate() if t not in before and not t.daemon and t.is_alive()]
     assert leftovers == []
     assert not any(t.name.startswith("workflow-") and t.is_alive() for t in threading.enumerate())
+
+
+def test_closing_waits_for_a_run_that_is_saving(tmp_path):
+    """A step can outlast `close`. A connection that is closed under a running statement takes the whole process with it."""
+    store = Store(tmp_path / "store")
+    saver = checkpointer.open_saver(store)
+    closing = threading.Thread(target=checkpointer.close_saver, args=(store,))
+    with saver.cursor() as saving:
+        closing.start()
+        closing.join(0.3)
+        assert closing.is_alive()
+        saving.execute("INSERT INTO writes (thread_id, checkpoint_id, task_id, idx, channel) VALUES ('run', 'c', 't', 0, 'x')")
+    closing.join(10)
+    assert not closing.is_alive()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        saver.delete_thread("run")
+    with checkpointer.open_saver(store).cursor() as reading:
+        assert reading.execute("SELECT thread_id FROM writes").fetchall() == [("run",)]
+    checkpointer.close_saver(store)
+
+
+def test_a_run_taken_up_while_the_app_closes_goes_on_at_the_next_start(rt, counter, monkeypatch):
+    """`close` tells the runs it finds to stop. One that it missed went on until its database was closed, and had failed then."""
+    read, taken, told = rt.records.run, threading.Event(), threading.Event()
+
+    def slowly(run_id):
+        run = read(run_id)
+        if threading.current_thread().name.startswith("workflow-"):
+            taken.set()
+            assert told.wait(10)
+        return run
+
+    monkeypatch.setattr(rt.records, "run", slowly)
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto"})["run_id"]
+    assert taken.wait(10)
+    closing = threading.Thread(target=rt.close)
+    closing.start()
+    wait_for(lambda: rt._queue._closed)  # by now it has told every run to stop
+    told.set()
+    closing.join(20)
+    assert not closing.is_alive() and read(run_id)["status"] == "queued" and fx.node_counts(counter) == {}
+    other = WorkflowRuntime(rt.store)
+    try:
+        other.startup()
+        finish(other, run_id)
+        assert fx.node_counts(counter) == NORMAL
+    finally:
+        other.close()
 
 
 def test_events_are_stored_before_published_and_replayable(rt):

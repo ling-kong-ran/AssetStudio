@@ -527,8 +527,11 @@ class WorkflowRuntime:
 
     def _run_job(self, run_id: str, job: _Job) -> None:
         run = self.records.run(run_id)
-        # Before the status: whoever sees this run as running can also stop it.
-        cancel = self._cancel[run_id] = threading.Event()
+        with self._lock:
+            if self._closing:  # `close` has told the runs to stop and does not see this one: it goes on at the next start
+                return
+            # Before the status: whoever sees this run as running can also stop it.
+            cancel = self._cancel[run_id] = threading.Event()
         if run is None or not self._set(run_id, "running", expect=["queued"]):
             return
         ctx = RunCtx(self, run, cancel)
