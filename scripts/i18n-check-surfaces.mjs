@@ -36,8 +36,6 @@ const SURFACES = [
     catalogDir: "desktop/locales",
     skip: {
       "desktop/dev-cloud.cjs": "development console logs only (excluded from packaged builds)",
-      "desktop/providerBrowserUse.cjs": "text for AI agents, always written in one language",
-      "desktop/providerPage.cjs": "matches Chinese labels on third-party websites (data)",
     },
   },
   {

@@ -11,28 +11,31 @@
       "desktop/main.cjs"
     ]
   },
-  "GLB 下载未完成": {
-    "text": "GLB 下载未完成",
-    "files": [
-      "desktop/providerDownloads.cjs"
-    ]
-  },
   "{name} · 导出 GLB 后自动加入资产库": {
     "text": "{name} · 导出 GLB 后自动加入资产库",
     "params": [
       "name"
     ],
     "files": [
-      "desktop/main.cjs"
+      "desktop/providerView.cjs"
     ]
   },
-  "{name} 还没有登录，任务没有开始": {
-    "text": "{name} 还没有登录，任务没有开始",
+  "{name} 不是 GLB 模型，没有加入资产库": {
+    "text": "{name} 不是 GLB 模型，没有加入资产库",
     "params": [
       "name"
     ],
     "files": [
-      "desktop/webProviderDriver.cjs"
+      "desktop/providerDownloads.cjs"
+    ]
+  },
+  "{name} 没有下载完成": {
+    "text": "{name} 没有下载完成",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "desktop/providerDownloads.cjs"
     ]
   },
   "上次使用的资产库文件夹不存在或无法访问，可能是外置磁盘已拔出，或文件夹被移动、重命名或删除。": {
@@ -65,65 +68,10 @@
       "desktop/library-ui.cjs"
     ]
   },
-  "任务 ID 必须为 1 至 128 个字符": {
-    "text": "任务 ID 必须为 1 至 128 个字符",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "任务参数无效": {
-    "text": "任务参数无效",
-    "files": [
-      "desktop/main.cjs"
-    ]
-  },
   "使用此现有资产库": {
     "text": "使用此现有资产库",
     "files": [
       "desktop/library-ui.cjs"
-    ]
-  },
-  "供应商报告模型生成失败": {
-    "text": "供应商报告模型生成失败",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "供应商窗口已关闭": {
-    "text": "供应商窗口已关闭",
-    "files": [
-      "desktop/main.cjs",
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "供应商窗口已关闭或页面进程已退出": {
-    "text": "供应商窗口已关闭或页面进程已退出",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "供应商自动化 · {name}": {
-    "text": "供应商自动化 · {name}",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "desktop/main.cjs"
-    ]
-  },
-  "供应商自动化任务已超时": {
-    "text": "供应商自动化任务已超时",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "供应商自动化任务已超时，停在：{stage}": {
-    "text": "供应商自动化任务已超时，停在：{stage}",
-    "params": [
-      "stage"
-    ],
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "原资产库位置": {
@@ -132,22 +80,10 @@
       "desktop/library-ui.cjs"
     ]
   },
-  "参考图片必须为有效的二进制数据，且不超过 128 MiB": {
-    "text": "参考图片必须为有效的二进制数据，且不超过 128 MiB",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
   "可执行文件": {
     "text": "可执行文件",
     "files": [
       "desktop/main.cjs"
-    ]
-  },
-  "同一工作区已有活动任务": {
-    "text": "同一工作区已有活动任务",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "定位现有资产库文件夹": {
@@ -162,22 +98,10 @@
       "desktop/library-ui.cjs"
     ]
   },
-  "已取消捕获下载": {
-    "text": "已取消捕获下载",
-    "files": [
-      "desktop/providerDownloads.cjs"
-    ]
-  },
   "已取消资产库迁移": {
     "text": "已取消资产库迁移",
     "files": [
       "desktop/library.cjs"
-    ]
-  },
-  "已捕获 GLB 下载": {
-    "text": "已捕获 GLB 下载",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "已有资产库": {
@@ -249,18 +173,6 @@
     ],
     "files": [
       "desktop/main.cjs"
-    ]
-  },
-  "提示词必须为文本": {
-    "text": "提示词必须为文本",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "提示词过长，无法保存完整的模型来源记录": {
-    "text": "提示词过长，无法保存完整的模型来源记录",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "数据库完整性校验失败：{file}": {
@@ -340,22 +252,10 @@
       "desktop/library-ui.cjs"
     ]
   },
-  "未找到可用的生成按钮，没有提交任务。": {
-    "text": "未找到可用的生成按钮，没有提交任务。",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
   "未指定资产库位置，请先选择资产库文件夹。": {
     "text": "未指定资产库位置，请先选择资产库文件夹。",
     "files": [
       "desktop/service.cjs"
-    ]
-  },
-  "未收到生成回执，请检查网站任务记录。不会自动重提。": {
-    "text": "未收到生成回执，请检查网站任务记录。不会自动重提。",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "未知更新操作": {
@@ -367,23 +267,13 @@
   "未知模型供应商": {
     "text": "未知模型供应商",
     "files": [
-      "desktop/main.cjs",
-      "desktop/webProviderDriver.cjs"
+      "desktop/providerView.cjs"
     ]
   },
   "检测到已有 AssetStudio 资产库，确认后将直接使用。": {
     "text": "检测到已有 AssetStudio 资产库，确认后将直接使用。",
     "files": [
       "desktop/library.cjs"
-    ]
-  },
-  "检测到登录或人机验证，请在 {name} 窗口中完成后任务将自动继续": {
-    "text": "检测到登录或人机验证，请在 {name} 窗口中完成后任务将自动继续",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "模型、动作、特效、音效、导出文件、下载的预设和托管编辑器都会保存在这里，随项目积累会占用数 GB 至数十 GB 空间。": {
@@ -396,87 +286,6 @@
     "text": "模型导入失败",
     "files": [
       "desktop/providerDownloads.cjs"
-    ]
-  },
-  "模型已加入资产库": {
-    "text": "模型已加入资产库",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "模型正在排队": {
-    "text": "模型正在排队",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在上传参考图片并填写模型描述": {
-    "text": "正在上传参考图片并填写模型描述",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在填写模型描述": {
-    "text": "正在填写模型描述",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在导出 GLB 模型": {
-    "text": "正在导出 GLB 模型",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在打开模型供应商工作区": {
-    "text": "正在打开模型供应商工作区",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在提交生成任务": {
-    "text": "正在提交生成任务",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在检查登录和人机验证状态": {
-    "text": "正在检查登录和人机验证状态",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在生成模型 {percent}%": {
-    "text": "正在生成模型 {percent}%",
-    "params": [
-      "percent"
-    ],
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在等待 GLB 下载并加入资产库": {
-    "text": "正在等待 GLB 下载并加入资产库",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在等待供应商确认任务": {
-    "text": "正在等待供应商确认任务",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在等待模型生成": {
-    "text": "正在等待模型生成",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "正在选择模型生成模式": {
-    "text": "正在选择模型生成模式",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "没有该目录的写入权限，请更换其他文件夹。": {
@@ -503,12 +312,6 @@
       "desktop/service.cjs"
     ]
   },
-  "自动化任务已取消": {
-    "text": "自动化任务已取消",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
   "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": {
     "text": "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}",
     "params": [
@@ -516,12 +319,6 @@
     ],
     "files": [
       "desktop/library-ui.cjs"
-    ]
-  },
-  "该供应商正在捕获另一个下载": {
-    "text": "该供应商正在捕获另一个下载",
-    "files": [
-      "desktop/providerDownloads.cjs"
     ]
   },
   "该文件夹不为空且不是 AssetStudio 资产库，请选择空文件夹或新建子文件夹。": {
@@ -543,60 +340,6 @@
     ],
     "files": [
       "desktop/main.cjs"
-    ]
-  },
-  "请在供应商窗口中点击下载 GLB，模型将自动加入资产库": {
-    "text": "请在供应商窗口中点击下载 GLB，模型将自动加入资产库",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口打开模型描述输入框，任务将自动填写提示词": {
-    "text": "请在供应商窗口打开模型描述输入框，任务将自动填写提示词",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口点击图生 3D 模式": {
-    "text": "请在供应商窗口点击图生 3D 模式",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口点击文生 3D 模式": {
-    "text": "请在供应商窗口点击文生 3D 模式",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口点击本次生成模型的导出按钮，任务将自动选择 GLB": {
-    "text": "请在供应商窗口点击本次生成模型的导出按钮，任务将自动选择 GLB",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口确认下载 GLB": {
-    "text": "请在供应商窗口确认下载 GLB",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在供应商窗口选择参考图片，上传完成后将自动继续": {
-    "text": "请在供应商窗口选择参考图片，上传完成后将自动继续",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请在导出面板中选择 GLB 格式": {
-    "text": "请在导出面板中选择 GLB 格式",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
-  "请输入模型描述或提供参考图片": {
-    "text": "请输入模型描述或提供参考图片",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "请选择一个资产库文件夹。": {
@@ -623,12 +366,6 @@
       "desktop/library-ui.cjs"
     ]
   },
-  "资产库未返回模型 ID": {
-    "text": "资产库未返回模型 ID",
-    "files": [
-      "desktop/webProviderDriver.cjs"
-    ]
-  },
   "资产库迁移正在进行中。": {
     "text": "资产库迁移正在进行中。",
     "files": [
@@ -648,12 +385,6 @@
     "text": "资产服务已关闭",
     "files": [
       "desktop/service.cjs"
-    ]
-  },
-  "超时时间必须为有效的正整数毫秒值": {
-    "text": "超时时间必须为有效的正整数毫秒值",
-    "files": [
-      "desktop/webProviderDriver.cjs"
     ]
   },
   "迁移校验失败：目标文件数量或总大小与原资产库不一致。": {

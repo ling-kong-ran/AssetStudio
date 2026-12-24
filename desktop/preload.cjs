@@ -8,17 +8,11 @@ const onWorkflowOpen=fn=>{
   if(workflowTarget){const value=workflowTarget;workflowTarget=null;queueMicrotask(()=>fn(value));}
   let live=true;return ()=>{if(live){live=false;workflowListeners--;off();}};
 };
-const automationState=()=>ipcRenderer.invoke('studio:automationState');
 contextBridge.exposeInMainWorld('assetStudio',{
   request:(request)=>ipcRenderer.invoke('studio:request',request),
   openProvider:kind=>ipcRenderer.invoke('studio:openProvider',kind),
   getProviderSession:kind=>ipcRenderer.invoke('studio:providerSession',kind),
   clearProviderSession:kind=>ipcRenderer.invoke('studio:clearProviderSession',kind),
-  automateProvider:options=>ipcRenderer.invoke('studio:automateProvider',options),
-  cancelAutomation:jobId=>ipcRenderer.invoke('studio:cancelAutomation',jobId),
-  automationState,
-  getAutomationState:async()=>(await automationState()).at(-1) ?? null,
-  onAutomationProgress:fn=>listen('studio:automation-progress',fn),
   chooseProject:(target)=>ipcRenderer.invoke('studio:project',target),
   chooseEditorExe:(target)=>ipcRenderer.invoke('studio:editorExe',target),
   openLicenceTerms:()=>ipcRenderer.invoke('studio:openLicenceTerms'),
