@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from motion_designs import design, from_clip
 
-from core_daemon import motion_library, production, vfx_model
+from core_daemon import motion_engine, motion_library, motion_mocap, production, vfx_model
 from core_daemon.motion_design import make
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, STANDARD, Motion, read_clip, write_clip
@@ -281,16 +281,38 @@ def test_the_movement_in_a_video_becomes_a_clip(runtime, store, model, tmp_path,
     assert list(kept["clips"]) == ["video1"] and "assetId" in kept["clips"]["video1"]
 
 
-def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch):
+@pytest.mark.parametrize("why", [motion_engine.InsufficientPoseError("no person in it", {}), motion_mocap.NotSetUp("no person in it", backend="gvhmr")],
+                         ids=["no person", "nothing to read it with"])
+def test_a_video_without_a_readable_person_is_still_a_reference_and_said_so(runtime, store, model, tmp_path, monkeypatch, why):
     path = staged(store, "clip.mp4", film(tmp_path))
-
-    def read(*args, **options):
-        raise production.ProductionError("no person in it")
-
-    monkeypatch.setattr(production, "import_video_motion", read)
+    monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *args, **options: (_ for _ in ()).throw(why))
     model.answers = [leaning()]
     run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     delivered(store, run)
     assert "video1" not in model.task(0)["clips"] and "REFERENCE at 0 s" in model.task(0)["pictures"]
     assert any("no person in it" in note for note in run["output"]["digest"]["notices"])
     assert set(state_of(runtime, run)) <= set(steps.DesignState.__annotations__)
+
+
+@pytest.mark.parametrize("why", [motion_mocap.MocapBackendError("it broke down", backend="gvhmr", status_code=502), MemoryError("it broke down")],
+                         ids=["the program", "anything else"])
+def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch, why):
+    """The step fails, and going on reads the video once more."""
+    path, tries = staged(store, "clip.mp4", film(tmp_path)), []
+
+    def read(*args, **options):
+        tries.append(1)
+        if len(tries) == 1:
+            raise why
+        return motion_library.load_preset_glb_bytes("punch_jab")
+
+    monkeypatch.setattr(motion_engine, "video_motion_glb", read)
+    monkeypatch.setattr(motion_engine.motion_quality, "quality_summary", lambda data: {})
+    model.answers = [from_clip("video1", 0.6)]
+    run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
+    assert run["status"] == "failed" and run["error"] and not model.questions
+    runtime.recover(run["run_id"])
+    end = time.monotonic() + 60
+    while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < end:
+        time.sleep(0.05)
+    assert "assetId" in make.of_asset(store, delivered(store, run)["id"])["clips"]["video1"] and len(tries) == 2

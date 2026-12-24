@@ -12,7 +12,6 @@ import io
 import json
 import math
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +21,7 @@ from .. import installed_browser
 from ..i18n import tr
 from ..presets import store as preset_store
 from ..store import Problem, default_root
+from ..workflow import procs
 
 VERSION = 2  # part of every name: raise it when the same numbers would give another picture
 CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
@@ -31,7 +31,8 @@ RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
 KEEP = 2_000_000_000  # bytes of recordings on disk; the ones used longest ago go first
-PATIENCE = 600_000  # milliseconds for one simulation
+PATIENCE = 600  # seconds for one simulation
+ANSWER = 60  # seconds to start a browser and look for a graphics card
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
 
 _known: dict[str, dict] = {}
@@ -114,7 +115,7 @@ def png(name: str) -> bytes:
         return ours.read_bytes()
     path = folder() / f"{name}.png"
     if not path.is_file():
-        with _running:
+        with procs.turn(_running):
             if not path.is_file():
                 run = _known[name]
                 keep(name, pictures(run, simulate(run)))
@@ -188,18 +189,12 @@ def at_sides(name: str) -> float:
 def obstacle(again: bool = False) -> Problem | None:
     """What keeps this computer from simulating, None when nothing does. The answer about its graphics card takes the start
     of a browser and is kept. `again` asks anew after a no: the user may have put right what was missing."""
-    from .stage import computing
-
-    def look():
-        with computing(20_000) as page:
-            return page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED)
-
-    with _asking:
+    with procs.turn(_asking):
         if again and _card and _card[0]:
             _card.clear()
         if not _card:
             try:
-                _card.append(_browser(look))
+                _card.append(_computed(lambda page: page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED), ANSWER))
             except Problem as exc:  # a browser that did not start may do so the next time
                 return exc
         return _refused(_card[0]) if _card[0] else None
@@ -215,11 +210,12 @@ def _refused(reason: str) -> Problem:
     return Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=reason[:200]), code="VFX_GAS_NO_CARD")
 
 
-def _browser(work):
-    """The answer of `work`, which starts a browser. Playwright wants a thread that nothing else of it runs on."""
+def _computed(work, seconds: float):
+    """`stage.computing`, whose failures say what did not work."""
+    from . import stage
+
     try:
-        with ThreadPoolExecutor(1) as pool:
-            return pool.submit(work).result()
+        return stage.computing(work, seconds)
     except Exception as exc:
         reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, installed_browser.BrowserMissing) else str(exc).splitlines()[0][:200]
         raise Problem(502, tr("气体模拟没有完成：{reason}", reason=reason), code="VFX_GAS") from exc
@@ -237,7 +233,7 @@ def missing(names) -> list[str]:
 
 def simulate(run: dict) -> list[np.ndarray]:
     """Every picture of the run from the page's gas solver. Needs a graphics card the browser may compute on."""
-    from .stage import ORIGIN, computing
+    from .stage import ORIGIN
 
     x, y, z = run["grid"]
     physics = run["physics"]
@@ -248,12 +244,11 @@ def simulate(run: dict) -> list[np.ndarray]:
         got[number] = np.frombuffer(route.request.post_data_buffer, "<u2").reshape(z, y, x)
         route.fulfill(status=204, body="")
 
-    def work():
-        with computing(PATIENCE) as page:
-            page.route(ORIGIN + "/picture/*", picture)
-            return page.evaluate("job => StudioReview.simulate(job)", {**run, "emulated": EMULATED})
+    def work(page):
+        page.route(ORIGIN + "/picture/*", picture)
+        return page.evaluate("job => StudioReview.simulate(job)", {**run, "emulated": EMULATED})
 
-    said = _browser(work)
+    said = _computed(work, PATIENCE)
     if said["noCard"]:
         raise _refused(said["noCard"])
     return [got[i] for i in range(physics["frames"] + physics["overlap"])]

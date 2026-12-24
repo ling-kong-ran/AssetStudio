@@ -3255,5 +3255,8 @@
   "接下来由 {label} 来做": "{label} takes over from here",
   "有附件已经不在了，请重新添加": "An attachment is no longer there. Please add it again",
   "由 {label} 来画图": "{label} is drawing the picture",
-  "超过 {seconds} 秒没有画完": "it was not finished after {seconds} seconds"
+  "超过 {seconds} 秒没有画完": "it was not finished after {seconds} seconds",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg did not finish: {reason}",
+  "画面渲染组件没有构建成功：{reason}": "The component that draws the pictures could not be built: {reason}",
+  "超过 {seconds} 秒没有完成": "not finished after {seconds} seconds"
 }

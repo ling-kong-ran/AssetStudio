@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
 
+from .types import Cancelled
+
 logger = logging.getLogger(__name__)
 
 _CREATION_TOLERANCE_S = 0.5
@@ -48,6 +50,28 @@ def stop_event() -> threading.Event | None:
     """Set once the run this is called for was stopped. None outside of a run."""
     binding = _binding.get()
     return binding.stop if binding else None
+
+
+def stopped() -> bool:
+    stop = stop_event()
+    return stop is not None and stop.is_set()
+
+
+def check_stop() -> None:
+    """Raises `Cancelled` once the run this is called for was stopped, for long work below a step. Nothing outside of a run."""
+    if stopped():
+        raise Cancelled()
+
+
+@contextlib.contextmanager
+def turn(lock: Any) -> Iterator[None]:
+    """Holds a lock that somebody else may hold for minutes. A stop ends the waiting."""
+    while not lock.acquire(timeout=0.5):
+        check_stop()
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def log(text: str) -> None:

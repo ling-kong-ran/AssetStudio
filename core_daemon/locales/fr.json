@@ -3371,5 +3371,8 @@
   "接下来由 {label} 来做": "{label} prend la suite",
   "有附件已经不在了，请重新添加": "Une pièce jointe n'existe plus. Ajoutez-la de nouveau",
   "由 {label} 来画图": "{label} dessine l'image",
-  "超过 {seconds} 秒没有画完": "ce n'était pas fini après {seconds} secondes"
+  "超过 {seconds} 秒没有画完": "ce n'était pas fini après {seconds} secondes",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg ne s'est pas terminé : {reason}",
+  "画面渲染组件没有构建成功：{reason}": "Le composant qui dessine les images n'a pas pu être construit : {reason}",
+  "超过 {seconds} 秒没有完成": "pas terminé après {seconds} secondes"
 }

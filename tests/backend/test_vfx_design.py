@@ -57,7 +57,7 @@ def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(m
         for card in ("", "no adapter"):
             monkeypatch.setattr(gas, "_card", [card])
             model = Model(answer(graph))
-            monkeypatch.setattr(gas, "_browser", lambda look, card=card: card)
+            monkeypatch.setattr(gas, "_computed", lambda work, seconds, card=card: card)
             out[card], asked[card] = design.plan(None, "anything", invoke=model), model.questions
             out[card]["warned"] = design.unsimulated(out[card]["graph"])
         assert asked[""] == asked["no adapter"] and '"simulated"' in asked[""][0], "the model is asked the same"

@@ -3024,5 +3024,8 @@
   "接下来由 {label} 来做": "接下來由 {label} 來做",
   "有附件已经不在了，请重新添加": "有附件已經不在了，請重新加入",
   "由 {label} 来画图": "由 {label} 來畫圖",
-  "超过 {seconds} 秒没有画完": "超過 {seconds} 秒沒有畫完"
+  "超过 {seconds} 秒没有画完": "超過 {seconds} 秒沒有畫完",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg 沒有執行完：{reason}",
+  "画面渲染组件没有构建成功：{reason}": "畫面算繪元件沒有建置成功：{reason}",
+  "超过 {seconds} 秒没有完成": "超過 {seconds} 秒沒有完成"
 }

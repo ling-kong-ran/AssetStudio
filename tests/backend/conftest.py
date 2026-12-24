@@ -44,14 +44,14 @@ except ImportError:
 @pytest.fixture(scope="session")
 def page_browser():
     """Skips where the pages of the app cannot be drawn: no Edge or Chrome, or no Node to build them."""
-    from core_daemon import headless
+    from core_daemon import headless, installed_browser
     from core_daemon.store import Problem
 
     try:
         headless.which()
         for page in headless.PAGES:
             headless.script(page)
-    except Problem as exc:
+    except (Problem, installed_browser.BrowserMissing) as exc:
         pytest.skip(str(exc))
 
 

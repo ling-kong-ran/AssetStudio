@@ -8,12 +8,11 @@ from __future__ import annotations
 import base64
 import json
 import re
-import subprocess
 import sys
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .. import headless, installed_browser
@@ -79,24 +78,18 @@ def _answer(files: dict[str, tuple[bytes, str]]):
     return route
 
 
-@contextmanager
-def computing(patience: int):
-    """The page in a browser of its own that may compute on the graphics card, for one piece of work of the calling
-    thread. The memory of the card is free again afterwards. `patience` is in milliseconds."""
-    from playwright.sync_api import sync_playwright
+def computing(work: Callable[[Any], Any], seconds: float):
+    """What `work(page)` returns, with the page in a browser of its own that may compute on the graphics card. The memory of the
+    card is free again afterwards, also when `seconds` have passed (TimeoutError) or the run was stopped."""
+    built, browser = script(), headless.Browser("vfx-gas", launching=COMPUTE, rest=0)
 
-    built = script()
-    with sync_playwright() as driver:
-        browser = driver.chromium.launch(**headless.which(), timeout=40000, **COMPUTE)
+    def run():
         try:
-            page = browser.new_context(service_workers="block", accept_downloads=False).new_page()
-            page.set_default_timeout(patience)
-            page.route("**/*", _answer({}))
-            page.goto(ORIGIN + "/")
-            page.add_script_tag(path=str(built))
-            yield page
+            return work(browser.page(_answer({}), built))
         finally:
             browser.close()
+
+    return browser.call(run, seconds)
 
 
 PAGES = {"vfx": "StudioReview", "scene": "ScenePage"}  # what the scripts of headless.py call themselves
@@ -137,11 +130,7 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
         built = headless.script(page_name)
 
         def connect():
-            context = _viewport.context()
-            context.route("**/*", _answer(files))
-            page = context.new_page()
-            page.goto(ORIGIN + "/")
-            page.add_script_tag(path=str(built))
+            page = _viewport.page(_answer(files), built)
             try:
                 ask(page, f"async i=>{{window.view=await {PAGES[page_name]}.{start}(i)}}", opening)
             except BrowserError as exc:
@@ -150,14 +139,14 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
                 _viewport.software = True
                 _viewport.close()
                 return connect()
-            return context, page
+            return page
 
         def close():
             with suppress(Exception):
                 page.evaluate("()=>window.view.dispose()")
-            context.close()
+            page.context.close()
 
-        context, page = _viewport.call(connect)
+        page = _viewport.call(connect)
 
         def run(operation):
             check_cancelled()
@@ -168,7 +157,7 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
         finally:
             with suppress(Exception):
                 _viewport.call(close)
-    except (BrowserError, installed_browser.BrowserMissing, subprocess.SubprocessError, OSError) as exc:
+    except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         reason = str(exc).splitlines()[0][:180]
         raise Problem(503, tr("画面没有渲染出来：{reason}", reason=reason), code="VFX_RENDER") from exc
     finally:

@@ -4,7 +4,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import subprocess
 import wave
 import zipfile
 
@@ -175,6 +174,6 @@ def test_ogg_needs_no_program_of_the_computer_and_says_when_nothing_writes_it(st
         library.encoded(store, entry["id"], "ogg")
     assert (missing.value.status, missing.value.code) == (501, "SFX_NO_OGG")
     monkeypatch.setattr(files, "ffmpeg_path", lambda: "ffmpeg")
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 1, b"", b"libvorbis error"))
+    monkeypatch.setattr(files.run_program, "run", lambda *a, **k: (1, b"", b"libvorbis error", False))
     with pytest.raises(Problem, match="libvorbis error"):
         library.encoded(store, entry["id"], "ogg")

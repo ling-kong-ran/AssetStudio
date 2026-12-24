@@ -3295,5 +3295,8 @@
   "接下来由 {label} 来做": "Buradan sonrasını {label} yapacak",
   "有附件已经不在了，请重新添加": "Eklerden biri artık yok. Lütfen yeniden ekleyin",
   "由 {label} 来画图": "Görseli {label} çiziyor",
-  "超过 {seconds} 秒没有画完": "{seconds} saniyede bitmedi"
+  "超过 {seconds} 秒没有画完": "{seconds} saniyede bitmedi",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg sonuna kadar çalışmadı: {reason}",
+  "画面渲染组件没有构建成功：{reason}": "Görüntüleri çizen bileşen derlenemedi: {reason}",
+  "超过 {seconds} 秒没有完成": "{seconds} saniyede tamamlanmadı"
 }
