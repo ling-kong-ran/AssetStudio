@@ -118,7 +118,7 @@ def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store
 def test_a_channel_that_is_switched_off_draws_nothing(store):
     channels.configure_ai_provider(store, "own", enabled=False, api_key="sk-test", capability="image", protocol="openai_image", name="Own",
                                   base_url="https://own.example.invalid/v1", model="painter")
-    assert channels.get_active_image_config(store) is None and not channels.is_image_generation_configured(store)
+    assert channels.get_active_image_config(store) is None
     channels.configure_ai_provider(store, "own", enabled=True)
     assert channels.get_active_image_config(store)["id"] == "own"
 

@@ -194,10 +194,6 @@ def compute_entitlements(plan: str, *, credit_discount: float | None = None) -> 
         "planPresets": is_commercial,
         "creditDiscount": discount,
         "cloudDropDiscount": discount,
-        "canUseCredits": True,
-        "byokUnlimited": True,
-        "aiDrawerFree": True,
-        "agentModelingFree": True,
         "isPaid": is_commercial,
     }
 

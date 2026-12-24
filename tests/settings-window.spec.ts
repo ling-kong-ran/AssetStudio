@@ -164,10 +164,6 @@ test("高风险操作使用行内确认且不弹出浏览器确认框（MCP 令�
     unlockedDrops: [],
     unlockedVfx: [],
     entitlements: {
-      byokUnlimited: true,
-      aiDrawerFree: true,
-      agentModelingFree: true,
-      canUseCredits: true,
       commercial: true,
       planPresets: true,
       cloudDropDiscount: 0.8,

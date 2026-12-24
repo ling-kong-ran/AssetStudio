@@ -200,12 +200,6 @@ export default function ModelStudio({
     activeCliLabel?: string | null;
     componentImageAvailable?: boolean;
     componentImageModel?: string | null;
-    imageGeneration?: {
-      configured: boolean;
-      source?: "byok" | "none";
-      byokConfigured?: boolean;
-      providerName?: string;
-    };
   } | null>(null);
   const startingWorkflow = useRef(false);
   const quickRefInputRef = useRef<HTMLInputElement | null>(null);
@@ -263,7 +257,6 @@ export default function ModelStudio({
         activeCliLabel?: string | null;
             componentImageAvailable?: boolean;
         componentImageModel?: string | null;
-        imageGeneration?: { configured: boolean };
       }>("/production/agent-model/capabilities")
         .then((res) => {
           if (alive) setAgentCaps(res);

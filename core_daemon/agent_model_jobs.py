@@ -468,30 +468,17 @@ def _which_cli(name: str) -> str | None:
     return agent_cli._which_cli(name)
 
 
-def _image_generation_info(store: Store) -> dict[str, Any]:
-    from .ai import channels
-
-    if hasattr(channels, "get_image_generation_info"):
-        return dict(channels.get_image_generation_info(store))
-    if hasattr(channels, "is_image_generation_configured"):
-        return {"configured": bool(channels.is_image_generation_configured(store))}
-    return {"configured": False, "source": "none"}
-
-
-def _image_generation_configured(store: Store) -> bool:
-    return bool(_image_generation_info(store).get("configured"))
-
-
 def capabilities(store: Store) -> dict[str, Any]:
+    from .ai import channels
     from .component_sheets import resolve_image_backend
 
     cli_caps = agent_cli.list_cli_capabilities(store, which_fn=_which_cli)
     image_error: str | None = None
     try:
-        image_info = _image_generation_info(store)
+        image_info = channels.get_image_generation_info(store)
     except Problem as exc:
         image_error = str(exc)
-        image_info = {"configured": False, "source": "error", "reason": image_error}
+        image_info = {"configured": False, "reason": image_error}
     img_backend = None
     if image_error is None:
         try:
@@ -1090,11 +1077,13 @@ def start_job(
         if not has_img:
             raise Problem(422, tr("请上传一张完整概念图或整机四视图"))
     if not has_img:
+        from .ai import channels
+
         raise Problem(
             422,
             tr("需要一张四视图才能评分。请上传四视图。"),
             code="NEEDS_SHEET",
-            extra={"inputKind": "text", "imageGeneration": {"configured": _image_generation_configured(store)}},
+            extra={"inputKind": "text", "imageGeneration": channels.get_image_generation_info(store)},
         )
 
     # Decode or read reference image to a staging path inside a new job dir; clean up if rejected

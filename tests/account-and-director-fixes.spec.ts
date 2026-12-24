@@ -16,10 +16,6 @@ function baseStatus(signedIn: boolean, plan = "free", credits = 0) {
     unlockedDrops: [],
     unlockedVfx: [],
     entitlements: {
-      byokUnlimited: true,
-      aiDrawerFree: true,
-      agentModelingFree: true,
-      canUseCredits: true,
       commercial: isPaid,
       planPresets: isPaid,
       cloudDropDiscount: isPaid ? 0.8 : 1.0,

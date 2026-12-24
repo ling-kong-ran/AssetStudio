@@ -46,10 +46,6 @@ export interface CommercialStatus {
   credits: number;
   unlockedDrops: string[];
   entitlements: {
-    byokUnlimited: boolean;
-    aiDrawerFree: boolean;
-    agentModelingFree?: boolean;
-    canUseCredits: boolean;
     commercial: boolean;
     planPresets?: boolean;
     cloudDropDiscount: number;

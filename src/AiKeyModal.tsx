@@ -65,7 +65,6 @@ export interface AiProviderItem {
 }
 
 export interface AiKeysResponse {
-  byokUnlimited: boolean;
   activeLlm: string | null;
   groups: AiCapabilityGroup[];
   templates: AiChannelTemplate[];

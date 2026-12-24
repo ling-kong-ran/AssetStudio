@@ -343,10 +343,6 @@ def _keys_file(store: Store | None) -> Path:
     return root / "ai_keys.json"
 
 
-def _default_capability_modes() -> dict[str, str]:
-    return {cap: "byok" for cap in VALID_CAPABILITIES}
-
-
 def _read_raw(store: Store | None) -> dict[str, Any]:
     path = _keys_file(store)
     if not path.is_file():
@@ -492,7 +488,6 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 break
 
     return {
-        "byokUnlimited": True,
         "activeLlm": active_llm,
         "groups": list(CAPABILITY_GROUPS),
         "templates": list(CHANNEL_TEMPLATES),
@@ -855,19 +850,7 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
     }
 
 
-def is_image_generation_configured(store: Store | None) -> bool:
-    """True when a user-configured image API key or image MCP extension is ready."""
-    return get_active_image_config(store) is not None
-
-
 def get_image_generation_info(store: Store | None) -> dict[str, Any]:
-    byok_cfg = get_active_image_config(store)
-    if byok_cfg and byok_cfg.get("protocol")=="google_flow":
-        return {"configured":True,"source":"google_flow","byokConfigured":False,"providerName":"Google Flow"}
-    active_source = "byok" if byok_cfg is not None else "none"
-    return {
-        "configured": byok_cfg is not None,
-        "source": active_source,
-        "byokConfigured": byok_cfg is not None,
-        "providerName": byok_cfg["name"] if byok_cfg else "",
-    }
+    """Whether a channel that draws pictures is ready (Google Flow, an API key or an image MCP), and its name."""
+    cfg = get_active_image_config(store)
+    return {"configured": cfg is not None, "providerName": cfg["name"] if cfg else ""}

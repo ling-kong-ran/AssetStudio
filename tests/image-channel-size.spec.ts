@@ -16,7 +16,7 @@ async function openChannels(page: Page, locale: string) {
   const saved: Record<string, unknown>[] = [];
   const providers = [channel("talk", "dialogue", "Talk", "talker"), channel("paint", "image", "Paint", "painter-2")];
   const answer = () => ({
-    byokUnlimited: true, activeLlm: "talk", groups: [], templates: [], providers,
+    activeLlm: "talk", groups: [], templates: [], providers,
     imageSizes: ["1024x1024", "2048x2048", "4096x4096"],
   });
   await page.addInitScript((loc) => {
