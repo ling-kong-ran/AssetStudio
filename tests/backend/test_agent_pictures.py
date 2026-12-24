@@ -1,0 +1,186 @@
+"""Pictures drawn by the agent program the person selected (core_daemon/ai/agent_pictures.py). The programs are stand-ins; no
+test asks a real one."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from core_daemon import agent_cli, media
+from core_daemon.ai import agent_pictures, channels
+from core_daemon.store import Problem, Store
+
+SESSION = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+STREAMS = {  # how each kind of program says which session it is and what it answered
+    "antigravity": lambda said: [{"event": "init", "conversation_id": SESSION}, {"event": "result", "result": {"status": "OK", "response": said}}],
+    "claude": lambda said: [{"type": "result", "subtype": "success", "session_id": SESSION, "result": said}],
+    "codex": lambda said: [{"type": "thread.started", "thread_id": SESSION},
+                           {"type": "item.completed", "item": {"type": "agent_message", "text": said}}, {"type": "turn.completed"}],
+}
+EVERY = [spec["id"] for spec in agent_cli.BUILTIN_CLI_SPECS] + ["custom"]
+
+
+def png(shade=90, size=(64, 48)):
+    data = io.BytesIO()
+    Image.new("RGB", size, (shade, 0, 0)).save(data, "PNG")
+    return data.getvalue()
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _s, _p=None: None)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "codex" / "generated_images").mkdir(parents=True)
+    (tmp_path / "home" / ".gemini" / "antigravity-cli" / "brain").mkdir(parents=True)
+    return Store(tmp_path / "library")
+
+
+@pytest.fixture
+def program(store, tmp_path, monkeypatch, agent_draws):
+    """`program(cli, code, said)`: from now on `cli` is selected and runs the Python `code` before it answers `said`.
+    Returns the list of its starts: the arguments and what it read from its input."""
+    script, log = tmp_path / "program.py", tmp_path / "starts.jsonl"
+    log.write_text("", encoding="utf-8")
+    monkeypatch.setattr(agent_cli, "wrap_executable", lambda exe, args: [sys.executable, str(script), *args])
+
+    def select(cli, code="", said=""):
+        monkeypatch.setattr(agent_cli, "resolve_cli", lambda _s, asked=None: (asked or cli, "program"))
+        spoken = [json.dumps(event) for event in STREAMS[cli](said)] if cli in STREAMS else [said]
+        script.write_text(f"""import json, os, pathlib, sys, time
+read = sys.stdin.read()
+with open({str(log)!r}, "a", encoding="utf-8") as log:
+    log.write(json.dumps({{"args": sys.argv[1:], "read": read, "folder": os.getcwd()}}) + "\\n")
+{code}
+for line in {spoken!r}:
+    print(line, flush=True)
+""", encoding="utf-8")
+        return lambda: [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    return select
+
+
+def leaves(name="picture.png", data=None):
+    return f"path = pathlib.Path({str(name)!r}); path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes({data or png()!r})"
+
+
+@pytest.mark.parametrize("cli", EVERY)
+def test_whichever_program_is_selected_is_asked_and_its_picture_counts(store, program, cli):
+    starts = program(cli, leaves(), '{"picture": "picture.png"}')
+    assert media.image_route(store) == "agent"
+    drawn = media.configured_image(store, "a crate \"with\" 100% oak & <iron>")
+    assert drawn["imageBytes"] == png() and drawn["source"] == "agent" and drawn["channelName"] == agent_cli.active_cli_label(store, cli)
+    (start,) = starts()
+    asked = start["read"] + " ".join(start["args"])
+    assert json.dumps("a crate \"with\" 100% oak & <iron>") in asked and not os.path.exists(start["folder"])
+
+
+@pytest.mark.parametrize("cli, place", [("codex", "codex/generated_images"), ("antigravity", "home/.gemini/antigravity-cli/brain")])
+def test_a_picture_that_the_program_keeps_in_its_own_folder_is_found_by_its_session(store, program, tmp_path, cli, place):
+    other = tmp_path / place / "another-session" / "drawn.png"
+    other.parent.mkdir()
+    program(cli, leaves(other, png(10)) + "\n" + leaves(tmp_path / place / SESSION / "drawn.png"), "The picture is saved.")
+    assert media.configured_image(store, "a crate")["imageBytes"] == png()
+
+
+@pytest.mark.parametrize("cli", ["claude", "antigravity", "gemini", "cursor"])
+def test_one_that_cannot_draw_is_quoted_and_asked_again_by_the_next_try(store, program, cli):
+    starts = program(cli, "", '{"problem": "I have no tool that makes pictures."}')
+    for number in (1, 2):
+        with pytest.raises(Problem, match="I have no tool that makes pictures.") as err:
+            media.configured_image(store, "a crate")
+        assert err.value.code == agent_pictures.NOT_DRAWN and "AI 渠道" in str(err.value) and len(starts()) == number
+
+
+@pytest.mark.parametrize("code, said, reason", [
+    ("", "", "没有说明原因"),
+    ("", "Here is a crate, drawn with words.", "drawn with words"),
+    ("", '{"picture": "picture.png"}', "没有留下新的图片文件"),
+    (leaves(data=b"not a picture"), '{"picture": "picture.png"}', "没有留下新的图片文件"),
+    (leaves() + "\nos.utime('picture.png', (1, 1))", '{"picture": "picture.png"}', "没有留下新的图片文件"),
+    (leaves() + "\n" + leaves("second.png"), "Two for you.", "2 张图"),
+    ("pathlib.Path('picture.png').write_bytes(next(pathlib.Path('references').iterdir()).read_bytes())", '{"picture": "picture.png"}', "参考图原样"),
+    (leaves(), '{"problem": "the quota is used up"}', "the quota is used up"),
+    ("sys.exit(3)", "", "exit 3"),
+])
+def test_nothing_else_is_taken_for_the_picture(store, program, tmp_path, code, said, reason):
+    reference = tmp_path / "reference.png"
+    reference.write_bytes(png(200))
+    program("claude", code, said)
+    with pytest.raises(Problem, match=reason) as err:
+        media.configured_image(store, "a crate", [reference])
+    assert err.value.code == agent_pictures.NOT_DRAWN
+
+
+def test_references_reach_the_program_in_their_order(store, program, tmp_path):
+    references = []
+    for number, shade in enumerate((10, 20)):
+        references.append(tmp_path / f"{'ba'[number]}.png")
+        references[-1].write_bytes(png(shade))
+    seen = tmp_path / "seen.json"
+    look = (f"pathlib.Path({str(seen)!r}).write_text(json.dumps([p.read_bytes().hex() for p in sorted(pathlib.Path('references').iterdir())]))\n"
+            + leaves())
+    starts = program("codex", look, "done")
+    assert media.configured_image(store, "the same crate, open", references)["imageBytes"] == png()
+    assert json.loads(seen.read_text()) == [png(10).hex(), png(20).hex()]
+    args = starts()[0]["args"]
+    assert [os.path.basename(args[i + 1]) for i, arg in enumerate(args) if arg == "-i"] == ["1.png", "2.png"]
+
+
+class Run(SimpleNamespace):
+    def check_cancelled(self):
+        if self.cancel.is_set():
+            raise Problem(409, "stopped", code="STOPPED")
+
+
+def test_a_stopped_run_ends_the_program_and_a_slow_one_ends_by_itself(store, program, monkeypatch):
+    program("antigravity", "time.sleep(60)")
+    run = Run(cancel=threading.Event(), log=lambda text: None, spend=lambda kind, amount: None)
+    threading.Timer(1.0, run.cancel.set).start()
+    began = time.monotonic()
+    with pytest.raises(Problem) as err:
+        agent_pictures.picture(store, "a crate", ctx=run)
+    assert err.value.code == "STOPPED" and time.monotonic() - began < 30
+    monkeypatch.setattr(agent_pictures, "TIMEOUT_S", 1.0)
+    with pytest.raises(Problem, match="没有画完") as err:
+        agent_pictures.picture(store, "a crate")
+    assert err.value.status == 504
+
+
+def test_the_run_hears_who_draws_and_what_it_used(store, program):
+    program("claude", leaves() + "\nprint(json.dumps({'type': 'assistant', 'message': {'content': [], 'usage': {'input_tokens': 5, 'output_tokens': 2}}}))")
+    said, spent = [], []
+    run = Run(cancel=threading.Event(), log=said.append, spend=lambda *used: spent.append(used))
+    agent_pictures.picture(store, "a crate", ctx=run)
+    assert "Claude Code" in said[0] and spent == [("tokens", 7)]
+
+
+@pytest.mark.parametrize("cli", [spec["id"] for spec in agent_cli.BUILTIN_CLI_SPECS if agent_cli.cli_sandbox(spec["id"]) == "restricted"])
+def test_it_runs_with_what_the_person_installed_and_allowed_in_it(tmp_path, cli):
+    """The other sessions switch plugins off or permissions around; a picture tool may be one of those plugins."""
+    cmd = " ".join(agent_cli.build_picture_command(cli, "program", "draw", tmp_path, [])[0])
+    for switch in ("--settings", "--setting-sources", "--strict-mcp-config", "--ignore-user-config", "--disable", "--allowed-mcp-server-names",
+                   "--deny-tool", "--disallowedTools", "skip-permissions", "bypass", "danger", "yolo"):
+        assert switch not in cmd
+    assert not list(tmp_path.iterdir())
+
+
+def test_without_a_program_that_may_start_nobody_draws(store, monkeypatch, agent_draws):
+    for code in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
+        def refuse(*_, code=code):
+            raise Problem(422, "no", code=code)
+
+        monkeypatch.setattr(agent_cli, "resolve_cli", refuse)
+        assert media.image_route(store) == "default"
+        with pytest.raises(Problem) as err:
+            media.configured_image(store, "a crate")
+        assert err.value.code == "MEDIA_SOURCE"

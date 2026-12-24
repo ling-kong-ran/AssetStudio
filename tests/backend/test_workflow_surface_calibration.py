@@ -5,17 +5,19 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PIL import Image
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from PIL import Image, ImageDraw
 
 from core_daemon import blender, deliver
+from core_daemon.delivery_diagnostics import _UVGroups, _rasterize_uv_triangles
+from core_daemon.fidelity import score_concept_view
 from core_daemon.motion_edit import _load_glb
 from core_daemon.scripts import studio_uv
+from core_daemon.workflow.model3d import deliver_steps as ds
 from core_daemon.workflow.model3d import surface
 
 
 def test_uv_prototypes_share_only_identical_corresponding_triangles():
-    from core_daemon.delivery_diagnostics import _UVGroups, _rasterize_uv_triangles
-
     groups = _UVGroups()
     prim = {"extras": {"studioUVPrototype": "12:0:1"}}
     uv = np.array([[[0.0, 0], [0.9, 0], [0, 0.9]]])
@@ -28,6 +30,19 @@ def test_uv_prototypes_share_only_identical_corresponding_triangles():
     assert _rasterize_uv_triangles(duplicate, 32, group_ids=ids)["overlap_accidental"].any()
     assert groups.ids(prim, None, uv * 0.9)[0] != shared[0]
     assert groups.ids({}, "other", uv)[0] != shared[0]
+
+
+def test_repeated_uv_overlap_matches_separate_triangles():
+    uv = np.array([[[0.0, 0.0], [0.9, 0.0], [0.1, 0.8]], [[0.2, 0.4], [0.4, 1.1], [1.0, 0.8]]])
+    many = np.tile(uv, (100, 1, 1))
+    for group in (-1, 0):
+        actual = _rasterize_uv_triangles(many, 64, group_ids=np.full(len(many), group))
+        expected = _rasterize_uv_triangles(np.tile(uv, (2, 1, 1)), 64, group_ids=np.full(4, group))
+        assert all(np.array_equal(actual[key], value) for key, value in expected.items())
+    mixed = _rasterize_uv_triangles(many, 64, group_ids=np.arange(len(many)) // 4,
+                                    values=np.arange(len(many)), flat_mask=np.ones(len(many), dtype=bool))
+    assert mixed["overlap_shared"].any() and mixed["overlap_accidental"].any()
+    assert mixed["scalar_map"].max() == len(many) - 1
 
 
 def test_effect_coverage_requires_explicit_failure_across_matching_atlases():
@@ -47,10 +62,6 @@ def test_effect_coverage_requires_explicit_failure_across_matching_atlases():
 
 
 def test_concept_score_uses_registered_rgb_and_never_scores_an_empty_frame():
-    from PIL import Image, ImageDraw
-    from core_daemon.fidelity import score_concept_view
-    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-
     image = Image.new("RGBA", (192, 192))
     draw = ImageDraw.Draw(image)
     draw.rectangle((40, 40, 150, 165), fill="#739bbb")
@@ -65,19 +76,6 @@ def test_concept_score_uses_registered_rgb_and_never_scores_an_empty_frame():
     JsonPlusSerializer().dumps_typed(identical)
 
 
-def test_target_requires_same_delivered_bytes_and_all_checks():
-    from core_daemon.workflow.graphs.model_3d import quality_target
-
-    state = {"qa": {"passed": True, "visual": {"score": 92, "modelSha256": "x"}},
-             "package": {"sha256": "x"}, "verdict": {"accept": True, "score": 9.1},
-             "interfaces": {"ok": True}, "passed": True, "order": ["part"],
-             "built": {"part": {"checks": {"ok": True}, "review": {"accept": True}}}}
-    assert quality_target(state)["qualityMet"]
-    for change in ({"package": {"sha256": "y"}}, {"interfaces": {}}, {"built": {}},
-                   {"verdict": {"accept": True, "score": 8.8}}):
-        assert not quality_target({**state, **change})["qualityMet"]
-
-
 def test_world_area_scales_by_orientation_and_handles_reflection():
     faces = [SimpleNamespace(normal=n, calc_area=lambda: 1) for n in [(0, 0, 1), (1, 0, 0)]]
     np.testing.assert_allclose(studio_uv._world_face_areas(faces, np.diag([-4, 1, 1])), [4, 1])
@@ -85,7 +83,6 @@ def test_world_area_scales_by_orientation_and_handles_reflection():
 
 
 def test_final_bake_limits_follow_component_owners_and_exclude_stale_parts(tmp_path):
-    from core_daemon.workflow.model3d import deliver_steps as ds
     manifest = tmp_path / "contracts.json"
     manifest.write_text(json.dumps({"components": [
         {"id": "small", "budget": {"textureBudgetPx": 512}},

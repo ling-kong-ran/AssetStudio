@@ -67,7 +67,7 @@ def local_state(store: Any, skill_id: str) -> dict[str, Any]:
 
 
 def _chapters(files: list[str]) -> list[str]:
-    return sorted(Path(name).stem for name in files if name not in ("SKILL.md", "INDEX.md"))
+    return sorted(Path(name).stem for name in files if name != "SKILL.md")
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -168,39 +168,15 @@ def read_skill_layered(
     `files_in_effect` gives a whole skill by the same rule."""
     from . import skill_store
 
-    raw_name = str(name or "").strip()
-    raw_ch = str(chapter or "").strip() if chapter is not None else ""
-    if not raw_name or "\\" in raw_name or ".." in raw_name or "\\" in raw_ch or ".." in raw_ch:
-        raise Problem(404, f"Skill not found: {name!r}")
-
-    if "/" in raw_name:
-        if raw_ch or raw_name.count("/") > 1:
-            raise Problem(404, f"Skill not found: {name!r}")
-        raw_name, raw_ch = raw_name.split("/", 1)
-
-    key = raw_name[:-3] if raw_name.lower().endswith(".md") else raw_name
-    ch = raw_ch[:-3] if raw_ch.lower().endswith(".md") else raw_ch
-
-    canon: str
-    skill_id: str
-    chapter_id: str
-
-    if not ch and key.upper() == "INDEX":
-        canon, skill_id, chapter_id = "INDEX", "assetstudio-modeling", "INDEX"
-    elif shipped(key) is not None:
-        skill_id = key
-        if not ch or ch.upper() == "SKILL":
-            canon, chapter_id = key, "SKILL"
-        elif ch.upper() == "INDEX":
-            canon, chapter_id = f"{key}/INDEX", "INDEX"
-        elif _NAME_RE.fullmatch(ch):
-            canon, chapter_id = f"{key}/{ch}", ch
-        else:
-            raise Problem(404, f"Skill not found: {name!r}/{chapter!r}")
-    elif not ch and _NAME_RE.fullmatch(key):  # a chapter of the modelling skill by its own name
-        canon, skill_id, chapter_id = key, "assetstudio-modeling", key
-    else:
-        raise Problem(404, f"Skill not found: {name!r}")
+    path = str(name or "")
+    if chapter is not None:
+        path = f"{path}/{chapter}"
+    skill_id, slash, chapter_id = path.partition("/")
+    if slash and chapter_id == "SKILL":
+        slash, chapter_id = "", ""
+    if not _NAME_RE.fullmatch(skill_id) or (slash and not _NAME_RE.fullmatch(chapter_id)) or shipped(skill_id) is None:
+        raise Problem(404, f"Skill not found: {path!r}")
+    canon, chapter_id = (path, chapter_id) if slash else (skill_id, "SKILL")
 
     base_text, version, source, override_used = _resolve_chapter_base(
         skill_id,
@@ -249,19 +225,20 @@ def split_ref(ref: str) -> tuple[str, str, str]:
 def _part(text: str, section: str) -> str:
     """What a step gets of a chapter: the section, or the whole chapter without one. Empty when it is not there."""
     if not section:
-        return text.strip()
+        return parse_frontmatter(text)[1].strip()
     found = re.search(rf"(?ms)^## {re.escape(section)}[ \t]*\n(.+?)(?=^## |\Z)", text)
     return found[1].strip() if found else ""
 
 
-def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
-    """The text a reference points at, in the version this store uses. An installed or locally changed version can lack
-    a newer chapter or section: the workflow stops then, since the step would work without its instructions."""
+def read_ref(store: Any, ref: str, project_id: str | None) -> dict[str, Any]:
+    """The text a reference points at, in the version this store uses and with the notes learned locally. An installed or
+    locally changed version can lack a newer chapter or section: what needs it stops then, since it would work without its
+    instructions."""
     from . import skill_store
 
     skill, chapter, section = split_ref(ref)
     try:
-        layer = read_skill_layered(skill, chapter, store=store, include_lessons=False)
+        layer = read_skill_layered(skill, chapter or None, store=store, include_lessons=False)
     except Problem as exc:
         if exc.status != 404:
             raise
@@ -271,9 +248,22 @@ def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
     if not body:
         raise Problem(409, tr(
             "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。",
-            skill=skill, version=layer["version"], part=ref.partition("/")[2]), code="SKILL_SECTION_MISSING")
-    return {**{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")},
-            "sha256": hashlib.sha256(body.encode()).hexdigest(), "content": body, "delivery": "inline"}
+            skill=skill, version=layer["version"], part=ref.partition("/")[2] or "SKILL"), code="SKILL_SECTION_MISSING")
+    lessons = skill_store.applicable_lessons_for_chapter(store, layer["skill"], layer["chapter"], project_id=project_id, record_delivery=True)
+    text = "\n".join([body, skill_store.format_lessons_section(lessons)]) if lessons else body
+    return {**{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")}, "lessonIds": [row["id"] for row in lessons],
+            "sha256": hashlib.sha256(text.encode()).hexdigest(), "content": text,
+            **({} if chapter else {"chapters": _chapter_titles(store, skill)})}
+
+
+def _chapter_titles(store: Any, skill: str) -> dict[str, str]:
+    """The other chapters of a skill: reference -> its heading."""
+    row = next(s for s in list_skills(store=store) if s["name"] == skill)
+    out = {}
+    for name in row["chapters"]:
+        text = read_skill_layered(skill, name, store=store, include_lessons=False)["baseContent"]
+        out[f"{skill}/{name}"] = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), name)
+    return out
 
 
 def lacking_parts(skill: str, chapters: dict[str, str]) -> list[str]:
@@ -287,27 +277,35 @@ def lacking_parts(skill: str, chapters: dict[str, str]) -> list[str]:
                   if at == skill and chapter and not _part(chapters.get(chapter, ""), section))
 
 
-def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], work_dir: Path) -> str:
-    """The skill text a step declares. The first step that asks pins the texts of all steps of its workflow (`every`)
-    together in the run's folder, so one run never mixes two versions of a skill, and one that is missing stops the run
-    before its first model call."""
-    wanted = [ref for ref in refs if split_ref(ref)[1]]
-    if not wanted:
-        return ""
-    base = (Path(store.root) / "workflow_runs").resolve()
-    folder = work_dir.resolve()
-    if not folder.is_relative_to(base) or len(folder.relative_to(base).parts) < 4:
-        raise ValueError(f"{work_dir} is not the folder of a workflow step")
-    manifest = base / folder.relative_to(base).parts[0] / ".workflow-skills.json"
+def pinned(store: Any, refs: tuple[str, ...], every: tuple[str, ...], run_dir: Path, *, project_id: str | None) -> dict[str, dict[str, Any]]:
+    """The entries (`read_ref`) of `refs` as this run has them. The first step that asks pins those that any step of its
+    workflow declares (`every`) in the run's folder, so the steps of a run never mix two versions of a skill, and a text
+    that is missing stops the run before its first model call."""
+    manifest = run_dir / ".workflow-skills.json"
     with _GUIDANCE_LOCK:
         snapshot = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
-        missing = [ref for ref in dict.fromkeys((*every, *wanted)) if split_ref(ref)[1] and ref not in snapshot]
+        missing = [ref for ref in dict.fromkeys((*every, *refs)) if ref not in snapshot]
         if missing:
-            snapshot.update({ref: _pinned_text(store, ref) for ref in missing})
+            snapshot.update({ref: read_ref(store, ref, project_id) for ref in missing})
+            run_dir.mkdir(parents=True, exist_ok=True)
             temp = manifest.with_suffix(".tmp")
             temp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
             temp.replace(manifest)
-    return "\n\n".join(snapshot[ref]["content"] for ref in wanted)
+    return {ref: snapshot[ref] for ref in refs}
+
+
+def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], run_dir: Path, *, project_id: str | None) -> str:
+    """The skill text a step declares, as pinned for its run: a whole skill (its SKILL.md and the names of its other
+    chapters), a chapter or a section."""
+    if not refs:
+        return ""
+    entries = pinned(store, refs, every, run_dir, project_id=project_id)
+    more = {ref: title for entry in entries.values() for ref, title in (entry.get("chapters") or {}).items() if ref not in refs}
+    texts = [entry["content"] for entry in entries.values()]
+    if more:
+        texts.append("\n".join(['Further chapters, for when the work needs them (studio_info(action="skill", params={"name": "..."})):',
+                                *(f"- {ref}: {title}" for ref, title in more.items())]))
+    return "\n\n".join(texts)
 
 
 def read_skill(
@@ -424,14 +422,7 @@ def resolve_stage_chapter(
     data = res.get("data") if isinstance(res, dict) and isinstance(res.get("data"), dict) else {}
     c = ctx or {}
 
-    if tool == "studio_info":
-        if action in ("overview", "status", "ai_providers", "providers", "request_review"):
-            return "assetstudio-project-brief"
-        return None
-
     if tool == "assets":
-        if action in ("list", "import_glb"):
-            return "assetstudio-game-delivery"
         if action in ("publish", "deliveries"):
             return "assetstudio-game-delivery/engine-import"
         return None
@@ -439,6 +430,8 @@ def resolve_stage_chapter(
     if tool == "model_3d":
         if action == "blender_build":
             return "assetstudio-modeling/geometry-and-forms"
+        if action == "refine":
+            return "assetstudio-modeling/edit-model"
         if action == "concept_check":
             return "assetstudio-concept-drafts/rules-and-redraw"
         if action == "concept_draft":
@@ -511,11 +504,12 @@ def resolve_stage_chapter(
                 return "assetstudio-modeling/score-and-iterate"
             if op == "deliver":
                 return "assetstudio-game-delivery/engine-import"
-            return "assetstudio-modeling/blockout-to-form"
         return None
 
     if tool == "motion":
-        if action in ("list_presets", "generate_preset", "keyframe_build", "import_mocap", "extract_video"):
+        if action in ("contract", "check", "design"):
+            return "assetstudio-motion/design"
+        if action in ("list_presets", "generate_preset", "import_mocap", "extract_video"):
             return "assetstudio-motion"
         if action in ("retarget", "apply_hand_pose", "propose_rig", "bind_rig", "get_rig_map", "update_rig_map", "diagnose_rig", "repair_rig"):
             return "assetstudio-motion/retarget-and-rig"
@@ -536,23 +530,23 @@ def resolve_stage_chapter(
         return None
 
     if tool == "sfx":
-        if action in ("status", "list_classes", "synthesize"):
+        if action in ("contract", "render", "save"):
+            return "assetstudio-sfx/design"
+        if action in ("list", "get", "import", "export"):
             return "assetstudio-sfx"
-        if action in ("auto_foley", "import_audio", "master_audio"):
-            return "assetstudio-sfx/layering-and-foley"
         return None
 
     if tool == "ui":
-        if action in ("state", "list_projects", "create_project", "list_templates", "apply_template", "append_template", "list_themes", "apply_theme"):
+        if action == "format":
+            return "assetstudio-ui/design"
+        if action in ("projects", "create_project", "open_example", "add_example", "get", "edit", "add_file", "draw", "measure", "export"):
             return "assetstudio-ui"
-        if action in ("get_tree", "set_tokens", "batch_design", "capture", "export"):
-            return "assetstudio-ui/batch-and-export"
         return None
 
     if tool == "scene":
         if action in ("compose", "list_saved", "get_saved", "save", "load"):
             return "assetstudio-scene"
-        if action in ("add_actor", "add_audio", "bind_vfx_socket", "bind_vfx_points", "seek_timeline", "capture_viewport", "set_environment", "set_camera", "ai_frame_edit", "export_bundle"):
+        if action in ("add_actor", "add_audio", "deal_sounds", "bind_vfx_socket", "bind_vfx_points", "seek_timeline", "capture_viewport", "format", "set_shots", "check_shots", "ai_frame_edit", "apply_patches", "export_bundle"):
             return "assetstudio-scene/direct-and-export"
         return None
 
@@ -563,7 +557,7 @@ def resolve_stage_chapter(
             scope = c.get("scope") or note.get("scope") or (notes[0].get("scope") if notes and isinstance(notes[0], dict) else None)
             if scope == "vfx":
                 return "assetstudio-vfx/design"
-            return "assetstudio-scene/direct-and-export"
+            return "assetstudio-scene/frame-notes"
         return None
 
     return None
@@ -724,6 +718,19 @@ class SkillDeliveryTracker:
                     warnings.append(f"skill attachment failed for {tool}.{action}: {type(exc).__name__}: {exc}")
             return None, False, "session:default"
 
+    def _outcome(self, res: dict[str, Any], job_key: str, skill: str, **found: Any) -> None:
+        """Keep how a job went, for the statistics of the skill it used."""
+        from . import skill_store
+
+        if self._store is None:
+            return
+        try:
+            skill_store.record_outcome(self._store, job_key=job_key, skill=skill, **found)
+        except Exception as exc:
+            warnings = res.setdefault("warnings", [])
+            if isinstance(warnings, list):
+                warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
+
     def _attach(
         self,
         tool: str,
@@ -750,18 +757,8 @@ class SkillDeliveryTracker:
             found = (extract_error_recovery(stable, message, store=self._store)
                      or extract_error_recovery(err_code, message, store=self._store))
             chapter = resolve_stage_chapter(tool, action, res, ctx=ctx)
-            if self._store is not None and err_code:
-                try:
-                    skill_store.record_outcome(
-                        self._store,
-                        job_key=scope_key,
-                        skill=(chapter or "unattributed").split("/")[0],
-                        error_codes=[err_code],
-                    )
-                except Exception as exc:
-                    warnings = res.setdefault("warnings", [])
-                    if isinstance(warnings, list):
-                        warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
+            if err_code:
+                self._outcome(res, scope_key, (chapter or "unattributed").split("/")[0], error_codes=[err_code])
             if not found:
                 return None, False, scope_key
             ref, text = found
@@ -770,14 +767,15 @@ class SkillDeliveryTracker:
             return ref, inlined, scope_key
 
         ref = resolve_stage_chapter(tool, action, res, ctx=ctx)
+        declared = (ctx or {}).get("declared")
+        if ref and declared is not None and (ref in declared or ref.split("/")[0] not in declared):
+            # A workflow step's agent has what the step declares in its instructions already; of a skill declared as a
+            # whole the other chapters come with the calls they are about.
+            self._outcome(res, scope_key, ref.split("/")[0], **signals)
+            return None, False, scope_key
         if not ref:
-            if self._store is not None and signals:
-                try:
-                    skill_store.record_outcome(self._store, job_key=scope_key, skill="assetstudio-project-brief", **signals)
-                except Exception as exc:
-                    warnings = res.setdefault("warnings", [])
-                    if isinstance(warnings, list):
-                        warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
+            if signals:
+                self._outcome(res, scope_key, "unattributed", **signals)
             return None, False, scope_key
 
         try:
@@ -808,20 +806,6 @@ class SkillDeliveryTracker:
         else:
             res["skill"] = {"name": canon, "inlined": False}
 
-        if self._store is not None:
-            try:
-                skill_store.record_outcome(
-                    self._store,
-                    job_key=scope_key,
-                    skill=layer["skill"],
-                    skill_version=layer["version"],
-                    override_used=layer["overrideUsed"],
-                    chapters=[canon],
-                    lesson_ids=layer["lessonIds"] if inlined else [],
-                    **signals,
-                )
-            except Exception as exc:
-                warnings = res.setdefault("warnings", [])
-                if isinstance(warnings, list):
-                    warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
+        self._outcome(res, scope_key, layer["skill"], skill_version=layer["version"], override_used=layer["overrideUsed"],
+                      chapters=[canon], lesson_ids=layer["lessonIds"] if inlined else [], **signals)
         return canon, inlined, scope_key

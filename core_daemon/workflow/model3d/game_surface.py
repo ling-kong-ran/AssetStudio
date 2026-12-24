@@ -299,7 +299,7 @@ def _effective_changed_set(state: dict[str, Any], changed_prototypes: set[str] |
 
 
 @master_source.preserved
-def low_uv(state, *, changed_prototypes: set[str] | None = None, previous_outputs: dict[str, Any] | None = None):
+def low_uv(state):
     from .deliver_steps import _effective_budget, _mesh_pivots, _verify_mesh_pair
 
     ctx = gates.context()
@@ -310,9 +310,9 @@ def low_uv(state, *, changed_prototypes: set[str] | None = None, previous_output
     limit = _effective_budget(state)
     folder = ctx.new_dir()
     meshes = _prototype_meshes(game)
-    prev = previous_outputs if previous_outputs is not None else (state.get("lowUV") or {})
+    prev = state.get("lowUV") or {}
     prev_protos = prev.get("prototypes") or {}
-    changed_set = _effective_changed_set(state, changed_prototypes, prev_protos)
+    changed_set = _effective_changed_set(state, None, prev_protos)
 
     rows: dict[str, dict[str, Any]] = {}
     reused_glbs: dict[str, Path] = {}
@@ -493,7 +493,6 @@ def project(
     high_path,
     *,
     changed_prototypes: set[str] | None = None,
-    previous_outputs: dict[str, Any] | None = None,
 ):
     game = game_mesh.load_game(state)
     master = master_source.load_recipe(state["master"], high_path)
@@ -507,7 +506,7 @@ def project(
     levels = material_source.base_levels(state["master"], game, ctx.check_cancelled, ctx=ctx)
     reduced = {}
 
-    prev = previous_outputs if previous_outputs is not None else (state.get("baked") or {})
+    prev = state.get("baked") or {}
     prev_protos = prev.get("prototypes") or {}
     changed_set = _effective_changed_set(state, changed_prototypes, prev_protos)
 
@@ -575,7 +574,7 @@ def project(
 
 
 @master_source.preserved
-def paint(state, *, changed_prototypes: set[str] | None = None, previous_outputs: dict[str, Any] | None = None):
+def paint(state):
     from .deliver_steps import _mesh_pivots, _verify_mesh_pair
 
     ctx = gates.context()
@@ -595,9 +594,8 @@ def paint(state, *, changed_prototypes: set[str] | None = None, previous_outputs
     bindings: dict[str, int] = {}
     pages: dict[str, Any] = {}
 
-    prev = previous_outputs if previous_outputs is not None else baked
-    prev_painted = prev.get("paintedPrototypes") or {}
-    changed_set = _effective_changed_set(state, changed_prototypes, prev_painted)
+    prev_painted = baked.get("paintedPrototypes") or {}
+    changed_set = _effective_changed_set(state, None, prev_painted)
 
     reused_glbs: dict[str, Path] = {}
     reused_ids: list[str] = []

@@ -10,7 +10,6 @@ Design principles:
 from __future__ import annotations
 
 import asyncio
-import base64
 from collections import deque
 import contextvars
 import json
@@ -30,13 +29,15 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import (
-    agent_skills, blender, frame_notes, live_turns, mcp_scopes, mcp_workflows, provider_login, scenes, sfx_engine,
-    turn_work, ui_vector, vfx_library, vfx_textures,
+    agent_skills, blender, frame_notes, live_turns, mcp_scopes, mcp_workflows, provider_login, scenes, turn_work, ui_vector,
+    vfx_library, vfx_textures,
 )
 from .i18n import use_locale
 from .presets import library
 from .publish import bridge_scripts
-from .store import Problem, Store
+from .sound_design import library as sound_library
+from .store import MOTION_CATEGORIES, Problem, Store
+from .ui_design import files as ui_files, look as ui_look, measure as ui_measure, operations as ui_operations, schema as ui_schema
 
 
 SCHEMA_VERSION = "1"
@@ -248,18 +249,18 @@ def _sanitize_shots_list(raw_shots: Any) -> list[dict[str, Any]]:
 
 # Commands of the app window that change the open workspace (src/commandBus.ts); the others only read, look or move.
 WORKSPACE_EDITS = frozenset({
-    "scene.new", "scene.load", "scene.rename", "scene.restore", "scene.environment", "scene.camera",
+    "scene.new", "scene.load", "scene.rename", "scene.update", "shots.set",
     "history.undo", "history.redo", "history.branch", "history.checkout", "history.replay",
     "vfx.create", "vfx.layer.set", "vfx.texture", "item.add", "item.update", "item.remove", "item.duplicate",
-    "actor.add", "actor.update", "actor.remove", "audio.add", "audio.update", "audio.remove",
-    "audioCue.merge", "audioCue.remove", "audioCue.clear", "audioCue.fill", "audioCue.applyPlan",
+    "actor.add", "actor.update", "actor.remove", "audio.add", "audio.update", "audio.remove", "audio.attach", "audio.deal",
+    "audioCue.merge", "audioCue.update", "audioCue.remove", "audioCue.clear", "audioCue.fill",
 })
 
 
 def workspace_of(command: dict[str, Any]) -> str:
     """Which of the app's two workspaces a command goes to, by the rule of the app window (src/App.tsx)."""
     kind = str(command["type"])
-    staged = kind.startswith(("actor.", "audio.")) or kind in {"scene.load", "scene.environment", "scene.camera"}
+    staged = kind.startswith(("actor.", "audio.", "audioCue.")) or kind in {"scene.load", "scene.update", "shots.set"}
     return "scene" if staged or command.get("target") == "scene" else "vfx"
 
 
@@ -320,15 +321,16 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "task_complete"): "完成 Agent 建模交付",
     ("model_3d", "task_fail"): "标记 Agent 建模失败",
     ("motion", "generate_preset"): "生成角色动作预设",
-    ("motion", "keyframe_build"): "自主 K 帧生成骨骼动作",
+    ("motion", "design"): "设计动作",
     ("motion", "retarget"): "重定向 52 骨角色动作",
     ("vfx", "plan"): "AI 规划特效层次",
     ("vfx", "add_to_scene"): "添加实时特效到画布",
-    ("sfx", "synthesize"): "合成 4 层游戏音效",
-    ("ui", "batch_design"): "构建游戏矢量 UI 画板",
-    ("ui", "export"): "导出游戏引擎 UI 代码",
+    ("sfx", "save"): "把声音方案存入音效库",
+    ("ui", "edit"): "修改界面画板",
+    ("ui", "export"): "导出界面",
     ("scene", "add_actor"): "向场景导演台添加角色/模型",
     ("scene", "save"): "保存统一场景时间轴",
+    ("scene", "deal_sounds"): "给场景排声音",
     ("studio_info", "set_view"): "切换工作区视图",
     ("studio_info", "skill"): "读取内置建模方法技能文档",
     ("studio_info", "skill_lesson"): "记录本地技能经验笔记",
@@ -1112,12 +1114,11 @@ def _summarize_audio(rec: dict[str, Any], detail: str) -> dict[str, Any]:
         "category": rec.get("category"),
         "durationSec": rec.get("durationSec"),
         "url": rec.get("url"),
-        "soundClass": rec.get("soundClass") or None,
-        "engine": rec.get("engine"),
+        "loop": rec.get("loop") or None,
+        "designed": rec.get("designed") or None,
+        "group": rec.get("group") or None,
         "source": rec.get("source"),
         "projectId": rec.get("projectId"),
-        "gatePass": (rec.get("gate") or {}).get("pass"),
-        "gateFailures": [f.get("code") for f in (rec.get("gate") or {}).get("failures") or []] or None,
         "warnings": rec.get("warnings") or None,
         "prompt": (rec.get("prompt") or "")[:120],
     }
@@ -1130,7 +1131,7 @@ def _summarize_motion_preset(rec: dict[str, Any], detail: str) -> dict[str, Any]
     return {
         "id": rec.get("id"),
         "name": rec.get("name"),
-        "category": rec.get("category"),
+        "category": rec.get("motionCategory"),
         "durationSec": rec.get("duration"),
         "loop": bool(rec.get("loop")),
         "tags": (rec.get("tags") or [])[:5],
@@ -1288,8 +1289,8 @@ def create_compact_mcp(
     _READ_ONLY_ACTIONS = {
         "overview", "status", "editor_updates", "providers", "ai_providers", "workspace_state",
         "command_status", "list", "get", "history", "list_presets",
-        "task_get", "list_library", "list_saved", "get_saved",
-        "list_projects", "get_state", "list_templates", "list_icons", "wait_open",
+        "task_get", "list_saved", "get_saved",
+        "list_projects", "get_state", "wait_open", "format", "projects", "draw", "measure",
         "reference_check", "fidelity_score", "concept_status", "reference_parts", "reference_outline",
     }
 
@@ -1297,6 +1298,14 @@ def create_compact_mcp(
         from .agent_files import workflow_work_dir
         folder = workflow_work_dir(store)
         return bool(folder and folder.parent.parent.name == "shape")
+
+    def _declared_skills(turn_id: str) -> list[str] | None:
+        """The skills of the workflow step whose agent makes this call; None for every other caller."""
+        from .agent_files import workflow_work_dir
+        if workflow_work_dir(store):
+            return []  # a design step asks one question, with everything it needs in it
+        turn = live_turns.get(turn_id, store=store) if turn_id else None
+        return (turn or {}).get("meta", {}).get("skills")
 
     def _run_blender(script: str, args: list[Any], **options: Any) -> str:
         """`blender.run` for an agent, which reads English whatever the language of the app."""
@@ -1364,8 +1373,8 @@ def create_compact_mcp(
                     res = await res
             elapsed = (time.monotonic() - t0) * 1000.0
             ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
-            sref, sinlined, sjob = ((None, False, "") if _shape_worker() else
-                                    skill_tracker.attach(tool_name, action, res, cinfo, ctx=skill_ctx))
+            sref, sinlined, sjob = skill_tracker.attach(
+                tool_name, action, res, cinfo, ctx={**(skill_ctx or {}), "declared": _declared_skills(turn_id)})
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             err_msg = None
@@ -1525,60 +1534,40 @@ def create_compact_mcp(
 
     @server.resource("assetstudio://guide")
     def resource_guide() -> str:
-        """Concise guide to AssetStudio's MCP domain tools and end-to-end pipelines."""
+        """Where to start for each kind of work."""
         from . import concept_guide
         return (
-            "# AssetStudio MCP Guide (11 Domain Tools)\n\n"
-            "Networking: by default the service binds to 127.0.0.1 only (on Windows this avoids a firewall prompt on first start). "
-            "Remote MCP is off by default; when switched on in MCP Hub, a separate /mcp-only listener binds to Tailscale (and optional LAN) addresses with header Bearer token auth, and on Windows the firewall prompt appears only when remote access is switched on.\n\n"
-            "Single concept: " + concept_guide.WORKFLOW_ADVICE + " See assetstudio://concept-guide and assetstudio://single-concept. "
-            "Multipart default: model_3d(action='component_views',params={'ref_image_path':'C:/art/concept.png','target_length':1.5}) or ref_4view_path; target_length is the object's longest side in metres. Whole turnaround: model_3d(action='create_asset',params={'reference':'C:/art/concept.png','quality':'balanced'}). "
-            "Inspect sourceViews and read assetstudio://component-views. Use your vision to name functional components before any geometry. "
-            "Choose assemblies from the actual structure and reuse requirements. Use mirror_of for identical symmetric parts and preserve_nodes for separate pivots within a group. "
-            "Supply each part's label, description, details list and placement. Generate an isolated 2x2 sheet per unique component via AssetStudio's configured image extension (API key or custom Image MCP) or pass your own image tool's output via sheet_path. "
-            "Submit per-view and per-detail findings via component_views before build_game_asset with params.component_set_id. "
-            "Never treat colour clusters, a crop or splits of the whole mesh as finished component drawings.\n"
-            "For a single indivisible concept use model_3d(action='concept_views', params={'ref_image_path':'C:/art/concept.png','material_plan':{'metallic':0.8,'roughness':0.4}}): "
-            "metallic and roughness (0..1) are your reading of the concept's surface and are required. "
-            "The configured image model redraws the concept as front, right and top views (the views are its inference). Without an image channel the call is refused: tell the user to set one up in AI Channels. "
-            "Optional params.category (small_prop, medium_prop, large_prop, character, vehicle or architecture) with params.platform ('pc' or 'mobile') checks the result against that triangle budget. "
-            "Poll concept_status with job_id=data.id. At review, show the user viewPaths, conceptWarnings, and measured parts. "
-            "Only after user approval call concept_approve with job_id and optional params.replacements (view names to local paths). "
-            "A failed job is run again with concept_views and its job_id, once the cause in data.error is dealt with. Completed jobs contain assetId and path.\n"
-            "Game package: model_3d(action='build_game_asset', params={'ref_4view_path':'C:/art/sheet.png','budget':8000,'max_passes':3}). "
-            "Also accepts views or existing static GLB by asset_id/source_glb_path. Optional category, platform=pc|mobile for triangle budget. "
-            "Automatic passes try geometric separation and per-component pivots. Inspect components and structure. Use method=part_hull to require separated solids from orthographic views. "
-            "For flat translation-only named meshes engineBundlePath includes three GLBs and Unity/UE assembly scripts. "
-            "Returns best LOD0 from up to three comparisons, masterPath, bundlePath, diagnostic renders and reportPath. Unknown scores are null. "
-            "Offline: model_3d(action='reconstruct', params={'ref_4view_path':'C:/art/sheet.png','target_length':1.5,'material_plan':{'metallic':0.8,'roughness':0.4}}) "
-            "or params.views with front/right/top file paths. Sheet layout: iso, top / front, right. "
-            "Auto tries paired parts on supported symmetric hard-surface shapes. Check audit.method and audit.delivery for final projections, texture coverage and pivots. "
-            "Recheck any GLB with model_3d(action='delivery_audit', asset_id=id, params={'ref_4view_path':sheet,'expected_parts':5}). "
-            "For custom parts, assign local origins and set preserve_parts=true in blender_build or blender_session bake_export. Only source_glb_path preserves original bytes. "
-            "Then scene(action='compose', params={'assetIds':[id], 'audioIds':[], 'vfxIds':[], 'target':'godot'}) "
-            "creates a new scene and engine bundle without a viewport. Omit target for save only.\n\n"
-            "1. `studio_info`: overview, status, editor_updates, providers, ai_providers, set_view, workspace_state, workspace_command, command_status\n"
-            "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal), deliveries (versions of a model already in a Godot/Unity/Unreal project)\n"
-            "3. `model_3d`: list_presets, generate_builtin, generate_variant, inspect, refine, task_get/start/update/complete/fail, "
-            "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
-            "   Model and motion presets come from the account's cloud catalogue. list_presets shows access "
-            "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
-            "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, propose_rig, bind_rig, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
-            "5. `character_assembly`: list, save, delete, bake\n"
-            "6. `vfx`: list_presets, contract, check, plan, add_to_scene, update_item, unlock_preset, generate_texture, set_texture\n"
-            "vfx(plan) designs from a brief and optional reference pictures with the configured model; with params.graph and "
-            "params.revision it changes that design. To write a design yourself get the format with contract and check it with "
-            "check. Pass the returned spec unchanged to add_to_scene. Read assetstudio-vfx/design first.\n"
-            "7. `sfx`: status, list_classes, list_library, synthesize (by sound class or description; recipes and sample layering, mastered and gated), auto_foley (cue plan; unfilled cues marked), import_audio, master_audio, delete_audio\n"
-            "8. `scene`: list_saved, get_saved, save, load, delete, add_actor, add_audio, bind_vfx_socket, bind_vfx_points, seek_timeline, capture_viewport, set_environment, set_camera, ai_frame_edit, export_bundle\n"
-            "9. `frame_notes`: list, add, update_progress, delete, wait_open (supports scope='vfx'|'scene')\n"
-            "10. `ui`: state, create_project, batch_design, export\n\n"
-            "4-view agent modeling workflow: 1) model_3d(task_get) (or task_start) to claim task, budgets, and initial skills (`INDEX.md` + `read-and-split.md`). "
-            "2) Start a single concept with create_asset and follow nextHint. For isolated component sheets use component_views. reference_check, reference_parts and reference_outline provide measurements only. "
-            "3) blender_session(op='voxel_carve', sdf_smooth_sigma=0) for overall hull, then build clean parts with extrude_outline / revolve_outline / loft_sections / intersect_outlines / hull_section / envelope_check / exec. "
-            "4) blender_session(op='fit_iso_camera') ONCE, then iterate up to 10 rounds via op='audit_diff' + task_update (construction views are recorded automatically in construction.json; overallScore scores only held-out iso view; pass when iso >= 90 and orthoGeometry >= min(90, ceiling - 2)). "
-            "5) blender_session(op='deliver') for budget-checked quad LOD0, LOD1-LOD3, colliders, engine texture packing, multi-format export + re-import verification, then task_complete. Read skills via `assetstudio://skills/<name>` or `studio_info(action='skill', params={'name': '<name>'})`.\n"
-            "Typical pipeline: model_3d -> motion(retarget) -> character_assembly(bake) -> vfx(plan/add_to_scene) -> sfx(synthesize/auto_foley) -> scene(add_actor/add_audio/bind_vfx_socket/capture_viewport/export_bundle).\n"
+            "# AssetStudio MCP guide\n\n"
+            "Every tool takes `action` and answers {ok, data, nextHint | error}. Follow nextHint. How each workshop works is in its "
+            "skill: studio_info(action='skill') lists them, studio_info(action='skill', params={'name': 'assetstudio-motion'}) or "
+            "assetstudio://skills/<name> reads one. A tool's answer brings the chapter for its stage the first time.\n\n"
+            "## Projects\n"
+            "studio_info(action='overview') returns the active project with its brief, target engine and platform. Lists show the active "
+            "project; pass project='all' for every project.\n\n"
+            "## A 3D model\n"
+            "- " + concept_guide.WORKFLOW_ADVICE + " See assetstudio://concept-guide.\n"
+            "- One indivisible object: model_3d(action='create_asset', params={'reference': 'C:/art/concept.png', 'quality': 'balanced'}), "
+            "then asset_views, asset_preview and asset_deliver. See assetstudio://single-concept.\n"
+            "- An object of several parts: model_3d(action='component_views', params={'ref_image_path': 'C:/art/concept.png', 'target_length': 1.5}) "
+            "plans the parts and draws an isolated sheet of each; target_length is the object's longest side in metres. Review the sheets, "
+            "then build_game_asset with params.component_set_id. See assetstudio://component-views.\n"
+            "- A quick shape from views: model_3d(action='concept_views', params={'ref_image_path': 'C:/art/concept.png', 'material_plan': {'metallic': 0.8, 'roughness': 0.4}}) "
+            "draws front, right and top views from a concept. Poll concept_status, show viewPaths to the user and call concept_approve only when "
+            "they agree. model_3d(action='reconstruct', params={'ref_4view_path': 'C:/art/sheet.png', 'target_length': 1.5, 'material_plan': {'metallic': 0.8, 'roughness': 0.4}}) "
+            "works without a network. metallic and roughness (0..1) are your reading of the surface.\n"
+            "- A 4-view task: model_3d(action='task_get') claims it; blender_session builds, compares and delivers.\n"
+            "- A finished model: refine changes it, joints lets its parts move, delivery_audit checks it, assets(action='publish') puts it into "
+            "an engine project.\n\n"
+            "## Motion, effects, sound, interface, scene\n"
+            "- motion: contract, check and design make a motion; propose_rig and bind_rig give a model a skeleton; retarget puts a motion on it; "
+            "character_assembly(action='bake') packs a character with its motions.\n"
+            "- vfx: plan designs an effect from a brief, add_to_scene places it.\n"
+            "- sfx: contract, render and save make a sound from a design, get gives the design of one to change.\n"
+            "- ui: format says how a document is written, create_project and edit make a screen, draw and measure show what it looks like and what is wrong, export writes it.\n"
+            "- scene: compose builds a scene without the app window; deal_sounds places the sounds that its actors and effects ask for; the other actions work in the open window; export_bundle writes one project "
+            "or bundle for Godot, Unity or Unreal.\n\n"
+            "Presets come from the account's catalogue. One that is refused with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED or "
+            "OFFLINE_NOT_CACHED stays closed: tell the user and do not try again.\n"
         )
 
     def _read_skill_recorded(skill_name: str, chapter: str | None = None, *, job_hint: str | None = None, source_tool: str = "resource") -> tuple[str, str, str, str]:
@@ -1590,7 +1579,7 @@ def create_compact_mcp(
 
     @server.resource("assetstudio://skills/{name}")
     def resource_modeling_skill(name: str) -> str:
-        """Read a built-in AssetStudio skill or legacy modeling chapter by name (e.g. assetstudio-modeling, assetstudio-vfx, materials)."""
+        """Read a built-in AssetStudio skill by name (e.g. assetstudio-modeling, assetstudio-vfx)."""
         _, _, _, content = _read_skill_recorded(name)
         return content
 
@@ -1623,12 +1612,11 @@ def create_compact_mcp(
             "builtinModelPresets": len(library.rows("model")),
             "builtinMotionPresets": len(library.rows("motion")),
             "vfxPresets": len(library.rows("vfx")),
-            "sfxSoundClasses": len(sfx_engine.list_sound_classes()["classes"]),
-            "archivedAudioClips": len(sfx_engine.list_audio(store)),
+            "sfxPresets": len(library.rows("sfx")),
+            "archivedAudioClips": sound_library.count(store),
             "savedAssemblies": len(assemblies.list_assemblies(store)),
             "savedScenes": len(scenes.list_scenes(store)),
             "openFrameNotes": len(frame_notes.list_notes(store, status="open")),
-            "sfxEngine": sfx_engine.get_sfx_engine_status(store),
         }
         return json.dumps(summary, ensure_ascii=False, indent=2)
 
@@ -1685,7 +1673,7 @@ def create_compact_mcp(
         """Inspect studio runtime state, active project brief, AI channels, and built-in skills, or coordinate the live desktop UI.
         Use at session start to read the project brief/target engine, check installed editors or AI channels, load skills, or show a user review card. Do not use to create or edit 3D, motion, VFX, SFX, UI, or scene assets; use their workshop tools instead.
         Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (the Tripo/Meshy websites and whether the user is signed in), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
-        Skill: assetstudio-project-brief."""
+        """
         async def _run():
             if action == "overview":
                 from . import assemblies, projects
@@ -1723,18 +1711,17 @@ def create_compact_mcp(
                         ],
                         "counts": {
                             "assets": len(store.list_assets()),
-                            "audio": len(sfx_engine.list_audio(store)),
+                            "audio": sound_library.count(store),
                             "scenes": len(scenes.list_scenes(store)),
                             "assemblies": len(assemblies.list_assemblies(store)),
                             "modelPresets": len(library.rows("model")),
                             "motionPresets": len(library.rows("motion")),
                             "vfxPresets": len(library.rows("vfx")),
-                            "sfxSoundClasses": len(sfx_engine.list_sound_classes()["classes"]),
-                            "uiTemplates": len(ui_vector.UI_TEMPLATES),
+                            "sfxPresets": len(library.rows("sfx")),
+                            "uiExamples": len(ui_vector.examples()),
                         },
-                        "sfxEngine": sfx_engine.get_sfx_engine_status(store),
                     },
-                    next_hint="Use assets(action='list'), sfx(action='list_classes'), or scene(action='list_saved') to browse.",
+                    next_hint="Use assets(action='list'), sfx(action='list'), or scene(action='list_saved') to browse.",
                 )
             if action == "status":
                 from .production import get_production_status
@@ -2310,9 +2297,7 @@ def create_compact_mcp(
                 tid = str(p.get("task_id") or job_id or "").strip()
                 if not tid:
                     raise Problem(422, "Provide params.task_id")
-                raw_inc = p.get("include_skills")
-                inc_skills = _as_bool(raw_inc, True) if raw_inc is not None else None
-                res = await asyncio.to_thread(_amj.task_get, store, tid, include_skills=inc_skills)
+                res = await asyncio.to_thread(_amj.task_get, store, tid)
                 return _ok(
                     "model_3d",
                     action,
@@ -3214,7 +3199,7 @@ def create_compact_mcp(
                         store,
                         out_glb_p,
                         source="mcp",
-                        parent_id=None,
+                        parent_id=asset_id,
                         operation={"kind": "blender_session_export", "sessionId": sid, "aoBaked": bool(meta.get("aoBaked")),
                                    **({"workflowIntermediate": True} if workflow_work_dir(store) else {})},
                         name=out_name,
@@ -3325,13 +3310,17 @@ def create_compact_mcp(
                                 if not resolved_base_glb:
                                     return None
                                 from .blueprint_vision import _validate_forward_axis
-                                if p.get("target_length") is None:
+                                from .delivery_audit import longest_side
+                                if p.get("target_length") is not None:
+                                    target_len_b = _as_float(p["target_length"], 0.0, "target_length", lo=0.05, hi=500.0)
+                                    lengths = {"targetLength": target_len_b, "exportLength": target_len_b}
+                                elif op == "init":  # opened as it is: without an exportLength the export has the model's own size
+                                    lengths = {"targetLength": longest_side(resolved_base_glb)}
+                                else:
                                     raise Problem(422, "params.target_length (the asset's real-world length in metres) is required with a base model")
-                                target_len_b = _as_float(p["target_length"], 0.0, "target_length", lo=0.05, hi=500.0)
                                 spec: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
-                                    "targetLength": target_len_b,
-                                    "exportLength": target_len_b,
+                                    **lengths,
                                     "zOrigin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                     "autoAlign": _as_bool(p.get("base_auto_align"), True),
                                     "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine"), True),
@@ -5416,7 +5405,9 @@ def create_compact_mcp(
         action: Literal[
             "list_presets",
             "generate_preset",
-            "keyframe_build",
+            "contract",
+            "check",
+            "design",
             "import_mocap",
             "extract_video",
             "retarget",
@@ -5454,20 +5445,17 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Author, import, retarget, edit, diagnose, and export skeletal character animations for humanoid rigs.
-        Use to generate clips from presets, explicit IK/FK keyframes, mocap, or video, retarget clips onto a character GLB, fix rig/bone maps, edit joints or curves, or pack multi-clip exports. Do not use for rigid mechanical hinges/spins on static props (use model_3d action='joints') or for saving/baking reusable character presets (use character_assembly).
-        Actions:
-        - Generate & import: list_presets (browse cloud CC0 motions), generate_preset (create clip from explicit preset_id), keyframe_build (build clip from explicit IK/FK poses at fps), import_mocap (import BVH/FBX/GLB mocap), extract_video (extract pose motion from video).
-        - Rig a static humanoid: propose_rig (read joint positions from the shape of asset_id; params.front is the axis its face points to: +Z, -Z, +X or -X; saves nothing), bind_rig (save a skinned version; params.joints, params.skeletonStandard, params.front all required). Check every joint whose source is not "measured" and all warnings before binding. No fingers, faces, clothes or four-legged bodies.
-        - Rig & retarget: retarget (52-bone retarget onto target_model_id), apply_hand_pose (solve left/right hand pose), get_rig_map/update_rig_map (inspect or save bone mapping), diagnose_rig/repair_rig (lint and fix skeleton issues), audit_quality (render audit frames/video + linter).
-        - Edit & pack: analyze (clip stats/duration), get_doc/commit_doc (read and bake keyframe curve doc), edit_joint (adjust single joint track), stylize (speed, amplitude, posture, root motion), mirror (flip left/right), trim_loop (trim and blend seamless loop), blend_layers (mask-blend overlay clip), sequence (chain clips with transitions), pack_clips (embed multiple clips on one rig GLB; items as clips of character_assembly), export_pack (export engine motion package).
+        """Make, import, retarget, change and export skeletal animation of humanoids, and give a humanoid a skeleton. Not for rigid hinges and wheels (model_3d joints) or a character with several clips (character_assembly).
+        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from), import_mocap, extract_video, propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc, commit_doc, analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
         Skill: assetstudio-motion."""
         async def _run():
             p = dict(params or {})
             if action == "list_presets":
                 presets = library.rows("motion")
                 if category:
-                    presets = [x for x in presets if str(x.get("category") or "").lower() == category.lower()]
+                    if category not in MOTION_CATEGORIES:
+                        raise Problem(422, f"category must be one of {', '.join(MOTION_CATEGORIES)}", code="UNKNOWN_CATEGORY")
+                    presets = [x for x in presets if x["motionCategory"] == category]
                 return _ok("motion", action, _paginate([_summarize_motion_preset(x, detail) for x in presets], limit, offset))
             if action == "generate_preset":
                 from . import motion_library
@@ -5485,139 +5473,38 @@ def create_compact_mcp(
                     anti_clip=bool(p.get("antiClip", True)),
                 )
                 return _ok("motion", action, res)
-            if action == "keyframe_build":
-                from . import ik_solver, motion_doc, motion_edit, motion_engine
-                from .planner import PlannerValidationError, get_humanoid_joints, sanitize_name, validate_motion_plan
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+            if action == "contract":
+                from .motion_design import clips as motion_clips, schema as motion_schema
+                _check_params(p)
+                return _ok("motion", action, {"format": motion_schema.contract(), "aboutClips": motion_clips.HELP,
+                                              "clips": await asyncio.to_thread(motion_clips.catalogue)})
+            if action in ("check", "design"):
+                from .motion_design import make as motion_make
+                from .planner import sanitize_name
+                _check_params(p, "design", "clips", *(["category"] if action == "design" else []))
+                sources = p.get("clips") or {}
+                if not isinstance(sources, dict) or any(
+                        not isinstance(row, dict) or list(row) not in (["presetId"], ["assetId"]) or not isinstance(next(iter(row.values())), str)
+                        for row in sources.values()):
+                    raise Problem(422, 'params.clips maps an id of design.clips to {"assetId": ...} or {"presetId": ...}', code="MOTION_DESIGN")
+                if action == "design" and p.get("category") not in MOTION_CATEGORIES:
+                    raise Problem(422, f"params.category must be one of {', '.join(MOTION_CATEGORIES)}", code="MOTION_DESIGN")
+                title = sanitize_name(_require_str(name, "name"), "Motion", max_len=48) if action == "design" else ""
 
-                raw_plan = dict(p.get("plan") if isinstance(p.get("plan"), dict) else p)
-                raw_clip_name = str(name or raw_plan.get("name") or "").strip()
-                if not raw_clip_name:
-                    raise Problem(
-                        422,
-                        "keyframe_build requires an explicit clip name (pass name or params.name)",
-                        code="CLIP_NAME_REQUIRED",
-                    )
-                raw_plan["name"] = raw_clip_name
-                if not raw_plan.get("fps"):
-                    raw_plan["fps"] = 30
-                allowed = get_humanoid_joints()
-                clean_name = sanitize_name(raw_clip_name, raw_clip_name, max_len=48)
-                use_ik = isinstance(raw_plan.get("keyframes"), list) and len(raw_plan.get("keyframes") or []) > 0
-                if use_ik:
-                    kfs_in = raw_plan["keyframes"]
-                    norm_kfs: list[dict[str, Any]] = []
-                    for idx, kf in enumerate(kfs_in):
-                        if not isinstance(kf, dict) or "time" not in kf:
-                            raise Problem(422, f"IK keyframe #{idx} must be a dict with 'time' and 'pose'")
-                        try:
-                            kf_t = float(kf["time"])
-                        except (TypeError, ValueError) as exc:
-                            raise Problem(422, f"IK keyframe #{idx} has invalid time") from exc
-                        pose_in = kf.get("pose") if isinstance(kf.get("pose"), dict) else {
-                            k: v for k, v in kf.items() if k not in ("time", "ease")
-                        }
-                        raw_ease = kf.get("ease")
-                        ease_v = "smooth" if raw_ease is None or str(raw_ease).strip() == "" else str(raw_ease).strip().lower()
-                        if ease_v not in ("smooth", "snap_in", "snap_out", "linear"):
-                            raise Problem(
-                                422,
-                                f"IK keyframe #{idx} has invalid ease {ease_v!r}; allowed: smooth, snap_in, snap_out, linear",
-                                code="INVALID_EASE",
-                            )
-                        norm_kfs.append({"time": max(0.0, kf_t), "ease": ease_v, "pose": dict(pose_in)})
-                    norm_kfs.sort(key=lambda item: item["time"])
-                    max_t = max((item["time"] for item in norm_kfs), default=1.0)
-                    dur_v = float(raw_plan.get("duration") or max(max_t, 0.2))
-                    fps_v = max(1, min(120, int(round(float(raw_plan.get("fps") or 30)))))
-                    plan = {
-                        "name": clean_name,
-                        "fps": fps_v,
-                        "duration": max(0.1, min(120.0, dur_v)),
-                        "keyframes": norm_kfs,
-                    }
-                    pose_count = len(norm_kfs)
-                    build_mode = "ik"
-                else:
-                    poses_in = raw_plan.get("poses")
-                    if isinstance(poses_in, list):
-                        for idx, pose_item in enumerate(poses_in):
-                            if isinstance(pose_item, dict) and pose_item.get("ease") is not None:
-                                ev = str(pose_item["ease"]).strip().lower()
-                                if ev and ev not in ("smooth", "snap_in", "snap_out", "linear"):
-                                    raise Problem(
-                                        422,
-                                        f"FK pose #{idx} has invalid ease {ev!r}; allowed: smooth, snap_in, snap_out, linear",
-                                        code="INVALID_EASE",
-                                    )
-                    if not raw_plan.get("duration") and isinstance(poses_in, list) and poses_in:
-                        try:
-                            max_t = max(float(item.get("time", 0.0)) for item in poses_in if isinstance(item, dict))
-                            if max_t > 0:
-                                raw_plan["duration"] = max_t
-                        except (TypeError, ValueError) as exc:
-                            raise Problem(422, f"FK pose has invalid time: {exc}") from exc
-                    try:
-                        plan = validate_motion_plan(raw_plan, allowed_joints=allowed, fallback_name=clean_name)
-                    except PlannerValidationError as exc:
-                        raise Problem(422, f"{exc} (allowed joints: {', '.join(allowed)})") from exc
-                    pose_count = len(plan["poses"])
-                    build_mode = "fk"
+                def _design():
+                    solved, found = motion_make.checked(p.get("design"), sources, store)
+                    problems = [one.out() for one in found]
+                    if action == "design":
+                        record = motion_make.save(
+                            store, p["design"], sources, solved=solved, name=title, category=p["category"], prompt=prompt or "",
+                            model_id=target_model_id, parent_id=asset_id, source="mcp")
+                        return {"asset": record, "problems": problems}
+                    folder = Path(store.exports) / "motion_designs" / uuid.uuid4().hex[:12]
+                    folder.mkdir(parents=True)
+                    shown = motion_make.pictures(p["design"], solved, folder, "motion")
+                    return {"problems": problems, "sheetPath": shown["sheetPath"], "filmPath": shown["filmPath"], "seconds": shown["seconds"]}
 
-                def _kf_build():
-                    tmp_dir = _make_stage_tempdir(store, "mcp_motion_kf_")
-                    try:
-                        glb_raw = (
-                            ik_solver.compile_ik_motion_glb(plan)
-                            if build_mode == "ik"
-                            else motion_engine.text_motion_glb(plan)
-                        )
-                        out_path = _write_glb_result(glb_raw, tmp_dir / "motion.glb", "关键帧动作生成")
-                        if target_model_id:
-                            target_meta = store.asset(target_model_id)
-                            model_path = store.asset_path(target_model_id)
-                            retargeted = motion_edit.retarget_motion(
-                                out_path,
-                                model_path,
-                                align_rest_pose=True,
-                                ground_feet=True,
-                                loop_blend_frames=6,
-                                store=store,
-                                target_asset_id=target_model_id,
-                                source_skeleton_standard="assetstudio_engine",
-                            )
-                            out_path = _write_glb_result(retargeted, tmp_dir / "motion_retargeted.glb", "关键帧动作重定向")
-                            rec = _import_asset(
-                                store, out_path, source="mcp", parent_id=target_model_id, category="character_anim",
-                                operation={"kind": "motion_keyframes_retarget", "mode": build_mode, "modelId": target_model_id, "plan": plan},
-                                name=f"{Path(target_meta['name']).stem}_{plan['name']}.glb",
-                                skeleton_standard=target_meta.get("skeletonStandard"),
-                            )
-                            motion_doc.copy_rig_profile(store, target_model_id, rec["id"])
-                            return {
-                                "asset": rec,
-                                "mode": build_mode,
-                                "duration": plan["duration"],
-                                "poseCount": pose_count,
-                                "joints": list(allowed),
-                            }
-                        return {
-                            "asset": _import_asset(
-                                store, out_path, source="mcp", parent_id=asset_id,
-                                category="motion_clip",
-                                operation={"kind": "motion_keyframes_ik" if build_mode == "ik" else "motion_keyframes", "mode": build_mode, "plan": plan},
-                                name=plan["name"],
-                                skeleton_standard="assetstudio_engine",
-                            ),
-                            "mode": build_mode,
-                            "duration": plan["duration"],
-                            "poseCount": pose_count,
-                            "joints": list(allowed),
-                        }
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("motion", action, await asyncio.to_thread(_kf_build))
+                return _ok("motion", action, await asyncio.to_thread(_design))
             if action == "import_mocap":
                 from . import motion_library
                 src = Path(_require_str(file_path, "file_path")).expanduser().resolve()
@@ -5932,17 +5819,10 @@ def create_compact_mcp(
                 )
             if action == "get_doc":
                 from . import motion_doc, motion_edit
+                from .motion_design import make as motion_make
                 aid = _require_str(asset_id, "asset_id")
                 _check_params(p, "clipIndex")
                 clip_idx = max(0, int(p.get("clipIndex", 0)))
-                source_plan: dict[str, Any] | None = None
-                source_mode: str | None = None
-                for rev in store.history(aid):
-                    op = rev.get("operation")
-                    if isinstance(op, dict) and isinstance(op.get("plan"), dict):
-                        source_plan = op["plan"]
-                        source_mode = "ik" if isinstance(source_plan.get("keyframes"), list) else "fk"
-                        break
                 saved = motion_doc.load_doc(store, aid, clip_idx)
                 if saved is not None:
                     res_doc: dict[str, Any] = {"doc": saved.model_dump()}
@@ -5951,9 +5831,9 @@ def create_compact_mcp(
                         motion_edit.default_motion_document, store.asset_path(aid), aid, clip_idx, store=store
                     )
                     res_doc = {"doc": doc_model.model_dump()}
-                if source_plan is not None:
-                    res_doc["sourcePlan"] = source_plan
-                    res_doc["sourceMode"] = source_mode
+                designed = motion_make.of_asset(store, aid)
+                if designed is not None:
+                    res_doc.update(design=designed["design"], clips=designed["clips"])
                 return _ok("motion", action, res_doc)
             if action == "commit_doc":
                 from . import motion_doc, motion_edit
@@ -6320,120 +6200,90 @@ def create_compact_mcp(
 
     @server.tool()
     async def sfx(
-        action: Literal["status", "list_classes", "list_library", "synthesize", "auto_foley", "import_audio", "master_audio", "delete_audio"] = "list_classes",
-        sound_class: str | None = None,
-        material: str | None = None,
-        weight: str | None = None,
-        source: Literal["recipe", "library"] | None = None,
+        action: Literal["list", "contract", "get", "render", "save", "import", "rename", "delete", "export"] = "list",
         audio_id: str | None = None,
-        prompt: str | None = None,
-        category: str | None = None,
         name: str | None = None,
+        category: Literal["sfx", "ambient", "voice"] | None = None,
         params: dict[str, Any] | None = None,
         detail: Literal["summary", "full"] = "summary",
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Synthesize, layer, plan auto-foley for, import, master, and manage game sound effects by explicit sound class, material, and weight (no static presets).
-        Use to create one-shot or looping game audio with explicit sound_class/material/weight/variation control, generate an auto-foley cue plan from explicit contact frames and row sound specs, or master imported WAV files. Do not use to place audio clips on a scene timeline (use scene action='add_audio').
-        Actions: status (check active audio synthesis/layering sources), list_classes (list all 14 sound classes with materials, lengths, and loudness targets), list_library (browse archived clips by category, sound_class, or project), synthesize (render an explicit sound_class + material + weight with optional layers, source='recipe'|'library' (that source only, SFX_NO_SOURCE when it cannot make the sound), and up to 4 round-robin variations; or plan from prompt via the configured planner), auto_foley (build a scene cue plan from explicit contactFrames/surface/footstepWeight and row sound specs), import_audio (archive a local WAV or base64 clip), master_audio (apply loudness and true-peak mastering for an explicit sound_class), delete_audio (remove a stored clip).
+        """Design, render, import and manage the sounds of the library: one-shots, loops, ambience, voices.
+        Use to make or change a sound: write a design, render it, look at its picture and measurements, save the takes that are good. Do not use to place sounds in a scene (use scene).
+        Actions: list (the library; category and params.project filter), contract (the format of a design, and the sounds that ship with the app and can be used as clips), get (the entry audio_id and the design to go on from; for a recording one that plays it), render (params.design, params.clips?, params.seed?, params.take?: a WAV file, a picture of the sound to view, its measurements and what is wrong with it; nothing is stored), save (the same with name and category, params.takes? a list of take numbers, params.prompt? what it is: entries of the library that carry the design and belong together), import (params.filePath: any audio file, with category; name is the file's when left out), rename (audio_id, name), delete (audio_id; get says which scenes play it), export (params.audioIds, params.target? files, godot, unity or unreal, params.format? wav or ogg, of files only: a zip; with params.projectPath, a project the user has chosen, the takes of one sound go straight into it, or their new version where the last one is; params.replaces: `ident` of the sound there whose place it takes).
         Skill: assetstudio-sfx."""
         async def _run():
+            from .sound_design import clips as sound_clips, engines as sound_engines, make as sound_make, schema as sound_schema
             p = dict(params or {})
             _confine_run_paths(store, p)
-            if action == "status":
-                return _ok("sfx", action, sfx_engine.get_sfx_engine_status(store))
-            if action == "list_classes":
-                return _ok("sfx", action, sfx_engine.list_sound_classes())
-            if action == "list_library":
-                proj_filter = str(p.get("project") or "").strip() or None
-                rows, unreadable = await asyncio.to_thread(lambda: sfx_engine.read_library(store, project=proj_filter))
-                if category:
-                    rows = [r for r in rows if r.get("category") == category]
-                if sound_class:
-                    rows = [r for r in rows if r.get("soundClass") == sound_class]
-                page = _paginate([_summarize_audio(r, detail) for r in rows], limit, offset)
-                # Left out of the list above; delete_audio still takes their ids.
+            if action == "list":
+                _check_params(p, "project")
+                rows, unreadable = await asyncio.to_thread(lambda: sound_library.read(store, project=str(p.get("project") or "").strip() or None))
+                page = _paginate([_summarize_audio(r, detail) for r in rows if category in (None, r["category"])], limit, offset)
+                # Left out of the list above; delete still takes their ids.
                 return _ok("sfx", action, {**page, "unreadable": unreadable} if unreadable else page)
-            if action == "synthesize":
-                _check_params(p, "material", "weight", "source", "params", "layers", "seed", "variations", "durationSec")
-                eff_mat = material if material is not None else p.get("material")
-                eff_wt = weight if weight is not None else p.get("weight")
-                eff_src = source if source is not None else p.get("source")
-                eff_cls = sound_class
-                clean_prompt = (prompt or "").strip()
-                if not eff_cls:
-                    if not clean_prompt:
-                        raise Problem(422, "Provide explicit sound_class, material, and weight (or a prompt when the planner is available)")
-                    from . import planner
-                    await asyncio.to_thread(sfx_engine.ready, store, eff_src)
-                    try:
-                        planned = await asyncio.to_thread(planner.plan_sound, clean_prompt, store=store)
-                    except planner.PlannerValidationError as exc:
-                        raise Problem(422, exc.user_message, code="SFX_PLAN") from exc
-                    eff_cls = planned["soundClass"]
-                    eff_mat = eff_mat if eff_mat is not None else planned["material"]
-                    eff_wt = eff_wt if eff_wt is not None else planned["weight"]
-                kwargs: dict[str, Any] = {
-                    "material": eff_mat, "weight": eff_wt, "source": eff_src, "params": p.get("params"),
-                    "layers": p.get("layers"), "seed": p.get("seed"), "name": name, "category": category,
-                    "variations": max(1, min(4, int(p.get("variations", 1)))),
-                    "duration_sec": p.get("durationSec"),
-                }
-                res = await asyncio.to_thread(sfx_engine.synthesize, store, sound_class=eff_cls,
-                                              description=clean_prompt, **kwargs)
-                if detail == "summary":
-                    out = {
-                        "engine": res.get("engine"),
-                        "audio": _summarize_audio(res["audio"], "summary"),
-                        "variations": [_summarize_audio(v, "summary") for v in res.get("variations") or []],
-                        "roundRobin": res.get("roundRobin"),
-                    }
-                    return _ok("sfx", action, out, next_hint="Attach to timeline via scene(action='add_audio', audio_id=...).")
-                return _ok("sfx", action, res)
-            if action == "auto_foley":
-                payload = dict(p.get("scene") or p)
-                res = await asyncio.to_thread(sfx_engine.plan_auto_foley, store, payload)
-                if detail == "summary":
-                    res = {**res, "clips": [{k: v for k, v in c.items() if k != "waveform"} for c in res["clips"]]}
-                return _ok("sfx", action, res)
-            if action == "import_audio":
-                _check_params(p, "wavBase64", "filePath")
-                b64 = p.get("wavBase64")
-                nm = name
-                fp = p.get("filePath")
-                if fp:
-                    def _read_bounded_b64():
-                        path_obj = Path(str(fp)).expanduser().resolve()
-                        if not path_obj.is_file():
-                            raise Problem(404, f"WAV file not found: {path_obj}")
-                        with path_obj.open("rb") as fh:
-                            raw = fh.read(sfx_engine.MAX_AUDIO_BYTES + 1)
-                        if len(raw) == 0 or len(raw) > sfx_engine.MAX_AUDIO_BYTES:
-                            raise Problem(413, f"Audio file size must be between 1 byte and {sfx_engine.MAX_AUDIO_BYTES} bytes")
-                        return base64.b64encode(raw).decode("ascii"), path_obj.stem
-                    b64, stem = await asyncio.to_thread(_read_bounded_b64)
-                    nm = nm or stem
-                b64_clean = _require_str(b64, "params.filePath or params.wavBase64")
-                if category is not None and str(category).strip() != "":
-                    cat_str = str(category).strip()
-                    if cat_str not in sfx_engine.CATEGORIES:
-                        raise Problem(422, f"invalid category {cat_str!r}; allowed: {', '.join(sfx_engine.CATEGORIES)}")
-                    cat: Any = cat_str
-                else:
-                    cat = "sfx"
-                rec = await asyncio.to_thread(sfx_engine.import_audio, store, wav_base64=b64_clean, name=nm or "导入音效", category=cat)
-                return _ok("sfx", action, {"audio": _summarize_audio(rec, detail)})
-            if action == "master_audio":
+            if action == "contract":
+                _check_params(p)
+                return _ok("sfx", action, {"format": sound_schema.contract(), "aboutClips": sound_clips.HELP, "clips": sound_clips.catalogue()})
+            if action == "get":
                 aid = _require_str(audio_id, "audio_id")
-                cls = _require_str(sound_class, "sound_class")
-                res = await asyncio.to_thread(sfx_engine.master_audio, store, aid, cls)
-                if detail == "summary":
-                    res = {**res, "audio": _summarize_audio(res["audio"], "summary")}
-                return _ok("sfx", action, res)
-            if action == "delete_audio":
-                aid = _require_str(audio_id, "audio_id")
-                return _ok("sfx", action, await asyncio.to_thread(sfx_engine.delete_audio, store, aid))
+                _check_params(p)
+                made = await asyncio.to_thread(sound_make.to_change, store, aid)
+                used = await asyncio.to_thread(scenes.with_sound, store, aid)
+                return _ok("sfx", action, {"audio": _summarize_audio(sound_library.get(store, aid), detail), "usedBy": used, **made})
+            if action in ("render", "save"):
+                _check_params(p, "design", "clips", "seed", *(("takes", "prompt") if action == "save" else ("take",)))
+                sources, numbers = sound_clips.sources_of(p.get("clips") or {}), p.get("takes", [0]) if action == "save" else [p.get("take", 0)]
+                if not isinstance(numbers, list) or not numbers or any(type(n) is not int or not 0 <= n < sound_make.TAKES for n in numbers):
+                    raise Problem(422, f"take numbers are whole numbers from 0 to {sound_make.TAKES - 1}", code="SOUND_DESIGN")
+                seed = p.get("seed", 0)
+                if type(seed) is not int or not 0 <= seed < sound_make.SEED:
+                    raise Problem(422, f"params.seed must be a whole number from 0 to {sound_make.SEED - 1}", code="SOUND_DESIGN")
+                if action == "save":
+                    title, kind = _require_str(name, "name"), _require_str(category, "category")
+                    rows = await asyncio.to_thread(lambda: sound_make.save(
+                        store, p.get("design"), sources, name=title, category=kind, prompt=str(p.get("prompt") or ""), seed=seed, takes=numbers))
+                    return _ok("sfx", action, {"audio": [_summarize_audio(row, detail) for row in rows]},
+                               next_hint="scene(action='add_audio', audio_id=...) places one; a row's `sounds` plays several in turn.")
+                folder = Path(store.exports) / "sound_designs" / uuid.uuid4().hex[:12]
+                return _ok("sfx", action, await asyncio.to_thread(
+                    lambda: sound_make.to_files(store, p.get("design"), sources, folder, seed=seed, number=numbers[0])))
+            if action == "import":
+                _check_params(p, "filePath")
+                kind = _require_str(category, "category")
+                file = _validate_local_file(p.get("filePath"), "params.filePath")
+
+                def _import():
+                    with file.open("rb") as source:
+                        data = source.read(sound_library.MOST_BYTES + 1)
+                    return sound_library.add_file(store, data=data, name=name or file.stem, category=kind)
+                return _ok("sfx", action, {"audio": _summarize_audio(await asyncio.to_thread(_import), detail)})
+            if action == "rename":
+                _check_params(p)
+                return _ok("sfx", action, {"audio": _summarize_audio(sound_library.rename(store, _require_str(audio_id, "audio_id"), _require_str(name, "name")), detail)})
+            if action == "delete":
+                _check_params(p)
+                return _ok("sfx", action, await asyncio.to_thread(sound_library.delete, store, _require_str(audio_id, "audio_id")))
+            if action == "export":
+                _check_params(p, "audioIds", "target", "format", "projectPath", "replaces")
+                idents, target = p.get("audioIds"), p.get("target", "files")
+                if not isinstance(idents, list) or not idents or not all(isinstance(ident, str) for ident in idents):
+                    raise Problem(422, "params.audioIds: list of ids of the library")
+                if p.get("projectPath"):
+                    if p.get("format"):
+                        raise Problem(422, "params.format is for target files only")
+                    return _ok("sfx", action, await asyncio.to_thread(sound_engines.send, store, idents, target, p["projectPath"], replaces=p.get("replaces")))
+                if p.get("replaces"):
+                    raise Problem(422, "params.replaces needs params.projectPath")
+
+                def _export():
+                    data = sound_engines.packed(store, idents, target, p.get("format"))
+                    made = Path(store.exports) / "sounds" / f"{uuid.uuid4().hex[:12]}.zip"
+                    made.parent.mkdir(parents=True, exist_ok=True)
+                    made.write_bytes(data)
+                    return {"path": str(made), "size": len(data)}
+                return _ok("sfx", action, await asyncio.to_thread(_export))
             return _err("sfx", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 
         return await _dispatch("sfx", action, _run)
@@ -6453,12 +6303,14 @@ def create_compact_mcp(
             "delete",
             "add_actor",
             "add_audio",
+            "deal_sounds",
             "bind_vfx_socket",
             "bind_vfx_points",
             "seek_timeline",
             "capture_viewport",
-            "set_environment",
-            "set_camera",
+            "format",
+            "set_shots",
+            "check_shots",
             "ai_frame_edit",
             "apply_patches",
             "export_bundle",
@@ -6475,9 +6327,9 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Compose, direct, preview, and export multi-asset 3D scenes combining models, characters, VFX, audio, environments, and cameras.
-        Use for headless scene assembly and engine export (compose/export_bundle) or live Scene Director staging, timeline seeking, socket binding, and viewport capture. Do not use to create raw 3D models, motions, VFX graphs, or audio clips from scratch (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (headlessly build and optionally export a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips), list_saved (browse saved scenes), get_saved (fetch full scene payload), save (store or update a named scene), load (open a saved scene in the live viewport), delete (a saved scene), add_actor (place a model/character on timeline frames 0..179), add_audio (place a library audio clip on the timeline), bind_vfx_socket (attach a VFX item to an actor bone), bind_vfx_points (params.pointBindings: bones that move its outside points), seek_timeline (frame 0..179), capture_viewport (PNG of the live viewport), set_environment (lighting/sky preset), set_camera (preset), ai_frame_edit (plan and apply structured scene patches from an instruction), apply_patches (apply explicit patches: [{targetId, field, op, value}] or [{addSound: {soundClass, material, weight, name, frame}}]), export_bundle (scene package for Unity/Godot/Unreal/Blender; refused with SCENE_INCOMPLETE and a list when it cannot hold every effect or sound, params.leaveOut=["effects","sounds"] goes without them, only after the user agreed).
+        """Compose, direct, preview and export 3D scenes of models, characters, effects, sounds and camera shots.
+        Use for saved scenes (compose/export_bundle) or the scene open in the app (staging, timeline, socket binding, capture). Not for making models, motions, effects or sounds (use model_3d, motion, vfx, or sfx first).
+        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG of the open view), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export_bundle (package for Unity, Godot, Unreal or Blender; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without them, if the user agreed).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6497,23 +6349,35 @@ def create_compact_mcp(
                 return _ok("scene", action, {"scene": scenes.get_scene(store, sid)})
             if action == "save":
                 nm = _require_str(name, "name")
-                _check_params(p, "scene", "description", "waitSeconds")
+                _check_params(p, "scene", "description", "revision", "waitSeconds")
                 sdata = p.get("scene")
                 if not isinstance(sdata, dict):
                     raise Problem(422, "Missing required parameter: params.scene (object)")
-                rec = scenes.save_scene(store, name=nm, scene=sdata, scene_id=scene_id, description=str(p.get("description", "")))
+                if scene_id and p.get("revision") is None:
+                    raise Problem(422, "Missing required parameter: params.revision (of the scene that was changed, from get_saved)")
+                rec = scenes.save_scene(store, name=nm, scene=sdata, scene_id=scene_id, description=p.get("description"), revision=p.get("revision"))
                 return _ok("scene", action, {"scene": _summarize_scene(rec, detail)})
             if action == "load":
                 sid = _require_str(scene_id, "scene_id")
                 saved = scenes.get_scene(store, sid)
                 # Paid effects are references: the app fetches their designs with its own session.
-                job = await _run_command({"type": "scene.load", "name": saved["name"], "scene": scenes.reference_only(saved["scene"])}, wait_seconds=wait_seconds)
-                return _command_envelope("scene", action, job, extra={"sceneId": sid})
+                job = await _run_command({"type": "scene.load", "id": sid, "revision": saved["revision"], "name": saved["name"],
+                                          "scene": scenes.reference_only(saved["scene"])}, wait_seconds=wait_seconds)
+                # An older scene was converted; what that lost is said until it is saved.
+                return _command_envelope("scene", action, job, extra={"sceneId": sid, **({"sceneNotes": saved["notes"]} if saved["notes"] else {})})
             if action == "delete":
                 sid = _require_str(scene_id, "scene_id")
                 return _ok("scene", action, scenes.delete_scene(store, sid))
+            if action == "format":
+                from .scene_design import schema as scene_schema
+                _check_params(p, "parts")
+                parts = p.get("parts") or []
+                if not isinstance(parts, list) or any(part not in scene_schema.FORMAT for part in parts):
+                    raise Problem(422, f"params.parts: list of {', '.join(scene_schema.FORMAT)}")
+                return _ok("scene", action, {"format": scene_schema.contract(*parts), "blank": scene_schema.blank()})
             if action == "add_actor":
                 aid = _require_str(asset_id, "asset_id")
+                _check_params(p, "role", "x", "y", "z", "rotation", "scale", "pivot", "startFrame", "speed", "loop", "clipIndex", "waitSeconds")
                 role = str(p.get("role") or "").strip()
                 if role not in ("character", "prop", "environment"):
                     raise Problem(422, "params.role is required and must be one of: character, prop, environment")
@@ -6526,7 +6390,8 @@ def create_compact_mcp(
                         "role": role,
                         "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)), "z": float(p.get("z", 0.0)),
                         "rotation": float(p.get("rotation", 0.0)), "scale": float(p.get("scale", 1.0)),
-                        "startFrame": max(0, min(179, int(p.get("startFrame", frame or 0)))),
+                        "pivot": p.get("pivot", [0, 0, 0]),
+                        "startFrame": int(p.get("startFrame", frame or 0)),
                         "speed": float(p.get("speed", 1.0)), "loop": bool(p.get("loop", True)),
                         "clipIndex": int(p.get("clipIndex", 0)), "visible": True,
                     },
@@ -6534,16 +6399,17 @@ def create_compact_mcp(
                 return _command_envelope("scene", action, await _run_command(cmd, wait_seconds=wait_seconds))
             if action == "add_audio":
                 aid = _require_str(audio_id, "audio_id")
-                clip = sfx_engine.get_audio(store, aid)
+                _check_params(p, "startFrame", "volume", "waitSeconds")
+                clip = sound_library.get(store, aid)
                 cmd = {
                     "type": "audio.add",
                     "audio": {
                         "audioId": clip["id"],
                         "name": name or clip["name"],
                         "url": clip["url"],
-                        "startFrame": max(0, min(179, int(p.get("startFrame", frame or 0)))),
+                        "startFrame": int(p.get("startFrame", frame or 0)),
                         "durationSec": clip["durationSec"],
-                        "volume": max(0.0, min(1.5, float(p.get("volume", 0.85)))),
+                        "volume": float(p.get("volume", 0.85)),
                         "muted": False,
                         "category": clip["category"],
                         "prompt": clip.get("prompt", ""),
@@ -6571,14 +6437,15 @@ def create_compact_mcp(
                 iid = _require_str(item_id, "item_id")
                 _check_params(p, "pointBindings", "waitSeconds")
                 rows = p.get("pointBindings")
-                scenes.check_point_rows(rows, "params.pointBindings")
+                # Which actors there are only the app knows.
+                scenes.check_bindings(rows, "params.pointBindings", {row.get("actorId") for row in rows or () if isinstance(row, dict) and isinstance(row.get("actorId"), str)})
                 return _command_envelope("scene", action, await _run_command(
                     {"type": "item.update", "id": iid, "patch": {"pointBindings": rows}, "target": "scene"}, wait_seconds=wait_seconds))
             if action == "seek_timeline":
-                f = 0 if frame is None else max(0, min(179, int(frame)))
+                f = 0 if frame is None else int(frame)
                 return _command_envelope("scene", action, await _run_command({"type": "timeline.seek", "frame": f, "itemId": item_id}, wait_seconds=wait_seconds))
             if action == "capture_viewport":
-                f = None if frame is None else max(0, min(179, int(frame)))
+                f = None if frame is None else int(frame)
                 cmd = {"type": "viewport.capture", "target": str(p.get("target", "scene")), "frame": f, "itemId": item_id, "maxWidth": max(256, min(int(p.get("maxWidth", 960)), 1920))}
                 job = await _run_command(cmd, wait_seconds=max(wait_seconds, 10.0))
                 if job["status"] != "succeeded":
@@ -6597,6 +6464,8 @@ def create_compact_mcp(
                     path = frame_notes.save_viewport_capture(store, image_url, frame=actual_frame)
                     with Image.open(path) as png:
                         out: dict[str, Any] = {"frame": actual_frame, "width": png.width, "height": png.height, "path": str(path)}
+                    if data.get("problems"):  # what the picture lacks
+                        out["problems"] = data["problems"]
                     if rev:
                         out["revision"] = rev
                     if p.get("includeDataUrl"):
@@ -6604,20 +6473,40 @@ def create_compact_mcp(
                     return out
 
                 return _ok("scene", action, await asyncio.to_thread(_archive))
-            if action == "set_environment":
-                from . import scene_director
-                _check_params(p, "environment", "waitSeconds")
-                env = _require_str(p.get("environment"), "params.environment").strip().lower()
-                if env not in scene_director.ENVIRONMENTS:
-                    raise Problem(422, f"unknown environment {env!r}; allowed: {', '.join(scene_director.ENVIRONMENTS)}")
-                return _command_envelope("scene", action, await _run_command({"type": "scene.environment", "environment": env}, wait_seconds=wait_seconds))
-            if action == "set_camera":
-                from . import scene_director
-                _check_params(p, "preset", "waitSeconds")
-                cam = _require_str(p.get("preset"), "params.preset").strip()
-                if cam not in scene_director._CAMERAS:
-                    raise Problem(422, f"unknown camera preset {cam!r}; allowed: {', '.join(scene_director._CAMERAS)}")
-                return _command_envelope("scene", action, await _run_command({"type": "scene.camera", "preset": cam}, wait_seconds=wait_seconds))
+            if action == "set_shots":
+                _check_params(p, "shots", "waitSeconds")
+                rows = p.get("shots")
+                if not isinstance(rows, list) or not rows:
+                    raise Problem(422, "Missing required parameter: params.shots (list, see action format)")
+                # Checked against the scene they are for: its length, and who is in it.
+                opened = await _run_command({"type": "workspace.read", "target": "scene"}, wait_seconds=wait_seconds)
+                if opened["status"] != "succeeded" or not (opened.get("result") or {}).get("ok"):
+                    return _command_envelope("scene", action, opened)
+                scenes.check_scene({**opened["result"]["data"]["scene"], "shots": rows})
+                return _command_envelope("scene", action, await _run_command({"type": "shots.set", "shots": rows}, wait_seconds=wait_seconds))
+            if action == "check_shots":
+                from .scene_design import bounds as scene_bounds, camera as scene_camera
+                _check_params(p, "scene")
+                given = scenes.get_scene(store, scene_id)["scene"] if scene_id else p.get("scene")
+                scenes.check_scene(given)
+                track = await asyncio.to_thread(scene_camera.bake, store, given)
+                boxes = await asyncio.to_thread(scene_bounds.Cast(store, given).boxes, frame or 0)
+                return _ok("scene", action, {"shots": track["shots"], "cuts": track["cuts"], "findings": track["findings"], "boxes": boxes,
+                                             "begins": [{"id": row["id"], **scene_camera.at(track, row["from"])} for row in track["shots"]]})
+            if action == "deal_sounds":
+                from .sound_design import deal
+                _check_params(p, "scene", "rows")
+                if not (p.get("rows") is None or isinstance(p["rows"], list) and all(isinstance(ident, str) for ident in p["rows"])):
+                    raise Problem(422, "params.rows: list of ids of actors or effects; without it the sounds of all of them are dealt")
+                saved = await asyncio.to_thread(scenes.get_scene, store, scene_id, reveal=True) if scene_id else None
+                given = saved["scene"] if saved else p.get("scene")
+                res = await asyncio.to_thread(deal.dealt, store, given, p.get("rows"))
+                if saved is None:
+                    return _ok("scene", action, res)
+                rec = await asyncio.to_thread(lambda: scenes.save_scene(
+                    store, name=saved["name"], scene={**given, "audioClips": res["audioClips"]}, scene_id=scene_id, revision=saved["revision"]))
+                return _ok("scene", action, {"scene": _summarize_scene(rec, detail), "open": res["open"], "notes": res["notes"],
+                                             **({"sceneNotes": saved["notes"]} if saved["notes"] else {})})
             if action == "ai_frame_edit":
                 from . import planner, scene_director
                 payload = dict(p)
@@ -6627,7 +6516,7 @@ def create_compact_mcp(
                 if item_id:
                     payload["selectedItemId"] = item_id
                 if frame is not None:
-                    payload["frame"] = int(frame)
+                    payload["at"] = int(frame)
                 if instruction:
                     payload["instruction"] = instruction
                 try:
@@ -6642,14 +6531,15 @@ def create_compact_mcp(
                 if scene_id:
                     saved = scenes.get_scene(store, scene_id)
                     payload = {**saved["scene"], **payload}
-                target_frame = int(frame) if frame is not None else payload.get("frame")
+                if frame is not None:
+                    payload["at"] = int(frame)
                 return _ok(
                     "scene",
                     action,
                     await asyncio.to_thread(
                         scene_director.apply_scene_frame_patches,
                         payload,
-                        target_frame,
+                        payload.pop("at", None),
                         patches,
                         store=store,
                     ),
@@ -6690,9 +6580,9 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Read, create, update, delete, or wait for timeline frame review notes pinned to frames 0..179 in VFX Lab or Scene Director.
+        """Read, create, update, delete, or wait for timeline frame review notes pinned to a frame in VFX Lab or Scene Director.
         Use to collaborate on frame-specific visual feedback while iterating on a VFX item or scene shot; scope isolates 'vfx' and 'scene' notes cleanly. Do not use for modal user approval dialogs with image choices (use studio_info action='request_review').
-        Actions: list (paginated notes filtered by status, scope, or project), add (pin a new note at frame 0..179 with optional item/layer metadata), update_progress (set note status, step_message, or reply and broadcast live agent status to the UI), delete (remove a note within its scope), wait_open (block up to timeout_seconds until an open note arrives).
+        Actions: list (paginated notes filtered by status, scope, or project), add (pin a new note at a frame with optional item/layer metadata), update_progress (set note status, step_message, or reply and broadcast live agent status to the UI), delete (remove a note within its scope), wait_open (block up to timeout_seconds until an open note arrives).
         Skill: assetstudio-scene."""
         async def _run():
             scope_arg: frame_notes.NoteScope | None = None if scope == "all" else scope
@@ -6705,7 +6595,7 @@ def create_compact_mcp(
                 return _ok("frame_notes", action, page)
             if action == "add":
                 if frame is None:
-                    raise Problem(422, "Missing required parameter: frame (0..179)")
+                    raise Problem(422, "Missing required parameter: frame")
                 cm = _require_str(comment, "comment")
                 note = await asyncio.to_thread(
                     frame_notes.create_note,
@@ -6826,218 +6716,135 @@ def create_compact_mcp(
         return [answer, Picture(data=jpeg, format="jpeg")] if jpeg else [answer]
 
     # -----------------------------------------------------------------------
-    # 11. ui — Game UI Vector Studio (Declarative Scene Graph + Auto-Layout + Engine Exporters)
+    # 11. ui — interfaces: one document, drawn and checked by the app's own renderer
     # -----------------------------------------------------------------------
 
     @server.tool()
     async def ui(
         action: Literal[
-            "state",
-            "list_projects",
-            "create_project",
-            "switch_project",
-            "duplicate_project",
-            "rename_project",
-            "delete_project",
-            "list_templates",
-            "apply_template",
-            "append_template",
-            "list_themes",
-            "apply_theme",
-            "list_icons",
-            "get_tree",
-            "set_tokens",
-            "batch_design",
-            "undo",
-            "redo",
-            "capture",
-            "export",
-        ] = "state",
+            "format", "projects", "create_project", "open_example", "add_example", "switch_project", "duplicate_project", "rename_project",
+            "delete_project", "get", "edit", "add_file", "draw", "measure", "undo", "redo", "export",
+        ] = "projects",
         project_id: str | None = None,
         project_name: str | None = None,
         game_tag: str | None = None,
-        template_id: str | None = None,
-        theme_id: str | None = None,
+        example_id: str | None = None,
+        size: list[int] | None = None,
         artboard_id: str | None = None,
-        export_format: Literal["svg", "ue5", "unity", "godot", "json"] = "svg",
-        tokens: dict[str, Any] | None = None,
+        locale: str | None = None,
+        states: dict[str, list[str]] | None = None,
         operations: list[dict[str, Any]] | None = None,
+        document: dict[str, Any] | None = None,
+        file_path: str | None = None,
+        export_format: Literal["unity", "godot", "unreal", "svg", "png", "json"] | None = None,
         detail: Literal["summary", "full"] = "summary",
-        wait_seconds: float = 8.0,
     ) -> dict[str, Any]:
-        """Create, edit, preview, and export multi-artboard game UI documents (HUDs, inventories, radial wheels, tech trees, crafting screens) in UI Vector Studio.
-        Use for declarative vector UI layouts, design tokens, themes, icons, and game-engine UI exports. Do not use for 3D scene staging (use scene) or controlling AssetStudio's own desktop tabs (use studio_info).
+        """Interface documents of a game: artboards, components, styles, translations. Not for 3D scenes (use scene) or AssetStudio's own tabs (use studio_info).
         Actions:
-        - Documents: state (current UI document summary or full tree), list_projects (all UI documents), create_project (new UI document from template/theme), switch_project/duplicate_project/rename_project/delete_project (manage UI documents).
-        - Templates & styling: list_templates/apply_template/append_template (load or append built-in game UI kits), list_themes/apply_theme (browse or apply color/typography themes), list_icons (available vector icon IDs), set_tokens (update design tokens).
-        - Editing & output: get_tree (inspect artboard node hierarchy), batch_design (apply atomic token/node/artboard operations), undo/redo (step document history), capture (render artboard screenshot), export (write SVG, Unity UIElements, UE5 UMG Python, Godot .tscn, or JSON).
-        Skill: assetstudio-ui."""
-        async def _notify_ui_sync(rev: int) -> str | None:
-            try:
-                job = await _run_command({"type": "ui.sync", "revision": rev}, wait_seconds=0.8)
-            except Exception as exc:
-                return f"ui.sync failed: {exc}"
-            if isinstance(job, dict) and job.get("status") not in ("succeeded", None):
-                return f"ui.sync status={job.get('status')}: {job.get('error') or 'UI client did not acknowledge sync'}"
-            return None
+        - format: every field of a document and every operation. Read it before the first edit.
+        - projects (documents and examples), create_project (project_name, size), open_example (as a new project), add_example (its artboards into this one), switch_project, duplicate_project, rename_project, delete_project.
+        - get: an overview; with artboard_id that artboard and the tables; detail='full' everything.
+        - edit: operations, all or none, or a whole document. A refusal names every wrong place.
+        - add_file: a picture or font from file_path; its id goes into the document.
+        - draw: a PNG of artboard_id, at a size, in a locale, with states {control id: [state]}.
+        - measure: what a player cannot read, reach or see, at every size, in every language; detail='full' with artboard_id adds the rectangles of all nodes.
+        - undo, redo, export (svg and png need artboard_id, an engine takes it or all).
+        size is [width, height]. Without project_id the open project is meant. Skill: assetstudio-ui."""
+        def _size() -> tuple[int, int] | None:
+            if size is not None and len(size) != 2:
+                raise Problem(422, "size is [width, height]")
+            return None if size is None else (size[0], size[1])
 
-        def _with_sync_warning(payload: dict[str, Any], sync_warn: str | None) -> dict[str, Any]:
-            if sync_warn:
-                return {**payload, "syncWarning": sync_warn}
-            return payload
+        async def _saved(result: dict[str, Any], **more: Any) -> dict[str, Any]:
+            """What a change left behind, after the open window was told to load it."""
+            doc = result["document"]
+            told = {**ui_vector.summarize_document(doc), "totalProjects": result["total"], **more}
+            told |= {key: result[key] for key in ("applied", "notes", "addedArtboardIds", "canUndo", "canRedo") if key in result}
+            try:
+                job = await _run_command({"type": "ui.sync", "revision": doc["revision"]}, wait_seconds=0.8)
+            except Exception as exc:
+                return {**told, "syncWarning": f"ui.sync failed: {exc}"}
+            if isinstance(job, dict) and job.get("status") not in ("succeeded", None):
+                return {**told, "syncWarning": f"ui.sync status={job.get('status')}: {job.get('error') or 'the window did not answer'}"}
+            return told
 
         async def _run():
-            if action == "state":
-                doc = await asyncio.to_thread(ui_vector.load_document, store, project_id)
-                data = doc if detail == "full" else ui_vector.summarize_document(doc)
-                if detail != "full":
-                    data["projects"] = (await asyncio.to_thread(ui_vector.list_projects, store))["projects"]
-                return _ok("ui", action, data, next_hint="Use ui(action='list_projects'), ui(action='create_project'), or ui(action='batch_design', operations=[...]).")
-            if action == "list_projects":
-                return _ok("ui", action, await asyncio.to_thread(ui_vector.list_projects, store))
+            async def changed(fn, *args: Any, **kwargs: Any):
+                return _ok("ui", action, await _saved(await asyncio.to_thread(fn, store, *args, **kwargs)))
+
+            def drawn() -> dict[str, Any]:
+                doc = ui_vector.load_document(store, project_id)
+                png = ui_look.draw(store, doc, _require_str(artboard_id, "artboard_id"), size=_size(), locale=locale, states=states)
+                folder = store.root / "ui_captures"
+                folder.mkdir(parents=True, exist_ok=True)
+                out = folder / f"ui-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.png"
+                out.write_bytes(png)
+                return {"imagePath": str(out), "artboardId": artboard_id, "revision": doc["revision"]}
+
+            def measured() -> dict[str, Any]:
+                doc = ui_vector.load_document(store, project_id)
+                found = {"findings": ui_measure.findings(store, doc, [artboard_id] if artboard_id else None), "revision": doc["revision"]}
+                if detail == "full":
+                    found["nodes"] = ui_look.measure(store, doc, _require_str(artboard_id, "artboard_id"), size=_size(), locale=locale, states=states)["nodes"]
+                return found
+
+            if action == "format":
+                return _ok("ui", action, {"document": ui_schema.contract(), "operations": ui_operations.in_words()})
+            if action == "projects":
+                listed = await asyncio.to_thread(ui_vector.list_projects, store)
+                return _ok("ui", action, {**listed, "examples": [{k: row[k] for k in ("id", "name", "description")} for row in ui_vector.examples()]})
             if action == "create_project":
-                pname = _require_str(project_name, "project_name")
-                tid = _require_str(template_id, "template_id")
-                th = _require_str(theme_id, "theme_id")
-                res = await asyncio.to_thread(
-                    ui_vector.create_project,
-                    store,
-                    name=pname,
-                    template_id=tid,
-                    theme_id=th,
-                    game_tag=game_tag or "",
-                )
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]}, sync_warn))
+                if size is None:
+                    raise Problem(422, "create_project needs the size of the first artboard, [width, height]")
+                width, height = _size()
+                return await changed(ui_vector.create_project, name=_require_str(project_name, "project_name"), width=width, height=height, game_tag=game_tag or "")
+            if action == "open_example":
+                return await changed(ui_vector.open_example, _require_str(example_id, "example_id"), name=project_name, game_tag=game_tag or "")
+            if action == "add_example":
+                return await changed(ui_vector.add_example, _require_str(example_id, "example_id"), project_id=project_id)
             if action == "switch_project":
-                pid = _require_str(project_id, "project_id")
-                res = await asyncio.to_thread(ui_vector.switch_project, store, pid)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"activeProjectId": res["activeProjectId"], "project": ui_vector.summarize_document(res["document"])}, sync_warn))
+                return await changed(ui_vector.switch_project, _require_str(project_id, "project_id"))
             if action == "duplicate_project":
-                pid = _require_str(project_id, "project_id")
-                res = await asyncio.to_thread(ui_vector.duplicate_project, store, pid, name=project_name)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]}, sync_warn))
+                return await changed(ui_vector.duplicate_project, _require_str(project_id, "project_id"), name=project_name)
             if action == "rename_project":
-                pid = _require_str(project_id, "project_id")
-                res = await asyncio.to_thread(ui_vector.rename_project, store, pid, name=project_name, game_tag=game_tag)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"])}, sync_warn))
+                return await changed(ui_vector.rename_project, _require_str(project_id, "project_id"), name=project_name, game_tag=game_tag)
             if action == "delete_project":
-                pid = _require_str(project_id, "project_id")
-                res = await asyncio.to_thread(ui_vector.delete_project, store, pid)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"deletedProjectId": pid, "activeProjectId": res["activeProjectId"], "totalProjects": res["total"]}, sync_warn))
-            if action == "list_templates":
-                return _ok("ui", action, {"templates": list(ui_vector.UI_TEMPLATES.values())})
-            if action == "list_themes":
-                items = [{"id": t["id"], "name": t["name"], "desc": t["desc"], "accent": t["tokens"]["accent"], "bg": t["tokens"]["bg"]} for t in ui_vector.UI_THEMES.values()]
-                return _ok("ui", action, {"themes": items})
-            if action == "list_icons":
-                return _ok("ui", action, {"icons": sorted(ui_vector.VECTOR_ICONS.keys()), "count": len(ui_vector.VECTOR_ICONS)})
-            if action == "apply_template":
-                tid = _require_str(template_id, "template_id")
-                th = _require_str(theme_id, "theme_id")
-                res = await asyncio.to_thread(ui_vector.apply_template_to_project, store, tid, theme_id=th, project_id=project_id)
-                saved = res["document"]
-                sync_warn = await _notify_ui_sync(saved["revision"])
-                return _ok("ui", action, _with_sync_warning(ui_vector.summarize_document(saved), sync_warn), next_hint="Use ui(action='capture') to visually verify or ui(action='export', export_format='ue5').")
-            if action == "append_template":
-                tid = _require_str(template_id, "template_id")
-                res = await asyncio.to_thread(ui_vector.append_template_to_project, store, tid, project_id=project_id)
-                saved = res["document"]
-                sync_warn = await _notify_ui_sync(saved["revision"])
-                return _ok("ui", action, _with_sync_warning({"addedArtboardIds": res["addedArtboardIds"], **ui_vector.summarize_document(saved)}, sync_warn))
-            if action == "apply_theme":
-                th = _require_str(theme_id, "theme_id")
-                res = await asyncio.to_thread(ui_vector.apply_operations, store, [{"op": "apply_theme", "themeId": th}], project_id=project_id)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning(ui_vector.summarize_document(res["document"]), sync_warn))
-            if action == "set_tokens":
-                if not isinstance(tokens, dict) or not tokens:
-                    raise Problem(422, "tokens must be a non-empty object")
-                res = await asyncio.to_thread(ui_vector.apply_operations, store, [{"op": "set_tokens", "tokens": tokens}], project_id=project_id)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"revision": res["document"]["revision"], "tokens": res["document"]["tokens"]}, sync_warn))
-            if action == "get_tree":
+                res = await asyncio.to_thread(ui_vector.delete_project, store, _require_str(project_id, "project_id"))
+                return _ok("ui", action, await _saved(res, deletedProjectId=project_id))
+            if action == "get":
                 doc = await asyncio.to_thread(ui_vector.load_document, store, project_id)
-                abs_list = doc.get("artboards") or []
+                if detail == "full":
+                    return _ok("ui", action, doc)
                 if artboard_id:
-                    target = next((a for a in abs_list if a.get("id") == artboard_id), None)
-                    if not target:
-                        raise Problem(404, f"Artboard not found: {artboard_id}")
-                    return _ok("ui", action, {"artboard": target, "tokens": doc.get("tokens")})
-                return _ok("ui", action, {"artboards": abs_list, "tokens": doc.get("tokens")})
-            if action == "batch_design":
-                if not isinstance(operations, list) or not operations:
-                    raise Problem(422, "operations must be a non-empty list of UI AST operations")
-                res = await asyncio.to_thread(ui_vector.apply_operations, store, operations, project_id=project_id)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok(
-                    "ui",
-                    action,
-                    _with_sync_warning(
-                        {
-                            "applied": res["applied"],
-                            "summary": ui_vector.summarize_document(res["document"]),
-                            "canUndo": res.get("canUndo", False),
-                            "canRedo": res.get("canRedo", False),
-                        },
-                        sync_warn,
-                    ),
-                    next_hint="Use ui(action='capture') to inspect visual layout or ui(action='export', export_format='svg'|'ue5'|'unity'|'godot').",
-                )
+                    board = next((one for one in doc["artboards"] if one["id"] == artboard_id), None)
+                    if board is None:
+                        raise Problem(404, f"No artboard {artboard_id}; there are {', '.join(one['id'] for one in doc['artboards'])}")
+                    return _ok("ui", action, {**{name: doc[name] for name in (*ui_schema.TABLES, "components")}, "artboard": board, "revision": doc["revision"]})
+                return _ok("ui", action, ui_vector.summarize_document(doc))
+            if action == "edit":
+                if (operations is None) == (document is None):
+                    raise Problem(422, "edit needs either operations or a whole document")
+                if operations is not None:
+                    return await changed(ui_vector.apply_operations, operations, project_id=project_id)
+                return await changed(ui_vector.replace_document, document, project_id=project_id)
+            if action == "add_file":
+                from . import agent_files
+
+                path = agent_files.confine(store, _require_str(file_path, "file_path"), "file_path", assets=True, allow_cli_images=True)
+                return _ok("ui", action, await asyncio.to_thread(lambda: ui_files.keep(store, path.read_bytes())))
+            if action == "draw":
+                return _ok("ui", action, await asyncio.to_thread(drawn), next_hint="Open imagePath and look at it.")
+            if action == "measure":
+                return _ok("ui", action, await asyncio.to_thread(measured))
             if action == "undo":
-                res = await asyncio.to_thread(ui_vector.undo_project, store, project_id)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]}, sync_warn))
+                return await changed(ui_vector.undo_project, project_id)
             if action == "redo":
-                res = await asyncio.to_thread(ui_vector.redo_project, store, project_id)
-                sync_warn = await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, _with_sync_warning({"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]}, sync_warn))
-            if action == "capture":
-                cmd: dict[str, Any] = {"type": "ui.capture"}
-                if artboard_id:
-                    cmd["artboardId"] = artboard_id
-                job = await _run_command(cmd, wait_seconds=wait_seconds)
-                # Taken back, so a window that opens later does not run a screenshot nobody waits for.
-                if store.withdraw(job["id"], "nobody waits for this screenshot any more"):
-                    raise Problem(503, "The screenshot is taken by the AssetStudio app, and no window of it answered. Open the app on the UI page and repeat the call. "
-                                       "The vector file needs no app: ui(action='export', export_format='svg').", code="UI_PAGE_NOT_OPEN")
-                answer = job.get("result") or {}
-                if job["status"] != "succeeded":
-                    raise Problem(502, f"The AssetStudio app took no screenshot: {answer.get('error') or 'it has not answered yet, repeat the call with a larger wait_seconds'}", code="UI_CAPTURE_FAILED")
-                shot = dict(answer.get("data") or {})
-                data_url = shot.pop("dataUrl", None)
-                if not isinstance(data_url, str) or "," not in data_url:
-                    raise Problem(502, "The AssetStudio app answered without a picture", code="UI_CAPTURE_FAILED")
-
-                def _save_png():
-                    folder = store.root / "ui_captures"
-                    folder.mkdir(parents=True, exist_ok=True)
-                    out = folder / f"ui-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.png"
-                    out.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
-                    return str(out)
-
-                return _ok("ui", action, {**shot, "screenshotPath": await asyncio.to_thread(_save_png)})
+                return await changed(ui_vector.redo_project, project_id)
             if action == "export":
-                exp = await asyncio.to_thread(ui_vector.export_ui, store, fmt=export_format, artboard_id=artboard_id, project_id=project_id)
-                preview = exp["content"] if detail == "full" else exp["content"][:1800]
-                return _ok(
-                    "ui",
-                    action,
-                    {
-                        "format": exp["format"],
-                        "filename": exp["filename"],
-                        "path": exp["path"],
-                        "bytes": exp["bytes"],
-                        "files": exp.get("files", []),
-                        "archivePath": exp.get("archivePath"),
-                        "preview": preview,
-                        "truncated": detail != "full" and len(exp["content"]) > 1800,
-                    },
-                )
+                made = await asyncio.to_thread(ui_vector.export_ui, store, fmt=_require_str(export_format, "export_format"), artboard_id=artboard_id,
+                                               project_id=project_id, size=_size(), locale=locale)
+                del made["contentBase64"]
+                return _ok("ui", action, made)
             return _err("ui", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 
         return await _dispatch("ui", action, _run)

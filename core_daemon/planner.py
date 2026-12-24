@@ -6,45 +6,12 @@ import os
 import re
 from typing import Any, Mapping, Sequence
 from .i18n import tr
-from .store import Problem
 
 DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
-MAX_MODEL_OBJECTS = 64
-MIN_MOTION_DURATION = 0.2
-MAX_MOTION_DURATION = 20.0
-MOTION_FPS = 30
-MAX_MOTION_POSES = 240
-ALLOWED_SHAPES = frozenset({"cube", "sphere", "cylinder", "cone", "torus"})
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-SAFE_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*\r?\n(.*?)\r?\n?```\s*$", re.DOTALL)
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
-    "Hips",
-    "Spine",
-    "Chest",
-    "UpperChest",
-    "Neck",
-    "Head",
-    "LeftShoulder",
-    "LeftUpperArm",
-    "LeftLowerArm",
-    "LeftHand",
-    "RightShoulder",
-    "RightUpperArm",
-    "RightLowerArm",
-    "RightHand",
-    "LeftUpperLeg",
-    "LeftLowerLeg",
-    "LeftFoot",
-    "LeftToes",
-    "RightUpperLeg",
-    "RightLowerLeg",
-    "RightFoot",
-    "RightToes",
-)
 
 
 class PlannerValidationError(ValueError):
@@ -55,6 +22,14 @@ class PlannerValidationError(ValueError):
         super().__init__(detail or user_message)
         self.user_message = user_message
         self.detail = detail
+
+
+class UnreadableAnswer(PlannerValidationError):
+    """The model answered, but not with one JSON object. `answer` is what it said."""
+
+    def __init__(self, user_message: str, answer: str, detail: str = "") -> None:
+        super().__init__(user_message, detail)
+        self.answer = answer
 
 
 def _reject_non_finite(token: str) -> Any:
@@ -125,21 +100,6 @@ def sanitize_name(value: Any, fallback: str, max_len: int = 60) -> str:
     return cleaned[:max_len]
 
 
-def get_humanoid_joints() -> tuple[str, ...]:
-    from core_daemon import motion_engine as _motion_engine
-
-    raw_joints = getattr(_motion_engine, "JOINTS", None)
-    if isinstance(raw_joints, Mapping):
-        items = [str(k) for k in raw_joints.keys() if isinstance(k, str) and k.strip()]
-        if items:
-            return tuple(items)
-    elif isinstance(raw_joints, (list, tuple, set, frozenset)):
-        items = [str(j) for j in raw_joints if isinstance(j, str) and j.strip()]
-        if items:
-            return tuple(items)
-    return STANDARD_HUMANOID_JOINTS
-
-
 def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> dict[str, Any]:
     if not isinstance(raw_text, str):
         raise PlannerValidationError(tr("规划服务未返回有效文本内容"))
@@ -161,17 +121,17 @@ def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> di
     except Exception:
         start = text.find("{")
         if start < 0:
-            raise PlannerValidationError(tr("规划结果不是有效的 JSON 对象"))
+            raise UnreadableAnswer(tr("规划结果不是有效的 JSON 对象"), raw_text)
         try:
             parsed, end_idx = decoder.raw_decode(text, start)
         except Exception as exc:
-            raise PlannerValidationError(tr("规划结果 JSON 解析失败，请重试"), str(exc)) from exc
+            raise UnreadableAnswer(tr("规划结果 JSON 解析失败，请重试"), raw_text, str(exc)) from exc
         trailing = text[end_idx:].strip()
         if trailing and trailing.startswith("{"):
-            raise PlannerValidationError(tr("规划结果包含多余的 JSON 内容"))
+            raise UnreadableAnswer(tr("规划结果包含多余的 JSON 内容"), raw_text)
 
     if not isinstance(parsed, dict):
-        raise PlannerValidationError(tr("规划结果顶层必须是 JSON 对象"))
+        raise UnreadableAnswer(tr("规划结果顶层必须是 JSON 对象"), raw_text)
     return parsed
 
 
@@ -195,75 +155,6 @@ def _invoke_agy_json(
     )
 
 
-def validate_motion_plan(
-    raw: Any,
-    allowed_joints: Sequence[str] | None = None,
-    fallback_name: str = "motion",
-) -> dict[str, Any]:
-    if not isinstance(raw, Mapping):
-        raise PlannerValidationError(tr("动作规划结果必须是 JSON 对象"))
-    joints_set = set(allowed_joints or get_humanoid_joints())
-
-    fps_raw = raw.get("fps", MOTION_FPS)
-    fps = validate_finite_int(fps_raw, MOTION_FPS, MOTION_FPS, "fps")
-    duration = validate_finite_float(raw.get("duration"), MIN_MOTION_DURATION, MAX_MOTION_DURATION, "duration")
-
-    poses_raw = raw.get("poses")
-    if not isinstance(poses_raw, list) or len(poses_raw) < 2:
-        raise PlannerValidationError(tr("动作规划至少需要 2 个关键姿态"))
-    if len(poses_raw) > MAX_MOTION_POSES:
-        raise PlannerValidationError(tr("动作关键姿态数量超过上限（最多 {MAX_MOTION_POSES} 个）", MAX_MOTION_POSES=MAX_MOTION_POSES))
-
-    normalized_poses: list[dict[str, Any]] = []
-    total_valid_rotations = 0
-
-    for idx, pose in enumerate(poses_raw):
-        if not isinstance(pose, Mapping):
-            raise PlannerValidationError(tr("第 {index} 个姿态必须是对象", index=idx + 1))
-        t = validate_finite_float(pose.get("time"), 0.0, duration, f"poses[{idx}].time")
-        root_raw = pose.get("root", [0.0, 0.0, 0.0])
-        root = validate_vec(root_raw, 3, -20.0, 20.0, f"poses[{idx}].root")
-        rot_map_raw = pose.get("rotations")
-        if not isinstance(rot_map_raw, Mapping):
-            raise PlannerValidationError(tr("第 {index} 个姿态缺少 rotations 映射", index=idx + 1))
-        rotations: dict[str, list[float]] = {}
-        for joint_key, euler in rot_map_raw.items():
-            if not isinstance(joint_key, str) or joint_key not in joints_set:
-                continue
-            rotations[joint_key] = validate_vec(euler, 3, -360.0, 360.0, f"poses[{idx}].rotations.{joint_key}")
-            total_valid_rotations += 1
-        normalized_poses.append({"time": t, "root": root, "rotations": rotations})
-
-    if total_valid_rotations == 0:
-        raise PlannerValidationError(tr("动作规划不包含任何有效的人形骨骼旋转数据"))
-
-    normalized_poses.sort(key=lambda item: item["time"])
-    deduped: list[dict[str, Any]] = []
-    for pose in normalized_poses:
-        if deduped and abs(pose["time"] - deduped[-1]["time"]) < 1e-4:
-            deduped[-1] = pose
-        else:
-            deduped.append(pose)
-
-    if len(deduped) < 2:
-        raise PlannerValidationError(tr("动作关键姿态时间点重复过多，至少需要 2 个不同时间点"))
-
-    from .store import MOTION_CATEGORIES
-
-    # A library label only: when the model leaves it out the clip is shown as uncategorised.
-    category = raw.get("motionCategory")
-    if category is not None and category not in MOTION_CATEGORIES:
-        raise PlannerValidationError(tr("动作分类无效，应为 {allowed} 之一", allowed=", ".join(MOTION_CATEGORIES)))
-    plan_name = sanitize_name(raw.get("name"), fallback_name, max_len=60)
-    return {
-        "name": plan_name,
-        "motionCategory": category,
-        "fps": fps,
-        "duration": duration,
-        "poses": deduped,
-    }
-
-
 VFX_PRIMARY_CATEGORIES: tuple[str, ...] = ("战斗特效", "环境特效", "交互特效")
 
 
@@ -274,78 +165,6 @@ def _should_use_agy() -> bool:
     return True
 
 
-def plan_motion(
-    prompt: str,
-    *,
-    joints: Sequence[str] | None = None,
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
-    store: Any = None,
-) -> dict[str, Any]:
-    clean_prompt = validate_prompt(prompt)
-    allowed_joints = tuple(joints) if joints else get_humanoid_joints()
-    if not _should_use_agy():
-        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
-    joints_csv = ", ".join(allowed_joints)
-    instruction = (
-        "You are a humanoid skeletal animation planner. "
-        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
-        "Output schema:\n"
-        "{\"name\": \"short name\", \"motionCategory\": \"locomotion|combat|interact\", \"fps\": 30, \"duration\": 2.0, \"poses\": ["
-        "{\"time\": 0.0, \"root\": [x, y, z], \"rotations\": {\"Hips\": [rx, ry, rz]}}]}" + "\n"
-        f"Constraints: fps must be 30; duration in [0.2, 20.0] seconds; 2 to 60 key poses ordered by time in [0, duration]; "
-        f"root offsets in meters [-20, 20]; all rotations are local Euler angles in degrees [-360, 360]; "
-        f"ONLY use joint names from this exact list: [{joints_csv}].\n"
-        f"User request: {clean_prompt}\n"
-        "Return strict JSON only."
-    )
-    raw = _invoke_agy_json(instruction, timeout=min(timeout, 25.0), store=store)
-    return validate_motion_plan(
-        raw,
-        allowed_joints=allowed_joints,
-        fallback_name=sanitize_name(clean_prompt, "motion", max_len=32),
-    )
-
-
-def plan_sound(
-    prompt: str,
-    *,
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
-    mode: str = "auto",
-    store: Any = None,
-) -> dict[str, str]:
-    """Ask the configured dialogue model to map a free-text sound description to (soundClass, material, weight)."""
-    from . import sfx_classes, vfx_model
-
-    clean_prompt = validate_prompt(prompt)
-    vfx_model.require_model(mode)
-    config = vfx_model.active(store)
-
-    vocab_lines = []
-    for cid, spec in sfx_classes.SOUND_CLASSES.items():
-        mats = ", ".join(spec["materials"]) if spec["materials"] else "(none; use empty string \"\")"
-        vocab_lines.append(f"- {cid}: materials=[{mats}]")
-    weights_csv = ", ".join(sfx_classes.WEIGHTS)
-    instruction = (
-        "You are a game sound designer selecting an explicit sound specification.\n"
-        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
-        "Output schema:\n"
-        "{\"soundClass\": \"<class>\", \"material\": \"<material or empty string>\", \"weight\": \"<weight>\"}\n"
-        "Allowed soundClass and material values:\n"
-        + "\n".join(vocab_lines)
-        + f"\nAllowed weight values: [{weights_csv}]\n"
-        f"Sound request: {clean_prompt}\n"
-        "Return strict JSON only."
-    )
-    raw = vfx_model.request(config, instruction, timeout=timeout, store=store)
-    if not isinstance(raw, Mapping):
-        raise PlannerValidationError(tr("音效规划结果必须是 JSON 对象"))
-    try:
-        cid, mat, wt = sfx_classes.normalize(raw.get("soundClass"), raw.get("material"), raw.get("weight"))
-    except sfx_classes.InvalidSoundSpecError as exc:
-        raise PlannerValidationError(tr("音效规划返回了无效的参数：{detail}", detail=str(exc)), str(exc)) from exc
-    return {"soundClass": cid, "material": mat, "weight": wt}
-
-
 def plan_scene_edit(
     instruction: str,
     scene_summary: Mapping[str, Any],
@@ -353,12 +172,14 @@ def plan_scene_edit(
     selection_ids: Mapping[str, Any] | None = None,
     *,
     issues: Sequence[Mapping[str, Any]] | None = None,
+    sounds: Sequence[Mapping[str, Any]] = (),
     timeout: float = DEFAULT_PLANNER_TIMEOUT,
     mode: str = "auto",
     store: Any = None,
 ) -> list[dict[str, Any]]:
-    """Ask the configured dialogue model to return structured scene edit patches."""
-    from . import sfx_classes, vfx_model
+    """Ask the configured dialogue model to return structured scene edit patches. `sounds`: what the library has."""
+    from . import vfx_model
+    from .scene_design import schema
 
     clean_instruction = str(instruction or "").strip()
     issue_list = [dict(i) for i in (issues or []) if isinstance(i, Mapping)]
@@ -369,11 +190,9 @@ def plan_scene_edit(
     vfx_model.require_model(mode)
     config = vfx_model.active(store)
 
-    vocab_lines = []
-    for cid, spec in sfx_classes.SOUND_CLASSES.items():
-        mats = ", ".join(spec["materials"]) if spec["materials"] else "(none; use empty string \"\")"
-        vocab_lines.append(f"  - {cid}: materials=[{mats}]")
-    weights_csv = ", ".join(sfx_classes.WEIGHTS)
+    def between(*names: str) -> str:
+        return "{:g}..{:g}".format(*schema.limits(*names))
+
     prompt_text = (
         "You are a 3D scene director planner converting an edit request into structured scene patches.\n"
         "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
@@ -381,17 +200,25 @@ def plan_scene_edit(
         "{\"patches\": [\n"
         "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|speed|volume|muted\", "
         "\"op\": \"set|scale|shift\", \"value\": <number|string|boolean>},\n"
-        "  {\"addSound\": {\"soundClass\": \"<class>\", \"material\": \"<material or ''>\", \"weight\": \"<weight>\", "
-        "\"name\": \"<short name>\", \"frame\": <integer frame>}}\n"
+        "  {\"targetId\": \"<actor or VFX row id>\", \"sound\": \"<id in the sounds of that row>\", \"field\": \"volume|spread|delay\", "
+        "\"op\": \"set|scale|shift\", \"value\": <number>},\n"
+        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"audioIds\": [\"<id from sound_library>\"]}},\n"
+        "  {\"addSound\": {\"name\": \"<short name>\", \"frame\": <integer frame>, \"request\": \"<the missing sound in words>\"}}\n"
         "]}\n"
         "Field rules:\n"
-        "- VFX rows support: startFrame (int, set/shift), scale (0.05..10, set/scale/shift), "
-        "intensity (0..2, set/scale/shift), color (#rrggbb, set).\n"
-        "- Actor rows support: startFrame (int, set/shift), speed (0.1..4, set/scale/shift).\n"
-        "- Audio rows support: startFrame (int, set/shift), volume (0..1.5, set/scale/shift), muted (bool, set).\n"
-        "- Only target IDs that exist in scene_summary. For addSound, use these sound enums:\n"
-        + "\n".join(vocab_lines)
-        + f"\n  - weights: [{weights_csv}]\n"
+        "- VFX rows support: startFrame (int, set/shift), "
+        f"scale ({between('items', 'scale')}, set/scale/shift), intensity ({between('items', 'intensity')}, set/scale/shift), "
+        "color (#rrggbb, set).\n"
+        f"- Actor rows support: startFrame (int, set/shift), speed ({between('actors', 'speed')}, set/scale/shift).\n"
+        f"- Audio rows support: startFrame (int, set/shift), volume ({between('audioClips', 'volume')}, set/scale/shift), muted (bool, set).\n"
+        "- The sounds of an actor or VFX row play again at every one of their moments (`when`), `plays` times now, and follow the row: "
+        f"volume ({between('actors', 'sounds', 'volume')}, set/scale/shift), spread ({between('actors', 'sounds', 'spread')} dB, how much quieter weak moments and chance make it, set/scale/shift), "
+        f"delay ({between('actors', 'sounds', 'delay')} frames after the moment, int, set/shift). Change them here when all of them are meant. An audio row with `by` is a single one "
+        "of them: changed by itself, it no longer follows.\n"
+        "- Only target IDs that exist in scene_summary.\n"
+        "- addSound: give audioIds when sound_library has a sound that is what the request describes; of several one is played. "
+        "Otherwise give request: what is heard, in the words of the instruction, so that the sound can be made later. Never both.\n"
+        + f"Sound library:\n{json.dumps([dict(one) for one in sounds], ensure_ascii=False)}\n"
         + f"Scene summary:\n{json.dumps(dict(scene_summary), ensure_ascii=False)}\n"
         + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
         + f"Explicit selection IDs: {json.dumps(dict(selection_ids or {}), ensure_ascii=False)}\n"

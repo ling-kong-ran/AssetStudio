@@ -142,6 +142,7 @@ class RunContext(Protocol):
     project_id: str | None
     component_id: str | None
     node_id: str
+    run_dir: Path
     cancel: threading.Event
 
     def check_cancelled(self) -> None: ...
@@ -243,8 +244,13 @@ class WorkflowDefinition:
     # Nodes that stop in the "key" and "every" modes.
     key_stops: frozenset[str] = frozenset()
     every_stops: frozenset[str] = frozenset()
-    # Validates and completes the input of POST /workflow/runs; raises store.Problem for bad input.
+    # Validates and completes the input of POST /workflow/runs; raises store.Problem for bad input. It takes its own
+    # result too, the input of a run that is started again, and checks it like a new one: since then a file or the item
+    # to change may be gone.
     prepare: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None
+    # Put under the input of a new request before `prepare`. The stored input of a run has them already, so a run that is
+    # started again does not get them a second time.
+    defaults: Mapping[str, Any] = field(default_factory=dict)
     # Short facts about a finished or stopped run for lists: {"assetId", "summary", "passed"}.
     digest: Callable[[State], dict[str, Any]] | None = None
     main: str = "main"
@@ -258,13 +264,22 @@ class WorkflowDefinition:
     # removed, state or input changed). An unfinished run of another version is then not continued, and a paid
     # workflow that takes its steps from another version is refused.
     version: int = 1
+    # The first version whose stored input `prepare` still takes: runs from before it cannot be started again.
+    input_since: int = 1
     starts: Starts = "prompt"
+    # For one that starts as an edit: the key of the input's `context` that says what is changed. `assetId` names an
+    # entry of the library; anything else is only known from the `resultId` of an earlier run.
+    target: str | None = None
     # What this workshop runs when a request started this way names no workflow.
     default: bool = False
     # Further controls it takes from the input box, name -> what it accepts; and what must be set up before it can
     # start, each entry a group of which any one will do.
     options: Mapping[str, str] = field(default_factory=dict)
     needs: tuple[tuple[str, ...], ...] = ()
+
+    def takes_input_of(self, version: int) -> bool:
+        """Whether a run made with that version can be started again from its input."""
+        return self.input_since <= version <= self.version
 
     def node(self, node_id: str) -> NodeSpec | None:
         for graph in self.graphs.values():

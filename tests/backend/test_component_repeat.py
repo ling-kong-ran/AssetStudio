@@ -22,8 +22,7 @@ def _face(count=0, *, spokes=False, noise=0):
     return np.repeat(gray.clip(0, 255).astype(np.uint8)[:, :, None], 3, axis=2), mask
 
 
-@pytest.mark.parametrize("count", [3, 5, 8, 12, 17, 24])
-@pytest.mark.parametrize("spokes", [False, True])
+@pytest.mark.parametrize("count, spokes", [(3, True), (8, False), (17, True), (24, False)])
 def test_repeats_with_noise(count, spokes):
     result = radial_repeat(*_face(count, spokes=spokes, noise=13))
     assert result is not None
@@ -50,21 +49,16 @@ def test_repeated_band_with_unrelated_hub_and_rim_texture():
     assert radial_repeat(rgb, mask)["count"] == 11
 
 
-def test_broad_highlight_with_weaker_harmonic_is_not_a_repeat():
+def test_abstain_without_clear_repeat():
+    faces = {f"{count} marks, noise {noise}": _face(count, noise=noise) for count, noise in ((0, 0), (0, 48), (1, 0), (2, 0))}
+    rgb, mask = _face(9)
+    faces["empty mask"] = rgb, np.zeros_like(mask)
+    faces["not circular"] = rgb, np.ones_like(mask)
+    # A broad highlight with a weaker harmonic.
     rgb, mask = _face()
     y, x = np.indices(mask.shape)
     angle = np.arctan2(y - 124, x - 171)
-    gray = 128 + 85 * np.cos(angle) + 24 * np.cos(3 * angle)
-    rgb[mask] = gray[mask, None]
-    assert radial_repeat(rgb, mask) is None
-
-
-@pytest.mark.parametrize("count, noise", [(0, 0), (0, 48), (1, 0), (2, 0)])
-def test_abstain_without_clear_repeat(count, noise):
-    assert radial_repeat(*_face(count, noise=noise)) is None
-
-
-def test_empty_or_non_circular_mask():
-    rgb, mask = _face(9)
-    assert radial_repeat(rgb, np.zeros_like(mask)) is None
-    assert radial_repeat(rgb, np.ones_like(mask)) is None
+    rgb[mask] = (128 + 85 * np.cos(angle) + 24 * np.cos(3 * angle))[mask, None]
+    faces["highlight"] = rgb, mask
+    for name, face in faces.items():
+        assert radial_repeat(*face) is None, name

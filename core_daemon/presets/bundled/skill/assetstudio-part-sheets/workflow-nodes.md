@@ -11,8 +11,5 @@ Give each required interface a real supporting face at a shared coordinate. Plan
 
 Each copy of one prototype has the same geometry. When only one copy has an opening, assign a distinct structural variant in the same module. For an interrupted run, measure the two remaining lengths in the member's local frame and terminate each segment at the insert. Keep the outer endpoints fixed. Confirm both contacts and the clearance of any nearby moving parts.
 
-## draw
-Draw only the requested isolated prototype. Follow the crop and listed corrections. Top row is three-quarter then top. Bottom row is front then right. In the top view the front points DOWN. Exclude neighbouring parts, labels and background shadows. Never substitute a crop or duplicate one view across cells.
-
 ## blueprint
 Check that all views depict one prototype with consistent proportions, joint anchors, thickness and silhouette. The top view has the front DOWN. Explain any mismatch as an actionable correction for this component alone.

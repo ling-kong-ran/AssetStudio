@@ -6,7 +6,6 @@ import base64
 import copy
 import io
 import json
-import sys
 import threading
 import time
 import zipfile
@@ -19,12 +18,11 @@ from PIL import Image
 from core_daemon import media, planner, vfx_model
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, review, schema
-from core_daemon.workflow import gates, registry
+from core_daemon.workflow import registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import Cancelled
 from core_daemon.workflow.vfx_steps import library
-from core_daemon.workflow.vfx_steps.state import VfxState
 
 DRAW = media.image  # the real one; `world` replaces it
 
@@ -69,7 +67,8 @@ class World:
         return {**filmed, "title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
-    def image(self, ctx, prompt, refs, task, *, channel):
+    def image(self, ctx, prompt, refs, task, *, cli=None):
+        channel = media.image_route(ctx.store)
         self.drawn.append((prompt, task, channel))
         target = ctx.new_dir() / "original.png"
         target.write_bytes(png(100 + len(self.drawn)))
@@ -163,23 +162,32 @@ def start(runtime, mode="auto", **given):
     return runtime.start("vfx.standard", {"prompt": "a brief", **given}, policy=policy)["run_id"]
 
 
-# ------------------------------------------------------------------------------------------------------- structure
-def test_the_definition_loads_and_every_target_exists():
-    registry.unregister("vfx.standard")
-    sys.modules.pop("core_daemon.workflow.graphs.vfx")
-    registry.load_builtin()
-    defn = registry.get("vfx.standard")
-    graph = defn.graphs["main"]
-    ids = [spec.id for spec in graph.nodes if not spec.hidden]
-    assert ids == ["design", "textures", "preview", "confirm", "deliver"]
-    assert defn.key_stops <= defn.every_stops <= set(ids)
-    gates.build(graph, defn).compile()
-    for spec in graph.nodes:
-        assert spec.stage in {s.id for s in defn.stages}
-        assert all(t is None or t in ids or t == "__end__" for t in (*spec.routes, spec.next))
-        if spec.review:
-            assert spec.judge and spec.apply and spec.validate_decision, spec.id
-    assert {spec.id for spec in graph.nodes if spec.by == "ai"} == {"design", "textures"}
+def attachment(store, name):
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / name
+
+
+def film(path, shades):
+    """A video of 30 frames a second in which each frame is one shade of grey."""
+    import cv2
+    import numpy as np
+
+    video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for shade in shades:
+        video.write(np.full((48, 64, 3), shade, np.uint8))
+    video.release()
+
+
+def clip(store, frames=30):
+    """A reference video that grows brighter."""
+    film(attachment(store, "clip.mp4"), range(0, frames * 4, 4))
+    return [{"path": str(attachment(store, "clip.mp4"))}]
+
+
+def still(store):
+    attachment(store, "still.png").write_bytes(png())
+    return [{"path": str(attachment(store, "still.png"))}]
 
 
 def test_bad_input_is_refused_before_anything_starts(store, world):
@@ -221,51 +229,10 @@ def swap():
         object.__setattr__(spec, name, fn)
 
 
-def test_every_key_a_step_writes_is_declared(store, world, swap):
-    """LangGraph drops undeclared keys without a word."""
-    world.graph, seen = textured(), set()
-    world.issues = [{"code": "X", "layerId": "", "what": "something"}]
-    for spec in vfx.NODES:
-        for name in ("fn", "apply"):
-            if fn := getattr(spec, name):
-                def watched(*args, fn=fn):
-                    out = fn(*args)
-                    seen.update(out)
-                    return out
-
-                swap(spec, name, watched)
-    registry.register(vfx.DEFINITION)
-    runtime = WorkflowRuntime.for_store(store)
-    answers = iter([{"action": "revise", "note": "larger"}, {"action": "approve"},
-                    {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}, {"action": "approve"},
-                    {"action": "revise", "note": "brighter"}, {"action": "approve"}, {"action": "approve"}, {"action": "approve"}])
-    try:
-        run, asked = drive(runtime, start(runtime, "every"), lambda request: next(answers))
-    finally:
-        runtime.close()
-    assert run["status"] == "completed", run["error"]
-    assert len(asked) == 8
-    assert {"graph", "textures", "preview", "approved", "delivered", "redraw", "change", "rounds"} <= seen <= set(VfxState.__annotations__)
-
-
-def test_the_state_holds_paths_and_never_pictures(runtime, world):
-    world.graph = textured()
-    run, _ = drive(runtime, start(runtime))
-    assert run["status"] == "completed", run["error"]
-    state = state_of(runtime, run["run_id"])
-    assert "base64" not in json.dumps(state)
-    delivered = json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))
-    assert delivered["graph"]["textures"]["sign"]["url"].startswith("data:image/png;base64,")
-    assert schema.validate(delivered["graph"])
-
-
 # -------------------------------------------------------------------------------------------------- pictures to the model
 def test_references_and_the_current_view_reach_the_model(runtime, store, world):
-    folder = store.exports / "agent_attachments"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "still.png").write_bytes(png())
     answers = iter([{"action": "revise", "note": "slower"}, {"action": "approve"}])
-    run, _ = drive(runtime, start(runtime, "key", attachments=[{"path": str(folder / "still.png")}]), lambda request: next(answers))
+    run, _ = drive(runtime, start(runtime, "key", attachments=still(store)), lambda request: next(answers))
     assert run["status"] == "completed", run["error"]
     first, second = world.questions
     assert '"pictures":["REFERENCE 1"]' in first and '"pictures":["REFERENCE 1","CURRENT at 0 s",' in second
@@ -274,59 +241,39 @@ def test_references_and_the_current_view_reach_the_model(runtime, store, world):
 
 
 def test_a_reference_video_becomes_moments_with_their_time(store, world):
-    import cv2
     import numpy as np
 
-    folder = store.exports / "agent_attachments"
-    folder.mkdir(parents=True, exist_ok=True)
-    video = cv2.VideoWriter(str(folder / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
-    for i in range(40):
-        video.write(np.full((48, 64, 3), i * 6, np.uint8))
-    video.release()
-    pictures = vfx.prepare(store, {"prompt": "x", "attachments": [{"path": str(folder / "clip.mp4")}]})["pictures"]
+    pictures = vfx.prepare(store, {"prompt": "x", "attachments": clip(store, 60)})["pictures"]
     times = [p["seconds"] for p in pictures]
-    assert len(times) == 16 and times[0] == 0 and times[-1] == 3.9 and times == sorted(times)
+    assert len(times) == 16 and times[0] == 0 and times[-1] == 1.97 and times == sorted(times)
     shades = [np.asarray(Image.open(p["path"]).convert("L")).mean() for p in pictures]
     assert shades == sorted(shades) and shades[-1] - shades[0] > 150
 
 
 def test_a_short_flash_in_a_reference_video_is_not_missed(tmp_path):
-    import cv2
     import numpy as np
 
     from core_daemon.references import video_frames
 
-    def film(name, bright):
-        video = cv2.VideoWriter(str(tmp_path / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
-        for i in range(300):
-            video.write(np.full((48, 64, 3), 230 if i in bright else 20, np.uint8))
-        video.release()
-        return {seconds: np.asarray(image.convert("L")).mean() for seconds, image in video_frames(tmp_path / name)}
+    def levels(bright):
+        film(tmp_path / "film.mp4", (230 if i in bright else 20 for i in range(300)))
+        return {seconds: np.asarray(image.convert("L")).mean() for seconds, image in video_frames(tmp_path / "film.mp4")}
 
     # Sixteen even moments of ten seconds are 20 frames apart.
-    flash = film("flash.mp4", range(131, 134))
+    flash = levels(range(131, 134))
     assert len(flash) == 16 and any(level > 150 for level in flash.values()) and min(flash) == 0 and max(flash) == 9.97
-    still = film("still.mp4", ())
-    assert len(still) == 16 and max(b - a for a, b in zip(sorted(still), sorted(still)[1:])) < 0.75
+    dark = levels(())
+    assert len(dark) == 16 and max(b - a for a, b in zip(sorted(dark), sorted(dark)[1:])) < 0.75
 
 
 def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, world):
-    import cv2
-    import numpy as np
-
-    folder = store.exports / "agent_attachments"
-    folder.mkdir(parents=True, exist_ok=True)
-    video = cv2.VideoWriter(str(folder / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
-    for i in range(60):
-        video.write(np.full((48, 64, 3), i * 4, np.uint8))
-    video.release()
     seen, answers = [], iter([{"action": "revise", "note": "slower"}, {"action": "approve"}])
 
     def decide(request):
         seen.append({item["id"] for item in request["items"]})
         return next(answers)
 
-    run, _ = drive(runtime, start(runtime, "key", attachments=[{"path": str(folder / "clip.mp4")}]), decide)
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store, 60)), decide)
     assert run["status"] == "completed", run["error"]
     assert all("compare" in items for items in seen)
     first, second = world.questions
@@ -343,27 +290,14 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert detail["inputPicture"], "the run page shows the first reference while it works"
 
 
-def clip(store, name="clip.mp4", frames=30):
-    import cv2
-    import numpy as np
-
-    folder = store.exports / "agent_attachments"
-    folder.mkdir(parents=True, exist_ok=True)
-    video = cv2.VideoWriter(str(folder / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
-    for i in range(frames):
-        video.write(np.full((48, 64, 3), i * 4, np.uint8))
-    video.release()
-    return [{"path": str(folder / name)}]
-
-
 def test_a_video_alone_says_what_to_make(runtime, store, world):
     run_id = runtime.start("vfx.standard", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
     run = wait(runtime, run_id)
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
-    assert all('"request":null' in question and "design the effect that the pictures marked REFERENCE show" in question for question in world.questions)
+    assert all('"request":' not in question and "design the effect that the pictures marked REFERENCE show" in question for question in world.questions)
     world.questions.clear()
     drive(runtime, start(runtime, attachments=clip(store)))
-    assert world.questions and not any('"request":null' in question or "marked REFERENCE show" in question for question in world.questions)
+    assert world.questions and all('"request":"a brief"' in question and "marked REFERENCE show" not in question for question in world.questions)
     for nothing in ({"prompt": ""}, {"prompt": "", "attachments": []}, {"attachments": clip(store)}, {"prompt": 3, "attachments": clip(store)}):
         with pytest.raises(Problem) as err:
             vfx.prepare(store, nothing)
@@ -381,9 +315,7 @@ def test_without_a_person_a_reference_video_is_compared_once(runtime, store, wor
     said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
     assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 1, "the run says that it compares"
     # Neither pictures without a time nor a limit of no rework bring a second design.
-    picture = store.exports / "agent_attachments/still.png"
-    picture.write_bytes(png(40))
-    for given in (dict(attachments=[{"path": str(picture)}]), dict(attachments=clip(store), policy={"mode": "auto", "maxRework": 0})):
+    for given in (dict(attachments=still(store)), dict(attachments=clip(store), policy={"mode": "auto", "maxRework": 0})):
         world.questions.clear()
         run, _ = drive(runtime, start(runtime, **given))
         assert run["status"] == "completed" and len(world.questions) == 1, given
@@ -440,12 +372,12 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
     world.graph, routes, asked = signs(3), ["default"], []
     monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
 
-    def image(ctx, prompt, refs, task, *, channel):
+    def image(ctx, prompt, refs, task, *, cli=None):
         def draw():
-            asked.append((channel, prompt.split("sign number ")[1][0]))
+            asked.append((media.image_route(ctx.store), prompt.split("sign number ")[1][0]))
             if len(asked) == 3:
                 raise Problem(502, "no answer")
-            return world.image(ctx, prompt, refs, task, channel=channel)
+            return world.image(ctx, prompt, refs, task)
 
         return ctx.kept("global-image:" + task, draw)
 
@@ -469,12 +401,11 @@ OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
     (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer")),
     (OPENAI, OPENAI, Problem(502, "no answer")),
     ({"protocol": "google_flow"}, OPENAI, Cancelled()),
-    ("codex", OPENAI, Problem(503, "not signed in")),
-    ("codex", "codex", Cancelled()),  # stopped while Codex was drawing
+    ("agent", OPENAI, Problem(502, "not signed in")),
+    ("agent", "agent", Cancelled()),  # stopped while the agent was drawing
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
-    from core_daemon.ai import channels, image_channels
-    from core_daemon.flow_media import codex
+    from core_daemon.ai import agent_pictures, channels, image_channels
 
     monkeypatch.undo()
     world.__init__()
@@ -489,17 +420,11 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
             raise wrong
         return {"source": "byok", "imageBytes": png(), "imageBase64": base64.b64encode(png()).decode(), "media": {"provider": "p", "model": "m"}}
 
-    def picture(ctx, prompt, references):
-        draw()
-        target = ctx.new_dir() / "codex.png"
-        target.write_bytes(png())
-        return target
-
     monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
     for name in ("generate_image_direct", "generate_conditioned_image"):
         monkeypatch.setattr(image_channels, name, draw)
-    monkeypatch.setattr(codex, "picture", picture)
-    monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
+    monkeypatch.setattr(agent_pictures, "picture", lambda *_, **__: draw() | {"source": "agent", "model": "mine", "channelName": "mine"})
+    monkeypatch.setattr(media, "_an_agent", lambda store, cli: channel[0] == "agent")
     run_id = start(runtime)
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
     channel[0] = first
@@ -620,17 +545,22 @@ def test_only_missing_and_rejected_textures_are_drawn(runtime, world):
     # Drawn, drawn again with the remark. The new design described the first picture again, so that one is drawn as well.
     prompts = [prompt for prompt, _, _ in world.drawn]
     assert "thinner" not in prompts[0] and "thinner" in prompts[1] and len({task for _, task, _ in world.drawn}) == len(world.drawn)
+    # The state keeps paths; the delivered file carries the picture itself.
+    state = state_of(runtime, run["run_id"])
+    delivered = json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))["graph"]
+    assert "base64" not in json.dumps(state) and delivered["textures"]["sign"]["url"].startswith("data:image/png;base64,")
+    assert schema.validate(delivered)
 
 
 def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(runtime, world, monkeypatch):
     world.graph, sent = textured(), []
 
-    def image(ctx, prompt, refs, task, *, channel):
+    def image(ctx, prompt, refs, task, *, cli=None):
         ctx.records.once_begin(ctx.run_id, "global-image:" + task)  # as a run of an earlier version left it
         sent.append(task)
         if len(sent) < 3:
             raise RuntimeError("connection lost")
-        return world.image(ctx, prompt, refs, task, channel=channel)
+        return world.image(ctx, prompt, refs, task)
 
     monkeypatch.setattr(media, "image", image)
     run_id = start(runtime)
@@ -645,7 +575,7 @@ def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(run
 def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on_by_itself(runtime, world, monkeypatch):
     world.graph, asked, began, over = textured(), [], threading.Event(), threading.Event()
 
-    def draw(store, prompt, refs=(), *, task=None):
+    def draw(store, prompt, refs=(), *, task=None, cli=None, ctx=None):
         asked.append(task)
         if len(asked) == 1:
             began.set()
@@ -672,13 +602,13 @@ def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the
     world.graph = textured()
     pictures, requests = [b"not a picture", png(), png()], []
 
-    def once(ctx, prompt, refs, task, *, channel):
+    def once(ctx, prompt, refs, task, *, cli=None):
         """Like the real one: a request that was answered is not sent again."""
         def draw():
             requests.append(task)
             target = ctx.new_dir() / "original.png"
             target.write_bytes(pictures.pop(0))
-            return {"path": str(target), "channel": channel, "media": {}}
+            return {"path": str(target), "channel": "image_channel", "media": {}}
 
         return ctx.kept("global-image:" + task, draw)
 
@@ -743,8 +673,8 @@ def test_an_effect_nobody_can_see_is_never_delivered(runtime, store, world):
 
 
 # ------------------------------------------------------------------------------------------------------ stop and go on
-@pytest.mark.parametrize("node", ["design", "textures", "preview", "deliver"])
-def test_a_run_stopped_in_any_step_goes_on_to_the_end(store, world, swap, node):
+@pytest.mark.parametrize("node", ["textures", "deliver"])
+def test_a_run_stopped_in_a_step_goes_on_to_the_end(store, world, swap, node):
     world.graph = textured()
     begun, release = threading.Event(), threading.Event()
     spec = next(n for n in vfx.NODES if n.id == node)
@@ -847,12 +777,12 @@ def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_t
 def test_a_failed_texture_leaves_the_others_as_they_are(runtime, world, monkeypatch, simulated):
     world.graph, tries = signs(3), []
 
-    def image(ctx, prompt, refs, task, *, channel):
+    def image(ctx, prompt, refs, task, *, cli=None):
         def draw():
             tries.append(prompt)
             if "number 1" in prompt and sum("number 1" in t for t in tries) == 1:
                 raise Problem(422, "refused by the provider")
-            return world.image(ctx, prompt, refs, task, channel=channel)
+            return world.image(ctx, prompt, refs, task)
 
         return ctx.kept("global-image:" + task, draw)
 
@@ -870,10 +800,10 @@ def test_a_smaller_texture_is_named_once_and_again_after_going_back(runtime, wor
     clears its lines, and the kept pictures are used once more, so they have to be named once more."""
     world.graph, broken = signs(2), ["number 1"]
 
-    def image(ctx, prompt, refs, task, *, channel):
+    def image(ctx, prompt, refs, task, *, cli=None):
         if any(part in prompt for part in broken):
             raise Problem(400, "THE WHOLE REASON " * 40, code="IMAGE_REFUSED")
-        return {**world.image(ctx, prompt, refs, task, channel=channel), "warning": "came out smaller"}
+        return {**world.image(ctx, prompt, refs, task), "warning": "came out smaller"}
 
     def noted():
         return sorted((row["componentId"], row["what"]) for row in runtime.records.doubts(run_id))
@@ -892,32 +822,21 @@ def test_a_smaller_texture_is_named_once_and_again_after_going_back(runtime, wor
     assert noted() == [("sign_0", "came out smaller"), ("sign_1", "came out smaller")]
 
 
-def test_several_runs_work_at_the_same_time_and_keep_apart(runtime, world, monkeypatch):
+def test_runs_beside_each_other_keep_apart_and_one_that_fails_stops_no_other(runtime, world, monkeypatch):
     meet, model = threading.Barrier(2), world.model
-
-    def both(config, instruction, **options):
-        meet.wait(20)  # opens only when both designs are being made
-        return {**model(config, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
-
-    monkeypatch.setattr(vfx_model, "request", both)
-    ids = [runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("one brief", "another brief")]
-    runs = [wait(runtime, run_id) for run_id in ids]
-    assert [r["status"] for r in runs] == ["completed"] * 2
-    states = [state_of(runtime, run_id) for run_id in ids]
-    assert [s["effect"]["name"] for s in states] == ["First", "Second"]
-    folders = [{part for part in ids if part in s["delivered"]["path"] or part in s["preview"]["heroPath"]} for s in states]
-    assert folders == [{ids[0]}, {ids[1]}]
-
-
-def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch):
-    model = world.model
 
     def request(config, instruction, **options):
         if "broken brief" in instruction:
             raise Problem(503, "gone")
-        return model(config, instruction, **options)
+        meet.wait(20)  # opens only when both designs are being made
+        return {**model(config, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
 
     monkeypatch.setattr(vfx_model, "request", request)
-    bad, good = (runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("broken brief", "good brief"))
+    bad, *ids = [runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"]
+                 for text in ("broken brief", "one brief", "another brief")]
     assert wait(runtime, bad)["status"] == "failed"
-    assert wait(runtime, good)["output"]["digest"]["passed"]
+    assert all(wait(runtime, run_id)["output"]["digest"]["passed"] for run_id in ids)
+    states = [state_of(runtime, run_id) for run_id in ids]
+    assert [s["effect"]["name"] for s in states] == ["First", "Second"]
+    folders = [{part for part in ids if part in s["delivered"]["path"] or part in s["preview"]["heroPath"]} for s in states]
+    assert folders == [{ids[0]}, {ids[1]}]

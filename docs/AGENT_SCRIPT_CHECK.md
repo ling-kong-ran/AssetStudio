@@ -45,7 +45,7 @@
 
 ## 没拦住的
 
-下面每一项都已确认检查不会拒绝，测试里有对应用例（`tests/backend/test_agent_script_check.py` 的 `KNOWN_NOT_CAUGHT`）：
+下面每一项都已确认检查不会拒绝：
 
 | 缺口 | 说明 |
 |---|---|

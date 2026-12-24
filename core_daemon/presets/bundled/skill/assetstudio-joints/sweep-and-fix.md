@@ -5,7 +5,7 @@
 - **`hits`**: lists every part struck during the sweep and the angle/distance where collision begins.
 - **`range`**: the clear sub-range that moved without striking another solid.
 - **`posesPath`**: contact sheet showing each joint at the extremes of its range — always open and inspect it.
-- **`grazes` vs `hits`**: tiny contact growth below 50% of the smaller solid's baseline overlap is treated as a graze, not a hard collision; true collisions block `asset_deliver`.
+- **`grazes` vs `hits`**: overlap that grows by less than 0.5% of the smaller solid's volume is a graze, not a hard collision; true collisions block `asset_deliver`.
 
 ## Fixing collisions cleanly
 1. **Check the axis and sign first**: if `hits` starts immediately at `±5°` or `±1 cm`, the hinge/slide sign is usually reversed (swinging *into* the body instead of away). Flip the sign of `range` and re-check with a zero-cost `model_3d(action="asset_preview", job_id="<id>", params={"joints": {...}})` call.

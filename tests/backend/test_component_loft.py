@@ -10,6 +10,15 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 
+def _sheet(images, path):
+    """Front, right and top on a 2 x 2 sheet; the upper left repeats the right view."""
+    sheet = Image.new("RGBA", (400, 400))
+    for k, offset in (("front", (0, 200)), ("right", (200, 200)), ("top", (200, 0)), ("right", (0, 0))):
+        sheet.paste(images[k], offset)
+    sheet.save(path)
+    return str(path)
+
+
 def panels(root):
     images = {}
     for k, h, w in (("top", 120, 160), ("front", 80, 120), ("right", 80, 160)):
@@ -35,11 +44,7 @@ def panels(root):
         im = Image.new("RGBA", (200, 200))
         im.paste(Image.fromarray(pix), ((200 - w) // 2, (200 - h) // 2))
         images[k] = im
-    sheet = Image.new("RGBA", (400, 400))
-    for k, offset in (("front", (0, 200)), ("right", (200, 200)), ("top", (200, 0)), ("right", (0, 0))):
-        sheet.paste(images[k], offset)
-    sheet.save(root / "input.png")
-    return str(root / "input.png"), images
+    return _sheet(images, root / "input.png"), images
 
 
 def _mcp(server, action, *, asset_id=None, **params):
@@ -54,18 +59,14 @@ MAT = {"metallic": 0.3, "roughness": 0.5}
 
 
 def test_reviewed_independent_enclosure_needs_no_attached_pair(tmp_path):
-    path, images = panels(tmp_path)
+    _, images = panels(tmp_path)
     images["top"].paste((0, 0, 0, 0), (0, 0, 200, 76))
     images["top"].paste((0, 0, 0, 0), (0, 124, 200, 200))
     images["front"].paste((0, 0, 0, 0), (0, 0, 76, 200))
     images["front"].paste((0, 0, 0, 0), (124, 0, 200, 200))
-    sheet = Image.new("RGBA", (400, 400))
-    for k, offset in (("front", (0, 200)), ("right", (200, 200)), ("top", (200, 0)), ("right", (0, 0))):
-        sheet.paste(images[k], offset)
-    sheet.save(path)
     result = reconstruct(
         Store(tmp_path / "db"),
-        ref_4view_path=path,
+        ref_4view_path=_sheet(images, tmp_path / "enclosure.png"),
         method="component_loft",
         resolution=48,
         material_plan=MAT,

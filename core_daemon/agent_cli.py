@@ -13,12 +13,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import socket
 import subprocess
 import tempfile
 import threading
+import tomllib
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
@@ -336,16 +338,19 @@ def save_cli_settings(
 # Discovery & resolution
 # ---------------------------------------------------------------------------
 
-def codex_command(fail):
-    cli = shutil.which("codex.exe") or shutil.which("codex")
-    if not cli:
-        raise fail(tr("未安装 Codex CLI"))
-    if Path(cli).suffix.lower() in (".cmd", ".bat", ".ps1"):
-        module = Path(cli).parent / "node_modules/@openai/codex/bin/codex.js"
-        if not module.is_file():
-            raise fail(tr("未找到 Codex CLI 入口"))
-        return [shutil.which("node") or "node", str(module)]
-    return [cli]
+def codex_model() -> str | None:
+    """Read just the model name, leaving Codex plugins, hooks and tools disabled."""
+    config_path = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    if not config_path.is_file():
+        return None
+    model = tomllib.loads(config_path.read_text(encoding="utf-8-sig")).get("model")
+    return model if isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model) else None
+
+
+def named_in_run(cli_name: str) -> dict[str, str]:
+    """How the input of a run names the program that works on it. The settings file of Codex is not read, so the model it is set to goes along."""
+    model = codex_model() if cli_name == "codex" else None
+    return {"cli": cli_name, **({"cliModel": model} if model else {})}
 
 
 def _which_cli(name: str) -> str | None:
@@ -732,12 +737,12 @@ NATIVE_SKILLS_DIR_BY_CLI: dict[str, str] = {
 }
 
 
-def install_native_skills(store: Store, cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
-    """Put the skills, as they are in effect on this computer, where `cli_name` finds them: all of them for the general
-    assistant, only those its step declares (`skills`) for a workflow.
+def install_native_skills(store: Store, cli_name: str, work_dir: Path) -> Path | None:
+    """Put the skills, as they are in effect on this computer, where `cli_name` finds them: for an agent that chooses its
+    work itself. An agent that carries out a workflow step gets that step's skills in its instructions.
 
     Returns the plugin folder for Claude Code, for the others the folder in `work_dir` where they discover their own
-    skills. None when there is nothing to put, or no verified location for the CLI.
+    skills. None when there is no verified location for the CLI.
     """
     cli_name = str(cli_name or "").strip().lower()
     rel = NATIVE_SKILLS_DIR_BY_CLI.get(cli_name)
@@ -746,11 +751,7 @@ def install_native_skills(store: Store, cli_name: str, work_dir: Path, skills: t
     there = [entry["slug"] for entry in preset_store.bundled(agent_skills.FAMILY).values()]
     if not there:
         raise Problem(500, tr("内置技能目录不存在：{root}", root=agent_skills.skills_root()))
-    if unknown := sorted(set(skills or ()) - set(there)):
-        raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
-    texts = {skill: agent_skills.files_in_effect(store, skill) for skill in (there if skills is None else skills)}
-    if not texts:
-        return None
+    texts = {skill: agent_skills.files_in_effect(store, skill) for skill in there}
     if not rel:
         return _claude_skill_plugin(store, texts)
     _write_folders(Path(work_dir) / rel, texts)
@@ -937,13 +938,14 @@ def build_mcp_command(
     codex_model: str | None = None,
     workflow_stage: str | None = None,
     output_schema: dict[str, Any] | None = None,
-    skills: tuple[str, ...] | None = None,
+    native_skills: bool = True,
     tool_timeout: int | None = None,
 ) -> tuple[list[str], dict[str, str], Path | None]:
     """Build `(cmd, extra_env, temp_config_to_delete)` for an MCP-connected agent CLI run.
 
     `read_dirs` are folders outside the job directory the agent may only read: the tools write the
     previews, rulers and sheets they tell it to look at into the app's export folder.
+    `native_skills=False`, and a `workflow_stage`, say that the instruction already holds the skills the work needs.
     `tool_timeout` is how many seconds one tool call may take, for a CLI whose own limit is short (Codex).
     The scope `website` leaves the agent its one tool: no files at all, no skills, and that tool's own time limit.
     """
@@ -958,7 +960,7 @@ def build_mcp_command(
     read_dirs = [Path(d).resolve() for d in read_dirs]
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
-    skills_at = None if workflow_stage or website else install_native_skills(store, cli_name, work_dir, skills)
+    skills_at = None if workflow_stage or website or not native_skills else install_native_skills(store, cli_name, work_dir)
     if cli_name == "codex" and skills_at is not None:  # it lists the skills with their files, and has no tool left to open one
         instruction = ('To read one of the skills listed for you, call studio_info(action="skill", params={"name": "<skill>"}), with '
                        f'"chapter" for one of its chapters. Their files cannot be opened in this session.\n\n{instruction}')
@@ -1437,6 +1439,51 @@ def build_print_command(
 
 
 # ---------------------------------------------------------------------------
+# Mode C: One picture made with the picture tools of the CLI (no MCP of ours)
+# ---------------------------------------------------------------------------
+
+def build_picture_command(
+    cli_name: str,
+    cli_exe: str,
+    instruction: str,
+    work_dir: Path,
+    references: list[Path],
+    *,
+    custom_cli: dict[str, Any] | None = None,
+) -> tuple[list[str], bytes | None, dict[str, str]]:
+    """Build `(cmd, stdin_bytes, extra_env)` for a session that makes one picture in `work_dir`.
+
+    Which CLI can make pictures is not known here, nor what with: a tool of its own, or a plugin, skill or MCP server the
+    person added. So it runs as the person set it up for themselves, with the permissions they gave it there. Only writing in
+    `work_dir` is allowed on top.
+    """
+    if cli_name == "antigravity":
+        return wrap_executable(cli_exe, ["-p", instruction, "--mode", "accept-edits", "--output-format", "stream-json"]), None, {}
+    if cli_name == "claude":
+        return wrap_executable(cli_exe, [
+            "-p", "--output-format", "stream-json", "--verbose",
+            "--allowedTools", f"Read({_claude_path_rule(work_dir)}/**)", f"Edit({_claude_path_rule(work_dir)}/**)",
+        ]), instruction.encode("utf-8"), {}
+    if cli_name == "codex":
+        return wrap_executable(cli_exe, [
+            "exec", "--skip-git-repo-check", "--json", "--ephemeral", "-s", "workspace-write",
+            "--enable", "image_generation", "-C", str(work_dir),
+            *[a for path in references for a in ("-i", str(path))], "--", "-",
+        ]), instruction.encode("utf-8"), {}
+    if cli_name == "gemini":
+        return wrap_executable(cli_exe, ["-p", instruction, "--approval-mode", "auto_edit"]), None, {}
+    if cli_name == "copilot":
+        return wrap_executable(cli_exe, ["-p", instruction, "--allow-tool", "write", "--allow-tool", "read"]), None, {}
+    # These only start once the person has allowed them to run without limits.
+    if cli_name == "cursor":
+        return wrap_executable(cli_exe, ["-p", "--trust", "--approve-mcps", "--force", instruction]), None, {}
+    if cli_name == "qwen":
+        return wrap_executable(cli_exe, ["-p", instruction, "-y"]), None, {}
+    cmd, stdin_bytes, extra_env, _stop = build_print_command(cli_name, cli_exe, instruction, work_dir, custom_cli=custom_cli)
+    return cmd, stdin_bytes, extra_env
+
+
+# ---------------------------------------------------------------------------
 # Stream-JSON / JSON / Plain-text output extraction
 # ---------------------------------------------------------------------------
 
@@ -1808,6 +1855,22 @@ def invoke_json(
     return planner._strip_fences_and_parse_json(reply_text)
 
 
+def tokens_used(stdout_text: str) -> int:
+    """Largest total of a `usage` block in the stream, 0 when the CLI reports none."""
+    best = 0
+    for raw in stdout_text.splitlines():
+        if '"usage"' not in raw:
+            continue
+        try:
+            event = json.loads(raw.strip())
+        except ValueError:
+            continue
+        usage = event.get("usage") or (event.get("message") or {}).get("usage") or {}
+        if isinstance(usage, dict):
+            best = max(best, sum(int(v) for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int)))
+    return best
+
+
 def extract_session_id(stdout_text: str) -> str | None:
     """Extract a native CLI conversation/session ID from stream-json output when available."""
     for raw_line in stdout_text.splitlines():
@@ -1847,7 +1910,7 @@ def run_mcp_turn(
     resume_id_override: str | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
-    skills: tuple[str, ...] | None = None,
+    native_skills: bool = True,
 ) -> dict[str, Any]:
     """Run one agentic turn via the user's selected local Agent CLI connected to AssetStudio MCP.
 
@@ -1855,7 +1918,7 @@ def run_mcp_turn(
       the MCP tools exposed by the AssetStudio server for this run.
     - Pass `session_id` for persistent multi-turn sessions (Global AI Assistant); omit for single-shot
       isolated runs (cleaned up immediately after exit unless `work_dir_override` is caller-managed).
-    - Pass `skills` to give the CLI only these skills instead of all of them.
+    - Pass `native_skills=False` when the instruction already holds the skills the work needs.
     - Pass `turn_id` / `on_event` / `cancel_event` to stream live progress, persist `resumeId`, and support cancellation.
     """
     cli_name, cli_exe = resolve_cli(store, cli)
@@ -1955,7 +2018,7 @@ def run_mcp_turn(
             resume_id=resume_id,
             turn_id=turn_id,
             read_dirs=agent_files.read_dirs(store),
-            skills=skills,
+            native_skills=native_skills,
             # A single media job may take much longer than the CLI's default tool timeout.
             # Keep the outer turn deadline and cancellation.
             tool_timeout=max(1, int(timeout)) if turn_id and mcp_scopes.makes_media(scope) else None,
@@ -2023,41 +2086,27 @@ def run_mcp_turn(
 
 
 # ---------------------------------------------------------------------------
-# Unified scoped workshop Agent runner (shared across motion / vfx / sfx / ui / scene)
+# Unified scoped workshop Agent runner (motion, vfx, scene)
 # ---------------------------------------------------------------------------
+
+CHECKED_AFTERWARDS = ("AssetStudio checks the result by itself when you are done and hands back what it finds. Do not audit it, export "
+                      "it for a test or ask for a review unless the request says so.")
 
 _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
     "motion": (
-        "You are operating in AssetStudio Motion Workshop (MCP scope=motion: motion, character_assembly, assets, studio_media, studio_info).\n"
-        "Use MCP `motion` tools directly with high-craft game animation standards:\n"
-        "1. Create vs Modify: ONLY modify `assetId` when the user asks to tweak/fix/refine the current motion (inspect via `motion(get_doc)` / `motion(analyze)`; if `sourcePlan` exists, edit its keyframes and call `keyframe_build` WITH `asset_id=<assetId>` to create a child revision; for mocap clips use `commit_doc`/`edit_joint`/`stylize`/`trim_loop`/`blend_layers`/`mirror`). "
-        "If the user describes a DIFFERENT/NEW motion (or `createNew=True`), create a brand-new standalone motion (OMIT `asset_id` so it does NOT attach as a child revision of the previous motion!).\n"
-        "2. Built-in mocap first when matching: check `motion(list_presets)` — if CC0 mocap presets fit (alone or via `sequence` / `blend_layers`), prefer them for organic locomotion quality.\n"
-        "3. Custom motions — ALWAYS prefer Analytical 2-Bone IK mode (`motion(action='keyframe_build', params={name, fps:30, duration, keyframes:[{time, ease:'smooth'|'snap_in'|'snap_out'|'linear', pose:{crouch, jump, hip_shift:[x,z], hips_rot, spine_rot, chest_rot, neck_rot, head_rot, left_foot_pos:[x,y,z], right_foot_pos:[x,y,z], left_hand:{pos:[x,y,z], pole:[x,y,z], grip_axis:[x,y,z]}, right_hand:{pos:[x,y,z], pole:[x,y,z], grip_axis:[x,y,z]}}}]})`) over raw FK Euler guesswork. "
-        "Coordinate frame: Y-up, +Z forward, +X character-left, feet on y=0.05, hips rest y=0.94, shoulder y~1.43. "
-        "Apply real animation principles: anticipation windup, hip/chest counter-rotation, weight shift (`hip_shift` + `crouch`), explosive `snap_in` strikes, 4-6 frame impact hold + `snap_out` recoil, tight 0.18-0.24m two-handed grip spacing, and grounded stance feet.\n"
-        "4. Self-audit before finishing: after creating or revising a custom motion, run `motion(action='audit_quality', asset_id=<new_id>, params={'numFrames':12, 'makeMp4':false, 'runLinter':true})`, inspect the rendered `frontSheetPath` and `sideSheetPath` contact sheets if readable, and run at least one refinement pass if feet float/sink, limbs clip, or poses look stiff.\n"
-        "5. Retarget onto `targetModelId` when requested."
+        "You are working in AssetStudio's motion workshop with the MCP tools motion, character_assembly, assets, studio_media and studio_info.\n"
+        "- Work on `assetId` when the request is about the current motion. A motion about something else is a new one: leave asset_id out, or it becomes a version of the current motion.\n"
+        "- Put motions on the character `targetModelId` when it is given and the request asks for one."
     ),
     "vfx": (
-        "You are operating in AssetStudio VFX Workshop (MCP scope=vfx: vfx, assets, studio_media, studio_info).\n"
-        "Use MCP `vfx` tools directly:\n"
-        "1. Create new VFX (when user describes a new/different effect or `createNew=True`): call `vfx(action='plan', prompt=...)` and then ALWAYS call `vfx(action='add_to_scene', target='vfx', params={'spec': spec})` with the returned spec; textures it lists under texturesToDraw are drawn first with generate_texture and entered in graph.textures by their textureId. Only load a preset by its actual ID when the user explicitly selected it.\n"
-        "2. Modify active VFX (ONLY when user refers to or tweaks the current `itemId` and `createNew` is not set): call `vfx(action='update_item', target='vfx', item_id=..., params={'patch': {...}})` for explicit field changes. For design edits read the current graph from the workspace and pass it as params.graph with params.revision to plan. Preserve locked layers and use the graph of the returned spec as patch.vfx. Send texture changes through generate_texture or set_texture.\n"
-        "3. References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments. Do not split videos yourself."
-    ),
-    "sfx": (
-        "You are operating in AssetStudio SFX Workshop (MCP scope=sfx: sfx, assets, studio_info).\n"
-        "Use MCP `sfx` tools directly: `sfx(list_classes)`, `sfx(list_library)`, `sfx(synthesize)` (for any new sound or variations, with prompt, sound_class, params={material, weight, variations, ...}), `sfx(master_audio)` (when mastering/refining an existing `assetId`), and `sfx(auto_foley)` for cue plans. When the user describes a new/different sound or `createNew=True`, synthesize a fresh clip instead of mastering the previous one."
-    ),
-    "ui": (
-        "You are operating in AssetStudio UI Vector Workshop (MCP scope=ui: ui, assets, studio_media, studio_info).\n"
-        "Use MCP `ui` tools directly: inspect with `ui(state)` / `ui(get_tree)` / `ui(list_themes)` / `ui(list_templates)` / `ui(list_icons)`. "
-        "When the user describes a new screen/HUD/modal (or `createNew=True`), create a NEW artboard (or `create_project` if asking for a whole new UI kit) instead of overwriting the active artboard; when the user asks to tweak the current artboard/node/theme, edit `artboardId`/`nodeId` via `ui(batch_design)`, `ui(set_tokens)`, or `ui(apply_theme)`."
+        "You are working in AssetStudio's effects workshop with the MCP tools vfx, assets, studio_media and studio_info.\n"
+        "- A new effect: vfx(action='plan', prompt=...), then vfx(action='add_to_scene', target='vfx', params={'spec': spec}) with the returned spec. Textures it lists under texturesToDraw are drawn first with generate_texture and entered in graph.textures by their textureId.\n"
+        "- A change to `itemId`: pass its current graph and revision to plan as params.graph and params.revision, then the graph of the returned spec to vfx(action='update_item', target='vfx', item_id=..., params={'patch': {'vfx': graph}}). Locked layers stay as they are.\n"
+        "- References the user attached go into params.pictures of plan with shows='reference': a picture as image_path, a video as video_path, which the server splits into its telling moments."
     ),
     "scene": (
-        "You are operating in AssetStudio Scene Director (MCP scope=scene: scene, vfx, assets, studio_media, studio_info).\n"
-        "Use MCP `scene` and `vfx` tools directly to stage actors, cameras, VFX, audio, and export bundles."
+        "You are working in AssetStudio's scene director with the MCP tools scene, vfx, assets, studio_media and studio_info.\n"
+        "- Work in the scene that is open. Change only what the request is about; the other actors, effects, sounds and shots stay as they are."
     ),
 }
 
@@ -2073,17 +2122,17 @@ def workshop_turn(
     cancel_event: threading.Event,
     work_dir: Path,
     cli: str | None = None,
-    skills: tuple[str, ...] | None = None,
+    guidance: str = "",
     corrections: str = "",
     resume_id: str | None = None,
     is_retry: bool = False,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """The body of a workshop's agent step: one CLI session with that workshop's tools. What it made or changed is
-    recorded by the tools themselves (`turn_work`)."""
+    """The body of a workshop's agent step: one CLI session with that workshop's tools and the skills of the step
+    (`guidance`). What it made or changed is recorded by the tools themselves (`turn_work`)."""
     from . import projects
 
-    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[scope], *projects.agent_lines(store)]
+    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[scope], CHECKED_AFTERWARDS, *projects.agent_lines(store), guidance]
     if is_retry:
         lines.append("- Retry notice: previous run was interrupted; resume remaining work without repeating finished steps.")
     ctx_bits = [f"{k}={v}" for k, v in context.items() if v is not None and str(v).strip() != ""]
@@ -2094,13 +2143,13 @@ def workshop_turn(
         lines.append("- Intent rule: the item named in the context is your previous result for this request. Correct it, do not start over:\n" + corrections)
     elif context.get("createNew"):
         lines.append("- Explicit intent: CREATE A BRAND-NEW standalone item from scratch (do NOT modify or link to any existing active item).")
-    elif any(context.get(k) for k in ("assetId", "itemId", "artboardId")):
+    elif any(context.get(k) for k in ("assetId", "itemId")):
         lines.append("- Intent rule: auto-detect create vs modify from the user's request — create a NEW standalone item if the user describes a new/different subject; modify the active item only when the user asks to tweak/fix/refine it.")
     lines.append(f"- User request: {prompt or 'Inspect and process the attached file(s) using this workshop.'}")
     lines.append("Execute directly via MCP tools and reply concisely in the user's language with the outcome and any new/updated ID.")
     res = run_mcp_turn(
         store, "\n".join(lines), timeout=turn_timeout(store), cli=cli, scope=scope, work_dir_override=work_dir,
-        turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event, skills=skills, on_event=on_event,
+        turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event, native_skills=False, on_event=on_event,
     )
     # A handled MCP error is still a failed generation, even if the CLI
     # successfully explained it to the user. Preserve the same retryable turn.

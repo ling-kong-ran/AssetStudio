@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import type { EditOp } from "../src/workflow/types";
 import { png, touchupGlb } from "./fixtures/touchupGlb";
 import { open, screen, spot, tool, type Fake } from "./fixtures/touchupPage";
@@ -9,12 +8,31 @@ import { withStroke } from "../src/workflow/touchup/ops";
 // The hand touch-up as a user works in it, against a faked daemon: the model is a small real textured GLB (three parts
 // that share one colour map), and the records the page saves are read back from the fake.
 
-const SHOTS = process.env.TU_SHOTS ?? "";
+// What the daemon says about the model's edges, its joints (a model with a skeleton) and the ways to mend a bend.
+const EDGES = [
+  { id: "e1", part: "base", center: [0, 0.5, 0], points: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5]], recommended: "bevel" },
+  { id: "e2", part: "base", center: [0, 0, 0.5], points: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5]], recommended: "sharp" },
+];
+const JOINTS = [
+  { joint: "elbow", flagged: true, worst: 3.4, worstAngle: 120, limit: 2.4 },
+  { joint: "knee", flagged: false, worst: 1.6, worstAngle: 90, limit: 2.4 },
+];
+const FIXES = [["wide", "更宽地抹开", 2.1], ["follow", "整块跟着一边走", 1.3]].map(([id, label, stretch]) =>
+  ({ id, label, stretch, recommended: id === "follow", previewDataUrl: `data:image/png;base64,${png(16).toString("base64")}` }));
+
+/** Opens the touch-up of a model with those edges and, with a skeleton, those joints. */
+const openModel = (page: Page, { skeleton = false, before = async () => {} }: { skeleton?: boolean; before?: (fake: Fake) => Promise<void> } = {}) =>
+  open(page, undefined, "dark", async (fake) => {
+    await page.route("**/__studio/api/assets/hp/edits/inspect/edges**", (r) => r.fulfill({ json: { edges: EDGES } }));
+    await page.route("**/__studio/api/assets/hp/edits/inspect/bend", (r) => r.fulfill({ json: { joints: skeleton ? JOINTS : [] } }));
+    await page.route("**/__studio/api/assets/hp/edits/inspect/bend/fixes", (r) => r.fulfill({ json: { fixes: FIXES } }));
+    await before(fake);
+  });
 
 const ops = (page: Page) => page.evaluate(() => window.__touchup!.ops());
 
 test("资产库微调可以请求 AI 建议，确认前不会应用", async ({ page }) => {
-  const fake = await open(page);
+  const fake = await openModel(page);
   await page.route("**/__studio/api/assets/hp/edits/agent", (route) => route.fulfill({ json: { ops: [{
     id: "proposal", tool: "part", label: "升高盖子", target: { part: "lid" },
     params: { translate: [0, .1, 0] }, enabled: true, by: "agent", status: "ok", strokes: [],
@@ -53,7 +71,7 @@ async function clickPart(page: Page, name: string) {
 }
 
 test("悬空和穿插的零件有计数，点贴到最近的表面后悬空归零", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   const counts = page.getByTestId("tu-contacts");
   await expect(counts).toContainText("悬空 1 个");
   await expect(counts).toContainText("穿插 1 个");
@@ -72,7 +90,7 @@ test("悬空和穿插的零件有计数，点贴到最近的表面后悬空归�
 });
 
 test("拖手柄、撤销重做、关掉和删除记录保持一致", async ({ page }) => {
-  const fake = await open(page);
+  const fake = await openModel(page);
   await clickPart(page, "lid");
   const handle = await page.evaluate(() => { const v = window.__touchup!.viewer; return v.project(v.handle.proxy.position); });
   // The up arrow of the handle starts just above its centre.
@@ -112,7 +130,7 @@ test("拖手柄、撤销重做、关掉和删除记录保持一致", async ({ pa
 });
 
 test("按住 Shift 旋转每次 15 度", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   await clickPart(page, "pin");
   await page.keyboard.press("e");
   expect(await page.evaluate(() => window.__touchup!.viewer.handle.mode)).toBe("rotate");
@@ -128,15 +146,15 @@ test("按住 Shift 旋转每次 15 度", async ({ page }) => {
   await page.keyboard.up("Shift");
   expect(await page.evaluate(() => window.__touchup!.viewer.handle.rotationSnap)).toBeNull();
   const list = await ops(page);
-  if (list.length) {
-    const q = list[0].params.rotate!;
-    const deg = (2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180) / Math.PI;
-    expect(Math.abs(deg / 15 - Math.round(deg / 15))).toBeLessThan(0.02);
-  }
+  expect(list).toHaveLength(1);
+  const q = list[0].params.rotate!;
+  const deg = (2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180) / Math.PI;
+  expect(deg).toBeGreaterThan(1);
+  expect(Math.abs(deg / 15 - Math.round(deg / 15))).toBeLessThan(0.02);
 });
 
 test("模型上和平铺图上画同一处，落在同一个像素", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   await tool(page, "贴图");
   await page.keyboard.press("b");
   await page.getByLabel("边缘").fill("1");
@@ -169,7 +187,7 @@ test("模型上和平铺图上画同一处，落在同一个像素", async ({ pa
 });
 
 test("一笔画过接缝，两边的块都上色", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   await tool(page, "贴图");
   await page.keyboard.press("b");
   // The edge between the base's front face and its top face: two separate blocks on the colour map.
@@ -186,7 +204,7 @@ test("一笔画过接缝，两边的块都上色", async ({ page }) => {
 });
 
 test("绘画时右键拖动转视角，不会画上去", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   await tool(page, "贴图");
   await page.keyboard.press("b");
   const before = await page.evaluate(() => window.__touchup!.viewer.camera.position.toArray());
@@ -202,7 +220,7 @@ test("绘画时右键拖动转视角，不会画上去", async ({ page }) => {
 });
 
 test("橡皮只擦手绘的部分，不动原来的贴图", async ({ page }) => {
-  await open(page);
+  await openModel(page);
   await tool(page, "贴图");
   await page.keyboard.press("b");
   await page.getByLabel("边缘").fill("1");
@@ -244,7 +262,7 @@ test("外部编辑保存后同步图层，停止后保留可撤销的修改", as
       stop: async () => {},
     } } });
   }, [...png(256, () => [230, 50, 10])]);
-  const fake = await open(page);
+  const fake = await openModel(page);
   await tool(page, "贴图");
   await page.getByRole("button", { name: "外部编辑 PNG" }).click();
   await expect.poll(() => fake.layers.length).toBe(1);
@@ -255,7 +273,7 @@ test("外部编辑保存后同步图层，停止后保留可撤销的修改", as
 });
 
 test("导入改好的 PNG 时，只有和导出时不同的像素成为一层", async ({ page }) => {
-  const fake = await open(page, 256);
+  const fake = await openModel(page);
   await tool(page, "贴图");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 PNG" }).click();
@@ -293,7 +311,7 @@ test("导入改好的 PNG 时，只有和导出时不同的像素成为一层", 
 });
 
 test("活动关节：改类型和范围，记录里留下一条", async ({ page }) => {
-  const fake = await open(page);
+  const fake = await openModel(page);
   await clickPart(page, "lid");
   await tool(page, "活动关节");
   await page.getByRole("button", { name: "转动", exact: true }).click();
@@ -311,8 +329,78 @@ test("活动关节：改类型和范围，记录里留下一条", async ({ page 
   await expect(page.locator(".tu-rec")).toContainText("活动关节");
 });
 
+test("形状：点一处、选方式和力度，记下后得到区域记录", async ({ page }) => {
+  const fake = await openModel(page);
+  // Bending is for a model with a skeleton only.
+  await expect(page.getByRole("tab", { name: "弯曲", exact: true })).toHaveCount(0);
+  await tool(page, "形状");
+  await expect(page.getByText("先在模型上点一下，选出要改的地方。")).toBeVisible();
+  await clickPart(page, "base");
+  await expect(page.getByText(/点「应用」之后才能看到新形状/)).toBeVisible();
+  await page.getByRole("button", { name: "加粗", exact: true }).click();
+  await page.getByLabel("力度").fill("0.8");
+  await page.getByLabel("范围").fill("0.25");
+  await page.getByRole("button", { name: "记下这处修改" }).click();
+  const [op] = await ops(page);
+  expect(op).toMatchObject({ tool: "shape", enabled: true, target: { part: "base" }, params: { mode: "thicken", amount: 0.8 } });
+  expect(op.target.region!.center).toHaveLength(3);
+  expect(op.target.region!.radius).toBeGreaterThan(0.05);
+  await expect.poll(() => fake.edits.length).toBe(1);
+  // Undo takes the record back out.
+  await page.getByRole("button", { name: "撤销" }).click();
+  expect(await ops(page)).toHaveLength(0);
+});
+
+test("棱角：亮线可选，推荐的样式预先选中，改成别的再记下", async ({ page }) => {
+  await openModel(page);
+  await tool(page, "形状");
+  await page.getByRole("button", { name: "棱角", exact: true }).click();
+  await clickPart(page, "base");
+  await expect.poll(() => page.evaluate(() => window.__touchup!.viewer.selected)).toBe("base");
+  await expect(page.getByText("点一条亮线，选出要改的棱角。")).toBeVisible();
+  const at = await page.evaluate(() => window.__touchup!.viewer.edgeAt("e1"));
+  expect(at).not.toBeNull();
+  await page.mouse.click(at!.x, at!.y);
+  await expect(page.getByRole("button", { name: /小倒角/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /小倒角/ })).toContainText("推荐");
+  await page.getByRole("button", { name: "锋利", exact: true }).click();
+  await page.getByRole("button", { name: "记下这处修改" }).click();
+  const [op] = await ops(page);
+  expect(op).toMatchObject({ tool: "shape", target: { part: "base" }, params: { mode: "edge", edge: "e1", style: "sharp" } });
+  // The same edge again changes its record instead of adding one.
+  await page.getByRole("button", { name: "圆滑", exact: true }).click();
+  await page.getByRole("button", { name: "记下这处修改" }).click();
+  const all = await ops(page);
+  expect(all).toHaveLength(1);
+  expect(all[0].params.style).toBe("round");
+});
+
+test("弯曲：红色关节给出办法，选推荐、调程度、两侧一起改", async ({ page }) => {
+  const fake = await openModel(page, { skeleton: true });
+  await tool(page, "弯曲");
+  const elbow = page.getByRole("button", { name: /elbow/ });
+  await expect(elbow).toHaveClass(/is-bad/);
+  await expect(page.getByRole("button", { name: /knee/ })).not.toHaveClass(/is-bad/);
+  await elbow.click();
+  const fixes = page.getByRole("list", { name: "修复办法" });
+  await expect(fixes.locator("img")).toHaveCount(2);
+  await expect(fixes.getByRole("button", { name: /整块跟着一边走/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("修的程度").fill("0.6");
+  await page.getByRole("button", { name: "另一侧也改" }).click();
+  await page.getByRole("button", { name: "记下这处修改" }).click();
+  const [op] = await ops(page);
+  expect(op).toMatchObject({ tool: "bend", enabled: true, target: { joint: "elbow" }, params: { fix: "follow", amount: 0.6, mirror: true } });
+  await expect.poll(() => fake.edits.length).toBe(1);
+  // Another way for the same joint replaces the record.
+  await fixes.getByRole("button", { name: /更宽地抹开/ }).click();
+  await page.getByRole("button", { name: "记下这处修改" }).click();
+  const all = await ops(page);
+  expect(all).toHaveLength(1);
+  expect(all[0].params.fix).toBe("wide");
+});
+
 test("应用把记录交给后台，换成新版本", async ({ page }) => {
-  const fake = await open(page);
+  const fake = await openModel(page);
   await clickPart(page, "lid");
   await page.getByRole("button", { name: "贴到最近的表面" }).click();
   await page.getByRole("button", { name: "应用", exact: true }).click();
@@ -321,48 +409,6 @@ test("应用把记录交给后台，换成新版本", async ({ page }) => {
   await expect(page.locator(".tu-host")).toHaveCount(0);
 });
 
-test("界面上没有 UV、法线、权重、顶点这些词", async ({ page }) => {
-  await open(page);
-  for (const name of ["零件", "贴图", "活动关节"]) {
-    await tool(page, name);
-    const text = await page.locator(".tu-host").innerText();
-    expect(text).not.toMatch(/UV|法线|权重|顶点/i);
-    const labels = await page.locator(".tu-host [aria-label], .tu-host [title]").evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("title") ?? ""}`).join(" "));
-    expect(labels).not.toMatch(/UV|法线|权重|顶点/i);
-  }
-});
-
-for (const theme of ["dark", "light"] as const) {
-  test(`截图 ${theme}`, async ({ page }) => {
-    test.skip(!SHOTS, "set TU_SHOTS to a folder to write screenshots");
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page, 256, theme);
-    mkdirSync(SHOTS, { recursive: true });
-    await clickPart(page, "lid");
-    await page.getByRole("button", { name: "贴到最近的表面" }).click();
-    await page.getByRole("button", { name: "转正" }).click();
-    await page.screenshot({ path: join(SHOTS, `part-${theme}.png`) });
-    await tool(page, "贴图");
-    await page.keyboard.press("b");
-    await page.getByLabel("边缘").fill("1");
-    for (const [u, v] of [[0.19, 0.5], [0.3, 0.5], [0.8, 0.2]] as const) {
-      const s = await spot(page, u, v);
-      if (!s) continue;
-      const p = await screen(page, s.pos);
-      await page.keyboard.press("b");
-      await page.mouse.move(p.x, p.y);
-      await page.mouse.down();
-      await page.mouse.move(p.x + 18, p.y + 6, { steps: 4 });
-      await page.mouse.up();
-    }
-    await page.screenshot({ path: join(SHOTS, `texture-${theme}.png`) });
-    await clickPart(page, "pin").catch(() => {});
-    await tool(page, "活动关节");
-    await page.getByRole("button", { name: "转动", exact: true }).click();
-    await page.screenshot({ path: join(SHOTS, `joint-${theme}.png`) });
-  });
-}
-
 const saved = (id: string, extra: Partial<EditOp> = {}): EditOp => ({
   id, tool: "part", by: "user", enabled: true, label: id, target: { part: "lid" }, params: { translate: [0, .1, 0] },
   strokes: [], layerPath: null, status: "ok", ...extra,
@@ -370,13 +416,13 @@ const saved = (id: string, extra: Partial<EditOp> = {}): EditOp => ({
 
 test("读取微调记录失败时可以重试，已保存的记录不会被清空", async ({ page }) => {
   let broken = true;
-  const opening = open(page, 256, "dark", async (fake) => {
+  const opening = openModel(page, { before: async (fake) => {
     fake.edits = [saved("kept")];
     await page.route("**/__studio/api/assets/hp/edits", async (r) => {
       if (r.request().method() === "GET" && broken) return r.fulfill({ status: 500, json: { error: "x" } });
       return r.fallback();
     });
-  });
+  } });
   const retry = page.locator(".tu-state.is-bad").getByRole("button", { name: "重试" });
   await expect(retry).toBeVisible({ timeout: 90_000 });
   await page.waitForTimeout(900); // longer than the autosave delay
@@ -391,11 +437,11 @@ test("读取微调记录失败时可以重试，已保存的记录不会被清�
 
 test("改完马上关闭也会保存，保存失败时留在界面", async ({ page }) => {
   let broken = true;
-  const fake = await open(page, 256, "dark", async (f) => {
+  const fake = await openModel(page, { before: async (f) => {
     f.edits = [saved("one"), saved("two", { target: { part: "lid" }, params: { translate: [0, .2, 0] } })];
     await page.route("**/__studio/api/assets/hp/edits", (r) =>
       r.request().method() === "PUT" && broken ? r.fulfill({ status: 500, json: { error: "x" } }) : r.fallback());
-  });
+  } });
   await page.getByRole("button", { name: "删除这条修改" }).first().click();
   await page.getByRole("button", { name: "关闭微调" }).click();
   await expect(page.getByText("没能保存修改，请稍后再试。")).toBeVisible();

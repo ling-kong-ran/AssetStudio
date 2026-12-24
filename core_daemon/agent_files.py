@@ -202,18 +202,16 @@ def read_dirs(store: Store) -> list[Path]:
 _CLI_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 
 
-def _cli_image_artifact_roots() -> list[Path]:
-    """Artifact dirs where sandboxed CLIs (e.g. Antigravity CLI image-generator) write generated images."""
-    out: list[Path] = []
+def cli_image_artifact_roots() -> list[Path]:
+    """Where CLIs put the pictures of their own picture tool: Antigravity and Codex, each in a folder named after the session."""
     try:
         home = Path.home()
-    except Exception:
-        return out
-    for rel in ((".gemini", "antigravity-cli", "brain"), (".gemini", "antigravity", "brain")):
-        cand = home.joinpath(*rel)
-        if cand.is_dir():
-            out.append(cand.resolve())
-    return out
+    except RuntimeError:
+        return []
+    codex = Path(os.environ.get("CODEX_HOME") or home / ".codex")
+    return [root.resolve() for root in (
+        home / ".gemini" / "antigravity-cli" / "brain", home / ".gemini" / "antigravity" / "brain", codex / "generated_images",
+    ) if root.is_dir()]
 
 
 def _is_verified_cli_image(path: Path) -> bool:
@@ -222,7 +220,7 @@ def _is_verified_cli_image(path: Path) -> bool:
         return False
     if ".system_generated" in path.parts:
         return False
-    roots = _cli_image_artifact_roots()
+    roots = cli_image_artifact_roots()
     if not roots or not any(path.is_relative_to(root) for root in roots):
         return False
     try:
@@ -275,7 +273,7 @@ def attachment_files(store: Store, attachments: Any, gone: list[str] | None = No
     roots = [(store.exports / "agent_attachments").resolve(), (store.root / "agent_attachments").resolve()]
     found, missing = [], []
     for row in attachments:
-        path = Path(str(row["path"]).strip())
+        path = store.resolve(str(row["path"]).strip())
         name = str(row.get("name") or path.name)
         try:
             resolved = path.resolve()

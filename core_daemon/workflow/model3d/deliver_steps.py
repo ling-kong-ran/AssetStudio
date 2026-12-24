@@ -2428,7 +2428,6 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
         "rigged": rigged,
         "motionStudioReady": passed,
         "needsRigging": no_armature,
-        "healthScore": report.get("healthScore"),
         "skeletonKind": skeleton_kind,
         "boneCount": bone_count,
         "restPose": report.get("restPose"),

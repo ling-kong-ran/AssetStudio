@@ -47,6 +47,10 @@ def _job(store: Store) -> Path:
     return job
 
 
+def _app_run(**more):
+    return MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "all", "appRun": True, **more})
+
+
 def test_uris_inside_the_job_directory_and_data_uris_pass(store: Store, tmp_path: Path) -> None:
     job = _job(store)
     for doc in (_doc(), _doc("sub/../tex.png", "./model.bin"), _doc(DATA_PNG, "data:application/octet-stream;base64,AAAA"),
@@ -69,6 +73,8 @@ def test_uris_inside_the_job_directory_and_data_uris_pass(store: Store, tmp_path
     ("https://example.invalid/x.png", "model.bin"),
     ("ftp://example.invalid/x.png", "model.bin"),
     ("file://server/share/x.png", "model.bin"),
+    *([(uri, "model.bin") for uri in ("C:/Windows/win.ini", "\\\\server\\share\\x.png", "file:///C:/Windows/win.ini")]
+      if os.name == "nt" else []),  # absolute paths on Windows only
 ])
 def test_references_outside_are_rejected_in_gltf_and_in_glb(store: Store, image: str, buffer: str) -> None:
     job = _job(store)
@@ -78,24 +84,24 @@ def test_references_outside_are_rejected_in_gltf_and_in_glb(store: Store, image:
         assert err.value.code == "PATH_OUTSIDE_JOB_DIR" and "data: URI" in str(err.value)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="drive letters and UNC names are only absolute paths on Windows")
-@pytest.mark.parametrize("uri", ["C:/Windows/win.ini", "\\\\server\\share\\x.png", "file:///C:/Windows/win.ini"])
-def test_windows_absolute_references_are_rejected(store: Store, uri: str) -> None:
+def test_a_link_and_another_job_do_not_help(store: Store, tmp_path: Path) -> None:
     job = _job(store)
-    with pytest.raises(Problem):
-        gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc(uri)), "f")
-
-
-def test_a_link_in_the_job_directory_does_not_help(store: Store, tmp_path: Path) -> None:
-    job = _job(store)
+    other = store.root / "agent_model_jobs" / "am_bbbbbbbbbbbb"
     outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "secret.png").write_bytes(b"x")
+    for folder in (other, outside):
+        folder.mkdir()
+        (folder / "secret.png").write_bytes(b"x")
     link_folder(job / "link", outside)
     assert (job / "link" / "secret.png").is_file()
-    with pytest.raises(Problem) as err:
-        gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc("link/secret.png")), "f")
-    assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
+    token = _app_run(workDir=str(job))
+    try:
+        gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc()), "f")
+        for uri in ("link/secret.png", f"../{other.name}/secret.png", str(other / "secret.png"), (other / "secret.png").as_uri()):
+            with pytest.raises(Problem) as err:
+                gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc(uri)), "f")
+            assert err.value.code == "PATH_OUTSIDE_JOB_DIR", uri
+    finally:
+        MCP_CLIENT_INFO.reset(token)
 
 
 def test_a_file_that_is_not_a_model_is_refused(store: Store) -> None:
@@ -120,7 +126,7 @@ def test_the_mcp_applies_it_to_runs_the_app_started(store: Store, tmp_path: Path
         res = asyncio.run(mcp.call_tool("model_3d", args))
         return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
 
-    token = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "all", "appRun": True})
+    token = _app_run()
     try:
         for params in ({"op": "init", "base_glb_path": str(evil)}, {"op": "exec", "glb_path": str(evil), "script": "import bpy\n"}):
             out = call(action="blender_session", params=params)

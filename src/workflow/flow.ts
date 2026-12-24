@@ -1,0 +1,96 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { messageOf } from "../useProduction";
+import { workflowApi } from "./api";
+import { AGAIN_MS, paidBlock, useDefinition, type WorkflowOffer } from "./definitions";
+import type { WorkflowController } from "./useWorkflow";
+import type { PolicyMode, WorkflowDefaults, WorkflowDefinition, WorkflowNode, WorkflowPolicy, WorkflowRunDetail, WorkflowStage } from "./types";
+
+/**
+ * What the step bar and the flow chart show, in every workshop: a run, or a workflow as it would run next. Both have the
+ * same steps, the same way of saying where to stop and the same controls; only a run has got somewhere.
+ */
+export interface WorkflowFlow {
+  /** Null while it does not run. */
+  run: WorkflowRunDetail | null;
+  /** Null when this app does not have the workflow a run was made with. */
+  definition: WorkflowDefinition | null;
+  stages: WorkflowStage[];
+  nodes: WorkflowNode[];
+  policy: WorkflowPolicy;
+  setMode: (mode: Exclude<PolicyMode, "custom">) => Promise<void>;
+  setNodeStop: (nodeId: string, stop: boolean) => Promise<void>;
+}
+
+/** The followed run of a workshop. */
+export function runFlow(wf: WorkflowController): WorkflowFlow | null {
+  const { run, definition, setMode, setNodeStop } = wf;
+  return run && { run, definition, stages: run.stages, nodes: run.nodes, policy: run.policy, setMode, setNodeStop };
+}
+
+/** The steps of a workflow before a run of it, stopping where `policy` says. */
+export function planNodes(def: WorkflowDefinition, policy: Pick<WorkflowPolicy, "mode" | "stops">): WorkflowNode[] {
+  const asked = policy.mode === "key" ? def.keyStops : policy.mode === "every" ? def.everyStops : [];
+  return def.nodes.map((n) => ({
+    ...n, status: "pending", startedAt: null, seconds: null, times: 0, progress: null,
+    stops: n.canReview && (policy.mode === "custom" ? policy.stops[n.id] === true : asked.includes(n.id)),
+  }));
+}
+
+const DEFAULTS_EVENT = "assetstudio:workflow-defaults";
+
+/** Saves how workflows started from now on are approved; every place that shows it follows. */
+export async function saveDefaults(change: Partial<WorkflowDefaults>): Promise<WorkflowDefaults> {
+  const saved = await workflowApi.saveDefaults(change);
+  window.dispatchEvent(new CustomEvent<WorkflowDefaults>(DEFAULTS_EVENT, { detail: saved }));
+  return saved;
+}
+
+/** A workflow of the workshop as it would run next, or null while it is not there or cannot be used. What is set here
+ *  holds for every run of it started from now on. */
+export function usePlan(offer: WorkflowOffer | null): { flow: WorkflowFlow | null; error: string } {
+  const id = offer && !(offer.paid && paidBlock(offer.paid)) ? offer.id : null;
+  const { definition, error: unopened } = useDefinition(id);
+  const [defaults, setDefaults] = useState<WorkflowDefaults | null>(null);
+  const [error, setError] = useState("");
+  const latest = useRef(defaults);
+  const saving = useRef(Promise.resolve());
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    const take = (d: WorkflowDefaults) => { latest.current = d; setDefaults(d); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => void workflowApi.defaults().then((d) => { if (alive) { take(d); setError(""); } })
+      .catch((err) => { if (alive) { setError(messageOf(err)); timer = setTimeout(read, AGAIN_MS); } });
+    read();
+    const follow = (e: Event) => take((e as CustomEvent<WorkflowDefaults>).detail);
+    window.addEventListener(DEFAULTS_EVENT, follow);
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener(DEFAULTS_EVENT, follow); };
+  }, [id]);
+
+  // One after the other, each from what the one before left: two quick clicks both count.
+  const save = useCallback((change: (now: WorkflowDefaults) => Partial<WorkflowDefaults>) => {
+    saving.current = saving.current.then(async () => {
+      try { await saveDefaults(change(latest.current!)); setError(""); }
+      catch (err) { setError(messageOf(err)); }
+    });
+    return saving.current;
+  }, []);
+
+  const flow = useMemo((): WorkflowFlow | null => {
+    if (!definition || !defaults) return null;
+    const own = definition.id;
+    const policyOf = (d: WorkflowDefaults): WorkflowPolicy => ({
+      mode: d.workflows[own] ?? d.mode, stops: d.stops[own] ?? {}, maxRework: d.maxRework, spendCap: d.spendCap,
+    });
+    const policy = policyOf(defaults);
+    return {
+      run: null, definition, stages: definition.stages, nodes: planNodes(definition, policy), policy,
+      setMode: (mode) => save(() => ({ workflows: { [own]: mode } })),
+      setNodeStop: (nodeId, stop) => save((now) => ({
+        workflows: { [own]: "custom" },
+        stops: { [own]: { ...Object.fromEntries(planNodes(definition, policyOf(now)).map((n) => [n.id, n.stops])), [nodeId]: stop } },
+      })),
+    };
+  }, [definition, defaults, save]);
+  return { flow, error: unopened || error };
+}

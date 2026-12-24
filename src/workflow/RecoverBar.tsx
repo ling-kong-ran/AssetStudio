@@ -21,9 +21,10 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
           : run.currentLabel && <span>{t("停在：{step}", { step: run.currentLabel })}</span>}
         {!run.fits && <span>{run.workflowLabel === null
           ? t("这个版本的客户端没有它用的工作流（{workflow}），只能查看", { workflow: run.workflow })
-          : t("它是用另一个版本的工作流做的，不能接着做，可以从头重建")}</span>}
+          : run.restartable ? t("它是用另一个版本的工作流做的，不能接着做，可以从头重建")
+          : t("它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次")}</span>}
       </>}>
-      <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy || run.workflowLabel === null}
+      <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy || !run.restartable}
         onClick={() => void wf.restart()}><RotateCcw className="i" />{t("从头重建")}</button>
       <button type="button" className="btn btn-primary has-icon" disabled={wf.busy || !run.recoverable} onClick={() => void wf.recover()}>
         <Play className="i" />{failed ? t("重试") : t("接着做")}

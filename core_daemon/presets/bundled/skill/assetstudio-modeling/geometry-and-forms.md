@@ -24,7 +24,7 @@ Choose bevel width from observed edge shape and scale. Keep sharp edges where th
 
 ## 4. Geometry vs texture projection
 - **Model as geometry**: anything that changes the silhouette, has physical thickness, an opening/hole (`bore`/`slot`), or articulates.
-- **Leave to texture**: painted faces, eyes, labels, decals, panel lines, gauges, stripes, wear. `finish()` projects all four turnaround drawings into one base-color atlas.
+- **Leave to texture**: painted faces, eyes, labels, decals, panel lines, gauges, stripes, wear.
 - Use `mat(name, color, metal=..., rough=..., glow=..., transmission=..., ior=...)` for working slots. Supply numeric factors from the reference and brief. Slot names are identifiers only.
 
 ## 5. What a script may use

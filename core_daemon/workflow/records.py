@@ -331,6 +331,11 @@ class Records:
     # Runs
     # ------------------------------------------------------------------
 
+    def move_project(self, project_id: str, to: str) -> None:
+        """All runs of a project belong to another one from now on."""
+        with self.write() as db:
+            db.execute("UPDATE workflow_runs SET project_id=? WHERE project_id=?", (to, project_id))
+
     def create_run(self, **cols: Any) -> dict[str, Any]:
         # Validate caller keys before adding defaults so invalid names always raise ValueError.
         for key in cols:

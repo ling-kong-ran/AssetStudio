@@ -12,8 +12,8 @@ export const clock = (seconds: number) => {
 };
 
 const blobs = new Map<string, Promise<string>>();
-/** An image the daemon serves behind the app's authorised request; data and blob URLs pass through. */
-function useDaemonImageState(path: string | undefined | null): { url: string | null; failed: boolean } {
+/** An image or a sound the daemon serves behind the app's authorised request; data and blob URLs pass through. */
+export function useDaemonImageState(path: string | undefined | null): { url: string | null; failed: boolean } {
   const [state, setState] = useState<{ path: string | null; url: string | null; failed: boolean }>(() => ({
     path: path ?? null,
     url: path && /^(data|blob):/.test(path) ? path : null,

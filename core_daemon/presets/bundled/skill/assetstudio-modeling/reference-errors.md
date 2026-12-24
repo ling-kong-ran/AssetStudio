@@ -5,8 +5,7 @@ Each section below is matched by error code (or sub-case) and inlined automatica
 When something is missing (an account, a licence, a connection, a channel, a program), stop at that step and tell the user what is missing and where to add it. Keep the finished work. Make or use something else in its place only if the user asks for that.
 
 ## USER_ONLY_ACTION
-This decision belongs to the user, who makes it in the desktop app.
-- **Concept drafts**: do not pass `approve`, `decline`, or `another` via MCP. Wait for the user's decision in the desktop panel and poll `model_3d(action="concept_draft", job_id="<id>", operation="status")`.
+This decision belongs to the user, who makes it in the desktop app. For a concept draft do not pass `approve`, `decline`, or `another` via MCP. Wait for the user's decision in the desktop panel and poll `model_3d(action="concept_draft", job_id="<id>", operation="status")`.
 
 ## INVALID_PART_NAME
 `Part(name)` failed ASCII/uniqueness validation.
@@ -15,24 +14,19 @@ This decision belongs to the user, who makes it in the desktop app.
 - Match `params.inventory` keys to the exact corrected `Part` names and retry `model_3d(action="asset_preview")` on the same `job_id`.
 
 ## AUTH_REQUIRED
-This cloud preset or feature requires a signed-in AssetStudio account.
-- Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
+This cloud preset or feature requires a signed-in AssetStudio account. Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
 
 ## NOT_ENTITLED
-The current account does not have access to this paid cloud preset or paid VFX drop. Every paid tier (`plan`, `planFree`, and `credits`) requires an active Commercial subscription online; `credits` assets without `planFree` also require a credit unlock (while subscribed). Unlocks are remembered across renewal.
-- Do not retry the same paid preset request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
+The current account does not have access to this paid cloud preset or paid VFX drop. Every paid tier (`plan`, `planFree`, and `credits`) requires an active Commercial subscription online; `credits` assets without `planFree` also require a credit unlock (while subscribed). Unlocks are remembered across renewal. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
 
 ## ONLINE_REQUIRED
-Paid cloud presets and assets derived from them require an active online connection to verify entitlement and obtain a short-lived in-memory grant. They never work offline, even if encrypted cache exists locally.
-- Do not retry in a loop. Tell the user paid content requires network access and continue once the connection is back.
+Paid cloud presets and assets derived from them require an active online connection to verify entitlement and obtain a short-lived in-memory grant. They never work offline, even if encrypted cache exists locally. Do not retry in a loop. Tell the user paid content requires network access and continue once the connection is back.
 
 ## OFFLINE_NOT_CACHED
-The requested free cloud preset is not cached locally and the daemon cannot reach the cloud catalog.
-- Do not retry in a loop. Tell the user the asset needs network access once and continue when the connection is back.
+The requested free cloud preset is not cached locally and the daemon cannot reach the cloud catalog. Do not retry in a loop. Tell the user the asset needs network access once and continue when the connection is back.
 
 ## LICENCE_EXPIRED
-The local licence token has expired.
-- Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
+The local licence token has expired. Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
 
 ## IMAGE_GEN_NOT_CONFIGURED
 AssetStudio has no image channel, so it cannot draw. Nothing was drawn.
@@ -52,42 +46,34 @@ The reviewer named in `params.critic_provider` gave no score. `error.details.pro
 - Tell the user the reason and make that call once it is dealt with. Name another reviewer only if the user wants that.
 
 ## FIDELITY_NO_SCORE
-`auto_refine_loop` compares scenes by their fidelity score, and this one cannot be computed. The loop stopped with the best scene so far in the session.
-- The message says why. Most often the four-view sheet cannot be split: check it with `reference_check`, correct the sheet or `params.quadrants`, then call `auto_refine_loop` again without a script.
+`auto_refine_loop` compares scenes by their fidelity score, and this one cannot be computed. The loop stopped with the best scene so far in the session. The message says why. Most often the four-view sheet cannot be split: check it with `reference_check`, correct the sheet or `params.quadrants`, then call `auto_refine_loop` again without a script.
 
 ## GPU_PYTHON_MISSING
-`enable_gpu_geometry` or `enable_gpu_pbr` was asked for, and no Python with PyTorch was found. Nothing was started.
-- Tell the user how to add one, as the message says. Leave the passes out only if the user agrees.
+`enable_gpu_geometry` or `enable_gpu_pbr` was asked for, and no Python with PyTorch was found. Nothing was started. Tell the user how to add one, as the message says. Leave the passes out only if the user agrees.
 
 ## TOOL_OUT_OF_SCOPE
-The active MCP session is restricted to a workshop scope (`X-AssetStudio-Scope`).
-- Only call tools allowed in the current scope, or inform the user that the task requires a tool outside this workshop's scope.
+The active MCP session is restricted to a workshop scope (`X-AssetStudio-Scope`). Only call tools allowed in the current scope, or inform the user that the task requires a tool outside this workshop's scope.
 
 ## HTTP_402
-Payment, credit balance, or Commercial plan access is required for this paid content (e.g., paid VFX drop, locked volume, or plan-tier cloud preset). Local features, engine exports, and engine publish do not require payment.
-- Do not retry. Report the exact entitlement message to the user and continue once it is settled.
+Payment, credit balance, or Commercial plan access is required for this paid content (e.g., paid VFX drop, locked volume, or plan-tier cloud preset). Local features, engine exports, and engine publish do not require payment. Do not retry. Report the exact entitlement message to the user and continue once it is settled.
 
 ## HTTP_404
-The referenced job ID, asset ID, scene ID, skill name, or local file path does not exist.
-- Verify the ID by listing first (`assets(action="list")`, `scene(action="list_saved")`, `studio_info(action="skill")`).
-- For file paths, verify the absolute local path exists on disk before retrying.
+The id, the name or the file does not exist.
+- Look the id up again with the `list` action of the tool, `assets(action="list")` for models, motions and sounds.
+- Give a file with its absolute path on this computer.
 
 ## HTTP_409
-Conflict or lock error: either the job is currently busy (`Job busy`), the source image changed on disk, or a revision is stale/blocked from delivery.
-- **Job busy**: wait briefly and poll `model_3d(action="asset_status", job_id="<id>")` before submitting another change.
-- **Stale revisions**: drawings were replaced by `asset_views`; run `model_3d(action="asset_preview")` on the new drawings before `asset_deliver`.
-- **Delivery blocked**: inspect `check.turnaround.ready`, `check.review`, and `check.joints`. Fix the failing bar or hand back to the user, who can accept the revision in the desktop panel.
+Something else is working on it, or it changed in the meantime.
+- Read its state again and base the change on that. When a job is running, wait for it.
+- Do not repeat the same call unchanged.
 
 ## HTTP_422
-Validation error on parameters, script contents, joint specs, or delivery rules.
-- Read the exact error message carefully: check unknown keys in `params`, required `script` vs `script_path`, valid `joints` part names/axes/ranges, or `finish(scale=1.0)` when turnaround views are active.
-- Fix the offending field or script line and retry on the same `job_id`.
+A field is missing, unknown or has a value that is not accepted. The message names it and, where there is a list, the accepted values. Correct that field and send the call again. Do not leave a field out to get past the check.
 
 ## INVALID_ARGUMENT
-A parameter type, enum, or value range was invalid (e.g., non-finite float, empty path, or invalid joint axis).
-- Check the tool's action parameters and reference table (`reference-kernel`, `reference-sound-classes`, or `assetstudio-joints`), correct the value, and retry.
+A value has the wrong type or is outside its range. The message names it. Correct it and send the call again.
 
 ## EXECUTION_ERROR
-An unhandled runtime error occurred (most often a Python exception inside a Blender script or an unreachable local Blender binary).
-- Read the traceback in `error.message` and fix the script bug (`NameError`, `ValueError`, empty `Part`, zero-length axis, or calling `finish()` with `scale != 1` on turnaround views).
-- If Blender itself failed to launch, verify runtime health via `studio_info(action="status")`.
+A program or a script stopped.
+- With a script of your own, read the last lines of the message, correct that place and run it again.
+- When Blender or another program did not start, `studio_info(action="status")` says what is missing. Tell the user.

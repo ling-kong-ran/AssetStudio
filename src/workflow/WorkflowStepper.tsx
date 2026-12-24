@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, CircleDashed, LayoutGrid, Pause, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
+import { useState } from "react";
+import { Check, CircleAlert, CircleDashed, Hand, LayoutGrid, Pause, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
 import { useT } from "../i18n";
 import { Popover } from "./Popover";
 import { clock, ModePicker, modeLabel } from "./ui";
 import { StageOutputs } from "./NodeOutputs";
+import { whoOf } from "./WorkflowChart";
+import type { WorkflowFlow } from "./flow";
 import type { WorkflowController } from "./useWorkflow";
-import type { WorkflowDefinition, WorkflowNode, WorkflowRunDetail, WorkflowStage } from "./types";
+import type { WorkflowNode, WorkflowStage } from "./types";
 
 export type StepState = "skipped" | "done" | "run" | "wait" | "fail" | "todo";
 
@@ -19,12 +21,13 @@ export interface StepInfo {
   hold: "confirm" | "action" | "interrupted" | null;
 }
 
-export function stepInfos(run: WorkflowRunDetail): StepInfo[] {
-  return run.stages.map((stage) => {
-    const members = run.nodes.filter((n) => n.stage === stage.id);
+export function stepInfos({ stages, nodes: all, run }: WorkflowFlow): StepInfo[] {
+  return stages.map((stage) => {
+    const members = all.filter((n) => n.stage === stage.id);
     const nodes = members.filter((n) => n.status !== "skipped");
     const done = nodes.filter((n) => n.status === "done").length;
     const seconds = stage.seconds ?? nodes.reduce((a, n) => a + (n.seconds ?? 0), 0);
+    if (!run) return { stage, nodes, state: "todo", done, seconds, hold: null };
     const pending = run.interrupts.filter((i) => nodes.some((n) => n.id === i.nodeId));
     const has = (s: WorkflowNode["status"]) => nodes.some((n) => n.status === s);
     const here = nodes.some((n) => n.id === run.currentNode);
@@ -41,40 +44,51 @@ export function stepInfos(run: WorkflowRunDetail): StepInfo[] {
     else if (members.length && !nodes.length) state = "skipped";
     else if (nodes.length > 0 && done === nodes.length) state = "done";
     else if (done > 0) state = "run";
-    else if (members.length && !nodes.length) state = "skipped";
     return { stage, nodes, state, done, seconds, hold };
   });
 }
 
-export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenStage }: {
+/**
+ * The row under a stage's heading, the same in every workshop. While a run is followed it says how far each stage is;
+ * otherwise it shows, quietly, the stages of the workflow the workshop would start (`name`) and where that would stop.
+ */
+export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onToggleGraph, onOpenStage }: {
+  flow: WorkflowFlow;
   wf: WorkflowController;
+  name?: string;
+  /** What is set here could not be saved. */
+  error?: string;
   graphOpen: boolean;
   onToggleGraph: () => void;
   onOpenStage: () => void;
 }) {
   const t = useT();
-  const run = wf.run!;
-  const infos = stepInfos(run);
+  const { run, policy } = flow;
+  const infos = stepInfos(flow);
   const [pop, setPop] = useState<{ kind: "stage" | "gates"; id: string; anchor: DOMRect } | null>(null);
   const [outputs, setOutputs] = useState<StepInfo | null>(null);
-  const hands = run.policy.mode === "auto";
-  const finished = run.status === "completed" || run.status === "failed" || run.status === "cancelled";
-  const running = run.status === "running" || run.status === "queued";
+  const hands = policy.mode === "auto";
+  const finished = run?.status === "completed" || run?.status === "failed" || run?.status === "cancelled";
+  const running = run?.status === "running" || run?.status === "queued";
+  const picked = infos.find((s) => s.stage.id === pop?.id);
+  const where = t("在哪些步骤停（{mode}）", { mode: modeLabel(policy.mode, t) });
 
   const toggle = (kind: "stage" | "gates", id: string, el: HTMLElement) =>
     setPop((cur) => (cur && cur.kind === kind && cur.id === id ? null : { kind, id, anchor: el.getBoundingClientRect() }));
 
   return (
-    <div className="wf-stepper">
-      <ol className="wf-steps" aria-label={t("工作流进度")}>
+    <div className={"wf-stepper" + (run ? "" : " is-plan")}>
+      {name && <span className="wf-name trunc" title={t("下次开始时用的工作流：{name}", { name })}>{name}</span>}
+      <ol className="wf-steps" aria-label={run ? t("工作流进度") : t("工作流步骤")}>
         {infos.map((s, i) => {
           const reached = s.state !== "todo";
-          const mark = s.state === "done" ? <Check className="i" /> : s.state === "run" ? (run.status === "cancelled" ? <Pause className="i" /> : <span className="spinner sm is-spinning" aria-hidden="true" />)
-            : s.state === "wait" ? <i className="wf-tally" /> : s.state === "fail" ? <CircleAlert className="i" /> : <CircleDashed className="i" />;
+          const mark = s.state === "done" ? <Check className="i" /> : s.state === "run" ? (run?.status === "cancelled" ? <Pause className="i" /> : <span className="spinner sm is-spinning" aria-hidden="true" />)
+            : s.state === "wait" ? <i className="wf-tally" /> : s.state === "fail" ? <CircleAlert className="i" /> : run ? <CircleDashed className="i" /> : <span className="num">{i + 1}</span>;
           const say = s.state === "done" ? <span className="num">{clock(s.seconds)}</span>
             : s.state === "run" ? <span className="num">{s.done}/{s.nodes.length}</span>
               : s.state === "wait" ? (s.hold === "interrupted" ? t("已中断") : s.hold === "action" ? t("等你操作") : t("待确认"))
-                : s.state === "fail" ? t("没通过") : s.state === "skipped" ? t("已跳过") : null;
+                : s.state === "fail" ? t("没通过") : s.state === "skipped" ? t("已跳过")
+                  : s.nodes.some((n) => n.stops) ? <Hand className="i xs wf-hand" aria-label={t("会停下等你确认")} /> : null;
           const open = pop?.kind === "stage" && pop.id === s.stage.id;
           const card = s.state !== "wait";
           const inner = (
@@ -87,14 +101,14 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
           const cls = `wf-step is-${s.state}${open ? " is-open" : ""}`;
           return (
             <li key={s.stage.id} className={reached ? "is-reached" : undefined}>
-              {s.state === "todo" || s.state === "skipped" ? (
+              {s.state === "skipped" ? (
                 <span className={cls} data-step={s.stage.id}>{inner}</span>
               ) : (
                 <button type="button" className={cls} data-step={s.stage.id} data-state={s.state}
                   aria-haspopup={card ? "dialog" : undefined}
                   aria-expanded={card ? open : undefined}
                   aria-label={t("第 {n} 步 {name}", { n: i + 1, name: s.stage.label })}
-                  title={card ? t("查看这一步的产出，或从这里重跑") : undefined}
+                  title={s.state === "todo" ? t("看这一步要做什么") : card ? t("查看这一步的产出，或从这里重跑") : undefined}
                   onClick={(e) => { if (card) toggle("stage", s.stage.id, e.currentTarget); else { setPop(null); onOpenStage(); } }}>
                   {inner}
                 </button>
@@ -103,15 +117,15 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
           );
         })}
       </ol>
+      {error && <span className="tag bad" role="alert" title={error}>{t("没有保存")}</span>}
       {wf.offline && <span className="wf-offline" role="status"><span className="spinner sm is-spinning" aria-hidden="true" />{t("正在重新连接…")}</span>}
-      <label className="check-row wf-hands" title={t("AI 自己审核和返工，中途不停")}>
+      <label className="check-row wf-hands" title={run ? t("AI 自己审核和返工，中途不停") : t("AI 自己审核和返工，中途不停。以后用它开始的都这样")}>
         <span>{t("无人托管")}</span>
-        <input type="checkbox" aria-label={t("无人托管")} checked={hands} onChange={(e) => void wf.setMode(e.target.checked ? "auto" : "key")} />
+        <input type="checkbox" aria-label={t("无人托管")} checked={hands} onChange={(e) => void flow.setMode(e.target.checked ? "auto" : "key")} />
         <span className="sw" aria-hidden="true" />
       </label>
       <button type="button" className={"ibtn cmp wf-policy" + (pop?.kind === "gates" ? " is-on" : "")} aria-haspopup="dialog"
-        aria-label={t("在哪些步骤停（{mode}）", { mode: modeLabel(run.policy.mode, t) })}
-        title={t("在哪些步骤停（{mode}）", { mode: modeLabel(run.policy.mode, t) })}
+        aria-label={where} title={where}
         onClick={(e) => toggle("gates", "gates", e.currentTarget)}>
         <SlidersHorizontal className="i" />
       </button>
@@ -126,24 +140,46 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
       )}
       {pop && (
         <Popover keep="[data-step], .wf-policy" anchor={pop.anchor} onClose={() => setPop(null)} wide={pop.kind === "gates"}
-          label={pop.kind === "gates" ? t("在哪些步骤停") : (infos.find((s) => s.stage.id === pop.id)?.stage.label ?? "")}>
+          label={pop.kind === "gates" ? t("在哪些步骤停") : (picked?.stage.label ?? "")}>
           {pop.kind === "gates"
-            ? <GatesBody wf={wf} definition={wf.definition} onGraph={() => { setPop(null); if (!graphOpen) onToggleGraph(); }} />
-            : <StageBody info={infos.find((s) => s.stage.id === pop.id)!} disabled={running || wf.busy}
-                onOutputs={() => { setOutputs(infos.find((s) => s.stage.id === pop.id) ?? null); setPop(null); }}
+            ? <GatesBody flow={flow} onGraph={() => { setPop(null); if (!graphOpen) onToggleGraph(); }} />
+            : picked?.state === "todo" ? <AheadBody info={picked} />
+            : picked && <StageBody info={picked} disabled={running || wf.busy}
+                onOutputs={() => { setOutputs(picked); setPop(null); }}
                 onRerun={() => {
-                  const info = infos.find((s) => s.stage.id === pop.id);
                   setPop(null);
-                  const target = info?.stage.rerunNodeId === undefined ? info?.nodes[0]?.id : info.stage.rerunNodeId;
+                  const target = picked.stage.rerunNodeId === undefined ? picked.nodes[0]?.id : picked.stage.rerunNodeId;
                   if (target) void wf.rollback(target);
                 }} />}
         </Popover>
       )}
-      {outputs && (
+      {run && outputs && (
         <StageOutputs runId={run.id} nodes={outputs.nodes.map((n) => n.id)} title={t("{name}的产出", { name: outputs.stage.label })}
           stamp={outputs.nodes.map((n) => `${n.status}${n.times}${n.progress?.done ?? ""}`).join("|")} onClose={() => setOutputs(null)} />
       )}
     </div>
+  );
+}
+
+/** What a stage is going to do. */
+function AheadBody({ info }: { info: StepInfo }) {
+  const t = useT();
+  return (
+    <>
+      <div className="wf-pop-head">{info.stage.label}</div>
+      <ol className="wf-ahead">
+        {info.nodes.map((n) => {
+          const who = whoOf(n.by, t);
+          return (
+            <li key={n.id}>
+              <who.Icon className="i xs" aria-label={who.label} />
+              <span>{n.label}<small>{n.saves}</small></span>
+              {n.stops && <Hand className="i xs wf-hand" aria-label={t("会停下等你确认")} />}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
@@ -161,28 +197,29 @@ function StageBody({ info, onRerun, onOutputs, disabled }: { info: StepInfo; onR
   );
 }
 
-function GatesBody({ wf, definition, onGraph }: { wf: WorkflowController; definition: WorkflowDefinition | null; onGraph: () => void }) {
+function GatesBody({ flow, onGraph }: { flow: WorkflowFlow; onGraph: () => void }) {
   const t = useT();
-  const run = wf.run!;
+  const { run, definition, policy } = flow;
   const ids = definition ? Array.from(new Set([...definition.keyStops, ...definition.everyStops])) : [];
-  const nodes = ids.map((id) => run.nodes.find((n) => n.id === id)).filter((n): n is WorkflowNode => !!n && n.canReview !== false);
-  const hands = run.policy.mode === "auto";
+  const nodes = ids.map((id) => flow.nodes.find((n) => n.id === id)).filter((n): n is WorkflowNode => !!n && n.canReview !== false);
+  const hands = policy.mode === "auto", cap = policy.spendCap.tokens ?? t("不限");
   return (
     <>
       <div className="wf-pop-head">{t("在哪里停")}</div>
-      <ModePicker label={t("审批方式")} value={run.policy.mode} onChange={(v) => void wf.setMode(v as "auto")} />
+      {!run && <p>{t("以后用这个工作流开始的都按这里停。")}</p>}
+      <ModePicker label={t("审批方式")} value={policy.mode} onChange={(v) => void flow.setMode(v as "auto")} />
       <div className="wf-gates">
         {nodes.map((n) => (
           <label key={n.id} className="check-row wf-gate">
             <span className="t">{n.label}<small>{definition?.keyStops.includes(n.id) ? t("关键处确认也会停") : t("每步确认才会停")}</small></span>
-            <input type="checkbox" aria-label={n.label} checked={n.stops} onChange={(e) => void wf.setNodeStop(n.id, e.target.checked)} />
+            <input type="checkbox" aria-label={n.label} checked={n.stops} onChange={(e) => void flow.setNodeStop(n.id, e.target.checked)} />
             <span className="sw" aria-hidden="true" />
           </label>
         ))}
         <div className="wf-gate"><span className="t">{t("需要你亲自操作（如登录）")}{hands && <small>{t("托管时换一种方式，不等你")}</small>}</span><span className="tag">{hands ? t("自动绕过") : t("会停")}</span></div>
         <div className="wf-gate">
           <span className="t">{t("花费到上限")}
-            <small className="num">Token {run.spent.tokens ?? 0} / {run.policy.spendCap.tokens ?? t("不限")}</small>
+            <small className="num">Token {run ? `${run.spent.tokens ?? 0} / ${cap}` : cap}</small>
           </span>
           <span className="tag">{t("始终会停")}</span>
         </div>

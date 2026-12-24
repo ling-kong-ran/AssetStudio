@@ -24,7 +24,7 @@ from core_daemon.workflow.runtime import WorkflowRuntime
 H = {"Authorization": "Bearer test-token"}
 GLOW = "workflow.glow"
 SECRET = "SECRET-INSTRUCTIONS"
-BUILTIN = ("model_3d.standard", "motion.standard", "scene.standard", "sfx.standard", "vfx.standard")
+BUILTIN = ("model_3d.standard", "motion.standard", "scene.standard", "sfx.make", "vfx.standard")
 
 
 def text(zh: str, en: str, **more) -> dict[str, str]:
@@ -86,7 +86,7 @@ def cloud(monkeypatch):
             raise Problem(403, "not entitled", code="NOT_ENTITLED")
         return raw(held.docs[asset_id])
 
-    monkeypatch.setenv("ASSET_STUDIO_PAID_WORKFLOWS", "1")
+    monkeypatch.setattr(preset_store, "paid_offered", lambda: True)
     monkeypatch.setattr(preset_store, "open", open_)
     monkeypatch.setattr(preset_store, "signed_in", lambda: held.signed_in)
     monkeypatch.setattr(preset_store, "catalog", lambda family, refresh=False: held.rows)
@@ -107,17 +107,24 @@ def paid(rt, cloud):
 
 
 @pytest.mark.parametrize("workflow", BUILTIN)
-def test_every_built_in_workflow_can_be_written_in_the_format(workflow):
+def test_every_built_in_workflow_fits_together_and_can_be_written_in_the_format(workflow):
     """Its steps say truthfully what they read and write, and its outline is something to start from."""
     registry.load_builtin()
     doc = packs.parse(raw(packs.outline(workflow)))
     base = registry.get(workflow)
     assert packs.meta_of(doc) == {"domain": base.domain, "starts": base.starts, "steps": workflow,
                                   "stepsVersion": base.version, "version": 1}
+    steps = [spec for graph in base.graphs.values() for spec in graph.nodes]
+    assert base.key_stops <= base.every_stops <= {s.id for s in steps if s.review and not s.hidden}
+    assert len({s.id for s in steps}) == len(steps) and {s.stage for s in steps} <= {stage.id for stage in base.stages}
+    assert all(s.label and s.saves and s.redo for s in steps if not s.hidden)
     for graph in base.graphs.values():
-        keys = set(graph.state.__annotations__)
+        gates.build(graph, base).compile()
+        ids, keys = {s.id for s in graph.nodes}, set(graph.state.__annotations__)
         for spec in graph.nodes:
             assert set(spec.reads) | set(spec.writes) <= keys, spec.id
+            assert {*spec.routes, spec.next} <= {*ids, "__end__", None}, spec.id
+            assert spec.routes or not spec.route, spec.id
 
 
 def test_the_order_of_the_steps_is_checked():
@@ -239,17 +246,21 @@ def test_the_publish_check_is_the_same_parse_and_the_entry_must_agree_with_it(pa
 
 
 def test_it_runs_its_own_steps_in_its_own_order(rt, paid, counter):
-    given = []
+    given, seen = [], []
+    fx.hooks["plan"] = lambda _run: seen.append(gates.context().workflow_id)
     base = registry.get(fx.WORKFLOW)
-    registry.register(dataclasses.replace(base, prepare=lambda store, data: given.append(dict(data)) or data))
+    registry.register(dataclasses.replace(base, prepare=lambda store, data: given.append(data) or ({"worked": data} if "size" in data else data)))
     run = finish(rt, rt.start(GLOW, {"size": 5}, policy={"mode": "auto"})["run_id"])
-    assert (run["workflow_id"], run["workflow_version"], run["domain"]) == (GLOW, 1, "demo")
+    assert (run["workflow_id"], run["workflow_version"], run["domain"]) == (GLOW, 1, "demo") and seen == [GLOW]
     # The defaults of its input sit under what the person gave.
     assert given == [{"style": "glow", "size": 5}]
     digest = json.loads(run["output"]["digest"]["summary"])
     assert digest["trail"] == ["grind", "plan", "spawn", "assemble", "deliver"]
     assert [p[2] for p in digest["parts"]] == [["draw", "fin"], ["draw", "fin"]]
     assert not {"submit", "collect", "check"} & set(node_counts(counter))
+    # They are in what the run keeps: started again, they do not come on top of it.
+    finish(rt, rt.start_again(run["run_id"])["run_id"])
+    assert given[1:] == [{"worked": {"style": "glow", "size": 5}}]
     # The built-in workflow beside it is what it was.
     other = finish(rt, rt.start(fx.WORKFLOW, {})["run_id"])
     assert json.loads(other["output"]["digest"]["summary"])["trail"][0] == "plan" and "submit" in node_counts(counter)
@@ -427,18 +438,10 @@ def test_the_pickers_get_what_each_workflow_is_and_whether_it_can_be_used(client
     assert run["workflow"] == GLOW
 
 
-def test_until_they_are_on_sale_the_app_has_none(client, paid, monkeypatch):
-    monkeypatch.delenv("ASSET_STUDIO_PAID_WORKFLOWS")
-    assert packs.ON_SALE is False
+def test_until_subscriptions_are_open_the_app_has_none(client, paid, monkeypatch):
+    monkeypatch.setattr(preset_store, "paid_offered", lambda: False)
     out = client.get("/production/presets?family=workflow", headers=H).json()
     assert (out["presets"], out["skipped"]) == ([], 0)
     refused = client.post("/workflow/runs", headers=H, json={"workflow": GLOW, "input": {}})
     assert (refused.status_code, refused.json()["code"]) == (404, "WORKFLOW_UNKNOWN")
     assert client.get(f"/workflow/definitions/{GLOW}", headers=H).status_code == 404 and not paid.opened
-
-
-def test_the_context_names_the_workflow_a_step_runs_in(rt, paid):
-    seen = []
-    fx.hooks["plan"] = lambda _run: seen.append(gates.context().workflow_id)
-    finish(rt, rt.start(GLOW, {})["run_id"])
-    assert seen == [GLOW]

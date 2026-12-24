@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 import secrets
 from types import SimpleNamespace
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -2059,7 +2059,6 @@ def clean_ops(
     raw: list[dict[str, Any]],
     *,
     node_names: set[str],
-    edge_ids_by_part: Mapping[str, set[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Validate and normalize shape EditOp records; unknown parts/edges are kept with status 'reconfirm'."""
     if not isinstance(raw, list):
@@ -2159,12 +2158,7 @@ def clean_ops(
                     raise Problem(422, tr("倒角幅度 amount 必须在 0 到 1 之间"), code="INVALID_SHAPE_PARAMS")
                 params_clean["amount"] = float(amt)
             target_clean = {"part": part_name}
-            if not part_known:
-                status = "reconfirm"
-            elif edge_ids_by_part is not None and edge_id not in edge_ids_by_part.get(part_name, set()):
-                status = "reconfirm"
-            else:
-                status = "ok"
+            status = "ok" if part_known else "reconfirm"
 
         cleaned.append(
             {

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from links import link_folder
-from core_daemon import agent_cli, agent_files
+from core_daemon import agent_cli, agent_files, live_turns
 from core_daemon.store import Store
 
 
@@ -27,9 +27,11 @@ def fake_tmp(tmp_path: Path, monkeypatch) -> Path:
     return tmp
 
 
-def _old(path: Path, hours: float = 5) -> Path:
+def _old(path: Path, files: dict[str, str] | None = None) -> Path:
     path.mkdir(parents=True, exist_ok=True)
-    stamp = time.time() - hours * 3600
+    for name, text in (files or {}).items():
+        (path / name).write_text(text, encoding="utf-8")
+    stamp = time.time() - 5 * 3600
     for p in [path, *path.rglob("*")]:
         os.utime(p, (stamp, stamp))
     return path
@@ -45,11 +47,8 @@ def test_sessions_and_assistant_directories_are_created_in_the_data_directory(st
     assert agent_cli.reset_session("s1") and not work.exists()
 
 
-def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_tmp: Path, tmp_path: Path) -> None:
-    mine = fake_tmp / "assetstudio_session_abc"
-    mine.mkdir()
-    (mine / "job.txt").write_text("x", encoding="utf-8")
-    _old(mine)
+def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_tmp: Path) -> None:
+    mine = _old(fake_tmp / "assetstudio_session_abc", {"job.txt": "x"})
     plan = _old(fake_tmp / "assetstudio_cli_plan_zz")
     other = _old(fake_tmp / "somebody_elses_dir")
     similar = _old(fake_tmp / "assetstudio-session-abc")
@@ -87,90 +86,83 @@ def test_a_link_in_an_old_temp_directory_is_removed_and_never_followed(store: St
     assert (outside / "notes.txt").read_text(encoding="utf-8") == "keep me"
 
 
-def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store, fake_tmp: Path) -> None:
-    kept = fake_tmp / "assetstudio_session_ref"
-    kept.mkdir()
-    (kept / "model.py").write_text("print(1)", encoding="utf-8")
-    _old(kept)
-    unreferenced = _old(fake_tmp / "assetstudio_session_unref")
-    turn = store.root / "agent_turns" / "turn_0123456789ab"
-    turn.mkdir(parents=True)
-    (turn / "turn.json").write_text(json.dumps({"workDir": str(kept)}), encoding="utf-8")
-
-    report = agent_files.cleanup_legacy_temp_dirs(store, set())
-    assert report["removed"] == ["assetstudio_session_unref"] and not unreferenced.exists()
-    assert len(report["moved"]) == 1 and "agent_turns/turn_0123456789ab/turn.json" in report["moved"][0]
-    moved = store.root / "agent_scratch" / "legacy_assetstudio_session_ref"
-    assert (moved / "model.py").read_text(encoding="utf-8") == "print(1)" and not kept.exists()
-    # The startup sweep does not touch what was moved.
-    assert agent_files.sweep_stale_scratch_dirs(store, set()) == 0 and moved.exists()
-
-
-def test_references_inside_nested_json_and_the_catalogue_count_too(store: Store, fake_tmp: Path) -> None:
-    logged = _old(fake_tmp / "assetstudio_session_logged")
-    catalogued = _old(fake_tmp / "assetstudio_cli_plan_catalogued")
-    unrelated = _old(fake_tmp / "assetstudio_session_unrelated")
-    turn = store.root / "agent_turns" / "turn_0123456789ab"
-    turn.mkdir(parents=True)
-    # A tool result is JSON in a JSON file: a Windows path has its backslashes escaped twice there.
-    (turn / "turn.json").write_text(json.dumps({"events": [{"text": json.dumps({"file": str(logged / "a.py")})}]}), encoding="utf-8")
+def _name_in_catalogue(store: Store, folder: Path) -> None:
     with store.write() as db:
-        columns = [row[1] for row in db.execute("PRAGMA table_info(jobs)")]
-        values = {"id": "j1", "body": json.dumps({"path": str(catalogued)})}
-        required = [row for row in db.execute("PRAGMA table_info(jobs)") if row[3] and row[4] is None and row[1] not in values]
-        values.update({row[1]: 0 if "INT" in row[2] or "REAL" in row[2] else "x" for row in required})
-        assert set(values) <= set(columns)
+        columns = list(db.execute("PRAGMA table_info(jobs)"))
+        values = {"id": "j1", "body": json.dumps({"path": str(folder)})}
+        values.update({row[1]: 0 if "INT" in row[2] or "REAL" in row[2] else "x"
+                       for row in columns if row[3] and row[4] is None and row[1] not in values})
         db.execute(f"INSERT INTO jobs({', '.join(values)}) VALUES({', '.join('?' * len(values))})", tuple(values.values()))
 
-    report = agent_files.cleanup_legacy_temp_dirs(store, set())
-    assert report["removed"] == ["assetstudio_session_unrelated"] and not unrelated.exists()
-    assert len(report["moved"]) == 2 and not logged.exists() and not catalogued.exists()
-    assert (store.root / "agent_scratch" / "legacy_assetstudio_session_logged").is_dir()
+
+def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store, fake_tmp: Path) -> None:
+    named, logged, catalogued, unreferenced = (
+        _old(fake_tmp / f"assetstudio_session_{name}", {"model.py": "print(1)"}) for name in ("named", "logged", "catalogued", "unreferenced"))
+    # A tool result is JSON in a JSON file: a Windows path has its backslashes escaped twice there.
+    for turn, record in (("turn_0123456789ab", {"workDir": str(named)}),
+                         ("turn_0123456789ac", {"events": [{"text": json.dumps({"file": str(logged / "a.py")})}]})):
+        folder = store.root / "agent_turns" / turn
+        folder.mkdir(parents=True)
+        (folder / "turn.json").write_text(json.dumps(record), encoding="utf-8")
+    _name_in_catalogue(store, catalogued)
+
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    assert report["removed"] == [unreferenced.name] and not unreferenced.exists()
+    moved = {entry.split(" -> ")[0]: entry for entry in report["moved"]}
+    assert set(moved) == {named.name, logged.name, catalogued.name}
+    assert "agent_turns/turn_0123456789ab/turn.json" in moved[named.name]
+    for folder in (named, logged, catalogued):
+        target = store.root / "agent_scratch" / f"legacy_{folder.name}"
+        assert (target / "model.py").read_text(encoding="utf-8") == "print(1)" and not folder.exists()
+    # The startup sweep does not touch what was moved.
+    assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 0 and target.exists()
 
 
-def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path) -> None:
-    live = _old(fake_tmp / "assetstudio_session_live")
-    with agent_cli._SESSIONS_LOCK:
-        agent_cli._SESSIONS["live-test"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
-    try:
-        report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
-    finally:
-        with agent_cli._SESSIONS_LOCK:
-            agent_cli._SESSIONS.pop("live-test", None)
-    assert live.exists() and len(report["kept"]) == 1 and report["removed"] == []
+def test_a_record_that_cannot_be_read_counts_as_pointing_at_the_directory(store: Store, fake_tmp: Path, monkeypatch) -> None:
+    folder = _old(fake_tmp / "assetstudio_session_unknown")
+    record = store.root / "agent_turns" / "turn_0123456789ab" / "turn.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}", encoding="utf-8")
+    real = Path.read_text
+
+    def read(self, *args, **kwargs):
+        if self == record:
+            raise PermissionError("cannot read")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    assert report["removed"] == [] and len(report["moved"]) == 1 and not folder.exists()
 
 
-def test_dry_run_changes_nothing(store: Store, fake_tmp: Path) -> None:
-    old = _old(fake_tmp / "assetstudio_assistant_x")
-    report = agent_files.cleanup_legacy_temp_dirs(store, set(), dry_run=True)
-    assert report["removed"] == ["assetstudio_assistant_x"] and old.exists()
-    assert not (store.root / ".legacy_agent_tmp_cleaned").exists()
-
-
-def test_the_startup_sweep_drops_dead_sessions_but_not_fresh_or_live_ones(store: Store) -> None:
+def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path, monkeypatch) -> None:
     root = agent_files.scratch_root(store)
+    in_temp, in_store = _old(fake_tmp / "assetstudio_session_live"), _old(root / "assetstudio_session_live")
     dead = _old(root / "assetstudio_session_dead")
     fresh = root / "assetstudio_assistant_fresh"
     fresh.mkdir()
-    live = _old(root / "assetstudio_session_live")
-    with agent_cli._SESSIONS_LOCK:
-        agent_cli._SESSIONS["live-test2"] = {"cli": "claude", "workDir": str(live), "resumeId": None}
-    try:
-        assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1
-    finally:
-        with agent_cli._SESSIONS_LOCK:
-            agent_cli._SESSIONS.pop("live-test2", None)
-    assert not dead.exists() and fresh.exists() and live.exists()
+    for index, work in enumerate((in_temp, in_store)):
+        monkeypatch.setitem(agent_cli._SESSIONS, f"live-{index}", {"cli": "claude", "workDir": str(work), "resumeId": None})
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    assert len(report["kept"]) == 1 and report["removed"] == [] and in_temp.exists()
+    assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1
+    assert not dead.exists() and fresh.exists() and in_store.exists()
 
 
-def test_antigravity_gets_the_system_temp_directory_denied_unless_the_job_lives_in_it(tmp_path: Path, monkeypatch) -> None:
-    fake = tmp_path / "systmp"
-    fake.mkdir()
-    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake))
-    outside_job = tmp_path / "data" / "agent_scratch" / "job"
-    outside_job.mkdir(parents=True)
-    denied = agent_cli._agy_deny_temp_dirs(outside_job)
-    assert f"read_file({fake.resolve()})" in denied and f"write_file({fake.resolve()})" in denied
-    inside_job = fake / "job"
-    inside_job.mkdir()
-    assert not [d for d in agent_cli._agy_deny_temp_dirs(inside_job) if str(fake.resolve()) in d]
+def test_a_session_that_cannot_be_written_goes_on_and_says_so_once(store: Store, monkeypatch) -> None:
+    turn, _cancel = live_turns.create(scope="vfx", prompt="x", store=store)
+    real = live_turns.os.replace
+
+    def full(*_args):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(live_turns.os, "replace", full)
+    for text in ("one", "two"):
+        live_turns.append_event(turn["id"], "status", text)
+    events = [e["text"] for e in live_turns.get(turn["id"], store=store)["events"]]
+    assert "one" in events and "two" in events
+    assert len([e for e in events if "No space left" in e]) == 1
+    monkeypatch.setattr(live_turns.os, "replace", real)
+    live_turns.append_event(turn["id"], "status", "three")
+    saved = json.loads((store.root / "agent_turns" / turn["id"] / "turn.json").read_text(encoding="utf-8"))
+    assert saved["events"][-1]["text"] == "three"

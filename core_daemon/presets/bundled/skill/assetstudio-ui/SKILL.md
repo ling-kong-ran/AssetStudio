@@ -1,59 +1,44 @@
 ---
 name: assetstudio-ui
-description: Use when creating, styling, batch-editing, capturing, or exporting game UI documents (HUDs, inventories, radial wheels, tech trees, crafting screens) in UI Vector Studio.
+description: Use when making, changing, checking or exporting the interface screens of a game.
 ---
 
-# Game UI Documents (UI Vector Studio)
+# Interface workshop
 
-## When to use
-- You need declarative, auto-layout game UI screens (HUD, inventory/backpack, radial wheel, tech tree, crafting station) styled with design tokens and themes, exported to SVG, Unity UIElements, UE5 UMG Python, Godot `.tscn`, or JSON.
-- Do **not** use to stage 3D actors/cameras (use `assetstudio-scene`) or switch AssetStudio's own desktop tabs (use `studio_info`).
+An interface document holds artboards, one for each screen, and what they share: colors, numbers, text styles, fonts, translations and components. One renderer draws it for the canvas, the checks and the exports, so what you see in `draw` is what the person has.
 
-## Steps
-1. **Inspect existing UI documents & available kits**:
-   - `ui(action="state")` (current active UI document summary + list of UI documents).
-   - `ui(action="list_templates")` -> 6 kits: `apocalypse_suite`, `inventory_backpack`, `radial_wheel`, `tech_tree`, `combat_hud`, `crafting_station`.
-   - `ui(action="list_themes")` -> 4 themes: `tactical_slate`, `cyber_neon`, `dark_fantasy`, `clean_scifi`.
-   - `ui(action="list_icons")` -> available built-in vector icon names.
-2. **Create or switch UI document**:
-   ```json
-   ui(action="create_project", project_name="StarForge_CombatUI", game_tag="StarForge", template_id="apocalypse_suite", theme_id="cyber_neon")
-   ```
-   Use `switch_project`, `duplicate_project`, `rename_project`, `delete_project`, `apply_template`, `append_template`, or `apply_theme` as needed.
-3. **Inspect tree and apply atomic `batch_design` edits**:
-   - Read exact node IDs first with `ui(action="get_tree", artboard_id="ab_inventory")`.
-   - Update tokens and nodes in one atomic batch with `ui(action="batch_design", operations=[...])`.
-   - Step history cleanly with `ui(action="undo")` and `ui(action="redo")`.
-4. **Capture and export**:
-   - Render a preview PNG: `ui(action="capture", artboard_id="ab_inventory")` and inspect it visually. The app takes it, so it has to be open; when it is not, the call is an error, and `ui(action="export", export_format="svg")` still writes the vector file.
-   - Export to engine format: `ui(action="export", export_format="godot", artboard_id="ab_inventory")` (`svg`, `ue5`, `unity`, `godot`, `json`).
+Chapters: `layout` on what belongs on a screen, in which order and in which look, to be read before a new screen; `design` on drawing it, on states and on reading its picture.
 
-## Complete worked example
+## Before the first edit
+
+1. `ui(action="format")` returns every field of a document and every operation. It is the only description of the format; an unknown field or name is refused.
+2. `ui(action="projects")` lists the documents and the finished examples. `ui(action="get")` gives an overview of the open one, with `artboard_id` that artboard and the tables it uses.
+3. `create_project` needs a name and `size` of its first empty artboard. `open_example` makes a project of an example, `add_example` puts its artboards beside the ones that are there.
+
+`project_id` is an interface document, not the project of the whole game. Without it the open one is meant.
+
+## Editing
+
+`ui(action="edit", operations=[...])` carries out all operations or none and is one step of undo.
+
 ```json
-// 1. Create a new UI document from a built-in kit + theme
-ui(action="create_project", project_name="Dungeon_HUD", game_tag="Dungeon", template_id="inventory_backpack", theme_id="dark_fantasy")
-
-// 2. Inspect node IDs in the inventory artboard
-ui(action="get_tree", artboard_id="ab_inventory")
-
-// 3. Batch-update accent token and add a status badge node
-ui(action="batch_design", operations=[
-  {"op": "set_tokens", "tokens": {"accent": "#d97706"}},
-  {"op": "add_node", "parentId": "inv_root", "node": {"id": "gold_badge", "type": "text", "text": "GOLD: 420"}},
-  {"op": "update_node", "nodeId": "gold_badge", "patch": {"text": "GOLD: 1,250"}}
-])
-
-// 4. Verify visually and export to Unity UIElements
-ui(action="capture", artboard_id="ab_inventory")
-ui(action="export", export_format="unity", artboard_id="ab_inventory")
+[{"on": "node", "op": "set", "artboardId": "<artboard>", "id": "<node>", "fields": {"text": "Continue", "opacity": null}},
+ {"on": "colors", "op": "set", "name": "accent", "value": "#38BDF8"},
+ {"on": "node", "op": "move", "artboardId": "<artboard>", "id": "<node>", "parent": "<box>", "index": 0}]
 ```
 
-## Decisions that go wrong most often
-- **Guessing `parentId` or `nodeId` without calling `get_tree`**: always call `ui(action="get_tree")` first so node IDs match the active artboard.
-- **Confusing UI documents with AssetStudio workspace projects**: in `ui`, `project_id` refers to a UI Vector Studio document (each UI document also belongs to a Studio project via `studioProjectId`).
-- **Forgetting `artboard_id` when exporting multi-artboard suites**: `apocalypse_suite` has 4 artboards — specify `artboard_id` explicitly so you export the intended screen.
-- **Not visually checking `capture` after layout edits**: always inspect the captured PNG for text clipping, contrast, or overflow before exporting.
+- Take ids from `get`. A field given is replaced as a whole, null takes it away, everything else stays as it is.
+- What a change took along, such as a link to a node that is gone, is in `notes`. Read it.
+- A refusal names every wrong place. Correct all of them and send the operations again.
+- What is used more than once belongs into a component, a color or number that has a meaning into its table.
+- `add_file` keeps a picture or font and returns the id for `asset` or `fonts`. Never write an id you did not get. Without a picture leave `asset` out and say in `shows` what is to be seen: it stays an open item for the person.
 
-## Stop conditions
-- **Done**: `ui(action="capture")` looks clean with no text overflow or broken layout, and `ui(action="export")` writes the target engine file(s) successfully.
-- **Hand back to user**: subjective visual polish/copy approval or integrating the exported UIElements/UMG/Godot scene into game logic.
+## Checking
+
+1. `ui(action="draw", artboard_id="<artboard>")` writes a PNG. Open it. Draw it again at the other sizes of the artboard, in its languages and with controls in their states.
+2. `ui(action="measure", artboard_id="<artboard>")` tells what a player cannot read, reach or see, at every size and in every language. Correct everything that is `failed`. `said` is for the person to decide: tell them, or correct it when it was not meant.
+3. A picture without findings can still be wrong. Look at the order, the distances and what stands out first.
+
+## Export
+
+`svg` and `png` take an artboard, `json` the whole document. `unity`, `godot` and `unreal` make a package with the controls and layout containers of the engine, of `artboard_id` or of all artboards; its README says how to use it. `notes` of the result says what is missing in the file and what looks or works differently in the engine: tell the person.

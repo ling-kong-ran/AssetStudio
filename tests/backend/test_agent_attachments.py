@@ -125,10 +125,9 @@ def client(store):
 def test_a_file_the_model_cannot_open_is_refused_before_the_first_request(store, model, client):
     sent = model("openai", DONE["openai"])
     files = [staged(store, "box.png"), staged(store, "notes.txt", b"height 3 m"), staged(store, "hull.glb", b"glTF")]
-    for path in ("/production/ai/agent/chat", "/production/ai/agent/turn"):
-        said = client.post(path, json={"message": "build this", "context": {"attachments": files}})
-        assert said.status_code == 422, (path, said.text)
-        assert "notes.txt" in said.text and "hull.glb" in said.text and "box.png" not in said.text
+    said = client.post("/production/ai/agent/turn", json={"message": "build this", "context": {"attachments": files}})
+    assert said.status_code == 422, said.text
+    assert "notes.txt" in said.text and "hull.glb" in said.text and "box.png" not in said.text
     assert not sent and not live_turns.list_turns(store, scope="all")
 
 

@@ -2,53 +2,28 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sys
 import threading
 import time
 import types
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
 
 import workflow_fixture as fx
-from glb_fixture import sample_glb
-from workflow_fixture import wait_for
+from glb_fixture import sample_glb, skinned_tube
+from workflow_fixture import WebhookReceiver, wait_for
 from core_daemon.api import create_app
 from core_daemon.store import Store
 from core_daemon.workflow import api as workflow_api, gates, registry
 from core_daemon.workflow.channels.webhook import sign
+from core_daemon.workflow.model3d import agent_step
 
 H = {"Authorization": "Bearer test-token"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-
-
-class Receiver:
-    """A tiny HTTP server standing in for the user's webhook endpoint."""
-
-    def __init__(self, status: int = 200) -> None:
-        self.requests: list[tuple[dict, bytes]] = []
-        outer = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                # HTTP header names are case-insensitive, including over a local proxy.
-                outer.requests.append(({k.lower(): v for k, v in self.headers.items()}, body))
-                self.send_response(status)
-                self.end_headers()
-
-            def log_message(self, *args):
-                pass
-
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}/hook"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
 
 
 @pytest.fixture
@@ -86,52 +61,26 @@ def pending(env, run_id):
     return env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["interrupts"]
 
 
+@pytest.fixture
+def receiver():
+    server = WebhookReceiver()
+    yield server
+    server.close()
+
+
 # ------------------------------------------------------------------ auth
 
-ROUTES = [
-    ("GET", "/workflow/media/google-flow"), ("PUT", "/workflow/media/google-flow"),
-    ("POST", "/workflow/media/google-flow/login"), ("POST", "/workflow/media/google-flow/check"),
-    ("GET", "/workflow/vfx/finished"),
-    ("GET", "/workflow/providers"), ("POST", "/workflow/providers/tripo/check"),
-    ("GET", "/workflow/definitions"), ("GET", "/workflow/defaults"), ("PUT", "/workflow/defaults"),
-    ("GET", "/workflow/channels"), ("PUT", "/workflow/channels"), ("POST", "/workflow/channels/webhook/test"),
-    ("POST", "/workflow/presence"), ("GET", "/workflow/desktop/pending"), ("POST", "/workflow/desktop/1/ack"),
-    ("GET", "/workflow/definitions/demo.standard"),
-    ("GET", "/workflow/runs"), ("POST", "/workflow/runs"), ("GET", "/workflow/runs/x"), ("DELETE", "/workflow/runs/x"),
-    ("POST", "/workflow/runs/x/resume"), ("PUT", "/workflow/runs/x/policy"), ("POST", "/workflow/runs/x/recover"),
-    ("POST", "/workflow/runs/x/cancel"), ("POST", "/workflow/runs/x/rollback"),
-    ("GET", "/workflow/runs/x/files/a.png"), ("GET", "/workflow/runs/x/outputs"), ("GET", "/workflow/runs/x/events"), ("GET", "/workflow/runs/x/edits"),
-    ("GET", "/workflow/runs/x/edits/model"),
-    ("PUT", "/workflow/runs/x/edits"), ("POST", "/workflow/runs/x/edits/apply"),
-    ("POST", "/workflow/runs/x/edits/agent"), ("POST", "/workflow/edits/layer"),
-    ("GET", "/workflow/edits/layers/x/layer_0123456789abcdef.png"), ("GET", "/assets/a/edits"),
-    ("PUT", "/assets/a/edits"), ("POST", "/assets/a/edits/apply"), ("POST", "/assets/a/edits/agent"),
-    ("GET", "/workflow/runs/x/edits/inspect/edges"), ("GET", "/workflow/runs/x/edits/inspect/bend"),
-    ("POST", "/workflow/runs/x/edits/inspect/bend/fixes"), ("GET", "/assets/a/edits/inspect/edges"),
-    ("GET", "/assets/a/edits/inspect/bend"), ("POST", "/assets/a/edits/inspect/bend/fixes"),
-]
-
-
-@pytest.mark.parametrize("method,path", ROUTES)
-def test_every_route_but_the_callback_needs_the_token(env, method, path):
-    assert env.client.request(method, path, json={}).status_code == 401
-    assert env.client.request(method, path, json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
-
-
-def test_every_workflow_route_is_in_the_auth_list(env):
-    listed = {(m, p) for m, p in ROUTES}
+def test_every_route_but_the_callback_needs_the_token(env):
     routes = [r for top in env.app.routes for r in (top.original_router.routes if hasattr(top, "original_router")
-                                                      else [top])]
-    shapes = {(m, r.path) for r in routes if hasattr(r, "methods")
-              and (r.path.startswith("/workflow") or "/edits" in r.path) for m in r.methods if m != "HEAD"}
+                                                    else [top])]
+    ours = {(method, r.path) for r in routes if hasattr(r, "methods")
+            and (r.path.startswith("/workflow") or "/edits" in r.path) for method in r.methods if method != "HEAD"}
     callback = ("POST", "/workflow/webhooks/custom")
-    assert callback in shapes
-    for method, path in shapes - {callback}:
-        probe = path.replace("{run_id}", "x").replace("{path:path}", "a.png").replace("{asset_id}", "a")
-        probe = probe.replace("{channel}", "webhook").replace("{item_id}", "1").replace("{provider}", "tripo")
-        probe = probe.replace("{workflow}", "demo.standard")
-        probe = probe.replace("{owner}", "x").replace("{name}", "layer_0123456789abcdef.png")
-        assert (method, probe) in listed, (method, path)
+    assert callback in ours and len(ours) > 40
+    for method, path in sorted(ours - {callback}):
+        url = re.sub(r"\{[^}]+\}", "x", path)
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            assert env.client.request(method, url, json={}, headers=headers).status_code == 401, (method, path, headers)
 
 
 # ------------------------------------------------------------- settings
@@ -141,7 +90,8 @@ def test_definitions_and_defaults(env):
     demo = next(d for d in defs if d["domain"] == "demo")
     assert [n["id"] for n in demo["nodes"]] == ["plan", "assemble", "collect", "grind", "deliver", "draw", "check", "fin"]
     assert demo["keyStops"] == ["deliver"] and demo["everyStops"] == ["assemble", "deliver", "plan"]
-    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "skills", "returnsTo", "nextNodes"}
+    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "canReview", "skills", "returnsTo", "nextNodes"}
+    assert {n["id"] for n in demo["nodes"] if n["canReview"]} == {"plan", "assemble", "deliver", "check"}
     assert env.client.get("/workflow/defaults", headers=H).json()["defaults"]["mode"] == "auto"
     saved = env.client.put("/workflow/defaults", headers=H, json={
         "mode": "key", "spendCap": {"tokens": 50}, "workflows": {"demo.standard": "every"}}).json()["defaults"]
@@ -152,36 +102,30 @@ def test_definitions_and_defaults(env):
     assert run["policy"]["mode"] == "every" and run["policy"]["spendCap"] == {"tokens": 50.0}
 
 
-def test_channels_roundtrip_never_returns_the_secret_and_test_buttons(env):
-    receiver = Receiver()
-    try:
-        got = env.client.get("/workflow/channels", headers=H).json()["channels"]
-        assert got["desktop"]["available"] is False and got["webhook"]["secretMasked"] is None
-        saved = env.client.put("/workflow/channels", headers=H, json={
-            "desktop": {"enabled": True, "delaySeconds": 5},
-            "webhook": {"enabled": True, "url": receiver.url, "secret": "s3cret-value", "includePaths": False},
-        }).json()["channels"]
-        assert saved["desktop"]["delaySeconds"] == 5 and saved["webhook"]["secretMasked"]
-        assert "s3cret-value" not in json.dumps(saved)
-        assert env.client.put("/workflow/channels", headers=H, json={"webhook": {"url": "ftp://x"}}).status_code == 422
-        keep = env.client.put("/workflow/channels", headers=H, json={"webhook": {"enabled": True, "url": receiver.url,
-                              "includePaths": False}}).json()["channels"]
-        assert keep["webhook"]["secretMasked"] == saved["webhook"]["secretMasked"]
-        assert env.client.post("/workflow/channels/webhook/test", headers=H, json={}).json() == {"ok": True}
-        assert receiver.requests and receiver.requests[0][0]["x-assetstudio-event"] == "test"
-        assert env.client.post("/workflow/channels/desktop_os/test", headers=H, json={}).json()["ok"] is False
-        env.client.get("/workflow/desktop/pending", headers=H)
-        assert env.client.post("/workflow/channels/desktop_os/test", headers=H, json={}).json() == {"ok": True}
-        assert env.client.post("/workflow/channels/in_app/test", headers=H, json={}).status_code == 404
-    finally:
-        receiver.close()
-    dead = Receiver(status=500)
-    try:
-        env.client.put("/workflow/channels", headers=H, json={"webhook": {"enabled": True, "url": dead.url}})
-        failed = env.client.post("/workflow/channels/webhook/test", headers=H, json={}).json()
-        assert failed["ok"] is False and failed["error"]
-    finally:
-        dead.close()
+def test_channels_roundtrip_never_returns_the_secret_and_test_buttons(env, receiver):
+    def put(**channels):
+        return env.client.put("/workflow/channels", headers=H, json=channels)
+
+    def press(channel):
+        return env.client.post(f"/workflow/channels/{channel}/test", headers=H, json={})
+
+    got = env.client.get("/workflow/channels", headers=H).json()["channels"]
+    assert got["desktop"]["available"] is False and got["webhook"]["secretMasked"] is None
+    hook = {"enabled": True, "url": receiver.url, "includePaths": False}
+    saved = put(desktop={"enabled": True, "delaySeconds": 5}, webhook={**hook, "secret": "s3cret-value"}).json()["channels"]
+    assert saved["desktop"]["delaySeconds"] == 5 and saved["webhook"]["secretMasked"]
+    assert "s3cret-value" not in json.dumps(saved)
+    assert put(webhook={"url": "ftp://x"}).status_code == 422
+    assert put(webhook=hook).json()["channels"]["webhook"]["secretMasked"] == saved["webhook"]["secretMasked"]
+    assert press("webhook").json() == {"ok": True}
+    assert receiver.received[0]["headers"]["x-assetstudio-event"] == "test"
+    assert press("desktop_os").json()["ok"] is False
+    env.client.get("/workflow/desktop/pending", headers=H)
+    assert press("desktop_os").json() == {"ok": True}
+    assert press("in_app").status_code == 404
+    receiver.answers = [(500, {})] * 3
+    failed = press("webhook").json()
+    assert failed["ok"] is False and failed["error"]
 
 
 def test_presence_and_desktop_queue(env):
@@ -199,7 +143,7 @@ def test_presence_and_desktop_queue(env):
 
 # ----------------------------------------------------------------- runs
 
-def test_run_lifecycle_over_http(env, tmp_path):
+def test_run_lifecycle_over_http(env):
     run = start_run(env, title="my run", policy={"mode": "every"})
     run_id = run["id"]
     assert run["title"] == "my run" and run["policy"]["mode"] == "every"
@@ -209,17 +153,12 @@ def test_run_lifecycle_over_http(env, tmp_path):
     assert env.client.get("/workflow/runs?domain=vfx", headers=H).json()["runs"] == []
     assert env.client.get("/workflow/runs/nope", headers=H).status_code == 404
     assert env.client.delete(f"/workflow/runs/{run_id}", headers=H).status_code == 409
-    request = pending(env, run_id)[0]
-    snip = "data:image/png;base64," + base64.b64encode(PNG).decode()
-    bad = env.client.post(f"/workflow/runs/{run_id}/resume", headers=H, json={
-        "interruptId": request["interruptId"], "action": "approve", "viewportSnips": ["data:text/plain;base64,AA=="]})
-    assert bad.status_code == 422
-    too_many = env.client.post(f"/workflow/runs/{run_id}/resume", headers=H, json={
-        "interruptId": request["interruptId"], "action": "approve", "viewportSnips": [snip] * 9})
-    assert too_many.status_code == 422
     env.client.put(f"/workflow/runs/{run_id}/policy", headers=H, json={
         "mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}})
     run_to(env, run_id)
+    outputs = env.client.get(f"/workflow/runs/{run_id}/outputs?nodes=plan,,nothing", headers=H).json()["outputs"]
+    assert set(outputs) == {"plan", "nothing"} and outputs["nothing"]["items"] == []
+    assert outputs["plan"]["items"][0]["runId"] == run_id
     assert env.client.delete(f"/workflow/runs/{run_id}", headers=H).json() == {"ok": True}
     assert env.client.get(f"/workflow/runs/{run_id}", headers=H).status_code == 404
 
@@ -227,13 +166,19 @@ def test_run_lifecycle_over_http(env, tmp_path):
 def test_resume_stores_snips_as_png_and_conflicts_on_second_answer(env):
     run_id = start_run(env, policy={"mode": "every"})["id"]
     wait_for(lambda: pending(env, run_id))
-    request = pending(env, run_id)[0]
+    interrupt_id = pending(env, run_id)[0]["interruptId"]
     snip = "data:image/png;base64," + base64.b64encode(PNG).decode()
-    body = {"interruptId": request["interruptId"], "action": "approve", "viewportSnips": [snip, snip]}
-    assert env.client.post(f"/workflow/runs/{run_id}/resume", headers=H, json=body).status_code == 200
-    saved = env.svc.records.interrupt(request["interruptId"])["decision"]["viewportSnips"]
+
+    def answer(snips):
+        return env.client.post(f"/workflow/runs/{run_id}/resume", headers=H, json={
+            "interruptId": interrupt_id, "action": "approve", "viewportSnips": snips}).status_code
+
+    assert answer(["data:text/plain;base64,AA=="]) == 422
+    assert answer([snip] * 9) == 422
+    assert answer([snip, snip]) == 200
+    saved = env.svc.records.interrupt(interrupt_id)["decision"]["viewportSnips"]
     assert len(saved) == 2 and all(Path(p).read_bytes() == PNG for p in saved)
-    assert env.client.post(f"/workflow/runs/{run_id}/resume", headers=H, json=body).status_code == 409
+    assert answer([snip, snip]) == 409
 
 
 def test_cancel_recover_rollback_over_http(env):
@@ -258,73 +203,63 @@ def test_cancel_recover_rollback_over_http(env):
 
 # ---------------------------------------------------------------- files
 
-def test_files_inside_the_tree_only(env):
-    one, two = start_run(env)["id"], start_run(env)["id"]
+def test_a_run_serves_its_own_files_and_its_recorded_inputs_only(env):
+    root = Path(env.store.root)
+    inputs = root / "workflow_inputs"
+    inputs.mkdir(parents=True)
+    concept, stranger = inputs / "concept.png", inputs / "other.png"
+    for file in (concept, stranger):
+        file.write_bytes(PNG)
+    one, two = start_run(env, input={"concept": str(concept)})["id"], start_run(env)["id"]
     run_to(env, one)
     run_to(env, two)
-    mine = env.svc.runtime.tree_dir(one)
-    other = env.svc.runtime.tree_dir(two)
+    mine, other = env.svc.runtime.tree_dir(one), env.svc.runtime.tree_dir(two)
     (mine / "shots").mkdir(parents=True, exist_ok=True)
     (mine / "shots" / "a.png").write_bytes(PNG)
-    (other / "secret.txt").write_text("other run")
-    (Path(env.store.root) / "outside.txt").write_text("outside")
-    get = lambda p: env.client.get(f"/workflow/runs/{one}/files/{p}", headers=H)  # noqa: E731
+    secret, outside = other / "secret.txt", root / "outside.txt"
+    secret.write_text("other run")
+    outside.write_text("outside")
+
+    def get(path):
+        return env.client.get(f"/workflow/runs/{one}/files/{path}", headers=H)
+
     ok = get("shots/a.png")
     assert ok.status_code == 200 and ok.content == PNG and ok.headers["content-type"] == "image/png"
+    assert get(quote(concept.as_posix(), safe="")).content == PNG
     for attempt in (
         "../outside.txt", "..%2F..%2Foutside.txt", "%2e%2e/%2e%2e/outside.txt", "shots/../../outside.txt",
         f"..%2F{other.name}%2Fsecret.txt", "%5C..%5Coutside.txt", "shots", "missing.png",
-        str(other / "secret.txt").replace("\\", "/"), str(Path(env.store.root) / "outside.txt").replace("\\", "/"),
-        "%2F" + str(other / "secret.txt").replace("\\", "/").lstrip("/").replace("/", "%2F"),
+        secret.as_posix(), outside.as_posix(), "%2F" + secret.as_posix().lstrip("/").replace("/", "%2F"),
+        quote(str(stranger), safe=""),
     ):
         response = get(attempt)
         assert response.status_code == 404, attempt
         assert b"outside" not in response.content and b"other run" not in response.content
 
 
-def test_recorded_input_file_may_be_read_by_absolute_path_but_nothing_else(env):
-    inputs = Path(env.store.root) / "workflow_inputs"
-    inputs.mkdir(parents=True)
-    concept, stranger = inputs / "concept.png", inputs / "other.png"
-    concept.write_bytes(PNG)
-    stranger.write_bytes(PNG)
-    run_id = start_run(env, input={"concept": str(concept)})["id"]
-    absolute = str(concept).replace("\\", "/")
-    from urllib.parse import quote
-
-    assert env.client.get(f"/workflow/runs/{run_id}/files/{quote(absolute, safe='')}", headers=H).content == PNG
-    assert env.client.get(f"/workflow/runs/{run_id}/files/{quote(str(stranger), safe='')}",
-                          headers=H).status_code == 404
-
-
 # --------------------------------------------------------------- events
 
-def test_long_poll_returns_early_on_an_event_and_after_wait_otherwise(env):
+def test_long_poll_ends_only_on_an_event_the_caller_does_not_have(env, monkeypatch):
+    runtime = env.svc.runtime
     run_id = start_run(env)["id"]
     run_to(env, run_id)
     last = last_after_notice(env, run_id)
     assert env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["lastSeq"] == last
-    started = time.monotonic()
-    quiet = env.client.get(f"/workflow/runs/{run_id}/events?after={last}&wait=1", headers={**H, "Accept": "application/json"})
-    assert 0.8 <= time.monotonic() - started < 5
-    assert quiet.json() == {"events": [], "lastSeq": last}
-    threading.Timer(0.4, lambda: env.svc.runtime._emit(run_id, "log", {"text": "hello"})).start()
-    started = time.monotonic()
-    early = env.client.get(f"/workflow/runs/{run_id}/events?after={last}&wait=20", headers={**H, "Accept": "application/json"})
-    assert time.monotonic() - started < 8
-    body = early.json()
-    assert [e["payload"]["text"] for e in body["events"]] == ["hello"] and body["lastSeq"] == last + 1
+
+    def poll(after, wait):
+        started = time.monotonic()
+        body = env.client.get(f"/workflow/runs/{run_id}/events?after={after}&wait={wait}",
+                              headers={**H, "Accept": "application/json"}).json()
+        return body, time.monotonic() - started
+
+    threading.Timer(0.4, lambda: runtime._emit(run_id, "log", {"text": "hello"})).start()
+    early, seconds = poll(last, 20)
+    assert [e["payload"]["text"] for e in early["events"]] == ["hello"] and early["lastSeq"] == last + 1 and seconds < 8
     replay = env.client.get(f"/workflow/runs/{run_id}/events?after=0", headers=H).json()
     assert replay["events"][0]["kind"] == "run_status" and replay["lastSeq"] == last + 1
     assert set(replay["events"][0]) == {"seq", "runId", "rootRunId", "nodeId", "kind", "payload", "ts"}
 
-
-def test_long_poll_is_not_ended_by_an_event_the_caller_already_has(env, monkeypatch):
-    """The announcement of an event follows its record; a caller who read the record in between keeps waiting."""
-    runtime = env.svc.runtime
-    run_id = start_run(env)["id"]
-    run_to(env, run_id)
-    before = last_after_notice(env, run_id)
+    # The announcement of an event follows its record; a caller who read the record in between keeps waiting.
     announce = runtime._broadcast
 
     def late(stored):
@@ -333,11 +268,9 @@ def test_long_poll_is_not_ended_by_an_event_the_caller_already_has(env, monkeypa
 
     monkeypatch.setattr(runtime, "_broadcast", late)
     threading.Thread(target=lambda: runtime._emit(run_id, "log", {"text": "known"})).start()
-    known = wait_for(lambda: [e["seq"] for e in runtime.events(run_id, before)])[0]
-    started = time.monotonic()
-    quiet = env.client.get(f"/workflow/runs/{run_id}/events?after={known}&wait=1.5", headers={**H, "Accept": "application/json"})
-    assert 1.3 <= time.monotonic() - started < 6
-    assert quiet.json() == {"events": [], "lastSeq": known}
+    known = wait_for(lambda: [e["seq"] for e in runtime.events(run_id, last + 1)])[0]
+    quiet, seconds = poll(known, 1.5)
+    assert quiet == {"events": [], "lastSeq": known} and 1.3 <= seconds < 6
 
 
 def test_sse_replays_after_last_event_id_then_streams_live(env):
@@ -367,53 +300,46 @@ def test_sse_replays_after_last_event_id_then_streams_live(env):
 
 # -------------------------------------------------------------- webhook
 
-def test_webhook_callback_accepts_one_good_request_and_answers_every_failure_alike(env):
-    receiver = Receiver()
+def test_webhook_callback_accepts_one_good_request_and_answers_every_failure_alike(env, receiver):
     secret = "callback-secret"
-    try:
-        env.client.put("/workflow/channels", headers=H, json={
-            "webhook": {"enabled": True, "url": receiver.url, "secret": secret, "includePaths": False}})
-        run_id = start_run(env, policy={"mode": "every"})["id"]
-        wait_for(lambda: pending(env, run_id))
-        sent = wait_for(lambda: [json.loads(b) for _, b in receiver.requests if json.loads(b).get("event") == "interrupt"], 20)
-        message = sent[0]
-        token, interrupt_id = message["actionToken"], message["interruptId"]
-        assert interrupt_id == pending(env, run_id)[0]["interruptId"]
+    env.client.put("/workflow/channels", headers=H, json={
+        "webhook": {"enabled": True, "url": receiver.url, "secret": secret, "includePaths": False}})
+    run_id = start_run(env, policy={"mode": "every"})["id"]
+    wait_for(lambda: pending(env, run_id))
+    sent = wait_for(lambda: [m for m in (json.loads(r["body"]) for r in receiver.received) if m.get("event") == "interrupt"], 20)
+    message = sent[0]
+    token, interrupt_id = message["actionToken"], message["interruptId"]
+    assert interrupt_id == pending(env, run_id)[0]["interruptId"]
 
-        def call(body: dict, *, secret_used: str = secret, ts: float | None = None, sig: str | None = None):
-            raw = json.dumps(body).encode()
-            stamp = str(int(ts if ts is not None else time.time()))
-            headers = {"X-AssetStudio-Timestamp": stamp, "Content-Type": "application/json",
-                       "X-AssetStudio-Signature": sig or sign(secret_used, stamp, raw)}
-            return env.client.post("/workflow/webhooks/custom", content=raw, headers=headers)
+    def call(body: dict, *, secret_used: str = secret, ts: float | None = None):
+        raw = json.dumps(body).encode()
+        stamp = str(int(ts if ts is not None else time.time()))
+        headers = {"X-AssetStudio-Timestamp": stamp, "Content-Type": "application/json",
+                   "X-AssetStudio-Signature": sign(secret_used, stamp, raw)}
+        return env.client.post("/workflow/webhooks/custom", content=raw, headers=headers)
 
-        good = {"interruptId": interrupt_id, "actionToken": token, "action": "approve", "note": "from phone"}
-        failures = [
-            call(good, secret_used="wrong"),
-            call(good, ts=time.time() - 3600),
-            call({**good, "actionToken": "not-the-token"}),
-            call({**good, "interruptId": "unknown"}),
-            env.client.post("/workflow/webhooks/custom", content=b"{}"),
-        ]
-        assert {r.status_code for r in failures} == {401}
-        assert len({r.text for r in failures}) == 1
-        assert env.svc.records.interrupt(interrupt_id)["status"] == "pending"
-        sent_at = time.time()
-        accepted = call(good, ts=sent_at)
-        assert accepted.status_code == 200
-        record = env.svc.records.interrupt(interrupt_id)
-        assert record["status"] == "resolved" and record["resolved_channel"] == "webhook"
-        assert record["decision"]["note"] == "from phone"
-        assert call(good, ts=sent_at).status_code == 409
-        wait_for(lambda: [r for r in pending(env, run_id) if r["nodeId"] == "assemble"])
-    finally:
-        receiver.close()
-
-
-def test_webhook_callback_without_a_configured_secret_is_refused(env):
-    raw = b'{"interruptId": "x", "actionToken": "y", "action": "approve"}'
-    headers = {"X-AssetStudio-Timestamp": str(int(time.time())), "X-AssetStudio-Signature": sign("", "1", raw)}
-    assert env.client.post("/workflow/webhooks/custom", content=raw, headers=headers).status_code == 401
+    good = {"interruptId": interrupt_id, "actionToken": token, "action": "approve", "note": "from phone"}
+    failures = [
+        call(good, secret_used="wrong"),
+        call(good, ts=time.time() - 3600),
+        call({**good, "actionToken": "not-the-token"}),
+        call({**good, "interruptId": "unknown"}),
+        env.client.post("/workflow/webhooks/custom", content=b"{}"),
+    ]
+    env.client.put("/workflow/channels", headers=H, json={"webhook": {"secret": ""}})
+    failures += [call(good), call(good, secret_used="")]
+    env.client.put("/workflow/channels", headers=H, json={"webhook": {"secret": secret}})
+    assert {r.status_code for r in failures} == {401}
+    assert len({r.text for r in failures}) == 1
+    assert env.svc.records.interrupt(interrupt_id)["status"] == "pending"
+    sent_at = time.time()
+    accepted = call(good, ts=sent_at)
+    assert accepted.status_code == 200
+    record = env.svc.records.interrupt(interrupt_id)
+    assert record["status"] == "resolved" and record["resolved_channel"] == "webhook"
+    assert record["decision"]["note"] == "from phone"
+    assert call(good, ts=sent_at).status_code == 409
+    wait_for(lambda: [r for r in pending(env, run_id) if r["nodeId"] == "assemble"])
 
 
 # ---------------------------------------------------------------- edits
@@ -430,8 +356,6 @@ def fake_edits(monkeypatch):
     module.clean_ops = clean_ops
     module.rerun_from = lambda ops: "collect" if any(op.get("enabled", True) for op in ops) else None
     module.save_layer = lambda store, owner, data_url: str(Path(store.root) / "workflow_edits" / f"{owner}.png")
-    module.apply_to_asset = lambda store, asset_id, ops: {"assetId": asset_id + "-v2", "applied": [o["id"] for o in ops],
-                                                          "reconfirm": [], "notes": []}
     import core_daemon.workflow as package
 
     monkeypatch.setitem(sys.modules, "core_daemon.workflow.edits", module)
@@ -458,8 +382,6 @@ def test_run_edit_routes_store_apply_by_rollback_and_propose(env, fake_edits, mo
                                                                        "runId": run_id}).json()
     assert layer["layerPath"].endswith(f"{run_id}.png")
 
-    from core_daemon.workflow.model3d import agent_step
-
     def ask_json(name, instruction, *, files={}, check, **kwargs):
         ctx = gates.context()
         assert name == "edit_agent" and "make it taller" in instruction and ctx.run_id == run_id
@@ -477,22 +399,7 @@ def test_run_edit_routes_store_apply_by_rollback_and_propose(env, fake_edits, mo
     assert env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["spent"]["tokens"] == 17.0
 
 
-def test_asset_edit_routes(env, fake_edits):
-    asset = env.store.import_bytes(sample_glb(), "model.glb")
-    asset_id = asset["id"] if isinstance(asset, dict) else asset
-    op = {"id": "e1", "tool": "part", "by": "user", "enabled": True, "label": "m", "target": {"part": "x"}}
-    assert env.client.get(f"/assets/{asset_id}/edits", headers=H).json()["edits"] == []
-    put = env.client.put(f"/assets/{asset_id}/edits", headers=H, json={"edits": [op]}).json()
-    assert put["edits"][0]["id"] == "e1"
-    done = env.client.post(f"/assets/{asset_id}/edits/apply", headers=H, json={}).json()
-    assert done["assetId"] == asset_id + "-v2" and done["applied"] == ["e1"]
-    assert env.client.get("/assets/missing/edits", headers=H).status_code == 404
-
-
 def test_library_agent_proposes_without_changing_the_asset_or_saved_edits(env, monkeypatch):
-    from core_daemon.workflow import gates
-    from core_daemon.workflow.model3d import agent_step
-
     asset_id = env.store.import_bytes(sample_glb(), "model.glb")["id"]
     url = f"/assets/{asset_id}/edits"
     folders = []
@@ -512,6 +419,12 @@ def test_library_agent_proposes_without_changing_the_asset_or_saved_edits(env, m
     assert op["by"] == "agent" and op["status"] == "ok" and op["params"]["translate"] == [0, .2, 0]
     assert env.client.get(url, headers=H).json()["edits"] == []
     assert len(folders) == 1 and not folders[0].exists()
+
+    saved, = env.client.put(url, headers=H, json={"edits": [op]}).json()["edits"]
+    assert saved["id"] == op["id"] and env.client.get(url, headers=H).json()["edits"] == [saved]
+    done = env.client.post(url + "/apply", headers=H, json={}).json()
+    assert done["applied"] == [op["id"]] and done["assetId"] != asset_id
+    assert env.client.get("/assets/missing/edits", headers=H).status_code == 404
 
 
 def test_lifespan_starts_the_runtime_and_recovers_interrupted_runs(env):
@@ -542,9 +455,7 @@ def test_a_saved_layer_is_served_and_nothing_else_is(env):
 
 
 def test_the_bend_and_shape_tools_can_inspect_a_library_model(env):
-    from test_workflow_bend import build_glb, hard_weights
-
-    asset_id = env.store.import_bytes(build_glb(hard_weights), "arm.glb")["id"]
+    asset_id = env.store.import_bytes(skinned_tube(), "arm.glb")["id"]
     joints = env.client.get(f"/assets/{asset_id}/edits/inspect/bend", headers=H).json()["joints"]
     assert any(row["joint"] == "mid" and row["flagged"] for row in joints)
     fixes = env.client.post(f"/assets/{asset_id}/edits/inspect/bend/fixes", headers=H, json={"joint": "mid"}).json()
@@ -554,14 +465,6 @@ def test_the_bend_and_shape_tools_can_inspect_a_library_model(env):
     edges = env.client.get(f"/assets/{asset_id}/edits/inspect/edges", headers=H, params={"part": "nope"})
     assert edges.status_code == 200 and edges.json() == {"edges": []}
     assert env.client.get("/assets/missing/edits/inspect/bend", headers=H).status_code == 404
-
-
-def test_outputs_of_steps_are_read_by_name(env):
-    run_id = start_run(env)["id"]
-    run_to(env, run_id)
-    body = env.client.get(f"/workflow/runs/{run_id}/outputs?nodes=plan,,nothing", headers=H).json()["outputs"]
-    assert set(body) == {"plan", "nothing"} and body["nothing"]["items"] == []
-    assert body["plan"]["items"] and body["plan"]["items"][0]["runId"] == run_id
 
 
 def test_the_model_websites_are_listed_with_what_is_known(env):

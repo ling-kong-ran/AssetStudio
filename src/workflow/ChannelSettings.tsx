@@ -1,29 +1,18 @@
 import { useEffect, useState } from "react";
-import { Check, Monitor, PanelTopOpen, Webhook, Box, Footprints, Sparkles, AudioWaveform, Clapperboard, PenTool } from "lucide-react";
+import { Check, Monitor, PanelTopOpen, Webhook } from "lucide-react";
 import { useT } from "../i18n";
 import { PaneHead, SettingsNotice } from "../settings/shared";
 import { presetDescription, presetName } from "../presets";
 import { messageOf } from "../useProduction";
 import { workflowApi, type TestableChannel } from "./api";
 import { loadPaid, paidBlock } from "./definitions";
+import { saveDefaults } from "./flow";
 import { ModelSites } from "./ModelSites";
 import { ModePicker } from "./ui";
+import { WORKSHOPS, workshopName } from "./workshops";
 import type { ChannelSettings as Channels, WorkflowDefaults, WorkflowDomain } from "./types";
 
 type Mode = WorkflowDefaults["mode"];
-const WORKSHOPS: Array<[WorkflowDomain, typeof Box]> = [
-  ["model_3d", Box], ["motion", Footprints], ["vfx", Sparkles], ["sfx", AudioWaveform], ["scene", Clapperboard], ["ui", PenTool],
-];
-function workshopName(id: WorkflowDomain, t: (s: string) => string): string {
-  switch (id) {
-    case "model_3d": return t("3D 模型");
-    case "motion": return t("动作");
-    case "vfx": return t("特效");
-    case "sfx": return t("音效");
-    case "scene": return t("导演台");
-    default: return t("UI 矢量");
-  }
-}
 
 interface Form {
   mode: Mode;
@@ -84,7 +73,7 @@ export default function ChannelSettings() {
     try {
       const spendCap = form.tokenLimit === "" ? {} : { tokens: Number(form.tokenLimit) };
       const [d, c] = await Promise.all([
-        workflowApi.saveDefaults({ mode: form.mode, spendCap, workflows: form.workflows }),
+        saveDefaults({ mode: form.mode, spendCap, workflows: form.workflows }),
         workflowApi.saveChannels({
           desktop: { enabled: form.desktopOn, delaySeconds: Math.max(0, Math.round(Number(form.delay) || 0)) },
           webhook: {
@@ -156,7 +145,7 @@ export default function ChannelSettings() {
           <div className="sw-sec-head"><h3 className="sw-sec-title">{t("单独设置某个工作流")}</h3></div>
           <div>
             {WORKSHOPS.flatMap(([domain, Icon]) => {
-              const workshop = workshopName(domain, t);
+              const workshop = workshopName(domain);
               const own = defs.filter((d) => d.domain === domain);
               if (!own.length) return [<div key={domain} className="wf-ws-row"><Icon className="i" /><span>{workshop}</span><span className="dim">{t("还没接入工作流")}</span></div>];
               return own.map((d) => {
@@ -170,7 +159,7 @@ export default function ChannelSettings() {
               });
             })}
           </div>
-          <div className="section-note" style={{ margin: "6px 0 0" }}>{t("具体停在哪几步，在各工坊的进度条右侧设置。")}</div>
+          <div className="section-note" style={{ margin: "6px 0 0" }}>{t("具体停在哪几步，在各工坊的工作流步骤条右侧设置，不用等它运行。")}</div>
         </section>
         <ModelSites />
         <section className="sw-sec">

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401
 from core_daemon.api import create_app
+from core_daemon.i18n import _catalog, use_locale
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, policy, registry
 from core_daemon.workflow.records import Records
@@ -53,6 +54,23 @@ def test_ids_are_checked_and_a_workshop_has_one_default_per_way_of_starting(rt, 
     assert exc.value.code == "WORKFLOW_UNKNOWN" and SECOND in exc.value.extra["allowed"]
 
 
+def test_a_built_in_workflow_says_what_it_is_in_the_language_of_the_request():
+    """Its names are written once, when its module is loaded; the list shows them to whoever asks, whoever asked first."""
+    registry.load_builtin()
+    source = registry.get("vfx.standard")
+    for locale in ("en", "ja", "en"):
+        with use_locale(locale):
+            shown, words = registry.get("vfx.standard"), _catalog(locale)
+        assert (shown.label, shown.summary) == (words[source.label], words[source.summary])
+        assert [s.label for s in shown.stages] == [words[s.label] for s in source.stages]
+        for name, graph in source.graphs.items():
+            for spec, other in zip(graph.nodes, shown.graphs[name].nodes, strict=True):
+                assert (other.id, other.fn) == (spec.id, spec.fn)
+                assert other.label == words.get(spec.label, spec.label)
+    assert registry.get("vfx.standard") is source
+    assert all(defn.label and defn.summary for defn in registry.all())
+
+
 def test_two_workflows_of_one_workshop_run_at_the_same_time_and_stay_apart(rt, second):
     policy.save_defaults(rt.records, {"mode": "auto", "workflows": {SECOND: "every"}})
     first_id, second_id = rt.start(fx.WORKFLOW, {})["run_id"], rt.start(SECOND, {})["run_id"]
@@ -67,6 +85,23 @@ def test_two_workflows_of_one_workshop_run_at_the_same_time_and_stay_apart(rt, s
     assert children and {c["workflow_id"] for c in children} == {fx.WORKFLOW}
 
 
+def test_the_steps_a_workflow_stops_at_are_set_before_it_runs(rt, second):
+    chosen = {"deliver": True, "plan": False, "check": False, "assemble": False}
+    saved = policy.save_defaults(rt.records, {"workflows": {SECOND: "custom"}, "stops": {SECOND: {**chosen, "gone": True, "spawn": True}}})
+    assert (saved["workflows"], saved["stops"]) == ({SECOND: "custom"}, {SECOND: chosen})
+    # Only that workflow, and only at that step.
+    finish(rt, rt.start(fx.WORKFLOW, {})["run_id"])
+    waiting = rt.start(SECOND, {})["run_id"]
+    finish(rt, waiting, "waiting_human")
+    assert rt.detail(waiting)["interrupts"][0]["nodeId"] == "deliver"
+    # The form of all settings sends the modes without the steps: they stay. Another mode forgets them.
+    assert policy.save_defaults(rt.records, {"mode": "key", "workflows": {SECOND: "custom"}})["stops"] == {SECOND: chosen}
+    assert policy.save_defaults(rt.records, {"workflows": {SECOND: "every"}})["stops"] == {}
+    with pytest.raises(Problem) as exc:
+        policy.save_defaults(rt.records, {"workflows": {SECOND: "custom"}})
+    assert exc.value.code == "INVALID_POLICY"
+
+
 def test_a_run_of_a_workflow_this_app_lacks_is_listed_but_not_continued(rt, second, tmp_path):
     run_id = rt.start(SECOND, {}, policy={"mode": "every"})["run_id"]
     finish(rt, run_id, "waiting_human")
@@ -74,6 +109,7 @@ def test_a_run_of_a_workflow_this_app_lacks_is_listed_but_not_continued(rt, seco
     registry.unregister(SECOND)
     rows = {r["run_id"]: rt.summary(r) for r in rt.records.runs(domain="demo")}
     assert rows[other["run_id"]]["status"] == "completed"
+    assert (rows[other["run_id"]]["restartable"], rows[run_id]["restartable"]) == (True, False)
     assert (rows[run_id]["workflow"], rows[run_id]["workflowLabel"], rows[run_id]["fits"]) == (SECOND, None, False)
     with pytest.raises(Problem) as exc:
         rt.resume(run_id, {"action": "approve"}, "in_app")
@@ -124,7 +160,7 @@ def test_an_older_database_keeps_its_runs_and_approval_settings(rt, tmp_path):
     try:
         assert again.summary(again.records.run(done))["workflow"] == fx.WORKFLOW
         assert policy.load_defaults(again.records) == {
-            "mode": "key", "maxRework": 3, "spendCap": {}, "workflows": {fx.WORKFLOW: "every"}}
+            "mode": "key", "maxRework": 3, "spendCap": {}, "workflows": {fx.WORKFLOW: "every"}, "stops": {}}
         # The run that was waiting goes on where it stopped.
         again.set_policy(waiting, {"mode": "auto"})
         finish(again, waiting)

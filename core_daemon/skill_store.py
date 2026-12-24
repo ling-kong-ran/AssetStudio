@@ -501,8 +501,6 @@ def _normalize_chapter_id(chapter: str | None) -> str:
         ch = ch[:-3]
     if not ch or ch.upper() == "SKILL":
         return "SKILL"
-    if ch.upper() == "INDEX":
-        return "INDEX"
     if not _SAFE_CHAPTER_RE.fullmatch(ch):
         raise Problem(422, tr("章节名无效"), code="INVALID_CHAPTER")
     return ch

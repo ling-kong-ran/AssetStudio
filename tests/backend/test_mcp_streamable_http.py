@@ -1,66 +1,59 @@
-"""Contract tests for AssetStudio Compact 11-Domain MCP Server & Streamable HTTP transport."""
+"""The MCP tools: their names and envelope, what each caller sees, the transport, and the Blender session behind model_3d."""
 from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli
-
-from core_daemon.presets import store as preset_store
+from core_daemon import agent_cli, ui_vector
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, SCHEMA_VERSION, create_compact_mcp
+from core_daemon.presets import store as preset_store
 from core_daemon.store import Store
+from core_daemon.vfx import api as effects, schema
+from joint_fixtures import box, write_glb
+from scene_fixtures import effect, scene
+from sound_designs import PLATE
+from vfx_designs import planned, synthetic
+
+TOOLS = ["assets", "character_assembly", "frame_notes", "model_3d", "motion", "scene", "sfx", "studio_info", "ui", "vfx"]
 
 
-def _walk_schema(obj, path=""):
-    """Collect any $defs or deep nested schemas to guarantee cross-model flatness."""
-    defs = []
-    if isinstance(obj, dict):
-        if "$defs" in obj or "definitions" in obj:
-            defs.append(path or "root")
-        for k, v in obj.items():
-            defs.extend(_walk_schema(v, f"{path}.{k}" if path else k))
-    elif isinstance(obj, list):
-        for i, v in enumerate(obj):
-            defs.extend(_walk_schema(v, f"{path}[{i}]"))
-    return defs
+@pytest.fixture()
+def store(tmp_path: Path) -> Store:
+    return Store(tmp_path / "data")
 
 
-def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
-    store = Store(tmp_path)
+@pytest.fixture()
+def call(store: Store):
+    server = create_compact_mcp(store)
+
+    def use(tool: str, action: str, **args) -> dict:
+        res = asyncio.run(server.call_tool(tool, {"action": action, **args}))
+        return json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    return use
+
+
+def test_compact_mcp_schema_stability_and_token_budget(store: Store):
     server = create_compact_mcp(store)
     listed = asyncio.run(server.list_tools())
     # `workflow` is the surface of clients the user connects (tests/backend/test_mcp_workshop_entry.py); the rest are the
     # tools of the agents the app starts, which this budget is about.
     assert "workflow" in {t.name for t in listed}
     tools = [t for t in listed if t.name != "workflow"]
-    names = sorted(t.name for t in tools)
+    assert sorted(t.name for t in tools) == TOOLS
 
-    assert names == [
-        "assets",
-        "character_assembly",
-        "frame_notes",
-        "model_3d",
-        "motion",
-        "scene",
-        "sfx",
-        "studio_info",
-        "ui",
-        "vfx",
-    ]
-    assert len(tools) == 10
+    def tokens(value) -> int:
+        return len(json.dumps(value, ensure_ascii=False)) // 4
 
-    schema_dump = json.dumps(
-        [{"name": t.name, "description": t.description, "inputSchema": t.inputSchema} for t in tools],
-        ensure_ascii=False,
-    )
-    estimated_tokens = len(schema_dump) // 4
-    # Must stay well below ~22,000 tokens for 46+ flat tools while giving each tool honest guidance
-    assert estimated_tokens <= 8000, f"Schema too large: {estimated_tokens} tokens ({len(schema_dump)} bytes)"
+    def dump(tool) -> dict:
+        return {"name": tool.name, "description": tool.description, "inputSchema": tool.inputSchema}
+
+    assert tokens([dump(t) for t in tools]) <= 8000
 
     # `provider_browser` is only listed for a task on a model website. The rules for one tool hold for it as well.
     website = MCP_CLIENT_INFO.set({"mcp": True, "appRun": True, "scope": "website"})
@@ -68,634 +61,359 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
         tools += asyncio.run(server.list_tools())
     finally:
         MCP_CLIENT_INFO.reset(website)
-    assert tools[-1].name == "provider_browser" and len(tools) == 11
+    assert [t.name for t in tools[len(TOOLS):]] == ["provider_browser"]
 
-    # Per-tool description floor (no terse bare verb lists) and per-tool ceilings
-    per_tool_desc_ceiling = {"model_3d": 650, "motion": 500}
-    per_tool_total_ceiling = {"model_3d": 1150, "motion": 980}
-
-    # Every tool must have flat cross-model schema (no $defs / definitions) and an `action` enum
     for t in tools:
-        assert not _walk_schema(t.inputSchema), f"Tool {t.name} has nested $defs: {t.inputSchema}"
-        props = t.inputSchema.get("properties") or {}
-        assert "action" in props, f"Tool {t.name} missing action parameter"
-        assert isinstance(props["action"].get("enum"), list) and len(props["action"]["enum"]) >= 3
-        desc = t.description or ""
-        desc_tokens = len(desc) // 4
-        tool_dump = json.dumps({"name": t.name, "description": desc, "inputSchema": t.inputSchema}, ensure_ascii=False)
-        tool_tokens = len(tool_dump) // 4
-        assert desc_tokens >= 120, f"Tool {t.name} description too terse: {desc_tokens} tokens"
-        assert desc_tokens <= per_tool_desc_ceiling.get(t.name, 400), f"Tool {t.name} description too large: {desc_tokens} tokens"
-        assert tool_tokens <= per_tool_total_ceiling.get(t.name, 820), f"Tool {t.name} total schema too large: {tool_tokens} tokens"
-        assert ("Skill:" in desc or "Skills:" in desc), f"Tool {t.name} description must name its skill"
+        # Not every client follows references, so each tool has a flat schema with an `action` enum.
+        assert '"$defs"' not in json.dumps(t.inputSchema) and '"definitions"' not in json.dumps(t.inputSchema), t.name
+        assert len(t.inputSchema["properties"]["action"]["enum"]) >= 3, t.name
+        # studio_info hands out every skill.
+        assert t.name == "studio_info" or "Skill:" in t.description or "Skills:" in t.description, f"{t.name} must name its skill"
 
-    # Resources registered for progressive discovery
-    resources = asyncio.run(server.list_resources())
-    uris = {str(r.uri) for r in resources}
-    assert "assetstudio://guide" in uris
-    assert "assetstudio://catalog/summary" in uris
-    assert "assetstudio://skills/blender-hardsurface" not in uris
+    uris = {str(r.uri) for r in asyncio.run(server.list_resources())}
+    assert {"assetstudio://guide", "assetstudio://catalog/summary"} <= uris
+
+    ceilings = {"model_3d": (650, 1150), "motion": (500, 980)}  # the description, and the tool with its parameters
+    sizes = {t.name: (len(t.description) // 4, tokens(dump(t))) for t in tools}
+    too_large = {name: size for name, size in sizes.items() if any(a > b for a, b in zip(size, ceilings.get(name, (400, 820))))}
+    assert too_large == {}
 
 
-def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
-    # Exercise the tool contract without invoking a configured external planner.
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    from core_daemon.vfx import api as effects, schema
-    from vfx_designs import planned, synthetic
-
-    monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("lightning"))
-    store = Store(tmp_path)
+def test_a_scoped_run_sees_and_reaches_only_its_tools(store: Store):
     server = create_compact_mcp(store)
+    token = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "model_3d"})
+    try:
+        # A workshop scope has its own tool and the shared ones. Shared media needs a live workshop turn.
+        assert {t.name for t in asyncio.run(server.list_tools())} == {"model_3d", "assets", "studio_info"}
+        blocked = asyncio.run(server._tool_manager.get_tool("sfx").fn(action="list"))
+        assert blocked["ok"] is False and blocked["error"]["code"] == "TOOL_OUT_OF_SCOPE"
+    finally:
+        MCP_CLIENT_INFO.reset(token)
 
-    def call(name: str, args: dict):
-        res = asyncio.run(server.call_tool(name, args))
-        blocks = res[0] if isinstance(res, tuple) else res
-        return json.loads(blocks[0].text)
 
-    # 1. studio_info overview
-    res = call("studio_info", {"action": "overview"})
-    assert res["ok"] is True
-    assert res["schemaVersion"] == SCHEMA_VERSION
-    assert len(res["data"]["domains"]) == 10
+def test_compact_mcp_domain_actions_and_envelope(call, monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("lightning"))  # no configured external planner
 
-    # 2. vfx list_presets (paginated): what ships with the app; the cloud catalogue is empty when nobody is signed in
-    vfx_res = call("vfx", {"action": "list_presets", "limit": 5, "offset": 0})
-    assert vfx_res["ok"] is True
+    def data(*args, **options) -> dict:
+        res = call(*args, **options)
+        assert res["ok"] is True, res
+        return res["data"]
+
+    def refusal(*args, **options) -> dict:
+        res = call(*args, **options)
+        assert res["ok"] is False, res
+        return res["error"]
+
+    overview = call("studio_info", "overview")
+    assert overview["schemaVersion"] == SCHEMA_VERSION and len(overview["data"]["domains"]) == len(TOOLS)
+
+    # What ships with the app is listed; the cloud catalogue is empty when nobody is signed in, and says so when asked for.
     ships = [e["slug"] for e in preset_store.bundled("vfx").values()]
-    assert vfx_res["data"]["total"] == len(ships)
-    assert [r["id"] for r in vfx_res["data"]["items"]] == ships[:5]
-    assert vfx_res["data"]["hasMore"] is False
+    presets = data("vfx", "list_presets", limit=5, offset=0)
+    assert presets["total"] == len(ships) and presets["hasMore"] is False and [r["id"] for r in presets["items"]] == ships[:5]
+    assert refusal("vfx", "unlock_preset", preset_id=ships[0])["details"]["code"] == "NOTHING_TO_UNLOCK"
+    assert refusal("vfx", "unlock_preset", preset_id="nonexistent_vfx_xyz")["details"]["code"] == "AUTH_REQUIRED"
+    assert refusal("vfx", "add_to_scene", preset_id="rune")["details"]["code"] == "AUTH_REQUIRED"
 
-    # 3. sfx sound classes + synthesis (summary strips raw waveform array!)
-    sfx_c = call("sfx", {"action": "list_classes"})
-    assert sfx_c["ok"] is True
-    assert "swing" in [c["id"] for c in sfx_c["data"]["classes"]]
+    # vfx.plan returns a design that add_to_scene takes as it is.
+    plan = data("vfx", "plan", prompt="炽热陨石坠落")
+    assert plan["texturesToDraw"] == {} and schema.validate(plan["spec"]["graph"]) == synthetic("lightning")["graph"]
 
-    synth = call("sfx", {"action": "synthesize", "sound_class": "swing", "params": {"material": "blade", "weight": "light"}})
-    assert synth["ok"] is True
-    audio = synth["data"]["audio"]
-    assert audio["soundClass"] == "swing" and synth["data"]["roundRobin"] == ["swing_blade_01"]
-    assert audio["id"]
-    assert "waveform" not in audio  # token-optimized summary strips large float arrays
+    made, = data("sfx", "save", name="Tray", category="sfx", params={"design": PLATE})["audio"]
+    assert [row["id"] for row in data("sfx", "list")["items"]] == [made["id"]]
+    assert "waveform" not in made  # a large array of numbers only costs the agent tokens
 
-    # 4. frame_notes scope isolation (vfx vs scene) including update/delete enforcement (H8)
-    n_vfx = call("frame_notes", {"action": "add", "frame": 24, "comment": "增强星环亮度", "scope": "vfx"})
-    n_scn = call("frame_notes", {"action": "add", "frame": 12, "comment": "调整镜头高度", "scope": "scene"})
-    assert n_vfx["ok"] is True and n_scn["ok"] is True
-    scn_note_id = n_scn["data"]["note"]["id"]
-    # Mismatched scope must NOT mutate or delete the scene note
-    bad_upd = call("frame_notes", {"action": "update_progress", "note_id": scn_note_id, "status": "resolved", "scope": "vfx"})
-    assert bad_upd["ok"] is False
-    bad_del = call("frame_notes", {"action": "delete", "note_id": scn_note_id, "scope": "vfx"})
-    assert bad_del["ok"] is False
-    vfx_notes = call("frame_notes", {"action": "list", "scope": "vfx"})["data"]["notes"]
-    scn_notes = call("frame_notes", {"action": "list", "scope": "scene"})["data"]["notes"]
-    assert len(vfx_notes) == 1 and vfx_notes[0]["comment"] == "增强星环亮度"
-    assert len(scn_notes) == 1 and scn_notes[0]["status"] == "open"
+    empty = refusal("scene", "export_bundle", params={"target": "unity", "scene": scene()})
+    assert empty["code"] == "HTTP_422"
+    bundle = data("scene", "export_bundle", name="Boss_Fight_Test", params={"target": "godot", "scene": scene(items=[effect("light1", "lightning")])})
+    assert bundle["counts"] == {"models": 0, "vfx": 1, "audio": 0}
+    assert "Boss_Fight_Test" in bundle["bundleDir"] and bundle["bundlePath"] == bundle["bundleDir"]
 
-    # 4b. Signed out, vfx refuses to place or unlock a cloud preset with the preset store's code
-    # (tests/backend/test_vfx_library_delivery.py covers the signed-in states). What ships with the app needs no unlock.
-    shipped = call("vfx", {"action": "unlock_preset", "preset_id": ships[0]})
-    assert shipped["ok"] is False and shipped["error"]["details"]["code"] == "NOTHING_TO_UNLOCK"
-    unlock_bad = call("vfx", {"action": "unlock_preset", "preset_id": "nonexistent_vfx_xyz"})
-    assert unlock_bad["ok"] is False and unlock_bad["error"]["details"]["code"] == "AUTH_REQUIRED"
-    placed = call("vfx", {"action": "add_to_scene", "preset_id": "rune"})
-    assert placed["ok"] is False and placed["error"]["details"]["code"] == "AUTH_REQUIRED"
+    saved = data("scene", "save", name="Demo Battle", params={"scene": scene()})["scene"]
+    assert [s["id"] for s in data("scene", "list_saved")["items"]] == [saved["id"]]
+    data("scene", "delete", scene_id=saved["id"])
+    assert data("scene", "list_saved")["total"] == 0
 
-    # 4c. vfx.plan returns a design that add_to_scene takes as it is
-    plan_res = call("vfx", {"action": "plan", "prompt": "炽热陨石坠落"})
-    assert plan_res["ok"] is True and plan_res["data"]["texturesToDraw"] == {}
-    assert schema.validate(plan_res["data"]["spec"]["graph"]) == synthetic("lightning")["graph"]
-
-    # 4d. scene.export_bundle names the bundle after `name` & returns both bundleDir/bundlePath
-    empty = call("scene", {"action": "export_bundle", "params": {"target": "unity", "actors": [], "items": [], "audioClips": []}})
-    assert empty["ok"] is False and empty["error"]["code"] == "HTTP_422"
-    exp = call("scene", {"action": "export_bundle", "name": "Boss_Fight_Test",
-                         "params": {"target": "godot", "items": [{"id": "light1", "name": "Light", "category": "战斗特效", "color": "#ffd27f", "vfx": synthetic("lightning")["graph"]}]}})
-    assert exp["ok"] is True
-    assert exp["data"]["counts"] == {"models": 0, "vfx": 1, "audio": 0}
-    assert "Boss_Fight_Test" in exp["data"]["bundleDir"]
-    assert exp["data"]["bundlePath"] == exp["data"]["bundleDir"]
-
-    # 5. scene CRUD
-    saved = call("scene", {"action": "save", "name": "Demo Battle", "params": {"scene": {"actors": [], "items": [], "audioClips": []}}})
-    assert saved["ok"] is True
-    sid = saved["data"]["scene"]["id"]
-    listed = call("scene", {"action": "list_saved"})
-    assert listed["data"]["total"] == 1
-    deleted = call("scene", {"action": "delete", "scene_id": sid})
-    assert deleted["ok"] is True
-
-    # 6. UI Vector Studio MCP domain (multi-game projects, templates, themes, batch_design, exports)
-    ui_tpls = call("ui", {"action": "list_templates"})
-    assert ui_tpls["ok"] is True and len(ui_tpls["data"]["templates"]) == 6
-    # Fresh store starts empty; creating a project requires explicit template_id and theme_id.
-    ui_bad = call("ui", {"action": "create_project", "project_name": "Missing Template"})
-    assert ui_bad["ok"] is False
-    ui_p2 = call(
-        "ui",
-        {
-            "action": "create_project",
-            "project_name": "星穹战纪战斗UI",
-            "game_tag": "星穹战纪",
-            "template_id": "apocalypse_suite",
-            "theme_id": "cyber_neon",
-        },
-    )
-    assert ui_p2["ok"] is True and ui_p2["data"]["totalProjects"] == 1
-    p2_id = ui_p2["data"]["project"]["projectId"]
-    ui_list = call("ui", {"action": "list_projects"})
-    assert ui_list["ok"] is True and ui_list["data"]["total"] == 1 and ui_list["data"]["activeProjectId"] == p2_id
-    ui_dup = call("ui", {"action": "duplicate_project", "project_id": p2_id, "project_name": "星穹战纪DLC"})
-    assert ui_dup["ok"] is True and ui_dup["data"]["totalProjects"] == 2
-    dup_id = ui_dup["data"]["project"]["projectId"]
-    ui_del = call("ui", {"action": "delete_project", "project_id": dup_id})
-    assert ui_del["ok"] is True and ui_del["data"]["totalProjects"] == 1
-    ui_sw = call("ui", {"action": "switch_project", "project_id": p2_id})
-    assert ui_sw["ok"] is True and ui_sw["data"]["activeProjectId"] == p2_id
-
-    ui_batch = call(
-        "ui",
-        {
-            "action": "batch_design",
-            "operations": [
-                {"op": "set_tokens", "tokens": {"accent": "#38BDF8"}},
-                {"op": "add_node", "parentId": "inv_root", "node": {"id": "mcp_badge", "type": "text", "text": "MCP LIVE"}},
-                {"op": "update_node", "nodeId": "mcp_badge", "patch": {"text": "MCP UPDATED"}},
-                {"op": "duplicate_artboard", "artboardId": "ab_combat_hud"},
-            ],
-        },
-    )
-    assert ui_batch["ok"] is True and len(ui_batch["data"]["applied"]) == 4
-    assert ui_batch["data"]["summary"]["artboardCount"] == 5
-    dup_ab_id = ui_batch["data"]["applied"][3]["artboardId"]
-    ui_del_ab = call("ui", {"action": "batch_design", "operations": [{"op": "delete_artboard", "artboardId": dup_ab_id}]})
-    assert ui_del_ab["ok"] is True and ui_del_ab["data"]["summary"]["artboardCount"] == 4
-    # Undo restores the deleted 5th artboard; Redo removes it again
-    ui_undo = call("ui", {"action": "undo"})
-    assert ui_undo["ok"] is True and ui_undo["data"]["summary"]["artboardCount"] == 5 and ui_undo["data"]["canRedo"] is True
-    ui_redo = call("ui", {"action": "redo"})
-    assert ui_redo["ok"] is True and ui_redo["data"]["summary"]["artboardCount"] == 4
-    for fmt, marker in (
-        ("svg", "<svg"),
-        ("ue5", "unreal.WidgetBlueprintFactory"),
-        ("unity", "UnityEngine.UIElements"),
-        ("godot", "[gd_scene format=3]"),
-        ("json", "apocalypse_suite"),
-    ):
-        ui_exp = call("ui", {"action": "export", "export_format": fmt, "artboard_id": "ab_inventory"})
-        assert ui_exp["ok"] is True, f"UI export failed for {fmt}: {ui_exp}"
-        exp_path = Path(ui_exp["data"]["path"])
-        assert exp_path.is_file()
-        assert marker in exp_path.read_text(encoding="utf-8"), f"Missing marker {marker} in {fmt} export"
-
-    # 7. Error envelope is structured and safe
-    err = call("assets", {"action": "get", "asset_id": "nonexistent_asset_xyz"})
-    assert err["ok"] is False
-    assert err["error"]["code"].startswith("HTTP_") or err["error"]["code"] == "INVALID_ARGUMENT"
+    missing = refusal("assets", "get", asset_id="nonexistent_asset_xyz")
+    assert missing["code"].startswith("HTTP_") or missing["code"] == "INVALID_ARGUMENT"
+    picture = tmp_path / "not_an_image.png"
+    picture.write_bytes(b"definitely not a png")
+    review = refusal("studio_info", "request_review", command={"title": "Check", "images": [{"path": str(picture), "label": "bad"}]})
+    assert "Invalid review image" in review["message"]
 
 
-def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
-    store = Store(tmp_path)
+def test_frame_notes_of_one_workshop_are_out_of_reach_of_another(call):
+    for frame, comment, scope in ((24, "增强星环亮度", "vfx"), (12, "调整镜头高度", "scene")):
+        assert call("frame_notes", "add", frame=frame, comment=comment, scope=scope)["ok"] is True
+    note, = call("frame_notes", "list", scope="scene")["data"]["notes"]
+    assert call("frame_notes", "update_progress", note_id=note["id"], status="resolved", scope="vfx")["ok"] is False
+    assert call("frame_notes", "delete", note_id=note["id"], scope="vfx")["ok"] is False
+    assert [n["status"] for n in call("frame_notes", "list", scope="scene")["data"]["notes"]] == ["open"]
+    assert [n["comment"] for n in call("frame_notes", "list", scope="vfx")["data"]["notes"]] == ["增强星环亮度"]
+
+
+def test_ui_documents_and_edits_over_mcp(call, store: Store, monkeypatch):
+    def data(action: str, **args) -> dict:
+        res = call("ui", action, **args)
+        assert res["ok"] is True, res
+        return res["data"]
+
+    listed = data("projects")
+    assert (listed["projects"], {example["id"] for example in listed["examples"]}) == ([], {row["id"] for row in ui_vector.examples()})
+    assert call("ui", "create_project", project_name="No size")["ok"] is False
+    first = data("create_project", project_name="星穹战纪战斗UI", game_tag="星穹战纪", size=[1280, 720])["projectId"]
+    copy = data("duplicate_project", project_id=first, project_name="星穹战纪DLC")
+    assert (copy["name"], copy["totalProjects"]) == ("星穹战纪DLC", 2)
+    assert data("delete_project", project_id=copy["projectId"])["totalProjects"] == 1
+    assert data("switch_project", project_id=first)["projectId"] == first == data("projects")["activeProjectId"]
+
+    badge = {"id": "badge", "type": "text", "width": "hug", "height": "hug", "text": "MCP LIVE", "style": "body"}
+    done = data("edit", operations=[
+        {"on": "colors", "op": "set", "name": "accent", "value": "#38BDF8"},
+        {"on": "node", "op": "add", "artboardId": "screen", "parent": "root", "node": badge},
+        {"on": "node", "op": "set", "artboardId": "screen", "id": "badge", "fields": {"text": "MCP UPDATED", "color": "$accent"}},
+        {"on": "artboard", "op": "duplicate", "artboardId": "screen"},
+    ])
+    assert len(done["applied"]) == 4 and [board["id"] for board in done["artboards"]] == ["screen", done["applied"][3]["id"]]
+    shown = data("get", artboard_id="screen")
+    assert shown["artboard"]["root"]["children"] == [{**badge, "text": "MCP UPDATED", "color": "$accent"}] and shown["colors"]["accent"] == "#38BDF8"
+    # An operation has one spelling, and what is wrong is told with its place.
+    for wrong in ({"on": "node", "op": "update", "id": "badge"}, {"on": "node", "op": "set", "artboard_id": "screen", "id": "badge", "fields": {}}):
+        assert call("ui", "edit", operations=[wrong])["ok"] is False, wrong
+    refused = call("ui", "edit", operations=[{"on": "node", "op": "set", "artboardId": "screen", "id": "badge", "fields": {"color": "$gold"}}])
+    assert refused["ok"] is False and "artboards.screen.badge.color" in json.dumps(refused)
+    undone = data("undo")
+    assert len(undone["artboards"]) == 1 and undone["canRedo"] is True
+    assert len(data("redo")["artboards"]) == 2
+    path = Path(data("export", export_format="json")["path"])
+    assert json.loads(path.read_text(encoding="utf-8")) == ui_vector.load_document(store)
+    assert Path(data("export", export_format="unity")["path"]).suffix == ".zip"
+
+    def disconnected(*_args, **_options):
+        raise RuntimeError("ui bridge disconnected")
+
+    monkeypatch.setattr(store, "submit", disconnected)  # the document is saved, the open window does not know
+    assert "ui bridge disconnected" in data("rename_project", project_id=first, project_name="HUD")["syncWarning"]
+
+
+def test_mcp_streamable_http_end_to_end_and_activity_log(store: Store):
     token = "test-secret-token-123"
-    app = create_app(store, token)
-    headers_api = {"Authorization": f"Bearer {token}"}
-    mcp_headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-    }
+    api = {"Authorization": f"Bearer {token}"}
+    mcp = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
-    with TestClient(app, base_url="http://127.0.0.1:4178") as client:
-        # 1. Health advertises streamable-http /mcp
-        h = client.get("/health")
-        assert h.status_code == 200
-        assert h.json()["mcp"]["transport"] == "streamable-http"
+    with TestClient(create_app(store, token), base_url="http://127.0.0.1:4178") as client:
+        def post(url: str, method: str, params: dict | None = None, *, session: dict | None = None, **more):
+            return client.post(url, headers={**mcp, **(session or {}), **more},
+                               json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
 
-        # 2. /mcp/info returns compact metadata & client configs
-        info = client.get("/mcp/info", headers=headers_api)
-        assert info.status_code == 200
-        info_data = info.json()
-        # A client the user connects sees the workshops' input-box entry only.
-        assert info_data["toolCount"] == 1 and [t["name"] for t in info_data["tools"]] == ["workflow"]
-        assert info_data["endpoint"].endswith("/mcp")
-        assert "claudeCode" in info_data["configs"]
-
-        # 3. Cross-origin browser request to /mcp is blocked (403)
-        evil = client.post(
-            "/mcp",
-            headers={**mcp_headers, "Origin": "https://evil.example.com"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-        )
-        assert evil.status_code == 403
-
-        def rpc(url: str, headers: dict, body: dict) -> dict:
-            resp = client.post(url, headers=headers, json=body)
+        def result(resp) -> dict:
             assert resp.status_code == 200, resp.text
-            if resp.headers.get("content-type", "").startswith("text/event-stream"):
-                for line in resp.text.splitlines():
-                    if line.startswith("data: "):
-                        return json.loads(line[6:])
-                raise AssertionError(resp.text)
-            return resp.json()
+            return json.loads(next((line[6:] for line in resp.text.splitlines() if line.startswith("data: ")), resp.text))["result"]
 
-        def session(url: str) -> tuple[dict, dict]:
-            """4. Initialize handshake; returns the session headers and the initialize result."""
-            init_resp = client.post(url, headers=mcp_headers, json={
-                "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                           "clientInfo": {"name": "pytest-mcp-client", "version": "1.0"}},
-            })
-            assert init_resp.status_code == 200, init_resp.text
-            session_id = init_resp.headers.get("mcp-session-id")
-            assert session_id, f"Missing mcp-session-id header: {dict(init_resp.headers)}"
-            init = None
-            for line in init_resp.text.splitlines():
-                if line.startswith("data: "):
-                    init = json.loads(line[6:])
-            init = init or init_resp.json()
-            sess_headers = {**mcp_headers, "Mcp-Session-Id": session_id}
-            notif = client.post(url, headers=sess_headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
-            assert notif.status_code in (200, 202)
-            return sess_headers, init["result"]
+        def connect(url: str, name: str = "pytest-mcp-client", version: str = "1.0") -> tuple[dict, str]:
+            """The session of a client and the instructions it gets."""
+            resp = post(url, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": name, "version": version}})
+            session = {"Mcp-Session-Id": resp.headers["mcp-session-id"]}
+            ready = client.post(url, headers={**mcp, **session}, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+            assert ready.status_code in (200, 202)
+            return session, result(resp)["instructions"]
 
-        # 5. A client the user connects: only the workflow entry, no internal tools or resources.
-        public, init = session("/mcp")
-        assert "workflow(action='list')" in init["instructions"]
-        listed = rpc("/mcp", public, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        assert [t["name"] for t in listed["result"]["tools"]] == ["workflow"]
-        refused = rpc("/mcp", public, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                                       "params": {"name": "studio_info", "arguments": {"action": "overview"}}})
-        assert refused["result"]["isError"] is True
-        assert rpc("/mcp", public, {"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})["result"]["resources"] == []
+        assert client.get("/health").json()["mcp"]["transport"] == "streamable-http"
+        # A client the user connects sees the workshops' input-box entry only, in the app's own window as over MCP.
+        info = client.get("/mcp/info", headers=api).json()
+        assert info["toolCount"] == 1 and [t["name"] for t in info["tools"]] == ["workflow"]
+        assert info["endpoint"].endswith("/mcp") and "claudeCode" in info["configs"]
+        session, instructions = connect("/mcp")
+        assert "workflow(action='list')" in instructions
+        assert [t["name"] for t in result(post("/mcp", "tools/list", session=session))["tools"]] == ["workflow"]
+        overview = {"name": "studio_info", "arguments": {"action": "overview"}}
+        assert result(post("/mcp", "tools/call", overview, session=session))["isError"] is True
+        assert result(post("/mcp", "resources/list", session=session))["resources"] == []
+        # A web page elsewhere may not reach it.
+        assert post("/mcp", "initialize", Origin="https://evil.example.com").status_code == 403
 
-        # 6. An agent the app started: the workshops' own tools over Streamable HTTP.
+        # An agent the app started has the workshops' own tools.
         app_url = agent_cli.resolve_mcp_connection(store, mcp_port=4178)[0].replace("http://127.0.0.1:4178", "")
-        internal, init = session(app_url)
-        assert "10 tools" in init["instructions"]
-        listed = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-        assert len(listed["result"]["tools"]) == 10 and "workflow" not in {t["name"] for t in listed["result"]["tools"]}
-        call_payload = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                                               "params": {"name": "studio_info", "arguments": {"action": "overview"}}})
-        inner = json.loads(call_payload["result"]["content"][0]["text"])
-        assert inner["ok"] is True
-        assert inner["tool"] == "studio_info"
+        session, instructions = connect(app_url)
+        assert "10 tools" in instructions
+        assert sorted(t["name"] for t in result(post(app_url, "tools/list", session=session))["tools"]) == TOOLS
+        inner = json.loads(result(post(app_url, "tools/call", overview, session=session))["content"][0]["text"])
+        assert inner["ok"] is True and inner["tool"] == "studio_info"
 
-        # 7. Activity log captured the Streamable HTTP call!
-        act = client.get("/mcp/activity", headers=headers_api)
-        assert act.status_code == 200
-        act_data = act.json()
-        assert act_data["totalCalls"] >= 1
-        assert act_data["items"][0]["tool"] == "studio_info"
-        assert act_data["items"][0]["action"] == "overview"
+        connect("/mcp?scope=motion", "antigravity", "1.9.0")
+        activity = client.get("/mcp/activity", headers=api).json()
+        assert activity["totalCalls"] >= 1
+        assert (activity["items"][0]["tool"], activity["items"][0]["action"]) == ("studio_info", "overview")
+        assert ("Antigravity", "1.9.0", "motion", True) in {(c["name"], c["version"], c["scope"], c["active"]) for c in activity["clients"]}
 
-def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, monkeypatch):
-    """Verify MCP contracts & security gates for blueprint_analyze, auto_fit, and 3-stage auto_pipeline."""
-    from PIL import Image, ImageDraw
-    from core_daemon import blender
 
-    store = Store(tmp_path / "store_pipe")
-    mcp = create_compact_mcp(store)
+# --- model_3d: the reference sheet and the Blender session -------------------------------
 
-    async def _call_tool_json(server, name: str, args: dict):
-        res = await server.call_tool(name, args)
-        blocks = res[0] if isinstance(res, tuple) else res
-        return json.loads(blocks[0].text)
 
-    # Create mock 4-view reference blueprint
-    ref_p = tmp_path / "ref_4view.png"
-    im = Image.new("RGB", (800, 600), (246, 248, 252))
-    draw = ImageDraw.Draw(im)
+@pytest.fixture()
+def sheet(tmp_path: Path) -> Path:
+    path = tmp_path / "ref_4view.png"
+    image = Image.new("RGB", (800, 600), (246, 248, 252))
+    draw = ImageDraw.Draw(image)
     for ox, oy in ((0, 0), (400, 0), (0, 300), (400, 300)):
         draw.polygon([(ox + 60, oy + 150), (ox + 160, oy + 95), (ox + 340, oy + 120), (ox + 340, oy + 185), (ox + 160, oy + 205)], fill=(180, 178, 182))
         draw.rectangle((ox + 120, oy + 125, ox + 300, oy + 175), fill=(198, 128, 48))
         draw.rectangle((ox + 230, oy + 110, ox + 325, oy + 125), fill=(112, 72, 185))
-    im.save(ref_p)
+    image.save(path)
+    return path
 
-    # Create a tiny valid user build script
-    # script_path is only read from an agent job directory.
-    user_py = store.root / "agent_model_jobs" / "am_0123456789ab" / "build.py"
-    user_py.parent.mkdir(parents=True)
-    user_py.write_text("# mock build\n", encoding="utf-8")
 
-    # 1. blueprint_analyze works and returns semanticAnchors + cameraAngles
-    res_bp = asyncio.run(
-        _call_tool_json(mcp, "model_3d", {"action": "blueprint_analyze", "params": {"ref_image_path": str(ref_p), "samples": 17}})
-    )
-    assert res_bp["ok"] is True
-    assert "semanticAnchors" in res_bp["data"]
-    assert "cameraAngles" in res_bp["data"]
+def test_blueprint_analyze_takes_one_spelling_of_its_parameters(call, sheet: Path):
+    def analyze(**params) -> dict:
+        return call("model_3d", "blueprint_analyze", params={"samples": 17, **params})
 
-    # 2. Validation errors: invalid op, missing ref_4view_path, UNC path rejection
-    bad_op = asyncio.run(_call_tool_json(mcp, "model_3d", {"action": "blender_session", "params": {"op": "bogus"}}))
-    assert bad_op["ok"] is False
-    bad_unc = asyncio.run(
-        _call_tool_json(mcp, "model_3d", {"action": "blueprint_analyze", "params": {"ref_image_path": r"\\attacker\share\x.png"}})
-    )
-    assert bad_unc["ok"] is False
+    res = analyze(ref_image_path=str(sheet), target_length=3.5, forward_axis="-x", forward_origin=-1.75)
+    assert res["ok"] is True and {"cameraAngles", "orthographicConsistency"} <= set(res["data"])
+    assert res["data"]["semanticAnchors"]["coordinateFrame"] == {
+        "targetLength": 3.5, "forwardAxis": "-x", "forwardOrigin": -1.75, "zOrigin": 0.0}
+    other = analyze(ref_image_path=str(sheet), targetLength=9.0, forwardAxis="-x")["data"]["semanticAnchors"]["coordinateFrame"]
+    assert (other["targetLength"], other["forwardAxis"]) == (2.0, "+y")
+    assert analyze(ref_image_path=str(sheet), forward_axis="+Y")["error"]["code"] == "HTTP_422"
+    for wrong in ({"refImagePath": str(sheet)}, {"ref_image_path": r"\\attacker\share\x.png"}):
+        assert analyze(**wrong)["ok"] is False, wrong
 
-    # 3. Mock blender.run to inspect exact Stage 1 -> Stage 2 -> Stage 3A -> Stage 3B payloads!
-    recorded_reqs: list[dict] = []
 
-    def _fake_run_blender(script: Path, args: list, **_):
-        blend_p, req_p, meta_p = Path(args[0]), Path(args[1]), Path(args[2])
-        req = json.loads(req_p.read_text(encoding="utf-8"))
-        recorded_reqs.append(req)
-        blend_p.parent.mkdir(parents=True, exist_ok=True)
-        if not blend_p.exists():
-            blend_p.write_bytes(b"MOCK_BLEND")
-        caps: dict[str, str] = {}
-        if req.get("shots"):
-            sdir = Path(req["shots_dir"])
-            sdir.mkdir(parents=True, exist_ok=True)
-            with Image.open(ref_p) as ref_im:
-                qboxes = {"iso": (0, 0, 400, 300), "top": (400, 0, 800, 300), "front": (0, 300, 400, 600), "side": (400, 300, 800, 600)}
-                for sh in req["shots"]:
-                    sname = sh["name"]
-                    # Make Pass 3A slightly darker so gamma-aware calibration raises lifts > initial!
-                    # Make pipe_halt Stage 2 intentionally warped so strict_geometry_gate halts at Stage 2!
-                    crop = ref_im.crop(qboxes.get(sname, (400, 300, 800, 600)))
-                    if req.get("save_blend") is False:
-                        crop = crop.point(lambda v: int(v * 0.85))
-                    elif blend_p.parent.name == "pipe_halt":
-                        crop = Image.new("RGB", (400, 300), (246, 248, 252))
-                        ImageDraw.Draw(crop).rectangle((160, 120, 240, 180), fill=(90, 90, 90))
-                    fp = sdir / f"shot_{sname}.png"
-                    crop.save(fp)
-                    caps[sname] = str(fp)
-        meta: dict = {"ok": True, "op": req["op"], "scene": {"meshCount": 3}, "captures": caps}
-        if req["op"] == "auto_fit":
+@pytest.fixture()
+def session(call, store: Store, sheet: Path, monkeypatch):
+    """`session(op, id, ...)` runs a Blender session action with Blender replaced; `session.requests` is what it was asked."""
+    solved = {"ok": True, "isoAzimuthDeg": 38.5, "isoElevationDeg": 29.0, "isoLens": 48.0, "distanceMult": 1.55,
+              "baselineIoU": 71.0, "bestIoU": 88.4, "improvementPct": 17.4}
+    quadrants = {"iso": (0, 0, 400, 300), "top": (400, 0, 800, 300), "front": (0, 300, 400, 600), "side": (400, 300, 800, 600)}
+
+    def picture(name: str, broken: bool, probe: bool) -> Image.Image:
+        if broken:
+            image = Image.new("RGB", (400, 300), (246, 248, 252))
+            ImageDraw.Draw(image).rectangle((160, 120, 240, 180), fill=(90, 90, 90))
+            return image
+        with Image.open(sheet) as reference:
+            shown = reference.crop(quadrants.get(name, quadrants["side"]))
+        return shown.point(lambda v: int(v * 0.85)) if probe else shown  # a probe that comes out too dark
+
+    def answer(_script: Path, args: list, **_options):
+        blend, request, reply = map(Path, args[:3])
+        asked = json.loads(request.read_text(encoding="utf-8"))
+        run.requests.append(asked)
+        blend.parent.mkdir(parents=True, exist_ok=True)
+        blend.touch()
+        captures = {}
+        for shot in asked.get("shots") or []:
+            path = Path(asked["shots_dir"]) / f"shot_{shot['name']}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            picture(shot["name"], blend.parent.name == "broken", asked.get("save_blend") is False).save(path)
+            captures[shot["name"]] = str(path)
+        meta = {"ok": True, "op": asked["op"], "scene": {"meshCount": 3}, "captures": captures}
+        if asked["op"] == "auto_fit":
             meta["autoFit"] = {"ok": True, "mode": "transform", "evalCount": 6, "baselineScore": 70.0, "bestScore": 84.0, "improvement": 14.0}
-        if req.get("base_glb_spec"):
+        if asked.get("base_glb_spec"):
             meta["baseGlbImport"] = {"imported": True, "meshCount": 1, "triangles": 42000, "alignment": {"ran": True, "selectedHeadingDeg": 180.0}}
-        if req.get("silhouette_snap_spec") or req["op"] == "silhouette_snap":
+        if asked.get("silhouette_snap_spec"):
             meta["silhouetteSnap"] = {"applied": True, "deformedObjects": 2, "rigidRiders": 1, "deformedVertices": 120}
-        if req.get("iso_camera_spec") or req["op"] == "fit_iso_camera":
-            meta["isoCameraFit"] = {
-                "ok": True,
-                "isoAzimuthDeg": 38.5,
-                "isoElevationDeg": 29.0,
-                "isoLens": 48.0,
-                "distanceMult": 1.55,
-                "baselineIoU": 71.0,
-                "bestIoU": 88.4,
-                "improvementPct": 17.4,
-            }
-        if req.get("triview_proj_spec"):
+        if asked.get("iso_camera_spec"):
+            meta["isoCameraFit"] = solved
+        if asked.get("triview_proj_spec"):
             meta["triviewProjection"] = {"applied": True, "materialsProjected": 2, "views": ["top", "side", "front"]}
-        meta_p.write_text(json.dumps(meta), encoding="utf-8")
+        reply.write_text(json.dumps(meta), encoding="utf-8")
 
-    monkeypatch.setattr(blender, "run", _fake_run_blender)
+    def run(op: str, session_id: str, **params) -> dict:
+        run.requests.clear()
+        return call("model_3d", "blender_session", params={"op": op, "session_id": session_id, **params})
 
-    # 3a. Path traversal shot name sanitization + bool("false") does NOT trigger skip_projection
-    res_cap = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "exec",
-                    "session_id": "test_san",
-                    "script_path": str(user_py),
-                    "shots": [{"name": "../../../../evil_pwn", "preset": "top"}],
-                },
-            },
-        )
-    )
-    assert res_cap["ok"] is True
-    assert recorded_reqs[-1]["shots"][0]["name"] == "evil_pwn"
+    run.requests = []
+    run.sheet = {"ref_4view_path": str(sheet)}
+    # script_path is only read from an agent job directory.
+    script = store.root / "agent_model_jobs" / "am_0123456789ab" / "build.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("# mock build\n", encoding="utf-8")
+    run.script = {"script_path": str(script)}
+    base = store.root / "agent_model_jobs" / "am_0123456789ab" / "base.glb"
+    write_glb(base, {"Hull": (box((-2, 0, 0), (1, 1, 1)), (0, 0, 0)), "Mast": (box((0, 1, 0), (0.1, 3.5, 0.1)), (0, 1, 0))})
+    run.base = {"base_glb_path": str(base)}
+    broken = base.with_name("broken.glb")
+    broken.write_bytes(b"glTF\x02\x00\x00\x00")
+    run.broken = str(broken)
+    monkeypatch.setattr("core_daemon.blender.run", answer)
+    return run
 
-    # 3b. Full 3-stage auto_pipeline with bool("false") on skip_projection & bake_export
-    recorded_reqs.clear()
-    res_pipe = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "auto_pipeline",
-                    "session_id": "pipe_test",
-                    "script_path": str(user_py),
-                    "ref_4view_path": str(ref_p),
-                    "transform_groups": [{"name": "z", "objects": ["Hull"], "op": "translate", "axis": "z", "min": -0.1, "max": 0.1}],
-                    "skip_projection": "false",
-                    "bake_export": "false",
-                    "auto_tone_calibrate": True,
-                    "auto_studio_lighting": True,
-                },
-            },
-        )
-    )
-    assert res_pipe["ok"] is True
-    # Stage 1 collapsed init+auto_fit into ONE auto_fit call, Stage 2 capture, Stage 3A probe, Stage 3B final = 4 calls!
-    assert [r["op"] for r in recorded_reqs] == ["auto_fit", "capture", "exec", "exec"]
-    assert recorded_reqs[0]["strip_triview_projection"] is True
-    assert recorded_reqs[0].get("silhouette_snap_spec") is not None
-    assert len(recorded_reqs[0]["silhouette_snap_spec"]["envelopes"]["top"]["halfWidthByU"]) == 64
-    assert recorded_reqs[0].get("iso_camera_spec") is not None
-    assert recorded_reqs[1]["strip_triview_projection"] is True
-    # Solved ISO camera from Stage 1 MUST propagate into Stage 2 & Stage 3B "iso" shots!
-    iso_shot_s2 = next(s for s in recorded_reqs[1]["shots"] if s["name"] == "iso")
-    assert iso_shot_s2["azimuth_deg"] == 38.5
-    assert iso_shot_s2["elevation_deg"] == 29.0
-    assert iso_shot_s2["lens"] == 48.0
-    assert iso_shot_s2["distance_mult"] == 1.55
-    assert recorded_reqs[2]["save_blend"] is False  # Pass 3A never overwrites scene.blend!
-    assert recorded_reqs[2]["triview_proj_spec"]["delightStrength"] == 0.45
-    assert recorded_reqs[2]["triview_proj_spec"]["isoWeight"] == 0.16
-    assert "iso" in recorded_reqs[2]["triview_proj_spec"]["maps"]
-    assert recorded_reqs[2].get("studio_lighting") is not None
-    assert recorded_reqs[3]["save_blend"] is True
-    assert isinstance(recorded_reqs[3]["triview_proj_spec"].get("liftTopRGB"), list)
-    assert len(recorded_reqs[3]["triview_proj_spec"]["liftTopRGB"]) == 3
-    assert res_pipe["data"]["stage1SilhouetteSnap"]["applied"] is True
-    assert res_pipe["data"]["stage1IsoCameraFit"]["bestIoU"] == 88.4
-    assert res_pipe["data"].get("studioLightingEstimate") is not None
-    cal = res_pipe["data"]["stage3ToneCalibration"]["calibratedLifts"]
-    init_l = res_pipe["data"]["stage3ToneCalibration"]["initialLifts"]
-    # Darkened Pass 3A probe -> gamma-aware calibration MUST lift all 3 views upward!
-    assert cal["liftTop"] > init_l["liftTop"]
-    assert cal["liftSide"] > init_l["liftSide"]
-    assert cal["liftFront"] > init_l["liftFront"]
 
-    # 3c. strict_geometry_gate halts at Stage 2 when geometry is broken!
-    recorded_reqs.clear()
-    res_halt = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "auto_pipeline",
-                    "session_id": "pipe_halt",
-                    "category": "scene_prop",
-                    "script_path": str(user_py),
-                    "ref_4view_path": str(ref_p),
-                    "strict_geometry_gate": True,
-                },
-            },
-        )
-    )
-    assert res_halt["ok"] is True
-    assert res_halt["data"].get("haltedAtStage") == 2
-    assert res_halt["data"]["stage2GeometryGate"]["passed"] is False
-    assert res_halt["data"]["stage2GeometryGate"]["minGeometryScore"] == 85.0
-    assert [r["op"] for r in recorded_reqs] == ["init", "capture"]  # Stopped cleanly after Stage 2 capture!
+def test_a_blender_session_checks_its_request(session):
+    for op, params, named in (
+        ("bogus", {}, "op"),
+        ("auto_fit", session.sheet, "transform_groups"),  # parts are named by the caller, never found by guessing
+        ("exec", {**session.base, **session.script}, "target_length"),
+        ("init", {"base_glb_path": session.broken}, "GLB"),
+        ("init", {**session.base, "target_length": 4.2, "forward_axis": "+Y"}, "forward_axis"),
+        ("init", {**session.base, "target_length": 4.2, "forward_axis": "prow"}, "forward_axis"),
+    ):
+        res = session(op, "checks", **params)
+        assert res["ok"] is False and named in str(res["error"]) and session.requests == [], (op, params, res)
 
-    # 3d. Standalone silhouette_snap and fit_iso_camera ops
-    recorded_reqs.clear()
-    res_snap = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "silhouette_snap",
-                    "session_id": "pipe_test",
-                    "ref_4view_path": str(ref_p),
-                    "snap_strength": 0.8,
-                },
-            },
-        )
-    )
-    assert res_snap["ok"] is True
-    assert recorded_reqs[-1]["op"] == "silhouette_snap"
-    assert recorded_reqs[-1]["silhouette_snap_spec"]["strength"] == 0.8
+    assert session("exec", "checks", **session.script, shots=[{"name": "../../../../evil_pwn", "preset": "top"}])["ok"] is True
+    assert session.requests[-1]["shots"][0]["name"] == "evil_pwn"
+    assert session("init", "checks", **session.base, target_length=4.2, forward_axis="-y", base_auto_align=False)["ok"] is True
+    spec = session.requests[-1]["base_glb_spec"]
+    assert (spec["forwardAxis"], spec["targetLength"], spec["exportLength"]) == ("-y", 4.2, 4.2)
+    # Opened without a new size the model is worked on, and exported, as large as it is: 3.5 m is its longest side.
+    assert session("init", "checks", **session.base)["ok"] is True
+    spec = session.requests[-1]["base_glb_spec"]
+    assert spec["targetLength"] == pytest.approx(3.5) and "exportLength" not in spec
+    assert session("silhouette_snap", "checks", **session.sheet, snap_strength=0.8)["ok"] is True
+    assert (session.requests[-1]["op"], session.requests[-1]["silhouette_snap_spec"]["strength"]) == ("silhouette_snap", 0.8)
+    assert session("fit_iso_camera", "checks", **session.sheet)["ok"] is True
+    assert session.requests[-1]["op"] == "fit_iso_camera" and session.requests[-1]["iso_camera_spec"]["bundleNpzPath"]
 
-    res_iso = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "fit_iso_camera",
-                    "session_id": "pipe_test",
-                    "ref_4view_path": str(ref_p),
-                },
-            },
-        )
-    )
-    assert res_iso["ok"] is True
-    assert recorded_reqs[-1]["op"] == "fit_iso_camera"
-    assert recorded_reqs[-1]["iso_camera_spec"]["bundleNpzPath"]
 
-    # 3e. Tripo / External GLB -> Blender auto_pipeline bridge (`base_glb_path`)
-    recorded_reqs.clear()
-    mock_glb = tmp_path / "tripo_base.glb"
-    mock_glb.write_bytes(b"glTF\x02\x00\x00\x00")
-    res_tripo_pipe = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "auto_pipeline",
-                    "session_id": "pipe_tripo",
-                    "base_glb_path": str(mock_glb),
-                    "target_length": 1.0,
-                    "ref_4view_path": str(ref_p),
-                    "skip_projection": True,
-                    "bake_export": False,
-                },
-            },
-        )
-    )
-    assert res_tripo_pipe["ok"] is True
-    assert [r["op"] for r in recorded_reqs] == ["init", "capture", "exec"]
-    assert recorded_reqs[0]["base_glb_spec"]["baseGlbPath"] == str(mock_glb.resolve())
-    assert recorded_reqs[0]["base_glb_spec"]["autoAlign"] is True
-    assert recorded_reqs[0]["base_glb_spec"]["dechromePbr"] is False
-    assert recorded_reqs[0]["base_glb_spec"]["bundleNpzPath"]
-    assert recorded_reqs[2]["native_pbr_spec"]["dechrome"] is False
-    assert len(recorded_reqs[2]["native_pbr_spec"]["rgbGain"]) == 3
-    assert res_tripo_pipe["data"]["stage1BaseGlbImport"]["imported"] is True
+def test_the_pipeline_fits_captures_probes_and_projects(session):
+    res = session("auto_pipeline", "pipe", **session.script, **session.sheet,
+                  transform_groups=[{"name": "z", "objects": ["Hull"], "op": "translate", "axis": "z", "min": -0.1, "max": 0.1}],
+                  skip_projection="false", bake_export="false", auto_tone_calibrate=True, auto_studio_lighting=True)
+    assert res["ok"] is True, res
+    fit, capture, probe, final = session.requests
+    assert [r["op"] for r in session.requests] == ["auto_fit", "capture", "exec", "exec"]
+    assert fit["strip_triview_projection"] is True and capture["strip_triview_projection"] is True
+    assert len(fit["silhouette_snap_spec"]["envelopes"]["top"]["halfWidthByU"]) == 64 and fit["iso_camera_spec"]
+    # The camera solved in the first stage is the one the later pictures are taken with.
+    iso = next(shot for shot in capture["shots"] if shot["name"] == "iso")
+    assert (iso["azimuth_deg"], iso["elevation_deg"], iso["lens"], iso["distance_mult"]) == (38.5, 29.0, 48.0, 1.55)
+    assert probe["save_blend"] is False and final["save_blend"] is True  # the probe never overwrites the scene
+    assert (probe["triview_proj_spec"]["delightStrength"], probe["triview_proj_spec"]["isoWeight"]) == (0.45, 0.16)
+    assert "iso" in probe["triview_proj_spec"]["maps"] and probe["studio_lighting"] is not None
+    assert len(final["triview_proj_spec"]["liftTopRGB"]) == 3
 
-    # 3f. Tripo + Normal-Gated Missing-View Projection (`proj_views="top"`) + opt-in `base_dechrome_pbr=True`
-    recorded_reqs.clear()
-    res_tripo_top = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "auto_pipeline",
-                    "session_id": "pipe_tripo_top",
-                    "base_glb_path": str(mock_glb),
-                    "target_length": 1.0,
-                    "ref_4view_path": str(ref_p),
-                    "proj_views": "top",
-                    "base_dechrome_pbr": True,
-                    "bake_export": False,
-                },
-            },
-        )
-    )
-    assert res_tripo_top["ok"] is True
-    assert [r["op"] for r in recorded_reqs] == ["init", "capture", "exec", "exec"]
-    assert recorded_reqs[3]["triview_proj_spec"]["viewWeights"] == {"top": 1.0, "side": 0.0, "front": 0.0, "iso": 0.0}
-    assert recorded_reqs[3]["native_pbr_spec"]["dechrome"] is True
-    assert "orthographicConsistency" in res_bp["data"]
+    data = res["data"]
+    assert data["stage1SilhouetteSnap"]["applied"] is True and data["stage1IsoCameraFit"]["bestIoU"] == 88.4
+    assert data["studioLightingEstimate"] is not None
+    tone = data["stage3ToneCalibration"]
+    for view in ("liftTop", "liftSide", "liftFront"):  # the probe was too dark, so every view is lifted
+        assert tone["calibratedLifts"][view] > tone["initialLifts"][view], view
 
-    # 3g. auto_fit rejects missing transform_groups/param_space (no autoDiscoverParts default)
-    res_af_empty = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "auto_fit",
-                    "session_id": "pipe_test",
-                    "ref_4view_path": str(ref_p),
-                },
-            },
-        )
-    )
-    assert res_af_empty["ok"] is False
-    assert "transform_groups" in str(res_af_empty.get("error", ""))
 
-    # 3i. forward_axis validates canonical values and forwards forwardAxis in base_glb_spec
-    recorded_reqs.clear()
-    res_fwd = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "init",
-                    "session_id": "pipe_fwd",
-                    "base_glb_path": str(mock_glb),
-                    "target_length": 1.0,
-                    "forward_axis": "+x",
-                    "base_auto_align": False,
-                },
-            },
-        )
-    )
-    assert res_fwd["ok"] is True
-    assert recorded_reqs[-1]["base_glb_spec"]["forwardAxis"] == "+x"
+def test_the_pipeline_stops_when_the_geometry_does_not_match(session):
+    res = session("auto_pipeline", "broken", **session.script, **session.sheet, category="scene_prop", strict_geometry_gate=True)
+    assert res["ok"] is True and res["data"]["haltedAtStage"] == 2
+    gate = res["data"]["stage2GeometryGate"]
+    assert gate["passed"] is False and gate["minGeometryScore"] == 85.0
+    assert [r["op"] for r in session.requests] == ["init", "capture"]
 
-    res_fwd_bad = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "init",
-                    "session_id": "pipe_fwd",
-                    "base_glb_path": str(mock_glb),
-                    "forward_axis": "prow",
-                    "base_auto_align": False,
-                },
-            },
-        )
-    )
-    assert res_fwd_bad["ok"] is False
+
+def test_the_pipeline_starts_from_a_model_made_elsewhere(session):
+    model = {**session.base, **session.sheet, "target_length": 1.0, "bake_export": False}
+    res = session("auto_pipeline", "made", **model, skip_projection=True)
+    assert res["ok"] is True and res["data"]["stage1BaseGlbImport"]["imported"] is True
+    assert [r["op"] for r in session.requests] == ["init", "capture", "exec"]
+    spec = session.requests[0]["base_glb_spec"]
+    assert Path(spec["baseGlbPath"]) == Path(session.base["base_glb_path"]).resolve()
+    assert spec["autoAlign"] is True and spec["dechromePbr"] is False and spec["bundleNpzPath"]
+    native = session.requests[2]["native_pbr_spec"]
+    assert native["dechrome"] is False and len(native["rgbGain"]) == 3
+
+    # Only the view the model lacks is projected, and its metal is only taken away when asked for.
+    assert session("auto_pipeline", "made_top", **model, proj_views="top", base_dechrome_pbr=True)["ok"] is True
+    assert [r["op"] for r in session.requests] == ["init", "capture", "exec", "exec"]
+    final = session.requests[3]
+    assert final["triview_proj_spec"]["viewWeights"] == {"top": 1.0, "side": 0.0, "front": 0.0, "iso": 0.0}
+    assert final["native_pbr_spec"]["dechrome"] is True

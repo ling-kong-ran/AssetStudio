@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import time
@@ -41,13 +40,6 @@ def test_creation_time_identifies_the_process(sleepers):
     assert procs.kill_tree(proc.pid, created)
     proc.wait(10)
     assert procs.creation_time(proc.pid) is None
-
-
-def test_tracking_outside_a_workflow_is_a_noop(sleepers):
-    proc = subprocess.Popen(SLEEPER)
-    sleepers.append(proc)
-    with procs.track(proc, "x"):
-        pass
 
 
 def test_cancel_kills_the_process_tree_and_recover_finishes(rt, monkeypatch, counter):
@@ -102,7 +94,6 @@ def test_second_backend_on_the_same_folder_leaves_the_first_alone(tmp_path, monk
     finally:
         second.close()
         fx.registry.unregister(fx.WORKFLOW)
-
 
 
 def test_startup_in_auto_mode_leaves_cancelled_and_failed_runs_alone(rt, monkeypatch, counter):

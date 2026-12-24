@@ -36,7 +36,7 @@ Common required fields on **every** layer: `type`, `mask`, `opacity` (`0..1`), `
 | `transmission` | `color`, `transmission`, `ior`, `thickness_scale`, `attenuation_color`, `attenuation_distance`, `roughness`, `metallic`, `height_strength` |
 | `painted_surface` | `image_path`, `real_world_size_m`, `direction`, `height_strength`, `roughness_min`, `roughness_max`, `metallic` |
 
-**`direction` syntax** (required on every directional layer, in the part's own frame — never arbitrary PCA): `"along_up"` (`"along up"` / `"vertical"`), `"along_horizontal"` (`"horizontal"`), `"along_depth"`, `"along_long_axis"` (`"along the long axis"`), `"along_short_axis"`, a numeric angle in degrees (`0` = horizontal, `90` = vertical, matching `structure.dominantDirectionDeg`), or a non-zero 3D vector `[dx, dy, dz]`.
+**`direction` syntax** (required on every directional layer, in the part's own frame — never arbitrary PCA): `"along_up"`, `"along_horizontal"`, `"along_depth"`, `"along_long_axis"`, `"along_short_axis"`, a numeric angle in degrees (`0` = horizontal, `90` = vertical, matching `structure.dominantDirectionDeg`), or a non-zero 3D vector `[dx, dy, dz]`.
 
 ## Mask sources (14) & combinators (6)
 

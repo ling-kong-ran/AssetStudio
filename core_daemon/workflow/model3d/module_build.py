@@ -459,41 +459,6 @@ def _module_shape_schema(active: list[str], previous: dict[str, Any]) -> dict[st
     return schema
 
 
-def _module_review_schema(active: list[str]) -> dict[str, Any]:
-    member_schema = {
-        "type": "object",
-        "required": ["score", "features", "issues"],
-        "properties": {
-            "score": {"type": "number", "minimum": 0, "maximum": 10},
-            "features": {"type": "string"},
-            "issues": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": ["from", "what"],
-                    "properties": {
-                        "from": {"type": "string", "enum": ["shape", "mat", "placement"]},
-                        "what": {"type": "string"},
-                    },
-                },
-            },
-        },
-    }
-    return {
-        "type": "object",
-        "required": ["members"],
-        "properties": {
-            "members": {
-                "type": "object",
-                "required": list(active),
-                "properties": {cid: member_schema for cid in active},
-                "additionalProperties": False,
-            }
-        },
-        "additionalProperties": False,
-    }
-
-
 def _validate_answer(raw, state, active, previous):
     unknown_top = set(raw) - {"members", "patches", "palettePatch"}
     if unknown_top:
@@ -1196,20 +1161,6 @@ def module_check(state):
     return {"drafts": drafts, "previews": previews}
 
 
-REVIEW = """Independent inspection of a structural module. Look at the real module renders (preview.png:
-concept direction, opposite, front, elevated side), original and reference crops. Each view shows ONE complete
-prototype of a repeated assembly. Other copies appear only at scene assembly. The preview isolates this
-module and shows base colour; judge silhouette, construction, interfaces and finish placement. Do not expect
-the neighbouring modules, final lighting or reflections in this pass. Verify each feature against visible
-evidence. Score honestly out of 10, using 9+ only for production-quality work. Identify concrete local changes.
-For each requested member return score, an ordered string with one Y/N/? per feature (including material),
-and a list of corrections each with from='shape'|'mat'|'placement' and what to change. Separate verified
-defects from optional refinements. Put only confirmed defects in issues. No for a real defect,
-? for occlusion. State a fix for any N. Prefer specific proportions, gaps, omissions and finishes.
-Return {"members":{"id":{"score":8.2,"features":"YYN?","issues":[{"from":"shape","what":"..."}]}}}.
-"""
-
-
 def _reviews(raw, lists):
     members = raw.get("members")
     if not isinstance(members, dict) or set(members) != set(lists):
@@ -1232,100 +1183,10 @@ def _reviews(raw, lists):
     return reviews
 
 
-def _rank(draft):
-    checks = draft.get("checks") or {}
-    review = draft.get("review") or {}
-    return (bool(checks.get("ok")), bool(review.get("accept")), review.get("score", 0), checks.get("score", 0))
-
-
 def module_review(state):
     from . import assembly_review
 
-    if state["design"].get("reviewMode") == assembly_review.MODE:
-        return assembly_review.queue(state)
-    ctx = gates.context()
-    active = _active(state)
-    lists = {cid: surface._checklist(state["members"][cid]) for cid in active}
-    payload = {
-        cid: {
-            "form": state["layout"][cid],
-            "features": [i["text"] for i in checks],
-            "program": state["drafts"][cid]["checks"]["issues"],
-        }
-        for cid, checks in lists.items()
-    }
-    files = {"preview.png": Path(state["previews"]["sheet"]), **_sources_for_cli(state, active)}
-    reviews = agent_step.ask_json(
-        "inspect_module",
-        REVIEW + compact({"palette": state["design"]["palette"], "members": payload}),
-        files=files,
-        check=lambda x: _reviews(x, lists),
-        cli=state.get("cli"),
-        fresh_reviewer=True,
-        output_schema=_module_review_schema(active),
-    )
-    best = dict(state.get("best") or {})
-    corrections = {}
-    history = list(state.get("history") or [])
-    for cid in active:
-        candidate = {**state["drafts"][cid], "review": reviews[cid], "renders": state["previews"]}
-        if cid not in best or _rank(candidate) > _rank(best[cid]):
-            best[cid] = candidate
-        else:
-            best[cid] = {**best[cid], "attempts": candidate["attempts"]}
-        winner = best[cid]
-        review = winner["review"]
-        fixes = list(winner["checks"]["issues"])
-        fixes += [i["what"] for i in review["corrections"] if i["from"] != "placement"]
-        if not review["accept"] and not review["corrections"]:
-            fixes.extend(
-                [r["text"] for r in review["checklist"] if r["present"] == "no"]
-                or ["resolve the visible shape defects that lowered the score"]
-            )
-        if fixes:
-            corrections[cid] = fixes
-        history.append(
-            {
-                "member": cid,
-                "round": state["round"],
-                "sha256": candidate["sha256"],
-                "review": reviews[cid]["score"],
-                "checks": candidate["checks"]["ok"],
-                "accepted": winner["sha256"] == candidate["sha256"],
-            }
-        )
-    # Visual suggestions need the whole assembly for context. Permit one
-    # immediate repair of a broken member, sharing the parent's retry limit.
-    urgent = {}
-    for cid, problems in corrections.items():
-        part = best[cid]
-        review = part["review"]
-        hard = (
-            not part["checks"]["ok"]
-            or review["score"] < surface.REVIEW_GATE
-            or any(item["present"] == "no" for item in review["checklist"])
-        )
-        retry = (
-            not state["members"][cid].get("assemblyRevision")
-            and state["round"] == 1
-            and part["attempts"] <= assemble._max_rework()
-        )
-        if hard and retry:
-            urgent[cid] = problems
-        elif hard and part["attempts"] > assemble._max_rework():
-            ctx.doubt(
-                {
-                    "componentId": cid,
-                    "nodeId": "module_review",
-                    "tried": part["attempts"],
-                    "what": " / ".join(problems)[:320],
-                }
-            )
-    preview = state["previews"]
-    if any(best[cid]["sha256"] != state["drafts"][cid]["sha256"] for cid in active):
-        preview = _previews(state, best, ctx.new_dir())
-        best = {key: {**part, "renders": preview} for key, part in best.items()}
-    return {"best": best, "drafts": best, "previews": preview, "corrections": urgent, "history": history}
+    return assembly_review.queue(state)
 
 
 def route_module_review(state):

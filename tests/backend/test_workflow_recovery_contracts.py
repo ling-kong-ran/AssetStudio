@@ -8,9 +8,10 @@ import types
 import pytest
 
 import workflow_fixture as fx
+from scene_fixtures import actor, scene
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, blender, run_program, sfx_layering
+from core_daemon import agent_model_jobs, blender, planner, run_program
 from core_daemon.ai import channels
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
@@ -20,7 +21,6 @@ from core_daemon.workflow.motion_steps import steps as motion_steps
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
 from core_daemon.workflow.scene_steps import steps as scene_steps
-from core_daemon.workflow.sfx_steps import steps as sfx_steps
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
     monkeypatch.setattr(scene_steps.scene_director, "ai_edit_scene_frame", edit)
 
     def review(text):
-        return scene_steps.edit_frames({"scene": {"durationFrames": 60}, "reworkCount": 1,
+        return scene_steps.edit_frames({"scene": scene(frames=60), "reworkCount": 1,
                                         "pendingEdits": [{"frame": 30, "instruction": text}]})
 
     for text in ("red", "blue", "red"):
@@ -89,38 +89,31 @@ def test_another_frame_instruction_after_a_rollback_is_another_edit(ctx, monkeyp
     assert asked[2:] == ["broken", "broken"]
 
 
-def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monkeypatch):
-    """The model is asked once, however often what follows it has to be tried."""
-    from core_daemon import planner, sfx_engine
+def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypatch):
+    """A request without an answer is simply sent again; an answer is asked for once, however often what follows it is tried."""
+    asked, saved = [], []
 
-    asked, made = [], []
-    monkeypatch.delenv("ASSET_STUDIO_SFX_JUDGE", raising=False)
-
-    def plan(instruction, *a, **k):
+    def plan_edit(instruction, *_, **__):
         asked.append(instruction)
         if len(asked) == 1:
             raise Problem(504, "no answer")
-        return [{"targetId": "hero", "field": "speed", "op": "set", "value": 2},
-                {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30}}]
+        return [{"targetId": "hero", "field": "speed", "op": "set", "value": 2}]
 
-    def synthesize(store, **spec):
-        made.append(spec["name"])
-        if len(made) == 1:
-            raise Problem(503, "the judge gave no answer", code="SFX_JUDGE_FAILED")
-        return {"audio": {"id": "tone", "name": "Whoosh", "url": "/audio/tone/file", "durationSec": 1, "category": "sfx", "gate": {"pass": True}}}
+    def save(*_, **__):
+        saved.append(1)
+        if len(saved) == 1:
+            raise OSError("the disk is full")
 
-    monkeypatch.setattr(planner, "plan_scene_edit", plan)
-    monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
-    state = {"scene": {"durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}, "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
-    monkeypatch.setattr(scene_steps.scenes, "save_scene", lambda *a, **k: None)
+    monkeypatch.setattr(planner, "plan_scene_edit", plan_edit)
+    monkeypatch.setattr(scene_steps.scenes, "save_scene", save)
+    state = {"scene": scene([actor("hero", "m")], frames=60), "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
     with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)
-    with pytest.raises(Problem, match="no answer"):
+    with pytest.raises(OSError):
         scene_steps.edit_frames(state)
-    for _ in range(2):  # and a restart after the edit makes nothing twice
-        done = scene_steps.edit_frames(state)["scene"]
-        assert done["actors"][0]["speed"] == 2 and [clip["audioId"] for clip in done["audioClips"]] == ["tone"]
-    assert asked == ["faster"] * 2 and made == ["Whoosh"] * 2
+    for _ in range(2):
+        assert scene_steps.edit_frames(state)["scene"]["actors"][0]["speed"] == 2
+    assert asked == ["faster"] * 2
 
 
 def test_motion_step_keys_follow_their_inputs():
@@ -176,15 +169,6 @@ def test_deleting_a_channel_resets_only_a_selection_of_that_channel(store):
         assert config.preferences(store).imageSource == left
 
 
-def test_sound_fields_state_the_range_that_is_applied():
-    request = sfx_steps.review_design({"params": {"brightness": -20}, "soundClass": "impact", "variations": 2})
-    fields = {f["id"]: f for f in request["data"]["fields"]}
-    for knob in ("brightness", "tightness", "distance"):
-        assert (fields[knob]["min"], fields[knob]["max"]) == sfx_layering.PARAM_LIMITS[knob]
-    assert fields["brightness"]["value"] == -20
-    assert (fields["variations"]["min"], fields["variations"]["max"]) == (1, 4)
-
-
 def test_a_locked_temporary_file_does_not_hide_the_blender_result(monkeypatch, tmp_path):
     seen = {}
     real = blender.tempfile.TemporaryDirectory
@@ -232,10 +216,8 @@ def test_the_rerun_starts_where_the_model_differs_from_the_records(tmp_path, par
     made = assembly(tmp_path, parts, joints)
     assert applied_edits.rerun_from(made, now, pytest.fail) == target
     assert bool(applied_edits.base_model(made)) == bool(parts)
-
-
-def test_a_model_from_before_the_records_were_kept_uses_the_old_rule():
-    assert applied_edits.rerun_from({}, [MOVE], lambda ops: "join") == "join"
+    # A model from before the records were kept follows the old rule.
+    assert applied_edits.rerun_from({}, now, lambda ops: "old rule") == "old rule"
 
 
 @pytest.mark.parametrize("kept", [True, False])
@@ -254,14 +236,10 @@ def test_a_derived_run_starts_with_the_touch_up_of_its_source(ctx, tmp_path, mon
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: types.SimpleNamespace(
         get_tuple=lambda config: types.SimpleNamespace(checkpoint={"channel_values": saved})))
     monkeypatch.setattr(ctx.store, "asset", lambda ident: {"id": ident})
-    loaded = plan.load_source(
-        ctx, {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}, tmp_path
-    )
-    assert "touchUps" not in loaded
+    asked = {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}
+    assert "touchUps" not in plan.load_source(ctx, asked, tmp_path)
     assert [op["id"] for op in records.edits(ctx.root_run_id)] == ["m"]
     # What the person does with them afterwards is kept when the step runs again.
     records.put_edits(ctx.root_run_id, [])
-    plan.load_source(
-        ctx, {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}, tmp_path
-    )
+    plan.load_source(ctx, asked, tmp_path)
     assert records.edits(ctx.root_run_id) == []

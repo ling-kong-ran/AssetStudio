@@ -14,7 +14,6 @@ import io
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -27,15 +26,8 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_files, agent_skills, damaged_files, live_turns, projects, shared_files
-from .agent_cli import (
-    BUILTIN_CLI_IDS,
-    BUILTIN_CLI_SPECS,
-    DEFAULT_TIMEOUT_MINUTES,
-    VALID_CLIS,
-    get_cli_settings,
-    save_cli_settings,
-)
+from . import agent_cli, agent_files, damaged_files, live_turns, projects, shared_files
+from .agent_cli import get_cli_settings
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
 
@@ -1039,7 +1031,6 @@ def start_job(
     mcp_port: int | None = None,
     timeout_s: float | None = None,
     run_async: bool = True,
-    include_skills: bool = True,
     component_workflow: bool = False,
     single_quality: str | None = None,
     budget: dict[str, Any] | None = None,
@@ -1122,7 +1113,6 @@ def start_job(
         "parallelMode": eff_pmode,
         "parallelModeExplicit": parallel_mode is not None,
         "parallelConcurrency": eff_pconc,
-        "includeSkills": bool(include_skills),
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
@@ -1282,7 +1272,6 @@ def retry_job(
         cli=cli_name,
         mcp_port=mcp_port,
         run_async=run_async,
-        include_skills=bool(job.get("includeSkills", True)),
         component_workflow=bool(job.get("componentWorkflow", False)),
         single_quality=job.get("singleQuality"),
         budget=budget,
@@ -1388,15 +1377,6 @@ def _load_game_budgets() -> dict[str, Any]:
     return data
 
 
-def _initial_skills(store: Store) -> tuple[str | None, dict[str, str] | None]:
-    """The modelling skill's index and its first chapter as they are in effect on this computer, each None when the
-    version in effect has none. Without lessons: the `skill` of the tool's answer brings those."""
-    files = agent_skills.files_in_effect(store, "assetstudio-modeling")
-    index, first = files.get("INDEX.md"), files.get("read-and-split.md")
-    return (index.decode("utf-8") if index is not None else None,
-            {"name": "read-and-split", "content": first.decode("utf-8")} if first is not None else None)
-
-
 def _component_criteria() -> dict[str, Any]:
     return {
         "workflow": "component_views",
@@ -1407,7 +1387,7 @@ def _component_criteria() -> dict[str, Any]:
     }
 
 
-def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) -> dict[str, Any]:
+def task_get(store: Store, task_id: str) -> dict[str, Any]:
     raw = _read_raw(store, task_id)
     if raw is None:
         raise Problem(404, tr("未找到建模任务：{task_id}", task_id=task_id))
@@ -1415,7 +1395,6 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
     ref_file = (raw.get("input") or {}).get("referenceFile") or "reference.png"
     ref_path = (jd / str(ref_file)).resolve()
     ref_chk = raw.get("referenceCheck") or {}
-    want_skills = bool(raw.get("includeSkills", True)) if include_skills is None else bool(include_skills)
 
     # Mark task as actively modeling once claimed by the agent
     if raw.get("stage") in ("queued", "preparing", "launching"):
@@ -1488,7 +1467,6 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
             "所有视图已参与建模，不报告独立留出分。"
         )
         res["passCriteria"] = _component_criteria()
-    res["skillsIndex"], res["firstSkill"] = _initial_skills(store) if want_skills else (None, None)
     return res
 
 
@@ -1539,7 +1517,6 @@ def task_start(
         "parallelMode": eff_pmode,
         "parallelModeExplicit": parallel_mode is not None,
         "parallelConcurrency": eff_pconc,
-        "includeSkills": True,
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
@@ -2208,14 +2185,15 @@ def model_turn(
     job_id: str | None = None,
     budget: dict[str, Any] | None = None,
     cli: str | None = None,
-    skills: tuple[str, ...] | None = None,
+    guidance: str = "",
     corrections: str = "",
     resume_id: str | None = None,
     is_retry: bool = False,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """The body of the 3D workshop's agent step: one CLI session on the current model, with the picked parts, the
-    circled snips and the reference picture. What it made is recorded by the tools themselves (`turn_work`)."""
+    circled snips, the reference picture and the skills of the step (`guidance`). What it made is recorded by the tools
+    themselves (`turn_work`)."""
     instruction = prompt
     record = store.asset(asset_id) if asset_id else None
     glb_path = store.asset_path(asset_id) if asset_id else None
@@ -2233,8 +2211,10 @@ def model_turn(
     att_lines = agent_files.attachment_lines(store, attachments)
 
     lines = [
-        "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",
+        "You are working in AssetStudio's 3D workshop with the MCP tools model_3d, assets, studio_info and provider_browser.",
+        agent_cli.CHECKED_AFTERWARDS,
         *projects.agent_lines(store),
+        guidance,
     ]
     if is_retry:
         lines.append("- Retry notice: previous run was interrupted; cwd retains earlier snips, reference images, and scripts. Resume remaining work without redoing finished steps.")
@@ -2268,15 +2248,12 @@ def model_turn(
         lines.append("- The active model is your previous result for this request. Correct it, do not start over:\n" + corrections)
     lines.append(f"- User request: {instruction or default_inst}")
     lines.append(
-        "Infer intent automatically from context and execute directly:\n"
-        "1. Modify current model (snips/parts attached or user requests edits/tweaks/fixes): edit the active GLB or related script via model_3d(refine/blender_session/blender_build), keep untouched parts intact, and import the updated GLB. Do NOT restart create_asset/asset_views on an existing model.\n"
-        "2. Create new model (user asks for a new asset or viewport is empty): build high-poly first via model_3d(blender_build/blender_session), unwrap clean UVs + PBR materials, then retopo/bake if a budget is set, and import the new GLB.\n"
-        "3. Inspection/question: inspect via MCP and answer concisely.\n"
-        "Reply concisely in the user's language with the outcome and new asset ID (if any)."
+        "Change the model as the request says and keep the parts it does not name. A question is answered without changing "
+        "anything. Reply concisely in the user's language with the outcome and the new asset ID (if any)."
     )
     res = agent_cli.run_mcp_turn(
         store, "\n".join(lines), timeout=agent_cli.turn_timeout(store), cli=cli, scope="model_3d",
         work_dir_override=work_dir, turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event,
-        skills=skills, on_event=on_event,
+        native_skills=False, on_event=on_event,
     )
     return {"cli": res["cli"], "label": res["label"], "reply": res["reply"], "toolLogs": res["toolLogs"], "media": 0}

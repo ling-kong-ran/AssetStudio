@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
 from core_daemon import agent_cli, run_program
 from core_daemon.store import Problem
@@ -14,8 +13,10 @@ BAD_GATEWAY = b'error: Eligibility check failed: Post "https://example.invalid/v
 
 
 @pytest.fixture
-def cli(monkeypatch, tmp_path):
-    """A fake CLI: each start takes the next (rc, stdout, stderr) from `outcomes`."""
+def cli(rt, monkeypatch, tmp_path):  # noqa: F811
+    """Runs one CLI step of a finished run. Each start of the fake CLI takes the next (rc, stdout, stderr)."""
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)  # before the fakes go in: the demo run starts a real process of its own
     outcomes: list[tuple[int, bytes, bytes]] = []
     starts: list[int] = []
 
@@ -24,35 +25,21 @@ def cli(monkeypatch, tmp_path):
         rc, out, err = outcomes.pop(0)
         return rc, out, err, False
 
-    def install() -> None:
-        """After the demo run finished: it starts a real process of its own."""
-        monkeypatch.setattr(agent_step, "TRANSIENT_PAUSES", (0.0, 0.0, 0.0))
-        monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli: ("antigravity", "agy"))
-        monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
-        monkeypatch.setattr(agent_cli, "build_mcp_command", lambda *a, **k: (["agy"], {}, None))
-        monkeypatch.setattr(agent_cli, "build_isolated_env", lambda **k: {})
-        monkeypatch.setattr(run_program, "run", run)
+    monkeypatch.setattr(agent_step, "TRANSIENT_PAUSES", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli: ("antigravity", "agy"))
+    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda store, scope: ("http://x", "t"))
+    monkeypatch.setattr(agent_cli, "build_mcp_command", lambda *a, **k: (["agy"], {}, None))
+    monkeypatch.setattr(agent_cli, "build_isolated_env", lambda **k: {})
+    monkeypatch.setattr(run_program, "run", run)
 
-    return outcomes, starts, tmp_path, install
+    def call(on_event=None):
+        return rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
+            "hi", tmp_path, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=on_event))
 
-
-def _call(rt, run_id, work_dir):
-    return rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
-        "hi", work_dir, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=None))
+    return call, outcomes, starts
 
 
-def _ready(rt, monkeypatch, counter, install):
-    monkeypatch.setenv("WF_COUNTER", str(counter))
-    fx.register_demo()
-    run_id = rt.start("demo.standard", {})["run_id"]
-    finish(rt, run_id)
-    install()
-    return run_id
-
-
-def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter, tmp_path):
-    monkeypatch.setenv("WF_COUNTER", str(counter))
-    fx.register_demo()
+def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, tmp_path):
     run_id = rt.start("demo.standard", {"cli": "codex", "cliModel": "gpt-6.3-astra"})["run_id"]
     finish(rt, run_id)
     work = tmp_path / "review"
@@ -60,6 +47,7 @@ def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter,
     image = work / "concept.png"
     image.write_bytes(b"fixture")
     task = '拆件复核\nCheck the gate & tower\nReturn {"parts": []}'
+
     def resolve(store, cli):
         assert cli == "codex"
         return cli, "codex.CMD"
@@ -79,74 +67,59 @@ def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter,
         task, work, cli="claude", scope="model_3d", timeout=5, cancel=None, on_event=None)) == "OK"
 
 
-def test_a_bad_gateway_before_any_work_is_retried(rt, monkeypatch, counter, cli):
-    outcomes, starts, work, install = cli
-    outcomes += [(1, b"", BAD_GATEWAY), (1, b"", BAD_GATEWAY), (0, b"OK", b"")]
-    assert _call(rt, _ready(rt, monkeypatch, counter, install), work) == "OK"
-    assert len(starts) == 3
+@pytest.mark.parametrize("answers, used_tools, starts_expected, error", [
+    pytest.param([(1, b"", BAD_GATEWAY)] * 2 + [(0, b"OK", b"")], False, 3, None, id="bad-gateway-is-retried"),
+    pytest.param([(1, b"", BAD_GATEWAY)] * 4, False, 4, "Bad Gateway", id="gives-up-after-the-last-pause"),
+    pytest.param([(2, b"", b"error: unknown flag --foo")], False, 1, "unknown flag", id="other-failures-are-not-retried"),
+    pytest.param([(1, b"tool output", BAD_GATEWAY)], True, 1, "Bad Gateway", id="not-after-tools-were-used"),
+])
+def test_only_a_hiccup_before_any_work_is_retried(cli, monkeypatch, answers, used_tools, starts_expected, error):
+    call, outcomes, starts = cli
+    outcomes += answers
+    if used_tools:
+        monkeypatch.setattr(agent_cli, "extract_output_text", lambda out: ("", ["called build_mesh"], "Bad Gateway"))
+    if error is None:
+        assert call() == "OK"
+    else:
+        with pytest.raises(Problem, match=error):
+            call()
+    assert len(starts) == starts_expected
 
 
-def test_it_gives_up_after_the_last_pause(rt, monkeypatch, counter, cli):
-    outcomes, starts, work, install = cli
-    outcomes += [(1, b"", BAD_GATEWAY)] * 4
-    with pytest.raises(Problem) as err:
-        _call(rt, _ready(rt, monkeypatch, counter, install), work)
-    assert "Bad Gateway" in str(err.value.detail if hasattr(err.value, "detail") else err.value)
-    assert len(starts) == 4
-
-
-def test_a_session_that_breaks_off_after_an_answer_has_failed(rt, monkeypatch, counter, cli):
+def test_a_session_that_breaks_off_after_an_answer_has_failed(cli):
     """Also when what it said or did mentions a hiccup: it is not started a second time by itself."""
-    outcomes, starts, work, install = cli
+    call, outcomes, starts = cli
     outcomes += [(1, b'{"event": "tool_call", "tool": "blender_build"}\n{"event": "message", "text": "half of the tower stands"}', BAD_GATEWAY)]
     with pytest.raises(Problem) as err:
-        _call(rt, _ready(rt, monkeypatch, counter, install), work)
+        call()
     assert "Bad Gateway" in str(err.value) and "half of the tower stands" in str(err.value) and len(starts) == 1
 
 
-def test_only_the_reason_of_the_failure_decides_about_another_start(rt, monkeypatch, counter, cli):
+def test_only_the_reason_of_the_failure_decides_about_another_start(cli):
     """What the session wrote earlier on can name a hiccup without having had one."""
-    outcomes, starts, work, install = cli
+    call, outcomes, starts = cli
     outcomes += [(1, b'{"event": "message", "text": "The sign on the tower reads 502 Bad Gateway."}\n'
                      b'{"event": "message", "text": "Now the roof."}', b"error: usage limit reached")]
     with pytest.raises(Problem) as err:
-        _call(rt, _ready(rt, monkeypatch, counter, install), work)
+        call()
     assert "usage limit reached" in str(err.value) and len(starts) == 1
 
 
-def test_a_session_that_breaks_off_counts_towards_the_limit_of_the_run(rt, monkeypatch, counter, cli):
-    outcomes, starts, work, install = cli
+def test_a_session_that_breaks_off_counts_towards_the_limit_of_the_run(rt, cli):  # noqa: F811
+    call, outcomes, _ = cli
     used = b'{"event": "message", "text": "half", "usage": {"input_tokens": 700, "output_tokens": 50}}'
     outcomes += [(1, used, b"error: usage limit reached"), (0, used, b"")]
-    run_id = _ready(rt, monkeypatch, counter, install)
+    run_id = rt.records.runs()[0]["run_id"]
     before = rt.records.spent(run_id).get("tokens", 0)
     with pytest.raises(Problem):
-        _call(rt, run_id, work)
+        call()
     assert rt.records.spent(run_id)["tokens"] - before == 750
-    _call(rt, run_id, work)
+    call()
     assert rt.records.spent(run_id)["tokens"] - before == 1500, "each session once"
 
 
-def test_other_failures_are_not_retried(rt, monkeypatch, counter, cli):
-    outcomes, starts, work, install = cli
-    outcomes += [(2, b"", b"error: unknown flag --foo")]
-    with pytest.raises(Problem):
-        _call(rt, _ready(rt, monkeypatch, counter, install), work)
-    assert len(starts) == 1
-
-
-def test_a_session_that_already_used_tools_is_not_started_again(rt, monkeypatch, counter, cli):
-    outcomes, starts, work, install = cli
-    monkeypatch.setattr(agent_cli, "extract_output_text", lambda out: ("", ["called build_mesh"], "Bad Gateway"))
-    outcomes += [(1, b"tool output", BAD_GATEWAY)]
-    with pytest.raises(Problem):
-        _call(rt, _ready(rt, monkeypatch, counter, install), work)
-    assert len(starts) == 1
-
-
-def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, monkeypatch, counter, cli):
-    _, _, work, install = cli
-    run_id = _ready(rt, monkeypatch, counter, install)
+def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(cli, monkeypatch):
+    call, _, _ = cli
     items = [
         {"kind": "message", "text": "I will ", "append": True}, {"kind": "message", "text": "build it.", "append": True},
         {"kind": "tool", "tool": "cli:read_file", "text": "read", "ok": True},
@@ -162,7 +135,6 @@ def test_streamed_text_is_one_line_in_the_feed_and_json_answers_stay_out(rt, mon
 
     monkeypatch.setattr(run_program, "run", run)
     seen = []
-    rt.run_step(run_id, "draw", lambda: agent_step.run_cli(
-        "hi", work, cli=None, scope="model_3d", timeout=5, cancel=None, on_event=seen.append))
+    call(seen.append)
     assert [(i["kind"], i["text"]) for i in seen] == [
         ("message", "I will build it."), ("tool", "read"), ("thought", "done")]

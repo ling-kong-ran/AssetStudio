@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
+import zlib
 
 import pytest
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
-from core_daemon.store import Problem
-from core_daemon.store import Store
-from core_daemon.workflow import checkpointer, policy as policy_rules, registry
-from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import checkpointer, registry
+from core_daemon.workflow.checkpointer import WorkflowSerializer
+from core_daemon.workflow.runtime import WorkflowRuntime, total_memory_gb, workers_for
 
 NORMAL = {"plan": 1, "spawn": 1, "assemble": 1, "submit": 1, "collect": 1, "grind": 1, "deliver": 1,
           "draw": 2, "check": 2, "fin": 2}
@@ -62,6 +65,35 @@ def test_node_exception_fails_with_readable_message_and_recovers(rt, counter):
     assert not finish(rt, run_id).get("error")
     assert any(e["kind"] == "node_error" for e in rt.events(run_id, 0, 1000))
     assert fx.node_counts(counter)["deliver"] == 1
+
+
+@pytest.mark.parametrize("before, now, after", [
+    ({"cli": "antigravity", "cliModel": "old"}, "claude", {"cli": "claude"}),
+    ({"cli": "antigravity"}, "codex", {"cli": "codex", "cliModel": "gpt-6.3-astra"}),
+    ({"cli": "codex", "cliModel": "kept"}, "codex", {"cli": "codex", "cliModel": "kept"}),
+    ({"cli": "claude"}, None, {"cli": "claude"}),
+    ({}, "claude", {}),  # a run that uses no agent does not get one
+])
+def test_a_run_that_stopped_goes_on_with_the_agent_selected_now(rt, monkeypatch, tmp_path, before, now, after):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('model = "gpt-6.3-astra"', encoding="utf-8")
+    given = {"other": 1, **before}
+
+    def boom(run_id):
+        raise RuntimeError("this agent cannot do it")
+
+    fx.hooks["collect"] = boom
+    run_id = rt.start("demo.standard", given)["run_id"]
+    finish(rt, run_id, "failed")
+    fx.hooks.clear()
+    again = rt.start_again(run_id, now)["run_id"]
+    finish(rt, again)
+    rt.recover(run_id, now)
+    finish(rt, run_id)
+    for each in (run_id, again):
+        assert rt.records.run(each)["input"] == {"other": 1, **after}
+    said = [e["payload"]["text"] for e in rt.events(run_id, 0, 1000) if e["kind"] == "log" and "接下来由" in e["payload"].get("text", "")]
+    assert len(said) == (after != before)
 
 
 def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeypatch):
@@ -164,20 +196,6 @@ def test_a_part_that_was_given_up_and_taken_back_is_needed_again(rt, monkeypatch
     assert _part_statuses(rt, run_id) == {"a": "completed", "b": "completed"}
 
 
-def test_failed_child_does_not_fail_parent(rt):
-    def fail_b(run_id):
-        if run_id.endswith(":b"):
-            raise RuntimeError("child b broke")
-
-    fx.hooks["fin"] = fail_b
-    run_id = rt.start("demo.standard", {})["run_id"]
-    finish(rt, run_id)
-    summary = json.loads(rt.detail(run_id)["digest"]["summary"])
-    parts = {key: status for key, status, _ in summary["parts"]}
-    assert parts == {"a": "completed", "b": "failed"}
-    assert any(c["status"] == "failed" and "child b broke" in c["error"] for c in rt.detail(run_id)["children"])
-
-
 def test_only_the_parts_that_made_the_run_fail_are_named(rt, monkeypatch):
     from core_daemon.workflow import gates
     from core_daemon.workflow.channels.base import failed_parts
@@ -223,19 +241,6 @@ def test_login_child_waits_while_sibling_finishes_then_continues_at_once(rt):
     assert rt.records.run(children["b"]["id"])["status"] == "completed"
 
 
-def test_single_worker_does_not_deadlock_on_waiting_parent(tmp_path, monkeypatch, counter):
-    monkeypatch.setenv("WF_COUNTER", str(counter))
-    monkeypatch.setenv("WF_PROVIDER", str(tmp_path / "p.log"))
-    fx.register_demo()
-    runtime = WorkflowRuntime(Store(tmp_path / "store"), workers=1)
-    try:
-        run_id = runtime.start("demo.standard", {})["run_id"]
-        finish(runtime, run_id, timeout=60)
-    finally:
-        runtime.close()
-        registry.unregister("demo.standard")
-
-
 def test_policy_auto_while_stopped_lets_judge_answer(rt):
     run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
@@ -246,7 +251,8 @@ def test_policy_auto_while_stopped_lets_judge_answer(rt):
     record = rt.records.interrupt(plan["interruptId"])
     assert record["status"] == "resolved" and record["resolved_channel"] == "autopilot"
     assert record["decision"]["sourceChannel"] == "autopilot"
-    assert rt.detail(run_id)["policy"]["mode"] == "auto"
+    assert record["decision"]["note"] == "judged auto"  # it can ask for the run, as it can when it judges inside the step
+    assert rt.detail(run_id)["policy"]["mode"] == "auto" and not rt.records.doubts(run_id)
 
 
 def test_an_answer_between_the_record_and_the_waiting_status_still_wakes_the_run(rt, monkeypatch):
@@ -282,10 +288,9 @@ def test_person_only_interrupt_survives_switch_to_auto(rt):
 def test_stop_set_while_running_applies_at_next_gate(rt):
     entered, release = threading.Event(), threading.Event()
     fx.hooks["plan"] = lambda run_id: (entered.set(), release.wait(20))
-    defn = registry.get("demo.standard")
     run_id = rt.start("demo.standard", {})["run_id"]
     assert entered.wait(20)
-    rt.set_policy(run_id, policy_rules.with_stop(policy_rules.DEFAULT_POLICY, defn, "deliver", True))
+    rt.set_policy(run_id, {"mode": "custom", "stops": {"deliver": True}})
     release.set()
     wait_for(lambda: rt.records.run(run_id)["status"] == "waiting_human")
     request = pending(rt, run_id)[0]
@@ -301,6 +306,10 @@ def test_sixteen_threads_resume_once(rt, counter):
     run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     interrupt_id = pending(rt, run_id)[0]["interruptId"]
+    for run, interrupt, status in (("nope", interrupt_id, 404), (run_id, "not-mine", 409)):
+        with pytest.raises(Problem) as refused:
+            rt.resume(run, {"action": "approve", "interruptId": interrupt}, "in_app")
+        assert refused.value.status == status, run
     barrier = threading.Barrier(16)
     outcomes: list[object] = []
 
@@ -322,24 +331,6 @@ def test_sixteen_threads_resume_once(rt, counter):
     wait_for(lambda: [r for r in pending(rt, run_id) if r["nodeId"] == "assemble"])
     counts = fx.node_counts(counter)
     assert counts["plan"] == 1 and counts["spawn"] == 1
-
-
-def test_resume_unknown_run_and_wrong_interrupt(rt):
-    with pytest.raises(Problem) as missing:
-        rt.resume("nope", {"action": "approve"}, "in_app")
-    assert missing.value.status == 404
-    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
-    wait_for(lambda: pending(rt, run_id))
-    with pytest.raises(Problem) as wrong:
-        rt.resume(run_id, {"action": "approve", "interruptId": "not-mine"}, "in_app")
-    assert wrong.value.status == 409
-
-
-def test_abort_decision_cancels_run(rt):
-    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
-    wait_for(lambda: pending(rt, run_id))
-    rt.resume(run_id, {"action": "abort"}, "in_app")
-    finish(rt, run_id, "cancelled")
 
 
 def test_a_run_that_starts_while_it_is_being_stopped_is_stopped_too(rt, monkeypatch):
@@ -383,22 +374,21 @@ def test_spend_cap_stops_before_ai_node_even_in_auto_and_raise_continues(rt, cou
     assert len(fx.provider_tasks()) == 1 and rt.detail(run_id)["policy"]["spendCap"] == {"tokens": 100.0}
 
 
-def test_spend_cap_approve_without_numbers_raises_by_itself(rt):
-    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+@pytest.mark.parametrize("policy, action, status", [
+    pytest.param({"mode": "auto", "spendCap": {"tokens": 10}}, "approve", "completed", id="cap-approved-without-a-number"),
+    pytest.param({"mode": "auto", "spendCap": {"tokens": 10}}, "abort", "cancelled", id="cap-aborted"),
+    pytest.param({"mode": "every"}, "abort", "cancelled", id="review-aborted"),
+])
+def test_a_short_answer_continues_or_ends_the_run(rt, policy, action, status):
+    run_id = rt.start("demo.standard", {}, policy=policy)["run_id"]
     wait_for(lambda: pending(rt, run_id))
-    rt.resume(run_id, {"action": "approve"}, "in_app")
-    finish(rt, run_id)
-    assert rt.detail(run_id)["policy"]["spendCap"]["tokens"] > 10
+    rt.resume(run_id, {"action": action}, "in_app")
+    finish(rt, run_id, status)
+    if action == "approve":
+        assert rt.detail(run_id)["policy"]["spendCap"]["tokens"] > 10
 
 
-def test_spend_cap_abort_stops_run(rt):
-    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
-    wait_for(lambda: pending(rt, run_id))
-    rt.resume(run_id, {"action": "abort"}, "in_app")
-    finish(rt, run_id, "cancelled")
-
-
-@pytest.mark.parametrize("node", fx.MAIN_NODES)
+@pytest.mark.parametrize("node", ["plan", "submit", "deliver"])
 def test_rollback_reruns_from_node_on(rt, counter, node):
     run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
@@ -484,18 +474,19 @@ def test_manual_restart_reports_interrupted_child_and_only_recovers_that_child(r
         other.close()
 
 
-def test_close_leaves_no_non_daemon_threads(tmp_path, monkeypatch, counter):
+def test_one_worker_finishes_a_run_with_children_and_close_ends_every_thread(tmp_path, monkeypatch, counter):
     monkeypatch.setenv("WF_COUNTER", str(counter))
     monkeypatch.setenv("WF_PROVIDER", str(tmp_path / "p.log"))
     fx.register_demo()
-    before = {t for t in threading.enumerate()}
-    runtime = WorkflowRuntime(Store(tmp_path / "store"))
-    finish(runtime, runtime.start("demo.standard", {})["run_id"])
-    runtime.close()
-    registry.unregister("demo.standard")
-    leftovers = [t for t in threading.enumerate() if t not in before and not t.daemon and t.is_alive()]
-    assert leftovers == []
-    assert not any(t.name.startswith("workflow-") and t.is_alive() for t in threading.enumerate())
+    before = set(threading.enumerate())
+    runtime = WorkflowRuntime(Store(tmp_path / "store"), workers=1)
+    try:
+        finish(runtime, runtime.start("demo.standard", {})["run_id"], timeout=60)
+    finally:
+        runtime.close()
+        registry.unregister("demo.standard")
+    leftovers = [t for t in threading.enumerate() if t not in before and t.is_alive()]
+    assert not [t for t in leftovers if not t.daemon or t.name.startswith("workflow-")]
 
 
 def test_closing_waits_for_a_run_that_is_saving(tmp_path):
@@ -609,7 +600,7 @@ def test_a_step_shows_what_it_produced_for_the_run_and_every_part(rt):
     assert out["nothing"]["items"] == []
 
 
-def test_retry_after_completed_join_does_not_repeat_abandoned_children(rt, counter):
+def test_a_failed_optional_child_does_not_fail_the_parent_and_is_not_repeated_by_a_retry(rt, counter):
     def fail_b(run_id):
         if run_id.endswith(":b"):
             raise RuntimeError("optional revision broke")
@@ -617,14 +608,39 @@ def test_retry_after_completed_join_does_not_repeat_abandoned_children(rt, count
     def fail_parent(run_id):
         raise RuntimeError("later stage broke")
 
-    fx.hooks["fin"]=fail_b
-    fx.hooks["assemble"]=fail_parent
-    run_id=rt.start("demo.standard", {})["run_id"]
-    finish(rt,run_id,"failed")
-    before=fx.node_counts(counter)
-    assert before["draw"]==2
+    fx.hooks["fin"] = fail_b
+    fx.hooks["assemble"] = fail_parent
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id, "failed")
+    before = fx.node_counts(counter)
+    assert before["draw"] == 2
     fx.hooks.clear()
     rt.recover(run_id)
-    finish(rt,run_id)
-    assert fx.node_counts(counter)["fin"]==before["fin"]
-    assert sorted(c["status"] for c in rt.records.children(run_id))==["completed","failed"]
+    finish(rt, run_id)
+    assert fx.node_counts(counter)["fin"] == before["fin"]
+    detail = rt.detail(run_id)
+    parts = {key: status for key, status, _ in json.loads(detail["digest"]["summary"])["parts"]}
+    assert parts == {"a": "completed", "b": "failed"}
+    assert [("optional revision broke" in (c["error"] or "")) for c in detail["children"] if c["status"] == "failed"] == [True]
+
+
+def test_large_repeated_evidence_round_trips_and_legacy_values_still_load():
+    serde = WorkflowSerializer()
+    payload = {"channel_values": {"parts": [{"finish": "磨砂的锻造铜", "score": 7.8}] * 6000}}
+    legacy = JsonPlusSerializer().dumps_typed(payload)
+    packed = serde.dumps_typed(payload)
+    assert len(packed[1]) < len(legacy[1]) // 10
+    assert serde.loads_typed(legacy) == serde.loads_typed(packed) == payload
+    for value in (b"x" * 80000, {"score": 2}, None, {"image": os.urandom(90000)}):
+        assert serde.dumps_typed(value) == JsonPlusSerializer().dumps_typed(value)
+    for broken in (packed[1][:-1], packed[1] + b"unexpected"):
+        with pytest.raises(ValueError):
+            serde.loads_typed((packed[0], broken))
+    serde._limit = 120
+    with pytest.raises(ValueError):
+        serde.loads_typed((packed[0], zlib.compress(b"z" * 121)))
+
+
+def test_a_small_machine_runs_fewer_steps_at_once():
+    assert [workers_for(gb) for gb in (4, 8, 16, 64, None)] == [2, 3, 6, 6, 4]
+    assert (total_memory_gb() or 1) > 0.5

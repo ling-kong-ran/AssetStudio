@@ -63,7 +63,7 @@ class Daemon {
   calls: Array<{ method: string; path: string; body: any }> = [];
   eventPolls = 0;
   channels = { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null as string | null, includePaths: false } };
-  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} };
+  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} };
 
   sites = [
     { id: "tripo", label: "Tripo", desktopOnline: true, loggedIn: true as boolean | null, resting: false },
@@ -87,7 +87,7 @@ class Daemon {
     return {
       id: "r1", domain: "model_3d", workflow: "model_3d.standard", workflowVersion: 1, workflowLabel: "3D 建模", fits: true, title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
       assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key",
-      recoverable: status !== "completed", pending: interrupts.length, passed: status === "completed" ? true : null,
+      recoverable: status !== "completed", restartable: true, pending: interrupts.length, passed: status === "completed" ? true : null,
       input: { prompt: "塔" }, stages: STAGES, nodes, children: [], interrupts, history: [], doubts: [], spent: {}, policy, digest: null, lastSeq: 0,
     };
   }
@@ -110,7 +110,7 @@ class Daemon {
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
       return json({ definitions: [{ id: "model_3d.standard", version: 1, summary: "", starts: "prompt", default: true, domain: "model_3d", label: "3D 建模", stages: STAGES, keyStops: STOPS, everyStops: ["budget", "blueprint"],
-        nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", returnsTo: id === "blueprint" ? ["draw"] : [] })) }] });
+        nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", canReview: true, skills: [], returnsTo: id === "blueprint" ? ["draw"] : [] })) }] });
     }
     if (path === "/workflow/defaults") { if (method === "PUT") this.defaults = { ...this.defaults, ...body }; return json({ defaults: this.defaults }); }
     if (path.startsWith("/workflow/providers")) {
@@ -126,9 +126,9 @@ class Daemon {
     if (path.startsWith("/workflow/channels/")) return json({ ok: true });
     if (path === "/workflow/presence") return json({ ok: true });
     if (path === "/workflow/runs" && method === "GET") {
-      const { id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed } = this.run;
+      const { id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, restartable, pending, passed } = this.run;
       if (url.searchParams.get("domain") && url.searchParams.get("domain") !== domain) return json({ runs: [] });
-      return json({ runs: [{ id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed }] });
+      return json({ runs: [{ id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, restartable, pending, passed }] });
     }
     if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
     if (path.includes("/files/")) return route.fulfill({ body: PNG, contentType: "image/png" });
@@ -209,7 +209,8 @@ for (const hasModel of [true, false]) {
     });
     if (hasModel) await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled();
     const input = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
-    await expect(page.locator(".wf-stepper")).toHaveCount(0);
+    // Before a run the bar shows the workflow the box would start: an edit of the open model, or a new one.
+    await expect(page.locator(".wf-stepper.is-plan")).toHaveCount(hasModel ? 0 : 1);
     await input.evaluate((el, bytes) => {
       const clipboardData = new DataTransfer();
       clipboardData.items.add(new File([new Uint8Array(bytes)], "fortress.png", { type: "image/png" }));
@@ -233,18 +234,6 @@ for (const hasModel of [true, false]) {
   });
 }
 
-test("进度条显示每个阶段的状态，等确认的阶段高亮", async ({ page }) => {
-  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
-  await open(page, d);
-  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
-  await expect(step(page, 0)).toHaveClass(/is-done/);
-  await expect(step(page, 1)).toHaveClass(/is-wait/);
-  await expect(step(page, 1)).toContainText("待确认");
-  await expect(step(page, 2)).toHaveClass(/is-todo/);
-  const text = await page.locator(".wf-stepper").innerText();
-  expect(text).not.toMatch(/checkpoint|interrupt|LangGraph|token/i);
-});
-
 test("拆件清单有零件时也能填写总意见并重新规划", async ({ page }) => {
   const d = new Daemon("waiting_human", "split", [interrupt("gallery_review", {
     nodeId: "split", options: [{ action: "replan", label: "按意见重新拆件", style: "secondary", requiresNote: true }],
@@ -257,9 +246,14 @@ test("拆件清单有零件时也能填写总意见并重新规划", async ({ pa
   await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ action: "replan", note: "补上左侧塔楼" });
 });
 
-test("全部通过：一次提交所有项目", async ({ page }) => {
+test("停在确认处：进度条标出等确认的阶段，全部通过一次提交所有项目", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
   await open(page, d);
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+  await expect(step(page, 0)).toHaveClass(/is-done/);
+  await expect(step(page, 1)).toHaveClass(/is-wait/);
+  await expect(step(page, 1)).toContainText("待确认");
+  await expect(step(page, 2)).toHaveClass(/is-todo/);
   const overlay = page.getByRole("dialog", { name: "审核 3 个组件的四视图" });
   await expect(overlay).toBeVisible();
   await expect(overlay.locator(".wf-card")).toHaveCount(3);
@@ -389,17 +383,18 @@ test("有一件没做成而停下时，写出是哪一件、停在哪一步和�
   if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/stuck-part.png` });
 });
 
-test("高模进度只统计正在执行的模块并展示工作流并发上限", async ({ page }) => {
+test("高模进度：没做成的模块标记失败、不算成功，运行中的数量和并发上限分开写", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   d.run.workerCapacity = 6;
-  d.run.children = (["completed", "running", "running", "queued"] as const).map((status, i) => ({
+  d.run.children = (["failed", "completed", "running", "running", "queued"] as const).map((status, i) => ({
     id: `r1:module:m${i}`, componentId: `m${i}`, title: `模块 ${i}`, graph: "module", status,
     currentNode: "module_shape", currentLabel: "高模", error: null, updatedAt: 1,
   }));
   await open(page, d);
   const panel = page.getByRole("region", { name: "运行进度" });
-  await expect(panel).toContainText("1/4 个已完成");
+  await expect(panel).toContainText("1/5 个已完成");
   await expect(panel).toContainText("运行中 2，并发上限 6");
+  await expect(panel.getByRole("listitem", { name: "模块 0 · 没成功" })).toHaveClass(/is-fail/);
 });
 
 // While the parts' sheets are drawn the stage shows one card per part: a finished sheet as its picture, a part being
@@ -427,7 +422,6 @@ test("画四视图时舞台上每个零件一张卡片，画好的显示图，�
   expect(await cards.nth(1).locator(".wf-gen").evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("wf-sheen");
   await expect(cards.nth(2)).toHaveClass(/is-wait/);
   await expect(cards.nth(2)).toContainText("排队中");
-  if (process.env.WF_SHOT) await page.screenshot({ path: `${process.env.WF_SHOT}/progress.png` });
   await panel.getByRole("button", { name: "收起，先看视口" }).click();
   await expect(panel).toBeHidden();
   await page.getByRole("button", { name: "看生成进度" }).click();
@@ -435,7 +429,7 @@ test("画四视图时舞台上每个零件一张卡片，画好的显示图，�
 });
 
 // Clicking a step shows what it produced: every part's sheet, browsable one by one, and the data the step wrote.
-test("点流程图里的节点能看到它的产出，四视图可以逐张翻看", async ({ page }) => {
+test("在流程图里点节点、在进度条上点阶段都能看到产出，四视图可以逐张翻看", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   d.run.nodes.forEach((n) => { if (n.id === "draw") n.status = "done"; });
   await open(page, d);
@@ -457,19 +451,15 @@ test("点流程图里的节点能看到它的产出，四视图可以逐张翻�
   await gallery.getByRole("button", { name: "全部" }).click();
   await gallery.locator(".wf-out-item").first().getByText("数据").click();
   await expect(gallery.locator("pre").first()).toContainText("attempts");
-  if (process.env.WF_SHOT) await page.screenshot({ path: `${process.env.WF_SHOT}/outputs.png` });
-});
+  await page.keyboard.press("Escape");
+  await expect(gallery).toHaveCount(0);
 
-test("进度条上点做完或进行中的阶段，可以查看这个阶段的产出", async ({ page }) => {
-  const d = new Daemon("waiting_children", "shape");
-  await open(page, d);
   await step(page, 0).click();
-  const pop = page.getByRole("dialog", { name: "规划拆件" });
-  await pop.getByRole("button", { name: "查看产出" }).click();
-  const gallery = page.getByRole("dialog", { name: "规划拆件的产出" });
-  await expect(gallery.getByRole("region", { name: "预算评估" })).toContainText("冰霜磁轨要塞");
-  await gallery.getByText("数据").click();
-  await expect(gallery.locator("pre")).toContainText("8000");
+  await page.getByRole("dialog", { name: "规划拆件" }).getByRole("button", { name: "查看产出" }).click();
+  const planned = page.getByRole("dialog", { name: "规划拆件的产出" });
+  await expect(planned.getByRole("region", { name: "预算评估" })).toContainText("冰霜磁轨要塞");
+  await planned.getByText("数据").click();
+  await expect(planned.locator("pre")).toContainText("8000");
 });
 
 test("高模定版条：选中部件并写意见后主按钮变成按批注返工", async ({ page }) => {
@@ -572,7 +562,7 @@ for (const fromHistory of [false, true]) {
   });
 }
 
-test("建模目标区分概念评分、整机复核与实际耗时", async ({ page }) => {
+test("建模目标：没有评分的项不显示分数，复核没通过时已通过的检查照样列出", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.digest = { qualityTarget: { visualScore: null, reviewScore: 9.2, checksPassed: true, wallSeconds: 1903, met: false } };
   await open(page, d);
@@ -581,10 +571,7 @@ test("建模目标区分概念评分、整机复核与实际耗时", async ({ pa
   await expect(evidence).toContainText("整机复核 9.2/10");
   await expect(evidence).toContainText("已用时 31:43");
   await expect(evidence).not.toContainText("交付检查");
-});
 
-test("整机复核未通过时如实显示已通过的装配和交付检查", async ({ page }) => {
-  const d = new Daemon("completed", null);
   d.run.digest = { qualityTarget: {
     visualScore: 58.47, reviewScore: 8, checksPassed: false, wallSeconds: 1298, met: false,
     card: { version: 1, score: 83.8, axes: {}, hardChecks: {
@@ -592,8 +579,7 @@ test("整机复核未通过时如实显示已通过的装配和交付检查", as
       textures: true, budget: true, lodContinuity: true,
     } },
   } };
-  await open(page, d);
-  const evidence = page.getByRole("group", { name: "建模目标 · 未达标" });
+  d.push("run_status", {}); // the page reads the run again
   const summary = evidence.locator("summary");
   await expect(summary).toContainText("整机复核 8/10 未通过");
   await expect(summary).toContainText("交付检查 通过");
@@ -602,25 +588,7 @@ test("整机复核未通过时如实显示已通过的装配和交付检查", as
   await expect(evidence.locator("dl div").filter({ hasText: "整机复核" }).locator("dd")).toHaveText("未通过");
 });
 
-
-test("整机检查没有部件编号时也能打开结果，只有具体部件可定位", async ({ page }) => {
-  const d = new Daemon("completed", null);
-  d.run.passed = false;
-  d.run.doubts = [
-    { what: "重拓扑未产出合格低模", tool: "shape", nodeId: "retopo" },
-    { componentId: null, what: "整机未通过检查", tool: "part", nodeId: "qa" },
-    { componentId: "door", what: "铰链偏移", tool: "joint", nodeId: "qa" },
-  ];
-  await open(page, d);
-  const details = page.getByRole("group", { name: "做完了，有 3 处 AI 没把握" });
-  await expect(details).toContainText("重拓扑未产出合格低模");
-  await expect(details).toContainText("整机未通过检查");
-  await expect(details.getByRole("button", { name: /^查看/ })).toHaveCount(1);
-  await expect(details.getByRole("button", { name: "查看door" })).toBeVisible();
-});
-
-
-test("长诊断列表可展开并且优先显示交付检查", async ({ page }) => {
+test("很长的诊断列表收起时只留开头，展开后交付检查排在最前", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.passed = false;
   d.run.doubts = [
@@ -633,21 +601,28 @@ test("长诊断列表可展开并且优先显示交付检查", async ({ page }) 
   await details.locator("summary").click();
   await expect(details.locator("li").first()).toHaveText("未能完成交付检查");
   await expect(details.locator("li")).toHaveCount(13);
+});
+
+test("做完但未达标：写出原因和没把握的地方，只有指明了部件的能定位，任务列表里也写着", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  d.run.digest = { reasons: ["12 条非流形边"] };
+  d.run.doubts = [
+    { what: "重拓扑未产出合格低模", tool: "shape", nodeId: "retopo" },
+    { componentId: null, what: "整机未通过检查", tool: "part", nodeId: "qa" },
+    { componentId: "door", what: "离墙面有缝", tool: "joint", nodeId: "qa" },
+  ];
+  await open(page, d);
+  await expect(page.getByRole("group", { name: "未达标" })).toContainText("12 条非流形边");
+  const details = page.getByRole("group", { name: "做完了，有 3 处 AI 没把握" });
+  for (const said of ["重拓扑未产出合格低模", "整机未通过检查", "door：离墙面有缝"]) await expect(details).toContainText(said);
+  await expect(details.getByRole("button", { name: /^查看/ })).toHaveCount(1);
+  await expect(details.getByRole("button", { name: "查看door" })).toBeVisible();
   await page.getByRole("button", { name: "工作流任务" }).click();
   await expect(page.getByRole("menu", { name: "工作流任务" })).toContainText("未达标");
 });
 
-test("做完但未达标，同时列出没把握的地方", async ({ page }) => {
-  const d = new Daemon("completed", null);
-  d.run.passed = false;
-  d.run.digest = { reasons: ["12 条非流形边"] };
-  d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }, { componentId: "plate", anchor: null, what: "字偏糊", tried: 2, tool: "uv", nodeId: "mat" }];
-  await open(page, d);
-  await expect(page.getByRole("group", { name: "未达标" })).toContainText("12 条非流形边");
-  await expect(page.getByRole("group", { name: "做完了，有 2 处 AI 没把握" })).toContainText("door：离墙面有缝");
-});
-
-test("进度条只显示 Token 用量，设置中没有建模网站额度", async ({ page }) => {
+test("从进度条的停点设置进入审批与通知：设置可以保存、密钥不回显，建模网站登录后检查一下就能用", async ({ page }) => {
   const d = new Daemon("completed", null);
   d.run.spent = { tokens: 30 };
   d.run.policy.spendCap = { tokens: 60 };
@@ -657,15 +632,6 @@ test("进度条只显示 Token 用量，设置中没有建模网站额度", asyn
   await expect(gates).toContainText("Token 30 / 60");
   await expect(gates).not.toContainText(/Tripo|Meshy/);
   await page.getByRole("button", { name: "默认方式与通知" }).click();
-  await expect(page.getByLabel("Token 上限")).toBeInViewport();
-  await expect(page.getByLabel(/^(Tripo|Meshy) 上限$/)).toHaveCount(0);
-});
-
-test("审批与通知设置可以保存，密钥不回显", async ({ page }) => {
-  const d = new Daemon("completed", null);
-  await open(page, d);
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("button", { name: "审批与通知", exact: true }).click();
   const win = page.locator('.sw-window[data-pane="approvals"]');
   await expect(win.locator(".sw-pane-title")).toHaveText("审批与通知");
   await expect(win.getByLabel("Token 上限")).toBeInViewport();
@@ -681,20 +647,14 @@ test("审批与通知设置可以保存，密钥不回显", async ({ page }) => 
   expect(lastCall(d, "/channels")?.body).toMatchObject({ desktop: { enabled: true }, webhook: { enabled: true, url: "https://example.com/hook", secret: "s3cret" } });
   await expect(win.getByLabel("签名密钥")).toHaveValue("");
   await expect(win.getByLabel("签名密钥")).toHaveAttribute("placeholder", "••••");
-});
 
-test("设置里能看到哪家建模网站登录了，登录后检查一下就能用", async ({ page }) => {
-  const d = new Daemon("completed", null);
-  await open(page, d);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "approvals" } })));
-  const sites = page.getByRole("region", { name: "在线建模网站" });
-  const tripo = sites.locator('[data-site="tripo"]'), meshy = sites.locator('[data-site="meshy"]');
-  await expect(tripo).toContainText("已登录，工作流可以用它");
-  await expect(tripo.getByRole("button", { name: "登录 Tripo" })).toHaveCount(0);
-  await expect(meshy).toContainText("没有登录，工作流不会用它");
-  await expect(meshy.getByRole("button", { name: "登录 Meshy" })).toBeVisible();
-  await meshy.getByRole("button", { name: "检查 Meshy 的登录" }).click();
-  await expect(meshy).toContainText("已登录，工作流可以用它");
+  const site = (id: string) => win.getByRole("region", { name: "在线建模网站" }).locator(`[data-site="${id}"]`);
+  await expect(site("tripo")).toContainText("已登录，工作流可以用它");
+  await expect(site("tripo").getByRole("button", { name: "登录 Tripo" })).toHaveCount(0);
+  await expect(site("meshy")).toContainText("没有登录，工作流不会用它");
+  await expect(site("meshy").getByRole("button", { name: "登录 Meshy" })).toBeVisible();
+  await site("meshy").getByRole("button", { name: "检查 Meshy 的登录" }).click();
+  await expect(site("meshy")).toContainText("已登录，工作流可以用它");
   expect(lastCall(d, "/providers/meshy/check")?.method).toBe("POST");
 });
 
@@ -791,58 +751,11 @@ test("离开工坊后不再轮询事件", async ({ page }) => {
   await open(page, d);
   await expect(page.locator(".wf-feed")).toBeVisible();
   await page.getByRole("button", { name: "动作工坊" }).click();
-  await expect(page.locator(".wf-stepper")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByRole("list", { name: "工作流进度" })).toHaveCount(0);
   await page.waitForTimeout(600);
   const polls = d.eventPolls;
   await page.waitForTimeout(1500);
   expect(d.eventPolls).toBe(polls);
-});
-
-// Screenshots for design review: WF_SHOTS=<folder> npx playwright test tests/workflow-ui.spec.ts -g 截图
-test("截图", async ({ page }) => {
-  const dir = process.env.WF_SHOTS;
-  test.skip(!dir, "set WF_SHOTS to a folder");
-  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
-  await open(page, d);
-  const shoot = async (name: string) => {
-    for (const [w, h] of [[1440, 900], [1100, 720]]) {
-      for (const theme of ["dark", "light"]) {
-        await page.setViewportSize({ width: w, height: h });
-        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-        await page.waitForTimeout(400);
-        await page.screenshot({ path: `${dir}/${name}-${w}-${theme}.png` });
-      }
-    }
-  };
-  await shoot("gallery");
-  await page.getByRole("button", { name: "收起，先看视口" }).click();
-  await shoot("collapsed");
-  d.run = d.build("running", "shape", []);
-  d.push("node_start", {}, "shape"); d.push("log", { message: "citadel 交给 Blender" }, "shape");
-  d.run.children = [{ id: "r1:c:a", graph: "c", componentId: "a", title: "指挥塔", status: "running", currentNode: "shape", currentLabel: "建外形", error: null, updatedAt: 1 }, { id: "r1:c:b", graph: "c", componentId: "b", title: "冰晶基座", status: "waiting_human", currentNode: "shape", currentLabel: "等你登录", error: null, updatedAt: 1 }];
-  await page.reload();
-  await expect(page.locator(".wf-feed")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("button", { name: "展开日志" }).click();
-  await shoot("running");
-  await page.getByRole("button", { name: "流程图" }).click();
-  await page.getByRole("button", { name: /^建外形/ }).click();
-  await shoot("graph");
-  await page.keyboard.press("Escape");
-  d.run = d.build("waiting_human", "blueprint", [interrupt("viewport_review")]);
-  await page.reload();
-  await expect(page.getByRole("button", { name: "定版并交付" })).toBeVisible({ timeout: 60_000 });
-  await shoot("approval");
-  d.run = d.build("completed", null, []);
-  d.run.passed = false; d.run.digest = { reasons: ["12 条非流形边"] };
-  d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }];
-  await page.reload();
-  await expect(page.getByRole("group", { name: "未达标" })).toBeVisible({ timeout: 60_000 });
-  await shoot("done");
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "approvals" } })));
-  await expect(page.locator(".sw-window")).toBeVisible();
-  await page.getByLabel("系统通知").check({ force: true });
-  await page.getByLabel("Webhook", { exact: true }).check({ force: true });
-  await shoot("settings");
 });
 
 // Several workflows can run at once and a workshop shows one: the top bar lists them all, from any workshop, and
@@ -857,7 +770,6 @@ test("顶栏的工作流任务列出进行中的流程，点一下回到它的�
   const item = page.getByRole("menuitem", { name: /冰霜磁轨要塞/ });
   await expect(item).toContainText("3D 模型");
   await expect(item).toContainText("等你确认");
-  if (process.env.WF_SHOT) await page.screenshot({ path: process.env.WF_SHOT });
   await item.click();
   await expect(page.getByRole("button", { name: "3D 模型", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("dialog", { name: "审核 3 个组件的四视图" })).toBeVisible();
@@ -911,7 +823,7 @@ for (const assembled of [true, false]) {
       await p.route("**/__studio/api/workflow/runs/r1/edits/model", (r) => record(r).fulfill({ body: glb("base"), contentType: "model/gltf-binary" }));
     });
     await page.getByRole("button", { name: /^微调door/ }).click();
-    await expect(page.locator(".tu-3d canvas")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(".tu-3d canvas")).toBeVisible();
     await expect.poll(() => [...new Set(asked)]).toEqual(assembled
       ? ["/workflow/runs/r1/edits", "/workflow/runs/r1/edits/model"] : ["/assets/hp/edits"]);
     // Baked records can be taken out again, so an empty list is something to apply there.

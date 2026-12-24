@@ -55,7 +55,7 @@ export interface ResumeDecision {
   interruptId: string;
   action: DecisionAction;
   note?: string;
-  itemDecisions?: Record<string, { accept: boolean; note?: string; backend?: string; pick?: boolean }>;
+  itemDecisions?: Record<string, { accept: boolean; note?: string; backend?: string }>;
   selectedParts?: string[];
   /** Data URLs; the daemon stores them in the run's folder and hands paths to the graph. */
   viewportSnips?: string[];
@@ -119,6 +119,8 @@ export interface WorkflowRunSummary {
   updatedAt: number;
   mode: PolicyMode;
   recoverable: boolean;
+  /** A new run can be started from this one's input. Files or the item to change may still turn out to be gone. */
+  restartable: boolean;
   pending: number;
   /** null until the run is done; false = below the acceptance bar ("未达标"). */
   passed: boolean | null;
@@ -182,6 +184,8 @@ export interface WorkflowDefinition {
   default: boolean;
   stages: WorkflowStage[];
   nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo"> & {
+    /** Whether the step has something to look at, so a run can stop after it. */
+    canReview: boolean;
     returnsTo: string[]; nextNodes?: string[];
     /** The skills the step gives its agent or model: "skill", "skill/chapter" or "skill/chapter#section". */
     skills: string[];
@@ -209,7 +213,9 @@ export interface WorkflowDefaults {
   maxRework: number;
   spendCap: WorkflowPolicy["spendCap"];
   /** Per workflow id; null or absent follows `mode`. */
-  workflows: Record<string, Exclude<PolicyMode, "custom"> | null>;
+  workflows: Record<string, PolicyMode | null>;
+  /** The steps to stop at of each workflow set to "custom". */
+  stops: Record<string, Record<string, boolean>>;
 }
 
 export interface ChannelSettings {

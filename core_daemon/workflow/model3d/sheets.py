@@ -105,7 +105,7 @@ def nobody_draws(count: int) -> Problem:
 
 def warn_undrawn(ctx: Any, state: State) -> None:
     """Says at the start of a run that it will stop at the first sheet, before anything is spent on the plan."""
-    if not _given(state) and media.image_route(ctx.store, cli=state.get("cli")) == pictures.NOBODY:
+    if not _given(state) and not pictures.somebody_draws(ctx):
         ctx.log(tr("没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道"))
 
 
@@ -113,9 +113,9 @@ def ask_picture(ctx: Any, state: State, name: str, prompt: str, refs: list[Path]
     """One picture of this part and the key it was asked for under."""
     comp = state["component"]
     task = pictures.task_for(ctx, name)
-    channel = pictures.drawer(ctx, [task], nobody, cli=state.get("cli"))
+    pictures.need(ctx, [task], nobody)
     ctx.check_cancelled()
-    drawn = media.image(ctx, prompt, refs, task, channel=channel)
+    drawn = pictures.draw(ctx, prompt, refs, task)
     media.tell(ctx, task, drawn.get("warning"), componentId=comp["id"])
     return Path(drawn["path"]), task
 
@@ -494,7 +494,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
 
 def _undrawable(ctx: Any, state: State, specs: list[ChildSpec]) -> int:
     """How many of these sheets have to be drawn while nobody can draw."""
-    if _given(state) or media.image_route(ctx.store, cli=state.get("cli")) != pictures.NOBODY:
+    if _given(state) or pictures.somebody_draws(ctx):
         return 0
     folder, count = ctx.new_dir(), 0
     for spec in specs:

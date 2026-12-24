@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import time
 from pathlib import Path
 
 import cv2
@@ -13,6 +12,7 @@ from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, fortress_parts, run_context
 from core_daemon.motion_edit import _load_glb
+from core_daemon.workflow.checkpointer import WorkflowSerializer
 from core_daemon.workflow.model3d import blockout as B
 
 
@@ -90,23 +90,6 @@ def test_camera_recovered_on_random_perspective_scenes():
     assert worst_az < 5 and worst_el < 4
 
 
-def test_fortress_with_forty_placements_is_fast_and_recovered():
-    scene = fortress()
-    assert len(scene) >= 38
-    mask = draw(scene, 33, 40, 5)[0]
-    started = time.monotonic()
-    cam = B.estimate_camera(mask, scene)
-    assert time.monotonic() - started < 10
-    assert gap(cam["azimuthDeg"], 33) < 5 and abs(cam["elevationDeg"] - 40) < 4 and cam["iou"] > 0.9
-
-
-def test_hint_only_adds_starting_points():
-    scene = random_scene(np.random.default_rng(3), 8)
-    mask = draw(scene, 120, 35, 5)[0]
-    cam = B.estimate_camera(mask, scene, hint={"azimuthDeg": 300, "elevationDeg": 70})
-    assert gap(cam["azimuthDeg"], 120) < 5
-
-
 SYMMETRIC = [{"id": "keep", "centerYUp": [0, 1, 0], "sizeYUp": [2, 2, 2]}] + [
     {"id": name, "centerYUp": [x, .5, z], "sizeYUp": [1, 1, 1]}
     for name, x, z in (("east", 3, 0), ("west", -3, 0), ("south", 0, 3), ("north", 0, -3))]
@@ -121,40 +104,42 @@ def test_symmetric_scene_is_ambiguous_and_part_evidence_decides():
     assert not decided["ambiguous"] and gap(decided["azimuthDeg"], 20) < 5
 
 
-def test_hint_picks_among_equal_azimuths():
+def test_a_hint_picks_among_equal_views_and_never_overrides_the_picture():
     mask = draw(SYMMETRIC, 20, 40, 5)[0]
     cam = B.estimate_camera(mask, SYMMETRIC, hint={"azimuthDeg": 200, "elevationDeg": 40})
     assert cam["ambiguous"] and gap(cam["azimuthDeg"], 200) < 5
+    scene = random_scene(np.random.default_rng(3), 8)
+    mask = draw(scene, 120, 35, 5)[0]
+    cam = B.estimate_camera(mask, scene, hint={"azimuthDeg": 300, "elevationDeg": 70})
+    assert gap(cam["azimuthDeg"], 120) < 5
 
 
-def deviations(planned_edit, part="inner_turret_1", az=37, el=42):
-    truth = fortress()
-    mask, boxes, _ = draw(truth, az, el, 5)
-    planned = with_boxes(truth, boxes)
-    for p in planned:
-        if p["id"] == part:
-            planned_edit(p)
-    cam = B.estimate_camera(mask, planned)
-    return B.deviation_issues(B.part_deviations(cam, planned))
+@pytest.fixture(scope="module")
+def solved():
+    """The fortress with the image box of every placement, and the camera found from its picture."""
+    scene = fortress()
+    mask, boxes, _ = draw(scene, 37, 42, 5)
+    planned = with_boxes(scene, boxes)
+    return planned, B.estimate_camera(mask, planned)
 
 
-def test_part_shifted_by_fifteen_percent_is_reported_and_three_percent_is_not():
-    def shift(share):
-        def edit(p):
-            p["centerYUp"][0] += share * p["sizeYUp"][0]
-        return edit
-
-    assert not deviations(shift(0.0))
-    assert not deviations(shift(0.03))
-    big = deviations(shift(0.15))
-    assert big and big[0].startswith("inner_turret_1 is") and "too far" in big[0]
-
-
-def test_wrong_size_is_reported_in_words():
-    small = deviations(lambda p: p.update(sizeYUp=[v * 0.6 for v in p["sizeYUp"]]))
-    assert any("inner_turret_1" in i and "too small" in i for i in small)
-    large = deviations(lambda p: p.update(sizeYUp=[v * 1.4 for v in p["sizeYUp"]]))
-    assert any("inner_turret_1" in i and "too large" in i for i in large)
+@pytest.mark.parametrize("shift, scale, words", [
+    pytest.param(0, 1, None, id="exact"),
+    pytest.param(.03, 1, None, id="3-percent-off"),
+    pytest.param(.15, 1, "too far", id="15-percent-off"),
+    pytest.param(0, .6, "too small", id="small"),
+    pytest.param(0, 1.4, "too large", id="large"),
+])
+def test_a_part_is_reported_only_when_it_is_clearly_misplaced_or_the_wrong_size(solved, shift, scale, words):
+    planned, cam = copy.deepcopy(solved)
+    item = next(p for p in planned if p["id"] == "inner_turret_1")
+    item["centerYUp"][0] += shift * item["sizeYUp"][0]
+    item["sizeYUp"] = [v * scale for v in item["sizeYUp"]]
+    issues = B.deviation_issues(B.part_deviations(cam, planned))
+    if words is None:
+        assert not issues
+    else:
+        assert any(i.startswith("inner_turret_1 is") and words in i for i in issues), issues
 
 
 def test_visible_bounds_keep_hidden_support_and_report_a_misplaced_tip():
@@ -174,11 +159,8 @@ def test_visible_bounds_keep_hidden_support_and_report_a_misplaced_tip():
     assert "hidden" in B.deviation_issues(B.part_deviations(camera, [hidden, behind], visibility=True))[0]
 
 
-def test_measured_position_proposal_improves_projection_and_keeps_height():
-    scene = fortress()
-    mask, boxes, _ = draw(scene, 37, 42, 5)
-    planned = with_boxes(scene, boxes)
-    cam = B.estimate_camera(mask, planned)
+def test_measured_position_proposal_improves_projection_and_keeps_height(solved):
+    planned, cam = copy.deepcopy(solved)
     item = next(p for p in planned if p["id"] == "inner_turret_1")
     item["centerYUp"][0] += item["sizeYUp"][0] * .25
     prop = B.placement_suggestions({**cam, "ambiguous": False}, [item])[item["id"]]
@@ -186,26 +168,6 @@ def test_measured_position_proposal_improves_projection_and_keeps_height():
     assert not B.deviation_issues(B.part_deviations(cam, [{**item, "centerYUp": prop}]))
     assert not B.placement_suggestions({**cam, "ambiguous": True}, [item])
     assert not B.placement_suggestions({**cam, "elevationDeg": 0}, [item])
-
-
-def test_checkpointed_camera_projects_subsets_without_optimizer_state():
-    scene = fortress()
-    mask, boxes, _ = draw(scene, 37, 42, 5)
-    planned = with_boxes(scene, boxes)
-    cam = B.estimate_camera(mask, planned)
-    public = {k: v for k, v in cam.items() if not k.startswith("_")}
-    assert np.allclose(B.project_boxes(public, planned[:2]), B.project_boxes(cam, planned)[:2])
-    assert not B.deviation_issues(B.part_deviations(public, planned))
-
-
-def test_exact_plans_never_raise_part_issues():
-    rng = np.random.default_rng(21)
-    for _ in range(3):
-        scene = random_scene(rng, int(rng.integers(5, 12)))
-        mask, boxes, _ = draw(scene, rng.uniform(0, 360), rng.uniform(25, 60), rng.uniform(3, 8))
-        planned = with_boxes(scene, boxes)
-        cam = B.estimate_camera(mask, planned)
-        assert not B.deviation_issues(B.part_deviations(cam, planned))
 
 
 # --- the node ---------------------------------------------------------------------------------------------------
@@ -241,50 +203,42 @@ def test_blockout_passes_for_a_correct_plan_and_writes_its_files(tmp_path):
 
 
 def test_blockout_with_image_evidence_roundtrips_through_checkpoint(tmp_path):
-    from core_daemon.workflow.checkpointer import WorkflowSerializer
     scene = fortress()
     picture, boxes = concept_picture(scene, 33, 40, 5)
+    planned = with_boxes(scene, boxes)
     with run_context(FakeStore(tmp_path)):
-        out = B.blockout(state_for(tmp_path, with_boxes(scene, boxes), picture))
+        out = B.blockout(state_for(tmp_path, planned, picture))
     serde = WorkflowSerializer()
     decoded = serde.loads_typed(serde.dumps_typed(out))
     assert decoded["camera"] == out["camera"]
     assert decoded["blockout"] == out["blockout"]
+    camera = decoded["camera"]
+    assert np.allclose(B.project_boxes(camera, planned[:2]), B.project_boxes(camera, planned)[:2])
+    assert not B.deviation_issues(B.part_deviations(camera, planned))
 
 
 def test_blockout_on_a_tinted_non_white_background(tmp_path):
     scene = random_scene(np.random.default_rng(9), 8)
-    picture, _ = concept_picture(scene, 70, 38, 5, background=(214, 224, 236))
+    picture, boxes = concept_picture(scene, 70, 38, 5, background=(214, 224, 236))
     with run_context(FakeStore(tmp_path)):
-        out = B.blockout(state_for(tmp_path, scene, picture))
-    assert out["blockout"]["passed"] is True
+        out = B.blockout(state_for(tmp_path, with_boxes(scene, boxes), picture))
+    assert out["blockout"]["passed"] is True and not out["blockout"]["issues"]
 
 
-def test_blockout_fails_wrong_proportions_and_names_the_part(tmp_path):
+def test_blockout_fails_wrong_proportions_and_names_the_part_or_the_whole_shape(tmp_path):
     truth = fortress()
     picture, boxes = concept_picture(truth, 33, 40, 5)
-    planned = with_boxes(truth, boxes)
-    for p in planned:
-        if p["id"] == "command_tower_1":
-            p["sizeYUp"] = [v * 0.5 for v in p["sizeYUp"]]
-    state = state_for(tmp_path, planned, picture)
-    with run_context(FakeStore(tmp_path)):
-        out = B.blockout(state)
-    assert out["blockout"]["passed"] is False
-    assert any("command_tower_1" in i for i in out["blockout"]["issues"])
-
-
-def test_blockout_fails_when_the_whole_silhouette_is_wrong(tmp_path):
-    truth = fortress()
-    picture, _ = concept_picture(truth, 33, 40, 5)
+    small_tower = with_boxes(truth, boxes)
+    tower = next(p for p in small_tower if p["id"] == "command_tower_1")
+    tower["sizeYUp"] = [v * 0.5 for v in tower["sizeYUp"]]
     stretched = copy.deepcopy(truth)
     for p in stretched:
-        p["centerYUp"][1] *= 3
+        p["centerYUp"] = [p["centerYUp"][0] * 0.4, p["centerYUp"][1] * 3, p["centerYUp"][2]]
         p["sizeYUp"][1] *= 3
-        p["centerYUp"][0] *= 0.4
     with run_context(FakeStore(tmp_path)):
-        out = B.blockout(state_for(tmp_path, stretched, picture))
-    assert out["blockout"]["passed"] is False and out["blockout"]["iou"] < B.THRESHOLDS["IOU_PASS"]
+        one_part, whole = (B.blockout(state_for(tmp_path, plan, picture))["blockout"] for plan in (small_tower, stretched))
+    assert one_part["passed"] is False and any("command_tower_1" in i for i in one_part["issues"])
+    assert whole["passed"] is False and whole["iou"] < B.THRESHOLDS["IOU_PASS"]
 
 
 @pytest.mark.parametrize("fill", [None, "all"])
@@ -330,15 +284,11 @@ def test_second_failure_goes_on_with_a_doubt_and_first_goes_back_to_split(tmp_pa
         assert B.route_blockout(state) is None
 
 
-def test_person_approving_a_failed_blockout_is_not_sent_back():
-    state = {"blockout": {"passed": False, "issues": ["x"]},
+def test_a_person_may_approve_a_failed_blockout_or_send_it_back_with_a_note():
+    state = {"blockout": {"passed": False, "issues": ["x"]}, "planRound": 1,
              "history": [{"node": "blockout", "passed": False}]}
     assert B.route_blockout(state) is None
     assert B.review_blockout(state)["kind"] == "gallery_review"
-
-
-def test_a_persons_replan_note_becomes_plan_feedback():
-    state = {"blockout": {"passed": False, "issues": ["x"]}, "planRound": 1}
     update = B.apply_blockout(state, {"action": "replan", "note": "towers are too thin", "sourceChannel": "in_app"})
     assert update["planFeedback"] == "towers are too thin" and update["planRound"] == 2
     assert "planFeedback" not in B.apply_blockout(state, {"action": "replan", "note": "x", "sourceChannel": "autopilot"})

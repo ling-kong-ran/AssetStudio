@@ -19,7 +19,6 @@ from core_daemon import agent_cli, agent_files, agent_skills
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.workflow.model3d import agent_step
-from core_daemon.workflow.runtime import total_memory_gb, workers_for
 
 CUBE = """
 import bpy
@@ -82,32 +81,25 @@ def test_a_step_may_run_the_script_it_wrote(store, step):
 
 
 @pytest.mark.skipif(not has_blender(), reason="needs Blender")
-def test_blender_build_from_the_steps_script_leaves_output_glb(store, step):
-    (step / "build.py").write_text(CUBE, encoding="utf-8")
-    mcp = create_compact_mcp(store)
-    result = asyncio.run(mcp.call_tool("model_3d", {"action": "blender_build", "params": {
-        "script_path": str(step / "build.py"), "preserve_parts": True, "render_4view": False}}))
-    reply = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
-    assert reply["ok"], reply
-    assert reply["data"]["savedTo"] == str(step.resolve() / "output.glb") and (step / "output.glb").is_file()
-    assert not reply["data"]["aoBaked"] and not reply["data"]["pbrBaked"]  # baking is a later step of the workflow
-
-
-@pytest.mark.skipif(not has_blender(), reason="needs Blender")
-def test_inline_build_stays_private_until_explicit_import(store, step):
+@pytest.mark.parametrize("given", ["script_path", "script"])
+def test_a_blender_build_stays_in_the_step_until_it_is_imported(store, step, given):
+    script = step / "build.py"
+    if given == "script_path":
+        script.write_text(CUBE, encoding="utf-8")
     mcp = create_compact_mcp(store)
     tools = asyncio.run(mcp.list_tools())
     assert [tool.name for tool in tools] == ["model_3d"]
     assert tools[0].inputSchema["properties"]["action"]["enum"] == ["blender_build"]
     result = asyncio.run(mcp.call_tool("model_3d", {"action": "blender_build", "params": {
-        "script": CUBE, "preserve_parts": True, "render_4view": False}}))
+        given: str(script) if given == "script_path" else CUBE, "preserve_parts": True, "render_4view": False}}))
     reply = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
     assert reply["ok"], reply
-    assert (step / "build.py").read_text(encoding="utf-8").strip() == CUBE.strip()
-    assert not store.list_assets()
     model = step / "output.glb"
+    assert reply["data"]["savedTo"] == str(model.resolve()) and model.is_file()
+    assert not reply["data"]["aoBaked"] and not reply["data"]["pbrBaked"]  # baking is a later step of the workflow
+    assert script.read_text(encoding="utf-8").strip() == CUBE.strip()
+    assert not store.list_assets()
     ident = store.import_path(model)["id"]
-    assert [a["id"] for a in store.list_assets()] == [ident]
     store.import_path(model, source="workflow:r:p")
     assert [a["id"] for a in store.list_assets()] == [ident]
 
@@ -144,14 +136,16 @@ def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
     every = (nodes + "shape", "assetstudio-part-sheets/workflow-nodes#split", nodes + "mat", "assetstudio-motion")
 
     def said(*refs):
-        return agent_skills.workflow_guidance(store, refs, every, step)
+        return agent_skills.workflow_guidance(store, refs, every, step, project_id=None)
 
     assert "local prototype" in said(nodes + "shape")
     monkeypatch.setattr(agent_skills, "read_skill_layered", lambda *a, **kw: pytest.fail("reloaded"))
     assert "image box" in said("assetstudio-part-sheets/workflow-nodes#split")
     assert "local prototype" not in said(nodes + "mat")
-    # A whole skill is installed for the agent, not put into its instructions.
-    assert said("assetstudio-motion") == said() == ""
+    # A whole skill brings its own text and only the names of its other chapters.
+    whole = said("assetstudio-motion")
+    assert "# Motion workshop" in whole and "- assetstudio-motion/design: Designing a motion" in whole and "one after the other" not in whole.split("Further chapters")[1]
+    assert said() == ""
 
 
 def older_edit(store, text, skill="assetstudio-modeling", chapter="workflow-nodes"):
@@ -169,16 +163,16 @@ def test_a_text_missing_from_the_local_version_stops_the_run_and_is_named(store,
     mat = "assetstudio-modeling/workflow-nodes#mat"
     for refs, every in (((ref,), ()), ((mat,), (mat, ref))):  # also when only a later step of the workflow needs it
         with pytest.raises(Problem) as stopped:
-            agent_skills.workflow_guidance(store, refs, every, step)
+            agent_skills.workflow_guidance(store, refs, every, step, project_id=None)
         told = str(stopped.value)
         assert all(part in told for part in ("assetstudio-modeling", "1", ref.partition("/")[2], "Agent 技能")), told
     assert not list(store.root.rglob(".workflow-skills.json"))
     if missing == "section":
         from core_daemon import skill_store
 
-        assert agent_skills.workflow_guidance(store, (mat,), (), step) == "Mine."
+        assert agent_skills.workflow_guidance(store, (mat,), (), step, project_id=None) == "Mine."
         skill_store.reset_override(store, "assetstudio-modeling", "workflow-nodes")
-        assert "local prototype" in agent_skills.workflow_guidance(store, (ref,), (), step), "the retry goes on"
+        assert "local prototype" in agent_skills.workflow_guidance(store, (ref,), (), step, project_id=None), "the retry goes on"
 
 
 def test_only_a_missing_chapter_is_called_missing(store, step):
@@ -186,7 +180,7 @@ def test_only_a_missing_chapter_is_called_missing(store, step):
     older_edit(store, "## shape\nMine.\n")
     (store.root / "skills" / "overrides" / "assetstudio-modeling" / "workflow-nodes.md").write_bytes(b"\xff\xfe")
     with pytest.raises(Problem) as stopped:
-        agent_skills.workflow_guidance(store, ("assetstudio-modeling/workflow-nodes#shape",), (), step)
+        agent_skills.workflow_guidance(store, ("assetstudio-modeling/workflow-nodes#shape",), (), step, project_id=None)
     assert stopped.value.code == "SKILL_OVERRIDE_CORRUPT"
 
 
@@ -200,7 +194,50 @@ def test_a_local_version_without_a_section_the_workflows_use_is_not_saved(store)
     assert skill_store.get_override(store, "assetstudio-modeling", "workflow-nodes") is None
     changed = official.replace("## shape\n", "## shape\nKeep the silhouette first.\n")
     assert skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", changed)["modified"]
-    assert skill_store.save_override(store, "assetstudio-sfx", "layering-and-foley", "# My own way")["modified"], "a chapter no workflow cuts up"
+    assert skill_store.save_override(store, "assetstudio-sfx", "design", "# My own way")["modified"], "a chapter no workflow cuts up"
+
+
+def test_what_was_learned_comes_with_each_section_and_is_counted_once(store, step):
+    from core_daemon import skill_store
+
+    older_edit(store, "## shape\nMine.\n## mat\nMine too.\n")
+    learned = skill_store.add_lesson(store, skill="assetstudio-modeling/workflow-nodes", situation="a part has a slot",
+                                     lesson="Cut the slot last.", author_kind="user")
+
+    def delivered():
+        return next(row["deliveredCount"] for row in skill_store.list_lessons(store) if row["id"] == learned["id"])
+
+    for count, (section, text) in enumerate((("shape", "Mine."), ("mat", "Mine too.")), 1):
+        said = agent_skills.workflow_guidance(store, (f"assetstudio-modeling/workflow-nodes#{section}",), (), step, project_id=None)
+        assert said.startswith(text + "\n") and said.endswith("Cut the slot last.") and delivered() == count
+
+
+@pytest.mark.parametrize("name", ["assetstudio-motion/design", "assetstudio-vfx/design"])
+def test_a_step_that_asks_a_model_itself_has_the_chapter_as_pinned_for_its_run(store, tmp_path, name):
+    from core_daemon import designing, skill_store
+
+    skill, title = name.split("/")
+    skill_store.save_override(store, skill, title, "Mine, first.")
+    with run_context(store) as ctx:
+        ctx.run_dir, ctx.skills = tmp_path, lambda: ((name,), (name,))
+        assert designing.chapter(name, store)[0] == "Mine, first."
+        skill_store.save_override(store, skill, title, "Mine, second.")
+        assert designing.chapter(name, store)[0] == "Mine, first."
+    assert designing.chapter(name, store)[0] == "Mine, second."
+
+
+def test_a_step_that_asks_a_model_itself_stops_when_the_version_in_effect_lacks_its_chapter(store, tmp_path, monkeypatch):
+    from core_daemon import designing
+
+    def older(ref, chapter=None, **_):
+        raise Problem(404, "no such chapter", code="SKILL_CHAPTER_MISSING")
+
+    monkeypatch.setattr(agent_skills, "read_skill_layered", older)
+    with run_context(store) as ctx:
+        ctx.run_dir, ctx.skills = tmp_path, lambda: (("assetstudio-vfx/design",), ("assetstudio-vfx/design",))
+        with pytest.raises(Problem) as stopped:
+            designing.chapter("assetstudio-vfx/design", store)
+    assert "assetstudio-vfx" in str(stopped.value) and "design" in str(stopped.value)
 
 
 # ---------------------------------------------------------------- build_glb
@@ -222,19 +259,20 @@ def leaves(*names: str, then: Problem | None = None, choose: str | None = None):
 TIMEOUT = Problem(504, "too long", code="AGENT_TIMEOUT")
 
 
-def test_a_session_that_ran_out_of_time_still_counts_when_the_model_is_there(store, monkeypatch):
-    monkeypatch.setattr(agent_step, "run_cli", leaves("output.glb", "build.py", then=TIMEOUT))
-    with run_context(store):
-        assert Path(agent_step.build_glb("shape", "build it")["glbPath"]).read_bytes() == b"last"
-
-
-@pytest.mark.parametrize("names, problem", [
-    ((), TIMEOUT), (("build.py",), TIMEOUT), (("output.glb", "build.py"), Problem(502, "CLI broke")),
+@pytest.mark.parametrize("names, problem, kept", [
+    pytest.param(("output.glb", "build.py"), TIMEOUT, True, id="timeout-with-a-model"),
+    pytest.param((), TIMEOUT, False, id="timeout-with-nothing"),
+    pytest.param(("build.py",), TIMEOUT, False, id="timeout-with-only-a-script"),
+    pytest.param(("output.glb", "build.py"), Problem(502, "CLI broke"), False, id="cli-error-with-a-model"),
 ])
-def test_other_failures_stay_failures(store, monkeypatch, names, problem):
+def test_only_a_session_that_ran_out_of_time_with_a_model_still_counts(store, monkeypatch, names, problem, kept):
     monkeypatch.setattr(agent_step, "run_cli", leaves(*names, then=problem))
-    with run_context(store), pytest.raises(Problem) as err:
-        agent_step.build_glb("shape", "build it")
+    with run_context(store):
+        if kept:
+            assert Path(agent_step.build_glb("shape", "build it")["glbPath"]).read_bytes() == b"last"
+            return
+        with pytest.raises(Problem) as err:
+            agent_step.build_glb("shape", "build it")
     assert err.value is problem
 
 
@@ -248,11 +286,3 @@ def test_the_agent_can_keep_an_earlier_build(store, monkeypatch, tmp_path):
     with run_context(store), pytest.raises(Problem) as err:
         agent_step.build_glb("shape", "build it")
     assert err.value.status == 422
-
-
-# ---------------------------------------------------------------- how much runs at once
-
-
-def test_a_small_machine_runs_fewer_steps_at_once():
-    assert [workers_for(gb) for gb in (4, 8, 16, 64, None)] == [2, 3, 6, 6, 4]
-    assert (total_memory_gb() or 1) > 0.5

@@ -18,7 +18,7 @@ from typing import Any
 
 from PIL import Image
 
-from ... import media, vfx_textures
+from ... import designing, media, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import api, design as planning, gas, item as effects, measure, review
@@ -107,7 +107,7 @@ def _note(decision: ResumeDecision) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------- design
-def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
+def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
     """What the model sees: the references and, once there is one, the current state, next to the same moment of the
     reference where a video gives one."""
     seen = (state.get("preview") or {}) if state.get("graph") else {}
@@ -120,7 +120,7 @@ def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
     out += [(f"{row['seconds']:g} s: above REFERENCE, below CURRENT", row["path"]) for row in pairs]
     if not pairs:
         out += [(f"CURRENT at {row['seconds']:g} s", row["path"]) for row in seen.get("moments") or []]
-    return [planning.Picture(label, Path(path).read_bytes()) for label, path in out]
+    return [designing.Picture(label, Path(path).read_bytes()) for label, path in out]
 
 
 def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -135,7 +135,7 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
 def _lacking(state: dict[str, Any]) -> list[str]:
     """What the next step will stop for as things are now, in words."""
     undrawn = len((state["graph"].get("textures") or {}).keys() - (state.get("textures") or {}).keys())
-    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and media.image_route(gates.context().store) == pictures.NOBODY else []),
+    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and not pictures.somebody_draws(gates.context()) else []),
             *planning.unsimulated(state["graph"])]
 
 
@@ -148,7 +148,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
-    undrawable, card = media.image_route(ctx.store) == pictures.NOBODY, gas.obstacle(again=True)
+    undrawable, card = not pictures.somebody_draws(ctx), gas.obstacle(again=True)
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -235,14 +235,15 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     # What stops the step does so before a picture is asked for.
     names = planning.to_simulate(graph)
     gas.check(names, again=True)
-    channel = pictures.drawer(ctx, [task for _, _, task in todo], vfx_textures.nobody_draws(len(todo))) if todo else None
+    if todo:
+        pictures.need(ctx, [task for _, _, task in todo], vfx_textures.nobody_draws(len(todo)))
     turns = threading.Semaphore(TOGETHER)
 
     def draw(name, prompt, key):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = media.image(ctx, prompt, (), key, channel=channel)
+            drawn = pictures.draw(ctx, prompt, (), key)
         try:
             png, width, height = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:

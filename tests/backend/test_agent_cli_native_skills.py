@@ -96,7 +96,7 @@ def test_unsupported_cli_gets_no_skills(tmp_path: Path, fake_root: Path, cli: st
 
 def test_real_skills_keep_front_matter_for_every_supported_cli(tmp_path: Path) -> None:
     expected = {d.name for d in agent_skills.skills_root().iterdir() if d.is_dir()}
-    assert len(expected) == 13
+    assert expected == {entry["slug"] for entry in preset_store.bundled("skill").values()}
     for cli in SUPPORTED:
         work = tmp_path / cli
         work.mkdir()
@@ -123,16 +123,11 @@ def test_second_call_does_not_duplicate_or_corrupt(tmp_path: Path, fake_root: Pa
     assert skill_md.read_text(encoding="utf-8").startswith("---\nname: assetstudio-vfx")
 
 
-def test_antigravity_keeps_its_mcp_config_next_to_skills(tmp_path: Path, fake_root: Path) -> None:
-    _cmd, _env, cfg = _build("antigravity", tmp_path)
-    assert cfg == tmp_path / ".agents" / "mcp_config.json" and cfg.is_file()
-    assert (tmp_path / ".agents" / "skills" / "assetstudio-sfx" / "SKILL.md").is_file()
-
-
-def test_gemini_keeps_its_settings_next_to_skills(tmp_path: Path, fake_root: Path) -> None:
-    _cmd, _env, cfg = _build("gemini", tmp_path)
-    assert cfg == tmp_path / ".gemini" / "settings.json" and cfg.is_file()
-    assert (tmp_path / ".gemini" / "skills" / "assetstudio-sfx" / "SKILL.md").is_file()
+@pytest.mark.parametrize("cli, name", [("antigravity", ".agents/mcp_config.json"), ("gemini", ".gemini/settings.json")])
+def test_the_settings_of_a_cli_stay_next_to_its_skills(tmp_path: Path, fake_root: Path, cli: str, name: str) -> None:
+    _cmd, _env, cfg = _build(cli, tmp_path)
+    assert cfg == tmp_path / name and cfg.is_file()
+    assert (tmp_path / IN_JOB[cli] / "assetstudio-sfx" / "SKILL.md").is_file()
 
 
 def test_an_app_without_skills_raises(tmp_path: Path, monkeypatch) -> None:
@@ -146,9 +141,11 @@ def test_an_app_without_skills_raises(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_a_damaged_skill_folder_propagates(tmp_path: Path, fake_root: Path) -> None:
-    (fake_root / "assetstudio-sfx" / "meta.json").write_text("{bad", encoding="utf-8")
-    with pytest.raises(ValueError):
-        _build("claude", tmp_path)
+    unversioned = json.dumps({"slug": "assetstudio-sfx", "family": "skill", "tier": "free", "i18n": {}, "meta": {}})
+    for text in ("{bad", unversioned):
+        (fake_root / "assetstudio-sfx" / "meta.json").write_text(text, encoding="utf-8")
+        with pytest.raises((Problem, ValueError)):
+            _build("claude", tmp_path)
 
 
 def test_unwritable_target_raises(tmp_path: Path, fake_root: Path, monkeypatch) -> None:
@@ -181,16 +178,16 @@ def test_copy_error_propagates(tmp_path: Path, fake_root: Path, monkeypatch) -> 
 
 # --- the version in effect ---------------------------------------------------------------
 
-SFX = "assetstudio-sfx"  # SKILL, layering-and-foley, reference-sound-classes; no workflow cuts a chapter out of it
+SCENE = "assetstudio-scene"  # SKILL, direct-and-export, frame-notes; no workflow step names a chapter of it
 
 
-def _bundled(skill: str = SFX) -> dict[str, str]:
-    return {name: data.decode("utf-8") for name, data in preset_store.bundled_files(f"skill.{skill}").items()}
+def _bundled(skill: str = SCENE) -> dict[str, str]:
+    return {name: data.decode("utf-8").replace("\r\n", "\n") for name, data in preset_store.bundled_files(f"skill.{skill}").items()}
 
 
 def _version(tag: str, **chapters: str) -> dict[str, str]:
-    """The files of a published version of SFX: SKILL.md and `chapters`, whose names are written with _ for -."""
-    return {"SKILL.md": f"---\nname: {SFX}\ndescription: Sounds, {tag}.\n---\n\n# Sounds, {tag}\n",
+    """The files of a published version of SCENE: SKILL.md and `chapters`, whose names are written with _ for -."""
+    return {"SKILL.md": f"---\nname: {SCENE}\ndescription: Scenes, {tag}.\n---\n\n# Scenes, {tag}\n",
             **{name.replace("_", "-") + ".md": text for name, text in chapters.items()}}
 
 
@@ -210,21 +207,21 @@ def job(tmp_path: Path) -> Path:
     return folder
 
 
-def _start(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> dict[str, str]:
-    """Start a session in `job`; returns the sound skill its CLI finds there."""
-    return _read(_folder(store, job, cli, skills) / SFX)
+def _start(store: Store, job: Path, cli: str = "claude") -> dict[str, str]:
+    """Start a session in `job`; returns the scene skill its CLI finds there."""
+    return _read(_folder(store, job, cli) / SCENE)
 
 
-def _folder(store: Store, job: Path, cli: str = "claude", skills: tuple[str, ...] | None = None) -> Path:
-    cmd, _env, _cfg = agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", skills=skills)
+def _folder(store: Store, job: Path, cli: str = "claude") -> Path:
+    cmd, _env, _cfg = agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok")
     return _skills_of(cli, cmd, job)
 
 
 @pytest.mark.parametrize("cli", SUPPORTED)
 def test_every_cli_gets_the_chapter_as_the_user_changed_it(store: Store, job: Path, cli: str) -> None:
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n\nThree at most.\n")
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n\nThree at most.\n")
     there = _folder(store, job, cli)
-    assert _read(there / SFX) == {**_bundled(), "layering-and-foley.md": "# My layers\n\nThree at most.\n"}
+    assert _read(there / SCENE) == {**_bundled(), "direct-and-export.md": "# My shots\n\nThree at most.\n"}
     # The other skills are as they ship.
     assert _read(there / "assetstudio-motion") == _bundled("assetstudio-motion")
 
@@ -234,9 +231,10 @@ def test_codex_is_told_how_to_read_the_skills_it_lists(store: Store, job: Path) 
     def told(cli: str, **kwargs) -> str:
         return " ".join(agent_cli.build_mcp_command(store, cli, cli, "do it", job, MCP_URL, "tok", **kwargs)[0])
 
-    assert 'studio_info(action="skill"' in told("codex", skills=(SFX,))
-    assert "studio_info" not in told("codex", workflow_stage="shape"), "no skill is installed for it"
-    assert "studio_info" not in told("claude", skills=(SFX,)), "it reads the files itself"
+    assert 'studio_info(action="skill"' in told("codex")
+    for step in ({"workflow_stage": "shape"}, {"native_skills": False}):
+        assert "studio_info" not in told("codex", **step), "no skill is installed for it"
+    assert "studio_info" not in told("claude"), "it reads the files itself"
 
 
 def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store, job: Path) -> None:
@@ -258,18 +256,16 @@ def test_claude_reads_its_skills_from_a_plugin_no_agent_can_change(store: Store,
     allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
     assert allowed == ["mcp__assetstudio__*", f"Edit({agent_cli._claude_path_rule(job)}/**)", f"Read({agent_cli._claude_path_rule(plugin)}/**)"]
 
-    cmd = start(skills=(SFX,))
-    assert [p.name for p in (Path(flag("--plugin-dir")) / "skills").iterdir()] == [SFX], "a step gets what it declares"
-    for cmd in (start(skills=()), start(workflow_stage="shape")):
+    for cmd in (start(native_skills=False), start(workflow_stage="shape")):  # its instructions hold the skills
         assert "--plugin-dir" not in cmd and "Skill" not in flag("--tools") and not [a for a in cmd if a.startswith("Read(")]
 
 
 def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: Store, job: Path) -> None:
     running = _folder(store, job)
     assert _folder(store, job) == running
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
     after = _folder(store, job)
-    assert _read(running / SFX) == _bundled() and _read(after / SFX)["layering-and-foley.md"] == "# My layers\n"
+    assert _read(running / SCENE) == _bundled() and _read(after / SCENE)["direct-and-export.md"] == "# My shots\n"
     # What no session starts with any more goes with the other scratch folders, the one in use stays.
     for plugin in (running.parent, after.parent):
         for path in (*plugin.iterdir(), plugin):
@@ -280,47 +276,47 @@ def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: S
 
 
 def test_an_installed_newer_version_replaces_the_one_that_ships(store: Store, job: Path) -> None:
-    published = _version("v2", layering_and_foley="# Layers, v2\n", mastering="# Mastering, new in v2\n")
-    folder = install_version(store, SFX, 2, published)
+    published = _version("v2", direct_and_export="# Shots, v2\n", mastering="# Mastering, new in v2\n")
+    folder = install_version(store, SCENE, 2, published)
     (folder / "left-over.md").write_text("not in the signed manifest", encoding="utf-8")
     assert _start(store, job) == published, "its signed files and nothing else, not its package.json either"
     # What tools answer is the same version, down to which chapters there are and how they are called.
-    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SFX)["chapters"] == ["layering-and-foley", "mastering"]
+    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SCENE)["chapters"] == ["direct-and-export", "mastering"]
     with pytest.raises(Problem) as gone:
-        agent_skills.read_skill(SFX, "left-over", store=store)
+        agent_skills.read_skill(SCENE, "left-over", store=store)
     assert gone.value.status == 404
 
 
 def test_the_users_chapters_are_put_into_the_newer_version(store: Store, job: Path) -> None:
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
-    skill_store.save_override(store, SFX, "reference-sound-classes", "# My classes\n")
-    published = _version("v2", layering_and_foley="# Layers, v2\n", mastering="# Mastering\n")
-    install_version(store, SFX, 2, published)
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
+    skill_store.save_override(store, SCENE, "frame-notes", "# My notes\n")
+    published = _version("v2", direct_and_export="# Shots, v2\n", mastering="# Mastering\n")
+    install_version(store, SCENE, 2, published)
     # The edit of a chapter that v2 dropped has nothing to be put into, as when an agent reads it by name.
-    assert _start(store, job) == {**published, "layering-and-foley.md": "# My layers\n"}
-    assert agent_skills.read_skill(SFX, "layering-and-foley", store=store)[3] == "# My layers\n"
+    assert _start(store, job) == {**published, "direct-and-export.md": "# My shots\n"}
+    assert agent_skills.read_skill(SCENE, "direct-and-export", store=store)[3] == "# My shots\n"
     with pytest.raises(Problem):
-        agent_skills.read_skill(SFX, "reference-sound-classes", store=store)
+        agent_skills.read_skill(SCENE, "frame-notes", store=store)
 
 
 @pytest.mark.parametrize("fault", ["withdrawn", "damaged"])
 def test_a_version_that_may_not_be_used_leaves_the_next_one(store: Store, job: Path, fault: str) -> None:
-    files = {n: _version(f"v{n}", layering_and_foley=f"# Layers, v{n}\n") for n in (2, 3)}
-    folders = {n: install_version(store, SFX, n, files[n]) for n in (2, 3)}
+    files = {n: _version(f"v{n}", direct_and_export=f"# Shots, v{n}\n") for n in (2, 3)}
+    folders = {n: install_version(store, SCENE, n, files[n]) for n in (2, 3)}
     assert _start(store, job) == files[3]
     out = []
     for version, left in ((3, files[2]), (2, _bundled())):
         out.append(version)
         if fault == "withdrawn":
-            skill_store.update_settings(store, {"withdrawnVersions": {SFX: out}})
+            skill_store.update_settings(store, {"withdrawnVersions": {SCENE: out}})
         else:
-            (folders[version] / "layering-and-foley.md").write_text("changed on disk", encoding="utf-8")
+            (folders[version] / "direct-and-export.md").write_text("changed on disk", encoding="utf-8")
         assert _start(store, job) == left
 
 
 def test_a_retry_finds_the_folder_as_the_version_in_effect_and_nothing_else_touched(store: Store, job: Path) -> None:
-    v2 = _version("v2", layering_and_foley="# Layers, v2\n", mastering="# Mastering\n")
-    install_version(store, SFX, 2, v2)
+    v2 = _version("v2", direct_and_export="# Shots, v2\n", mastering="# Mastering\n")
+    install_version(store, SCENE, 2, v2)
     _start(store, job, "codex")
     root = job / ".agents" / "skills"
     others = {root / "mine" / "SKILL.md": "the person's own skill", root / "notes.md": "lies next to the skills",
@@ -328,60 +324,61 @@ def test_a_retry_finds_the_folder_as_the_version_in_effect_and_nothing_else_touc
     for path, text in others.items():
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    same = root / SFX / "layering-and-foley.md"
+    same = root / SCENE / "direct-and-export.md"
     os.utime(same, (1, 1))
-    v3 = {**_version("v3"), "layering-and-foley.md": v2["layering-and-foley.md"]}
-    install_version(store, SFX, 3, v3)
+    v3 = {**_version("v3"), "direct-and-export.md": v2["direct-and-export.md"]}
+    install_version(store, SCENE, 3, v3)
     assert _start(store, job, "codex") == v3, "mastering is gone with the version that had it"
     assert same.stat().st_mtime == 1, "an unchanged file is not written again"
     assert {path: path.read_text(encoding="utf-8") for path in others} == others
 
 
 def test_the_copied_files_and_the_tools_give_the_same_text_and_only_the_tools_bring_lessons(store: Store, job: Path) -> None:
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
-    install_version(store, "assetstudio-motion", 2, {"SKILL.md": "---\nname: assetstudio-motion\ndescription: Motion.\n---\n\n# Motion, v2\n"})
-    skill_store.add_lesson(store, skill=SFX, chapter="layering-and-foley", situation="A heavy door closes.", lesson="Add a low thud.",
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
+    install_version(store, "assetstudio-joints", 2, {"SKILL.md": "---\nname: assetstudio-joints\ndescription: Joints.\n---\n\n# Joints, v2\n"})
+    skill_store.add_lesson(store, skill=SCENE, chapter="direct-and-export", situation="A heavy door closes.", lesson="Add a low thud.",
                            author_kind="user")
     there = _folder(store, job)
     for skill in agent_skills.list_skills(store=store):
         files = _read(there / skill["name"])
-        assert {f"{chapter}.md" for chapter in ("SKILL", *skill["chapters"])} == set(files) - {"INDEX.md"}
+        assert {f"{chapter}.md" for chapter in ("SKILL", *skill["chapters"])} == set(files)
         for name, text in files.items():
-            assert text == agent_skills.read_skill_layered(skill["name"], name, store=store)["baseContent"], (skill["name"], name)
-    assert "low thud" in agent_skills.read_skill(SFX, "layering-and-foley", store=store)[3]
+            told = agent_skills.read_skill_layered(skill["name"], Path(name).stem, store=store)["baseContent"]
+            assert text == told.replace("\r\n", "\n"), (skill["name"], name)
+    assert "low thud" in agent_skills.read_skill(SCENE, "direct-and-export", store=store)[3]
     row, = skill_store.list_lessons(store)
     assert row["deliveredCount"] == 0, "a copied file is no delivery"
 
 
 @pytest.mark.parametrize("text", [
     "# My own way\n",
-    f"---\nname: {SFX}\n---\n# My own way\n",
-    f"---\nname: {SFX}\ndescription:\n---\n# My own way\n",
+    f"---\nname: {SCENE}\n---\n# My own way\n",
+    f"---\nname: {SCENE}\ndescription:\n---\n# My own way\n",
     "---\ndescription: Mine.\n---\n# My own way\n",
-    "---\nname: my-sounds\ndescription: Mine.\n---\n# My own way\n",
-    f"\n---\nname: {SFX}\ndescription: Mine.\n---\n# My own way\n",
+    "---\nname: my-scenes\ndescription: Mine.\n---\n# My own way\n",
+    f"\n---\nname: {SCENE}\ndescription: Mine.\n---\n# My own way\n",
 ])
 def test_an_edit_by_which_no_agent_would_find_the_skill_is_not_saved(store: Store, job: Path, text: str) -> None:
     with pytest.raises(Problem) as refused:
-        skill_store.save_override(store, SFX, "SKILL", text)
-    assert (refused.value.status, refused.value.code) == (422, "SKILL_FRONT_MATTER") and f"name: {SFX}" in str(refused.value)
-    assert skill_store.get_override(store, SFX, "SKILL") is None
+        skill_store.save_override(store, SCENE, "SKILL", text)
+    assert (refused.value.status, refused.value.code) == (422, "SKILL_FRONT_MATTER") and f"name: {SCENE}" in str(refused.value)
+    assert skill_store.get_override(store, SCENE, "SKILL") is None
     # Any other description is the person's to write, and other chapters need none.
-    mine = f"---\nname: {SFX}\ndescription: Mine.\n---\n# My own way\n"
-    skill_store.save_override(store, SFX, "SKILL", mine)
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
+    mine = f"---\nname: {SCENE}\ndescription: Mine.\n---\n# My own way\n"
+    skill_store.save_override(store, SCENE, "SKILL", mine)
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
     assert _start(store, job)["SKILL.md"] == mine
-    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SFX)["description"] == "Mine."
+    assert next(s for s in agent_skills.list_skills(store=store) if s["name"] == SCENE)["description"] == "Mine."
 
 
-def test_a_modelling_chapter_is_found_by_its_own_name_in_the_version_in_effect(store: Store) -> None:
+def test_the_chapters_an_agent_can_read_are_those_of_the_version_in_effect(store: Store) -> None:
     skill = "assetstudio-modeling"
     files = {name: text for name, text in _bundled(skill).items() if name != "materials.md"}
     install_version(store, skill, 2, {**files, "surfaces.md": "# Surfaces\n"})
     server = create_compact_mcp(store)
-    assert list(asyncio.run(server.read_resource("assetstudio://skills/surfaces")))[0].content == "# Surfaces\n"
+    assert list(asyncio.run(server.read_resource(f"assetstudio://skills/{skill}/surfaces")))[0].content == "# Surfaces\n"
     with pytest.raises(Problem) as gone:
-        agent_skills.read_skill("materials", store=store)
+        agent_skills.read_skill(skill, "materials", store=store)
     assert gone.value.status == 404
 
 
@@ -396,19 +393,19 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
         return 0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False
 
     monkeypatch.setattr(run_program, "run", session)
-    skill_store.save_override(store, SFX, "layering-and-foley", "# My layers\n")
+    skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
     try:
         agent_cli.run_mcp_turn(store, "one", session_id="sid_skills")
-        skill_store.save_override(store, SFX, "layering-and-foley", "# My layers, again\n")
-        install_version(store, "assetstudio-motion", 2, {"SKILL.md": "---\nname: assetstudio-motion\ndescription: M.\n---\n# v2\n"})
+        skill_store.save_override(store, SCENE, "direct-and-export", "# My shots, again\n")
+        install_version(store, "assetstudio-joints", 2, {"SKILL.md": "---\nname: assetstudio-joints\ndescription: J.\n---\n# v2\n"})
         agent_cli.run_mcp_turn(store, "two", session_id="sid_skills")
     finally:
         agent_cli.reset_session("sid_skills")
     first, second = seen
     assert set(first) == set(second) == {entry["slug"] for entry in preset_store.bundled("skill").values()}
-    assert first[SFX]["layering-and-foley.md"] == "# My layers\n" and second[SFX]["layering-and-foley.md"] == "# My layers, again\n"
-    assert first["assetstudio-motion"] == _bundled("assetstudio-motion")
-    assert set(second["assetstudio-motion"]) == {"SKILL.md"} and "# v2" in second["assetstudio-motion"]["SKILL.md"]
+    assert first[SCENE]["direct-and-export.md"] == "# My shots\n" and second[SCENE]["direct-and-export.md"] == "# My shots, again\n"
+    assert first["assetstudio-joints"] == _bundled("assetstudio-joints")
+    assert set(second["assetstudio-joints"]) == {"SKILL.md"} and "# v2" in second["assetstudio-joints"]["SKILL.md"]
 
 
 def test_a_modelling_job_gets_the_skills_as_they_are_in_effect(store: Store, tmp_path: Path, monkeypatch) -> None:

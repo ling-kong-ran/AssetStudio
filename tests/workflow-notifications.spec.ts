@@ -12,8 +12,9 @@ const { startWorkflowNotifications } = require("../desktop/workflowNotifications
     gateway: { request: (route: string, method?: string, body?: string) => Promise<FakeResponse> };
     Notification: typeof FakeNotification;
     getWindow: () => FakeWindow | null;
-    openRun: (target: OpenRunPayload) => void;
+    openRun: (target: OpenRunPayload) => unknown;
     isSupported?: (() => boolean) | boolean;
+    onError?: (error: Error) => void;
     setTimer?: (fn: () => void, ms: number) => number;
     clearTimer?: (id: number) => void;
   }) => { stop: () => void; syncWindow: () => void };
@@ -99,7 +100,7 @@ class FakeTimers {
 }
 
 class FakeNotification extends EventEmitter {
-  static instances: FakeNotification[] = [];
+  static readonly instances: FakeNotification[] = [];
   static autoEmitShow = true;
   static supported = true;
 
@@ -108,7 +109,7 @@ class FakeNotification extends EventEmitter {
   }
 
   static reset(): void {
-    FakeNotification.instances = [];
+    FakeNotification.instances.length = 0;
     FakeNotification.autoEmitShow = true;
     FakeNotification.supported = true;
   }
@@ -213,12 +214,6 @@ class FakeWindow {
     return this;
   }
 
-  off(event: string, listener: (...args: unknown[]) => void): this {
-    this.assertAlive(`off(${event})`);
-    this.emitter.off(event, listener);
-    return this;
-  }
-
   emit(event: string, ...args: unknown[]): boolean {
     return this.emitter.emit(event, ...args);
   }
@@ -315,6 +310,23 @@ function makeMessage(overrides: Partial<PendingMessage> & { id: number }): Pendi
   };
 }
 
+/** The notifier running on fakes. `app.win` is the main window: a test may replace it or take it away. */
+function start({ win = {}, messages = [], ...options }: {
+  win?: ConstructorParameters<typeof FakeWindow>[0];
+  messages?: PendingMessage[];
+} & Partial<Parameters<typeof startWorkflowNotifications>[0]> = {}) {
+  const timers = new FakeTimers(), gateway = new FakeGateway(), opened: OpenRunPayload[] = [];
+  const app: { win: FakeWindow | null } = { win: new FakeWindow(win) };
+  gateway.enqueue(...messages);
+  const handle = startWorkflowNotifications({
+    gateway, Notification: FakeNotification, getWindow: () => app.win, openRun: (target) => { opened.push(target); },
+    isSupported: () => true, setTimer: timers.setTimer, clearTimer: timers.clearTimer, ...options,
+  });
+  return { timers, gateway, opened, app, handle };
+}
+const shown = FakeNotification.instances;
+const UNFOCUSED = { focused: false };
+
 test.beforeEach(() => {
   FakeNotification.reset();
 });
@@ -357,556 +369,224 @@ test("service.cjs validRoute allows /workflow and /workflow/* and refuses invali
 });
 
 test("shows one notification per message, never duplicates, tracks highest id, and acks shown without click", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ focused: false });
-  const opened: OpenRunPayload[] = [];
-
   // Out-of-order batch: highest id is 5, not 3.
-  gateway.enqueue(
+  const { timers, gateway, opened, handle } = start({ win: UNFOCUSED, messages: [
     makeMessage({ id: 5, title: "High-poly review", summary: "Check seams on turret" }),
     makeMessage({ id: 3, event: "done", interruptId: null, nodeId: null, title: "Build complete", summary: "Ready for export" }),
-  );
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: (p) => opened.push(p),
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
+  ] });
   await timers.advance(2000);
-  expect(gateway.pendingRoutes()).toEqual(["/workflow/desktop/pending?after=0"]);
-  expect(FakeNotification.instances).toHaveLength(2);
-  expect(FakeNotification.instances[0].options).toEqual({
-    title: "High-poly review",
-    body: "Check seams on turret",
-    silent: false,
-  });
-  expect(FakeNotification.instances[1].options).toEqual({
-    title: "Build complete",
-    body: "Ready for export",
-    silent: false,
-  });
-  expect(gateway.acks()).toEqual([
-    { id: "5", clicked: false },
-    { id: "3", clicked: false },
+  expect(shown.map((n) => n.options)).toEqual([
+    { title: "High-poly review", body: "Check seams on turret", silent: false },
+    { title: "Build complete", body: "Ready for export", silent: false },
   ]);
+  expect(gateway.acks()).toEqual([{ id: "5", clicked: false }, { id: "3", clicked: false }]);
 
-  // Next poll uses highest id (5); even if gateway ignores ?after and replays id=5 and id=3, nothing is shown twice.
+  // The next poll asks from the highest id; a daemon that replays both all the same changes nothing.
   gateway.respectAfter = false;
   await timers.advance(2000);
-  expect(gateway.pendingRoutes()).toEqual([
-    "/workflow/desktop/pending?after=0",
-    "/workflow/desktop/pending?after=5",
-  ]);
-  expect(FakeNotification.instances).toHaveLength(2);
+  expect(gateway.pendingRoutes()).toEqual(["/workflow/desktop/pending?after=0", "/workflow/desktop/pending?after=5"]);
+  expect(shown).toHaveLength(2);
   expect(gateway.acks()).toHaveLength(2);
 
-  // Delayed 'show' only acks once shown; 'failed' does not ack and drops reference.
+  // Only a notification the system has shown is acked; one it rejected is not, and is forgotten.
   FakeNotification.autoEmitShow = false;
   gateway.respectAfter = true;
-  gateway.enqueue(
-    makeMessage({ id: 6, title: "Delayed show", summary: "Wait for OS" }),
-    makeMessage({ id: 7, title: "Failed toast", summary: "OS rejected" }),
-  );
+  gateway.enqueue(makeMessage({ id: 6 }), makeMessage({ id: 7 }));
   await timers.advance(2000);
-  expect(FakeNotification.instances).toHaveLength(4);
+  expect(shown).toHaveLength(4);
   expect(gateway.acks()).toHaveLength(2);
-
-  FakeNotification.instances[2].emit("show");
-  FakeNotification.instances[2].emit("show");
-  FakeNotification.instances[3].emit("failed");
+  shown[2].emit("show");
+  shown[2].emit("show");
+  shown[3].emit("failed");
   await flushMicrotasks();
-  expect(gateway.acks()).toEqual([
-    { id: "5", clicked: false },
-    { id: "3", clicked: false },
-    { id: "6", clicked: false },
-  ]);
+  expect(gateway.acks().slice(2)).toEqual([{ id: "6", clicked: false }]);
 
-  // Stopping closes only still-active notifications (not the failed one).
   handle.stop();
-  expect(FakeNotification.instances[3].closeCalls).toBe(0);
-  expect(FakeNotification.instances[2].closeCalls).toBe(1);
+  expect(shown.map((n) => n.closeCalls).slice(2)).toEqual([1, 0]);
   expect(opened).toEqual([]);
 });
 
-test("click restores a minimised window, shows and focuses it, opens the right run, and acks clicked=true", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ visible: false, minimized: true, focused: false });
-  const opened: OpenRunPayload[] = [];
+test("a click brings the window forward, whatever state it is in, opens the run and acks the click", async () => {
+  const reported: string[] = [];
+  const target = { runId: "run_42", interruptId: "int_blueprint", nodeId: "blueprint", domain: "vfx" };
+  for (const [win, calls] of [
+    [{ visible: false, minimized: true, focused: false }, ["restore", "show", "focus"]],
+    [UNFOCUSED, ["show", "focus"]],
+  ] as const) {
+    FakeNotification.reset();
+    const { timers, gateway, opened, app, handle } = start({ win, messages: [makeMessage({ id: 10, ...target })] });
+    await timers.advance(2000);
+    shown[0].click();
+    await flushMicrotasks();
+    expect(app.win!.calls).toEqual(calls);
+    expect(opened).toEqual([target]);
+    expect(gateway.acks()).toEqual([{ id: "10", clicked: false }, { id: "10", clicked: true }]);
+    // It was let go of on the click, so stopping does not close it.
+    handle.stop();
+    expect(shown[0].closeCalls).toBe(0);
+  }
 
-  gateway.enqueue(
-    makeMessage({
-      id: 10,
-      event: "interrupt",
-      runId: "run_42",
-      interruptId: "int_blueprint",
-      nodeId: "blueprint",
-      domain: "model_3d",
-      title: "Blueprint check",
-      summary: "4 sheets ready",
-    }),
-  );
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: (p) => opened.push(p),
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
-  await timers.advance(2000);
-  expect(FakeNotification.instances).toHaveLength(1);
-  const notif = FakeNotification.instances[0];
-  expect(gateway.acks()).toEqual([{ id: "10", clicked: false }]);
-
-  notif.click();
-  await flushMicrotasks();
-
-  expect(win.calls).toEqual(["restore", "show", "focus"]);
-  expect(win.minimized).toBe(false);
-  expect(win.visible).toBe(true);
-  expect(win.focused).toBe(true);
-  expect(opened).toEqual([
-    { runId: "run_42", interruptId: "int_blueprint", nodeId: "blueprint", domain: "model_3d" },
-  ]);
-  expect(gateway.acks()).toEqual([
-    { id: "10", clicked: false },
-    { id: "10", clicked: true },
-  ]);
-
-  // Reference was released on click: stop() does not close an already-clicked notification.
-  handle.stop();
-  expect(notif.closeCalls).toBe(0);
-});
-
-test("click on non-minimised window skips restore, and click with closed window still calls openRun", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  let currentWin: FakeWindow | null = new FakeWindow({ visible: true, minimized: false, focused: false });
-  const opened: OpenRunPayload[] = [];
-
-  gateway.enqueue(
-    makeMessage({ id: 1, runId: "r_open", interruptId: "i_1", nodeId: "n_1", domain: "vfx" }),
-    makeMessage({ id: 2, runId: "r_closed", interruptId: "i_2", nodeId: "n_2", domain: "motion" }),
-  );
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => currentWin,
-    openRun: (p) => {
-      opened.push(p);
-      if (!currentWin) {
-        currentWin = new FakeWindow({ visible: true, minimized: false, focused: true });
-      }
+  // No window (macOS): opening the run makes one, which is then watched. An opening that fails is reported.
+  FakeNotification.reset();
+  const run = start({ win: UNFOCUSED, messages: [makeMessage({ id: 1 }), makeMessage({ id: 2 })],
+    openRun: async (to: OpenRunPayload) => {
+      if (to.interruptId === "int_2") throw new Error("window could not be opened");
+      run.app.win = new FakeWindow();
     },
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
-  await timers.advance(2000);
-  FakeNotification.instances[0].click();
+    onError: (error) => reported.push(error.message) });
+  await run.timers.advance(2000);
+  run.app.win!.destroy();
+  run.app.win = null;
+  shown[0].click();
   await flushMicrotasks();
-  expect(currentWin.calls).toEqual(["show", "focus"]);
-
-  // Close window (macOS) before clicking second notification.
-  const destroyedWin = currentWin;
-  currentWin = null;
-  destroyedWin.destroy();
-
-  FakeNotification.instances[1].click();
+  expect(run.app.win!.totalListenerCount()).toBeGreaterThan(0);
+  expect(reported).toEqual([]);
+  shown[1].click();
   await flushMicrotasks();
-  expect(opened).toEqual([
-    { runId: "r_open", interruptId: "i_1", nodeId: "n_1", domain: "vfx" },
-    { runId: "r_closed", interruptId: "i_2", nodeId: "n_2", domain: "motion" },
-  ]);
-  expect(gateway.acks().filter((a) => a.clicked)).toEqual([
-    { id: "1", clicked: true },
-    { id: "2", clicked: true },
-  ]);
-  // Newly created window was picked up for presence.
-  expect(currentWin).not.toBeNull();
-  expect(currentWin!.totalListenerCount()).toBeGreaterThan(0);
-
-  handle.stop();
+  expect(reported).toEqual(["window could not be opened"]);
+  expect(run.gateway.acks().filter((a) => a.clicked)).toEqual([{ id: "1", clicked: true }, { id: "2", clicked: true }]);
+  run.handle.stop();
 });
 
 test("resolved event closes the matching notification and shows nothing", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ focused: false });
-
-  gateway.enqueue(
-    makeMessage({ id: 1, event: "interrupt", interruptId: "int_a" }),
-    makeMessage({ id: 2, event: "interrupt", interruptId: "int_b" }),
-  );
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
+  const { timers, gateway, handle } = start({ win: UNFOCUSED, messages: [makeMessage({ id: 1 }), makeMessage({ id: 2 })] });
   await timers.advance(2000);
-  expect(FakeNotification.instances).toHaveLength(2);
-  expect(FakeNotification.instances[0].closed).toBe(false);
-  expect(FakeNotification.instances[1].closed).toBe(false);
-
   gateway.enqueue(
-    makeMessage({ id: 3, event: "resolved", interruptId: "int_a", title: "", summary: "" }),
-    makeMessage({ id: 4, event: "resolved", interruptId: "int_missing", title: "", summary: "" }),
+    makeMessage({ id: 3, event: "resolved", interruptId: "int_1" }),
+    makeMessage({ id: 4, event: "resolved", interruptId: "int_missing" }),
   );
-
   await timers.advance(2000);
-  expect(FakeNotification.instances).toHaveLength(2);
-  expect(FakeNotification.instances[0].closed).toBe(true);
-  expect(FakeNotification.instances[0].closeCalls).toBe(1);
-  expect(FakeNotification.instances[1].closed).toBe(false);
-
+  expect(shown.map((n) => n.closeCalls)).toEqual([1, 0]);
   await timers.advance(2000);
   expect(gateway.pendingRoutes().at(-1)).toBe("/workflow/desktop/pending?after=4");
-
   handle.stop();
-  expect(FakeNotification.instances[0].closeCalls).toBe(1);
-  expect(FakeNotification.instances[1].closeCalls).toBe(1);
+  expect(shown.map((n) => n.closeCalls)).toEqual([1, 1]);
 });
 
 test("poll errors back off to 10 s, recover to 2 s, never throw, and never overlap in-flight polls", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ focused: false });
-
+  const { timers, gateway, handle } = start({ win: UNFOCUSED });
   let mode: "reject" | "http500" | "ok" | "hang" = "reject";
-  let releaseHang: (() => void) | null = null;
-  let pollCalls = 0;
-
+  let release = () => {};
+  let polls = 0;
   gateway.setPendingHandler(async () => {
-    pollCalls++;
+    polls++;
     if (mode === "reject") throw new Error("ECONNREFUSED");
-    if (mode === "http500") {
-      return { ok: false, status: 500, body: { cancel: async () => {} } };
-    }
-    if (mode === "hang") {
-      await new Promise<void>((resolve) => {
-        releaseHang = resolve;
-      });
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ messages: [] }),
-      body: { cancel: async () => {} },
-    };
+    if (mode === "hang") await new Promise<void>((resolve) => { release = resolve; });
+    return { ok: mode !== "http500", status: mode === "http500" ? 500 : 200, json: async () => ({ messages: [] }), body: { cancel: async () => {} } };
   });
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
-  // First poll at 2 s rejects -> backs off to 10 s.
-  await timers.advance(2000);
-  expect(pollCalls).toBe(1);
-
-  await timers.advance(9999);
-  expect(pollCalls).toBe(1);
-
-  // Next poll at +10 s returns HTTP 500 -> stays backed off at 10 s.
-  mode = "http500";
-  await timers.advance(1);
-  expect(pollCalls).toBe(2);
-
-  await timers.advance(9999);
-  expect(pollCalls).toBe(2);
-
-  // Recovery: next poll succeeds -> cadence returns to 2 s.
+  // How the poll at the end of `wait` goes decides how long the next one takes to come.
+  let count = 0;
+  for (const [answer, wait] of [["reject", 2000], ["http500", 10_000], ["ok", 10_000], ["hang", 2000]] as const) {
+    mode = answer;
+    await timers.advance(wait - 1);
+    expect(polls, `before the poll that ends in ${answer}`).toBe(count);
+    await timers.advance(1);
+    expect(polls, answer).toBe(++count);
+  }
+  await timers.advance(20_000);
+  expect(polls).toBe(count);
   mode = "ok";
-  await timers.advance(1);
-  expect(pollCalls).toBe(3);
-
-  await timers.advance(2000);
-  expect(pollCalls).toBe(4);
-
-  // In-flight poll never overlaps with another poll regardless of elapsed time.
-  mode = "hang";
-  await timers.advance(2000);
-  expect(pollCalls).toBe(5);
-
-  await timers.advance(20000);
-  expect(pollCalls).toBe(5);
-
-  mode = "ok";
-  releaseHang!();
+  release();
   await flushMicrotasks();
-  expect(pollCalls).toBe(5);
-
+  expect(polls).toBe(count);
   await timers.advance(2000);
-  expect(pollCalls).toBe(6);
-
+  expect(polls).toBe(count + 1);
   handle.stop();
 });
 
 test("presence reports immediately on focus/blur/minimize/restore and heartbeats every 3 s while focused", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ visible: true, minimized: false, focused: true });
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
+  const { timers, gateway, app, handle } = start();
+  const win = app.win!;
   await flushMicrotasks();
-
-  // Focused at startup -> immediate true, then every 3 s.
   expect(gateway.presences()).toEqual([true]);
-
-  await timers.advance(3000);
-  expect(gateway.presences()).toEqual([true, true]);
-
-  await timers.advance(3000);
+  // Each step: what happens to the window, what is reported at once, and how often in the 6 s after.
+  const steps: Array<[string, Partial<Pick<FakeWindow, "focused" | "minimized" | "visible">>, boolean, number]> = [
+    ["blur", { focused: false }, false, 0],
+    ["focus", { focused: true }, true, 2],
+    // The system may still call a minimised or hidden window focused for a moment.
+    ["minimize", { minimized: true }, false, 0],
+    ["restore", { minimized: false }, true, 2],
+    ["hide", { visible: false }, false, 0],
+  ];
+  await timers.advance(6000);
   expect(gateway.presences()).toEqual([true, true, true]);
-
-  // Blur -> immediate false, no further heartbeats.
-  win.focused = false;
-  win.emit("blur");
-  await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, true, true, false]);
-
-  await timers.advance(9000);
-  expect(gateway.presences()).toEqual([true, true, true, false]);
-
-  // Focus -> immediate true, heartbeat resumes every 3 s.
-  win.focused = true;
-  win.emit("focus");
-  await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, true, true, false, true]);
-
-  await timers.advance(3000);
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true]);
-
-  // Minimize (even if OS still briefly reports focused=true) -> false and heartbeat stops.
-  win.minimized = true;
-  win.emit("minimize");
-  await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false]);
-
-  await timers.advance(6000);
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false]);
-
-  // Restore -> true and heartbeat resumes.
-  win.minimized = false;
-  win.focused = true;
-  win.emit("restore");
-  await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false, true]);
-
-  await timers.advance(3000);
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false, true, true]);
-
-  // Hidden window (visible=false even if focused=true) -> false and heartbeat stops.
-  win.visible = false;
-  win.emit("hide");
-  await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false, true, true, false]);
-
-  await timers.advance(6000);
-  expect(gateway.presences()).toEqual([true, true, true, false, true, true, false, true, true, false]);
-
+  for (const [event, state, focused, beats] of steps) {
+    const before = gateway.presences().length;
+    Object.assign(win, state);
+    win.emit(event);
+    await flushMicrotasks();
+    expect(gateway.presences().slice(before), event).toEqual([focused]);
+    await timers.advance(6000);
+    expect(gateway.presences().slice(before + 1), `after ${event}`).toEqual(Array(beats).fill(true));
+  }
   handle.stop();
 });
 
-test("stop() clears timers, closes open notifications, removes window listeners, and leaves nothing behind", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ visible: true, minimized: false, focused: true });
-
-  gateway.enqueue(
-    makeMessage({ id: 1, interruptId: "int_open" }),
-    makeMessage({ id: 2, interruptId: "int_already_closed" }),
-  );
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
+test("stop() clears timers, closes open notifications, removes window listeners, and drops a poll in flight", async () => {
+  const { timers, gateway, app, handle } = start({ messages: [makeMessage({ id: 1 }), makeMessage({ id: 2 })] });
+  const win = app.win!;
   await timers.advance(2000);
-  expect(FakeNotification.instances).toHaveLength(2);
+  expect(shown).toHaveLength(2);
   expect(win.totalListenerCount()).toBeGreaterThan(0);
-  expect(timers.activeCount).toBe(2); // poll timer + presence heartbeat timer
+  shown[1].close(); // by the user
+  let release = () => {};
+  gateway.setPendingHandler(async () => {
+    await new Promise<void>((resolve) => { release = resolve; });
+    return { ok: true, status: 200, json: async () => ({ messages: [makeMessage({ id: 99 })] }), body: { cancel: async () => {} } };
+  });
+  await timers.advance(2000);
+  expect(gateway.pendingRoutes()).toHaveLength(2);
 
-  // User already closed the second notification before stop().
-  FakeNotification.instances[1].close();
-  await flushMicrotasks();
-
-  const requestsBeforeStop = gateway.requests.length;
+  const requests = gateway.requests.length;
   handle.stop();
-  handle.stop(); // idempotent
-
+  handle.stop();
+  release();
+  win.emit("blur");
+  win.emit("focus");
+  await timers.advance(20_000);
   expect(timers.activeCount).toBe(0);
   expect(win.totalListenerCount()).toBe(0);
-  expect(FakeNotification.instances[0].closed).toBe(true);
-  expect(FakeNotification.instances[0].closeCalls).toBe(1);
-  expect(FakeNotification.instances[1].closeCalls).toBe(1);
-
-  // Window events and elapsed time after stop() produce zero activity.
-  win.focused = false;
-  win.emit("blur");
-  win.focused = true;
-  win.emit("focus");
-  await timers.advance(20000);
-  expect(gateway.requests.length).toBe(requestsBeforeStop);
-  expect(timers.activeCount).toBe(0);
-});
-
-test("stop() while a poll is in flight drops late results and schedules no timers", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ focused: false });
-
-  let resolvePending: (() => void) | null = null;
-  gateway.setPendingHandler(async () => {
-    await new Promise<void>((resolve) => {
-      resolvePending = resolve;
-    });
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ messages: [makeMessage({ id: 99 })] }),
-      body: { cancel: async () => {} },
-    };
-  });
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-
-  await timers.advance(2000);
-  expect(resolvePending).not.toBeNull();
-
-  handle.stop();
-  resolvePending!();
-  await flushMicrotasks();
-
-  expect(FakeNotification.instances).toHaveLength(0);
-  expect(gateway.acks()).toEqual([]);
-  expect(timers.activeCount).toBe(0);
+  expect(shown.map((n) => n.closeCalls)).toEqual([1, 1]);
+  expect(gateway.requests).toHaveLength(requests);
 });
 
 test("destroyed and recreated windows (macOS) never touch destroyed windows and re-attach presence", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win1 = new FakeWindow({ visible: true, minimized: false, focused: true });
-  let currentWin: FakeWindow | null = win1;
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => currentWin,
-    openRun: () => {},
-    isSupported: () => true,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
+  const { timers, gateway, app, handle } = start();
   await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true]);
-
-  // Destroy win1 (any method call besides isDestroyed throws).
-  currentWin = null;
-  win1.destroy();
+  // Any call on a destroyed window but isDestroyed() throws.
+  const first = app.win!;
+  app.win = null;
+  first.destroy();
   await flushMicrotasks();
-  expect(gateway.presences()).toEqual([true, false]);
-
-  // Heartbeat is stopped while no window exists.
   await timers.advance(6000);
   expect(gateway.presences()).toEqual([true, false]);
 
-  // Recreate win2 -> next poll picks it up and attaches listeners.
-  const win2 = new FakeWindow({ visible: true, minimized: false, focused: true });
-  currentWin = win2;
+  // The next poll finds the new window.
+  const second = app.win = new FakeWindow();
   await timers.advance(2000);
   expect(gateway.presences()).toEqual([true, false, true]);
-  expect(win2.totalListenerCount()).toBeGreaterThan(0);
-
-  win2.focused = false;
-  win2.emit("blur");
+  second.focused = false;
+  second.emit("blur");
   await flushMicrotasks();
   expect(gateway.presences()).toEqual([true, false, true, false]);
 
-  // Destroy win2 silently (without 'closed') and then stop(): must never touch win2.
-  win2.focused = true;
-  win2.emit("focus");
+  // Destroyed without a "closed" event.
+  second.focused = true;
+  second.emit("focus");
   await flushMicrotasks();
-  win2.destroySilently();
+  second.destroySilently();
   await timers.advance(3000);
   expect(gateway.presences().at(-1)).toBe(false);
-
   handle.stop();
   expect(timers.activeCount).toBe(0);
 });
 
-test("isSupported() === false disables pending polling while keeping presence and stop() clean", async () => {
-  const timers = new FakeTimers();
-  const gateway = new FakeGateway();
-  const win = new FakeWindow({ visible: true, minimized: false, focused: true });
-  gateway.enqueue(makeMessage({ id: 1 }));
-
-  const handle = startWorkflowNotifications({
-    gateway,
-    Notification: FakeNotification,
-    getWindow: () => win,
-    openRun: () => {},
-    isSupported: () => false,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-  });
-  await flushMicrotasks();
-
-  await timers.advance(10000);
+test("a system without notifications is not polled, but presence is still reported", async () => {
+  const { timers, gateway, handle } = start({ messages: [makeMessage({ id: 1 })], isSupported: () => false });
+  await timers.advance(10_000);
   expect(gateway.pendingRoutes()).toEqual([]);
-  expect(FakeNotification.instances).toEqual([]);
+  expect(shown).toEqual([]);
   expect(gateway.presences().length).toBeGreaterThanOrEqual(4);
-
-  // Silent destruction during presence-only heartbeat never touches the destroyed window.
-  win.destroySilently();
-  await timers.advance(3000);
-  expect(gateway.presences().at(-1)).toBe(false);
-
   handle.stop();
   expect(timers.activeCount).toBe(0);
 });

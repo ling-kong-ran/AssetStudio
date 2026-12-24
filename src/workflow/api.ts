@@ -70,6 +70,9 @@ export const workflowApi = {
     apiJson<{ outputs: Record<string, NodeOutput> }>("/workflow/runs/" + seg(id) + "/outputs?nodes=" + nodes.map(encodeURIComponent).join(",")).then((r) => r.outputs),
   start: (workflow: string, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ workflow, input, ...extra })).then((r) => r.run),
+  /** A new run of what a run was started with. */
+  again: (id: string) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/again", post({})).then((r) => r.run),
   resume: (id: string, decision: ResumeDecision) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/resume", post(decision)).then((r) => r.run),
   setPolicy: (id: string, policy: WorkflowPolicy) =>

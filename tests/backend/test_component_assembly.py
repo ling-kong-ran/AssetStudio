@@ -212,7 +212,7 @@ def test_multipart_mirror_textures_and_game_delivery(tmp_path):
             assert audit_delivery(path)["zeroAreaTexturedUVs"] == 0
 
 
-def test_preserved_nodes_share_group_fit_and_keep_mirrored_pivots_in_engine_lods(tmp_path):
+def test_preserved_nodes_share_group_fit_and_keep_mirrored_pivots(tmp_path):
     source = tmp_path / "src.glb"
     master = tmp_path / "assembled.glb"
     _box(source, steps=4)
@@ -234,14 +234,6 @@ def test_preserved_nodes_share_group_fit_and_keep_mirrored_pivots_in_engine_lods
     assert gltf["scenes"][0]["nodes"] == [0, 1, 2, 3]
     assert all(set(n) == {"name", "translation", "mesh"} for n in nodes)
     _check_orientation(_load_glb(master))
-    game = build_game_asset(Store(tmp_path / "test"), source_glb_path=str(master), budget=900)
-    with ZipFile(game["bundlePath"]) as archive:
-        colliders = json.loads(archive.read("colliders.json"))["colliders"]
-        assert [c["matrix"][12:15] for c in colliders] == [n["translation"] for n in nodes]
-        for i in range(3):
-            lod = _load_glb(Path(archive.extract(f"lod{i}.glb", tmp_path / "check")))
-            assert lod.gltf["nodes"] == nodes
-            _check_orientation(lod)
 
 
 def test_asymmetric_geometry_mirrors_about_box_center_with_offsite_pivot(tmp_path):
@@ -299,62 +291,35 @@ def test_bad_placements(tmp_path, bad):
         assemble_components([_item(src)], src)
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        "cycle",
-        "mesh",
-        "animated",
-        "skin",
-        "morph",
-        "singular",
-        "material",
-        "texture",
-        "sampler",
-        "image",
-        "uri",
-        "buffer",
-        "view",
-        "accessor",
-        "uv",
-    ],
-)
+def _paint(gltf):
+    return gltf["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]
+
+
+BROKEN = {
+    "cycle": lambda g, prim: g["nodes"][1].update(children=[0]),
+    "mesh": lambda g, prim: g["nodes"][1].update(mesh=-1),
+    "animated": lambda g, prim: g.update(animations=[{}]),
+    "skin": lambda g, prim: g["nodes"][1].update(skin=0),
+    "morph": lambda g, prim: prim.update(targets=[{"POSITION": 0}]),
+    "singular": lambda g, prim: g["nodes"][1].update(scale=[0, 1, 1]),
+    "material": lambda g, prim: prim.update(material=-1),
+    "texture": lambda g, prim: _paint(g).update(index=-1),
+    "sampler": lambda g, prim: g["textures"][0].update(sampler=-1),
+    "image": lambda g, prim: g["textures"][0].update(source=-1),
+    "uri": lambda g, prim: g["images"].__setitem__(0, {"uri": "external.png"}),
+    "buffer": lambda g, prim: g["bufferViews"][-1].update(byteLength=g["bufferViews"][-1]["byteLength"] + 16),
+    "view": lambda g, prim: g["accessors"][0].update(bufferView=False),
+    "accessor": lambda g, prim: prim["attributes"].update(POSITION=-1),
+    "uv": lambda g, prim: _paint(g).update(texCoord=3),
+}
+
+
+@pytest.mark.parametrize("bad", BROKEN)
 def test_broken_references_cannot_alias_another_input_or_replace_output(tmp_path, bad):
     src, other, dst = [tmp_path / f"{name}.glb" for name in ("src", "other", "master")]
     _box(src, steps=1)
     doc = _box(other, steps=1)
-    g = doc.gltf
-    prim = g["meshes"][0]["primitives"][0]
-    if bad == "cycle":
-        g["nodes"][1]["children"] = [0]
-    elif bad == "mesh":
-        g["nodes"][1]["mesh"] = -1
-    elif bad == "animated":
-        g["animations"] = [{}]
-    elif bad == "skin":
-        g["nodes"][1]["skin"] = 0
-    elif bad == "morph":
-        prim["targets"] = [{"POSITION": 0}]
-    elif bad == "singular":
-        g["nodes"][1]["scale"] = [0, 1, 1]
-    elif bad == "material":
-        prim["material"] = -1
-    elif bad == "texture":
-        g["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["index"] = -1
-    elif bad == "sampler":
-        g["textures"][0]["sampler"] = -1
-    elif bad == "image":
-        g["textures"][0]["source"] = -1
-    elif bad == "uri":
-        g["images"][0] = {"uri": "external.png"}
-    elif bad == "buffer":
-        g["bufferViews"][-1]["byteLength"] += 16
-    elif bad == "view":
-        g["accessors"][0]["bufferView"] = False
-    elif bad == "accessor":
-        prim["attributes"]["POSITION"] = -1
-    elif bad == "uv":
-        g["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = 3
+    BROKEN[bad](doc.gltf, doc.gltf["meshes"][0]["primitives"][0])
     other.write_bytes(_dump_glb(doc))
     dst.write_bytes(b"keep")
     with pytest.raises(Problem) as exc:

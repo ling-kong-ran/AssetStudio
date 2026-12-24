@@ -3,7 +3,6 @@ workshop's own player, let a person confirm or change it, then deliver it as a f
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +10,7 @@ from ... import planner, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
-from .. import registry
+from .. import inputs, registry
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
@@ -21,6 +20,8 @@ STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气�
 KEY_STOPS = frozenset({"confirm"})
 EVERY_STOPS = frozenset({"design", "textures", "confirm"})
 INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments"})
+WORKED_OUT = frozenset({"pictures", "referencesPath", "textures", "effect",
+                        "mediaChannel"})  # runs that began before every step looked for its channel itself still have it
 
 
 NODES = (
@@ -49,30 +50,14 @@ def _fail(text: str) -> Problem:
     return Problem(422, text, code="WORKFLOW_BAD_INPUT")
 
 
-def _overview(store, pictures) -> str | None:
-    """All references with their seconds on one sheet: what the run page shows, so a person sees which moments of a video
-    were taken."""
-    if len(pictures) < 2:
-        return None
-    from ...references import clean_image
-
-    rows = [steps.planning.Picture(str(i) if row["seconds"] is None else f"{row['seconds']:g} s", Path(row["path"]).read_bytes())
-            for i, row in enumerate(pictures, 1)]
-    with tempfile.TemporaryDirectory(dir=store.stage) as folder:
-        path = Path(folder) / "references.png"
-        path.write_bytes(steps.planning.sheet(rows))
-        return str(clean_image(store, path))
-
-
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
     from ...references import workshop_pictures
     from ...vfx import native, schema
 
-    unknown = sorted(set(raw) - INPUT)
-    if unknown:
-        raise _fail(tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="input", fields=", ".join(unknown), allowed=", ".join(sorted(INPUT))))
-    pictures = workshop_pictures(store, raw.get("attachments"))
+    completed = inputs.is_completed(raw, INPUT, WORKED_OUT)
+    pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, raw.get("attachments"))
+    references = {"pictures": pictures, "referencesPath": inputs.overview(store, pictures)}
     try:
         # A reference says what is wanted as well as words do.
         prompt = "" if raw.get("prompt") == "" and pictures and raw.get("graph") is None else planner.validate_prompt(raw.get("prompt"))
@@ -92,7 +77,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
                        names="、".join(native.TARGETS)))
     data: dict[str, Any] = {
         "prompt": prompt, "category": category, "color": color, "name": name.strip()[:60] if name else None,
-        "change": change.strip(), "engines": list(dict.fromkeys(engines)), "pictures": pictures, "referencesPath": _overview(store, pictures),
+        "change": change.strip(), "engines": list(dict.fromkeys(engines)), **references,
     }
     graph = raw.get("graph")
     if graph is None:
@@ -139,6 +124,7 @@ DEFINITION = WorkflowDefinition(
                         "always delivered."},
     needs=(("agentCli", "dialogueModel"),),
     label=tr("制作特效"),
+    summary=tr("按文字、参考图或参考视频设计一个分层特效，确认效果后入库，需要时导出引擎包"),
     graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES,
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},
     stages=STAGES,

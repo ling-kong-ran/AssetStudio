@@ -20,9 +20,6 @@ Use sweep bend radii for flowing curves and mitres for sharp frames. Offset nest
 
 For a revision, use the exact supplied operation indices. Change dimensions, cross-sections, finish assignments or offsets directly. Group identical field edits, keep scattered details attached to their source and preserve every unaffected row. Only add geometry when changing a profile cannot express the missing form. Separate a local surface defect from a whole-instance pose error. Verify projected gaps and lit colour differences against both views. Use them to locate the affected area and preserve the shared material palette.
 
-## module_review
-Inspect each assigned member in the assembled subsystem from the original direction and an opposing view. Verify count, scale, section shape, exposed edges, visible finish assignments, and evidence of actual mechanical attachment. Use the entire image to distinguish the requested features from neighbouring structures. Mark occluded features as uncertain when neither view resolves them. Identify the smallest correction and its owner. Separate a misplaced member from a malformed one. Reserve high scores for credible geometry and material placement at the intended game distance.
-
 ## mat
 Map existing mesh names to the supplied vocabulary. Keep exposed edges, painted panels, dielectric glass, transmissive solids, bare metal and emissive details distinct when shown. Respect opacity and roughness. Never bake perspective highlights or shadows into base colour.
 Use near_part and near_material as normalized proximity (1 at contact, 0 far away). Use exact part names or declared tags. For a dedicated emissive or transmissive surface, start with full coverage and mask only the variation. If a layer covers no texels, verify its targets and subtract masks before changing strength.
@@ -32,6 +29,3 @@ Review only this part. Compare dimensions, contours, missing details, mesh defec
 
 ## highpoly
 Compare the reference to the actual perspective render, then check opposing views and isolated modules. Inspect the spaces between structures for light leaks, missing supporting surfaces, floating details, penetrations and blocked joints. Check projected area, inclination, negative spaces, thickness transitions, material families and the focal silhouette. Isolate a wrong placement from a wrong profile. Report a member that lacks form, breaks in its faces or supports that the reference shows, or a piece that floats, as a defect of its owner; a plain design rendered plainly is not a defect. Give an actionable local correction and its owning member. Reassess earlier findings against the current views. Preserve declared travel. Diffuse-only images provide shape evidence. Reserve material and lighting judgments for lit images. When both lit frames exist, use the calibrated concept camera for colour and contour, and studioLight for specular response, depth and bevel continuity. Do not treat a change of illumination as a geometry defect.
-
-## review
-Compare the supplied renders to the concept at game scale. Report missing instances and placement or material errors separately. Never infer engine acceptance from a preview.

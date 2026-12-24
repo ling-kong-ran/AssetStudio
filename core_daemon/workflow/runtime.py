@@ -29,7 +29,7 @@ from typing import Any, Callable, Iterator
 
 from langgraph.types import Command
 
-from .. import projects
+from .. import agent_cli, projects
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
 from . import files, gates, packs, procs, registry
@@ -152,6 +152,13 @@ def _iso_to_epoch(text: str | None) -> float:
     return datetime.fromisoformat(text).timestamp()
 
 
+def _handed_over(given: dict[str, Any], cli: str | None) -> dict[str, Any]:
+    """The input of a run with the agent program `cli` in the place of the one it names."""
+    if not cli or given.get("cli") in (None, cli):
+        return given
+    return {**{key: value for key, value in given.items() if key not in ("cli", "cliModel")}, **agent_cli.named_in_run(cli)}
+
+
 class RunCtx:
     """The `RunContext` a node sees, plus what the gates need."""
 
@@ -170,6 +177,11 @@ class RunCtx:
     @property
     def records(self):
         return self.runtime.records
+
+    @property
+    def run_dir(self) -> Path:
+        """The folder of the whole run, shared by its steps and components."""
+        return Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id)
 
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
@@ -232,10 +244,7 @@ class RunCtx:
         return spec.skills if spec else (), tuple(every)
 
     def new_dir(self) -> Path:
-        base = (
-            Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id) / _safe_name(self.node_id or "_")
-            / _safe_name(self.component_id or "_")
-        )
+        base = self.run_dir / _safe_name(self.node_id or "_") / _safe_name(self.component_id or "_")
         base.mkdir(parents=True, exist_ok=True)
         number = 1 + max((int(p.name) for p in base.iterdir() if p.name.isdigit()), default=0)
         while True:
@@ -623,7 +632,8 @@ class WorkflowRuntime:
         run = self._need(run_id)
         defn = registry.known(run)
         node = defn.node(node_id) if defn else None
-        text = str(exc).strip() or type(exc).__name__
+        # Errors of the production code carry what a person should read apart from the technical detail, which is in the log.
+        text = (getattr(exc, "user_message", "") or str(exc)).strip() or type(exc).__name__
         if not isinstance(exc, Problem):  # a Problem says what to do and is shown whole, any other text can be a log
             text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text.splitlines()[0][:300])
         if not self._set(run_id, "failed", expect=["running"], error=text):
@@ -842,17 +852,36 @@ class WorkflowRuntime:
         policy: dict[str, Any] | None = None, locale: str | None = None,
     ) -> dict[str, Any]:
         defn = registry.get(workflow)
-        prepared = defn.prepare(self.store, dict(input)) if defn.prepare else dict(input)
+        given = {**defn.defaults, **input}
+        prepared = defn.prepare(self.store, given) if defn.prepare else given
         chosen = policy_rules.clean_policy(
             policy if policy is not None else policy_rules.default_policy(self.records, workflow), defn
         )
+        return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
+
+    def start_again(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
+        """A new run of what this one was started with. The input is checked again as a new one is: files, the item to
+        change and the project may be gone by now. `cli`: see `recover`."""
+        run = self._need(run_id)
+        if run["parent_run_id"]:
+            raise Problem(409, tr("只能重新开始整个运行"), code="WORKFLOW_RUN_BUSY")
+        defn, given = registry.get(run["workflow_id"]), _json_field(run, "input", {})
+        if not defn.takes_input_of(run["workflow_version"]):
+            raise Problem(409, tr("这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次"),
+                          code="WORKFLOW_VERSION_CHANGED")
+        given = _handed_over(given, cli)
+        prepared = defn.prepare(self.store, given) if defn.prepare else given
+        return self._begin(defn, prepared, policy_rules.clean_policy(_json_field(run, "policy", {}), defn),
+                           run["title"], projects.resolve_write_project(self.store, run["project_id"]), run.get("locale"))
+
+    def _begin(self, defn: Any, prepared: dict[str, Any], chosen: dict[str, Any], title: str, project_id: str | None, locale: str | None) -> dict[str, Any]:
         run_id = f"{defn.domain}-{int(time.time())}-{os.urandom(3).hex()}"
         now = time.time()
         self.records.create_run(
-            run_id=run_id, project_id=projects.resolve_write_project(self.store, project), workflow_id=defn.id,
+            run_id=run_id, project_id=project_id, workflow_id=defn.id,
             workflow_version=defn.version, domain=defn.domain, graph=defn.main,
-            title=title or defn.label, status="queued", root_run_id=run_id, policy=chosen, input=prepared,
-            locale=locale or current_locale(), created_at=now, updated_at=now,
+            title=title, status="queued", root_run_id=run_id, policy=chosen, input=prepared,
+            locale=locale, created_at=now, updated_at=now,
         )
         self._roots[run_id] = run_id
         self._emit(run_id, "run_status", {"status": "queued"})
@@ -881,11 +910,8 @@ class WorkflowRuntime:
                 graph = self._graph(run)
                 state = graph.get_state(self._config(run_id)).values
                 # In the run's context, so that a refusal can depend on its policy.
-                token = gates.set_context(RunCtx(self, run, threading.Event()))
-                try:
+                with gates.use_context(RunCtx(self, run, threading.Event())):
                     spec.validate_decision(answer, state)
-                finally:
-                    gates.reset_context(token)
         if not self.records.resolve_interrupt(interrupt_id, answer, channel):
             raise Problem(409, tr("这个确认已经处理过了"), code="WORKFLOW_INTERRUPT_RESOLVED")
         self._emit(
@@ -918,23 +944,24 @@ class WorkflowRuntime:
         defn = registry.of_run(run)
         node = defn.node(record.get("node_id") or "")
         graph = self._graph(run)
+        ctx = RunCtx(self, run, threading.Event())
+        ctx.node_id = record["node_id"]
         try:
-            with use_locale(run.get("locale")), projects.use_project(run.get("project_id")):
+            with use_locale(run.get("locale")), projects.use_project(run.get("project_id")), gates.use_context(ctx):
                 state = graph.get_state(self._config(run["run_id"])).values
                 decision = dict(node.judge(state)) if node and node.judge else {"action": "approve"}
             decision["interruptId"] = record["interrupt_id"]
-            self.resume(run["run_id"], decision, "autopilot")
-        except Problem as exc:
-            if exc.status != 409:
-                raise
+            try:
+                self.resume(run["run_id"], decision, "autopilot")
+            except Problem as exc:
+                if exc.status != 409:  # answered or stopped by a person meanwhile
+                    raise
         except Exception as exc:
+            # The question stays open for the person, who has to learn why.
             logger.exception("autopilot judge for %s failed", record["interrupt_id"])
-            self._emit(
-                run["run_id"],
-                "log",
-                {"text": f"autopilot judge failed for {record['interrupt_id']}: {str(exc)[:240]}"},
-                record.get("node_id"),
-            )
+            with use_locale(run.get("locale")):
+                ctx.doubt({"what": tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
+                                      reason=str(exc)[:240] or type(exc).__name__)})
 
     def _signal_stop(self, ids: set[str]) -> None:
         with self._lock:
@@ -962,9 +989,16 @@ class WorkflowRuntime:
         return target
 
     @_tree_control
-    def recover(self, run_id: str) -> dict[str, Any]:
+    def recover(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
+        """Goes on with a run that stopped. `cli` is the agent program selected now: a run that was started with another one
+        goes on with this one, so that a person can change it when the first could not do the work."""
         run = self._need(run_id)
         self._need_fit(run)
+        root = self._need(self._root(run_id))
+        given = _json_field(root, "input", {})
+        if run["status"] in RECOVERABLE and (changed := _handed_over(given, cli)) != given:
+            self.records.update_run(root["run_id"], input=changed)
+            self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=agent_cli.active_cli_label(self.store, cli))})
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.
         self._recover_tree(run, ("interrupted",) if run["status"] == "waiting_children" else RECOVERABLE)
         return self._need(run_id)
@@ -1207,6 +1241,8 @@ class WorkflowRuntime:
             "assetId": run.get("final_asset_id"), "error": run.get("error"), "createdAt": run["created_at"],
             "updatedAt": run["updated_at"], "mode": self._policy_of(root)["mode"],
             "recoverable": fits and status in RECOVERABLE,
+            # Of a paid one that is not open, opening it says whether it can.
+            "restartable": defn.takes_input_of(run["workflow_version"]) if defn else packs.name_of(run["workflow_id"]) is not None,
             "pending": len(self.records.pending_interrupts(root)),
             "passed": digest.get("passed") if digest else None,
         }

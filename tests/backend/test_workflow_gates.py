@@ -1,24 +1,32 @@
+"""One step of a workflow: what happens around its work, how it pauses for an answer, and when a run counts as finished."""
+
 from __future__ import annotations
 
+import ast
 import threading
-from typing import Any, Callable
+from operator import add
+from pathlib import Path
+from typing import Annotated, Any, Iterator, TypedDict
 
 import pytest
+from PIL import Image
 
-import workflow_fixture as fx
-from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+import core_daemon
+from core_daemon import media
+from core_daemon.store import Problem
 from core_daemon.workflow import gates, registry
+from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.runtime import RunCtx
 from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
-from typing import TypedDict
+from workflow_fixture import counter, rt, wait_for  # noqa: F401  (fixtures)
 
 
-class MiniState(TypedDict, total=False):
+class State(TypedDict, total=False):
+    log: Annotated[list[str], add]
     start: str
-    got: str
+    note: str
+    size: int
     tries: int
-    path: list[str]
-    flag: bool
 
 
 def request(title: str = "q", **extra: Any) -> dict:
@@ -26,98 +34,115 @@ def request(title: str = "q", **extra: Any) -> dict:
             "options": [{"action": "approve", "label": "ok"}], **extra}
 
 
-def define(rt, nodes: list[NodeSpec], *, entry: str, enter: Callable | None = None, enters: tuple[str, ...] = (),
-           every: set[str] | None = None):
-    defn = WorkflowDefinition(
-        id="mini.standard", domain="mini", label="Mini", graphs={"main": GraphSpec("main", MiniState, entry, nodes, enter=enter, enters=enters)},
-        stages=(StageSpec("s", "S"),), every_stops=frozenset(every or ()), key_stops=frozenset(every or ()),
-    )
-    registry.register(defn)
-    return defn
+class Mini:
+    """A workflow of a few steps; `ran` lists the steps in the order they did their work."""
+
+    def __init__(self, rt: Any) -> None:
+        self.rt, self.ran = rt, []
+
+    def step(self, name: str, **more: Any) -> NodeSpec:
+        def work(state):
+            self.ran.append(name)
+            return {"log": [name]}
+
+        return NodeSpec(name, name, "s", **{"fn": work, **more})
+
+    def define(self, *nodes: NodeSpec, stops: tuple[str, ...] = (), **graph: Any) -> None:
+        registry.register(WorkflowDefinition(
+            id="mini.standard", domain="mini", label="Mini",
+            graphs={"main": GraphSpec("main", State, nodes[0].id, list(nodes), **graph)},
+            stages=(StageSpec("s", "S"),), every_stops=frozenset(stops), key_stops=frozenset(stops)))
+        self.rt._graphs.clear()
+
+    def start(self, state: dict | None = None, **policy: Any) -> str:
+        return self.rt.start("mini.standard", state or {}, policy=policy or None)["run_id"]
+
+    def settled(self, run_id: str) -> str:
+        def look():
+            with self.rt._lock:
+                busy = run_id in self.rt._active
+            status = self.rt.records.run(run_id)["status"]
+            return status if not busy and status not in ("queued", "running") else None
+
+        return wait_for(look)
+
+    def question(self, run_id: str) -> dict:
+        assert self.settled(run_id) == "waiting_human"
+        return self.rt.records.pending_interrupts(run_id)[0]
+
+    def answer(self, run_id: str, **decision: Any) -> dict:
+        """Answer the open question, and return what it asked."""
+        asked = self.question(run_id)
+        self.rt.resume(run_id, {"action": "approve", "interruptId": asked["interrupt_id"], **decision}, "in_app")
+        return asked["payload"]
+
+    def state(self, run_id: str) -> dict:
+        return self.rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(self.rt._config(run_id)).values
+
+    def finished_context(self) -> RunCtx:
+        self.define(NodeSpec("only", "Only", "s"))
+        run_id = self.start(mode="auto", spendCap={"tokens": 5})
+        assert self.settled(run_id) == "completed"
+        return RunCtx(self.rt, self.rt.records.run(run_id), threading.Event())
 
 
-@pytest.fixture(autouse=True)
-def _forget_mini():
-    yield
+@pytest.fixture
+def mini(rt) -> Iterator[Mini]:
+    yield Mini(rt)
     registry.unregister("mini.standard")
 
 
-def pending(rt, run_id):
-    return rt.detail(run_id)["interrupts"]
+# ---------------------------------------------------------------- around the work of a step
 
 
-def test_context_outside_a_run_is_an_error():
-    with pytest.raises(RuntimeError):
-        gates.context()
+def test_a_step_repeats_until_its_judge_is_content_and_the_entry_can_be_chosen(rt, mini):
+    mini.define(
+        mini.step("work", fn=lambda s: {"log": ["work"], "tries": s.get("tries", 0) + 1}, review=lambda s: request(),
+                  judge=lambda s: {"action": "approve" if s["tries"] >= 3 else "revise"},
+                  apply=lambda s, decision: {"note": decision["action"]},
+                  route=lambda s: "done" if s["note"] == "approve" else "work", routes=("work", "done")),
+        mini.step("done"), mini.step("alt"),
+        enter=lambda s: "alt" if s.get("start") == "alt" else "work", enters=("alt",))
+    run_id, alt = mini.start(), mini.start({"start": "alt"})
+    assert mini.settled(run_id) == mini.settled(alt) == "completed"
+    assert mini.state(run_id)["log"] == ["work", "work", "work", "done"] and mini.state(alt)["log"] == ["alt"]
+    assert sum(e["kind"] == "node_done" for e in rt.events(run_id, 0, 1000)) == 4
 
 
-def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt):
-    def first(state):
-        decision = gates.ask_person(request("login", kind="manual_action"))
-        return {"got": decision.get("note", "")}
+@pytest.mark.parametrize("where", ["review", "judge", "apply"])
+def test_gate_exception_is_a_node_error_of_the_gate_node(rt, mini, where):
+    def broken(*args):
+        raise ValueError(f"{where} broke")
 
-    nodes = [
-        NodeSpec("first", "First", "s", by="ai", fn=first, next="second"),
-        NodeSpec("second", "Second", "s", by="ai", fn=lambda s: {"path": ["second"]}),
-    ]
-    define(rt, nodes, entry="first")
-    run_id = rt.start("mini.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})["run_id"]
-    wait_for(lambda: pending(rt, run_id))
-    login = pending(rt, run_id)[0]
-    assert login["kind"] == "manual_action"
-    rt.records.add_spend(run_id, run_id, "first", "tokens", 50)
-    rt.resume(run_id, {"action": "approve", "note": "logged in", "interruptId": login["interruptId"]}, "in_app")
-    wait_for(lambda: [r for r in pending(rt, run_id) if r["nodeId"] == "second"])
-    assert rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values["got"] == "logged in"
-    cap = pending(rt, run_id)[0]
-    assert cap["data"]["reason"] == "spend_cap"
-    rt.resume(run_id, {"action": "approve", "interruptId": cap["interruptId"]}, "in_app")
-    finish(rt, run_id)
+    gate = {"review": lambda s: request(), "judge": lambda s: {"action": "approve"}, where: broken}
+    mini.define(mini.step("n", **gate))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed" and f"{where} broke" in rt.records.run(run_id)["error"]
+    errors = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_error"]
+    assert [(e["nodeId"], e["payload"]["gate"]) for e in errors] == [("n", True)]
 
 
-@pytest.mark.parametrize("where", ["inner", "gate", "cap"])
-def test_a_question_answered_with_stop_is_asked_again_when_the_run_is_taken_up(rt, where):
-    done = []
-
-    def before(state):
-        done.append("before")
-        gates.context().spend("tokens", 50)
-        return {}
-
-    def work(state):
-        done.append("work")
-        if where == "inner":
-            return {"got": gates.ask_person(request("second", personOnly=True)).get("note", "")}
-        return {}
-
-    nodes = [NodeSpec("before", "Before", "s", fn=before, next="work"),
-             NodeSpec("work", "Work", "s", by="ai", fn=work, review=lambda s: request() if where == "gate" else None,
-                      apply=lambda s, d: {"got": d.get("note", "")} if where == "gate" else {})]
-    define(rt, nodes, entry="before", every={"work"})
-    policy = {"mode": "every", "spendCap": {"tokens": 5}} if where == "cap" else {"mode": "every"}
-    run_id = rt.start("mini.standard", {}, policy=policy)["run_id"]
-    seen = []
-    for action in ("abort", "abort", "approve"):
-        wait_for(lambda: pending(rt, run_id))
-        (question,) = pending(rt, run_id)
-        seen.append(question["interruptId"])
-        rt.resume(run_id, {"action": action, "note": "yes", "interruptId": question["interruptId"]}, "in_app")
-        if action == "abort":
-            finish(rt, run_id, "cancelled")
-            assert not pending(rt, run_id)
-            rt.recover(run_id)
-    finish(rt, run_id)
-    assert len(set(seen)) == 3 and done.count("before") == 1
-    got = rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values.get("got")
-    assert got == (None if where == "cap" else "yes")
+@pytest.mark.parametrize("where", ["fn", "apply"])
+def test_a_result_the_state_does_not_declare_is_an_error_not_lost(rt, mini, where):
+    mini.define(mini.step("n", **{where: lambda *args: {"undeclared": 1}}))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed" and "undeclared" in rt.records.run(run_id)["error"]
 
 
-def test_raise_cap_is_idempotent_for_the_same_decision(rt):
-    define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})
-    finish(rt, run["run_id"])
-    rt.records.add_spend(run["run_id"], run["run_id"], "only", "tokens", 5)
-    ctx = RunCtx(rt, rt.records.run(run["run_id"]), threading.Event())
+def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt, mini):
+    ctx = mini.finished_context()
+    calls: list[int] = []
+    assert ctx.once("k", lambda: calls.append(1) or "v") == "v"
+    assert ctx.once("k", lambda: calls.append(2) or "w") == "v" and calls == [1]
+    rt.records.once_begin(ctx.run_id, "half")
+    with pytest.raises(gates.Unsure):
+        ctx.once("half", lambda: calls.append(3))
+    assert calls == [1]
+
+
+def test_raise_cap_is_idempotent_for_the_same_decision(rt, mini):
+    ctx = mini.finished_context()
+    rt.records.add_spend(ctx.run_id, ctx.run_id, "only", "tokens", 5)
     ctx.raise_cap({"action": "approve"})
     first = ctx.policy()["spendCap"]["tokens"]
     ctx.raise_cap({"action": "approve"})
@@ -126,73 +151,262 @@ def test_raise_cap_is_idempotent_for_the_same_decision(rt):
     assert ctx.policy()["spendCap"]["tokens"] == first
 
 
-@pytest.mark.parametrize("where", ["review", "judge", "apply"])
-def test_gate_exception_is_a_node_error_of_the_gate_node(rt, where):
-    def broken(*args):
-        raise ValueError(f"{where} broke")
-
-    kwargs = {"review": lambda s: request(), "judge": lambda s: {"action": "approve"}, "apply": None}
-    kwargs[where] = broken
-    define(rt, [NodeSpec("n", "Node", "s", fn=lambda s: {}, **kwargs)], entry="n")
-    run_id = rt.start("mini.standard", {})["run_id"]
-    run = finish(rt, run_id, "failed")
-    assert f"{where} broke" in run["error"]
-    errors = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_error"]
-    assert [(e["nodeId"], e["payload"]["gate"]) for e in errors] == [("n", True)]
-
-
-def test_route_enter_judge_apply_and_rework_loop(rt):
-    runs: list[str] = []
-
-    def work(state):
-        runs.append("work")
-        return {"tries": state.get("tries", 0) + 1}
-
-    def judge(state):
-        return {"action": "approve" if state.get("tries", 0) >= 3 else "revise"}
-
-    def apply(state, decision):
-        return {"flag": decision["action"] == "approve"}
-
-    nodes = [
-        NodeSpec("work", "Work", "s", fn=work, review=lambda s: request(), judge=judge, apply=apply,
-                 route=lambda s: "done" if s.get("flag") else "work", routes=("work", "done")),
-        NodeSpec("done", "Done", "s", fn=lambda s: {"path": ["done"]}),
-        NodeSpec("alt", "Alt", "s", fn=lambda s: {"path": ["alt"]}),
-    ]
-    define(rt, nodes, entry="work", enter=lambda s: "alt" if s.get("start") == "alt" else "work", enters=("alt",))
-    run_id = rt.start("mini.standard", {})["run_id"]
-    finish(rt, run_id)
-    assert runs == ["work"] * 3
-    state = rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values
-    assert state["flag"] is True and state["path"] == ["done"]
-    alt = rt.start("mini.standard", {"start": "alt"})["run_id"]
-    finish(rt, alt)
-    assert rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(alt)).values["path"] == ["alt"]
-    judged = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_done"]
-    assert len(judged) == 4
-
-
-def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt):
-    define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini.standard", {})
-    finish(rt, run["run_id"])
-    ctx = RunCtx(rt, rt.records.run(run["run_id"]), threading.Event())
-    calls: list[int] = []
-    assert ctx.once("k", lambda: calls.append(1) or "v") == "v"
-    assert ctx.once("k", lambda: calls.append(2) or "w") == "v" and calls == [1]
-    rt.records.once_begin(run["run_id"], "half")
-    with pytest.raises(gates.Unsure):
-        ctx.once("half", lambda: calls.append(3))
-    assert calls == [1]
-
-
-def test_new_dir_is_versioned_and_windows_safe(rt):
-    define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini.standard", {})
-    finish(rt, run["run_id"])
-    ctx = RunCtx(rt, {**rt.records.run(run["run_id"]), "run_id": "a:b:c", "component_id": "x/y"}, threading.Event())
+def test_new_dir_is_versioned_and_windows_safe(rt, mini):
+    run = rt.records.run(mini.finished_context().run_id)
+    ctx = RunCtx(rt, {**run, "run_id": "a:b:c", "component_id": "x/y"}, threading.Event())
     ctx.node_id = "shape"
     first, second = ctx.new_dir(), ctx.new_dir()
     assert (first.name, second.name) == ("1", "2") and first.parent == second.parent
     assert ":" not in str(first.relative_to(rt.store.root)) and first.is_dir()
+
+
+# ---------------------------------------------------------------- pausing for an answer
+# LangGraph stops a step with an exception nobody may swallow, and runs the step again from its start once it is answered.
+
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+LETS_PASS = {"GraphBubbleUp", "GraphInterrupt"}
+
+
+def _imports(package: str, tree: ast.Module) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                up = package.split(".")
+                base = ".".join([*up[:len(up) - node.level + 1], *([node.module] if node.module else [])])
+            out.update({a.asname or a.name: f"{base}.{a.name}" for a in node.names})
+        elif isinstance(node, ast.Import):
+            out.update({a.asname: a.name for a in node.names if a.asname})
+    return out
+
+
+def swallowed_pauses(root: Path) -> tuple[set[str], list[str]]:
+    """The functions that can pause a step, and every `try` around a call of one that would stop the pause."""
+    functions: list[tuple[str, set[str]]] = []
+    tries: list[tuple[str, ast.Try, set[str]]] = []
+    for path in root.rglob("*.py"):
+        parts = (root.name, *path.relative_to(root).with_suffix("").parts)
+        package = ".".join(parts[:-1])
+        module = package if path.name == "__init__.py" else ".".join(parts)
+        nodes = list(ast.walk(tree := ast.parse(path.read_text(encoding="utf-8"))))
+        names = {**{n.name: f"{module}.{n.name}" for n in nodes if isinstance(n, FUNCTIONS)}, **_imports(package, tree)}
+
+        def called(*bodies: ast.AST) -> set[str]:
+            out = set()
+            for f in (c.func for body in bodies for c in ast.walk(body) if isinstance(c, ast.Call)):
+                if isinstance(f, ast.Name) and f.id in names:
+                    out.add(names[f.id])
+                elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in names:
+                    out.add(f"{names[f.value.id]}.{f.attr}")
+            return out
+
+        functions += [(f"{module}.{n.name}", called(n)) for n in nodes if isinstance(n, FUNCTIONS)]
+        tries += [(str(path.relative_to(root)), n, called(*n.body)) for n in nodes if isinstance(n, ast.Try)]
+
+    pausing, before = {"langgraph.types.interrupt"}, 0
+    while len(pausing) != before:
+        before = len(pausing)
+        pausing |= {name for name, calls in functions if calls & pausing}
+
+    bad = []
+    for file, node, calls in tries:
+        for handler in node.handlers if calls & pausing else ():
+            caught = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(handler.type)
+                      if isinstance(n, (ast.Name, ast.Attribute))} if handler.type else {"BaseException"}
+            passes_on = len(handler.body) == 1 and isinstance(handler.body[0], ast.Raise) and handler.body[0].exc is None
+            if caught & LETS_PASS and passes_on:
+                break
+            if caught & {"Exception", "BaseException", *LETS_PASS}:
+                bad.append(f"{file}:{handler.lineno}")
+    return pausing, bad
+
+
+def test_no_step_catches_the_exception_a_pause_is_made_of():
+    pausing, bad = swallowed_pauses(Path(core_daemon.__file__).parent)
+    # The search follows the calls: it knows the helpers and the steps that ask through them.
+    assert {"core_daemon.workflow.gates.ask_person", "core_daemon.workflow.model3d.build.ready"} <= pausing
+    assert bad == []
+
+
+@pytest.mark.parametrize("handler, caught", [
+    pytest.param("except Exception:\n        return {}", True, id="swallowed"),
+    pytest.param("except GraphBubbleUp:\n        raise\n    except Exception:\n        return {}", False, id="passed-on"),
+])
+def test_the_search_finds_a_swallowed_pause(tmp_path, handler, caught):
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "ask.py").write_text("from langgraph.types import interrupt\ndef ask():\n    return interrupt(1)\n")
+    (package / "step.py").write_text(f"from . import ask\ndef step(state):\n    try:\n        return ask.ask()\n    {handler}\n")
+    assert bool(swallowed_pauses(package)[1]) is caught
+
+
+def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt, mini):
+    mini.define(
+        mini.step("first", by="ai", fn=lambda s: {"note": gates.ask_person(request("login", kind="manual_action"))["note"]},
+                  next="second"),
+        mini.step("second", by="ai"))
+    run_id = mini.start(mode="auto", spendCap={"tokens": 5})
+    assert mini.question(run_id)["payload"]["kind"] == "manual_action"
+    rt.records.add_spend(run_id, run_id, "first", "tokens", 50)
+    mini.answer(run_id, note="logged in")
+    assert mini.question(run_id)["node_id"] == "second" and mini.state(run_id)["note"] == "logged in"
+    assert mini.answer(run_id)["data"]["reason"] == "spend_cap"
+    assert mini.settled(run_id) == "completed"
+
+
+def test_an_answered_question_is_not_replaced_by_what_became_possible_meanwhile(mini, monkeypatch, tmp_path):
+    """The person was asked for a picture because no image channel was set up. One that is set up before they answer must
+    neither draw a picture nor win over the one they gave."""
+    routes = ["default"]
+
+    def ask(state):
+        return {"size": Image.open(plan._concept_for_text(gates.context(), {"prompt": "a chair"}, tmp_path)).size[0]}
+
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    monkeypatch.setattr(media, "image", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))
+    given = tmp_path / "mine.png"
+    Image.new("RGB", (8, 8), (1, 2, 3)).save(given)
+    mini.define(mini.step("ask", fn=ask))
+    run_id = mini.start(mode="every")
+    mini.question(run_id)
+    routes[0] = "image_channel"
+    mini.answer(run_id, formValues={"conceptPath": str(given)})
+    assert mini.settled(run_id) == "completed"
+    assert mini.state(run_id)["size"] == 8
+
+
+def test_answering_is_only_true_for_the_execution_that_asked(rt, mini):
+    seen = []
+
+    def ask(state):
+        seen.append(gates.answering())
+        gates.ask_person(request())
+        return {"tries": len(seen)}
+
+    mini.define(mini.step("ask", fn=ask))
+    run_id = mini.start()
+    mini.answer(run_id)
+    assert mini.settled(run_id) == "completed" and seen == [False, True]
+    rt.rollback(run_id, node_id="ask")
+    mini.question(run_id)
+    assert seen == [False, True, False]
+
+
+def test_an_answer_is_not_given_twice_when_the_step_fails_after_it(rt, mini):
+    broken = [True]
+
+    def work(state):
+        first = gates.ask_person(request("first", kind="manual_action"))
+        if broken[0]:
+            raise RuntimeError("provider down")
+        second = gates.ask_person(request("second", kind="manual_action"))
+        return {"log": [first["note"], second["note"]]}
+
+    mini.define(mini.step("ask", fn=work))
+    run_id = mini.start()
+    assert mini.answer(run_id, note="yes to the first")["title"] == "first"
+    assert mini.settled(run_id) == "failed"
+    broken[0] = False
+    rt.recover(run_id)
+    assert mini.answer(run_id, note="yes to the second")["title"] == "second"
+    assert mini.settled(run_id) == "completed"
+    assert mini.state(run_id)["log"] == ["yes to the first", "yes to the second"]
+
+
+@pytest.mark.parametrize("where", ["inner", "gate", "cap"])
+def test_a_question_answered_with_stop_is_asked_again_when_the_run_is_taken_up(rt, mini, where):
+    def before(state):
+        mini.ran.append("before")
+        gates.context().spend("tokens", 50)
+        return {}
+
+    def work(state):
+        mini.ran.append("work")
+        return {"note": gates.ask_person(request("second", personOnly=True)).get("note", "")} if where == "inner" else {}
+
+    mini.define(
+        mini.step("before", fn=before, next="work"),
+        mini.step("work", by="ai", fn=work, review=lambda s: request() if where == "gate" else None,
+                  apply=lambda s, d: {"note": d.get("note", "")} if where == "gate" else {}),
+        stops=("work",))
+    run_id = mini.start(mode="every", **({"spendCap": {"tokens": 5}} if where == "cap" else {}))
+    seen = []
+    for action in ("abort", "abort", "approve"):
+        seen.append(mini.question(run_id)["interrupt_id"])
+        mini.answer(run_id, action=action, note="yes")
+        if action == "abort":
+            assert mini.settled(run_id) == "cancelled" and not rt.records.pending_interrupts(run_id)
+            rt.recover(run_id)
+    assert mini.settled(run_id) == "completed"
+    assert len(set(seen)) == 3 and mini.ran.count("before") == 1
+    assert mini.state(run_id).get("note") == (None if where == "cap" else "yes")
+
+
+def test_an_answer_the_state_does_not_allow_is_refused_and_the_question_stays_open(rt, mini):
+    def check(decision, state):
+        if decision.get("note") not in state["log"]:
+            raise Problem(422, "unknown item", code="BAD_ITEM")
+
+    mini.define(mini.step("one", review=lambda s: request(), validate_decision=check, next="two"), mini.step("two"), stops=("one",))
+    run_id = mini.start(mode="every")
+    with pytest.raises(Problem):
+        mini.answer(run_id, note="nine")
+    assert rt.records.pending_interrupts(run_id) and rt.records.run(run_id)["status"] == "waiting_human"
+    mini.answer(run_id, note="one")
+    assert mini.settled(run_id) == "completed" and mini.ran == ["one", "two"]
+
+
+# ---------------------------------------------------------------- a run is only finished when its last step ran
+
+
+@pytest.mark.parametrize("stopped_at", ["one", "two"])
+def test_a_run_stopped_while_a_step_finishes_goes_on_with_the_next_step(rt, mini, stopped_at):
+    inside, go = threading.Event(), threading.Event()
+
+    def slow(state):
+        mini.ran.append(stopped_at)
+        inside.set()
+        assert go.wait(10)
+        return {"log": [stopped_at]}
+
+    order = ["one", "two", "three"]
+    mini.define(*(mini.step(name, next=after, **({"fn": slow} if name == stopped_at else {}))
+                  for name, after in zip(order, ["two", "three", None])))
+    run_id = mini.start()
+    assert inside.wait(10)
+    rt.cancel(run_id)
+    go.set()
+    assert mini.settled(run_id) == "cancelled"
+    rt.recover(run_id)
+    assert mini.settled(run_id) == "completed" and mini.ran == order
+
+
+def test_a_failing_route_is_never_taken_for_the_end(rt, mini):
+    broken = [True]
+
+    def route(state):
+        if broken[0]:
+            raise OSError("unreadable")
+        return "two"
+
+    mini.define(mini.step("one", apply=lambda s, d: {"note": "saved"}, route=route, routes=("two",)), mini.step("two"))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed"
+    broken[0] = False
+    rt.recover(run_id)
+    assert mini.settled(run_id) == "failed"
+    assert "one" in rt.records.run(run_id)["error"] and mini.ran == ["one"]
+    rt.rollback(run_id, node_id="one")
+    assert mini.settled(run_id) == "completed" and mini.ran == ["one", "one", "two"]
+
+
+def test_a_run_waiting_at_a_step_that_no_longer_exists_says_so(rt, mini):
+    mini.define(mini.step("one", next="look"), mini.step("look", review=lambda s: request(), next="bake"), mini.step("bake"),
+                stops=("look",))
+    run_id = mini.start(mode="every")
+    mini.question(run_id)
+    mini.define(mini.step("one", next="scene"), mini.step("scene", next="bake"), mini.step("bake"))
+    mini.answer(run_id)
+    assert mini.settled(run_id) == "failed"
+    assert "look" in rt.records.run(run_id)["error"] and "bake" not in mini.ran

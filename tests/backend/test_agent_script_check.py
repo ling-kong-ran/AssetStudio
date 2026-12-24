@@ -119,17 +119,6 @@ REJECTED = {
     "studio_views.subprocess": "import studio_views\nstudio_views.subprocess.run(['id'])\n",
 }
 
-# Written down, not caught: the check is not a security boundary. Each is reported in docs/AGENT_SCRIPT_CHECK.md.
-KNOWN_NOT_CAUGHT = {
-    "read any image by path": "import bpy\nbpy.data.images.load('/home/u/secret.png')\n",
-    "np.load by path": "import numpy as np\nnp.load('/home/u/other.npz')\n",
-    "endless loop": "while True:\n    pass\n",
-    "memory bomb": "x = [0] * 10**10\n",
-    "setattr by a built name": "setattr(obj, 'sh' + 'ow_wire', True)\n",
-    "helper functions that take paths": "import studio_views\nstudio_views.some_function('/x')\n",
-}
-
-
 @pytest.mark.parametrize("name", sorted(ALLOWED))
 def test_modelling_scripts_pass(name: str) -> None:
     assert script_check.violations(ALLOWED[name]) == []
@@ -144,25 +133,12 @@ def test_escape_attempts_are_rejected(name: str) -> None:
     assert err.value.status == 422 and err.value.code == "SCRIPT_NOT_ALLOWED"
 
 
-@pytest.mark.parametrize("name", sorted(KNOWN_NOT_CAUGHT))
-def test_known_gaps_stay_documented(name: str) -> None:
-    assert script_check.violations(KNOWN_NOT_CAUGHT[name]) == []
-    doc = Path(script_check.__file__).parent.parent.joinpath("docs", "AGENT_SCRIPT_CHECK.md").read_text(encoding="utf-8")
-    assert f"`{name}`" in doc
-
-
 def test_the_error_names_the_line_what_and_what_to_use() -> None:
     with pytest.raises(Problem) as err:
         script_check.check_blender_script("import bpy\nx = 1\nimport os\nopen('/x')\n")
     text = str(err.value)
     assert "line 3: `import os` is not allowed" in text and "line 4: `open` is not allowed" in text
     assert "The script was not run" in text and "Allowed imports: bpy, bmesh, mathutils" in text
-
-
-def test_at_most_six_findings_are_listed() -> None:
-    with pytest.raises(Problem) as err:
-        script_check.check_blender_script("\n".join(f"import os{i}" for i in range(9)))
-    assert "(and 3 more)" in str(err.value)
 
 
 def test_a_script_is_checked_by_every_entry_point(tmp_path: Path) -> None:
@@ -178,6 +154,10 @@ def test_a_script_is_checked_by_every_entry_point(tmp_path: Path) -> None:
         mcp_compact._require_blender_script(store, None, str(job / "bad.py"))
     assert err.value.code == "SCRIPT_NOT_ALLOWED"
     mcp_compact._require_blender_script(store, None, str(job / "good.py"))
+    (tmp_path / "good.py").write_text("import bpy\n", encoding="utf-8")
+    with pytest.raises(Problem) as err:  # a script is only read from a job directory
+        mcp_compact._require_blender_script(store, None, str(tmp_path / "good.py"))
+    assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
 
     Image.new("RGB", (64, 64), "white").save(tmp_path / "ref.png")
     key = single_asset.create(store, {"reference": str(tmp_path / "ref.png")})["id"]

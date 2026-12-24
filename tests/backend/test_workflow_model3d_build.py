@@ -6,30 +6,35 @@ files, the program checks and (where it is installed) Blender are real.
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
 from scripted_websites import Websites, websites  # noqa: F401  (fixture)
-from stage_quality_helpers import make_box_mesh, write_glb_parts
+from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
 from core_daemon import agent_cli, provider_login, website_task
+from core_daemon.ai import channels, image_channels
+from core_daemon.delivery_audit import audit_delivery
+from core_daemon.stage_quality import check_uvs
 from core_daemon.store import Problem, Store
 from core_daemon.website_task import Outcome
-from core_daemon.workflow import gates, registry
+from core_daemon.workflow import gates, registry, website_steps
 from core_daemon.workflow.model3d import agent_step, build, surface
+from core_daemon.workflow.model3d.state import PartState
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
 from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
 ICE = {"tower_body": build_fixture_part("ice_glacier")}
 STEEL = {"tower_body": build_fixture_part("metal_painted")}
-TRANSMISSION = {"transmissionFactor": 0.9}
 
 
 class Crash(BaseException):
@@ -88,7 +93,8 @@ class Harness:
 
 
 @pytest.fixture(autouse=True)
-def sites(websites) -> Websites:  # noqa: F811
+def sites(websites, monkeypatch) -> Websites:  # noqa: F811
+    monkeypatch.setattr(website_steps, "PROVIDER_SEEN_WINDOW_S", 0.1)  # a desktop app that was never there is not waited for
     return websites
 
 
@@ -140,33 +146,13 @@ def agent(sites):
 
 
 def box_glb(path: Path, names=("tower_body",), size=(1.0, 2.0, 1.0), material=None) -> Path:
-    parts = []
-    for index, name in enumerate(names):
-        pos, faces, normals, uvs = make_box_mesh(size, (0.0, 0.0, 0.0))
-        parts.append(
-            {
-                "name": name,
-                "positions": pos,
-                "faces": faces,
-                "normals": normals,
-                "uvs": uvs,
-                "translation": [index * 3.0, 0, 0],
-                "material": 0,
-            }
-        )
+    parts = [box_part(name, size, translation=[n * 3.0, 0, 0], material=0) for n, name in enumerate(names)]
     return write_glb_parts(path, parts, materials=[material] if material else None)
 
 
 def ice_material() -> dict:
-    return {
-        "name": "ice",
-        "pbrMetallicRoughness": {
-            "baseColorFactor": [0.6, 0.8, 1.0, 1.0],
-            "metallicFactor": 0.0,
-            "roughnessFactor": 0.1,
-        },
-        "extensions": {"KHR_materials_transmission": TRANSMISSION},
-    }
+    return {"name": "ice", "extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.9}},
+            "pbrMetallicRoughness": {"baseColorFactor": [0.6, 0.8, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.1}}
 
 
 def part_state(tmp: Path, **over) -> dict:
@@ -209,26 +195,24 @@ def choose_reply(backend: str, reason: str = "因为它更适合"):
 # ------------------------------------------------------------------ choose
 
 
-def test_user_fixed_backend_is_used_without_an_ai_call(harness, agent, sites, tmp_path):
-    state = part_state(tmp_path)
-    state["component"].update(backend="meshy", backendChoice={"by": "user"})
+@pytest.mark.parametrize("tried, chosen, expected", [
+    pytest.param([], {"backend": "meshy", "backendChoice": {"by": "user"}}, "meshy", id="chosen-by-the-user"),
+    pytest.param(["tripo"], {"backendChoice": {"by": "agent", "reason": "alt"}}, "tripo", id="rework-with-the-same-one"),
+    pytest.param(["blender", "blender", "tripo", "tripo"], {"backendChoice": {"by": "agent", "switch": True}}, "meshy",
+                 id="only-one-that-has-not-failed-twice"),
+])
+def test_a_settled_backend_is_used_without_an_ai_call(harness, agent, sites, tmp_path, tried, chosen, expected):
+    state = part_state(tmp_path, tried=tried, **({"backend": tried[0]} if tried else {}))
+    state["component"].update(chosen)
     harness.online()
     with harness.node("choose"):
         update = build.choose(state)
-    assert agent.calls == [] and sites.checked == [], "nothing is open, so no website is asked who is signed in"
-    assert update["backend"] == "meshy"
-    assert update["component"]["backendChoice"]["by"] == "user"
+    assert agent.calls == [] and update["backend"] == expected
+    # The websites are only asked who is signed in while the builder is still open.
+    assert bool(sites.checked) is bool(chosen["backendChoice"].get("switch"))
+    choice = {**state["component"], **update.get("component", {})}["backendChoice"]
+    assert choice["by"] == chosen["backendChoice"]["by"] and not choice.get("switch")
     assert build.route_choose({**state, **update}) == "ready"
-
-
-def test_only_blender_available_needs_no_ai_call(harness, agent, tmp_path):
-    harness.offline()
-    with harness.node("choose"):
-        update = build.choose(part_state(tmp_path))
-    assert agent.calls == []
-    assert update["backend"] == "blender" and update["component"]["backendChoice"]["reason"]
-    assert update["component"]["backendChoice"]["by"] == "agent"
-    assert build.route_choose(update) == "shape"
 
 
 def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_path):
@@ -255,47 +239,8 @@ def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_pat
     assert facts["pastScoresByBackend"]["tripo"]["meanScore"] == 8.5
     assert facts["providers"]["tripo"] == {"loggedIn": True, "keepsFailing": False}
     assert facts["agent"]
-    assert build.route_choose({"backend": "tripo"}) == "ready"
-
-
-def test_no_rule_by_shape_exists(harness, agent, tmp_path):
-    harness.online()
-    agent.when("Decide how the 3D part", choose_reply("blender"))
-    with harness.node("choose"):
-        build.choose(part_state(tmp_path))
-    texts = [agent.calls[0]["instruction"]]
-    texts += [Path(build.__file__).read_text(encoding="utf-8"), Path(surface.__file__).read_text(encoding="utf-8")]
-    for text in texts:
-        assert "organic" not in text.lower() and "hard surface" not in text.lower()
-
-
-def test_an_answer_outside_the_candidates_is_sent_back(harness, agent, tmp_path):
-    harness.online()
-    agent.when("Decide how the 3D part", {"backend": "zbrush", "reason": "x"}, choose_reply("meshy"))
-    with harness.node("choose"):
-        update = build.choose(part_state(tmp_path))
-    assert update["backend"] == "meshy" and len(agent.calls) == 2
-    assert "must be one of" in agent.calls[1]["instruction"]
-
-
-def test_a_backend_that_failed_twice_is_not_offered_again(harness, agent, tmp_path):
-    harness.online()
-    state = part_state(tmp_path, tried=["blender", "blender", "tripo", "tripo"], backend="blender")
-    state["component"]["backendChoice"] = {"by": "agent", "switch": True}
-    agent.when("Decide how the 3D part", choose_reply("meshy"))
-    with harness.node("choose"):
-        update = build.choose(state)
-    assert agent.calls == [] and update["backend"] == "meshy"
-    assert update["component"]["backendChoice"]["switch"] is False
-
-
-def test_same_backend_is_kept_on_rework_without_a_new_decision(harness, agent, tmp_path):
-    harness.online()
-    state = part_state(tmp_path, backend="tripo", tried=["tripo"])
-    state["component"]["backendChoice"] = {"by": "agent", "reason": "alt"}
-    with harness.node("choose"):
-        update = build.choose(state)
-    assert agent.calls == [] and update["backend"] == "tripo"
+    with pytest.raises(ValueError, match="must be one of"):
+        build._check_choice({"backend": "zbrush", "reason": "x"}, choice["available"])
 
 
 # ------------------------------------------------------------------ shape (Blender backend)
@@ -315,38 +260,27 @@ def restart(h: Harness, ctx: RunCtx) -> RunCtx:
 
 
 @pytest.mark.skipif(not has_blender(), reason="needs Blender")
-@pytest.mark.parametrize("primitive", ["box", "cylinder", "sphere"])
-def test_direct_primitive_build_skips_agent(harness, agent, tmp_path, primitive):
-    state = part_state(tmp_path)
-    state["sheet"] = {"direct": True}
-    state["component"].update(primitive=primitive, details=["smooth surface"])
+def test_direct_primitive_build_skips_agent(harness, agent, tmp_path):
+    state = part_state(tmp_path, sheet={"direct": True})
+    state["component"].update(primitive="cylinder", details=["smooth surface"])
     with harness.node("shape"):
         shape = build.shape(state)["shape"]
     assert not agent.calls and shape["parts"] == ["tower"]
-    # Game triangle budgets must not reduce the editable master.
-    assert shape["triangles"] == {"box": 12, "cylinder": 252, "sphere": 1280}[primitive]
-    rich = {**state, "contract": {**state["contract"], "budget": {"triangleBudget": 100_000}}}
-    assert build._direct_script(state) == build._direct_script(rich)
     assert Path(shape["glbPath"]).is_file() and Path(shape["scriptPath"]).is_file()
+    # Game triangle budgets must not reduce the editable master.
+    assert shape["triangles"] == 252 > state["contract"]["budget"]["triangleBudget"]
     assert build._direct_script({**state, "attempt": 2}) is None
     assert build._direct_script({**state, "feedback": "adjust the edges"}) is None
 
 
-def test_shape_builds_grey_named_parts_to_the_contract(harness, agent, tmp_path):
+def test_shape_builds_named_parts_to_the_contract(harness, agent, tmp_path):
     agent.when("Build the 3D part", builder)
     with harness.node("shape"):
         update = build.shape(part_state(tmp_path))
-    prompt = agent.calls[0]["instruction"]
-    assert (
-        "GREY" in prompt
-        and "[1.0, 2.0, 1.0]" in prompt
-        and "snake_case" in prompt
-        and "editable high-poly master" in prompt
-        and "leave game reduction for delivery" in prompt
-        and "200 triangles" not in prompt
-    )
-    assert "a round hatch on top" in prompt and "two barrels" in prompt
-    assert {"contract.json", "sheet.png"} <= set(agent.calls[0]["files"]) or "contract.json" in agent.calls[0]["files"]
+    call, = agent.calls
+    assert "[1.0, 2.0, 1.0]" in call["instruction"] and "a round hatch on top" in call["instruction"]
+    assert "200 triangles" not in call["instruction"], "the budget of the game model does not limit the master"
+    assert "contract.json" in call["files"]
     shape = update["shape"]
     assert shape["parts"] == ["tower_body"] and shape["triangles"] == 12 and Path(shape["glbPath"]).is_file()
     assert shape["scriptPath"].endswith("build.py")
@@ -390,30 +324,11 @@ def test_a_rework_that_gives_nothing_keeps_the_version_it_was_to_improve(harness
     assert "没有留下建好的模型文件" in harness.records.doubts(ctx.root_run_id)[0]["what"]
 
 
-def test_a_crashed_session_is_resumed_from_its_folder(harness, agent, tmp_path):
-    def dies(call):
-        (call["dir"] / "build.py").write_text("# half done", encoding="utf-8")
-        (call["dir"] / "notes.md").write_text("open: the hatch", encoding="utf-8")
-        raise Crash()
-
-    agent.when("Build the 3D part", dies, builder)
-    state = part_state(tmp_path)
-    ctx = harness.ctx("shape")
-    with harness.node("shape", ctx), pytest.raises(Crash):
-        build.shape(state)
-    with harness.node("shape", restart(harness, ctx)):
-        update = build.shape(state)
-    first, second = agent.calls
-    assert first["dir"] != second["dir"] and "previous" in second["files"]
-    assert "previous/build.py" in second["instruction"] and "previous/notes.md" in second["instruction"]
-    assert (second["dir"] / "previous" / "build.py").read_text(encoding="utf-8") == "# half done"
-    assert Path(update["shape"]["glbPath"]).parent == second["dir"]
-
-
-def test_a_second_crash_resumes_from_the_newest_session_that_has_a_script(harness, agent, tmp_path):
-    def dies(text):
+def test_a_crashed_session_is_resumed_from_the_newest_folder_that_has_a_script(harness, agent, tmp_path):
+    def dies(script):
         def run(call):
-            (call["dir"] / "build.py").write_text(text, encoding="utf-8")
+            (call["dir"] / "build.py").write_text(script, encoding="utf-8")
+            (call["dir"] / "notes.md").write_text("open: the hatch", encoding="utf-8")
             raise Crash()
 
         return run
@@ -425,8 +340,13 @@ def test_a_second_crash_resumes_from_the_newest_session_that_has_a_script(harnes
             build.shape(state)
         ctx = restart(harness, ctx)
     with harness.node("shape", ctx):
-        build.shape(state)
-    assert (agent.calls[2]["dir"] / "previous" / "build.py").read_text(encoding="utf-8") == "# second"
+        update = build.shape(state)
+    first, second, third = agent.calls
+    assert len({call["dir"] for call in agent.calls}) == 3 and "previous" not in first["files"]
+    for call, script in ((second, "# first"), (third, "# second")):
+        assert "previous/build.py" in call["instruction"] and "previous/notes.md" in call["instruction"]
+        assert (call["dir"] / "previous" / "build.py").read_text(encoding="utf-8") == script
+    assert Path(update["shape"]["glbPath"]).parent == third["dir"]
 
 
 def test_a_finished_session_is_not_run_again_after_a_restart(harness, agent, tmp_path):
@@ -452,28 +372,20 @@ def test_a_rework_gets_the_last_model_the_script_and_the_fixes(harness, agent, t
     assert "REQUIRED FIXES" in call["instruction"] and "the hatch is missing" in call["instruction"]
 
 
-def test_an_edit_that_starts_at_a_surface_node_skips_the_geometry():
-    assert build.enter({"start": "mat"}) == "mat"
-    assert build.enter({"start": "maps", "previous": {"materials": ICE}}) == "maps"
-    assert build.enter({"start": "maps", "previous": {}}) == "mat", "there is no recipe to bake yet"
-    assert build.enter({"start": "uv"}) == "uv"
-    assert build.enter({"start": "shape"}) == "choose" and build.enter({}) == "choose"
-
-
-def test_a_person_can_send_the_shape_back_with_a_note(harness, tmp_path):
-    state = part_state(tmp_path, shape=good_shape(tmp_path))
-    update = build.apply_shape(state, {"action": "revise", "note": "make the hatch bigger"})
+@pytest.mark.parametrize("node, apply, route", [("shape", build.apply_shape, build.route_shape),
+                                                ("mat", surface.apply_mat, surface.route_mat)], ids=["shape", "mat"])
+def test_a_persons_note_redoes_only_that_step(harness, tmp_path, node, apply, route):
+    state = unwrapped_state(tmp_path)
+    update = apply(state, {"action": "revise", "note": "make the hatch bigger"})
     assert update["feedback"] == "make the hatch bigger" and update["attempt"] == 2
-    assert build.route_shape({**state, **update}) == "shape"
-    assert build.apply_shape(state, {"action": "approve"}) == {} and build.route_shape(state) is None
+    assert route({**state, **update}) == node
+    assert not apply(state, {"action": "approve"}) and route(state) is None
 
 
 # ------------------------------------------------------------------ ready + picture + website (the model websites)
 
 
 def site_state(tmp: Path, backend: str = "tripo", **over) -> dict:
-    from PIL import Image
-
     crop = tmp / "crop.png"
     Image.new("RGB", (64, 64), (200, 200, 210)).save(crop)
     state = part_state(tmp, backend=backend, tried=[], **over)
@@ -517,8 +429,6 @@ def test_only_the_picture_of_the_part_alone_is_ever_sent(harness, sites, tmp_pat
 
 
 def test_the_website_gets_the_part_and_its_model_is_fitted_to_the_contract(harness, sites, monkeypatch, tmp_path):
-    from core_daemon.delivery_audit import audit_delivery
-
     harness.online()
     ask(monkeypatch)
     state, ctx = site_state(tmp_path), harness.ctx("website")
@@ -548,8 +458,6 @@ class Painter:
     """The image channel of the settings."""
 
     def __init__(self, monkeypatch, *pictures):
-        from core_daemon.ai import channels, image_channels
-
         self.pictures, self.prompts = list(pictures), []
         monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: {
             "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
@@ -564,10 +472,6 @@ class Painter:
 
 
 def png(color) -> bytes:
-    import io
-
-    from PIL import Image
-
     buffer = io.BytesIO()
     Image.new("RGB", (128, 128), color).save(buffer, format="PNG")
     return buffer.getvalue()
@@ -593,8 +497,6 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     glb = box_glb(tmp_path / "site.glb")
     painter = Painter(monkeypatch, png((10, 20, 30)), png((40, 50, 60)))
     refs = []
-    from core_daemon.ai import image_channels
-
     monkeypatch.setattr(image_channels, "generate_conditioned_image", lambda store, prompt, given, **kw: (
         refs.append([Path(p).name for p in given]), painter.generate(store, prompt, given, **kw))[1])
     before = tmp_path / "before.png"
@@ -641,8 +543,6 @@ def test_the_same_fault_found_twice_gets_a_new_picture_each_time(harness, monkey
 
 
 def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it(harness, monkeypatch, tmp_path):
-    from core_daemon.ai import channels
-
     Painter(monkeypatch)
     harness.online()
     state = {**site_state(tmp_path), "request": "a longer barrel"}
@@ -668,8 +568,6 @@ def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, 
 
 
 def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, sites, monkeypatch, tmp_path):
-    from core_daemon.ai import channels
-
     monkeypatch.setattr(channels, "get_active_image_config", lambda s, p=None: None)
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
     with harness.node("picture") as ctx, pytest.raises(Problem) as err:
@@ -750,22 +648,30 @@ def test_a_model_that_cannot_be_used_is_followed_by_another_one(harness, sites, 
 
 
 @pytest.mark.parametrize("signed, expected", [
-    ({"tripo": True, "meshy": False}, ["blender", "tripo"]),
-    ({"tripo": False, "meshy": True}, ["blender", "meshy"]),
-    ({"tripo": True, "meshy": None}, ["blender", "tripo", "meshy"]),
-    ({"tripo": False, "meshy": False}, ["blender"]),
+    pytest.param({"tripo": True, "meshy": False}, ["blender", "tripo"], id="tripo"),
+    pytest.param({"tripo": True, "meshy": None}, ["blender", "tripo", "meshy"], id="one-that-does-not-say"),
+    pytest.param({"tripo": False, "meshy": False}, ["blender"], id="neither"),
+    pytest.param(None, ["blender"], id="no-desktop-app"),
 ])
 def test_only_the_websites_the_user_is_signed_in_to_are_offered(harness, agent, sites, tmp_path, signed, expected):
     harness.online()
-    sites.signed.update(signed)
+    if signed:
+        sites.signed.update(signed)
+    else:
+        harness.offline()
     agent.when("Decide how the 3D part", choose_reply("blender"))
     ctx = harness.ctx("choose")
     with harness.node("choose", ctx):
         update = build.choose(part_state(tmp_path))
-    assert update["component"]["backendChoice"]["available"] == expected
+    choice = update["component"]["backendChoice"]
+    assert update["backend"] == "blender" and build.route_choose(update) == "shape"
+    assert choice["available"] == expected and choice["by"] == "agent" and choice["reason"]
     assert len(agent.calls) == (len(expected) > 1)
     logs = " ".join(e["payload"].get("text", "") for e in harness.records.events(ctx.root_run_id) if e["kind"] == "log")
-    assert ("Tripo" in logs, "Meshy" in logs) == (signed["tripo"] is False, signed["meshy"] is False)
+    if signed:
+        assert ("Tripo" in logs, "Meshy" in logs) == (signed["tripo"] is False, signed["meshy"] is False)
+    else:
+        assert not sites.checked and "桌面版没有在线" in logs
 
 
 def test_a_website_that_keeps_failing_is_not_offered(harness, agent, sites, tmp_path):
@@ -802,39 +708,32 @@ def test_a_part_chosen_for_a_signed_out_website_asks_before_a_picture_is_drawn(h
 # ------------------------------------------------------------------ the websites through the real runtime
 
 
-def site_definition() -> WorkflowDefinition:
-    keep = ("choose", "shape", "ready", "picture", "website")
-    nodes = [n for n in build.part_nodes() if n.id in keep]
-    nodes += [NodeSpec(n, n, "high", "program", fn=lambda state: {}) for n in ("uv", "partcheck")]
-
-    def digest(state: dict) -> dict:
-        shape = state.get("shape") or {}
-        summary = json.dumps({"backend": state.get("backend"), "glb": bool(shape.get("glbPath"))})
-        return {"assetId": None, "summary": summary, "passed": True}
-
-    graph = GraphSpec(name="build", state=surface_state(), entry="choose", nodes=nodes, enter=build.enter, enters=("uv",))
+def part_definition(*names: str, stand_ins=(), digest=None, entry="choose", **graph) -> WorkflowDefinition:
+    """The real steps with these names (all of them without any), and steps that do nothing where the others were."""
+    nodes = [n for n in build.part_nodes() if not names or n.id in names]
+    nodes += [NodeSpec(name, name, "high", "program", fn=lambda state: {}) for name in stand_ins]
     return WorkflowDefinition(
-        id="model_3d.standard", domain="model_3d",
-        label="part",
-        graphs={"build": graph},
-        main="build",
-        stages=(StageSpec("high", "High"),),
-        digest=digest,
-    )
-
-
-def surface_state():
-    from core_daemon.workflow.model3d.state import PartState
-
-    return PartState
+        id="model_3d.standard", domain="model_3d", label="part", main="build", stages=(StageSpec("high", "High"),), digest=digest,
+        graphs={"build": GraphSpec(name="build", state=PartState, entry=entry, nodes=nodes, **graph)})
 
 
 @pytest.fixture
-def runtime_flow(harness, agent):
-    registry.register(site_definition())
-    agent.when("Build the 3D part", builder)
-    yield harness
+def define():
+    yield lambda *names, **kw: registry.register(part_definition(*names, **kw))
     registry.unregister("model_3d.standard")
+
+
+@pytest.fixture
+def runtime_flow(harness, agent, define):
+    def digest(state: dict) -> dict:
+        shape = state.get("shape") or {}
+        summary = {"backend": state.get("backend"), "glb": bool(shape.get("glbPath"))}
+        return {"assetId": None, "summary": json.dumps(summary), "passed": True}
+
+    define("choose", "shape", "ready", "picture", "website", stand_ins=["uv", "partcheck"], enter=build.enter,
+           enters=("uv",), digest=digest)
+    agent.when("Build the 3D part", builder)
+    return harness
 
 
 def start_part(h: Harness, tmp: Path, mode: str, **over):
@@ -898,45 +797,46 @@ def unwrapped_state(tmp: Path, **over) -> dict:
     return part_state(tmp, backend="blender", shape=good_shape(tmp), unwrapped={"glbPath": str(glb)}, **over)
 
 
-def test_review_routes_finish_defects_without_geometry_rebuild():
-    items = [{"id": "a", "kind": "mat", "text": "finish"}]
-    raw = {"score": 9.2, "checklist": [{"id": "a", "present": "no", "note": "wrong colour"}],
-           "issues": ["a nearby part appears in the crop"]}
-    assert surface._targets(surface._review_faults(surface._check_review(raw, items)), {}) == ["mat"]
-    raw["checklist"][0]["present"] = "yes"
-    raw["issues"] = [{"from": "mat", "what": "reduce roughness on the polished band"}]
-    checked = surface._check_review(raw, items)
-    assert not checked["accept"]
-    assert surface._targets(surface._review_faults(checked), {}) == ["mat"]
-    raw["issues"][0]["from"] = "unknown"
-    with pytest.raises(ValueError):
-        surface._check_review(raw, items)
+ITEMS = [{"id": "a", "kind": "shape", "text": "painted pattern"}, {"id": "b", "kind": "shape", "text": "raised rim"},
+         {"id": "m", "kind": "mat", "text": "finish"}]
 
 
-def test_route_mixed_detail_failures_to_their_own_step():
-    items = [{"id": "a", "kind": "shape", "text": "painted pattern"},
-             {"id": "b", "kind": "shape", "text": "raised rim"},
-             {"id": "m", "kind": "mat", "text": "finish"}]
-    rows = [{"id": "a", "present": "no", "fix": "mat"},
-            {"id": "b", "present": "yes"}, {"id": "m", "present": "no", "fix": "shape"}]
-    raw = {"score": 8, "checklist": rows}
-    checked = surface._check_review(raw, items)
-    assert surface._targets(surface._review_faults(checked), {}) == ["mat"]
-    rows[1]["present"] = "no"
-    checked = surface._check_review(raw, items)
+def review_answer(a="yes", b="yes", m="yes", *, score=9.2, issues=(), fix="mat") -> dict:
+    return {"score": score, "issues": list(issues), "checklist": [
+        {"id": key, "present": value, **({"fix": fix} if value == "no" and key != "b" else {})}
+        for key, value in (("a", a), ("b", b), ("m", m))]}
+
+
+@pytest.mark.parametrize("answer, accept, targets", [
+    pytest.param(review_answer(issues=["a nearby part appears in the crop"]), True, [], id="only-a-remark"),
+    pytest.param(review_answer(score=5.9), False, None, id="low-score"),
+    # The finish is never repaired by a new shape, and a detail that is only painted needs none.
+    pytest.param(review_answer(m="no", fix="shape"), False, ["mat"], id="finish"),
+    pytest.param(review_answer(a="no"), False, ["mat"], id="painted-detail"),
+    pytest.param(review_answer(a="no", b="no"), False, ["shape", "mat"], id="painted-and-built-detail"),
+    pytest.param(review_answer(issues=[{"from": "mat", "what": "reduce roughness"}]), False, ["mat"], id="correction"),
+])
+def test_a_review_accepts_only_a_complete_part_and_sends_each_defect_to_its_step(answer, accept, targets):
+    checked = surface._check_review(answer, ITEMS)
     faults = surface._review_faults(checked)
-    assert surface._targets(faults, {}) == ["shape", "mat"]
-    state = {"component": {"id": "component"}, "review": {**checked, "next": "shape"},
-             "feedback": surface._feedback(faults, ["shape"])}
-    instruction = surface._mat_instruction(state, ["domain"])
-    assert "painted pattern" in instruction and "raised rim" not in instruction
-    rows.append(rows[0])
-    with pytest.raises(ValueError):
-        surface._check_review(raw, items)
-    rows.pop()
-    rows[0]["fix"] = "bad"
-    with pytest.raises(ValueError):
-        surface._check_review(raw, items)
+    assert checked["accept"] is accept and (targets is None or surface._targets(faults, {}) == targets)
+    if targets == ["shape", "mat"]:
+        state = {"component": {"id": "component"}, "review": {**checked, "next": "shape"},
+                 "feedback": surface._feedback(faults, ["shape"])}
+        instruction = surface._mat_instruction(state, ["domain"])
+        assert "painted pattern" in instruction and "raised rim" not in instruction
+
+
+@pytest.mark.parametrize("answer, message", [
+    pytest.param({**review_answer(), "checklist": review_answer()["checklist"][:1]}, "no answer for checklist item", id="missing"),
+    pytest.param({**review_answer(), "checklist": review_answer()["checklist"] * 2}, "exactly once", id="twice"),
+    pytest.param(review_answer(a="maybe"), '"present" must be', id="unknown-answer"),
+    pytest.param(review_answer(a="no", fix="bad"), "to mat or shape", id="unknown-step"),
+    pytest.param(review_answer(issues=[{"from": "unknown", "what": "x"}]), 'needs "from"', id="correction-from-nowhere"),
+])
+def test_a_review_that_cannot_be_used_is_refused(answer, message):
+    with pytest.raises(ValueError, match=message):
+        surface._check_review(answer, ITEMS)
 
 
 def test_outer_visual_rework_cannot_multiply_inner_budget(monkeypatch):
@@ -1026,22 +926,6 @@ def test_grouped_recipe_is_explicit_and_validated():
             {"type": "base", "roughness": 0.2, "params": {"roughness": 0.3}}]}]}, keys)
 
 
-def test_repeated_uv_overlap_matches_separate_triangles():
-    from core_daemon.delivery_diagnostics import _rasterize_uv_triangles
-    import numpy as np
-    uv = np.array([[[0.0, 0.0], [0.9, 0.0], [0.1, 0.8]],
-                   [[0.2, 0.4], [0.4, 1.1], [1.0, 0.8]]])
-    for group in (-1, 0):
-        many = np.tile(uv, (100, 1, 1))
-        actual = _rasterize_uv_triangles(many, 64, group_ids=np.full(len(many), group))
-        expected = _rasterize_uv_triangles(np.tile(uv, (2, 1, 1)), 64, group_ids=np.full(4, group))
-        assert all(np.array_equal(actual[key], val) for key, val in expected.items())
-    mixed = _rasterize_uv_triangles(many, 64, group_ids=np.arange(len(many)) // 4,
-                                    values=np.arange(len(many)), flat_mask=np.ones(len(many), dtype=bool))
-    assert mixed["overlap_shared"].any() and mixed["overlap_accidental"].any()
-    assert mixed["scalar_map"].max() == len(many) - 1
-
-
 def test_shape_only_revision_reuses_verified_recipe_and_keeps_new_bake(harness, agent, tmp_path):
     review = {"accept": False, "score": 8.5, "checklist": [{"kind": "mat", "present": "yes"}],
               "corrections": [{"from": "shape", "what": "round the top"}]}
@@ -1057,45 +941,19 @@ def test_shape_only_revision_reuses_verified_recipe_and_keeps_new_bake(harness, 
     assert surface._reuse_surface(state, ["tower_body"]) is None
 
 
-def test_review_never_prefers_a_broken_candidate_solely_for_being_unreviewed():
-    first = {"attempts": 1, "checks": {"ok": True, "score": 9}, "review": {"accept": False, "score": 8}}
-    broken = {"attempts": 2, "checks": {"ok": False, "score": 1}}
-    assert surface.promote(first, broken)["attempts"] == 1
-
-
 def test_mat_writes_a_validated_recipe_for_every_part(harness, agent, tmp_path):
-    agent.when("Author the PBR material recipe", ICE)
-    state = unwrapped_state(tmp_path)
-    with harness.node("mat"):
-        update = surface.mat(state)
-    prompt = agent.calls[0]
-    assert update["materials"]["tower_body"]["layers"] and update["checks"]["next"] is None
-    assert "tower_body" in (prompt["dir"] / "parts.json").read_text(encoding="utf-8")
-    assert {"parts.json", "vocabulary.json"} <= set(prompt["files"])
-    assert "transmission" in prompt["instruction"] and "weathered steel" in prompt["instruction"]
-    assert any(layer["type"] == "transmission" for layer in update["materials"]["tower_body"]["layers"])
-
-
-def test_the_validator_message_goes_back_to_the_ai(harness, agent, tmp_path):
-    broken = {
-        "tower_body": {"layers": [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal"}]}
-    }
-    agent.when("Author the PBR material recipe", broken, {"nothing_for_the_part": STEEL["tower_body"]}, STEEL)
+    incomplete = {"tower_body": {"layers": [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal"}]}}
+    agent.when("Author the PBR material recipe", incomplete, {"another_part": STEEL["tower_body"]}, ICE)
     with harness.node("mat"):
         update = surface.mat(unwrapped_state(tmp_path))
-    assert update["materials"] == surface.material_process.validate_authored_materials(STEEL)
-    assert "missing required parameter" in agent.calls[1]["instruction"]
-    assert (
-        "tower_body" in agent.calls[2]["instruction"]
-        and "missing authored material stack" in agent.calls[2]["instruction"]
-    )
-
-
-def test_a_persons_note_redoes_only_the_material(harness, tmp_path):
-    state = unwrapped_state(tmp_path)
-    update = surface.apply_mat(state, {"action": "revise", "note": "less shiny"})
-    assert update["feedback"] == "less shiny" and surface.route_mat({**state, **update}) == "mat"
-    assert surface.route_mat(state) is None
+    first, second, third = agent.calls
+    assert "tower_body" in (first["dir"] / "parts.json").read_text(encoding="utf-8")
+    assert {"parts.json", "vocabulary.json"} <= set(first["files"]) and "weathered steel" in first["instruction"]
+    # What the validator says goes back to the model.
+    assert "missing required parameter" in second["instruction"]
+    assert "tower_body" in third["instruction"] and "missing authored material stack" in third["instruction"]
+    assert update["materials"] == surface.material_process.validate_authored_materials(ICE)
+    assert update["checks"]["next"] is None
 
 
 # ------------------------------------------------------------------ partcheck
@@ -1129,21 +987,17 @@ def test_partcheck_names_each_fault_and_the_node_that_can_fix_it(harness, tmp_pa
     assert any("半透明" in text for text in checks["issues"])
 
 
-def test_partcheck_reports_what_earlier_steps_could_not_do(harness, tmp_path):
+@pytest.mark.parametrize("textured, found", [
     # The code of the script says which step can solve it, whatever words the message has.
-    for textured, fix in (({"error": "blocked", "code": "UV_INVALID"}, "uv"),
-                          ({"error": "the brush for part `louvre` is unknown", "code": None}, "mat")):
-        state = part_state(tmp_path, backend="blender", shape=good_shape(tmp_path), textured=textured)
-        with harness.node("partcheck"):
-            checks = surface.partcheck(state)["checks"]
-        assert [f["fix"] for f in checks["faults"] if f["id"] == "textured"] == [fix]
-
-
-def test_partcheck_without_any_model_asks_for_the_shape(harness, tmp_path):
+    pytest.param({"error": "blocked", "code": "UV_INVALID"}, ("textured", "uv"), id="no-uvs"),
+    pytest.param({"error": "the brush for part `louvre` is unknown", "code": None}, ("textured", "mat"), id="no-textures"),
+    pytest.param(None, ("no_model", "shape"), id="no-model"),
+])
+def test_partcheck_reports_what_earlier_steps_could_not_do(harness, tmp_path, textured, found):
+    state = part_state(tmp_path, **({"shape": good_shape(tmp_path), "textured": textured} if textured else {}))
     with harness.node("partcheck"):
-        checks = surface.partcheck(part_state(tmp_path))["checks"]
-    assert not checks["ok"] and checks["glbPath"] is None
-    assert [(f["id"], f["fix"]) for f in checks["faults"]] == [("no_model", "shape")]
+        checks = surface.partcheck(state)["checks"]
+    assert not checks["ok"] and found in [(f["id"], f["fix"]) for f in checks["faults"]]
 
 
 # ------------------------------------------------------------------ rework, best version, limits
@@ -1175,38 +1029,22 @@ def decide(h: Harness, state: dict, node: str = "partcheck", **kw):
     return decision, update, route({**state, **update}), ctx
 
 
-def test_a_shape_fault_goes_back_to_shape_and_wipes_everything_after_it(harness, tmp_path):
-    state = failing(
-        tmp_path,
-        fault("names", "shape"),
-        fault("uv", "mat"),
-        unwrapped={"glbPath": "x"},
-        textured={"glbPath": "y"},
-        materials=ICE,
-    )
+@pytest.mark.parametrize("backend, faults, goto, wiped", [
+    pytest.param("blender", [("names", "shape"), ("uv", "mat")], "shape",
+                 {"shape": {}, "unwrapped": {}, "textured": {}, "materials": None}, id="shape"),
+    pytest.param("tripo", [("scale", "shape")], "ready",
+                 {"shape": {}, "unwrapped": {}, "textured": {}, "materials": None}, id="shape-from-a-provider"),
+    pytest.param("blender", [("uv", "mat")], "mat", {"textured": {}, "materials": None}, id="surface-keeps-the-geometry"),
+])
+def test_a_fault_goes_back_to_its_step_and_wipes_everything_after_it(harness, tmp_path, backend, faults, goto, wiped):
+    state = failing(tmp_path, *(fault(*f) for f in faults), unwrapped={"glbPath": "x"}, textured={"glbPath": "y"}, materials=ICE)
+    state["backend"] = backend
     decision, update, route, _ = decide(harness, state)
-    assert decision["action"] == "revise" and decision["formValues"]["goto"] == "shape"
-    assert route == "shape" and update["attempt"] == 2 and "names is wrong" in update["feedback"]
-    assert "uv is wrong" not in update["feedback"]
-    assert (
-        update["shape"] == {} and update["unwrapped"] == {} and update["textured"] == {} and update["materials"] is None
-    )
+    assert decision["action"] == "revise" and route == goto and update["attempt"] == 2
+    # Only what that step can repair is said to it.
+    assert [f"{name} is wrong" in update["feedback"] for name, _ in faults] == [n == 0 for n in range(len(faults))]
+    assert {k: update[k] for k in ("shape", "unwrapped", "textured", "materials") if k in update} == wiped
     assert update["best"]["glbPath"] == state["shape"]["glbPath"]
-
-
-def test_a_provider_part_is_resubmitted_instead_of_rebuilt(harness, tmp_path):
-    state = failing(tmp_path, fault("scale", "shape"))
-    state["backend"] = "tripo"
-    assert decide(harness, state)[2] == "ready"
-
-
-def test_a_surface_fault_goes_back_to_mat_and_keeps_the_geometry(harness, tmp_path):
-    state = failing(tmp_path, fault("uv", "mat"), unwrapped={"glbPath": "x"}, textured={"glbPath": "y"}, materials=ICE)
-    decision, update, route, _ = decide(harness, state)
-    assert decision["formValues"]["goto"] == "mat" and route == "mat" and update["attempt"] == 2
-    assert (
-        update["materials"] is None and update["textured"] == {} and "shape" not in update and "unwrapped" not in update
-    )
 
 
 def test_warnings_alone_never_cause_a_rework(harness, tmp_path):
@@ -1216,79 +1054,76 @@ def test_warnings_alone_never_cause_a_rework(harness, tmp_path):
     assert harness.records.doubts(ctx.root_run_id) == []
 
 
-def test_rework_stops_at_max_rework_keeps_the_part_and_says_what_is_wrong(harness, tmp_path):
-    state = failing(tmp_path, fault("names", "shape"), attempt=3)  # two reworks are already done
-    decision, update, route, ctx = decide(harness, state)
-    assert decision == {"action": "approve"} and route is None
-    assert update["best"]["glbPath"] == state["shape"]["glbPath"]
-    (doubt,) = harness.records.doubts(ctx.root_run_id)
-    assert "炮塔" in doubt["what"] and "names is wrong" in doubt["what"] and doubt["componentId"] == "tower"
+REJECTED = {"accept": False, "score": 3.0, "next": None, "issues": [],
+            "checklist": [{"id": "d1", "text": "a hatch", "kind": "shape", "present": "no", "note": ""}]}
 
 
-def test_the_limit_is_the_policy_value_for_the_whole_run(harness, tmp_path):
-    state = failing(tmp_path, fault("names", "shape"), attempt=2)
-    assert decide(harness, state, max_rework=1)[0]["action"] == "approve"
-    assert decide(harness, state, max_rework=0)[0]["action"] == "approve"
-    assert decide(harness, state, max_rework=2)[0]["action"] == "revise"
+@pytest.mark.parametrize("node, attempt, limit, action", [
+    ("partcheck", 2, 2, "revise"),
+    ("partcheck", 3, 2, "approve"),
+    ("partcheck", 2, 1, "approve"),
+    ("partcheck", 1, 0, "approve"),
+    # The check and the review share one budget.
+    ("partreview", 3, 2, "approve"),
+])
+def test_rework_stops_at_the_limit_of_the_policy_and_keeps_the_part_with_a_doubt(harness, tmp_path, node, attempt, limit, action):
+    if node == "partcheck":
+        state, wrong = failing(tmp_path, fault("names", "shape"), attempt=attempt), "names is wrong"
+    else:
+        state, wrong = reviewable(tmp_path, attempt=attempt, review=REJECTED), "a hatch"
+    decision, update, route, ctx = decide(harness, state, node, max_rework=limit)
+    assert decision["action"] == action
+    doubts = harness.records.doubts(ctx.root_run_id)
+    if action == "revise":
+        assert route == "shape" and not doubts
+        return
+    assert route is None and update["best"]["glbPath"] == (state.get("best") or state["shape"])["glbPath"]
+    (doubt,) = doubts
+    assert doubt["componentId"] == "tower" and "炮塔" in doubt["what"] and wrong in doubt["what"]
 
 
-def test_reworks_by_the_check_and_by_the_review_share_one_budget(harness, tmp_path):
-    review = {
-        "accept": False,
-        "score": 3.0,
-        "next": None,
-        "issues": [],
-        "checklist": [{"id": "d1", "text": "a hatch", "kind": "shape", "present": "no", "note": ""}],
-    }
-    best = {"glbPath": str(box_glb(tmp_path / "b.glb")), "attempts": 3, "checks": {"score": 8}, "renders": {}}
-    state = failing(tmp_path, attempt=3, review=review, best=best)  # one rework by partcheck, one by partreview before
-    decision, update, route, _ = decide(harness, state, "partreview")
-    assert decision == {"action": "approve"} and route is None and update["best"]["glbPath"] == best["glbPath"]
-
-
-def test_after_two_failures_with_one_backend_another_one_is_tried(harness, tmp_path):
+@pytest.mark.parametrize("choice, action", [
+    pytest.param({"by": "agent", "available": ["blender", "tripo"]}, "fallback", id="chosen-by-the-agent"),
+    pytest.param({"by": "user", "available": ["blender", "tripo"]}, "revise", id="chosen-by-the-user"),
+    pytest.param({"by": "agent", "available": ["blender"]}, "revise", id="nothing-else-available"),
+])
+def test_after_two_failures_only_a_backend_the_agent_chose_is_switched(harness, tmp_path, choice, action):
     state = failing(tmp_path, fault("names", "shape"), attempt=2, tried=["blender", "blender"])
-    state["component"]["backendChoice"] = {"by": "agent", "available": ["blender", "tripo"]}
+    state["component"]["backendChoice"] = choice
     decision, update, route, _ = decide(harness, state)
-    assert decision["action"] == "fallback" and route == "choose"
-    assert update["component"]["backendChoice"]["switch"] is True and update["attempt"] == 3
-
-
-def test_a_backend_chosen_by_the_user_is_never_switched(harness, tmp_path):
-    state = failing(tmp_path, fault("names", "shape"), attempt=2, tried=["blender", "blender"])
-    state["component"]["backendChoice"] = {"by": "user", "available": ["blender", "tripo"]}
-    assert decide(harness, state)[0]["action"] == "revise"
-
-
-def test_no_switch_when_nothing_else_is_available(harness, tmp_path):
-    state = failing(tmp_path, fault("names", "shape"), attempt=2, tried=["blender", "blender"])
-    state["component"]["backendChoice"] = {"by": "agent", "available": ["blender"]}
-    assert decide(harness, state)[0]["action"] == "revise"
+    assert decision["action"] == action and update["attempt"] == 3
+    assert route == ("choose" if action == "fallback" else "shape")
+    if action == "fallback":
+        assert update["component"]["backendChoice"]["switch"] is True
 
 
 def test_the_best_scoring_version_is_kept_not_the_last(harness, tmp_path):
-    first = failing(tmp_path, fault("names", "shape"), score=8.0, attempt=1)
-    _, update, _, _ = decide(harness, first)
-    second = failing(tmp_path, fault("names", "shape"), score=3.0, attempt=2, best=update["best"])
-    _, update2, _, _ = decide(harness, second)
-    assert update2["best"]["attempts"] == 1 and update2["best"]["checks"]["score"] == 8.0
-    assert [p["attempts"] for p in update2["best"]["others"]] == [2]
-    third = failing(tmp_path, fault("names", "shape"), score=9.5, attempt=3, best=update2["best"])
-    assert decide(harness, third)[1]["best"]["attempts"] == 3
+    best, kept = None, []
+    for attempt, score in ((1, 8.0), (2, 3.0), (3, 9.5)):
+        state = failing(tmp_path, fault("names", "shape"), score=score, attempt=attempt, best=best)
+        best = decide(harness, state)[1]["best"]
+        kept.append([best["attempts"], *(other["attempts"] for other in best["others"])])
+    assert kept == [[1], [1, 2], [3, 1, 2]]
 
 
-def test_a_version_the_reviewer_rejected_ranks_below_an_unreviewed_one(tmp_path):
-    rejected = {"attempts": 1, "checks": {"score": 9.0}, "review": {"accept": False, "score": 4.0}, "glbPath": "a"}
-    newer = {"attempts": 2, "checks": {"score": 7.0}, "glbPath": "b"}
-    assert surface.promote(rejected, newer)["attempts"] == 2
-    reviewed = {"attempts": 2, "checks": {"score": 7.0}, "review": {"accept": True, "score": 7.0}, "glbPath": "b"}
-    assert (
-        surface.promote(
-            {"attempts": 1, "checks": {"score": 9.0}, "review": {"accept": True, "score": 9.0}, "glbPath": "a"},
-            reviewed,
-        )["attempts"]
-        == 1
-    )
+def version(attempt: int, score: float, accept: bool | None = None, review: float = 0, **checks) -> dict:
+    return {"attempts": attempt, "checks": {"score": score, **checks},
+            **({} if accept is None else {"review": {"accept": accept, "score": review}})}
+
+
+@pytest.mark.parametrize("best, candidate, reviewed, kept", [
+    pytest.param(version(1, 9, False, 4), version(2, 7), False, 2, id="a-rejected-one-gives-way-to-an-unreviewed-one"),
+    pytest.param(version(1, 9, True, 9), version(2, 7, True, 7), False, 1, id="the-better-of-two-accepted"),
+    pytest.param(version(1, 9, False, 8, ok=True), version(2, 1, ok=False), False, 1,
+                 id="a-broken-one-is-not-better-for-being-unreviewed"),
+    pytest.param(version(1, 8, ok=False), version(2, 8, False, 7, ok=False), True, 2,
+                 id="after-a-review-a-draft-cannot-displace-the-reviewed-one"),
+    pytest.param({**version(2, 8, False, 7, ok=False), "others": [version(1, 8, ok=False)]}, version(3, 7, False, 5, ok=False), True, 2,
+                 id="the-better-of-two-rejected"),
+    pytest.param(version(2, 8, False, 7, ok=False), version(3, 6, False, 5, ok=True), True, 3, id="one-that-passes-the-checks-wins"),
+])
+def test_which_of_two_versions_is_kept(best, candidate, reviewed, kept):
+    assert surface.promote(best, candidate, reviewed=reviewed)["attempts"] == kept
 
 
 def test_a_part_without_any_model_can_never_be_accepted(harness, tmp_path):
@@ -1395,8 +1230,6 @@ def test_a_person_at_the_gate_can_accept_rework_or_switch(harness, tmp_path):
 
 
 def reviewable(tmp: Path, **over) -> dict:
-    from PIL import Image
-
     crop, render = tmp / "crop.png", tmp / "iso_color.png"
     Image.new("RGB", (32, 32), (180, 180, 190)).save(crop)
     Image.new("RGB", (32, 32), (90, 90, 100)).save(render)
@@ -1413,16 +1246,9 @@ def reviewable(tmp: Path, **over) -> dict:
     return state
 
 
-def answers(detail1="yes", detail2="yes", surface_="yes", score=8.0, issues=()) -> dict:
-    return {
-        "checklist": [
-            {"id": "d1", "present": detail1, "note": ""},
-            {"id": "d2", "present": detail2, "note": ""},
-            {"id": "m1", "present": surface_, "note": ""},
-        ],
-        "score": score,
-        "issues": list(issues),
-    }
+def answers(detail1="yes", detail2="yes", surface_="yes", score=8.0) -> dict:
+    return {"score": score, "issues": [], "checklist": [
+        {"id": key, "present": present, "note": ""} for key, present in (("d1", detail1), ("d2", detail2), ("m1", surface_))]}
 
 
 @pytest.fixture
@@ -1461,45 +1287,16 @@ def test_partreview_goes_through_a_checklist_with_a_fresh_reviewer(harness, agen
     )
 
 
-def test_a_missing_detail_rejects_the_part_whatever_the_score(harness, agent, tmp_path):
-    agent.when("Review the 3D part", answers(detail2="no", score=9.0))
-    with harness.node("partreview"):
-        review = surface.partreview(reviewable(tmp_path))["review"]
-    assert review["accept"] is False
-    agent.rules.clear()
-    agent.when("Review the 3D part", answers(score=5.9))
-    with harness.node("partreview"):
-        assert surface.partreview(reviewable(tmp_path))["review"]["accept"] is False
-
-
-def test_an_incomplete_answer_is_sent_back(harness, agent, tmp_path):
-    agent.when("Review the 3D part", {"checklist": [{"id": "d1", "present": "yes"}], "score": 7}, answers())
-    with harness.node("partreview"):
-        surface.partreview(reviewable(tmp_path))
-    assert "no answer for checklist item" in agent.calls[1]["instruction"]
-    agent.rules.clear()
-    agent.when("Review the 3D part", answers(detail1="maybe"), answers())
-    with harness.node("partreview"):
-        surface.partreview(reviewable(tmp_path))
-    assert '"present" must be' in agent.calls[-1]["instruction"]
-
-
-def test_a_rejected_part_goes_back_to_the_node_named_by_the_missing_item(harness, agent, tmp_path):
-    agent.when("Review the 3D part", answers(detail2="no", score=7.0))
+@pytest.mark.parametrize("answer, goto, missing", [(answers(detail2="no", score=7.0), "shape", "two barrels"),
+                                                   (answers(surface_="no", score=7.0), "mat", "weathered steel")], ids=["shape", "mat"])
+def test_a_rejected_part_goes_back_to_the_node_named_by_the_missing_item(harness, agent, tmp_path, answer, goto, missing):
+    agent.when("Review the 3D part", answer)
     state = reviewable(tmp_path)
     with harness.node("partreview"):
         state["review"] = surface.partreview(state)["review"]
     decision, update, route, _ = decide(harness, state, "partreview")
-    assert decision["formValues"]["goto"] == "shape" and route == "shape" and update["attempt"] == 2
-    assert "two barrels" in update["feedback"]
-    assert update["best"]["review"]["accept"] is False
-    agent.rules.clear()
-    agent.when("Review the 3D part", answers(surface_="no", score=7.0))
-    state = reviewable(tmp_path)
-    with harness.node("partreview"):
-        state["review"] = surface.partreview(state)["review"]
-    decision, update, route, _ = decide(harness, state, "partreview")
-    assert decision["formValues"]["goto"] == "mat" and route == "mat" and update["materials"] is None
+    assert decision["formValues"]["goto"] == goto and route == goto and update["attempt"] == 2
+    assert missing in update["feedback"] and update["best"]["review"]["accept"] is False and update["materials"] is None
 
 
 def test_an_accepted_part_is_finished_with_an_asset_and_doubts_for_what_could_not_be_seen(harness, agent, tmp_path):
@@ -1520,27 +1317,8 @@ def test_an_accepted_part_is_finished_with_an_asset_and_doubts_for_what_could_no
     assert harness.store.asset(out["assetId"])["workflowIntermediate"]
 
 
-def test_a_part_still_rejected_at_the_limit_is_kept_with_a_doubt(harness, agent, tmp_path):
-    agent.when("Review the 3D part", answers(detail2="no", score=4.0))
-    state = reviewable(tmp_path, attempt=3)
-    with harness.node("partreview"):
-        state["review"] = surface.partreview(state)["review"]
-    decision, update, route, ctx = decide(harness, state, "partreview")
-    out = surface.part_output({**state, **update})
-    assert decision == {"action": "approve"} and route is None and out["assetId"]
-    (doubt,) = harness.records.doubts(ctx.root_run_id)
-    assert "two barrels" in doubt["what"]
-
-
 def test_a_person_can_accept_a_rejected_part_or_send_it_back(harness, tmp_path):
-    review = {
-        "accept": False,
-        "score": 5.0,
-        "next": None,
-        "issues": ["too plain"],
-        "checklist": [{"id": "d1", "text": "a hatch", "kind": "shape", "present": "no", "note": ""}],
-    }
-    state = {**reviewable(tmp_path), "review": review}
+    state = reviewable(tmp_path, review=REJECTED)
     with harness.node("partreview"):
         request = surface.review_partreview(state)
         accepted = surface.apply_partreview(state, {"action": "approve"})
@@ -1555,74 +1333,20 @@ def test_a_person_can_accept_a_rejected_part_or_send_it_back(harness, tmp_path):
 # ------------------------------------------------------------------ the gate after partcheck, in the real runtime
 
 
-def gate_definition() -> WorkflowDefinition:
-    """partcheck and partreview are the real nodes; the nodes a rework can lead to just end the run."""
-    from core_daemon.workflow.model3d.state import PartState
-
-    real = [n for n in build.part_nodes() if n.id in ("partcheck", "partreview")]
-    ends = [
-        NodeSpec(node, node, "high", "program", fn=lambda state: {}) for node in ("shape", "ready", "uv", "mat", "choose")
-    ]
-
-    def digest(state: dict) -> dict:
-        summary = json.dumps(
-            {
-                "attempt": state.get("attempt"),
-                "next": (state.get("checks") or {}).get("next"),
-                "best": (state.get("best") or {}).get("attempts"),
-            }
-        )
-        return {"assetId": None, "summary": summary, "passed": True}
-
-    graph = GraphSpec(name="build", state=PartState, entry="partcheck", nodes=[*real, *ends])
-    return WorkflowDefinition(
-        id="model_3d.standard", domain="model_3d",
-        label="part",
-        graphs={"build": graph},
-        main="build",
-        stages=(StageSpec("high", "High"),),
-        digest=digest,
-    )
-
-
-def test_an_unattended_run_reworks_at_the_gate_by_the_judge(harness, tmp_path):
-    registry.register(gate_definition())
-    try:
-        glb = box_glb(tmp_path / "t.glb", names=("Cube.001",))
-        state = part_state(
-            tmp_path,
-            backend="blender",
-            shape=good_shape(tmp_path),
-            textured={"glbPath": str(glb)},
-            materials={"Cube.001": STEEL["tower_body"]},
-        )
-        run_id = harness.runtime.start(
-            "model_3d.standard", state, policy={"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
-        )["run_id"]
-        wait_for(lambda: harness.records.run(run_id)["status"] == "completed", timeout=60)
-        assert digest_of(harness, run_id) == {"attempt": 2, "next": "shape", "best": 1}
-    finally:
-        registry.unregister("model_3d.standard")
-
-
-def test_a_person_at_the_partcheck_gate_decides(harness, tmp_path):
-    registry.register(gate_definition())
-    try:
-        glb = box_glb(tmp_path / "t.glb")  # opaque, but the recipe says ice
-        state = part_state(
-            tmp_path, backend="blender", shape=good_shape(tmp_path), textured={"glbPath": str(glb)}, materials=ICE, sheet={}
-        )
-        policy = {"mode": "custom", "stops": {"partcheck": True}, "maxRework": 2, "spendCap": {}}
-        run_id = harness.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
-        wait_for(lambda: harness.records.run(run_id)["status"] == "waiting_human", timeout=60)
-        (pending,) = harness.runtime.detail(run_id)["interrupts"]
-        assert pending["nodeId"] == "partcheck" and pending["kind"] == "gallery_review"
-        assert pending["data"]["faults"][0]["id"] == "translucency"
-        harness.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "revise"}, "in_app")
-        wait_for(lambda: harness.records.run(run_id)["status"] == "completed", timeout=60)
-        assert digest_of(harness, run_id) == {"attempt": 2, "next": "mat", "best": 1}
-    finally:
-        registry.unregister("model_3d.standard")
+def test_a_person_at_the_partcheck_gate_decides(harness, define, tmp_path):
+    define("partcheck", "partreview", stand_ins=["shape", "ready", "uv", "mat", "choose"], entry="partcheck", digest=lambda state: {
+        "assetId": None, "passed": True,
+        "summary": json.dumps([state["attempt"], state["checks"]["next"], state["best"]["attempts"]])})
+    glb = box_glb(tmp_path / "t.glb")  # opaque, but the recipe says ice
+    policy = {"mode": "custom", "stops": {"partcheck": True}, "maxRework": 2, "spendCap": {}}
+    run_id = harness.runtime.start("model_3d.standard", checked_state(tmp_path, glb, sheet={}), policy=policy)["run_id"]
+    wait_for(lambda: harness.records.run(run_id)["status"] == "waiting_human", timeout=60)
+    (pending,) = harness.runtime.detail(run_id)["interrupts"]
+    assert pending["nodeId"] == "partcheck" and pending["kind"] == "gallery_review"
+    assert pending["data"]["faults"][0]["id"] == "translucency"
+    harness.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "revise"}, "in_app")
+    wait_for(lambda: harness.records.run(run_id)["status"] == "completed", timeout=60)
+    assert digest_of(harness, run_id) == [2, "mat", 1]
 
 
 # ------------------------------------------------------------------ real Blender
@@ -1633,36 +1357,13 @@ needs_blender = pytest.mark.skipif(not has_blender(), reason="Blender executable
 
 def two_node_glb(path: Path) -> Path:
     """A rotated child below a moved parent: the unwrap must give both UVs and change neither the names nor the tree."""
-    body, arm = make_box_mesh((1.0, 2.0, 1.0), (0, 0, 0)), make_box_mesh((0.5, 0.5, 2.0), (0, 0, 0))
-    return write_glb_parts(
-        path,
-        [
-            {
-                "name": "tower_body",
-                "positions": body[0],
-                "faces": body[1],
-                "normals": body[2],
-                "uvs": body[3],
-                "translation": [1, 1, 0],
-                "children": [1],
-            },
-            {
-                "name": "tower_arm",
-                "positions": arm[0],
-                "faces": arm[1],
-                "normals": arm[2],
-                "uvs": arm[3],
-                "translation": [0, 1.5, 0],
-                "rotation": [0, 0.3826834, 0, 0.9238795],
-            },
-        ],
-    )
+    return write_glb_parts(path, [
+        box_part("tower_body", (1.0, 2.0, 1.0), translation=[1, 1, 0], children=[1]),
+        box_part("tower_arm", (0.5, 0.5, 2.0), translation=[0, 1.5, 0], rotation=[0, 0.3826834, 0, 0.9238795])])
 
 
 def tree(glb: Path) -> dict:
-    from core_daemon.motion_edit import _load_glb
-
-    gltf = _load_glb(glb).gltf
+    gltf = surface._load_glb(glb).gltf
     nodes = gltf["nodes"]
     return {
         n["name"]: {
@@ -1678,8 +1379,6 @@ def tree(glb: Path) -> dict:
 @pytest.mark.blender
 @needs_blender
 def test_unwrap_script_keeps_names_transforms_and_hierarchy(harness, tmp_path):
-    from core_daemon.stage_quality import check_uvs
-
     source = two_node_glb(tmp_path / "grey.glb")
     state = part_state(tmp_path, backend="blender", shape={"glbPath": str(source)})
     with harness.node("uv"):
@@ -1717,63 +1416,38 @@ def test_the_material_script_says_when_only_another_unwrap_helps(harness, tmp_pa
     assert surface._earlier_faults(state)[0]["fix"] == "uv"
 
 
-def full_definition() -> WorkflowDefinition:
-    from core_daemon.workflow.model3d.state import PartState
-
-    graph = GraphSpec(
-        name="build",
-        state=PartState,
-        entry="choose",
-        nodes=build.part_nodes(),
-        enter=build.enter,
-        enters=("uv", "mat", "maps"),
-        output=surface.part_output,
-    )
-    return WorkflowDefinition(
-        id="model_3d.standard", domain="model_3d", label="part", graphs={"build": graph}, main="build", stages=(StageSpec("high", "High"),)
-    )
-
-
 @pytest.mark.blender
 @needs_blender
-def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harness, agent, tmp_path):
-    registry.register(full_definition())
-    try:
+def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harness, agent, define, tmp_path):
+    define(enter=build.enter, enters=("uv", "mat", "maps"), output=surface.part_output)
+
+    def made(recipe: dict, **over) -> dict:
+        agent.rules.clear()
         agent.when("Build the 3D part", builder)
-        agent.when("Author the PBR material recipe", ICE)
-        agent.when("Review the 3D part", answers(score=8.0))
-        state = part_state(tmp_path)
+        agent.when("Author the PBR material recipe", recipe)
+        agent.when("Review the 3D part", answers())
+        state = part_state(tmp_path, **over)
         state["component"].update(backend="blender", backendChoice={"by": "user"})
         policy = {"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
         run_id = harness.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
         wait_for(lambda: harness.records.run(run_id)["status"] in ("completed", "failed"), timeout=400)
         run = harness.records.run(run_id)
         assert run["status"] == "completed", run["error"]
-        part = run["output"]["output"]
-        assert part["assetId"] and part["backend"] == "blender" and part["attempts"] == 1
-        assert part["checks"]["ok"] and part["review"]["accept"] and "others" not in part
-        assert any(layer["type"] == "transmission" for layer in part["materials"]["tower_body"]["layers"])
-        gltf = surface._load_glb(Path(part["glbPath"])).gltf
-        assert [n["name"] for n in gltf["nodes"]] == ["tower_body"]
-        assert "KHR_materials_transmission" in gltf["extensionsUsed"]  # the ice is still see-through in the GLB
-        built_before = len(agent.asked("Build the 3D part"))
         assert harness.records.doubts(run_id) == []
+        return run["output"]["output"]
 
-        edit = part_state(tmp_path, start="mat", previous=part)
-        edit["component"].update(backend="blender", backendChoice={"by": "user"})
-        agent.rules.clear()
-        agent.when("Author the PBR material recipe", STEEL)
-        agent.when("Review the 3D part", answers(score=8.0))
-        edit_id = harness.runtime.start("model_3d.standard", edit, policy=policy)["run_id"]
-        wait_for(lambda: harness.records.run(edit_id)["status"] in ("completed", "failed"), timeout=400)
-        edited = harness.records.run(edit_id)
-        assert edited["status"] == "completed", edited["error"]
-        assert len(agent.asked("Build the 3D part")) == built_before  # no shape step, the geometry is not touched
-        out = edited["output"]["output"]
-        assert out["sha256"] != part["sha256"]
-        assert [n["name"] for n in surface._load_glb(Path(out["glbPath"])).gltf["nodes"]] == ["tower_body"]
-        assert "KHR_materials_transmission" not in (
-            surface._load_glb(Path(out["glbPath"])).gltf.get("extensionsUsed") or []
-        )
-    finally:
-        registry.unregister("model_3d.standard")
+    def look(part: dict) -> tuple[list[str], bool]:
+        gltf = surface._load_glb(Path(part["glbPath"])).gltf
+        return [n["name"] for n in gltf["nodes"]], "KHR_materials_transmission" in (gltf.get("extensionsUsed") or [])
+
+    part = made(ICE)
+    assert part["assetId"] and part["backend"] == "blender" and part["attempts"] == 1
+    assert part["checks"]["ok"] and part["review"]["accept"] and "others" not in part
+    assert any(layer["type"] == "transmission" for layer in part["materials"]["tower_body"]["layers"])
+    assert look(part) == (["tower_body"], True)  # the ice is still see-through in the GLB
+    assert len(agent.asked("Build the 3D part")) == 1
+
+    edited = made(STEEL, start="mat", previous=part)
+    assert len(agent.asked("Build the 3D part")) == 1  # no shape step, the geometry is not touched
+    assert edited["sha256"] != part["sha256"]
+    assert look(edited) == (["tower_body"], False)

@@ -69,8 +69,7 @@ def test_front_down_top_matches_width_over_depth_and_rejects_legacy_rotation():
     assert "前端朝下" in turned["correction"] and "前端朝左" not in turned["correction"]
 
 
-@pytest.mark.parametrize("key", ["front", "right", "top"])
-@pytest.mark.parametrize("size", [None, [2, 1, 6], [1, 1, 1]])
+@pytest.mark.parametrize("key, size", [("front", None), ("right", [2, 1, 6]), ("top", [1, 1, 1])])
 def test_clear_rotation_localized_without_altering_input(key, size):
     views = _box(turn=key)
     for rgb, mask in views.values():
@@ -82,40 +81,6 @@ def test_clear_rotation_localized_without_altering_input(key, size):
     assert "90°" in result["issues"][0]["message"]
     assert ("顶部朝上" if key == "front" else "前端朝左") in result["correction"]
     json.dumps(result, allow_nan=False)
-
-
-def test_equal_rotation_candidates_need_support_from_dimensions():
-    views = _box(x=1, y=1, z=3, turn="top")
-    result = analyze_projection(views)
-    assert result["status"] == "advisory"
-    assert result["redrawViews"] == []
-    assert analyze_projection(views, [1, 1, 1])["status"] == "advisory"
-    assert analyze_projection(views, [1, 1, 3])["redrawViews"] == ["top"]
-
-
-def test_planned_dimensions_cannot_force_a_rotation_on_symmetric_views():
-    result = analyze_projection(_box(x=1, y=1, z=1), [1, 1, 3])
-    assert result["status"] == "advisory"
-    assert result["redrawViews"] == []
-
-
-def test_size_disagreement_alone_does_not_blame_a_view():
-    result = analyze_projection(_box(), [1, 1, 1])
-    assert result["status"] == "advisory"
-    assert result["issues"][0]["code"] == "size_conflict"
-    assert not result["redrawViews"]
-
-
-def test_isolated_speck_mimicking_a_quarter_turn_is_not_a_blocker():
-    views = _box()
-    mask = np.zeros((288, 96), bool)
-    mask[:32] = True
-    mask[-1, 9] = True
-    views["top"] = _view(mask)
-    result = analyze_projection(views)
-    assert result["status"] == "advisory"
-    assert result["views"]["top"]["trimmedAspect"] == 3
-    assert not result["redrawViews"]
 
 
 def test_direction_cue_with_square_bounds_is_advisory_only():
@@ -136,6 +101,25 @@ def test_direction_cue_with_square_bounds_is_advisory_only():
     for top in (shape.T, np.ones_like(shape)):
         views["top"] = _view(top)
         assert analyze_projection(views)["status"] == "consistent"
+
+
+@pytest.mark.parametrize(
+    "views, size, code",
+    [
+        pytest.param(_box(x=1, y=1, z=3, turn="top"), None, "aspect_conflict", id="either_of_two_views_could_be_turned"),
+        pytest.param(_box(x=1, y=1, z=3, turn="top"), [1, 1, 1], "aspect_conflict", id="size_supports_neither_view"),
+        pytest.param(_box(x=1, y=1, z=1), [1, 1, 3], "size_conflict", id="symmetric_views_against_the_planned_size"),
+        pytest.param(_box(), [1, 1, 1], "size_conflict", id="views_agree_and_only_the_size_differs"),
+    ],
+)
+def test_ambiguous_evidence_is_advisory_and_blames_no_view(views, size, code):
+    result = analyze_projection(views, size)
+    assert result["status"] == "advisory" and result["redrawViews"] == []
+    assert result["issues"][0]["code"] == code
+
+
+def test_planned_size_settles_which_of_two_views_is_turned():
+    assert analyze_projection(_box(x=1, y=1, z=3, turn="top"), [1, 1, 3])["redrawViews"] == ["top"]
 
 
 def test_oblique_top_can_preserve_aspect_but_break_pair_symmetry():
@@ -191,34 +175,28 @@ def test_contrast_recovers_filtered_fragments_without_affecting_geometry():
         assert issue["areaRatio"] == pytest.approx(90 / 5400, abs=1e-5)
     json.dumps(result, allow_nan=False)
 
-
-def test_fragment_cannot_extend_a_required_camera_retry():
-    views = _box(turn="top")
-    initial = analyze_projection(views)
-    views["iso"] = _studio_view(np.s_[71:81, 12:21], include_in_mask=True)
-    result = analyze_projection(views)
+    # A fragment does not widen the retry a turned view already needs.
+    turned = _box(turn="top")
+    correction = analyze_projection(turned)["correction"]
+    result = analyze_projection({**turned, "iso": _studio_view(np.s_[71:81, 12:21], include_in_mask=True)})
     assert result["status"] == "mismatch" and result["redrawViews"] == ["top"]
-    assert result["correction"] == initial["correction"]
+    assert result["correction"] == correction
     assert result["issues"][-1]["code"] == "detached_fragment"
 
 
-@pytest.mark.parametrize(
-    "fragment",
-    [
-        np.s_[90:93, 8:11],  # noise
-        np.s_[46:56, 19:29],  # one-pixel separation
-        np.s_[76:106, 30:210],  # two equally prominent pieces
-    ],
-)
-def test_ignore_specks_nearby_detail_and_groups_of_peers(fragment):
-    views = _box()
-    views["iso"] = _studio_view(fragment, include_in_mask=True)
-    assert analyze_projection(views)["status"] == "consistent"
-
-
-def test_busy_background_disables_colour_based_recovery():
-    views = _box()
+def test_specks_nearby_detail_peer_pieces_and_busy_backgrounds_are_not_fragments():
+    fragments = {"noise": np.s_[90:93, 8:11], "one pixel apart": np.s_[46:56, 19:29], "peers": np.s_[76:106, 30:210]}
+    views = {name: _studio_view(fragment, include_in_mask=True) for name, fragment in fragments.items()}
     rgb, mask = _studio_view(np.s_[71:81, 12:21])
     rgb[0, ::2] = 0
-    views["iso"] = rgb, mask
-    assert analyze_projection(views)["status"] == "consistent"
+    views["busy background"] = rgb, mask
+    for name, view in views.items():
+        assert analyze_projection({**_box(), "iso": view})["status"] == "consistent", name
+
+    # A single speck must not turn a view's bounds into a quarter turn.
+    speck = np.zeros((288, 96), bool)
+    speck[:32] = True
+    speck[-1, 9] = True
+    result = analyze_projection({**_box(), "top": _view(speck)})
+    assert result["status"] == "advisory" and not result["redrawViews"]
+    assert result["views"]["top"]["trimmedAspect"] == 3

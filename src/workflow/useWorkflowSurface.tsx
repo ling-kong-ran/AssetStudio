@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
+import { useWorkflowChoice } from "./definitions";
 import DoubtList from "./DoubtList";
+import { runFlow, usePlan } from "./flow";
 import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
 import LiveFeed from "./LiveFeed";
 import ModelQuality from "./ModelQuality";
+import { onWorkflowChartRequest } from "./open";
 import RecoverBar from "./RecoverBar";
 import StageApprovalBar, { GateBar } from "./StageApprovalBar";
 import WorkflowGraph from "./WorkflowGraph";
 import WorkflowProgress from "./WorkflowProgress";
 import WorkflowStepper from "./WorkflowStepper";
 import { isActiveStatus, useWorkflow, type WorkflowController } from "./useWorkflow";
-import type { Doubt, InterruptRequest, ResumeDecision, WorkflowDomain, WorkflowRunDetail } from "./types";
+import type { Doubt, InterruptRequest, ResumeDecision, WorkflowDomain, WorkflowRunDetail, WorkflowStarts } from "./types";
+
+/** In place of a run's id: the chart is open while there is no run. It stays open for the run that begins next. */
+const PLAN = "plan";
 
 export interface SurfaceOptions {
   domain: WorkflowDomain;
+  /** What the workshop's box would start now: something new, or a change of the item attached to it. */
+  starts: WorkflowStarts;
   /** Parts picked in the viewport and circled snips (data URLs), for viewport_review. */
   parts?: string[];
   snips?: string[];
@@ -48,25 +56,35 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // Only the options a workshop set replace the defaults: WorkflowLayer passes `onAsset: undefined` when the workshop
   // gave none, and a plain spread would let that undefined wipe out the no-op and crash the page on a finished run.
   const given = Object.fromEntries(Object.entries(opts).filter(([, value]) => value !== undefined)) as Partial<SurfaceOptions>;
-  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain };
+  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain, starts: opts.starts };
   const t = useT();
   const wf = useWorkflow(o.domain);
   const { run } = wf;
+  const { offered, chosen } = useWorkflowChoice(o.domain, o.starts);
+  const next = offered.find((w) => w.id === chosen) ?? null;
+  const plan = usePlan(wf.idle ? next : null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<string | null>(null);
   const [diagram, setDiagram] = useState<string | null>(() => {
     try { return sessionStorage.getItem("asset-studio.diagram." + opts.domain); }
     catch { return null; }
   });
-  const graph = !!run && diagram === run.id;
-  function setGraph(open: boolean) {
+  const graph = run ? diagram === run.id || diagram === PLAN : wf.idle && diagram === PLAN;
+  // A run that begins or is picked is what there is to see.
+  useEffect(() => { setViewing(null); }, [run?.id]);
+  function setGraph(open: boolean, view: string | null = null) {
     const key = "asset-studio.diagram." + opts.domain;
-    const id = open && run ? run.id : null;
+    const id = open ? run?.id ?? PLAN : null;
+    setViewing(view);
     setDiagram(id);
     try {
       if (id) sessionStorage.setItem(key, id);
       else sessionStorage.removeItem(key);
     } catch { /* storage is optional */ }
   }
+  const openChart = useRef(setGraph);
+  openChart.current = setGraph;
+  useEffect(() => onWorkflowChartRequest(opts.domain, ({ workflow }) => openChart.current(true, workflow)), [opts.domain]);
   const loaded = useRef("");
   const optsRef = useRef(o);
   optsRef.current = o;
@@ -121,11 +139,14 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   const making = !!run && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
   const progressKey = run ? `progress:${run.id}` : "";
 
+  const live = runFlow(wf);
+  if (graph) {
+    overlay = <WorkflowGraph domain={o.domain} live={live} next={next?.id ?? null} viewing={viewing} onView={setViewing} onClose={() => setGraph(false)} />;
+  }
   if (run) {
-    if (graph) overlay = <WorkflowGraph wf={wf} onClose={() => setGraph(false)} />;
-    else if (showsOverlay && collapsed !== first.interruptId) {
+    if (!graph && showsOverlay && collapsed !== first.interruptId) {
       overlay = <InterruptOverlay key={first.interruptId} request={first} more={more} busy={wf.busy} error={wf.error} onSend={send} onCollapse={() => setCollapsed(first.interruptId)} />;
-    } else if (!first && making && collapsed !== progressKey) {
+    } else if (!graph && !first && making && collapsed !== progressKey) {
       overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
     }
     if (first) {
@@ -164,18 +185,20 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     }
   }
 
-  const live = run && (isActiveStatus(run.status) || run.status === "failed");
-  const top = run && (live || bar || extra.length > 0) ? (
+  const going = run && (isActiveStatus(run.status) || run.status === "failed");
+  const top = run && (going || bar || extra.length > 0) ? (
     <div className="wf-top">
-      {live && !graph ? <LiveFeed wf={wf} onShowProgress={making && !first && collapsed === progressKey ? () => setCollapsed(null) : undefined} /> : null}
+      {going && !graph ? <LiveFeed wf={wf} onShowProgress={making && !first && collapsed === progressKey ? () => setCollapsed(null) : undefined} /> : null}
       {bar}
       {extra}
     </div>
   ) : null;
 
+  const flow = live ?? (wf.idle ? plan.flow : null);
   return {
     wf,
-    stepper: run ? <WorkflowStepper wf={wf} graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : null,
+    stepper: flow ? <WorkflowStepper key={flow.run ? "run" : next?.id} flow={flow} wf={wf} name={flow.run ? undefined : next?.label} error={flow.run ? undefined : plan.error}
+      graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : null,
     overlay,
     top,
     topState,

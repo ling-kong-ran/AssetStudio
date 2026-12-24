@@ -13,6 +13,7 @@ from typing import Any
 from PIL import Image
 
 from ... import blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
+from ...ai import agent_pictures
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
@@ -167,19 +168,25 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     # Of this execution: running the step again is how the person gets another concept.
     task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
-    drawer = media.image_route(ctx.store, cli=state.get("cli"))
-    nobody = drawer == pictures.NOBODY and media.made(ctx, task) is None
+    nobody = not pictures.somebody_draws(ctx) and media.made(ctx, task) is None
+    why = tr("没有配置生图渠道，请提供一张概念图的文件路径。")
     # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
     if not ctx.marked(asked) and (ctx.unattended() or not nobody):
         if nobody:
             raise Problem(422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
                           code="WORKFLOW_NO_CONCEPT")
-        drawn = media.image(ctx, (
-            f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
-            "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-        ), [], task, channel=drawer)
-        media.tell(ctx, task, drawn.get("warning"))
-        return save_concept(Path(drawn["path"]), folder)
+        try:
+            drawn = pictures.draw(ctx, (
+                f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
+                "from slightly above, the whole object in frame, plain light background, even lighting, no text."
+            ), [], task)
+        except Problem as exc:
+            if exc.code != agent_pictures.NOT_DRAWN or ctx.unattended():
+                raise
+            why = str(exc) + "\n" + tr("也可以提供一张概念图的文件路径。")
+        else:
+            media.tell(ctx, task, drawn.get("warning"))
+            return save_concept(Path(drawn["path"]), folder)
     ctx.mark(asked)
     wrong = ""
     while True:
@@ -187,7 +194,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
             decision = gates.ask_person({
                 "kind": "form_confirm",
                 "title": tr("需要一张概念图"),
-                "summary": wrong + tr("没有配置生图渠道，请提供一张概念图的文件路径。"),
+                "summary": wrong + why,
                 "items": [], "assetId": None, "expiresAt": None,
                 "options": [{"action": "approve", "label": tr("使用这张图"), "style": "primary"},
                             {"action": "abort", "label": tr("停止"), "style": "danger"}],

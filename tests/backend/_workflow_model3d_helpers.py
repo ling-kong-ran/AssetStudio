@@ -10,8 +10,9 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+from core_daemon.motion_edit import _load_glb
 from core_daemon.workflow import gates, registry
-from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow.model3d import agent_step, deliver_steps
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
 
@@ -40,10 +41,12 @@ class FakeCtx:
         self.marks: set[str] = set()
         self.logs: list[str] = []
         self.spent_tokens = 0
+        self.done: dict[str, Any] = {}  # what `once` and `kept` have run
+        self.unsure: set[str] = set()  # keys of `once` whose action was cut off by a crash
         self._counter = 0
         self.receipts = receipts
+        self.records = Records(store)
         if receipts:
-            self.records = Records(store)
             self.once, self.kept, self.mark, self.marked = (
                 functools.partial(method, self) for method in (RunCtx.once, RunCtx.kept, RunCtx.mark, RunCtx.marked))
 
@@ -91,9 +94,14 @@ class FakeCtx:
         return path
 
     def once(self, key: str, action: Callable[[], Any]) -> Any:
-        return action()
+        if key in self.unsure:
+            raise gates.Unsure(key)
+        return self.kept(key, action)
 
-    kept = once
+    def kept(self, key: str, action: Callable[[], Any]) -> Any:
+        if key not in self.done:
+            self.done[key] = action()
+        return self.done[key]
 
 
 @contextlib.contextmanager
@@ -195,3 +203,20 @@ def fake_sheet_png(size: list[float], *, wrong_top: bool = False, n: int = 512) 
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def same_after_export(glb: Path, work_dir: Path, engines: list[str], **kwargs: Any) -> list[dict[str, Any]]:
+    """What Blender reports when nothing was lost on the way through the exchange formats."""
+    stats, gltf = deliver_steps._measure_glb_mesh_stats(glb), _load_glb(glb).gltf
+    names = sorted(node["name"] for node in gltf["nodes"] if "mesh" in node)
+    materials = sorted(m.get("name") or f"Mat_{i}" for i, m in enumerate(gltf.get("materials") or []))
+    snap = {"triangles": stats["triangles"], "ngons": 0, "lodCount": 1, "longest": stats["longest"], "size": stats["size"],
+            "names": names, "materialSlots": materials, "materialCount": len(materials),
+            "textureRefCount": len(gltf.get("textures") or []), "nodeScales": [[1.0, 1.0, 1.0] for _ in names]}
+    return [{"engine": engine, "format": "fbx" if engine in ("unity", "unreal") else "glb",
+             "expected": dict(snap), "reimported": dict(snap)} for engine in engines]
+
+
+def even_light(glb: Path, folder: Path, **kwargs: Any) -> dict[str, Any]:
+    """What the lighting check says about a model without seams."""
+    return {"passed": True, "failures": [], "untexturedParts": []}

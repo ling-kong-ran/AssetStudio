@@ -17,16 +17,20 @@ from typing import Any, Callable, TypedDict
 from langgraph.errors import GraphBubbleUp
 
 from .. import (
-    agent_cli, agent_files, agent_model_jobs, delivery_audit, live_turns, motion_tools, sfx_engine, turn_work,
-    ui_vector,
+    agent_cli, agent_files, agent_model_jobs, agent_skills, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter,
+    turn_work,
 )
 from ..i18n import tr
+from ..motion_design import clips as motion_clips
+from ..motion_design import make as motion_make
+from ..motion_design import measure as motion_measure
+from ..motion_design.rig import STANDARD, write_clip
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
-from . import gates
+from . import gates, packs
+from .model3d import agent_step
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
-from .sfx_steps import steps as sfx_steps
 from .types import Cancelled, InterruptRequest, ResumeDecision, State
 
 WINDOW_WAIT_S = 20.0
@@ -46,6 +50,8 @@ class Report(TypedDict, total=False):
     # False: the check gave no result, `problems` says why. Another try of the agent would not help.
     checked: bool
     items: list[dict[str, Any]]
+    # Results that are not there any more: an agent throws attempts away.
+    gone: list[str]
 
 
 class WorkshopState(TypedDict, total=False):
@@ -96,16 +102,22 @@ def _models(store: Any, turn_id: str, key: str) -> list[str]:
         store.read_asset_bytes(ident, purpose="internal"))[key])
 
 
-def _artboard(store: Any, ref: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    project, _, board = ref.partition("/")
-    doc = ui_vector.load_document(store, project)
-    return doc, next((ab for ab in doc.get("artboards") or [] if ab.get("id") == board), None)
-
-
 # ---------------------------------------------------------------- the checks
 
 
 def _check_motion(ctx: Any, ids: list[str], state: State) -> Report:
+    data = ctx.store.read_asset_bytes(ids[0], purpose="internal")
+    if not inspect_glb_bytes_meta(data)["mesh_count"]:
+        # A clip without a body is measured and drawn on the library's own.
+        motion = motion_clips.opened(ctx.store, {"assetId": ids[0]})["motion"]
+        kin = motion_quality.evaluate_glb_kinematics(write_clip(motion, "check"), skeleton_standard=STANDARD)
+        slides = [i for i in rig_linter.motion_issues(kin) if i["code"] == "FOOT_SKATING"]  # the rest the body's own check sees
+        shown = motion_make.pictures(None, motion, ctx.new_dir(), "motion")
+        return {"checked": True, "problems": [
+            *(_finding(f"{f.part}:{f.what}", str(f)) for f in motion_measure.body(motion)),
+            *(_finding(i["code"], i["message"]) for i in slides)],
+            "items": [{"id": f"m{n:02d}", "label": tr("{n} 秒", n=f"{row['seconds']:.2f}"), "imagePath": row["path"], "status": "pending"}
+                      for n, row in enumerate(shown["moments"])]}
     result = motion_tools.render_motion_audit(
         ctx.store, ids[0], num_frames=motion_steps.AUDIT_FRAMES, make_mp4=False, include_hand_closeup=False,
         run_linter=True)
@@ -135,36 +147,6 @@ def _check_model(ctx: Any, ids: list[str], state: State) -> Report:
     return {"checked": True, "problems": problems, "items": []}
 
 
-def _check_sound(ctx: Any, ids: list[str], state: State) -> Report:
-    gate = sfx_engine.get_audio(ctx.store, ids[0]).get("gate")
-    if not gate:
-        return {"checked": False, "problems": [_finding("not_checked", tr("这段声音没有质量检测结果"))]}
-    return {"checked": True, "problems": [] if gate["pass"] else [
-        _finding(f["code"], tr("技术检查未过：{names}", names=sfx_steps._failure_label(f["code"]))) for f in gate["failures"]]}
-
-
-def _check_ui(ctx: Any, ids: list[str], state: State) -> Report:
-    problems, items, folder = [], [], ctx.new_dir()
-    for index, ref in enumerate(ids):
-        doc, board = _artboard(ctx.store, ref)
-        name = str(board.get("name") or board["id"])
-        _, drawn = ui_vector.export_artboard_svg(doc, board["id"])
-        picture = folder / f"artboard_{index}.svg"
-        picture.write_text(drawn, encoding="utf-8")
-        items.append({"id": ref, "label": name, "imagePath": str(picture), "status": "pending"})
-        for engine in ("unity", "godot", "unreal"):
-            try:
-                if engine == "unreal":
-                    ui_vector.export_ue5_umg_python(doc, board["id"])
-                else:
-                    ui_vector._engine_files(doc, board["id"], engine)
-            except Exception as exc:  # what the engine export refuses is the finding
-                items[-1]["status"] = "warning"
-                problems.append(_finding(f"export.{engine}", tr("画板“{name}”导出到 {engine} 失败：{reason}", name=name,
-                                                               engine=engine, reason=exc)))
-    return {"checked": True, "problems": problems, "items": items}
-
-
 def read_workspace(ctx: Any, place: str) -> dict[str, Any]:
     """What is open in the app window: only the window has it."""
     ident = uuid.uuid4().hex
@@ -182,18 +164,19 @@ def read_workspace(ctx: Any, place: str) -> dict[str, Any]:
 
 
 def _check_effects(ctx: Any, ids: list[str], state: State) -> Report:
-    placed = {item["id"]: item for item in read_workspace(ctx, "vfx").get("items") or []}
+    placed = {item["id"]: item for item in read_workspace(ctx, "vfx")["scene"]["items"]}
     problems = []
     for item in (placed[i] for i in ids if i in placed):
         if not item.get("vfx"):
             continue  # a cloud preset that is only named; its design was checked when it was published
         problems += [_finding(f"{item['id']}:{p['path']}", f"{item['name']} · {p['path']}: {p['message']}")
                      for p in vfx_api.report(item["vfx"])["problems"]]
-    return {"checked": True, "problems": problems}
+    return {"checked": True, "problems": problems, "gone": [i for i in ids if i not in placed]}
 
 
 def _scene_findings(ctx: Any) -> list[Finding]:
-    issues, warnings, _, _ = scene_steps._run_existing_checks(ctx.store, read_workspace(ctx, "scene"), [0])
+    scene = read_workspace(ctx, "scene")["scene"]
+    issues, warnings, _, _ = scene_steps._run_existing_checks(ctx.store, scene, scene["items"], [0])
     for warning in warnings:
         ctx.log(warning)
     return [
@@ -206,11 +189,24 @@ def _check_scene(ctx: Any, ids: list[str], state: State) -> Report:
     return {"checked": True, "problems": _scene_findings(ctx)}
 
 
+# ---------------------------------------------------------------- is the item to change still there
+
+
+def _need_asset(store: Any, _ctx: Any, ident: str) -> None:
+    store.check_asset_access(ident)
+
+
+def _need_effect(_store: Any, ctx: Any, ident: str) -> None:
+    if ctx and all(item["id"] != ident for item in read_workspace(ctx, "vfx")["scene"]["items"]):
+        raise _fail(tr("找不到要修改的特效"))
+
+
 # ---------------------------------------------------------------- the workshops
 
 
 @dataclass(frozen=True)
 class Workshop:
+    # What the agent's instructions hold: whole skills or chapters (agent_skills.workflow_guidance).
     skills: tuple[str, ...]
     # The ids of what a turn made or changed and is still there, the latest first.
     made: Callable[[Any, str], list[str]]
@@ -221,44 +217,33 @@ class Workshop:
     context: frozenset[str] = frozenset()
     edits: frozenset[str] = frozenset()
     target: str | None = None
+    # Refuses an edit of something that is gone: before the run, without a `ctx`, and once more before the agent is paid.
+    need: Callable[[Any, Any, str], None] | None = None
     # The results are entries of the library: every version stays, and an edit's original can be checked afterwards.
     library: bool = False
 
 
-_COMMON = ("assetstudio-project-brief",)
-
 WORKSHOPS: dict[str, Workshop] = {
     "motion": Workshop(
-        skills=("assetstudio-motion", "assetstudio-character-assembly", "assetstudio-joints", *_COMMON),
+        skills=("assetstudio-motion", "assetstudio-character-assembly"),
         made=lambda store, turn: _models(store, turn, "animation_count"), check=_check_motion, review="gallery_review",
         context=frozenset({"targetModelId"}),
         edits=frozenset({"assetId", "assetName", "currentFrame", "currentTime", "totalFrames", "selectedBone"}),
-        target="assetId", library=True),
-    "sfx": Workshop(
-        skills=("assetstudio-sfx", *_COMMON),
-        made=lambda store, turn: _present(turn_work.of(store, turn, "audio"), lambda i: sfx_engine.get_audio(store, i)),
-        check=_check_sound, review="audio_review",
-        edits=frozenset({"assetId", "assetName", "soundClass", "material", "weight"}), target="assetId", library=True),
-    "ui": Workshop(
-        skills=("assetstudio-ui", *_COMMON),
-        made=lambda store, turn: _present(turn_work.of(store, turn, "ui_artboard"), lambda ref: _artboard(store, ref)[1]),
-        check=_check_ui, review="gallery_review", context=frozenset({"projectId"}),
-        edits=frozenset({"artboardId", "artboardName", "nodeId", "nodeName"}), target="artboardId"),
+        target="assetId", need=_need_asset, library=True),
     "scene": Workshop(
-        skills=("assetstudio-scene", "assetstudio-vfx", *_COMMON),
+        skills=("assetstudio-scene", "assetstudio-scene/direct-and-export", "assetstudio-vfx"),
         made=lambda store, turn: [p for p in turn_work.of(store, turn, "workspace") if p == "scene"],
         check=_check_scene, review="viewport_review",
         context=frozenset({"frame", "selectedActorId", "selectedItemId", "selectedAudioId", "selectedName"})),
     "vfx": Workshop(
-        skills=("assetstudio-vfx", *_COMMON),
+        skills=("assetstudio-vfx", "assetstudio-vfx/design"),
         made=lambda store, turn: turn_work.of(store, turn, "vfx_item"),
         check=_check_effects, review="viewport_review",
-        edits=frozenset({"itemId", "itemName", "frame", "layerId"}), target="itemId"),
+        edits=frozenset({"itemId", "itemName", "frame", "layerId"}), target="itemId", need=_need_effect),
     "model_3d": Workshop(
-        skills=("assetstudio-modeling", "assetstudio-concept-drafts", "assetstudio-part-sheets", "assetstudio-joints",
-                "assetstudio-character-assembly", "assetstudio-game-delivery", *_COMMON),
+        skills=("assetstudio-modeling/edit-model", "assetstudio-modeling/geometry-and-forms"),
         made=lambda store, turn: _models(store, turn, "mesh_count"), check=_check_model, review="viewport_review",
-        edits=frozenset({"assetId"}), target="assetId", library=True),
+        edits=frozenset({"assetId"}), target="assetId", need=_need_asset, library=True),
 }
 
 
@@ -288,26 +273,26 @@ def make(state: State) -> dict[str, Any]:
     store, shop = ctx.store, WORKSHOPS[ctx.domain]
     turn_id = "turn_" + hashlib.sha256(f"{ctx.run_id}:{gates.task_id()}".encode()).hexdigest()[:12]
     earlier = (state.get("made") or {}).get("id") if state.get("corrections") else None
-    target = earlier or state.get("target")
     context = dict(state.get("context") or {})
-    if earlier and shop.target and ctx.domain != "ui":
-        context.pop("createNew", None)
-        context[shop.target] = earlier
-    elif earlier and ctx.domain == "ui":
-        context.pop("createNew", None)
-        context["projectId"], _, context["artboardId"] = earlier.partition("/")
+    if earlier and shop.target:
+        context.update(edit_context(shop.target, earlier))
+    target = edited(ctx.domain, context)
+    if shop.target and not target:  # the scene director always works in the scene that is open
+        context["createNew"] = True
 
-    known = live_turns.get(turn_id, store=store)
+    known, chosen = live_turns.get(turn_id, store=store), agent_step.run_input(ctx).get("cli")
     if known and known["status"] == "completed":
         result = known["result"]
     else:
+        if target:
+            shop.need(store, ctx, target)
         if known:
             _, raw, _ = live_turns.reopen(store, turn_id, cancel_event=ctx.cancel)
         else:
-            cli, _ = agent_cli.resolve_cli(store, state.get("cli"))
+            cli, _ = agent_cli.resolve_cli(store, chosen)
             live_turns.create(
                 state.get("prompt") or tr("处理已附加的文件"), store=store, scope=ctx.domain, cli=cli,
-                label=agent_cli.active_cli_label(store, cli), meta={**context, "runId": ctx.root_run_id},
+                label=agent_cli.active_cli_label(store, cli), meta={**context, "runId": ctx.root_run_id, "skills": list(ctx.skills()[0])},
                 retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": cli}, allocate_work_dir=True,
                 turn_id=turn_id, cancel_event=ctx.cancel)
             raw = {"cli": cli, "resumeId": None}
@@ -315,7 +300,9 @@ def make(state: State) -> dict[str, Any]:
         work_dir.mkdir(parents=True, exist_ok=True)
         session = {
             "prompt": state.get("prompt") or "", "turn_id": turn_id, "attachments": state.get("attachments") or [],
-            "cancel_event": ctx.cancel, "work_dir": work_dir, "cli": raw["cli"], "skills": ctx.skills()[0],
+            "cancel_event": ctx.cancel, "work_dir": work_dir, "cli": chosen or raw["cli"],
+            "guidance": packs.for_current_node(agent_skills.workflow_guidance(
+                store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id)),
             "corrections": state.get("corrections") or "", "resume_id": raw["resumeId"], "is_retry": bool(known),
             "on_event": _sink(ctx),
         }
@@ -348,7 +335,7 @@ def make(state: State) -> dict[str, Any]:
 
 def check(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
-    shop, made, target = WORKSHOPS[ctx.domain], state["made"], state.get("target")
+    shop, made, target = WORKSHOPS[ctx.domain], state["made"], edited(ctx.domain, state.get("context") or {})
     if not made["ids"]:
         # A picture was drawn or something was taken away: done, but nothing is left to look at.
         nothing = [] if made["changed"] else [_finding("nothing_made", tr("Agent 没有做出或改动任何内容"))]
@@ -364,11 +351,15 @@ def check(state: State) -> dict[str, Any]:
         return {"report": {"checked": False, "known": [], "items": [], "problems": [
             _finding("not_checked", tr("没能检查结果：{reason}", reason=str(exc) or type(exc).__name__))]}}
     before = {f["code"] for f in old}
-    return {"report": {
+    out: dict[str, Any] = {"report": {
         "checked": report["checked"], "items": report.get("items") or [],
         "problems": [f for f in report["problems"] if f["code"] not in before],
         "known": [f for f in report["problems"] if f["code"] in before],
     }}
+    if report.get("gone"):  # neither a correction nor a later request can be about these
+        ids = [i for i in made["ids"] if i not in report["gone"]]
+        out["made"] = {**made, "ids": ids, "id": ids[0] if ids else None}
+    return out
 
 
 def review_check(state: State) -> InterruptRequest | None:
@@ -378,13 +369,6 @@ def review_check(state: State) -> InterruptRequest | None:
         return None  # the agent only answered: there is nothing to accept
     problems = report["problems"]
     items = report["items"]
-    if shop.review == "audio_review":
-        items = []
-        for ident in made["ids"]:
-            clip = sfx_engine.get_audio(ctx.store, ident)
-            items.append({"id": ident, "label": clip["name"], "status": "pending" if (clip.get("gate") or {}).get("pass") else "warning",
-                          "meta": {"audioUrl": clip["url"], "durationSec": clip["durationSec"],
-                                   "recommended": ident == made["id"]}})
     return {
         "kind": shop.review, "title": tr("确认 Agent 的结果"),
         "summary": "；".join(f["text"] for f in problems) or tr("检查没有发现问题"),
@@ -447,7 +431,7 @@ def picture_of(store: Any, raw: Any, what: str) -> str:
     """A picture from the box, kept with the run's inputs: sent as data, or already kept by an earlier start."""
     folder = Path(store.root) / "workflow_inputs"
     if isinstance(raw, str) and not raw.startswith("data:"):
-        path = Path(raw).resolve()
+        path = store.resolve(raw).resolve()
         if path.is_relative_to(folder.resolve()) and path.is_file():
             return str(path)
         raise _fail(tr("找不到{what}：{path}", what=what, path=raw))
@@ -484,17 +468,14 @@ def attachments_of(store: Any, raw: Any) -> list[dict[str, Any]]:
 
 
 def prepare(domain: str, *, edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
-    """Check what the box sent and complete it. Takes its own result too: a run is started over with its stored input."""
+    """Check what the box sent and complete it."""
     shop = WORKSHOPS[domain]
-    raw = {key: value for key, value in raw.items() if key != "target"}
     allowed = {"prompt", "attachments", "context", "cli"}
     if domain == "model_3d":
         allowed |= {"parts", "snips", "imageBase64", "referencePath", "jobId", "budget"}
     if set(raw) - allowed:
         raise _fail(tr("不认识的输入：{names}", names=", ".join(sorted(set(raw) - allowed))))
     context = raw.get("context") or {}
-    if isinstance(context, dict):
-        context = {key: value for key, value in context.items() if key != "createNew"}
     keys = shop.context | (shop.edits if edit else frozenset())
     if not isinstance(context, dict) or set(context) - keys or not all(
             value is None or isinstance(value, (str, int, float)) for value in context.values()):
@@ -505,29 +486,28 @@ def prepare(domain: str, *, edit: bool, store: Any, raw: dict[str, Any]) -> dict
     if not (data["prompt"] or data["attachments"] or data.get("snips") or data.get("referencePath")):
         raise _fail(tr("请输入指令描述"))
     if edit:
-        target = str(data["context"].get(shop.target) or "")
+        target = edited(domain, data["context"])
         if not target:
             raise _fail(tr("没有说明要修改哪一个：缺少 {key}", key=shop.target))
-        if domain in ("motion", "model_3d"):
-            store.check_asset_access(target)
-        elif domain == "sfx":
-            sfx_engine.get_audio(store, target)
-        elif domain == "ui":
-            target = f"{data['context'].get('projectId') or ''}/{target}"
-            if _artboard(store, target)[1] is None:
-                raise _fail(tr("找不到要修改的画板"))
-        data["target"] = target
-    elif shop.target:  # the scene director always works in the scene that is open
-        data["context"]["createNew"] = True
+        shop.need(store, None, target)
+    if data["context"].get("targetModelId"):
+        _need_asset(store, None, str(data["context"]["targetModelId"]))
     return data
 
 
-def edit_context(domain: str, target: str) -> dict[str, str]:
-    """The context the box would send with `target`, an asset id or the `resultId` of a finished run, selected."""
-    if domain == "ui":
+def edited(domain: str, context: dict[str, Any]) -> str | None:
+    """What the box had selected for an edit, written as in the `resultId` of a run; None for something new."""
+    key = WORKSHOPS[domain].target
+    return str(context.get(key) or "") or None if key else None
+
+
+def edit_context(key: str, target: str) -> dict[str, str]:
+    """The context the box would send with `target`, an asset id or the `resultId` of a finished run, selected. `key` is
+    the workflow's `target`."""
+    if key == "artboardId":
         project, _, board = target.partition("/")
-        return {"projectId": project, "artboardId": board}
-    return {str(WORKSHOPS[domain].target): target}
+        return {"projectId": project, key: board}
+    return {key: target}
 
 
 def digest(domain: str, state: State) -> dict[str, Any]:
@@ -540,8 +520,6 @@ def digest(domain: str, state: State) -> dict[str, Any]:
         "summary": reply.splitlines()[0][:160] if reply else tr("Agent 没有留下说明"),
         "notices": [text for text in [reply, *(tr("原来就有的问题：{what}", what=f["text"]) for f in report.get("known") or [])] if text],
     }
-    if domain == "ui" and ident:
-        out["projectId"], _, out["artboardId"] = ident.partition("/")
     if domain == "vfx" and ident:
         out["itemId"] = ident
     if not passed:

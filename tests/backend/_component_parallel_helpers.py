@@ -11,8 +11,8 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, component_contracts
-from core_daemon.store import file_digest
+from core_daemon import agent_cli, component_contracts, component_parallel, component_parallel_assembly
+from core_daemon.store import Store, file_digest
 
 
 def make_box_glb(
@@ -83,18 +83,7 @@ def make_manifest(
             "sheetSha256": file_digest(sheet),
             "method": sp.get("method", "auto"),
         }
-        for opt in (
-            "placements",
-            "interfaces",
-            "material",
-            "palette",
-            "mirrorOf",
-            "instanceOf",
-            "rotationYDeg",
-            "pivotYUp",
-            "triangleBudget",
-            "textureBudgetPx",
-        ):
+        for opt in ("placements", "interfaces", "mirrorOf", "instanceOf", "rotationYDeg"):
             if opt in sp:
                 row[opt] = sp[opt]
         raw_components.append(row)
@@ -119,13 +108,10 @@ def write_fake_parallel_cli(
     trace_file: Path,
     glb_source: Path,
     sleep_s: float = 0.0,
-    fail_once_ids: list[str] | None = None,
-    always_fail_ids: list[str] | None = None,
+    fail_once_id: str | None = None,
     send_back_once_id: str | None = None,
-    send_back_mismatch: str = "Measured gap 0.038m at flange (max 0.006m)",
+    send_back_mismatch: str = "",
     review_reject_once_id: str | None = None,
-    glb_by_id: dict[str, str] | None = None,
-    glb_on_retry_by_id: dict[str, str] | None = None,
     custom_step_glb: Path | None = None,
 ) -> Path:
     code = textwrap.dedent(
@@ -140,13 +126,10 @@ def write_fake_parallel_cli(
         trace_file = Path({str(trace_file)!r})
         glb_source = Path({str(glb_source)!r})
         sleep_s = {float(sleep_s)!r}
-        fail_once_ids = set({list(fail_once_ids or [])!r})
-        always_fail_ids = set({list(always_fail_ids or [])!r})
+        fail_once_id = {fail_once_id!r}
         send_back_once_id = {send_back_once_id!r}
         send_back_mismatch = {send_back_mismatch!r}
         review_reject_once_id = {review_reject_once_id!r}
-        glb_by_id = {dict(glb_by_id or {})!r}
-        glb_on_retry_by_id = {dict(glb_on_retry_by_id or {})!r}
         custom_step_glb = {str(custom_step_glb) if custom_step_glb else None!r}
         cwd = Path.cwd()
         instruction = " ".join(sys.argv[1:])
@@ -183,7 +166,6 @@ def write_fake_parallel_cli(
                 "has_concept": (cwd / "concept.png").is_file(),
                 "has_candidate_glb": (cwd / "candidate_assembly.glb").is_file(),
                 "interface_ok": iface.get("ok"),
-                "interface_send_backs": iface.get("sendBacks") or [],
                 "ts": time.time(),
             }})
             if send_back_once_id and not marker.exists():
@@ -221,9 +203,6 @@ def write_fake_parallel_cli(
                     "kind": "fresh_custom_step",
                     "component_id": cid,
                     "cwd": str(cwd),
-                    "mcp_url": mcp_url,
-                    "has_master_glb": True,
-                    "instruction": instruction,
                     "ts": time.time(),
                 }})
                 shutil.copy2(Path(custom_step_glb), cwd / "output.glb")
@@ -239,8 +218,6 @@ def write_fake_parallel_cli(
                 "kind": "review",
                 "component_id": cid,
                 "cwd": str(cwd),
-                "mcp_url": mcp_url,
-                "files": sorted(p.name for p in cwd.iterdir()),
                 "ts": time.time(),
             }})
             if review_reject_once_id == cid and not marker.exists():
@@ -275,31 +252,16 @@ def write_fake_parallel_cli(
             "files": sorted(p.name for p in cwd.iterdir()),
             "contract": contract,
             "instruction": instruction,
-            "pid": os.getpid(),
             "ts": time.time(),
         }})
         if sleep_s > 0:
             time.sleep(sleep_s)
 
-        if cid in always_fail_ids:
-            log_event({{"kind": "component_crash", "component_id": cid, "attempt": cur_count, "ts": time.time()}})
-            print(f"ALWAYS_FAIL {{cid}}", flush=True)
-            sys.exit(3)
-
-        fail_marker = trace_file.parent / f"failed_once_{{cid}}.flag"
-        if cid in fail_once_ids and not fail_marker.exists():
-            fail_marker.write_text("1", encoding="utf-8")
-            log_event({{"kind": "component_crash", "component_id": cid, "attempt": cur_count, "ts": time.time()}})
+        if cid == fail_once_id and cur_count == 1:
             print(f"SIMULATED_FAILURE {{cid}}", flush=True)
             sys.exit(2)
 
-        chosen_glb = glb_source
-        if cur_count > 1 and cid in glb_on_retry_by_id:
-            chosen_glb = Path(glb_on_retry_by_id[cid])
-        elif cid in glb_by_id:
-            chosen_glb = Path(glb_by_id[cid])
-
-        shutil.copy2(chosen_glb, cwd / "output.glb")
+        shutil.copy2(glb_source, cwd / "output.glb")
         (cwd / "component_result.json").write_text(json.dumps({{
             "glb_path": "output.glb",
             "notes": f"built {{cid}} attempt {{cur_count}}",
@@ -327,3 +289,45 @@ def read_trace(trace_file: Path) -> list[dict[str, Any]]:
     if not trace_file.is_file():
         return []
     return [json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+class ParallelJob:
+    """A component-parallel job on a real store; only the Agent CLI subprocess is scripted."""
+
+    def __init__(self, tmp_path: Path, specs: list[dict[str, Any]], *, job_id: str = "am_aabbccdd1122", **cli: Any) -> None:
+        self.store = Store(tmp_path / "data")
+        self.id = job_id
+        self.dir = self.store.root / "agent_model_jobs" / job_id
+        self.dir.mkdir(parents=True)
+        self.trace_file = tmp_path / "trace.jsonl"
+        self.glb = make_box_glb(tmp_path / "box.glb", size=(0.5, 0.5, 0.5))
+        self.fake = write_fake_parallel_cli(
+            tmp_path / "fake_cli.py", trace_file=self.trace_file, glb_source=self.glb, **cli
+        )
+        self.manifest = make_manifest(job_id, tmp_path, specs)
+        self.decision = component_contracts.decide_parallel_mode(self.manifest, job_mode_override="parallel")
+        self.state = component_parallel.init_parallel_state(self.dir, self.manifest, decision=self.decision)
+
+    def write_job_json(self) -> None:
+        job = {"id": self.id, "name": "Parallel job", "stage": "modeling", "source": "ui", "componentWorkflow": True,
+               "input": {"kind": "image", "prompt": "test"}, "rounds": []}
+        (self.dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
+
+    def _common(self) -> dict[str, Any]:
+        return {"job_id": self.id, "job_dir": self.dir, "manifest": self.manifest, "cli_name": "claude",
+                "cli_exe": sys.executable, "component_timeout_s": 30.0, "build_cmd_fn": patched_builder(self.fake)}
+
+    def run_components(self, **kwargs: Any) -> dict[str, dict[str, Any]]:
+        options = {**self._common(), "state": self.state, "run_post_steps": False, **kwargs}
+        component_parallel.run_components_parallel(self.store, **options)
+        return self.state["components"]
+
+    def run_pipeline(self, **kwargs: Any) -> dict[str, Any]:
+        """Component runs followed by the assembly run."""
+        return component_parallel_assembly.execute_component_parallel_pipeline(
+            self.store, **self._common(), decision=self.decision, concurrency=2, assembly_timeout_s=30.0,
+            run_post_steps=False, run_assembly_agent=True, **kwargs,
+        )
+
+    def events(self, kind: str) -> list[dict[str, Any]]:
+        return [e for e in read_trace(self.trace_file) if e["kind"] == kind]

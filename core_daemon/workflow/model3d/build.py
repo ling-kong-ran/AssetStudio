@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import agent_cli, blender, component_sheets, media, provider_login
+from ... import agent_cli, blender, component_sheets, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
@@ -118,7 +118,7 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         ctx.log(tr("这个零件不用建模网站：{why}", why=hindrance))
     # The changed part needs a new picture, which somebody has to draw.
     possible = hindrance is None and bool(_part_reference(state) or (
-        earlier_picture(state) and media.image_route(store, cli=state.get("cli")) != pictures.NOBODY))
+        earlier_picture(state) and pictures.somebody_draws(ctx)))
     providers = {
         site: {
             "loggedIn": provider_login.check(store, site, cancel=ctx.cancel) if possible else None,

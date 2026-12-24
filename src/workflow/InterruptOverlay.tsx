@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Check, ExternalLink, LogIn, Minimize2, RotateCcw, TriangleAlert, CircleCheck, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
 import { openExternalUrl, openProvider, SITES } from "../coreApi";
-import { DaemonImage, Modal, runFileUrl, useDaemonImage } from "./ui";
+import { DaemonImage, Modal, runFileUrl } from "./ui";
+import AudioReview from "./AudioReview";
+import ItemPictures from "./ItemPictures";
 import { GateBar, optionClass } from "./StageApprovalBar";
 import { messageOf } from "../useProduction";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
@@ -39,7 +41,6 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
-  const [pick, setPick] = useState<string | null>(null);
   const [items, setItems] = useState<Record<string, ItemState>>({});
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [note, setNote] = useState("");
@@ -49,8 +50,9 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   const [alternate, setAlternate] = useState(false);
   const altPath = str(request.data?.alternateUrl);
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
+  const referenceLabel = str(request.data?.referenceLabel) ?? t("参考图");
 
-  useEffect(() => { setAlternate(false); setZoom(null); setItems({}); setValues({}); setNote(""); setPick(null); }, [request.interruptId]);
+  useEffect(() => { setAlternate(false); setZoom(null); setItems({}); setValues({}); setNote(""); }, [request.interruptId]);
   useEffect(() => { root.current?.focus(); }, [request.interruptId]);
   useEffect(() => {
     if (zoom) return;
@@ -59,15 +61,15 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
     return () => window.removeEventListener("keydown", key);
   }, [zoom, onCollapse]);
 
-  const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: true, note: "", backend: currentBackend(it) };
+  // A take the measurements found nothing on is kept until the person says otherwise.
+  const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: !audio || it.status === "pending", note: "", backend: currentBackend(it) };
   const patch = (it: InterruptItem, p: Partial<ItemState>) => setItems((cur) => ({ ...cur, [it.id]: { ...state(it), ...p } }));
   const bad = audio ? [] : request.items.filter((it) => !state(it).ok);
   const missing = bad.some((it) => !state(it).note.trim());
 
   const decisions = () => Object.fromEntries(request.items.map((it) => {
     const s = state(it);
-    const d: { accept: boolean; note?: string; backend?: string; pick?: boolean } = { accept: audio ? it.id === pick : s.ok };
-    if (audio && it.id === pick) d.pick = true;
+    const d: { accept: boolean; note?: string; backend?: string } = { accept: s.ok };
     if (!audio && !s.ok && s.note.trim()) d.note = s.note.trim();
     if (s.backend && s.backend !== currentBackend(it)) d.backend = s.backend;
     return [it.id, d];
@@ -91,7 +93,8 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   const approve = request.options.find((o) => o.action === "approve");
   const revise = request.options.find((o) => o.action === "revise");
   const replanOnly = !revise && request.options.some((o) => o.action === "replan");
-  const rest = request.options.filter((o) => o !== approve && o !== revise);
+  const rest = request.options.filter((o) => o !== approve && (audio || o !== revise));
+  const kept = request.items.filter((it) => state(it).ok).length;
   const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio;
   const cols = gallery && !audio && request.items.length > 0;
 
@@ -103,8 +106,8 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
           <div className="wf-ov-sub">{request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</div>
         </div>
         {gallery && reference && (
-          <button type="button" className="wf-concept" aria-label={t("查看参考图")} title={t("查看参考图")} onClick={() => setZoom("reference")}>
-            <DaemonImage src={reference} alt={t("参考图")} />
+          <button type="button" className="wf-concept" aria-label={t("放大 {name}", { name: referenceLabel })} title={t("放大 {name}", { name: referenceLabel })} onClick={() => setZoom("reference")}>
+            <DaemonImage src={reference} alt={referenceLabel} />
           </button>
         )}
         <button type="button" className="ibtn" aria-label={t("收起，先看视口")} title={t("收起，先看视口")} onClick={onCollapse}><Minimize2 className="i" /></button>
@@ -138,13 +141,13 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
           <div className="wf-cards-wrap">
             {error && <div className="wf-audit bad" role="alert">{error}</div>}
             {fields.length > 0 && <div className="wf-fields wf-gallery-fields">{fields.map((f) => <FieldRow key={f.id} f={f} value={values[f.id] ?? f.value} onChange={(v) => setValues((c) => ({ ...c, [f.id]: v }))} />)}</div>}
-          <div className="wf-cards">
+          {audio ? <AudioReview request={request} kept={(it) => state(it).ok} onKeep={(it, ok) => patch(it, { ok })} onZoom={setZoom} /> : <div className="wf-cards">
             {(request.domain === "model_3d" && gallery
               ? [...request.items].sort((a, b) => reviewPriority(a) - reviewPriority(b))
               : request.items).map((it) => (
-              <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} audio={audio} runId={request.runId} picked={pick === it.id} onPick={() => setPick(pick === it.id ? null : it.id)} />
+              <Card key={it.id} it={it} s={state(it)} onPatch={(p) => patch(it, p)} onZoom={() => setZoom(it)} />
             ))}
-          </div>
+          </div>}
           </div>
         )}
       </div>
@@ -156,20 +159,16 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
         ))}
         <span className="spacer" />
         {needsNote && (
-          <label className="input wf-note-global"><input value={note} onChange={(e) => setNote(e.target.value)} aria-label={t("补充说明")} placeholder={t("补充说明")} /></label>
+          <label className="input wf-note-global"><input value={note} onChange={(e) => setNote(e.target.value)} aria-label={audio ? t("修改意见") : t("补充说明")} placeholder={audio ? t("想怎么改，例如：开头更硬，尾巴短一些") : t("补充说明")} /></label>
         )}
         {cols && bad.length > 0 && !replanOnly && <span className="wf-tallytext" role="status">{missing ? t("写下修改意见后就能重做") : t("其余 {n} 项不会重做", { n: request.items.length - bad.length })}</span>}
         {cols && bad.length > 0 && revise ? (
           <button type="button" className="btn btn-primary has-icon" disabled={busy || missing} onClick={() => send(revise)}>
             <RotateCcw className="i" />{t("{label}（{n}）", { label: revise.label, n: bad.length })}
           </button>
-        ) : audio && revise && note.trim() && !pick ? (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => send(revise)}>
-            <RotateCcw className="i" />{revise.label}
-          </button>
         ) : approve && !(replanOnly && bad.length > 0) && (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || outOfBounds || (audio && !pick) || (approve.requiresNote && !note.trim())} title={audio && !pick ? t("先选一个听着最好的") : undefined} onClick={() => send(approve)}>
-            <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : approve.label}
+          <button type="button" className="btn btn-primary has-icon" disabled={busy || outOfBounds || (audio && (!kept || !!note.trim())) || (approve.requiresNote && !note.trim())} title={!audio ? undefined : note.trim() ? t("写了修改意见：按意见修改，或清空后再入库") : kept ? undefined : t("至少留下一条")} onClick={() => send(approve)}>
+            <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : audio ? t("{label}（{n}）", { label: approve.label, n: kept }) : approve.label}
           </button>
         )}
         {!audio && (!cols || bad.length === 0) && !approve && revise && (
@@ -177,10 +176,10 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
         )}
       </footer>
       {zoom && (
-        <Modal label={zoom === "reference" ? t("参考图") : zoom.label} onClose={() => setZoom(null)} wide>
+        <Modal label={zoom === "reference" ? referenceLabel : zoom.label} onClose={() => setZoom(null)} wide>
           <div className={"lb-grid" + (zoom === "reference" || !reference ? " one" : "")}>
-            {zoom !== "reference" && reference && <figure><DaemonImage src={reference} alt={t("参考图")} /><figcaption>{t("参考图")}</figcaption></figure>}
-            <figure><DaemonImage src={zoom === "reference" ? reference : zoom.imageUrl} alt={zoom === "reference" ? t("参考图") : zoom.label} />{zoom !== "reference" && str(zoom.meta?.size) && <figcaption>{String(zoom.meta!.size)}</figcaption>}</figure>
+            {reference && <figure><DaemonImage src={reference} alt={referenceLabel} /><figcaption>{referenceLabel}</figcaption></figure>}
+            {zoom !== "reference" && (audio ? <figure><DaemonImage src={zoom.imageUrl} alt={zoom.label} /></figure> : <ItemPictures item={zoom} runId={request.runId} />)}
           </div>
         </Modal>
       )}
@@ -188,15 +187,14 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   );
 }
 
-function Card({ it, s, onPatch, onZoom, audio, runId, picked, onPick }: { it: InterruptItem; s: ItemState; onPatch: (p: Partial<ItemState>) => void; onZoom: () => void; audio: boolean; runId: string; picked: boolean; onPick: () => void }) {
+function Card({ it, s, onPatch, onZoom }: { it: InterruptItem; s: ItemState; onPatch: (p: Partial<ItemState>) => void; onZoom: () => void }) {
   const t = useT();
   const choices = backendChoices(it);
   const warnings = Array.isArray(it.meta?.warnings) ? (it.meta!.warnings as unknown[]).filter((w): w is string => typeof w === "string") : [];
   const audit = str(it.meta?.audit) ?? warnings[0];
+  const whole = Array.isArray(it.meta?.views) ? " is-whole" : ""; // pictures of a whole thing keep their shape
   const warn = it.status === "warning" || it.status === "error" || warnings.length > 0;
-  const audioPath = str(it.meta?.audioPath);
-  const audioUrl = useDaemonImage(audio ? str(it.meta?.audioUrl) ?? (audioPath ? `/workflow/runs/${encodeURIComponent(runId)}/files/${audioPath.replace(/^\/+/, "")}` : undefined) : undefined);
-  const scores = audio ? audioScores(it.meta?.scores) : [];
+  const nothing = it.status === "error" && !it.imageUrl; // there is no result to call good, only to go on without
   const cur = s.backend ?? currentBackend(it) ?? "";
   const curLabel = choices.find((c) => c.id === cur)?.label ?? (cur || t("自动"));
   return (
@@ -207,11 +205,10 @@ function Card({ it, s, onPatch, onZoom, audio, runId, picked, onPick }: { it: In
       </div>
       {str(it.meta?.size) && <div className="wf-size num">{String(it.meta!.size)}</div>}
       {it.imageUrl ? (
-        <button type="button" className="wf-sheet" aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
+        <button type="button" className={"wf-sheet" + whole} aria-label={t("放大 {name}", { name: it.label })} onClick={onZoom}>
           <DaemonImage src={it.imageUrl} alt={it.label} /><span className="wf-zoom"><ZoomIn className="i sm" /></span>
         </button>
-      ) : !audio && <div className="wf-sheet is-empty"><span>{t("没有预览图")}</span></div>}
-      {audioUrl && <audio className="wf-audio" controls src={audioUrl} aria-label={it.label} />}
+      ) : <div className={"wf-sheet is-empty" + whole}><span>{t("没有预览图")}</span></div>}
       {audit && <div className={"wf-audit " + (warn ? "warn" : "ok")}>{warn ? <TriangleAlert className="i" /> : <CircleCheck className="i" />}<span>{audit}</span></div>}
       {choices.length > 0 && (
         <label className="input select wf-backend">
@@ -224,20 +221,11 @@ function Card({ it, s, onPatch, onZoom, audio, runId, picked, onPick }: { it: In
           </select>
         </label>
       )}
-      {audio && scores.length > 0 && (
-        <ul className="wf-scores" aria-label={t("{name} 的评分", { name: it.label })}>
-          {scores.map(([k, v]) => <li key={k}><span>{k === "usable" ? t("听感评分") : t("检查问题")}</span><span className="num">{k === "usable" ? t("{n} / 10", { n: v }) : v}</span></li>)}
-        </ul>
-      )}
-      {audio ? (
-        <button type="button" className={"btn has-icon wf-pick " + (picked ? "btn-primary" : "btn-secondary")} aria-pressed={picked} onClick={onPick}><Check className="i" />{picked ? t("已选这个") : t("选这个")}</button>
-      ) : (
       <div className="seg wf-verdict" role="radiogroup" aria-label={t("{name} 审核结果", { name: it.label })}>
-        <button type="button" role="radio" aria-checked={s.ok} className={"ok" + (s.ok ? " is-active" : "")} onClick={() => onPatch({ ok: true })}><Check className="i" />{t("合格")}</button>
+        <button type="button" role="radio" aria-checked={s.ok} className={"ok" + (s.ok ? " is-active" : "")} onClick={() => onPatch({ ok: true })}><Check className="i" />{nothing ? t("跳过") : t("合格")}</button>
         <button type="button" role="radio" aria-checked={!s.ok} className={"no" + (s.ok ? "" : " is-active")} onClick={() => onPatch({ ok: false })}><RotateCcw className="i" />{t("打回重做")}</button>
       </div>
-      )}
-      {!audio && !s.ok && (
+      {!s.ok && (
         <label className="input textarea wf-note">
           <textarea rows={2} value={s.note} autoFocus aria-label={t("{name} 的修改意见", { name: it.label })} placeholder={t("说明哪里要改")} onChange={(e) => onPatch({ note: e.target.value })} />
         </label>
@@ -305,14 +293,4 @@ export function ManualActionBar({ request, more, busy, onSend }: { request: Inte
       {approve && <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => onSend({ action: "approve" })}><Check className="i" />{approve.label}</button>}
     </GateBar>
   );
-}
-
-/** The two numbers of an sfx variant a person can read: the listening judge's 1-10 score and the failed checks. */
-function audioScores(raw: unknown): Array<["usable" | "failureCount", number]> {
-  if (!raw || typeof raw !== "object") return [];
-  const s = raw as Record<string, unknown>;
-  const out: Array<["usable" | "failureCount", number]> = [];
-  if (typeof s.usable === "number") out.push(["usable", Math.round(s.usable * 10) / 10]);
-  if (typeof s.failureCount === "number") out.push(["failureCount", s.failureCount]);
-  return out;
 }

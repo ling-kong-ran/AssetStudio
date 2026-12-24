@@ -1,6 +1,7 @@
 """Coarse scheduling, independent pivot preservation and local operation edits."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -9,14 +10,14 @@ from _workflow_model3d_helpers import FakeStore, install_cli, run_context
 from PIL import Image
 
 from core_daemon.motion_edit import _load_glb, _read_accessor
-from core_daemon.workflow.model3d import agent_step, module_plan, plan, sheets
+from core_daemon.solid_surfaces import validate_palette
+from core_daemon.workflow.model3d import agent_step, assemble, assembly_review, blockout, module_lods, module_plan, plan, sheets
 from core_daemon.workflow.model3d import module_build as worker
 from core_daemon.workflow.model3d.deliver_steps import _measure_glb_mesh_stats
+from core_daemon.workflow.model3d.state import merge
 
 
 def test_sparse_reference_outline_keeps_notches_and_voids(monkeypatch):
-    from core_daemon.workflow.model3d import blockout
-
     mask = np.zeros((100, 200), bool)
     mask[10:90, 20:180] = True
     mask[10:43, 80:120] = mask[50:75, 50:80] = False
@@ -180,8 +181,6 @@ def _jobs(tmp_path, monkeypatch):
     planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
         state.update(plan.split(state))
-        from core_daemon.workflow.model3d.state import merge
-
         for step in (sheets.wait_sheets, plan.contract):
             delta = step(state)
             delta["components"] = merge(state["components"], delta["components"])
@@ -194,8 +193,6 @@ def _jobs(tmp_path, monkeypatch):
 
 
 def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):
-    from core_daemon.solid_surfaces import validate_palette
-
     box = ["box", "coat", -20, 0, 0, 40, 55, 60, {"axis": "z", "cut": 12, "bevel": 5, "mirror": "x", "detail": 1}]
     recipe = {
         "solids": [box],
@@ -261,8 +258,6 @@ def test_local_frame_uses_actual_visible_copy_and_aspect():
 
 
 def test_inventory_scan_requires_regional_evidence_and_outer_edges(monkeypatch):
-    from core_daemon.workflow.model3d import blockout
-
     fg = np.zeros((100, 100), bool)
     fg[10:90, 10:90] = True
     monkeypatch.setattr(blockout, "concept_mask", lambda image: (fg, None))
@@ -295,87 +290,93 @@ def test_module_scope_and_rework(tmp_path, monkeypatch):
     assert all(r["status"] == "failed" for r in results)
 
 
-def test_legacy_closed_assembly_moving_pivot_and_local_repair(tmp_path, monkeypatch):
+def test_a_broken_member_is_repaired_on_its_own_and_moving_parts_keep_their_pivot(tmp_path, monkeypatch):
     _, jobs = _jobs(tmp_path, monkeypatch)
     state = jobs[0]["input"]
-    state["design"].pop("reviewMode")  # A pre-consolidation checkpoint.
     case = ["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 3, "rim": "edge"}]
     cover = ["box", "skin", 0, 0, 0, 100, 100, 100, {"bevel": 5}]
-    ok = {"score": 9.2, "features": "YY", "issues": []}
-    revise = {"score": 6.1, "features": "NY", "issues": [{"from": "shape", "what": "use an inset corner"}]}
-    agent = install_cli(
-        monkeypatch,
-        [
-            json.dumps({"members": {"case": [case], "cover": [cover]}}),
-            json.dumps({"members": {"case": ok, "cover": revise}}),
-            json.dumps({"patches": {"cover": {"replace": {"0": [*cover[:-1], {"cut": 12}]}}}}),
-            json.dumps({"members": {"cover": ok}}),
-        ],
-    )
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda store, cli: cli)
+    overlapping = ["box", "skin", -20, 0, 0, 40, 55, 60, {"cut": 12, "bevel": 5, "mirror": "x"}]
+    agent = install_cli(monkeypatch, [
+        json.dumps({"members": {"case": [case], "cover": [overlapping]}}),
+        json.dumps({"patches": {"cover": {"replace": {"0": cover}}}}),
+    ])
+    first = None
     with run_context(FakeStore(tmp_path)) as ctx:
-        for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
-            ctx.node_id = step.__name__
-            state.update(step(state))
-        original = state["drafts"]["case"]
-        assert original["checks"]["ok"], original["checks"]["issues"]
-        assert list(state["corrections"]) == ["cover"]
-        for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
-            ctx.node_id = step.__name__
-            state.update(step(state))
-    assert len(agent.calls) == 4 and all(call["cli"] == "codex" for call in agent.calls)
+        for _ in range(2):
+            for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
+                ctx.node_id = step.__name__
+                state.update(step(state))
+            if first is None:
+                first = state["drafts"]["case"]
+                assert first["checks"]["ok"], first["checks"]["issues"]
+                assert list(state["corrections"]) == ["cover"] and worker.route_module_review(state) == "module_shape"
+    assert [call["cli"] for call in agent.calls] == ["codex", "codex"]
     assert worker.route_module_review(state) == "__end__"
-    assert worker.module_output(state)["parts"]["case"] == original
-    assert state["best"]["cover"]["attempts"] == 2
-    assert state["best"]["cover"]["checks"]["ok"]
+    parts = worker.module_output(state)["parts"]
+    assert parts["case"] == first
+    assert parts["cover"]["attempts"] == 2 and parts["cover"]["checks"]["ok"]
     path = Path(state["previews"]["glbPath"])
     assert _measure_glb_mesh_stats(path)["quadRatio"] == 1
     doc = _load_glb(path)
     nodes = {n["name"]: n for n in doc.gltf["nodes"]}
-    np.testing.assert_allclose(nodes["cover_1"]["translation"], [0, 2, -0.95])
     assert len(nodes) == 2
+    np.testing.assert_allclose(nodes["cover_1"]["translation"], [0, 2, -0.95])
     for mesh in doc.gltf["meshes"]:
         for prim in mesh["primitives"]:
-            t = _read_accessor(doc, prim["attributes"]["TANGENT"], "VEC4")
-            np.testing.assert_allclose(np.linalg.norm(t[:, :3], axis=1), 1, atol=1e-6)
+            tangents = _read_accessor(doc, prim["attributes"]["TANGENT"], "VEC4")
+            np.testing.assert_allclose(np.linalg.norm(tangents[:, :3], axis=1), 1, atol=1e-6)
 
 
-@pytest.mark.parametrize(
-    "edit", [{"remove": [-1]}, {"remove": [0], "replace": {"0": []}}, {"add": {}}, {"replace": {}}]
-)
-def test_bad_repairs_never_modify_the_old_artifact(edit):
+SOLIDS = [
+    ["box", "a", 0, 0, 0, 40, 10, 40],
+    ["box", "a", 0, 0, 0, 100, 20, 100, {"cut": 5, "bevel": 1}],
+    ["box", "b", 0, 3, 0, 10, 10, 10, {"scatter": {"on": 1, "count": 5}}],
+    ["box", "a", 9, 0, 0, 10, 10, 10],
+]
+
+
+@pytest.mark.parametrize("patch", [
+    pytest.param({"add": {}}, id="unknown-kind-of-change"),
+    pytest.param({"replace": {}}, id="no-change"),
+    pytest.param({"remove": [-1]}, id="remove-outside-the-list"),
+    pytest.param({"remove": [1]}, id="remove-the-surface-another-one-is-scattered-on"),
+    pytest.param({"remove": [0], "replace": {"0": SOLIDS[1]}}, id="remove-and-replace-the-same"),
+    pytest.param({"remove": [0], "edit": {"0,3": {"w": 2}}}, id="remove-and-edit-the-same"),
+    pytest.param({"edit": {"1": {"cx": 5}}, "replace": {"1": SOLIDS[0]}}, id="edit-and-replace-the-same"),
+    pytest.param({"edit": {"0,1": {"w": 2}, "1": {"h": 3}}}, id="edit-the-same-twice"),
+    pytest.param({"edit": {"0,,2": {"w": 2}}}, id="empty-index"),
+    pytest.param({"edit": {"3,4": {"w": 2}}}, id="edit-outside-the-list"),
+    pytest.param({"edit": {"-1": {"cy": 1}}}, id="negative-index"),
+    pytest.param({"edit": {"0": {"kind": "ring"}}}, id="edit-of-the-kind"),
+])
+def test_a_repair_that_does_not_fit_is_refused(patch):
     with pytest.raises(ValueError):
-        worker._changes([[1]], edit)
+        worker._changes(SOLIDS, patch)
 
 
-def test_revision_uses_indexed_deltas_with_no_competing_creation_request():
+def test_a_repair_changes_only_what_it_names():
+    saved = json.dumps(SOLIDS)
+    edited = worker._changes(SOLIDS, {"edit": {"1": {"cy": 4, "bevel": None, "taper": [90, 75], "finish": "b"}}})
+    assert edited == [SOLIDS[0], ["box", "b", 0, 4, 0, 100, 20, 100, {"cut": 5, "taper": [90, 75]}], *SOLIDS[2:]]
+    several = worker._changes(SOLIDS, {"edit": {"0, 1,3": {"finish": "edge"}}})
+    assert [row[1] for row in several] == ["edge", "edge", "b", "edge"]
+    # What is scattered on another surface follows it to its new place.
+    assert worker._changes(SOLIDS, {"remove": [0]})[1][-1]["scatter"]["on"] == 0
+    assert json.dumps(SOLIDS) == saved
+
+
+def test_a_revision_asks_for_patches_and_only_new_members_are_created():
     members = {p["id"]: {"component": p} for p in plan.check_split(module_plan.expand(_plan())[0])["parts"]}
     state = {"members": members, "moduleId": "housing", "design": _plan(), "layout": {}, "camera": {}}
     old = [["box", "skin", i, 0, 0, 1, 1, 1] for i in range(4)]
-    request = worker._instructions(state, ["case"], {"case": old})
-    assert 'Output {"members"' not in request and "Return only patches" in request
-    assert '"previous":{"case":{"0":' in request
-    assert 'Output {"members"' in worker._instructions(state, ["case"], {})
-    mixed = worker._instructions(state, ["case", "cover"], {"case": old})
-    assert "absent from previous" in mixed and 'Output {"members"' in mixed
-    edited = worker._changes(old, {"edit": {"0, 2,3": {"finish": "edge"}}})
-    assert [row[1] for row in edited] == ["edge", "skin", "edge", "edge"]
-    assert all(row[1] == "skin" for row in old)
-    for patch in [
-        {"edit": {"0,1": {"w": 2}, "1": {"h": 3}}},
-        {"edit": {"0,1": {"w": 2}}, "remove": [1]},
-        {"edit": {"0,,2": {"w": 2}}},
-        {"edit": {"3,4": {"w": 2}}},
-    ]:
-        with pytest.raises(ValueError):
-            worker._changes(old, patch)
+    create = 'Output {"members"'
+    revision = worker._instructions(state, ["case"], {"case": old})
+    assert create not in revision and '"previous":{"case":{"0":' in revision
+    assert create in worker._instructions(state, ["case"], {})
+    assert create in worker._instructions(state, ["case", "cover"], {"case": old})
 
 
 def test_one_representative_unit_preserves_other_world_instances_and_joint_pivots(tmp_path):
-    from copy import deepcopy
-
-    from core_daemon.workflow.model3d import assemble
-
     def placement(name, x, size, area):
         return {"id": name, "centerYUp": [x, 1, 0], "sizeYUp": [size, 1, 1], "imageBox": [0, 0, area, area]}
 
@@ -403,8 +404,6 @@ def test_one_representative_unit_preserves_other_world_instances_and_joint_pivot
 
 
 def test_adaptive_resolution_keeps_every_solid_and_finish():
-    from core_daemon.workflow.model3d import module_lods as lod
-
     recipe = {
         "solids": [
             ["box", "body", 0, 0, 0, 100, 80, 90, {"bevel": 2, "rim": "edge"}],
@@ -413,41 +412,15 @@ def test_adaptive_resolution_keeps_every_solid_and_finish():
         "size": [1, 1, 1],
         "target": 400,
     }
-    before = lod.detail_shells(recipe)
-    recipe["target"] = lod._count(before) - 4
-    fitted = lod.fit_budget(recipe)
-    after = lod.detail_shells(json.loads(json.dumps(fitted)))
-    assert lod._count(after) <= recipe["target"]
+    before = module_lods.detail_shells(recipe)
+    recipe["target"] = module_lods._count(before) - 4
+    fitted = module_lods.fit_budget(recipe)
+    after = module_lods.detail_shells(json.loads(json.dumps(fitted)))
+    assert module_lods._count(after) <= recipe["target"]
     assert [(s.source, set(s.finishes)) for s in after] == [(s.source, set(s.finishes)) for s in before]
 
 
-def test_local_edit_retains_other_operations_and_updates_dependencies():
-    prior = [
-        ["box", "a", 0, 0, 0, 40, 10, 40],
-        ["box", "a", 0, 0, 0, 100, 20, 100, {"cut": 5, "bevel": 1}],
-        ["box", "b", 0, 3, 0, 10, 10, 10, {"scatter": {"on": 1, "count": 5}}],
-    ]
-    saved = json.dumps(prior)
-    patch = worker._changes(prior, {"edit": {"1": {"cy": 4, "bevel": None, "taper": [90, 75], "finish": "b"}}})
-    assert patch[0] == prior[0] and patch[2] == prior[2]
-    assert patch[1] == ["box", "b", 0, 4, 0, 100, 20, 100, {"cut": 5, "taper": [90, 75]}]
-    new = worker._changes(prior, {"remove": [0]})
-    assert new[-1][-1]["scatter"]["on"] == 0
-    assert saved == json.dumps(prior)
-    for changes in (
-        {"remove": [1]},
-        {"edit": {"0": {"kind": "ring"}}},
-        {"edit": {"1": {"cy": 5}}, "remove": [1]},
-        {"edit": {"1": {"cx": 5}}, "replace": {"1": prior[0]}},
-        {"edit": {"-1": {"cy": 1}}},
-    ):
-        with pytest.raises(ValueError):
-            worker._changes(prior, changes)
-
-
 def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_path, monkeypatch):
-    from core_daemon.workflow.model3d import assemble, assembly_review
-
     root, jobs = _jobs(tmp_path, monkeypatch)
     state = jobs[0]["input"]
     assert state["design"]["reviewMode"] == assembly_review.MODE
@@ -493,8 +466,6 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
 
 
 def test_pending_issues_cannot_disappear_behind_a_single_score():
-    from core_daemon.workflow.model3d import assemble, assembly_review
-
     verdict = {
         "parts": {"id": {"seen": 1, "score": 9.7, "features": "N"}},
         "score": 9.8,

@@ -1,9 +1,9 @@
 import { STUDIO_RUN_EVENT } from "./start";
-import { loadDefinitions } from "./definitions";
+import { useDefinition } from "./definitions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
-import { consumePendingOpen, onWorkflowOpenRequest } from "./open";
+import { onWorkflowOpenRequest } from "./open";
 import type {
   PolicyMode,
   ResumeDecision,
@@ -100,6 +100,8 @@ export interface WorkflowController {
   /** The newest events of the followed run, each exactly once and in order. */
   events: WorkflowEvent[];
   loading: boolean;
+  /** There is no run to show: none is followed and none is being read. */
+  idle: boolean;
   /** The daemon does not answer (restarting); the hook keeps trying. */
   offline: boolean;
   busy: boolean;
@@ -122,7 +124,6 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   const [followId, setFollowId] = useState<string | null>(null);
   const [run, setRun] = useState<WorkflowRunDetail | null>(null);
   const [events, setEvents] = useState<WorkflowEvent[]>([]);
-  const [definitions, setDefinitions] = useState<WorkflowDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -140,34 +141,12 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     return () => { mounted.current = false; gen.current += 1; stopPresence(); };
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    void loadDefinitions()
-      .then((all) => { if (alive) setDefinitions(all); })
-      .catch((err) => { if (alive) setError(messageOf(err)); });
-    return () => { alive = false; };
-  }, []);
-  const [opened, setOpened] = useState<WorkflowDefinition | null>(null);
   // A paid workflow is not in the app's own list: its steps are opened for the run that uses it.
-  const unlisted = definitions.length > 0 && run?.fits && run.workflowLabel !== null && !definitions.some((d) => d.id === run.workflow)
-    ? run.workflow : null;
-  const unlistedVersion = unlisted ? run?.workflowVersion : null;
-  useEffect(() => {
-    if (!unlisted) return;
-    let alive = true;
-    void workflowApi.definition(unlisted)
-      .then((d) => { if (alive) setOpened(d); })
-      .catch((err) => { if (alive) setError(messageOf(err)); });
-    return () => { alive = false; };
-  }, [unlisted, unlistedVersion]);
-  const definition = useMemo(() => [...definitions, ...(opened ? [opened] : [])].find((d) => d.id === run?.workflow) ?? null, [definitions, opened, run?.workflow]);
+  const { definition, error: unopened } = useDefinition(run?.workflow ?? null, !!run?.fits && run.workflowLabel !== null, run?.workflowVersion ?? null);
+  useEffect(() => { if (unopened) setError(unopened); }, [unopened]);
 
   // A run opened from a notification, before or after this workshop was mounted.
-  useEffect(() => {
-    const pending = consumePendingOpen(domain);
-    if (pending) setFollowId(pending.runId);
-    return onWorkflowOpenRequest((detail) => { if (detail.domain === domain) setFollowId(detail.runId); });
-  }, [domain]);
+  useEffect(() => onWorkflowOpenRequest(domain, ({ runId }) => setFollowId(runId)), [domain]);
 
   // Without a followed run: look for one now and again while the workshop is open (it may be started elsewhere).
   useEffect(() => {
@@ -316,8 +295,8 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     refetch.current();
   }, []);
 
-  const start = useCallback(async (workflow: string, input: StartInput, title?: string) => {
-    const created = await attempt(() => workflowApi.start(workflow, input, title ? { title } : {}));
+  const begin = useCallback(async (work: () => Promise<WorkflowRunDetail>) => {
+    const created = await attempt(work);
     if (!created || !mounted.current) return false;
     setEvents([]);
     setRun(created);
@@ -326,10 +305,13 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     return true;
   }, [attempt, domain]);
 
+  const start = useCallback((workflow: string, input: StartInput, title?: string) =>
+    begin(() => workflowApi.start(workflow, input, title ? { title } : {})), [begin]);
+
   const restart = useCallback(async () => {
     const current = runRef.current;
-    return !!current && start(current.workflow, current.input as StartInput, current.title);
-  }, [start]);
+    return !!current && begin(() => workflowApi.again(current.id));
+  }, [begin]);
 
   const resume = useCallback(async (decision: ResumeDecision) => {
     const current = runRef.current;
@@ -404,7 +386,7 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
   }, [domain, follow]);
 
   return {
-    run, definition, events, loading, offline, busy, error,
+    run, definition, events, loading, idle: !run && !followId && !loading, offline, busy, error,
     clearError: () => setError(""),
     start, restart, resume, setMode, setNodeStop, recover, rollback, cancel, dismiss, follow,
   };

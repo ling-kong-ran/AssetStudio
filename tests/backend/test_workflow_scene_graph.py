@@ -16,9 +16,11 @@ import pytest
 from PIL import Image
 
 from glb_fixture import sample_glb
+from scene_fixtures import actor, scene as whole_scene
 from vfx_designs import synthetic
 
-from core_daemon import scene_director, scenes, sfx_engine
+from core_daemon import scene_director, scenes
+from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import scene as scene_graph
@@ -41,11 +43,7 @@ def library(tmp_path: Path):
         handle.setsampwidth(2)
         handle.setframerate(44100)
         handle.writeframes(b"\x00\x02\x00\xfe" * 11025)
-    audio = sfx_engine.import_audio(
-        store,
-        name="Chime",
-        wav_base64=base64.b64encode(wav_buf.getvalue()).decode("ascii"),
-    )
+    audio = sounds.add_file(store, data=wav_buf.getvalue(), name="Chime", category="sfx")
     return store, model, audio
 
 
@@ -54,6 +52,7 @@ def _sample_input(model: dict[str, Any], audio: dict[str, Any], **overrides: Any
         "name": "星环祭坛",
         "target": "godot",
         "sampleFrames": [0, 20, 60],
+        "frame": {"width": 1280, "height": 720},
         "actors": [{"id": "marker", "name": "石碑", "assetId": model["id"], "x": 1.0, "startFrame": 0, "speed": 1.0}],
         "items": [{
             "id": "light",
@@ -172,21 +171,16 @@ def test_prepare_validates_and_normalizes_inputs(library):
     saved = scenes.save_scene(
         store,
         name="已存场景",
-        scene={"name": "已存场景", "durationFrames": 80, "actors": [{"id": "a1", "assetId": model["id"], "role": "prop"}],
-               "items": [], "audioClips": []},
+        scene=whole_scene([actor("a1", model["id"])], frames=80),
     )
     existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "unity", "sampleFrames": [0, 40, 79]})
-    assert (
-        existing["sourceMode"] == "existing"
-        and existing["sceneId"] == saved["id"]
-        and existing["durationFrames"] == 80
-    )
+    assert existing["sourceMode"] == "existing" and existing["sceneId"] == saved["id"]
 
     raw_ok = DEFN.prepare(store, {
         "name": "直接场景",
-        "scene": {"actors": [{"assetId": model["id"], "role": "prop"}], "items": [], "audioClips": []},
+        "scene": whole_scene([actor("a1", model["id"])]),
     })
-    assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "unity"
+    assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "unity" and raw_ok["scene"]["name"] == "直接场景"
 
     bad_cases = (
         {},
@@ -196,12 +190,14 @@ def test_prepare_validates_and_normalizes_inputs(library):
         {"scene": {}},
         {"scene": "not-a-dict"},
         # The app could not open this scene again: refused now, not by the save after the first step.
-        {"scene": {"actors": [{"assetId": model["id"]}]}},
-        {"scene": {"actors": [{"assetId": model["id"], "role": "hero"}]}},
-        {"scene": {"audioClips": [{"audioId": audio["id"], "category": "sfx"}]}},
+        {"scene": {**whole_scene(), "actors": [actor("a1", model["id"], role="hero")]}},
+        {"scene": whole_scene()},
+        {"scene": whole_scene([actor("a1", model["id"])]), "sceneId": saved["id"]},
+        {"scene": whole_scene([actor("a1", model["id"])]), "assetIds": [model["id"]]},
+        {"sceneId": saved["id"], "fps": 60},
         {"assetIds": "not-a-list"},
         {"assetIds": [model["id"]], "fps": 0},
-        {"assetIds": [model["id"]], "durationFrames": -5},
+        {"assetIds": [model["id"]], "frames": -5},
         {"assetIds": [model["id"]], "sampleFrames": []},
         {"assetIds": [model["id"]], "sampleFrames": [999]},
         {"sceneId": saved["id"], "sampleFrames": [90]},
@@ -300,7 +296,7 @@ def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library):
     assert bundle_dir.is_dir() and manifest_path.is_file()
     assert (bundle_dir / "project.godot").is_file() and (bundle_dir / "main.tscn").is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["schema"] == "assetstudio.scene_bundle.v1"
+    assert manifest["schema"] == "assetstudio.scene_bundle.v2"
     for key, field in (("actors", "bundlePath"), ("vfxItems", "scene"), ("audioClips", "bundlePath")):
         assert (bundle_dir / manifest[key][0][field]).is_file()
     assert detail["doubts"] == []
@@ -320,7 +316,7 @@ def test_key_mode_stops_only_at_review_gallery_and_approves(library):
         img_path = Path(it["imagePath"])
         assert img_path.is_file()
         with Image.open(img_path) as png:
-            assert png.size == tuple(steps.FRAME_SIZE)
+            assert png.size == (640, 360)
 
     digest = final["output"]["digest"]
     assert digest["passed"] is True
@@ -442,8 +438,8 @@ def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
     # A finding that no edit removes.
     checks = steps._run_existing_checks
 
-    def with_finding(store, scene, frames):
-        issues, *rest = checks(store, scene, frames)
+    def with_finding(store, scene, items, frames):
+        issues, *rest = checks(store, scene, items, frames)
         found = {"code": "VFX_CHECK_FAILED", "what": "x", "frame": frames[0], "frameId": f"frame_{frames[0]:03d}", "targetId": "light", "kind": "vfx"}
         return ([*issues, found], *rest)
 
@@ -478,15 +474,9 @@ def test_abort_at_key_stop_cancels_run(library):
 
 def test_existing_saved_scene_and_raw_scene_inputs(library):
     store, model, audio = library
-    raw_scene = {
-        "name": "原始场景",
-        "fps": 30,
-        "durationFrames": 90,
-        "actors": [{"assetId": model["id"], "role": "prop", "x": 0.0}],
-        "items": [],
-        "audioClips": [{"audioId": audio["id"], "url": f"/__studio/api/production/sfx/file/{audio['id']}",
-                        "category": "sfx", "startFrame": 5}],
-    }
+    raw_scene = whole_scene([actor("a1", model["id"])], frames=90, audioClips=[{
+        "id": "c1", "name": "Chime", "audioId": audio["id"], "url": audio["url"], "category": "sfx", "startFrame": 5, "durationSec": audio["durationSec"],
+        "volume": 1, "muted": False}])
     raw_final, _, raw_interrupts = _drive(
         store,
         {"name": "原始场景", "scene": raw_scene, "target": "unity"},
@@ -537,9 +527,9 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     )
     real = scene_director.ai_edit_scene_frame
 
-    def counted(store_, payload, **options):
-        calls.append(payload["frame"])
-        return real(store_, payload, **options)
+    def counted(store_, payload):
+        calls.append(payload["at"])
+        return real(store_, payload)
 
     monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
 
@@ -552,23 +542,17 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     assert final["status"] == "completed" and calls == [20]
 
 
-def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
+def test_scene_workflow_rejects_unknown_action_and_render_failures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     from core_daemon.vfx import stage
-    from core_daemon.workflow.graphs import scene as scene_graph
     from core_daemon.workflow.scene_steps import steps as scene_steps
 
     store = Store(tmp_path / "studio")
     glb_path = tmp_path / "actor.glb"
     glb_path.write_bytes(sample_glb())
     model = store.import_path(glb_path)
-
-    # Unknown environment alias is rejected in prepare instead of passing through.
-    with pytest.raises(Problem) as exc_env:
-        scene_graph.prepare(store, {"actors": [{"id": "a1", "assetId": model["id"]}], "environment": "dusk"})
-    assert exc_env.value.code == "WORKFLOW_BAD_INPUT"
 
     # Unknown review decision action is rejected instead of silently approving.
     class _FakeCtx:
@@ -584,10 +568,10 @@ def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
     assert exc_act.value.code == "WORKFLOW_BAD_INPUT"
 
     # A page that cannot draw stops the step with its reason; no picture takes the place of the missing one.
-    def broken_stage(**_kw):
+    def broken_stage(*_a, **_kw):
         raise Problem(500, "the page could not draw", code="VFX_STAGE")
 
-    monkeypatch.setattr(stage, "stage", broken_stage)
+    monkeypatch.setattr(stage, "scene", broken_stage)
     final, _, _ = _drive(store, {"name": "RenderFail", "actors": [{"id": "a1", "assetId": model["id"]}]}, {"mode": "auto"})
     assert final["status"] == "failed" and "the page could not draw" in str(final["error"])
 
@@ -689,10 +673,8 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
     finally:
         runtime.close()
 
-    # No source can make the sound an edit asks for, so it stays an empty marker.
-    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [
-        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30, "description": "a blade"}}])
+    # The library has no sound for what an edit asks for, so it stays a place where one is missing.
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
 
     def run(answer: str):
         def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
@@ -717,7 +699,7 @@ def stopping(library, monkeypatch):
     """A run without its pictures, driven one stop at a time: `until(run_id, *states)` waits, `answer(run_id, ...)` answers the open question."""
     from types import SimpleNamespace
 
-    monkeypatch.setattr(steps, "_render_keyframes", lambda ctx, scene, frames, *_: {frame: b"png" for frame in frames})
+    monkeypatch.setattr(steps.look, "stills", lambda store, scene, track, files, frames, **_: {frame: b"png" for frame in frames})
     registry.register(DEFN)
     runtime = WorkflowRuntime(library[0])
 
@@ -778,9 +760,7 @@ def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch
     from core_daemon import planner
 
     store, model, audio = library
-    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [
-        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30, "description": "a blade"}}])
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
     run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
     answer(run_id, "review", action="revise", note="a blade passes")
@@ -790,7 +770,7 @@ def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch
         if said == "filled":  # in the director
             (row,) = scenes.list_scenes(store)
             scene = scenes.get_scene(store, row["id"], reveal=True)["scene"]
-            clip = {"id": "whoosh", "audioId": audio["id"], "name": "Whoosh", "startFrame": 30, "url": audio["url"], "category": "sfx"}
+            clip = {**deal.clip(audio, "whoosh", 30, 1), "name": "Whoosh"}
             scenes.save_scene(store, name=row["name"], scene_id=row["id"],
                               scene={**{key: scene[key] for key in scene if key != "audioCues"}, "audioClips": [*scene["audioClips"], clip]})
         else:

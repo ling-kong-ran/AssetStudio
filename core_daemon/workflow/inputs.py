@@ -1,0 +1,56 @@
+"""What the input boxes with a designing model have in common in their `prepare`: a request with words and uploads, or
+the input an earlier run was started with, which is prepared again when that run is started again.
+
+Of the uploads `prepare` keeps what it took from them, first of all `pictures`. So a completed input has `pictures`
+where a request has `attachments`; what it says about them is checked, everything else is worked out anew."""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .. import designing
+from ..i18n import tr
+from ..store import Problem
+
+
+def is_completed(raw: dict[str, Any], request: frozenset[str], worked_out: frozenset[str]) -> bool:
+    """Whether `raw` is the input of an earlier run. Refuses what neither it nor a request has; `worked_out` are the
+    fields that `prepare` adds."""
+    completed = "pictures" in raw
+    unknown = sorted(set(raw) - ((request - {"attachments"}) | worked_out if completed else request))
+    if unknown:
+        raise Problem(422, tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="input", fields=", ".join(unknown),
+                              allowed=", ".join(sorted(request))), code="WORKFLOW_BAD_INPUT")
+    return completed
+
+
+def kept_pictures(store: Any, rows: Any) -> list[dict[str, Any]]:
+    """The pictures of an earlier run, as long as they are still there."""
+    folder = (Path(store.root) / "workflow_inputs").resolve()
+    kept = []
+    try:
+        for row in rows:
+            path, seconds = store.resolve(row["path"]).resolve(), row["seconds"]
+            if not path.is_file() or not path.is_relative_to(folder):
+                raise ValueError(path)
+            kept.append({"path": str(path), "seconds": None if seconds is None else float(seconds)})
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise Problem(422, tr("有附件已经不在了，请重新添加"), code="WORKFLOW_BAD_INPUT") from exc
+    return kept
+
+
+def overview(store: Any, pictures: list[dict[str, Any]]) -> str | None:
+    """All references with their seconds on one sheet: what the run page shows, so a person sees which moments of a video
+    were taken."""
+    from ..references import clean_image
+
+    if len(pictures) < 2:
+        return None
+    rows = [designing.Picture(str(i) if row["seconds"] is None else f"{row['seconds']:g} s", Path(row["path"]).read_bytes())
+            for i, row in enumerate(pictures, 1)]
+    with tempfile.TemporaryDirectory(dir=store.stage) as folder:
+        path = Path(folder) / "references.png"
+        path.write_bytes(designing.sheet(rows))
+        return str(clean_image(store, path))

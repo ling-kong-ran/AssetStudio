@@ -1,20 +1,17 @@
-"""Tests for assembly interface checks (gaps, intersections, joint limits) and targeted send-back."""
+"""Assembly of finished components: interface checks (gaps, intersections, joint limits), hand-over and targeted send-back."""
 from __future__ import annotations
 
-import sys
+import json
+import urllib.parse
 from pathlib import Path
 
-from core_daemon import component_assembly, component_contracts, component_parallel_assembly
-from core_daemon.store import Store
+import numpy as np
+import pytest
 
-from _component_parallel_helpers import (
-    make_box_glb,
-    make_dummy_sheet,
-    make_manifest,
-    patched_builder,
-    read_trace,
-    write_fake_parallel_cli,
-)
+from core_daemon import agent_files, component_assembly, component_contracts, component_parallel_assembly
+from core_daemon.component_contacts import _separation
+
+from _component_parallel_helpers import ParallelJob, make_box_glb, make_dummy_sheet, make_manifest
 
 
 def test_derived_neighbours_keep_planned_space_but_still_check_actual_seams(tmp_path):
@@ -104,202 +101,109 @@ def test_free_spin_contract_roundtrips_and_rotated_bounds_use_world_extents():
     assert list(size.round(6)) == [5., 3., 2.]
 
 
+def test_separation_of_oblique_plates_with_overlapping_bounds():
+    # Two parallel skewed plates have overlapping AABBs on all three axes.
+    plate = np.array([[x, x + d, z] for x in (0.0, 1.0) for d in (0.0, 0.1) for z in (0.0, 1.0)])
+    for a, b in ((plate, plate + [0, 0.5, 0]), (plate + [0, 0.5, 0], plate)):
+        assert _separation(a, b) == pytest.approx(0.4 / np.sqrt(2), abs=1e-5)
+    for overlap in (0, 0.04, 0.1):
+        assert _separation(plate, plate + [0, overlap, 0]) == 0
+
+
+def _check(tmp_path: Path, specs: list[dict]) -> dict:
+    """Assemble one box per spec exactly as planned and check the declared and derived interfaces."""
+    box = make_box_glb(tmp_path / "box.glb")
+    manifest = make_manifest("am_iface_check", tmp_path, specs)
+    glb = tmp_path / "assembly.glb"
+    component_assembly.assemble_components(
+        [{"path": str(box), **{key: spec[key] for key in ("id", "centerYUp", "sizeYUp")}} for spec in specs], glb
+    )
+    return component_parallel_assembly.check_assembly_interfaces(glb, manifest, {spec["id"]: spec["id"] for spec in specs})
+
+
+def _flange(neighbour: str, point: list[float], size: float, **extra) -> dict:
+    return {
+        "neighbourId": neighbour, "attachPointYUp": point, "attachNormalYUp": [0.0, -1.0, 0.0],
+        "matingShape": "flange", "matingSizeM": [size, size], **extra,
+    }
+
+
 def test_deterministic_interface_checks_detect_gap_and_penetration(tmp_path: Path) -> None:
-    box_glb = make_box_glb(tmp_path / "box.glb", size=(1.0, 1.0, 1.0))
+    base = {"id": "base", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]}
+    cap = {"id": "cap", "sizeYUp": [0.5, 0.5, 0.5]}
 
-    # Case 1: Declared interface with a 0.08m gap (exceeds 0.005m tolerance)
-    manifest_gap = make_manifest(
-        "am_iface_gap",
-        tmp_path,
-        [
-            {"id": "base", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {
-                "id": "cap",
-                "centerYUp": [0.0, 0.83, 0.0],  # base top=0.50, cap bottom=0.58 -> 0.08m gap
-                "sizeYUp": [0.5, 0.5, 0.5],
-                "interfaces": [
-                    {
-                        "neighbourId": "base",
-                        "attachPointYUp": [0.0, 0.5, 0.0],
-                        "attachNormalYUp": [0.0, -1.0, 0.0],
-                        "matingShape": "flange",
-                        "matingSizeM": [0.5, 0.5],
-                        "clearanceToleranceM": 0.005,
-                    }
-                ],
-            },
-        ],
-    )
-    gap_glb = tmp_path / "gap_asm.glb"
-    component_assembly.assemble_components(
-        [
-            {"id": "base", "path": str(box_glb), "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {"id": "cap", "path": str(box_glb), "centerYUp": [0.0, 0.83, 0.0], "sizeYUp": [0.5, 0.5, 0.5]},
-        ],
-        gap_glb,
-    )
-    report_gap = component_parallel_assembly.check_assembly_interfaces(
-        gap_glb,
-        manifest_gap,
-        {"base": "base", "cap": "cap"},
-    )
-    assert report_gap["ok"] is False
-    assert report_gap["sendBacks"]
-    assert any(c["gapM"] is not None and c["gapM"] > 0.05 for c in report_gap["interfaceChecks"])
+    # The base ends at 0.50 and the cap starts at 0.58: 0.08 m apart, tolerance 0.005 m.
+    declared = [_flange("base", [0.0, 0.5, 0.0], 0.5, clearanceToleranceM=0.005)]
+    gap = _check(tmp_path, [base, {**cap, "centerYUp": [0.0, 0.83, 0.0], "interfaces": declared}])
+    assert gap["ok"] is False and gap["sendBacks"]
+    assert any(c["gapM"] is not None and c["gapM"] > 0.05 for c in gap["interfaceChecks"])
 
-    # Case 2: Severe penetration (>15% smaller volume)
-    manifest_pen = make_manifest(
-        "am_iface_pen",
-        tmp_path,
-        [
-            {"id": "base", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {
-                "id": "cap",
-                "centerYUp": [0.0, 0.35, 0.0],  # deeply sunk inside base
-                "sizeYUp": [0.5, 0.5, 0.5],
-            },
-        ],
-    )
-    pen_glb = tmp_path / "pen_asm.glb"
-    component_assembly.assemble_components(
-        [
-            {"id": "base", "path": str(box_glb), "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {"id": "cap", "path": str(box_glb), "centerYUp": [0.0, 0.35, 0.0], "sizeYUp": [0.5, 0.5, 0.5]},
-        ],
-        pen_glb,
-    )
-    report_pen = component_parallel_assembly.check_assembly_interfaces(
-        pen_glb,
-        manifest_pen,
-        {"base": "base", "cap": "cap"},
-    )
-    assert report_pen["ok"] is False
-    assert any(c["clearanceState"] in ("penetrating", "contained") for c in report_pen["interfaceChecks"])
+    # Sunk deep into the base, with no declared interface.
+    sunk = _check(tmp_path, [base, {**cap, "centerYUp": [0.0, 0.35, 0.0]}])
+    assert sunk["ok"] is False
+    assert any(c["clearanceState"] in ("penetrating", "contained") for c in sunk["interfaceChecks"])
 
 
-def test_deterministic_joint_limit_check_passes_clear_hinge_and_flags_collision(tmp_path: Path) -> None:
-    box_glb = make_box_glb(tmp_path / "box.glb", size=(1.0, 1.0, 1.0))
-
-    # Hinge hatch mounted at top-back edge of hull; swinging backward into a tall wall collides
-    manifest = make_manifest(
-        "am_iface_joint",
-        tmp_path,
-        [
-            {"id": "hull", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {"id": "back_wall", "centerYUp": [0.0, 0.75, -0.35], "sizeYUp": [1.0, 0.5, 0.2]},
-            {
-                "id": "hatch",
-                "centerYUp": [0.0, 0.55, 0.1],
-                "sizeYUp": [0.4, 0.1, 0.4],
-                "interfaces": [
-                    {
-                        "neighbourId": "hull",
-                        "attachPointYUp": [0.0, 0.5, 0.1],
-                        "attachNormalYUp": [0.0, -1.0, 0.0],
-                        "matingShape": "flange",
-                        "matingSizeM": [0.4, 0.4],
-                        "clearanceToleranceM": 0.01,
-                        "joint": {
-                            "type": "hinge",
-                            "parent": "hull",
-                            "axis": "X",
-                            "range": [-120, 10],
-                            "origin": [0.0, 0.5, -0.1],
-                        },
-                    }
-                ],
-            },
-        ],
-    )
-    asm_glb = tmp_path / "joint_asm.glb"
-    component_assembly.assemble_components(
-        [
-            {"id": "hull", "path": str(box_glb), "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
-            {"id": "back_wall", "path": str(box_glb), "centerYUp": [0.0, 0.75, -0.35], "sizeYUp": [1.0, 0.5, 0.2]},
-            {"id": "hatch", "path": str(box_glb), "centerYUp": [0.0, 0.55, 0.1], "sizeYUp": [0.4, 0.1, 0.4]},
-        ],
-        asm_glb,
-    )
-    report = component_parallel_assembly.check_assembly_interfaces(
-        asm_glb,
-        manifest,
-        {"hull": "hull", "back_wall": "back_wall", "hatch": "hatch"},
-    )
-    joint_checks = [c["jointCheck"] for c in report["interfaceChecks"] if c.get("jointCheck")]
-    assert joint_checks and joint_checks[0]["node"] == "hatch"
-    assert joint_checks[0]["verified"] is True
-    assert joint_checks[0]["hits"], "Expected swinging hatch to hit back_wall within [-120, 10]"
+def test_joint_limit_check_flags_a_hatch_that_swings_into_a_wall(tmp_path: Path) -> None:
+    hinge = {"type": "hinge", "parent": "hull", "axis": "X", "range": [-120, 10], "origin": [0.0, 0.5, -0.1]}
+    report = _check(tmp_path, [
+        {"id": "hull", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
+        {"id": "back_wall", "centerYUp": [0.0, 0.75, -0.35], "sizeYUp": [1.0, 0.5, 0.2]},
+        {
+            "id": "hatch", "centerYUp": [0.0, 0.55, 0.1], "sizeYUp": [0.4, 0.1, 0.4],
+            "interfaces": [_flange("hull", [0.0, 0.5, 0.1], 0.4, clearanceToleranceM=0.01, joint=hinge)],
+        },
+    ])
+    (check,) = [c["jointCheck"] for c in report["interfaceChecks"] if c.get("jointCheck")]
+    assert check["node"] == "hatch" and check["verified"] is True
+    assert check["hits"], "the hatch reaches the back wall within its range"
     assert report["ok"] is False
     assert any(sb["componentId"] == "hatch" for sb in report["sendBacks"])
 
 
-def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mismatch(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    job_id = "am_sendback_0001"
-    job_dir = store.root / "agent_model_jobs" / job_id
-    job_dir.mkdir(parents=True)
-    concept = make_dummy_sheet(job_dir / "reference.png")
-    trace_file = tmp_path / "trace_sb.jsonl"
-    box_glb = make_box_glb(tmp_path / "box.glb", size=(1.0, 1.0, 1.0))
-
-    fake = write_fake_parallel_cli(
-        tmp_path / "fake_sb.py",
-        trace_file=trace_file,
-        glb_source=box_glb,
-        send_back_once_id="turret",
-        send_back_mismatch="Measured gap 0.038m at turret flange (max 0.006m)",
-    )
-
-    manifest = make_manifest(
-        job_id,
+def test_assembly_run_is_isolated_and_sends_back_only_the_mismatched_component(tmp_path: Path) -> None:
+    mismatch = "Measured gap 0.038m at turret flange (max 0.006m)"
+    job = ParallelJob(
         tmp_path,
         [
             {"id": "base", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
             {
-                "id": "turret",
-                "centerYUp": [-0.35, 0.75, 0.0],
-                "sizeYUp": [0.3, 0.5, 0.3],
+                "id": "turret", "centerYUp": [-0.35, 0.75, 0.0], "sizeYUp": [0.3, 0.5, 0.3],
                 "placements": [
                     {"id": "turret_l", "centerYUp": [-0.35, 0.75, 0.0], "rotationYDeg": 0},
                     {"id": "turret_r", "centerYUp": [0.35, 0.75, 0.0], "rotationYDeg": 180},
                 ],
             },
         ],
+        send_back_once_id="turret", send_back_mismatch=mismatch,
     )
-    decision = component_contracts.decide_parallel_mode(manifest, setting_mode="auto")
+    final = job.run_pipeline(concept_image_path=make_dummy_sheet(job.dir / "reference.png"))
 
-    final_state = component_parallel_assembly.execute_component_parallel_pipeline(
-        store,
-        job_id=job_id,
-        job_dir=job_dir,
-        manifest=manifest,
-        decision=decision,
-        cli_name="claude",
-        cli_exe=sys.executable,
-        concept_image_path=concept,
-        concurrency=2,
-        component_timeout_s=30.0,
-        assembly_timeout_s=30.0,
-        run_post_steps=False,
-        run_assembly_agent=True,
-        build_cmd_fn=patched_builder(fake),
-    )
+    assert final["stage"] == "completed", final.get("error")
+    assembly = final["assembly"]
+    assert assembly["state"] == "done"
+    assert [sb["componentId"] for sb in assembly["sendBacks"]] == ["turret"]
+    # The delivery has the same shape as in serial mode.
+    assert job.store.asset_path(assembly["assetId"]).is_file()
+    assert Path(assembly["delivery"]["path"]).is_file()
+    assert len(json.loads(Path(assembly["reportPath"]).read_text(encoding="utf-8"))["lods"]) == 3
 
-    assert final_state["stage"] == "completed", f"Unexpected error: {final_state.get('error')}"
-    assert final_state["assembly"]["state"] == "done"
-    assert final_state["assembly"]["assetId"]
-    assert len(final_state["assembly"]["sendBacks"]) == 1
-    assert final_state["assembly"]["sendBacks"][0]["componentId"] == "turret"
+    # One run per component however many copies are placed; only the turret is reworked, with the measured mismatch.
+    starts = job.events("component_start")
+    assert sorted(e["component_id"] for e in starts) == ["base", "turret", "turret"]
+    assert mismatch in [e for e in starts if e["component_id"] == "turret"][1]["instruction"]
 
-    events = read_trace(trace_file)
-    comp_starts = [e for e in events if e["kind"] == "component_start"]
-    # `base` ran ONCE; `turret` ran TWICE (initial + targeted send-back), never restarted per copy!
-    assert [e["component_id"] for e in comp_starts].count("base") == 1
-    assert [e["component_id"] for e in comp_starts].count("turret") == 2
-    turret_runs = [e for e in comp_starts if e["component_id"] == "turret"]
-    assert "Measured gap 0.038m at turret flange" in turret_runs[1]["instruction"]
-
-    # Assembly ran twice (round 1 send-back, round 2 accept), both scratch dirs cleaned up
-    asm_runs = [e for e in events if e["kind"] == "assembly"]
-    assert len(asm_runs) == 2
-    assert all(not Path(a["cwd"]).exists() for a in asm_runs)
+    runs = job.events("assembly")
+    assert len(runs) == 2
+    component_dirs = {Path(e["cwd"]).resolve() for e in starts}
+    for run in runs:
+        # Its own scratch dir, named in its own MCP address and deleted before the job completes.
+        cwd = Path(run["cwd"]).resolve()
+        assert cwd.is_relative_to(agent_files.scratch_root(job.store).resolve()) and cwd not in component_dirs
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(run["mcp_url"]).query)
+        assert qs["run"] == ["app"] and qs["workdir"] == [str(cwd)]
+        assert not cwd.exists()
+        # Everything finished so far is handed over.
+        assert run["components"] == ["base.glb", "turret.glb"] and run["contract_ids"] == ["base", "turret"]
+        assert run["has_concept"] and run["has_candidate_glb"] and run["interface_ok"] is True
+    assert not any(path.exists() for path in component_dirs)

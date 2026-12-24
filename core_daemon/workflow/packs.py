@@ -36,7 +36,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-import os
 import threading
 from typing import Any
 
@@ -53,9 +52,6 @@ FORMAT = 2
 MAX_GUIDANCE = 20_000
 END = "__end__"
 META = ("domain", "starts", "steps", "stepsVersion", "version")
-# Paid workflows are not on sale yet: the app neither lists nor runs them. ASSET_STUDIO_PAID_WORKFLOWS=1 turns them on
-# for a trial; set ON_SALE when they are released.
-ON_SALE = False
 
 _lock = threading.Lock()
 # What was opened: (asset id, version) -> (hash of the payload, structure without instructions), and what was built
@@ -65,7 +61,9 @@ _built: dict[tuple[str, int, str], tuple[str, WorkflowDefinition]] = {}
 
 
 def enabled() -> bool:
-    return ON_SALE or os.environ.get("ASSET_STUDIO_PAID_WORKFLOWS") == "1"
+    """While the operator has not opened subscriptions the app neither lists nor runs paid workflows, except for an
+    account that has a subscription. The cloud says which, so opening them needs no new client."""
+    return preset_store.paid_offered()
 
 
 def is_pack(workflow: str) -> bool:
@@ -380,15 +378,10 @@ def _build(workflow: str, version: int) -> WorkflowDefinition:
         return cached[1]
     base = registry.get(doc["steps"])
     entry = next((e for e in _entries() if e["id"] == workflow), {})
-    own = base.prepare
-
-    def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
-        data = {**doc["input"], **raw}
-        return own(store, data) if own else data
-
     defn = dataclasses.replace(
         base, id=workflow, label=_text(entry, "name") or workflow, summary=_text(entry, "description"),
-        version=version, default=False, prepare=prepare, **_assemble(doc, base, locale))
+        # `input_since` of the base counts versions of the base; what no longer fits is refused by its `prepare`.
+        version=version, input_since=1, default=False, defaults=doc["input"], **_assemble(doc, base, locale))
     with _lock:
         _built[(workflow, version, locale)] = (digest, defn)
     return defn

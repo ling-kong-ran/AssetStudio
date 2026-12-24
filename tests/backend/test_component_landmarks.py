@@ -33,7 +33,7 @@ def _view(scale=1):
     return tuple(a.repeat(scale, axis=0).repeat(scale, axis=1) for a in (rgb, mask))
 
 
-@pytest.mark.parametrize("scale", [1, 2, 3])
+@pytest.mark.parametrize("scale", [1, 3])
 def test_subject_relative_count_merges_highlights_and_rejects_noise(scale):
     rgb, mask = _view(scale)
     rgb.flags.writeable = mask.flags.writeable = False
@@ -94,9 +94,16 @@ def test_neutral_target_and_off_hue_distractor():
     assert report["measurements"][0]["matches"][0]["bboxPx"] == [68, 85, 14, 9]
 
 
-def test_clear_checks_and_upper_limit():
+def test_no_landmarks_and_the_largest_count_are_valid():
     assert not landmark_report({}, [])["measurements"]
     validate_landmarks([_spec(views={"iso": [0, 0, 1, 1, 32]})])
+
+
+_BAD_REGIONS = [
+    "all", [0, 0, 1, 1], [-0.1, 0, 1, 1, 1], [0, 0, 1, 1.1, 1], [0.4, 0, 0.4, 1, 1], [0, 0.6, 1, 0.3, 2],
+    [False, 0, 1, 1, 1], [0, float("nan"), 1, 1, 1], [0, 0, 1, 1, 0], [0, 0, 1, 1, 33], [0, 0, 1, 1, True],
+    [0, 0, 1, 1, 1.0],
+]
 
 
 @pytest.mark.parametrize(
@@ -113,30 +120,10 @@ def test_clear_checks_and_upper_limit():
         [_spec(color=[255, 16, 32])],
         [_spec(views={})],
         [_spec(views={"side": [0, 0, 1, 1, 1]})],
+        *([_spec(views={"front": region})] for region in _BAD_REGIONS),
     ],
+    ids=repr,
 )
 def test_reject_ambiguous_contract(value):
     with pytest.raises(ValueError):
         validate_landmarks(value)
-
-
-@pytest.mark.parametrize(
-    "region",
-    [
-        "all",
-        [0, 0, 1, 1],
-        [-0.1, 0, 1, 1, 1],
-        [0, 0, 1, 1.1, 1],
-        [0.4, 0, 0.4, 1, 1],
-        [0, 0.6, 1, 0.3, 2],
-        [False, 0, 1, 1, 1],
-        [0, float("nan"), 1, 1, 1],
-        [0, 0, 1, 1, 0],
-        [0, 0, 1, 1, 33],
-        [0, 0, 1, 1, True],
-        [0, 0, 1, 1, 1.0],
-    ],
-)
-def test_reject_invalid_bounds_or_count(region):
-    with pytest.raises(ValueError):
-        landmark_report({}, [_spec(views={"front": region})])

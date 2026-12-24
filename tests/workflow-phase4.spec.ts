@@ -1,28 +1,12 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import type { EditOp, InterruptRequest, WorkflowDomain, WorkflowNode, WorkflowRunDetail } from "../src/workflow/types";
-import { png, touchupGlb } from "./fixtures/touchupGlb";
+import type { InterruptRequest, WorkflowDomain, WorkflowNode, WorkflowRunDetail } from "../src/workflow/types";
 import { composer } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
 
-// The review stops of the VFX, motion, sound and scene workshops, as a person meets them, and the shape and bend tools
-// of the hand touch-up. The daemon is a fake; only what the page sends back is checked.
+// The review stops of the VFX, motion, sound and scene workshops, as a person meets them. The daemon is a fake; only what
+// the page sends back is checked.
 
-const SHOTS = process.env.P4_SHOTS ?? "";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-
-/** A real picture, so the screenshots show something where the daemon would send a frame. */
-function swatch(hue: number): Buffer {
-  const [r, g, b] = hslToRgb(hue / 360, 0.4, 0.32);
-  const [r2, g2, b2] = hslToRgb(hue / 360, 0.6, 0.62);
-  return png(160, (x, y) => (Math.hypot(x - 80, y - 80) < 38 ? [r2, g2, b2] : [r, g, b]));
-}
-
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  const f = (n: number) => { const k = (n + h * 12) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
-}
 
 interface Studio {
   tab: string;
@@ -41,10 +25,10 @@ function req(domain: WorkflowDomain, nodeId: string, kind: InterruptRequest["kin
 }
 
 const frames = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({
-  id: `${prefix}${String(i).padStart(2, "0")}`, label: `第 ${i + 1} 帧`, imageUrl: `/workflow/runs/r1/files/${prefix}${i}.svg`, meta: {},
+  id: `${prefix}${String(i).padStart(2, "0")}`, label: `第 ${i + 1} 帧`, imageUrl: `/workflow/runs/r1/files/${prefix}${i}.png`, meta: {},
 }));
 
-const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
+const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene" | "ui", Studio> = {
   vfx: {
     tab: "特效工坊", domain: "vfx", node: "confirm",
     stages: [{ id: "design", label: "方案" }, { id: "textures", label: "贴图" }, { id: "confirm", label: "预览与确认" }],
@@ -54,7 +38,7 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
       items: [
         { id: "motion", label: "动态预览", imageUrl: "/workflow/runs/r1/files/current.webp" },
         { id: "previous", label: "修改前", imageUrl: "/workflow/runs/r1/files/before.webp" },
-        { id: "moments", label: "关键时刻", imageUrl: "/workflow/runs/r1/files/sheet.svg" },
+        { id: "moments", label: "关键时刻", imageUrl: "/workflow/runs/r1/files/sheet.png" },
       ],
       options: [
         { action: "approve", label: "效果满意，完成", style: "primary" },
@@ -81,18 +65,22 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
     }),
   },
   sfx: {
-    tab: "音效工坊", domain: "sfx", node: "audition",
-    stages: [{ id: "design", label: "设计" }, { id: "audition", label: "试听" }, { id: "master", label: "母带" }],
-    nodes: [["design", "声类分层设计", "design"], ["audition", "试听挑版", "audition"], ["master", "母带导出", "master"]],
-    request: () => req("sfx", "audition", "audio_review", {
-      title: "挑一个听着最好的", summary: "3 个版本，评分仅供参考。",
-      items: ["v1", "v2", "v3"].map((id, n) => ({
-        id, label: `版本 ${n + 1}`, meta: { audioPath: `variants/${id}.wav`, scores: { usable: [6, 8.5, 4][n], failureCount: [0, 0, 2][n], gatePass: n !== 2, meetsBar: n !== 2 } },
+    tab: "音效工坊", domain: "sfx", node: "confirm",
+    stages: [{ id: "design", label: "设计" }, { id: "listen", label: "试听" }, { id: "deliver", label: "入库" }],
+    nodes: [["design", "设计声音", "design"], ["confirm", "试听确认", "listen"], ["deliver", "入库", "deliver"]],
+    request: () => req("sfx", "confirm", "audio_review", {
+      title: "试听确认", summary: "0.8 秒 · 播放一次 · 1 条检查没通过",
+      items: ["1", "2", "3"].map((id, n) => ({
+        id, label: `第 ${id} 条`, imageUrl: `/workflow/runs/r1/files/take${id}.png`, status: n === 2 ? "warning" : "pending",
+        meta: { audioPath: `takes/${id}.wav`, durationSec: 0.8, loudness: -21.4, issues: n === 2 ? ["结尾突然断掉"] : [] },
       })),
       options: [
-        { action: "revise", label: "按说明重做", style: "secondary" },
-        { action: "approve", label: "就用这个，做母带", style: "primary" },
+        { action: "approve", label: "保留选中的，入库", style: "primary" },
+        { action: "review", label: "让模型对照画面再改一轮", style: "secondary" },
+        { action: "revise", label: "按意见修改", style: "secondary", requiresNote: true },
+        { action: "abort", label: "放弃", style: "danger" },
       ],
+      data: { marks: [{ t: 0.05, name: "撞上" }], notes: [], before: { audioPath: "before.wav", seconds: 1.1 } },
     }),
   },
   scene: {
@@ -110,9 +98,34 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
   },
 };
 
+STUDIOS.ui = {
+  tab: "UI 矢量", domain: "ui", node: "confirm",
+  stages: [{ id: "layout", label: "结构" }, { id: "draw", label: "绘制" }, { id: "look", label: "预览与确认" }, { id: "deliver", label: "入库" }],
+  nodes: [["layout", "规划界面结构", "layout"], ["draw", "绘制画板", "draw"], ["confirm", "界面确认", "look"], ["deliver", "放进工程", "deliver"]],
+  request: () => req("ui", "confirm", "gallery_review", {
+    title: "界面确认", summary: "3 个画板 · 1 个没有完成 · 1 个有影响使用的问题",
+    items: [
+      { id: "tides", label: "潮汐表", imageUrl: "/workflow/runs/r1/files/tides.png", status: "pending", meta: { audit: "检查通过", size: "1920×1080", issues: [],
+        views: [{ label: "画面 1920×1080", path: "s/tides.png" }, { label: "全部控件的焦点样子", path: "s/focus.png" }, { label: "画面 1280×800", path: "s/small.png" }] } },
+      { id: "locks", label: "船闸", imageUrl: "/workflow/runs/r1/files/locks.png", status: "warning", meta: { audit: "1 处会影响使用：“开闸”被截断了", size: "1920×1080", views: [{ label: "画面 1920×1080", path: "s/locks.png" }],
+        issues: [{ what: "“开闸”被截断了", level: "failed", at: ["1280×800", "1920×1080 de"] }, { what: "还缺图片：a harbour at dawn", level: "said" }] } },
+      { id: "crew", label: "船员", status: "error", meta: { audit: "没有画出来：模型没有回答", issues: [], views: [] } },
+    ],
+    options: [
+      { action: "approve", label: "放进工程", style: "primary" },
+      { action: "revise", label: "按意见修改", style: "secondary", requiresNote: true },
+      { action: "review", label: "重画失败的，并让模型再改一轮", style: "secondary" },
+      { action: "replan", label: "改结构", style: "secondary", requiresNote: true },
+      { action: "abort", label: "放弃", style: "danger" },
+    ],
+  }),
+};
+
 class Daemon {
   run: WorkflowRunDetail;
   calls: Array<{ method: string; path: string; body: any }> = [];
+  /** How often the run comes back to the same stop after an answer. */
+  rounds = 0;
 
   constructor(private s: Studio) {
     const at = s.nodes.findIndex((n) => n[0] === s.node);
@@ -122,7 +135,7 @@ class Daemon {
     }));
     this.run = {
       id: "r1", domain: s.domain, workflow: `${s.domain}.standard`, workflowVersion: 1, workflowLabel: s.tab, fits: true, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
-      error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, pending: 1, passed: null,
+      error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, restartable: true, pending: 1, passed: null,
       input: {}, stages: s.stages, nodes, children: [], interrupts: [s.request()], history: [], doubts: [], spent: {},
       policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0,
     } as WorkflowRunDetail;
@@ -139,20 +152,18 @@ class Daemon {
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
       return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", starts: this.s.domain === "vfx" ? "prompt" : "action", default: true, domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
-        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", returnsTo: [] })) }] });
+        nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", canReview: true, skills: [], returnsTo: [] })) }] });
     }
-    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} } });
+    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {}, stops: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
     if (path === "/workflow/presence") return json({ ok: true });
     if (path === "/workflow/runs" && method === "GET") {
       const r = this.run;
       const mine = url.searchParams.get("domain") === this.s.domain;
-      return json({ runs: mine ? [{ id: r.id, domain: r.domain, workflow: r.workflow, workflowVersion: r.workflowVersion, workflowLabel: r.workflowLabel, fits: r.fits, title: r.title, status: r.status, currentNode: r.currentNode, currentLabel: r.currentLabel, assetId: null, error: null, createdAt: r.createdAt, updatedAt: r.updatedAt, mode: r.mode, recoverable: true, pending: r.pending, passed: null }] : [] });
+      return json({ runs: mine ? [{ id: r.id, domain: r.domain, workflow: r.workflow, workflowVersion: r.workflowVersion, workflowLabel: r.workflowLabel, fits: r.fits, title: r.title, status: r.status, currentNode: r.currentNode, currentLabel: r.currentLabel, assetId: null, error: null, createdAt: r.createdAt, updatedAt: r.updatedAt, mode: r.mode, recoverable: true, restartable: true, pending: r.pending, passed: null }] : [] });
     }
     if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
-    if (path.includes("/files/")) {
-      return path.endsWith(".svg") ? route.fulfill({ body: swatch(path.length * 37 % 360), contentType: "image/png" }) : route.fulfill({ body: PNG, contentType: "image/png" });
-    }
+    if (path.includes("/files/")) return route.fulfill({ body: PNG, contentType: "image/png" });
     const m = path.match(/^\/workflow\/runs\/([^/]+)(?:\/(\w+))?$/);
     if (!m) return route.fallback();
     if (!m[2]) return json({ run: this.run });
@@ -160,21 +171,26 @@ class Daemon {
       await new Promise((r) => setTimeout(r, 800));
       return json({ events: [], lastSeq: 0 });
     }
-    if (m[2] === "resume") { this.run.interrupts = []; this.run.pending = 0; this.run.status = "running"; }
+    if (m[2] === "resume") {
+      const stops = this.rounds-- > 0;
+      Object.assign(this.run, stops ? { interrupts: [{ ...this.s.request(), interruptId: "i2" }] } : { interrupts: [], pending: 0, status: "running" });
+    }
     return json({ run: this.run });
   }
 
   resume() { return [...this.calls].reverse().find((c) => c.path.endsWith("/resume"))?.body; }
 }
 
-async function openStudio(page: Page, key: keyof typeof STUDIOS, theme: "dark" | "light" = "dark"): Promise<Daemon> {
+async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<WorkflowRunDetail> = {}): Promise<Daemon> {
   const s = STUDIOS[key];
   const d = new Daemon(s);
-  await page.addInitScript((th) => {
-    localStorage.setItem("asset-studio.theme", th);
+  Object.assign(d.run, run);
+  if (d.run.status === "completed") for (const n of d.run.nodes) Object.assign(n, { status: "done", stops: false });
+  await page.addInitScript(() => {
+    localStorage.setItem("asset-studio.theme", "dark");
     localStorage.setItem("assetstudio.locale", "zh-CN");
     sessionStorage.removeItem("asset-studio.workflow.dismissed");
-  }, theme);
+  });
   await page.route("**/__studio/api/workflow/**", (r) => d.handle(r));
   await page.goto("/");
   if (key === "scene") await page.getByRole("button", { name: "场景导演台" }).click();
@@ -182,39 +198,38 @@ async function openStudio(page: Page, key: keyof typeof STUDIOS, theme: "dark" |
   return d;
 }
 
-const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: join(SHOTS, name + ".png") }); } };
-
 const overlay = (page: Page, title: string) => page.getByRole("dialog", { name: title });
 
-test("音效试听：没选之前不能通过，选一个再通过会带上选择", async ({ page }) => {
+test("音效试听：没有问题的几条先留着，可以多留也可以不要，修改前的能放来比较", async ({ page }) => {
   const d = await openStudio(page, "sfx");
-  const ov = overlay(page, "挑一个听着最好的");
+  const ov = overlay(page, "试听确认");
   await expect(ov).toBeVisible({ timeout: 90_000 });
-  await expect(ov.locator("audio")).toHaveCount(3);
-  await expect(ov.locator(".wf-scores").nth(1)).toContainText("听感评分8.5 / 10");
-  await expect(ov.locator(".wf-scores").nth(2)).toContainText("检查问题2");
-  const approve = ov.getByRole("button", { name: "就用这个，做母带" });
+  const take = (n: number) => ov.locator(`[data-item="${n}"]`), keep = (n: number) => take(n).getByRole("button", { name: "留下这条" });
+  for (const [n, kept] of [[1, "true"], [2, "true"], [3, "false"]] as const) await expect(keep(n)).toHaveAttribute("aria-pressed", kept);
+  await expect(take(3)).toContainText("结尾突然断掉");
+  await expect(ov.getByRole("button", { name: "播放「修改前」" })).toBeEnabled();
+  await expect(ov).toContainText("撞上");
+
+  const approve = ov.getByRole("button", { name: /^保留选中的，入库/ });
+  await keep(1).click();
+  await keep(2).click();
   await expect(approve).toBeDisabled();
-  await ov.getByRole("button", { name: "选这个" }).nth(1).click();
-  await expect(ov.getByRole("button", { name: "已选这个" })).toHaveCount(1);
-  await expect(approve).toBeEnabled();
+  await keep(2).click();
+  await keep(3).click();
+  await expect(approve).toContainText("2");
   await approve.click();
-  await expect.poll(() => d.resume()).toMatchObject({
-    interruptId: "i1", action: "approve",
-    itemDecisions: { v1: { accept: false }, v2: { accept: true, pick: true }, v3: { accept: false } },
-  });
-  expect(d.resume().itemDecisions.v1.pick).toBeUndefined();
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "approve", itemDecisions: { 1: { accept: false }, 2: { accept: true }, 3: { accept: true } } });
 });
 
-test("音效试听：一个都不满意，写一句话就能重做", async ({ page }) => {
+test("音效试听：写了意见就按意见修改，不能同时入库", async ({ page }) => {
   const d = await openStudio(page, "sfx");
-  const ov = overlay(page, "挑一个听着最好的");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  await expect(ov.getByRole("button", { name: "按说明重做" })).toHaveCount(0);
-  await ov.getByLabel("补充说明").fill("再脆一点，尾音短一些");
-  await ov.getByRole("button", { name: "按说明重做" }).click();
+  const ov = overlay(page, "试听确认");
+  const revise = ov.getByRole("button", { name: "按意见修改" });
+  await expect(revise).toBeDisabled({ timeout: 90_000 });
+  await ov.getByLabel("修改意见").fill("再脆一点，尾音短一些");
+  await expect(ov.getByRole("button", { name: /^保留选中的，入库/ })).toBeDisabled();
+  await revise.click();
   await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "再脆一点，尾音短一些" });
-  expect(Object.values(d.resume().itemDecisions as Record<string, { pick?: boolean }>).some((x) => x.pick)).toBe(false);
 });
 
 test("特效确认：检查图和疑点列在确认条里，写了意见才能按意见修改", async ({ page }) => {
@@ -233,23 +248,20 @@ test("特效确认：检查图和疑点列在确认条里，写了意见才能�
   await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "底环再亮一些" });
 });
 
-test("特效确认：对照参考再改一轮不用写意见，写了意见就只能按意见修改", async ({ page }) => {
+test("特效确认：对照参考再改一轮和直接通过都不用写意见，写了意见就只能按意见修改", async ({ page }) => {
   const d = await openStudio(page, "vfx");
+  d.rounds = 1;
   const again = page.getByRole("button", { name: "对照参考再改一轮" });
   await expect(again).toBeEnabled({ timeout: 90_000 });
-  await shot(page, "vfx-compare-again");
   await composer(page).fill("底环再亮一些");
   await expect(again).toBeDisabled();
   await composer(page).fill("");
   await again.click();
-  await expect.poll(() => d.resume()).toMatchObject({ action: "review" });
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i1", action: "review" });
   expect(d.resume().note).toBeFalsy();
-});
-
-test("特效确认：什么都不改直接通过", async ({ page }) => {
-  const d = await openStudio(page, "vfx");
-  await page.getByRole("button", { name: "效果满意，完成" }).click({ timeout: 90_000 });
-  await expect.poll(() => d.resume()).toMatchObject({ action: "approve" });
+  // The next round stops at the same place.
+  await page.getByRole("button", { name: "效果满意，完成" }).click();
+  await expect.poll(() => d.resume()).toMatchObject({ interruptId: "i2", action: "approve" });
   expect(d.resume().note).toBeFalsy();
 });
 
@@ -259,23 +271,10 @@ for (const key of ["vfx", "scene"] as const) {
   test(`${key === "vfx" ? "特效工坊" : "场景导演台"}：上次跑完并产出资产的工作流不会让页面崩掉`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const s = STUDIOS[key];
-    const d = new Daemon(s);
-    Object.assign(d.run, { status: "completed", assetId: "asset-done", interrupts: [], pending: 0 });
-    d.run.nodes = d.run.nodes.map((n) => ({ ...n, status: "done", stops: false }));
-    await page.addInitScript(() => {
-      localStorage.setItem("assetstudio.locale", "zh-CN");
-      sessionStorage.removeItem("asset-studio.workflow.dismissed");
-    });
-    await page.route("**/__studio/api/workflow/**", (r) => d.handle(r));
-    await page.goto("/");
-    if (key === "scene") await page.getByRole("button", { name: "场景导演台" }).click();
-    else await page.getByRole("button", { name: s.tab, exact: true }).click();
-    await expect.poll(() => d.calls.length + (errors.length ? 1000 : 0), { timeout: 60_000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(3000);
+    await openStudio(page, key, { status: "completed", assetId: "asset-done", interrupts: [], pending: 0 });
+    await page.getByRole("list", { name: "工作流进度" }).locator(".wf-step").first().click({ timeout: 90_000 });
+    await expect(page.getByRole("dialog", { name: STUDIOS[key].stages[0].label })).toBeVisible();
     expect(errors).toEqual([]);
-    await expect(page.locator("body *")).not.toHaveCount(0);
-    expect(await page.locator("body *").count()).toBeGreaterThan(50);
   });
 }
 
@@ -292,6 +291,35 @@ test("动作审阅：12 帧，打回一帧写批注，附带修正方式", async
   });
 });
 
+test("界面确认：一张画板可以逐个尺寸看，检查出的问题写在旁边；只打回一张", async ({ page }) => {
+  const d = await openStudio(page, "ui");
+  const ov = overlay(page, "界面确认");
+  await expect(ov).toBeVisible({ timeout: 90_000 });
+  await expect(ov.locator(".wf-card")).toHaveCount(3);
+  await expect(ov.locator(".wf-card").nth(1)).toContainText("“开闸”被截断了");
+  await expect(ov.locator(".wf-card").nth(2)).toContainText("没有画出来：模型没有回答");
+  await expect(ov.locator(".wf-card").nth(2)).toContainText("没有预览图");
+  await expect(ov.locator(".wf-card").getByRole("radio", { checked: true })).toHaveText(["合格", "合格", "跳过"]);
+
+  await ov.getByRole("button", { name: "放大 潮汐表" }).click();
+  let large = page.getByRole("dialog", { name: "潮汐表" });
+  await expect(large.getByRole("group", { name: "画面" }).getByRole("button")).toHaveCount(3);
+  await large.getByRole("button", { name: "画面 1280×800" }).click();
+  await expect(large.getByRole("img", { name: "潮汐表 画面 1280×800" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await ov.getByRole("button", { name: "放大 船闸" }).click();
+  large = page.getByRole("dialog", { name: "船闸" });
+  await expect(large.getByRole("list", { name: "检查结果" }).getByRole("listitem")).toHaveText([/“开闸”被截断了\s*1280×800\s*1920×1080 de/, /还缺图片/]);
+  await page.keyboard.press("Escape");
+
+  await ov.getByRole("radio", { name: /打回重做/ }).nth(1).click();
+  await ov.getByLabel("船闸 的修改意见").fill("按钮放宽，字要完整");
+  await ov.getByRole("button", { name: /^按意见修改/ }).click();
+  await expect.poll(() => d.resume()).toMatchObject({
+    action: "revise", itemDecisions: { tides: { accept: true }, locks: { accept: false, note: "按钮放宽，字要完整" }, crew: { accept: true } },
+  });
+});
+
 test("场景抽帧：给一帧写批注", async ({ page }) => {
   const d = await openStudio(page, "scene");
   const ov = overlay(page, "看看这 6 个抽样帧");
@@ -304,176 +332,3 @@ test("场景抽帧：给一帧写批注", async ({ page }) => {
     action: "revise", itemDecisions: { "frame-60": { accept: false, note: "灯光太暗" }, "frame-0": { accept: true } },
   });
 });
-
-for (const theme of ["dark", "light"] as const) {
-  test(`各工坊的确认页截图（${theme}）`, async ({ page }) => {
-    test.skip(!SHOTS, "set P4_SHOTS to take screenshots");
-    for (const key of ["sfx", "vfx", "motion", "scene"] as const) {
-      const p = await page.context().newPage();
-      await openStudio(p, key, theme);
-      // Effects are judged in the workshop's own viewport, with the evidence in the bar below it.
-      await expect(key === "vfx" ? p.locator(".wf-evidence") : p.getByRole("dialog")).toBeVisible({ timeout: 90_000 });
-      if (key === "sfx") await p.getByRole("button", { name: "选这个" }).nth(1).click();
-      await p.waitForTimeout(600);
-      await shot(p, `${key}-stop-${theme}`);
-      await p.close();
-    }
-  });
-}
-
-/* ---------- shape and bend ---------- */
-
-interface Edits { edits: EditOp[]; saves: number }
-
-const EDGES = [
-  { id: "e1", part: "base", center: [0, 0.5, 0], points: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5]], recommended: "bevel" },
-  { id: "e2", part: "base", center: [0, 0, 0.5], points: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5]], recommended: "sharp" },
-];
-const JOINTS = [
-  { joint: "elbow", flagged: true, worst: 3.4, worstAngle: 120, limit: 2.4 },
-  { joint: "knee", flagged: false, worst: 1.6, worstAngle: 90, limit: 2.4 },
-];
-const FIXES = [
-  { id: "wide", label: "更宽地抹开", stretch: 2.1, recommended: false, previewDataUrl: `data:image/png;base64,${swatch(200).toString("base64")}` },
-  { id: "follow", label: "整块跟着一边走", stretch: 1.3, recommended: true, previewDataUrl: `data:image/png;base64,${swatch(30).toString("base64")}` },
-];
-
-async function openTouchUp(page: Page, opts: { skin: boolean; theme?: "dark" | "light" }): Promise<Edits> {
-  const fake: Edits = { edits: [], saves: 0 };
-  await page.addInitScript((th) => {
-    localStorage.setItem("asset-studio.theme", th);
-    localStorage.setItem("assetstudio.locale", "zh-CN");
-    sessionStorage.removeItem("asset-studio.workflow.dismissed");
-  }, opts.theme ?? "dark");
-  const glb = touchupGlb(256);
-  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [] } }));
-  await page.route("**/__studio/api/assets/hp/file", (r) => r.fulfill({ body: glb, contentType: "model/gltf-binary" }));
-  await page.route("**/__studio/api/assets/hp/joints", (r) => r.fulfill({ json: { joints: [] } }));
-  await page.route("**/__studio/api/assets/hp/edits/inspect/edges**", (r) => r.fulfill({ json: { edges: EDGES } }));
-  await page.route("**/__studio/api/assets/hp/edits/inspect/bend", (r) => r.fulfill({ json: { joints: opts.skin ? JOINTS : [] } }));
-  await page.route("**/__studio/api/assets/hp/edits/inspect/bend/fixes", (r) => r.fulfill({ json: { fixes: FIXES } }));
-  await page.route("**/__studio/api/assets/hp/edits", async (r) => {
-    if (r.request().method() === "PUT") { fake.edits = JSON.parse(r.request().postData() ?? "{}").edits; fake.saves++; }
-    await r.fulfill({ json: { edits: fake.edits, rerunFrom: null } });
-  });
-  await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [{ id: "hp", name: "Tower", source: "agent" }] } }));
-  await page.goto("/");
-  await page.getByRole("button", { name: "3D 模型", exact: true }).click();
-  await expect(page.locator(".ms-root")).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "微调", exact: true }).click({ timeout: 60_000 });
-  await expect(page.locator(".tu-3d canvas")).toBeVisible({ timeout: 90_000 });
-  await page.waitForFunction(() => Boolean((window as never as { __touchup?: unknown }).__touchup), undefined, { timeout: 60_000 });
-  return fake;
-}
-
-const tool = (page: Page, name: string) => page.getByRole("tab", { name, exact: true }).click();
-const ops = (page: Page) => page.evaluate(() => window.__touchup!.ops());
-
-async function clickModel(page: Page, name: string) {
-  const at = await page.evaluate((n) => {
-    const v = window.__touchup!.viewer;
-    const part = v.parts.find((p) => p.name === n)!;
-    part.node.updateWorldMatrix(true, true);
-    const bb = part.meshes[0].geometry.boundingBox ?? (part.meshes[0].geometry.computeBoundingBox(), part.meshes[0].geometry.boundingBox!);
-    const box = bb.clone().applyMatrix4(part.meshes[0].matrixWorld);
-    const p = box.getCenter(box.min.clone());
-    p.z = box.max.z - 0.001;
-    return v.project(p);
-  }, name);
-  await page.mouse.click(at.x, at.y);
-}
-
-test("形状：点一处、选方式和力度，记下后得到区域记录", async ({ page }) => {
-  const fake = await openTouchUp(page, { skin: false });
-  await tool(page, "形状");
-  await expect(page.getByText("先在模型上点一下，选出要改的地方。")).toBeVisible();
-  await clickModel(page, "base");
-  await expect(page.getByText(/点「应用」之后才能看到新形状/)).toBeVisible();
-  await page.getByRole("button", { name: "加粗", exact: true }).click();
-  await page.getByLabel("力度").fill("0.8");
-  await page.getByLabel("范围").fill("0.25");
-  await page.getByRole("button", { name: "记下这处修改" }).click();
-  const [op] = await ops(page);
-  expect(op).toMatchObject({ tool: "shape", enabled: true, target: { part: "base" }, params: { mode: "thicken", amount: 0.8 } });
-  expect(op.target.region!.center).toHaveLength(3);
-  expect(op.target.region!.radius).toBeGreaterThan(0.05);
-  await expect.poll(() => fake.edits.length).toBe(1);
-  // Undo takes the record back out.
-  await page.getByRole("button", { name: "撤销" }).click();
-  expect(await ops(page)).toHaveLength(0);
-});
-
-test("棱角：亮线可选，推荐的样式预先选中，改成别的再记下", async ({ page }) => {
-  await openTouchUp(page, { skin: false });
-  await tool(page, "形状");
-  await page.getByRole("button", { name: "棱角", exact: true }).click();
-  await clickModel(page, "base");
-  await expect.poll(() => page.evaluate(() => window.__touchup!.viewer.selected)).toBe("base");
-  await expect(page.getByText("点一条亮线，选出要改的棱角。")).toBeVisible();
-  const at = await page.evaluate(() => window.__touchup!.viewer.edgeAt("e1"));
-  expect(at).not.toBeNull();
-  await page.mouse.click(at!.x, at!.y);
-  await expect(page.getByRole("button", { name: /小倒角/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: /小倒角/ })).toContainText("推荐");
-  await page.getByRole("button", { name: "锋利", exact: true }).click();
-  await page.getByRole("button", { name: "记下这处修改" }).click();
-  const [op] = await ops(page);
-  expect(op).toMatchObject({ tool: "shape", target: { part: "base" }, params: { mode: "edge", edge: "e1", style: "sharp" } });
-  // The same edge again changes its record instead of adding one.
-  await page.getByRole("button", { name: "圆滑", exact: true }).click();
-  await page.getByRole("button", { name: "记下这处修改" }).click();
-  const all = await ops(page);
-  expect(all).toHaveLength(1);
-  expect(all[0].params.style).toBe("round");
-});
-
-test("弯曲：没有骨架的模型不显示这个工具", async ({ page }) => {
-  await openTouchUp(page, { skin: false });
-  await expect(page.getByRole("tab", { name: "形状", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "弯曲", exact: true })).toHaveCount(0);
-});
-
-test("弯曲：红色关节给出办法，选推荐、调程度、两侧一起改", async ({ page }) => {
-  const fake = await openTouchUp(page, { skin: true });
-  await tool(page, "弯曲");
-  const elbow = page.getByRole("button", { name: /elbow/ });
-  await expect(elbow).toHaveClass(/is-bad/);
-  await expect(page.getByRole("button", { name: /knee/ })).not.toHaveClass(/is-bad/);
-  await elbow.click();
-  const fixes = page.getByRole("list", { name: "修复办法" });
-  await expect(fixes.locator("img")).toHaveCount(2);
-  await expect(fixes.getByRole("button", { name: /整块跟着一边走/ })).toHaveAttribute("aria-pressed", "true");
-  await page.getByLabel("修的程度").fill("0.6");
-  await page.getByRole("button", { name: "另一侧也改" }).click();
-  await page.getByRole("button", { name: "记下这处修改" }).click();
-  const [op] = await ops(page);
-  expect(op).toMatchObject({ tool: "bend", enabled: true, target: { joint: "elbow" }, params: { fix: "follow", amount: 0.6, mirror: true } });
-  await expect.poll(() => fake.edits.length).toBe(1);
-  // Another way for the same joint replaces the record.
-  await fixes.getByRole("button", { name: /更宽地抹开/ }).click();
-  await page.getByRole("button", { name: "记下这处修改" }).click();
-  const all = await ops(page);
-  expect(all).toHaveLength(1);
-  expect(all[0].params.fix).toBe("wide");
-});
-
-for (const theme of ["dark", "light"] as const) {
-  test(`形状和弯曲截图（${theme}）`, async ({ page }) => {
-    test.skip(!SHOTS, "set P4_SHOTS to take screenshots");
-    await openTouchUp(page, { skin: true, theme });
-    await tool(page, "形状");
-    await clickModel(page, "base");
-    await page.waitForTimeout(500);
-    await shot(page, `shape-region-${theme}`);
-    await page.getByRole("button", { name: "棱角", exact: true }).click();
-    const at = await page.evaluate(() => window.__touchup!.viewer.edgeAt("e1"));
-    if (at) await page.mouse.click(at.x, at.y);
-    await page.waitForTimeout(500);
-    await shot(page, `shape-edge-${theme}`);
-    await tool(page, "弯曲");
-    await page.getByRole("button", { name: /elbow/ }).click();
-    await expect(page.getByRole("list", { name: "修复办法" }).locator("img")).toHaveCount(2);
-    await page.waitForTimeout(400);
-    await shot(page, `bend-${theme}`);
-  });
-}

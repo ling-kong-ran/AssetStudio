@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, ShieldAlert, Sparkles, X, ZoomIn } from "lucide-react";
 import { apiBytes, apiJson, post } from "./coreApi";
-import { t, tc, useT } from "./i18n";
+import { tc, useT } from "./i18n";
 
 export type ReviewDecision = "approve" | "reject" | "option";
 

@@ -1,4 +1,4 @@
-"""Tests for M2: general Blender geometry ops in blender_session."""
+"""The geometry operations of blender_session, run in a real Blender."""
 from __future__ import annotations
 
 import asyncio
@@ -12,31 +12,32 @@ from PIL import Image, ImageDraw
 from core_daemon.fidelity import _iou, load_view
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
-from core_daemon.voxel_carving import carve_multiview_voxel_mesh
 from blender_env import has_blender
 
-_HAS_BLENDER = has_blender()
-pytestmark = pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
+pytestmark = pytest.mark.skipif(not has_blender(), reason="Blender executable not available")
 
 
-def _call_session(mcp, params: dict) -> dict:
-    async def _run():
-        tool = mcp._tool_manager.get_tool("model_3d")
-        assert tool is not None
-        return await tool.fn(action="blender_session", params=params)
+def _session(tmp_path: Path, session_id: str):
+    tool = create_compact_mcp(Store(tmp_path / "data"))._tool_manager.get_tool("model_3d")
 
-    return asyncio.run(_run())
+    def call(op: str, **params) -> dict:
+        return asyncio.run(tool.fn(action="blender_session", params={"session_id": session_id, "op": op, **params}))
+
+    return call
+
+
+def _solid(result: dict) -> dict:
+    """The part an operation made, which must be closed and manifold."""
+    assert result["ok"] is True, result
+    part = result["data"]["part"]
+    assert part["isClosed"] is True and part["nonManifoldEdges"] == 0
+    return part
 
 
 def _rasterize_outline(view: str, poly: list[list[float]], size: int = 256) -> np.ndarray:
     """Rasterize a 2D world outline in the view's image orientation (top: u=+Y,v=+X; side: u=+Y,v=-Z; front: u=+X,v=-Z)."""
     pts = np.asarray(poly, dtype=np.float64)
-    if view == "top":
-        us, vs = pts[:, 1], pts[:, 0]
-    elif view == "side":
-        us, vs = pts[:, 0], -pts[:, 1]
-    else:  # front
-        us, vs = pts[:, 0], -pts[:, 1]
+    us, vs = (pts[:, 1], pts[:, 0]) if view == "top" else (pts[:, 0], -pts[:, 1])
     u0, u1 = float(us.min()), float(us.max())
     v0, v1 = float(vs.min()), float(vs.max())
     span = max(u1 - u0, v1 - v0, 1e-6)
@@ -64,279 +65,74 @@ def _fit_mask_square(mask: np.ndarray, size: int = 256) -> np.ndarray:
     return out
 
 
+SQUARE = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
+
+
 def test_extrude_outline_square_and_replace_guard(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    sid = "m2_extrude"
-
-    outline = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
-    res = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "extrude_outline",
-            "part_id": "block_a",
-            "view": "top",
-            "outline": outline,
-            "depth": [0.0, 0.8],
-        },
-    )
-    assert res["ok"] is True
-    part = res["data"]["part"]
-    assert part["partId"] == "block_a"
-    assert part["isClosed"] is True
-    assert part["nonManifoldEdges"] == 0
-    assert part["quadRatio"] >= 0.99
-    # Bbox accuracy < 0.5%
-    assert part["bounds"]["size"][0] == pytest.approx(1.0, rel=0.005)
-    assert part["bounds"]["size"][1] == pytest.approx(1.0, rel=0.005)
-    assert part["bounds"]["size"][2] == pytest.approx(0.8, rel=0.005)
-    assert part["bounds"]["z"][0] == pytest.approx(0.0, abs=0.004)
-    assert part["bounds"]["z"][1] == pytest.approx(0.8, abs=0.004)
-
-    # Duplicate part_id without replace=True must fail
-    dup = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "extrude_outline",
-            "part_id": "block_a",
-            "view": "top",
-            "outline": outline,
-            "depth": [0.0, 1.2],
-        },
-    )
-    assert dup["ok"] is False
-
-    # With replace=True succeeds and updates height to 1.2
-    rep = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "extrude_outline",
-            "part_id": "block_a",
-            "view": "top",
-            "outline": outline,
-            "depth": [0.0, 1.2],
-            "replace": True,
-        },
-    )
-    assert rep["ok"] is True
-    assert rep["data"]["part"]["bounds"]["size"][2] == pytest.approx(1.2, rel=0.005)
+    call = _session(tmp_path, "extrude")
+    block = {"part_id": "block_a", "view": "top", "outline": SQUARE}
+    part = _solid(call("extrude_outline", **block, depth=[0.0, 0.8]))
+    assert part["partId"] == "block_a" and part["quadRatio"] >= 0.99
+    assert part["bounds"]["size"] == pytest.approx([1.0, 1.0, 0.8], rel=0.005)
+    assert part["bounds"]["z"] == pytest.approx([0.0, 0.8], abs=0.004)
+    # A part that exists is only overwritten on request.
+    assert call("extrude_outline", **block, depth=[0.0, 1.2])["ok"] is False
+    part = _solid(call("extrude_outline", **block, depth=[0.0, 1.2], replace=True))
+    assert part["bounds"]["size"][2] == pytest.approx(1.2, rel=0.005)
 
 
-def test_revolve_outline_cylinder_all_quads(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    sid = "m2_revolve"
+def test_revolved_and_lofted_parts_are_closed_and_all_quads(tmp_path: Path) -> None:
+    call = _session(tmp_path, "sections")
+    part = _solid(call("revolve_outline", part_id="cyl_a", axis="z", center=[0.1, -0.2], segments=32,
+                       profile=[[0.0, 0.0], [0.35, 0.0], [0.35, 1.1], [0.0, 1.1]]))
+    assert part["partId"] == "cyl_a" and part["quadRatio"] == 1.0
+    assert part["bounds"]["size"] == pytest.approx([0.7, 0.7, 1.1], rel=0.01)
 
-    radius = 0.35
-    height = 1.1
-    res = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "revolve_outline",
-            "part_id": "cyl_a",
-            "axis": "z",
-            "center": [0.1, -0.2],
-            "profile": [[0.0, 0.0], [radius, 0.0], [radius, height], [0.0, height]],
-            "segments": 32,
-        },
-    )
-    assert res["ok"] is True
-    part = res["data"]["part"]
-    assert part["partId"] == "cyl_a"
-    assert part["isClosed"] is True
-    assert part["nonManifoldEdges"] == 0
+    def ring(points, radius):
+        return [[radius * math.cos(2 * math.pi * i / points), radius * math.sin(2 * math.pi * i / points)] for i in range(points)]
+
+    # The sections have 4, 6 and 8 points.
+    part = _solid(call("loft_sections", part_id="loft_a", axis="z", closed_ends=True, sections=[
+        {"t": 0.0, "outline": SQUARE}, {"t": 0.6, "outline": ring(6, 0.45)}, {"t": 1.2, "outline": ring(8, 0.25)}]))
     assert part["quadRatio"] == 1.0
-    # Diameter = 2*radius = 0.70, Height = 1.10 (error < 1%)
-    assert part["bounds"]["size"][0] == pytest.approx(2.0 * radius, rel=0.01)
-    assert part["bounds"]["size"][1] == pytest.approx(2.0 * radius, rel=0.01)
-    assert part["bounds"]["size"][2] == pytest.approx(height, rel=0.01)
+    assert part["bounds"]["z"] == pytest.approx([0.0, 1.2], abs=0.005)
 
 
-def test_loft_sections_three_different_profiles(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    sid = "m2_loft"
-
-    # 3 sections with different point counts: 4-pt square -> 6-pt hexagon -> 8-pt octagon
-    sq = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
-    hex_ring = [[0.45 * math.cos(2 * math.pi * i / 6), 0.45 * math.sin(2 * math.pi * i / 6)] for i in range(6)]
-    oct_ring = [[0.25 * math.cos(2 * math.pi * i / 8), 0.25 * math.sin(2 * math.pi * i / 8)] for i in range(8)]
-
-    res = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "loft_sections",
-            "part_id": "loft_a",
-            "axis": "z",
-            "sections": [
-                {"t": 0.0, "outline": sq},
-                {"t": 0.6, "outline": hex_ring},
-                {"t": 1.2, "outline": oct_ring},
-            ],
-            "closed_ends": True,
-        },
-    )
-    assert res["ok"] is True
-    part = res["data"]["part"]
-    assert part["isClosed"] is True
-    assert part["nonManifoldEdges"] == 0
-    assert part["quadRatio"] == 1.0
-    assert part["bounds"]["z"][0] == pytest.approx(0.0, abs=0.005)
-    assert part["bounds"]["z"][1] == pytest.approx(1.2, abs=0.005)
-
-
-def test_intersect_outlines_boolean_and_voxel_l_shape(tmp_path: Path) -> None:
-    """L-shape (side) + square (top) + square (front): boolean IoU >= 0.98, voxel IoU >= 0.95."""
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-
+@pytest.mark.parametrize("mode, options, bar", [
+    ("boolean", {}, 0.98), ("voxel", {"resolution": 64, "smooth": 0.0}, 0.95)])
+def test_intersected_outlines_match_every_view(tmp_path: Path, mode: str, options: dict, bar: float) -> None:
     outlines = {
-        "top": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
+        "top": SQUARE,
         "side": [[-0.5, 0.0], [0.5, 0.0], [0.5, 0.4], [0.0, 0.4], [0.0, 1.0], [-0.5, 1.0]],
         "front": [[-0.5, 0.0], [0.5, 0.0], [0.5, 1.0], [-0.5, 1.0]],
     }
-    shots = [
-        {"name": "top", "preset": "top", "width": 384, "height": 384, "samples": 4},
-        {"name": "side", "preset": "side", "width": 384, "height": 384, "samples": 4},
-        {"name": "front", "preset": "front", "width": 384, "height": 384, "samples": 4},
-    ]
-
-    # 1. Boolean mode
-    res_b = _call_session(
-        mcp,
-        {
-            "session_id": "m2_intersect_bool",
-            "op": "intersect_outlines",
-            "part_id": "l_bool",
-            "outlines": outlines,
-            "mode": "boolean",
-            "shots": shots,
-            "samples": 4,
-        },
-    )
-    assert res_b["ok"] is True
-    part_b = res_b["data"]["part"]
-    assert part_b["isClosed"] is True
-    assert part_b["nonManifoldEdges"] == 0
-    caps_b = res_b["data"]["captures"]
-    for v in ("top", "side", "front"):
-        _, ren_m = load_view(caps_b[v], is_ref=False)
-        iou = _iou(_rasterize_outline(v, outlines[v], 256), _fit_mask_square(ren_m, 256))
-        assert iou >= 0.98, f"boolean {v} IoU={iou:.4f} < 0.98"
-
-    # 2. Voxel mode
-    res_v = _call_session(
-        mcp,
-        {
-            "session_id": "m2_intersect_vox",
-            "op": "intersect_outlines",
-            "part_id": "l_vox",
-            "outlines": outlines,
-            "mode": "voxel",
-            "resolution": 64,
-            "smooth": 0.0,
-            "shots": shots,
-            "samples": 4,
-        },
-    )
-    assert res_v["ok"] is True
-    part_v = res_v["data"]["part"]
-    assert part_v["isClosed"] is True
-    assert part_v["nonManifoldEdges"] == 0
-    assert part_v["quadRatio"] == 1.0
-    caps_v = res_v["data"]["captures"]
-    for v in ("top", "side", "front"):
-        _, ren_m = load_view(caps_v[v], is_ref=False)
-        iou = _iou(_rasterize_outline(v, outlines[v], 256), _fit_mask_square(ren_m, 256))
-        assert iou >= 0.95, f"voxel {v} IoU={iou:.4f} < 0.95"
+    shots = [{"name": view, "preset": view, "width": 384, "height": 384, "samples": 4} for view in outlines]
+    result = _session(tmp_path, mode)("intersect_outlines", part_id="l_shape", outlines=outlines, mode=mode, shots=shots,
+                                      samples=4, **options)
+    part = _solid(result)
+    assert mode == "boolean" or part["quadRatio"] == 1.0
+    for view, outline in outlines.items():
+        _, rendered = load_view(result["data"]["captures"][view], is_ref=False)
+        iou = _iou(_rasterize_outline(view, outline, 256), _fit_mask_square(rendered, 256))
+        assert iou >= bar, f"{view} IoU={iou:.4f}"
 
 
 def test_hull_section_and_envelope_check(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
-    sid = "m2_env"
+    call = _session(tmp_path, "envelope")
+    _solid(call("extrude_outline", part_id="Carved_BaseMesh", view="top", outline=SQUARE, depth=[0.0, 1.0]))
+    # The object to cut has to be named.
+    assert call("hull_section", axis="z", at=0.5)["ok"] is False
+    cut = call("hull_section", axis="z", at=0.5, object="Carved_BaseMesh")
+    assert cut["ok"] is True
+    assert cut["data"]["hullSection"]["loopCount"] >= 1 and len(cut["data"]["hullSection"]["loops"][0]) >= 4
 
-    # Create hull cube: [-0.5, 0.5] x [-0.5, 0.5] x [0.0, 1.0] (volume = 1.0)
-    r_hull = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "extrude_outline",
-            "part_id": "Carved_BaseMesh",
-            "view": "top",
-            "outline": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
-            "depth": [0.0, 1.0],
-        },
-    )
-    assert r_hull["ok"] is True
-
-    # hull_section requires explicit object name (no implicit Carved_BaseMesh fallback)
-    r_sec_missing = _call_session(mcp, {"session_id": sid, "op": "hull_section", "axis": "z", "at": 0.5})
-    assert r_sec_missing["ok"] is False
-
-    # hull_section at z = 0.5 with explicit object should return 1 square loop
-    r_sec = _call_session(mcp, {"session_id": sid, "op": "hull_section", "axis": "z", "at": 0.5, "object": "Carved_BaseMesh"})
-    assert r_sec["ok"] is True
-    sec = r_sec["data"]["hullSection"]
-    assert sec["loopCount"] >= 1
-    assert len(sec["loops"][0]) >= 4
-
-    # Add a protruding block: x in [0.0, 1.0] (half inside hull, half outside hull!), y in [-0.5, 0.5], z in [0.0, 1.0]
-    r_part = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "extrude_outline",
-            "part_id": "protruding_block",
-            "view": "top",
-            "outline": [[0.0, -0.5], [1.0, -0.5], [1.0, 0.5], [0.0, 0.5]],
-            "depth": [0.0, 1.0],
-        },
-    )
-    assert r_part["ok"] is True
-
-    r_env = _call_session(
-        mcp,
-        {
-            "session_id": sid,
-            "op": "envelope_check",
-            "hull_object": "Carved_BaseMesh",
-            "parts": ["protruding_block"],
-            "resolution": 40,
-        },
-    )
-    assert r_env["ok"] is True
-    env = r_env["data"]["envelopeCheck"]
-    assert len(env["parts"]) == 1
-    p_rep = env["parts"][0]
-    assert p_rep["partId"] == "protruding_block"
-    # Half of the protruding block sticks outside the hull -> excessRatio ≈ 0.50
-    assert p_rep["excessRatio"] == pytest.approx(0.5, abs=0.08)
-    # Half of the hull is uncovered -> uncoveredRatio ≈ 0.50
+    # Half of this block stands outside the hull, and half of the hull stays uncovered.
+    _solid(call("extrude_outline", part_id="protruding_block", view="top", depth=[0.0, 1.0],
+                outline=[[0.0, -0.5], [1.0, -0.5], [1.0, 0.5], [0.0, 0.5]]))
+    checked = call("envelope_check", hull_object="Carved_BaseMesh", parts=["protruding_block"], resolution=40)
+    assert checked["ok"] is True
+    env = checked["data"]["envelopeCheck"]
+    [part] = env["parts"]
+    assert part["partId"] == "protruding_block" and part["excessRatio"] == pytest.approx(0.5, abs=0.08)
     assert env["uncoveredRatio"] == pytest.approx(0.5, abs=0.08)
-    assert env["maxExcessBbox"] is not None
-    assert env["maxUncoveredBbox"] is not None
-
-
-def test_voxel_carve_zero_smooth_preserves_sharp_corners() -> None:
-    """Confirm carve_multiview_voxel_mesh with sdf_smooth_sigma=0 preserves crisp hard-surface corners."""
-    sq = np.zeros((160, 160), dtype=bool)
-    sq[30:130, 30:130] = True
-    views = {"top": sq, "right": sq, "front": sq}
-
-    sharp = carve_multiview_voxel_mesh(views=views, resolution=48, target_extent=2.0, sdf_smooth_sigma=0.0)
-    smooth = carve_multiview_voxel_mesh(views=views, resolution=48, target_extent=2.0, sdf_smooth_sigma=2.0)
-
-    # Measure farthest corner distance from cube center (0, 0, 1.0).
-    # For an ideal 2x2x2 cube, corners sit at distance sqrt(3) ≈ 1.732.
-    # Smoothing rounds corners inward; sigma=0 keeps corners much closer to sqrt(3).
-    c = np.array([0.0, 0.0, 1.0], dtype=np.float32)
-    r_sharp = float(np.linalg.norm(sharp["_verts"] - c, axis=1).max())
-    r_smooth = float(np.linalg.norm(smooth["_verts"] - c, axis=1).max())
-    assert r_sharp > 1.65, f"Expected sharp corners near sqrt(3)=1.732, got {r_sharp:.3f}"
-    assert r_sharp > r_smooth + 0.05
+    assert env["maxExcessBbox"] is not None and env["maxUncoveredBbox"] is not None

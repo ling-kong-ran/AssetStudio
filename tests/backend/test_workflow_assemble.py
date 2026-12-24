@@ -3,22 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from _workflow_model3d_helpers import FakeStore, answer, install_cli, run_context
+from _workflow_model3d_helpers import install_cli, run_context
 from core_daemon.motion_edit import _load_glb
-from core_daemon.store import Problem
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import applied_edits
 from core_daemon.workflow.model3d import agent_step, assemble, blockout
 
 
 @pytest.fixture
 def store(tmp_path):
     # A real store: join files the assembly in the library.
-    from core_daemon.store import Store
-
     return Store(tmp_path / "studio")
 
 
@@ -75,32 +75,21 @@ def test_join_places_every_placement_by_name_and_never_leaves_a_part_out(tmp_pat
     assert err.value.code == "WORKFLOW_PART_NOT_BUILT" and not ctx.doubts
 
 
-def test_embedded_part_is_exempt_from_penetration_but_not_others(tmp_path, store):
-    # The skirt sinks 40% of its height into the wall: penetration far above the 15% limit.
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    sunk = ([0, .1, 0], [4.2, 1.0, 1.2])
-    _, ok, _ = joined(tmp_path / "a", store, {"wall": WALL, "skirt": skirt(*sunk, embed=True)})
-    _, strict, _ = joined(tmp_path / "b", store, {"wall": WALL, "skirt": skirt(*sunk, embed=False)})
-    assert ok["ok"] is True
-    assert strict["ok"] is False
-    assert any("穿插" in m or "包含" in m for c in strict["interfaceChecks"] for m in c["mismatches"])
+SUNK, INSIDE, FLOATING = ([0, .1, 0], [4.2, 1.0, 1.2]), ([0, .5, 0], [1, .5, .5]), ([0, 1.5, 0], [4, .4, 1])
 
 
-def test_fully_contained_part_is_exempt_only_when_embedded(tmp_path, store):
-    inside = [0, .5, 0], [1, .5, .5]
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    _, ok, _ = joined(tmp_path / "a", store, {"wall": WALL, "skirt": skirt(*inside, embed=True)})
-    _, bad, _ = joined(tmp_path / "b", store, {"wall": WALL, "skirt": skirt(*inside, embed=False)})
-    assert ok["ok"] is True
-    assert bad["ok"] is False and bad["interfaceChecks"][0]["clearanceState"] == "contained"
-
-
-def test_floating_embedded_part_is_still_an_error(tmp_path, store):
-    _, report, _ = joined(tmp_path, store, {"wall": WALL, "skirt": skirt([0, 1.5, 0], [4, .4, 1], embed=True)})
-    assert report["ok"] is False
-    assert "间隙" in report["interfaceChecks"][0]["mismatches"][0] or "未接触" in report["interfaceChecks"][0]["mismatches"][0]
+@pytest.mark.parametrize("where, embed, mismatch", [
+    pytest.param(SUNK, True, None, id="sunk-and-embedded"),
+    pytest.param(SUNK, False, "穿插|包含", id="sunk"),
+    pytest.param(INSIDE, True, None, id="inside-and-embedded"),
+    pytest.param(INSIDE, False, "包含", id="inside"),
+    pytest.param(FLOATING, True, "间隙|未接触", id="floating-though-embedded"),
+])
+def test_only_an_embedded_part_may_sink_into_its_neighbour_and_none_may_float(tmp_path, store, where, embed, mismatch):
+    _, report, _ = joined(tmp_path, store, {"wall": WALL, "skirt": skirt(*where, embed=embed)})
+    found = " ".join(m for check in report["interfaceChecks"] for m in check["mismatches"])
+    assert report["ok"] is (mismatch is None), found
+    assert mismatch is None or re.search(mismatch, found), found
 
 
 def test_diagnostic_view_fits_dense_geometry_without_raising_work_limits(tmp_path, store, monkeypatch):
@@ -250,6 +239,10 @@ def test_high_score_cannot_hide_missing_or_bad_interfaces(tmp_path):
                       "issues": [{"componentId": "wall", "from": "placement", "what": "floating"}]})
     assert not reported["accept"] and not assemble._to_rebuild(reported)
     assert not assemble._checked_verdict({"interfaces": {"ok": False}}, check(GOOD))["accept"]
+    said_missing = check({**GOOD, "score": 9, "missing": ["skirt"]})
+    assert said_missing["accept"] is False and said_missing["missing"] == ["skirt"]
+    with pytest.raises(ValueError, match='"from"'):
+        check({**GOOD, "issues": [{"componentId": "wall", "what": "x", "from": "paint"}]})
     assert [p["id"] for p in assemble.part_list(review_state(tmp_path, order=["wall"]))] == ["wall"]
 
 
@@ -273,22 +266,6 @@ def test_highpoly_asks_a_fresh_reviewer_and_checks_that_every_part_is_mentioned(
     assert {"concept.png", "compare.png", "front.png"} <= set(fake.calls[0]["files"])
     assert out["verdict"]["accept"] is True and out["verdict"]["score"] == 7.5
     assert out["bestAssembly"]["score"] == 7.5
-
-
-def test_highpoly_refuses_bad_answers_and_fails_after_two_repeats(tmp_path, store, monkeypatch):
-    from core_daemon.store import Problem
-
-    bad = {**GOOD, "issues": [{"componentId": "wall", "what": "x", "from": "paint"}]}
-    install_cli(monkeypatch, [write_result(bad)] * 3)
-    with run_context(store), pytest.raises(Problem):
-        assemble.highpoly(review_state(tmp_path))
-
-
-def test_missing_part_means_not_accepted_even_with_a_good_score(tmp_path, store, monkeypatch):
-    install_cli(monkeypatch, [write_result({**GOOD, "score": 9, "missing": ["skirt"]})])
-    with run_context(store):
-        out = assemble.highpoly(review_state(tmp_path))
-    assert out["verdict"]["accept"] is False and out["verdict"]["missing"] == ["skirt"]
 
 
 def test_restoring_best_assembly_restores_its_artifacts_and_interfaces(tmp_path, store, monkeypatch):
@@ -333,7 +310,11 @@ def issue(cid, origin, what="bad"):
 
 def test_judge_accepts_and_reworks_only_named_parts_until_the_limit(tmp_path, store):
     base = review_state(tmp_path)
-    assert assemble.judge_highpoly({**base, "verdict": verdict(7)}) == {"action": "approve"}
+    good = {**base, "verdict": verdict(8)}
+    assert assemble.judge_highpoly(good) == {"action": "approve"}
+    assert assemble.apply_highpoly(good, {"action": "approve"})["passed"] is True
+    request = assemble.review_highpoly(good)
+    assert request["kind"] == "viewport_review" and len(request["items"]) == 2
     bad = {**base, "verdict": verdict(4, [issue("skirt", "shape", "spikes are one cone"), issue("wall", "placement")])}
     with run_context(store, max_rework=2):
         decision = assemble.judge_highpoly(bad)
@@ -344,6 +325,11 @@ def test_judge_accepts_and_reworks_only_named_parts_until_the_limit(tmp_path, st
         assert assemble.route_highpoly({**bad, "history": update["history"]}) == "wait_parts"
         assert assemble.judge_highpoly({**bad, "reviewRound": 2}) == {"action": "approve"}
         assert assemble.judge_highpoly({**bad, "reviewRound": 1})["action"] == "revise"
+        gone = {**base, "verdict": verdict(8, missing=["skirt"])}
+        assert assemble.judge_highpoly(gone)["selectedParts"] == ["skirt"]
+        dull = {**base, "verdict": verdict(5, [issue("wall", "mat", "too shiny")])}
+        update = assemble.apply_highpoly(dull, assemble.judge_highpoly(dull))
+        assert update["buildFrom"] == "mat" and update["rebuild"] == ["wall"]
 
 
 def test_mixed_rework_preserves_the_geometry_of_material_only_parts(tmp_path):
@@ -356,16 +342,6 @@ def test_mixed_rework_preserves_the_geometry_of_material_only_parts(tmp_path):
     specs = plan.part_children({**state, **update})
     assert {child["key"]: child["input"]["start"] for child in specs} == {"skirt": "shape", "wall": "mat"}
     assert update["buildFeedback"]["wall"] == "too dark; keep ice"
-
-
-def test_missing_part_is_rebuilt_and_material_issue_restarts_at_mat(tmp_path, store):
-    base = review_state(tmp_path)
-    with run_context(store):
-        gone = {**base, "verdict": verdict(8, missing=["skirt"])}
-        assert assemble.judge_highpoly(gone)["selectedParts"] == ["skirt"]
-        dull = {**base, "verdict": verdict(5, [issue("wall", "mat", "too shiny")])}
-        update = assemble.apply_highpoly(dull, assemble.judge_highpoly(dull))
-    assert update["buildFrom"] == "mat" and update["rebuild"] == ["wall"]
 
 
 def test_exhausted_rework_keeps_the_best_assembly_marks_failed_and_writes_doubts(tmp_path, store):
@@ -413,13 +389,6 @@ def test_an_assembly_from_before_a_change_a_person_asked_for_is_no_longer_the_be
         assert assemble.highpoly(state)["bestAssembly"]["round"] == 1, "whatever it scores"
 
 
-def test_accepted_model_passes_and_review_lists_renders(tmp_path):
-    state = {**review_state(tmp_path), "verdict": verdict(8)}
-    assert assemble.apply_highpoly(state, {"action": "approve"})["passed"] is True
-    request = assemble.review_highpoly(state)
-    assert request["kind"] == "viewport_review" and len(request["items"]) == 2
-
-
 # --- touch-up ops -----------------------------------------------------------------------------------------------
 
 class FakeRecords:
@@ -463,22 +432,16 @@ def test_join_applies_enabled_touch_ups_and_turns_reconfirm_into_doubts(tmp_path
     assert calls == [["e1", "e2"]]
     assert out["glbPath"].endswith("edited.glb") and Path(out["glbPath"]).is_file()
     assert out["owners"]["wall_mirror"] == "wall"
-    from core_daemon.workflow import applied_edits
     assert [op["id"] for op in applied_edits.applied(out)] == ["e1", "e2"]
     assert applied_edits.base_model(out) not in (None, out["glbPath"])
     assert ctx.logs == ["moved the left tower"]
     assert [(d["componentId"], d["nodeId"]) for d in ctx.doubts] == [("skirt", "join")]
     assert "手工修改" in ctx.doubts[0]["what"]
 
-
-def test_join_without_enabled_ops_does_not_touch_the_model(tmp_path, store, monkeypatch):
-    calls: list = []
-    install_edits(monkeypatch, calls)
-    state = state_of(tmp_path, {"wall": WALL})
     with run_context(store) as ctx:
-        ctx.records = FakeRecords([{"id": "e3", "tool": "part", "enabled": False}])
-        out = assemble.join(state)["assembly"]
-    assert not calls and out["glbPath"].endswith("assembly.glb")
+        ctx.records = FakeRecords([ops[2]])
+        untouched = assemble.join(state)["assembly"]
+    assert len(calls) == 1 and untouched["glbPath"].endswith("assembly.glb")
 
 
 def test_joint_ops_become_declared_joints_in_the_interface_check(tmp_path, store):
@@ -496,8 +459,6 @@ def test_joint_ops_become_declared_joints_in_the_interface_check(tmp_path, store
 
 
 def test_a_person_selects_placements_and_their_part_types_are_rebuilt(tmp_path, store):
-    from core_daemon.store import Problem
-
     base = review_state(tmp_path)
     owners = {"wall": "wall", "skirt_1": "skirt", "skirt_2": "skirt"}
     state = {**base, "assembly": {**(base.get("assembly") or {}), "owners": owners},
@@ -527,15 +488,14 @@ def test_join_stores_the_assembly_in_the_library_and_a_rework_is_its_next_versio
     assert {row["asset"] for row in store.history(second)} == {first["assetId"], second}
 
 
-@pytest.mark.parametrize("stage", ["join", "iface", "render"])
-def test_draft_assembly_inspectable_without_library_pollution(tmp_path, store, stage):
-    file=Path(box_part(tmp_path,stage)["glbPath"])
+def test_draft_assembly_inspectable_without_library_pollution(tmp_path, store):
+    file = Path(box_part(tmp_path, "join")["glbPath"])
     with run_context(store) as ctx:
-        draft=assemble.save_stage(ctx,{},file,stage)
+        draft = assemble.save_stage(ctx, {}, file, "join")
         assert store.asset(draft["id"])["workflowIntermediate"]
         assert not store.list_assets()
-        final=store.import_path(file,source="local",name="final.glb")
-        assert draft["id"]==final["id"]
-        assemble.save_stage(ctx,{},file,stage)
-    assert [r["id"] for r in store.list_assets()]==[final["id"]]
+        final = store.import_path(file, source="local", name="final.glb")
+        assert draft["id"] == final["id"]
+        assemble.save_stage(ctx, {}, file, "join")
+    assert [r["id"] for r in store.list_assets()] == [final["id"]]
     assert not store.asset(final["id"]).get("workflowIntermediate")

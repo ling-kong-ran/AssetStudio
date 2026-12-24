@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from stage_quality_helpers import box_part, write_glb_parts
 
 from core_daemon import game_bundle, stage_quality, texture_plan
 from core_daemon.store import Problem, file_digest
@@ -75,7 +76,7 @@ def _state(tmp_path):
 
     ref, ref_sha = data("concept.png")
     view, view_sha = data("concept_lit.png")
-    low, low_sha = data("lod0.glb")
+    lods, lod_shas = zip(*(data(f"lod{i}.glb") for i in range(3)))
     high, high_sha = data("master.glb")
     master = {"path": high, "sha256": high_sha}
     for key in ("exchange", "engineering", "recipe"):
@@ -107,16 +108,17 @@ def _state(tmp_path):
         "low": {"method": "analytic", "masterSha256": high_sha},
         "baked": {
             "baked": True,
-            "sha256": low_sha,
+            "sha256": lod_shas[0],
             "parts": [{"bakeQuality": {"projectionHitRatio": 1.0, "activeUVPixels": 55, "errorPixelRatio": 0.0}}],
         },
         "qa": {
             "passed": True,
             "checks": checks,
-            "modelSha256": low_sha,
-            "visual": {**metrics, "frame": view, "modelSha256": low_sha},
+            "modelSha256": lod_shas[0],
+            "lodSha256": list(lod_shas),
+            "visual": {**metrics, "frame": view, "modelSha256": lod_shas[0]},
         },
-        "package": {"sha256": low_sha, "files": {"unity": {"lod0": low}}},
+        "package": {"sha256": lod_shas[0], "files": {"unity": {"lod0": lods[0], "lods": list(lods)}}},
     }
 
 
@@ -156,25 +158,26 @@ def test_review_issue_blocks_release_without_misreporting_engineering(tmp_path, 
     assert result["card"]["score"] == 96 and not result["card"]["passed"]
 
 
-@pytest.mark.parametrize("file", ["engineering", "exchange", "recipe", "concept", "concept_lit", "master", "lod0"])
-def test_changed_files_invalidate_result(tmp_path, file):
+@pytest.mark.parametrize("file", ["master", "recipe", "concept", "concept_lit", "lod0", "lod2"])
+def test_a_file_changed_after_the_measurement_invalidates_the_result(tmp_path, file):
     state = _state(tmp_path)
-    path = next(p for p in tmp_path.iterdir() if p.stem == file)
-    path.write_bytes(b"changed")
-    assert not quality_target(state)["qualityMet"]
-
-
-def test_changed_far_package_invalidates_quality_card(tmp_path):
-    state = _state(tmp_path)
-    row = state["package"]["files"]["unity"]
-    paths = [Path(row["lod0"]), tmp_path / "lod1.glb", tmp_path / "lod2.glb"]
-    for p in paths[1:]:
-        p.write_bytes(p.stem.encode())
-    row["lods"] = [row["lod0"], *map(str, paths[1:])]
-    state["qa"]["lodSha256"] = [file_digest(p) for p in paths]
     assert quality_target(state)["qualityMet"]
-    paths[2].write_bytes(b"xxxx")
+    next(p for p in tmp_path.iterdir() if p.stem == file).write_bytes(b"changed")
     assert not quality_target(state)["qualityMet"]
+
+
+@pytest.mark.parametrize("change", [
+    pytest.param({"package": {"sha256": "other"}}, id="another-model-delivered"),
+    pytest.param({"interfaces": {}}, id="interfaces-not-checked"),
+    pytest.param({"built": {}}, id="part-not-built"),
+    pytest.param({"verdict": {"accept": True, "score": 8.8}}, id="review-below-nine"),
+])
+def test_a_model_without_modules_needs_no_card_but_the_same_proofs(tmp_path, change):
+    state = _state(tmp_path)
+    del state["modulePlan"]
+    result = quality_target(state)
+    assert result["qualityMet"] and "card" not in result
+    assert not quality_target({**state, **change})["qualityMet"]
 
 
 def test_fbx_pack_receipt_and_corruption(tmp_path):
@@ -195,14 +198,8 @@ def test_fbx_pack_receipt_and_corruption(tmp_path):
     verified = fbx_artifact.stage(ctx, qa, "unity", "asset", stage)
     assert Path(verified["fbx"]).read_bytes() == path.read_bytes()
     assert not fbx_artifact.stage(ctx, qa, "godot", "asset", stage)
-    from stage_quality_helpers import make_box_mesh, write_glb_parts
-
-    pos, faces, normals, uvs = make_box_mesh((1.0, 1.0, 1.0), (0.0, 0.0, 0.0))
-    for name in ("lod0.glb", "lod1.glb", "lod2.glb"):
-        write_glb_parts(
-            stage / name,
-            [{"name": "body", "positions": pos, "faces": faces, "normals": normals, "uvs": uvs}],
-        )
+    for level in range(3):
+        write_glb_parts(stage / f"lod{level}.glb", [box_part("body", (1.0, 1.0, 1.0))])
     (stage / "colliders.json").write_bytes(b"{}")
     target = tmp_path / "unity.zip"
     assert game_bundle.bundle_engines(

@@ -7,7 +7,7 @@ import { chosenWorkflow, useWorkflowChoice } from "./workflow/definitions";
 import { startStudioRun } from "./workflow/start";
 import { useTabChoice } from "./workflow/tabChoice";
 import type { WorkflowDomain, WorkflowRunDetail } from "./workflow/types";
-import { WorkflowSlot } from "./workflow/WorkflowLayer";
+import { useStartsNext, WorkflowSlot } from "./workflow/WorkflowLayer";
 import { WorkflowSelect } from "./workflow/WorkflowPicker";
 
 /** One line about a finished run, for the workshop's notice. */
@@ -100,6 +100,7 @@ export function WorkshopComposer({
   const effectiveDetached = !activeTarget || detached;
   const starts = effectiveDetached ? "prompt" : "edit";
   const workflow = useWorkflowChoice(workshop, starts);
+  useStartsNext(starts);
   const effectivePlaceholder = effectiveDetached && placeholderNew ? placeholderNew : placeholder;
   const canSubmit = !disabled && !starting && !files.uploading && (Boolean(prompt.trim()) || files.attachments.length > 0);
 

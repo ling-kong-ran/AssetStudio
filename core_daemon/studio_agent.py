@@ -22,24 +22,25 @@ except ImportError:
 
 from PIL import Image
 
-from . import agent_files, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
+from . import agent_files, live_turns, motion_edit, motion_library
 from .ai import channels, chat
 from .i18n import tr
 from .presets import library
 from .references import clean_image
+from .sound_design import library as sound_library
 from .store import Problem, Store
 
 
 STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "list_catalog",
-        "description": "查询当前本地资产库中的 3D 模型/动作，以及模型预设与动作预设（账号云端目录，需要登录）。",
+        "description": "查询当前本地资产库中的 3D 模型/动作、音效库里的声音，以及模型预设与动作预设（账号云端目录，需要登录）。",
         "parameters": {
             "type": "object",
             "properties": {
                 "scope": {
                     "type": "string",
-                    "enum": ["all", "models", "motions", "store"],
+                    "enum": ["all", "models", "motions", "store", "sounds"],
                     "description": "要查询的范围",
                 }
             },
@@ -59,7 +60,7 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
                 "scale": {"type": "number", "description": "缩放倍数，默认 1.0"},
                 "intensity": {"type": "number", "description": "发光与粒子强度，默认 1.0"},
                 "color": {"type": "string", "description": "可选覆盖颜色，HEX 如 #38bdf8"},
-                "startFrame": {"type": "integer", "description": "触发起始帧 0-179"},
+                "startFrame": {"type": "integer", "description": "触发起始帧，从 0 数起"},
                 "name": {"type": "string", "description": "可选自定义实例名"},
             },
             "required": ["assetId"],
@@ -188,24 +189,28 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "name": "generate_sfx",
-        "description": "按显式声音类别（soundClass）、材质（material）与轻重（weight）生成一条游戏音效并加入当前场景时间轴。",
+        "name": "add_sound",
+        "description": "把音效库里已有的一个声音放到当前场景的时间轴上。库里没有合适的，用 start_sound_task 做一个新的。",
         "parameters": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "音效描述（供试听评审参考）"},
-                "soundClass": {"type": "string", "enum": list(sfx_classes.SOUND_CLASSES)},
-                "material": {
-                    "type": "string",
-                    "enum": sorted({""} | {m for spec in sfx_classes.SOUND_CLASSES.values() for m in spec["materials"]}),
-                    "description": "对应声音类别的材质；explosion 和 ui_click 传空字符串 \"\"",
-                },
-                "weight": {"type": "string", "enum": list(sfx_classes.WEIGHTS)},
-                "category": {"type": "string", "enum": ["sfx", "ambient", "voice"]},
-                "durationSec": {"type": "number"},
-                "startFrame": {"type": "integer"},
+                "audioId": {"type": "string", "description": "声音 ID，以 list_catalog 的 sounds 为准"},
+                "startFrame": {"type": "integer", "description": "从哪一帧开始；省略则放在当前帧"},
+                "volume": {"type": "number", "description": "音量 0-1.5，1 为原来的响度"},
             },
-            "required": ["prompt", "soundClass", "material", "weight"],
+            "required": ["audioId"],
+        },
+    },
+    {
+        "name": "start_sound_task",
+        "description": "发起一个声音设计任务（等同于音效工坊的输入框）：按文字设计一段新声音，做出几条供用户挑选入库。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "要什么声音"},
+                "name": {"type": "string", "description": "可选：入库的名称"},
+            },
+            "required": ["prompt"],
         },
     },
     {
@@ -237,7 +242,7 @@ def _system_prompt(store: Store, context: dict[str, Any]) -> str:
     return (
         "你是 AssetStudio 内置的全能 3D 游戏资产与演出 AI 助手。\n"
         "你可以直接通过调用工具来修改 3D 场景、添加/精调特效、发起 agent 3D 建模任务（start_model_task）、"
-        "编译/重定向/风格化 30FPS 角色动作、合成游戏音效以及操控时间轴。\n"
+        "编译/重定向/风格化 30FPS 角色动作、放置音效库里的声音（add_sound）、发起声音设计任务（start_sound_task）以及操控时间轴。\n"
         "原则：\n"
         "1. 当用户提出明确修改需求时，直接调用工具执行，不要只给口头教程。\n"
         "2. 涉及多步组合时，可在同一轮连续发出多个工具调用。\n"
@@ -264,8 +269,8 @@ def _exec_tool(
     try:
         if name == "list_catalog":
             scope = str(args.get("scope") or "all").strip()
-            if scope not in ("all", "store", "motions", "models"):
-                return {"ok": False, "error": f"invalid scope {scope!r}; allowed: all, store, motions, models"}
+            if scope not in ("all", "store", "motions", "models", "sounds"):
+                return {"ok": False, "error": f"invalid scope {scope!r}; allowed: all, store, motions, models, sounds"}
             out: dict[str, Any] = {}
             if scope in ("all", "store"):
                 out["storeAssets"] = [
@@ -282,6 +287,8 @@ def _exec_tool(
                     {"id": m["id"], "name": m["name"], "category": m["category"]}
                     for m in library.rows("model")
                 ]
+            if scope in ("all", "sounds"):
+                out["sounds"] = sound_library.described(store)
             tool_logs.append({"tool": name, "ok": True, "summary": tr("查询资产目录 ({scope})", scope=scope)})
             return out
 
@@ -429,49 +436,22 @@ def _exec_tool(
             tool_logs.append({"tool": name, "ok": True, "summary": tr("风格化动作：{name}", name=archived['name'])})
             return {"ok": True, "asset": {"id": archived["id"], "name": archived["name"]}}
 
-        if name == "generate_sfx":
-            prompt = str(args.get("prompt") or "").strip()
-            sound_class = str(args.get("soundClass") or "").strip()
-            if not sound_class:
-                return {"ok": False, "error": f"soundClass is required; allowed: {', '.join(sfx_classes.SOUND_CLASSES)}"}
-            if "material" not in args:
-                return {"ok": False, "error": "material is required (use '' for explosion or ui_click)"}
-            if "weight" not in args:
-                return {"ok": False, "error": f"weight is required; allowed: {', '.join(sfx_classes.WEIGHTS)}"}
-            raw_cat = args.get("category")
-            if raw_cat is None or str(raw_cat).strip() == "":
-                cat: Any = "ambient" if sfx_classes.is_loop(sound_class) else "sfx"
-            else:
-                cat = str(raw_cat).strip()
-            dur = float(args.get("durationSec", 2.2))
-            res = sfx_engine.generate_sfx(
-                store,
-                prompt=prompt,
-                sound_class=sound_class,
-                material=args.get("material"),
-                weight=args.get("weight"),
-                category=cat,
-                duration_sec=dur,
-            )
-            start_frame = int(args.get("startFrame", summary.get("frame", 0)))
-            workspace_commands.append(
-                {
-                    "type": "audio.add",
-                    "audio": {
-                        "audioId": res["id"],
-                        "name": res["name"],
-                        "url": res["url"],
-                        "startFrame": start_frame,
-                        "durationSec": res["durationSec"],
-                        "category": res["category"],
-                        "waveform": res.get("waveform") or [],
-                        "volume": 0.9,
-                        "muted": False,
-                    },
-                }
-            )
-            tool_logs.append({"tool": name, "ok": True, "summary": tr("合成音效：{name}", name=res['name'])})
-            return {"ok": True, "audio": {"id": res["id"], "name": res["name"]}}
+        if name == "add_sound":
+            entry = sound_library.get(store, str(args.get("audioId") or ""))
+            workspace_commands.append({"type": "audio.add", "audio": {
+                **{key: entry[key] for key in ("name", "url", "durationSec", "category", "waveform")}, "audioId": entry["id"],
+                "startFrame": int(args.get("startFrame", summary.get("frame", 0))), "volume": float(args.get("volume", 1)), "muted": False}})
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("放置声音：{name}", name=entry["name"])})
+            return {"ok": True, "audio": {"id": entry["id"], "name": entry["name"]}}
+
+        if name == "start_sound_task":
+            from .workflow import api as workflow_api
+
+            wanted = str(args.get("prompt") or "").strip()
+            named = {"name": args["name"]} if args.get("name") else {}
+            started = workflow_api.services(store).runtime.start("sfx.make", {"prompt": wanted, **named}, title=wanted[:40] or None)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动声音设计任务：{name}", name=args.get("name") or wanted[:40])})
+            return {"ok": True, "runId": started["run_id"]}
 
         if name == "scene_control":
             act = str(args.get("action") or "").strip()
@@ -479,7 +459,7 @@ def _exec_tool(
                 raw_frame = args.get("frame")
                 if raw_frame is None or isinstance(raw_frame, bool) or not isinstance(raw_frame, int):
                     return {"ok": False, "error": "frame (integer) is required for scene_control seek"}
-                f = max(0, min(179, raw_frame))
+                f = raw_frame
                 workspace_commands.append({"type": "timeline.seek", "frame": f})
                 tool_logs.append({"tool": name, "ok": True, "summary": tr("跳转到第 {f} 帧", f=f)})
             elif act == "switch_tab":

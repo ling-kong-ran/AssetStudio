@@ -1,47 +1,18 @@
-"""The bend tool backend: stretch measurement, generated weight fixes and the applied EditOp, on skinned cylinders
-built here as raw GLB bytes."""
+"""The bend tool backend: stretch measurement, generated weight fixes and the applied edit, on skinned tubes."""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import math
-import struct
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import pytest
 from PIL import Image
 
+from glb_fixture import hard_weights, pack_glb, read_accessor, read_mesh, skinned_tube, unpack_glb
 from core_daemon.store import Problem
 from core_daemon.workflow import bend, edits
-
-RADIAL = 8
-RING_STEP = 0.125
-HEIGHT = 3.0
-RADIUS = 0.5
-Layout = Callable[[float], list[float]]
-
-
-def _cylinder(length: float) -> tuple[np.ndarray, np.ndarray]:
-    rings = int(round(length / RING_STEP)) + 1
-    verts = [[RADIUS * math.cos(2 * math.pi * i / RADIAL), r * RING_STEP, RADIUS * math.sin(2 * math.pi * i / RADIAL)]
-             for r in range(rings) for i in range(RADIAL)]
-    tris = []
-    for r in range(rings - 1):
-        for i in range(RADIAL):
-            a, b = r * RADIAL + i, r * RADIAL + (i + 1) % RADIAL
-            c, d = a + RADIAL, b + RADIAL
-            tris += [[a, b, d], [a, d, c]]
-    return np.array(verts, dtype="<f4"), np.array(tris, dtype="<u4")
-
-
-def hard_weights(y: float) -> list[float]:
-    """Each segment follows its own bone; the cuts sit exactly at the joint heights 1 and 2."""
-    bone = 0 if y < 1.0 - 1e-6 else 1 if y < 2.0 - 1e-6 else 2
-    return [1.0 if b == bone else 0.0 for b in range(3)]
-
 
 def smooth_weights(y: float) -> list[float]:
     """A smooth ramp over one unit around each of the joints at 1 and 2."""
@@ -53,79 +24,15 @@ def smooth_weights(y: float) -> list[float]:
     return [1.0 - up1, up1 * (1.0 - up2), up1 * up2]
 
 
-def gaussian_weights(y: float) -> list[float]:
+def six_bones() -> bytes:
     """Six bones 0.6 apart, every one of them with weight: more influences than the four a vertex may keep."""
-    raw = [math.exp(-((y - 0.6 * b) ** 2) / (2 * 0.5 ** 2)) for b in range(6)]
-    return [v / sum(raw) for v in raw]
+    heights = tuple(0.6 * b for b in range(6))
 
+    def weights(y: float) -> list[float]:
+        raw = [math.exp(-((y - height) ** 2) / (2 * 0.5 ** 2)) for height in heights]
+        return [v / sum(raw) for v in raw]
 
-def build_glb(layout: Layout | None = hard_weights, *, names: tuple[str, ...] = ("base", "mid", "tip"),
-              heights: tuple[float, ...] = (0.0, 1.0, 2.0), along: str = "y", second_arm: bool = False) -> bytes:
-    """A cylinder of 8-sided rings; with a layout it is skinned to a chain of bones at `heights`. `along="x"` lays the
-    whole thing down on the x axis; `second_arm` adds a copy at x = -4 with its own bones named `<name>_other`."""
-    verts, tris = _cylinder(HEIGHT)
-    swap = [1, 0, 2] if along == "x" else [0, 1, 2]
-    copies = 2 if second_arm else 1
-    blob = bytearray()
-    views: list[dict] = []
-    accessors: list[dict] = []
-
-    def add(array: np.ndarray, ctype: int, kind: str, extra: dict | None = None) -> int:
-        raw = array.tobytes()
-        blob.extend(b"\0" * (-len(blob) % 4))
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(raw)})
-        blob.extend(raw)
-        accessors.append({"bufferView": len(views) - 1, "componentType": ctype, "count": len(array), "type": kind,
-                          **(extra or {})})
-        return len(accessors) - 1
-
-    pos = np.concatenate([verts + np.array([-4.0 * n, 0, 0], dtype="<f4") for n in range(copies)])[:, swap]
-    attrs = {"POSITION": add(pos, 5126, "VEC3", {"min": pos.min(0).tolist(), "max": pos.max(0).tolist()})}
-    index = np.concatenate([tris.reshape(-1) + len(verts) * n for n in range(copies)]).astype("<u4")
-    indices = add(index, 5125, "SCALAR")
-    nodes: list[dict] = []
-    gltf: dict = {"asset": {"version": "2.0"}, "scene": 0}
-    if layout is not None:
-        count = len(heights)
-        joint_nodes, ibm = [], []
-        for chain in range(copies):
-            first = len(nodes)
-            origin = np.array([-4.0 * chain, 0, 0])[swap]
-            for b, h in enumerate(heights):
-                step = h - (heights[b - 1] if b else 0.0)
-                local = (origin if b == 0 else np.zeros(3)) + (np.eye(3)[swap][1] * step)
-                node = {"name": names[b] + ("_other" if chain else ""), "translation": [float(v) for v in local]}
-                if b + 1 < count:
-                    node["children"] = [first + b + 1]
-                nodes.append(node)
-                joint_nodes.append(first + b)
-                world = np.eye(4)
-                world[:3, 3] = origin + np.eye(3)[swap][1] * h
-                ibm.append(np.linalg.inv(world).T.reshape(-1))
-        columns = 8 if count > 4 else 4
-        joints, weights = [], []
-        for chain in range(copies):
-            for v in verts:
-                w = layout(float(v[1])) + [0.0] * (columns - count)
-                joints.append([chain * count + b for b in range(min(count, columns))] + [0] * (columns - count))
-                weights.append(w)
-        joints, weights = np.array(joints), np.array(weights)
-        for n, sl in enumerate(range(0, columns, 4)):
-            attrs[f"JOINTS_{n}"] = add(joints[:, sl:sl + 4].astype("<u1"), 5121, "VEC4")
-            attrs[f"WEIGHTS_{n}"] = add(weights[:, sl:sl + 4].astype("<f4"), 5126, "VEC4")
-        gltf["skins"] = [{"joints": joint_nodes, "inverseBindMatrices": add(np.array(ibm, dtype="<f4"), 5126, "MAT4")}]
-    mesh_node = {"name": "tube", "mesh": 0, **({"skin": 0} if layout is not None else {})}
-    nodes.append(mesh_node)
-    roots = [n for n in range(len(nodes)) if not any(n in (c.get("children") or []) for c in nodes)]
-    gltf.update(scenes=[{"nodes": roots}], nodes=nodes, accessors=accessors, bufferViews=views,
-                meshes=[{"name": "tube", "primitives": [{"attributes": attrs, "indices": indices}]}])
-    blob.extend(b"\0" * (-len(blob) % 4))
-    gltf["buffers"] = [{"byteLength": len(blob)}]
-    text = json.dumps(gltf).encode()
-    text += b" " * (-len(text) % 4)
-    total = 12 + 8 + len(text) + 8 + len(blob)
-    return (b"glTF" + struct.pack("<II", 2, total) + struct.pack("<I4s", len(text), b"JSON") + text
-            + struct.pack("<I4s", len(blob), b"BIN\x00") + bytes(blob))
+    return skinned_tube(weights, names=tuple("abcdef"), heights=heights)
 
 
 def write(tmp_path: Path, name: str, data: bytes) -> Path:
@@ -136,17 +43,9 @@ def write(tmp_path: Path, name: str, data: bytes) -> Path:
 
 def raw_skin(path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     """JOINTS_0 / WEIGHTS_0 of the first primitive read straight from the bytes, without the module under test."""
-    doc = edits.read_glb(path)
-    attrs = doc.gltf["meshes"][0]["primitives"][0]["attributes"]
-
-    def read(index: int) -> np.ndarray:
-        acc = doc.gltf["accessors"][index]
-        view = doc.gltf["bufferViews"][acc["bufferView"]]
-        dtype = {5121: "<u1", 5123: "<u2", 5126: "<f4"}[acc["componentType"]]
-        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        return np.frombuffer(doc.bin_data, dtype=dtype, count=acc["count"] * 4, offset=start).reshape(-1, 4)
-
-    return read(attrs["JOINTS_0"]), read(attrs["WEIGHTS_0"]).astype(np.float64), attrs
+    gltf, data = unpack_glb(path.read_bytes())
+    attrs = gltf["meshes"][0]["primitives"][0]["attributes"]
+    return read_accessor(gltf, data, attrs["JOINTS_0"]), read_accessor(gltf, data, attrs["WEIGHTS_0"]).astype(float), attrs
 
 
 def per_joint(path: Path) -> np.ndarray:
@@ -166,20 +65,28 @@ def joint_row(rows: list[dict], name: str) -> dict:
     return next(row for row in rows if row["joint"] == name)
 
 
+def op(joint: str, fix: str = "smooth_wide", **params) -> dict:
+    return {"id": "bend-1", "tool": "bend", "target": {"joint": joint}, "params": {"fix": fix, **params}}
+
+
 @pytest.fixture
 def hard(tmp_path: Path) -> Path:
-    return write(tmp_path, "hard.glb", build_glb(hard_weights))
+    return write(tmp_path, "hard.glb", skinned_tube(hard_weights))
 
 
 # ---------------------------------------------------------------- finding the stretch
 
 
-def test_model_without_a_skin_has_nothing_to_bend(tmp_path):
-    plain = write(tmp_path, "plain.glb", build_glb(None))
+def test_there_is_nothing_to_bend_without_a_skin_or_at_an_unknown_joint(tmp_path, hard):
+    plain = write(tmp_path, "plain.glb", skinned_tube(None))
     assert bend.find_stretch(plain) == []
-    with pytest.raises(Problem) as err:
-        bend.fixes(plain, "mid")
-    assert err.value.code == "UNKNOWN_JOINT"
+    for model, joint in ((plain, "mid"), (hard, "elbow")):
+        with pytest.raises(Problem) as err:
+            bend.fixes(model, joint)
+        assert err.value.status == 404 and err.value.code == "UNKNOWN_JOINT", joint
+        done = bend.apply_bend(model, op(joint), tmp_path / joint)
+        assert done["applied"] == [] and done["reconfirm"] == ["bend-1"] and joint in done["notes"][0]
+    assert joint_row(bend.find_stretch(tmp_path / "elbow" / "edited.glb"), "mid")["flagged"] is True
 
 
 def test_a_hard_weight_cut_is_flagged_at_the_bend_angles(hard):
@@ -193,23 +100,20 @@ def test_a_hard_weight_cut_is_flagged_at_the_bend_angles(hard):
     assert angles[45] < angles[90] < angles[120] and angles[90] > bend.STRETCH_LIMIT
     assert mid["worst"] == angles[120] and mid["worstAngle"] == 120
     # The vertices over the limit are the rings next to the cut at height 1, nowhere else.
-    rest = np.array([[RADIUS * math.cos(2 * math.pi * i / RADIAL), r * RING_STEP, 0] for r in range(25)
-                     for i in range(RADIAL)])
-    heights = rest[mid["vertexIds"], 1]
+    heights = read_mesh(hard.read_bytes(), "tube")["pos"][mid["vertexIds"], 1]
     assert len(heights) and heights.min() >= 0.75 and heights.max() <= 1.25
     assert mid["axis"] == [1.0, 0.0, 0.0] or mid["axis"] == [0.0, 0.0, 1.0]
 
 
 def test_a_smooth_layout_is_not_flagged_and_stretches_less(tmp_path, hard):
-    smooth = write(tmp_path, "smooth.glb", build_glb(smooth_weights))
+    smooth = write(tmp_path, "smooth.glb", skinned_tube(smooth_weights))
     mid = joint_row(bend.find_stretch(smooth), "mid")
     assert mid["flagged"] is False and mid["vertexIds"] == []
     assert mid["worst"] < bend.STRETCH_LIMIT < joint_row(bend.find_stretch(hard), "mid")["worst"]
 
 
 def test_joint_names_and_axes_come_from_the_model_not_from_the_code(tmp_path):
-    odd = write(tmp_path, "odd.glb", build_glb(
-        hard_weights, names=("trunk", "bone_17", "claw"), along="x"))
+    odd = write(tmp_path, "odd.glb", skinned_tube(hard_weights, names=("trunk", "bone_17", "claw"), along="x"))
     rows = bend.find_stretch(odd)
     assert [row["joint"] for row in rows] == ["bone_17", "claw"]
     knee = joint_row(rows, "bone_17")
@@ -244,31 +148,17 @@ def test_fixes_are_generated_measured_previewed_and_the_smallest_is_recommended(
     assert sha(hard) == before
 
 
-def test_fixes_of_an_unknown_joint_are_refused(hard):
-    with pytest.raises(Problem) as err:
-        bend.fixes(hard, "elbow")
-    assert err.value.status == 404 and err.value.code == "UNKNOWN_JOINT"
-
-
 def test_guard_rails_cut_more_than_four_influences_and_keep_the_sum_at_one(tmp_path):
-    rng = np.random.default_rng(3)
-    jids = rng.integers(0, 6, size=(50, 8))
-    weights = rng.random((50, 8))
-    weights /= weights.sum(axis=1, keepdims=True)
-    top_j, top_w = bend._top_influences(jids, weights)
-    assert top_w.shape == (50, 4) and np.abs(top_w.sum(axis=1) - 1.0).max() < 1e-12
-    assert (top_w[:, :-1] >= top_w[:, 1:] - 1e-12).all()
-    strongest = np.sort(weights, axis=1)[:, ::-1][:, :4]
-    assert np.allclose(top_w, strongest / strongest.sum(axis=1, keepdims=True))
-
-    many = write(tmp_path, "many.glb", build_glb(gaussian_weights, names=tuple("abcdef"),
-                                                  heights=(0, 0.6, 1.2, 1.8, 2.4, 3.0)))
-    _, source_w, _ = raw_skin(many)
-    assert (source_w > 0).sum(axis=1).max() == 4  # the file itself holds the first four of six in set 0
+    many = write(tmp_path, "many.glb", six_bones())
+    gltf, data = unpack_glb(many.read_bytes())
+    attributes = gltf["meshes"][0]["primitives"][0]["attributes"]
+    all_six = np.hstack([read_accessor(gltf, data, attributes[name]) for name in ("WEIGHTS_0", "WEIGHTS_1")])
+    strongest = np.sort(all_six, axis=1)[:, :-5:-1]
+    _, kept, _ = raw_skin(Path(bend.apply_bend(many, op("c", amount=0.0), tmp_path / "kept")["path"]))
+    assert np.allclose(np.sort(kept, axis=1)[:, ::-1], strongest / strongest.sum(axis=1, keepdims=True), atol=1e-5)
     for cand in bend.fixes(many, "c", tmp_path / "many"):
         assert cand["checks"]["maxInfluences"] <= 4 and cand["checks"]["sumToOne"]
-    done = bend.apply_bend(many, {"id": "w", "tool": "bend", "target": {"joint": "c"},
-                                  "params": {"fix": "smooth_wide", "amount": 1.0}}, tmp_path / "many_out")
+    done = bend.apply_bend(many, op("c", amount=1.0), tmp_path / "many_out")
     joints_out, weights_out, attrs = raw_skin(Path(done["path"]))
     assert "JOINTS_1" not in attrs and "WEIGHTS_1" not in attrs
     assert np.abs(weights_out.sum(axis=1) - 1.0).max() < 1e-5
@@ -276,10 +166,6 @@ def test_guard_rails_cut_more_than_four_influences_and_keep_the_sum_at_one(tmp_p
 
 
 # ---------------------------------------------------------------- applying the operation
-
-
-def op(joint: str, fix: str = "smooth_wide", **params) -> dict:
-    return {"id": "bend-1", "tool": "bend", "target": {"joint": joint}, "params": {"fix": fix, **params}}
 
 
 def test_applying_the_recommended_fix_lowers_the_measured_stretch_and_leaves_the_source_alone(tmp_path, hard):
@@ -310,8 +196,8 @@ def test_amount_blends_between_the_original_and_the_fix(tmp_path, hard):
     assert np.allclose(per_joint(tmp_path / "amount_0.0" / "edited.glb"), per_joint(hard), atol=1e-6)
 
 
-def test_mirror_applies_the_fix_to_the_joint_on_the_other_side_only_when_asked(tmp_path):
-    twin = write(tmp_path, "twin.glb", build_glb(hard_weights, second_arm=True))
+def test_mirror_applies_the_fix_to_the_joint_on_the_other_side_only_when_asked(tmp_path, hard):
+    twin = write(tmp_path, "twin.glb", skinned_tube(hard_weights, second_arm=True))
     start = {r["joint"]: r["worst"] for r in bend.find_stretch(twin)}
     assert {"mid", "mid_other"} <= set(start) and start["mid"] == pytest.approx(start["mid_other"], abs=1e-3)
     single = bend.apply_bend(twin, op("mid", mirror=False), tmp_path / "single")
@@ -322,77 +208,44 @@ def test_mirror_applies_the_fix_to_the_joint_on_the_other_side_only_when_asked(t
     assert after_both["mid"] < start["mid"] and after_both["mid_other"] < start["mid_other"]
     assert after_both["mid_other"] == pytest.approx(after_both["mid"], abs=1e-3)
     assert len(both["notes"]) > len(single["notes"])
-
-
-def test_mirror_without_a_partner_says_so_instead_of_failing(tmp_path, hard):
-    done = bend.apply_bend(hard, op("mid", mirror=True), tmp_path / "out")
-    assert done["applied"] == ["bend-1"] and any("mid" in note for note in done["notes"])
-    assert joint_row(bend.find_stretch(Path(done["path"])), "mid")["flagged"] is False
-
-
-def test_a_joint_the_model_does_not_have_is_kept_for_reconfirmation(tmp_path, hard):
-    done = bend.apply_bend(hard, op("elbow"), tmp_path / "out")
-    assert done["applied"] == [] and done["reconfirm"] == ["bend-1"] and "elbow" in done["notes"][0]
-    assert joint_row(bend.find_stretch(Path(done["path"])), "mid")["flagged"] is True
-    plain = write(tmp_path, "plain.glb", build_glb(None))
-    assert bend.apply_bend(plain, op("mid"), tmp_path / "plain_out")["reconfirm"] == ["bend-1"]
-
-
-def test_a_disabled_operation_changes_nothing(tmp_path, hard):
-    done = bend.apply_bend(hard, {**op("mid"), "enabled": False}, tmp_path / "out")
-    assert done["applied"] == [] and done["reconfirm"] == []
-    assert joint_row(bend.find_stretch(Path(done["path"])), "mid")["flagged"] is True
+    alone = bend.apply_bend(hard, op("mid", mirror=True), tmp_path / "alone")
+    assert alone["applied"] == ["bend-1"] and any("mid" in note for note in alone["notes"])
+    assert joint_row(bend.find_stretch(Path(alone["path"])), "mid")["flagged"] is False
 
 
 @pytest.mark.parametrize("bad", [
-    {"tool": "part", "target": {"joint": "mid"}, "params": {"fix": "smooth_wide"}},
-    {"tool": "bend", "target": {}, "params": {"fix": "smooth_wide"}},
-    {"tool": "bend", "target": {"joint": "mid"}, "params": {"fix": "melt"}},
-    {"tool": "bend", "target": {"joint": "mid"}, "params": {"fix": "smooth_wide", "amount": 1.5}},
-    {"tool": "bend", "target": {"joint": "mid"}, "params": {"fix": "smooth_wide", "amount": True}},
-    {"tool": "bend", "target": {"joint": "mid"}, "params": {"fix": "smooth_wide", "mirror": "yes"}},
-])
+    {"tool": "part"}, {"target": {}}, {"params": {"fix": "melt"}}, {"params": {"fix": "smooth_wide", "amount": 1.5}},
+    {"params": {"fix": "smooth_wide", "amount": True}}, {"params": {"fix": "smooth_wide", "mirror": "yes"}},
+], ids=str)
 def test_bad_operations_are_refused_before_anything_is_written(tmp_path, hard, bad):
     with pytest.raises(Problem) as err:
-        bend.apply_bend(hard, bad, tmp_path / "out")
+        bend.apply_bend(hard, {**op("mid"), **bad}, tmp_path / "out")
     assert err.value.status == 422
     assert not (tmp_path / "out").exists()
 
 
 def test_the_output_may_not_overwrite_the_source(tmp_path):
-    source = write(tmp_path, "edited.glb", build_glb(hard_weights))
+    source = write(tmp_path, "edited.glb", skinned_tube())
+    before = sha(source)
     with pytest.raises(Problem) as err:
         bend.apply_bend(source, op("mid"), tmp_path)
-    assert err.value.code == "INVALID_OUTPUT"
+    assert err.value.code == "INVALID_OUTPUT" and sha(source) == before
 
 
 def test_a_bend_record_goes_through_the_shared_touch_up_pipeline(tmp_path, hard):
-    from core_daemon.workflow import edits
-
-    ops = [
-        {"id": "b1", "tool": "bend", "target": {"joint": "mid"}, "params": {"fix": "smooth_wide", "amount": 1.0}},
-        {"id": "b2", "tool": "bend", "target": {"joint": "gone"}, "params": {"fix": "smooth_wide"}},
-    ]
-    before = joint_row(bend.find_stretch(hard), "mid")["worst"]
+    ops = [{**op("mid", amount=1.0), "id": "b1"}, {**op("gone"), "id": "b2"}, {**op("tip"), "id": "b3", "enabled": False}]
+    before = {row["joint"]: row["worst"] for row in bend.find_stretch(hard)}
     result = edits.apply_to_glb(hard, ops, tmp_path / "out")
     assert result["applied"] == ["b1"] and result["reconfirm"] == ["b2"]
-    assert joint_row(bend.find_stretch(result["path"]), "mid")["worst"] < before
+    after = {row["joint"]: row["worst"] for row in bend.find_stretch(result["path"])}
+    assert after["mid"] < before["mid"] and after["tip"] == pytest.approx(before["tip"], abs=1e-3)
     assert edits.rerun_from(ops) == "join"
     assert not (tmp_path / "out" / ".geometry").exists()
 
 
 def test_meshes_with_different_numbers_of_influence_sets_are_checked_together(tmp_path):
-    names = tuple("abcdef")
-    data = build_glb(gaussian_weights, names=names, heights=tuple(0.6 * b for b in range(6)))
-    size = struct.unpack_from("<I", data, 12)[0]
-    gltf = json.loads(data[20:20 + size])
+    gltf, data = unpack_glb(six_bones())
     prims = gltf["meshes"][0]["primitives"]
-    narrow = {k: v for k, v in prims[0]["attributes"].items() if not k.endswith("_1")}
-    prims.append({**prims[0], "attributes": narrow})
-    text = json.dumps(gltf).encode()
-    text += b" " * (-len(text) % 4)
-    rest = data[20 + size:]
-    mixed = write(tmp_path, "mixed.glb", b"glTF" + struct.pack("<II", 2, 20 + len(text) + len(rest))
-                  + struct.pack("<I4s", len(text), b"JSON") + text + rest)
-    rows = bend.find_stretch(mixed)
-    assert rows and {row["joint"] for row in rows} <= set(names)
+    prims.append({**prims[0], "attributes": {k: v for k, v in prims[0]["attributes"].items() if not k.endswith("_1")}})
+    rows = bend.find_stretch(write(tmp_path, "mixed.glb", pack_glb(gltf, data)))
+    assert rows and {row["joint"] for row in rows} <= set("abcdef")

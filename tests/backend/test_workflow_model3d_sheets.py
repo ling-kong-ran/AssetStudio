@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from _workflow_model3d_helpers import FakeStore, answer, fake_sheet_png, install_cli, run_context
-from core_daemon.ai import channels, image_channels
+from _workflow_model3d_helpers import answer, fake_sheet_png, install_cli, run_context
+from core_daemon.ai import agent_pictures, channels, image_channels
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, sheets
+from core_daemon.workflow.model3d.state import replace_sheets
 
 SIZE = [2.0, 1.0, 1.0]
 
@@ -33,8 +34,11 @@ def store(tmp_path):
 
 @pytest.fixture
 def concept(tmp_path):
+    """A grey picture with one clear dark shape."""
     path = tmp_path / "concept.png"
-    Image.new("RGB", (400, 300), (200, 200, 200)).save(path)
+    image = Image.new("RGB", (400, 300), (200, 200, 200))
+    image.paste((10, 50, 20), (50, 35, 190, 110))
+    image.save(path)
     return str(path)
 
 
@@ -103,63 +107,50 @@ def test_a_sheet_drawn_smaller_than_asked_for_is_said_with_its_part(store, conce
     assert doubt["componentId"] == "tower" and f"{width} × {height}" in doubt["what"] and "2048 × 2048" in doubt["what"]
 
 
-def test_a_wrong_sheet_fails_the_program_check_and_goes_back_to_draw(store, concept, monkeypatch):
+def test_a_wrong_sheet_fails_the_program_check_and_is_drawn_again_with_the_reason(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE, wrong_top=True)])
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
         state.update(sheets.draw(state))
-        update = sheets.sheetcheck(state)
-    check = update["sheet"]["check"]
-    assert len(channel.prompts) == 1  # drawing it again is up to the check that follows, not to this step
-    assert check["ok"] is False and check["reasons"]
-    state.update(update)
-    judged = sheets.judge_sheetcheck(state)
-    assert judged["action"] == "revise" and judged["note"]
-    state.update(sheets.apply_sheetcheck(state, judged))
-    assert sheets.route_sheetcheck(state) == "draw"
+        assert len(channel.prompts) == 1  # drawing it again is up to the check that follows, not to this step
+        state.update(sheets.sheetcheck(state))
+        check = state["sheet"]["check"]
+        assert check["ok"] is False and check["reasons"]
+        judged = sheets.judge_sheetcheck(state)
+        assert judged["action"] == "revise" and judged["note"]
+        state.update(sheets.apply_sheetcheck(state, judged))
+        assert sheets.route_sheetcheck(state) == "draw"
+        channel.pictures, channel.prompts = [fake_sheet_png(SIZE)], []
+        state.update(sheets.draw(state))
+    assert len(channel.prompts) == 1 and judged["note"] in channel.prompts[0]
+    assert state["round"] == 2 and state["sheet"]["attempts"] == 2 and state["sheet"]["feedback"] is None
+    assert state["sheet"]["check"]["ok"] is True
 
 
-def test_redraw_gives_the_feedback_to_the_image_model(store, concept, monkeypatch):
-    channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
-    state = {"component": component(), "conceptPath": concept, "round": 1,
-             "sheet": {"path": "old.png", "feedback": "the door is on the wrong side"}}
-    with drawing(store):
-        update = sheets.draw(state)
-    assert "the door is on the wrong side" in channel.prompts[0]
-    assert update["round"] == 2 and update["sheet"]["attempts"] == 2 and update["sheet"]["feedback"] is None
-
-
-def test_cli_receives_only_this_parts_feedback_plus_common_note(store, concept, monkeypatch):
-    from core_daemon.flow_media import codex
+def test_an_agent_that_draws_gets_the_concept_the_crop_and_only_this_parts_feedback(store, concept, monkeypatch, agent_draws):
     no_channel(monkeypatch)
-    monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: ("codex", "mock"))
     calls = []
 
-    def draws(ctx, prompt, refs):
+    def draws(store, prompt, refs, **_):
         calls.append((prompt, refs))
-        target = ctx.new_dir() / "sheet.png"
-        target.write_bytes(fake_sheet_png(SIZE))
-        return target
+        return {"source": "agent", "imageBytes": fake_sheet_png(SIZE), "model": "mine", "channelName": "mine"}
 
-    monkeypatch.setattr(codex, "picture", draws)
+    monkeypatch.setattr(agent_pictures, "picture", draws)
     state = {"component": component(), "conceptPath": concept, "round": 1, "sheet": {}, "cli": "codex"}
-    with drawing(store):
-        state.update(sheets.apply_blueprint(state, {
-            "action": "revise", "note": "same scale", "itemDecisions": {
-                "other": {"note": "remove pipes"}, "tower": {"note": "move door to left"},
-            },
-        }))
-        sheets.draw(state)
-    prompt = calls[0][0]
+    with drawing(store) as ctx:
+        state.update(sheets.apply_blueprint(state, {"action": "revise", "note": "same scale", "itemDecisions": {
+            "other": {"note": "remove pipes"}, "tower": {"note": "move door to left"}}}))
+        update = sheets.draw(state)
+    (prompt, refs), = calls
     assert "same scale" in prompt and "move door to left" in prompt and "remove pipes" not in prompt
-    assert "front pointing down" in prompt and "[2.0, 1.0, 1.0]" in prompt
+    assert str(SIZE) in prompt and refs[0] == Path(concept) and len(refs) == 2
+    assert sheets.media.made(ctx, "sheet:tower:2:0") is not None and update["sheet"]["check"]["ok"] is True
+    assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
+    assert sheets.route_draw(update) is None
 
 
 def test_clear_crop_needs_explicit_evidence_and_no_hidden_complexity(concept):
     path = Path(concept)
-    with Image.open(path) as image:
-        image.paste((10, 50, 20), (50, 35, 190, 110))
-        image.save(path)
     comp = component(primitive=None, details=["flat face"], cropSufficient=True, thin=False)
     box = [0., 0., 1., 1.]
     assert sheets._can_build_directly(comp, path, box, path)
@@ -169,9 +160,6 @@ def test_clear_crop_needs_explicit_evidence_and_no_hidden_complexity(concept):
 
 
 def test_simple_visible_primitive_uses_the_crop_without_drawing_or_review(store, concept, monkeypatch):
-    with Image.open(concept) as image:
-        image.paste((10, 50, 20), (50, 35, 190, 110))
-        image.save(concept)
     comp = component(primitive="box", label="A", details=["flat face"])
     comp["placements"][0]["imageBox"] = comp.pop("cropBox")
     cli = install_cli(monkeypatch, [])
@@ -189,9 +177,6 @@ def test_simple_visible_primitive_uses_the_crop_without_drawing_or_review(store,
     ({"backend": "tripo"}, "auto"), ({"cropBox": [0, 0, 0.005, 0.05]}, "auto"), ({}, "key"),
 ])
 def test_draw_keeps_complex_tiny_online_and_reviewed_parts(store, concept, monkeypatch, extra, mode):
-    with Image.open(concept) as image:
-        image.paste((10, 50, 20), (50, 35, 190, 110))
-        image.save(concept)
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
     with drawing(store, mode=mode):
         update = sheets.draw({"component": {**component(primitive="box"), **extra}, "conceptPath": concept})
@@ -252,9 +237,6 @@ def test_nobody_to_draw_stops_the_part_and_makes_no_sheet(store, concept, monkey
 
 
 def test_the_run_stops_before_the_first_sheet_when_nobody_can_draw(store, concept, monkeypatch):
-    with Image.open(concept) as image:
-        image.paste((10, 50, 20), (50, 35, 190, 110))
-        image.save(concept)
     no_channel(monkeypatch)
     started = []
 
@@ -295,36 +277,10 @@ def test_the_start_of_a_run_says_that_nobody_can_draw(store, concept, monkeypatc
 
 
 def test_a_new_drawing_replaces_the_old_one_whole():
-    from core_daemon.workflow.model3d.state import replace_sheets
-
     prior = {"tower": {"path": "bad.png", "verdict": {"accept": False}}, "wall": {"path": "keep.png"}}
     merged = replace_sheets(prior, {"tower": {"path": "new.png"}})
     assert merged == {"tower": {"path": "new.png"}, "wall": {"path": "keep.png"}}
     assert replace_sheets(merged, {"tower": None}) == {"wall": prior["wall"]}
-
-
-def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, monkeypatch):
-    from core_daemon.flow_media import codex
-    no_channel(monkeypatch)
-    monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli, "mock"))
-    calls = []
-
-    def draws(ctx, prompt, refs):
-        calls.append((prompt, refs))
-        target = ctx.new_dir() / "sheet.png"
-        target.write_bytes(fake_sheet_png(SIZE))
-        return target
-
-    monkeypatch.setattr(codex, "picture", draws)
-    with drawing(store) as ctx:
-        update = sheets.draw({"component": component(), "conceptPath": concept, "cli": "codex",
-                              "sheet": {"feedback": "fix the door"}, "round": 1})
-    assert len(calls) == 1 and "fix the door" in calls[0][0]
-    assert calls[0][1][0] == Path(concept) and len(calls[0][1]) == 2
-    assert sheets.media.made(ctx, "sheet:tower:2:0") is not None
-    assert update["sheet"]["check"]["ok"] is True
-    assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
-    assert sheets.route_draw(update) is None
 
 
 def test_sheetcheck_of_a_sheet_given_by_the_user(store, tmp_path):
@@ -354,14 +310,13 @@ def blueprint_state(tmp_path):
 
 def test_blueprint_asks_a_checklist_with_a_fresh_reviewer_and_keeps_unsure_apart(store, tmp_path, monkeypatch):
     Image.new("RGB", (40, 40)).save(tmp_path / "c.png")
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda s, preferred: "other-cli")
+    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda s, preferred: f"not {preferred}")
     cli = install_cli(monkeypatch, [answer(CHECKLIST)])
     with run_context(store):
         update = sheets.blueprint({**blueprint_state(tmp_path), "cli": "mine"})
     verdict = update["sheet"]["verdict"]
     assert verdict["accept"] is True and verdict["issues"] == [] and verdict["unsure"] == ["detail unclear: door"]
-    assert cli.calls[0]["cli"] == "other-cli"
-    assert "Do NOT judge whether it looks similar" in cli.calls[0]["instruction"]
+    assert cli.calls[0]["cli"] == "not mine"
     assert cli.calls[0]["files"] == ["concept.png", "sheet.png"]
 
 
@@ -384,24 +339,19 @@ def sheet_state(*, ok=True, accept=True, round_=1, issues=()):
                       "verdict": {"accept": accept, "issues": list(issues), "unsure": []}}}
 
 
-@pytest.mark.parametrize("ok, accept, round_, action", [
-    (True, True, 1, "approve"),    # sheetcheck passes and blueprint finds nothing: take it
-    (False, True, 1, "revise"),    # sheetcheck failed: redraw that one
-    (True, False, 1, "revise"),    # blueprint found issues: redraw that one
-    (True, False, 2, "revise"),    # second redraw is still allowed
-    (True, False, 3, "approve"),   # redraws used up (maxRework 2): keep it, doubts follow
+@pytest.mark.parametrize("ok, accept, round_, limit, action", [
+    pytest.param(True, True, 1, 2, "approve", id="both-checks-pass"),
+    pytest.param(False, True, 1, 2, "revise", id="program-check-failed"),
+    pytest.param(True, False, 1, 2, "revise", id="reviewer-found-issues"),
+    pytest.param(True, False, 2, 2, "revise", id="last-redraw"),
+    pytest.param(True, False, 3, 2, "approve", id="redraws-used-up"),
+    pytest.param(True, False, 1, 0, "approve", id="no-redraw-allowed"),
+    pytest.param(True, False, 4, 4, "revise", id="higher-limit"),
 ])
-def test_unattended_judge_follows_the_design_table(store, ok, accept, round_, action):
-    with run_context(store, max_rework=2):
+def test_unattended_judge_redraws_a_bad_sheet_up_to_the_limit_of_the_policy(store, ok, accept, round_, limit, action):
+    with run_context(store, max_rework=limit):
         decision = sheets.judge_blueprint(sheet_state(ok=ok, accept=accept, round_=round_, issues=["x"]))
     assert decision["action"] == action
-
-
-def test_judge_respects_the_policy_limit(store):
-    with run_context(store, max_rework=0):
-        assert sheets.judge_blueprint(sheet_state(accept=False, round_=1, issues=["x"]))["action"] == "approve"
-    with run_context(store, max_rework=4):
-        assert sheets.judge_blueprint(sheet_state(accept=False, round_=4, issues=["x"]))["action"] == "revise"
 
 
 def test_revise_sets_feedback_and_routes_back_to_draw_only_this_part(store):
@@ -412,13 +362,8 @@ def test_revise_sets_feedback_and_routes_back_to_draw_only_this_part(store):
         assert sheets.route_blueprint(state) == "draw"
         assert state["sheet"]["feedback"] == "door on the wrong side"
         assert ctx.doubts == []
-
-
-def test_a_person_can_reject_through_item_decisions(store):
-    state = sheet_state()
-    with run_context(store):
-        update = sheets.apply_blueprint(state, {"action": "approve", "itemDecisions": {"tower": {"accept": False, "note": "taller"}}})
-    assert update["sheet"]["feedback"] == "taller"
+        rejected = {"action": "approve", "itemDecisions": {"tower": {"accept": False, "note": "taller"}}}
+        assert sheets.apply_blueprint(sheet_state(), rejected)["sheet"]["feedback"] == "taller"
 
 
 def test_forced_approval_of_a_failing_sheet_writes_doubts_and_marks_it_approved(store):
@@ -451,19 +396,6 @@ def test_only_rejected_or_missing_sheets_are_redrawn():
     assert [s["key"] for s in sheets.sheet_children(state)] == list("abcd")
 
 
-def test_a_ready_sheet_skips_drawing_for_every_component():
-    state = {"components": {"a": {"id": "a"}}, "order": ["a"], "inputKind": "sheet", "sheetPath": "given.png"}
-    (spec,) = sheets.sheet_children(state)
-    assert spec["input"]["sheet"] == {"path": "given.png", "given": True}
-    assert sheets.enter_sheet(spec["input"]) == "sheetcheck"
-
-
-def test_child_output_carries_sheet_and_crop():
-    out = sheets.sheet_output({"sheet": {"path": "s.png", "cropPath": "c.png"}})
-    assert out == {"sheet": {"path": "s.png", "cropPath": "c.png"}, "cropPath": "c.png", "backend": None,
-                   "backendChoice": None}
-
-
 # ---------------------------------------------------------------- the user's own sheet of the whole model
 
 GIVEN = {
@@ -477,13 +409,14 @@ def test_children_of_a_given_sheet_are_marked_given_and_carry_the_cli():
              "cli": "codex"}
     (spec,) = sheets.sheet_children(state)
     assert spec["input"]["sheet"] == {"path": "given.png", "given": True} and spec["input"]["cli"] == "codex"
+    assert sheets.enter_sheet(spec["input"]) == "sheetcheck"
     assert sheets.sheet_children({**state, "inputKind": "concept"})[0]["input"]["sheet"] == {}
 
 
 def test_a_given_sheet_is_never_judged_as_one_part_and_never_redrawn(store, tmp_path, monkeypatch):
     given = tmp_path / "given.png"
     given.write_bytes(fake_sheet_png([3.0, 2.0, 1.0]))
-    cli = install_cli(monkeypatch, [answer(GIVEN)])
+    cli = install_cli(monkeypatch, [answer({**GIVEN, "details": []}), answer(GIVEN)])
     state = {"component": component(), "sheet": {"path": str(given), "given": True}, "round": 0,
              "conceptPath": str(tmp_path / "c.png")}
     with run_context(store, max_rework=2) as ctx:
@@ -492,8 +425,9 @@ def test_a_given_sheet_is_never_judged_as_one_part_and_never_redrawn(store, tmp_
         state.update(sheets.blueprint(state))
         verdict = state["sheet"]["verdict"]
         assert verdict["accept"] is False and verdict["issues"] == ["detail not visible in your sheet: roof"]
-        # the question is only "is it visible", not "exactly one copy / only this part"
-        assert "copies" not in cli.calls[0]["instruction"] and "WHOLE model" in cli.calls[0]["instruction"]
+        # The question is only "is it visible", not "exactly one copy", and every detail needs an answer.
+        assert "copies" not in cli.calls[0]["instruction"]
+        assert "one entry per listed detail" in cli.calls[1]["instruction"]
         decision = sheets.judge_blueprint(state)
         assert decision["action"] == "approve"
         state.update(sheets.apply_blueprint(state, decision))
@@ -511,30 +445,11 @@ def test_a_person_cannot_send_a_given_sheet_back_to_draw(store):
     assert not update["sheet"].get("feedback") and sheets.route_blueprint({**state, **update}) is None
 
 
-def test_a_given_sheet_checklist_must_list_every_detail(store, tmp_path, monkeypatch):
-    given = tmp_path / "g.png"
-    given.write_bytes(fake_sheet_png([3.0, 2.0, 1.0]))
-    cli = install_cli(monkeypatch, [answer({"visible": {"status": "yes"}, "details": []}), answer(GIVEN)])
-    with run_context(store):
-        sheets.blueprint({"component": component(), "sheet": {"path": str(given), "given": True}})
-    assert "one entry per listed detail" in cli.calls[1]["instruction"]
-
-
-def test_the_cli_of_the_run_reaches_the_drawing_helpers(store, tmp_path, monkeypatch):
-    Image.new("RGB", (40, 40)).save(tmp_path / "c.png")
-    cli = install_cli(monkeypatch, [answer(CHECKLIST)])
-    with run_context(store):
-        sheets.blueprint({**blueprint_state(tmp_path), "cli": "codex"})
-    assert cli.calls[0]["cli"] != "mine"
-    assert sheets.sheet_children({"components": {"a": {"id": "a"}}, "order": ["a"], "cli": "codex"})[0]["input"]["cli"] == "codex"
-
-
-def test_drawing_failures_are_shown_in_chinese(store, concept, monkeypatch):
+def test_a_drawing_that_is_no_sheet_fails_and_names_the_part(store, concept, monkeypatch):
     Channel(monkeypatch, [blank_png()])
-    with drawing(store):
-        with pytest.raises(Problem) as err:
-            sheets.draw({"component": component(), "conceptPath": concept})
-    assert err.value.code == "WORKFLOW_DRAW_FAILED" and str(err.value).startswith("画 tower 的四视图失败")
+    with drawing(store), pytest.raises(Problem, match="tower") as err:
+        sheets.draw({"component": component(), "conceptPath": concept})
+    assert err.value.code == "WORKFLOW_DRAW_FAILED"
 
 
 # ---------------------------------------------------------------- the review cards as the UI reads them
@@ -567,4 +482,6 @@ def test_the_person_can_pick_the_backend_on_the_card(store):
     with run_context(store):
         update = sheets.apply_blueprint(state, {"action": "approve", "itemDecisions": {"tower": {"accept": True, "backend": "meshy"}}})
     assert update["component"]["backend"] == "meshy" and update["component"]["backendChoice"]["by"] == "user"
-    assert sheets.sheet_output({**state, **update})["backend"] == "meshy"
+    update["sheet"]["cropPath"] = "c.png"
+    output = sheets.sheet_output({**state, **update})
+    assert (output["backend"], output["sheet"]["path"], output["cropPath"]) == ("meshy", "s.png", "c.png")

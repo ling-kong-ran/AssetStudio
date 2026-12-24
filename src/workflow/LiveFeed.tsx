@@ -15,7 +15,7 @@ export function eventLine(e: WorkflowEvent, nodes: WorkflowNode[], t: (s: string
     case "interrupt": return { text: t("停下来等你确认"), bad: false };
     case "interrupt_resolved": return { text: t("已确认，继续"), bad: false };
     case "rollback": return { text: t("已回到这一步重新运行"), bad: false };
-    case "doubt": return { text: msg ?? t("有一处 AI 没把握"), bad: false };
+    case "doubt": return { text: String(e.payload.what), bad: false };
     case "log": case "tool": return msg ? { text: msg, bad: false } : null;
     default: return null;
   }

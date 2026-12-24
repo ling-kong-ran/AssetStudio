@@ -147,6 +147,7 @@ def entry(tmp_path: Path, monkeypatch):
     # The real definitions: other test modules replace or unregister them, and an imported module registers only once.
     from core_daemon.workflow.graphs import model_3d, vfx, website, workshops
 
+    registry.load_builtin()
     for definition in (model_3d.DEFINITION, website.DEFINITION, vfx.DEFINITION, *workshops.DEFINITIONS):
         registry.register(definition)
     store = Store(tmp_path / "data")
@@ -180,14 +181,14 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     rows = {row["workshop"]: row for row in out["data"]["workshops"]}
     assert set(rows) == {"model_3d", "vfx", "motion", "sfx", "ui", "scene"}
     assert [m["needs"] for m in rows["model_3d"]["missing"]] == ["agentCli", "blender"]
-    # The effect designer runs on the agent command line or on a dialogue model: one of them is enough.
-    assert rows["vfx"]["ready"] is True and rows["motion"]["ready"] is False
+    # Effects, motions, sounds and screens are designed on the agent command line or on a dialogue model: one of them is enough.
+    assert {key for key, row in rows.items() if row["ready"]} == {"vfx", "motion", "sfx", "ui"}
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
     # Every workshop has its workflows: for something new, and for a change of what the request names.
     assert {key: [(f["id"], f["default"], f["takesTarget"]) for f in row["workflows"]] for key, row in rows.items()} == {
         "model_3d": [("model_3d.standard", True, False), ("model_3d.website", False, False), ("model_3d.edit", True, True)],
         "vfx": [("vfx.standard", True, False), ("vfx.edit", True, True)],
-        "motion": [("motion.make", True, False), ("motion.edit", True, True)],
+        "motion": [("motion.make", True, False), ("motion.tools", False, False), ("motion.edit", True, True), ("motion.tools_edit", False, True)],
         "sfx": [("sfx.make", True, False), ("sfx.edit", True, True)],
         "ui": [("ui.make", True, False), ("ui.edit", True, True)],
         "scene": [("scene.make", True, False)]}
@@ -209,7 +210,7 @@ def test_the_workflow_for_websites_is_ready_only_when_an_agent_can_work_on_them(
 def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_path: Path) -> None:
     store, svc, checks, call = entry
     checks["agentCli"] = {"ok": False, "detail": "No agent command line is installed."}
-    out = call(action="run", workshop="motion", prompt="走路", attachments=[str(_png(tmp_path / "a.png"))])
+    out = call(action="run", workshop="scene", prompt="广场", attachments=[str(_png(tmp_path / "a.png"))])
     assert not out["ok"] and out["error"]["code"] == "NOT_READY"
     assert "No agent command line" in out["error"]["message"]
     assert not svc.runtime.started
@@ -321,20 +322,13 @@ def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch
     ({"workshop": "motion", "prompt": "x", "workflow": "motion.edit"}, "without a target; it has: motion.make"),
     ({"workshop": "motion", "prompt": "x", "workflow": "motion.make", "target": "m1"}, "with a target; it has: motion.edit"),
     ({"workshop": "scene", "prompt": "x", "target": "s1"}, "nothing that takes a target"),
+    ({"workshop": "vfx", "prompt": "x", "attachments": [__file__]}, "image or video files only"),
+    ({"workshop": "vfx", "prompt": "x", "attachments": ["nope.png"]}, "nope.png"),
 ])
 def test_run_refuses_what_the_input_box_does_not_have(entry, args, text) -> None:
     _store, svc, _checks, call = entry
     out = call(action="run", **args)
     assert not out["ok"] and text in out["error"]["message"], out
-    assert not svc.runtime.started
-
-
-def test_effect_box_takes_pictures_and_videos_only(entry, tmp_path: Path) -> None:
-    _store, svc, _checks, call = entry
-    model = tmp_path / "ref.glb"
-    model.write_bytes(b"glTF" + b"\x00" * 16)
-    out = call(action="run", workshop="vfx", prompt="x", attachments=[str(model)])
-    assert not out["ok"] and "image or video files only" in out["error"]["message"], out
     assert not svc.runtime.started
 
 
@@ -392,6 +386,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
         {"kind": "log", "node_id": "views", "payload": {"text": "画好了 4 张视图"}, "ts": 2.0},
         {"kind": "node_error", "node_id": "build", "payload": {"message": "轮廓不符"}, "ts": 3.0},
         {"kind": "spend", "node_id": "build", "payload": {"tokens": 10}, "ts": 3.5},
+        {"kind": "doubt", "node_id": "build", "payload": {"what": "手肘角度", "nodeId": "build"}, "ts": 4.0},
     ]
     svc.runtime.details[run_id] = {
         "stages": [{"id": "draw", "label": "出图", "seconds": 12}, {"id": "build", "label": "建模", "seconds": None}],
@@ -431,7 +426,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     assert d["outputs"] == [{"step": "四视图", "part": run_id, "values": {"views": 4}, "files": [
         {"name": "sheet.png", "kind": "image", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
         {"name": "big.glb", "kind": "model", "key": "model", "path": None}]}]
-    assert [line["text"] for line in d["feed"]] == ["started: 四视图", "画好了 4 张视图", "建模 failed: 轮廓不符"]
+    assert [line["text"] for line in d["feed"]] == ["started: 四视图", "画好了 4 张视图", "建模 failed: 轮廓不符", "手肘角度"]
     assert d["feed"][2]["failed"] is True
     assert d["doubts"] == [{"what": "手肘角度", "tried": 2, "part": "arm"}]
     # The run's input (agent choice, workflow pack), policy and checkpoints are not part of what is shown.
@@ -475,17 +470,9 @@ def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) ->
     store.claim("window-1")  # the app window's command receiver polls
     assert mcp_workflows.environment(store)["appWindow"]["ok"] is True
     assert store.provider_worker()["online"] is False  # the window is not the desktop provider worker
-    assert [m["needs"] for m in mcp_workflows.missing(registry.default("vfx", "prompt").needs, checks)] == []
-    assert [m["needs"] for m in mcp_workflows.missing(registry.default("motion", "prompt").needs, checks)] == ["agentCli"]
     store.claim("desktop", consumer="provider")
     # The app is there now, a program that can work on a website is not.
     assert mcp_workflows.environment(store)["modelWebsites"] == {"ok": False, "detail": "no CLI"}
-
-
-def test_missing_attachment_is_reported(entry, tmp_path: Path) -> None:
-    _store, _svc, _checks, call = entry
-    out = call(action="run", workshop="vfx", prompt="x", attachments=[str(tmp_path / "nope.png")])
-    assert not out["ok"] and "nope.png" in out["error"]["message"]
 
 
 def test_stage_attachment_matches_the_upload_route(tmp_path: Path) -> None:

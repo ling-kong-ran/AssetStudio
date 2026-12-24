@@ -151,22 +151,6 @@ def _unwrap(reply: str) -> dict[str, Any]:
         raise ValueError(f"the answer is not a JSON object ({exc})") from exc
 
 
-def _tokens(stdout: str) -> int:
-    """Largest total of a `usage` block in the stream, 0 when the CLI reports none."""
-    best = 0
-    for raw in stdout.splitlines():
-        if '"usage"' not in raw:
-            continue
-        try:
-            event = json.loads(raw.strip())
-        except ValueError:
-            continue
-        usage = event.get("usage") or (event.get("message") or {}).get("usage") or {}
-        if isinstance(usage, dict):
-            best = max(best, sum(int(v) for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int)))
-    return best
-
-
 def run_input(ctx: Any) -> dict[str, Any]:
     """What the run was started with. Every child, recovery and fresh review keeps to the program chosen there."""
     root = ctx.records.run(ctx.root_run_id) if getattr(ctx, "root_run_id", None) else None
@@ -202,7 +186,8 @@ def run_cli(
     if syntax_only:
         stage = "json_correction"
     elif stage:
-        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, *ctx.skills(), work_dir))
+        guidance = packs.for_current_node(agent_skills.workflow_guidance(
+            store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id))
         if guidance:
             instruction = guidance + "\n\n" + instruction
         # Some CLIs can only see the prompt and images. Pass validated documents as
@@ -263,7 +248,7 @@ def run_cli(
             )
             flush()
             stdout = out.decode("utf-8", errors="replace")
-            if tokens := _tokens(stdout):  # a session that breaks off has used them too
+            if tokens := agent_cli.tokens_used(stdout):  # a session that breaks off has used them too
                 ctx.spend("tokens", tokens)
             if cancel is not None and cancel.is_set():
                 ctx.check_cancelled()

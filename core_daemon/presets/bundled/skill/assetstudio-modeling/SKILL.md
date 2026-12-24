@@ -42,5 +42,6 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 - `views-and-rulers`: reading `rulersPath`, `trusted` views, `side_mirrored` / `swap_front_rear`, redrawing bad sheets.
 - `geometry-and-forms`: choosing `form`, `trace`, `tubes`, `turn`, primitives, and clean part splits.
 - `review-and-iterate`: inspecting `check.jpg`, fixing `hints`, oblique defects, and warnings.
-- `read-and-split`, `blockout-to-form`, `hard-surface-detail`, `materials`, `score-and-iterate`, `game-delivery`: 4-view `blender_session` workflow chapters.
+- `edit-model`: changing a finished model.
+- `read-and-split`, `blockout-to-form`, `hard-surface-detail`, `materials`, `score-and-iterate`: 4-view `blender_session` tasks. Their delivery is in `assetstudio-game-delivery`.
 - `reference-kernel`, `reference-materials`, `reference-errors`: lookup tables for `studio_forms`, material authoring vocabulary, and error recovery.

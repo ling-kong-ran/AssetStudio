@@ -21,7 +21,7 @@ from typing import Annotated, Any, Callable, Iterator
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .. import projects, provider_login
+from .. import agent_cli, projects, provider_login
 from ..i18n import tr
 from ..store import Problem
 from . import applied_edits
@@ -199,7 +199,8 @@ def _definition_shape(defn) -> dict[str, Any]:
             edges = list(dict.fromkeys(visible_successors(graph, spec)))
             back = [k for k in edges if order.get(k, 0) < order.get(spec.id, 0)]
             nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by,
-                          "saves": spec.saves, "redo": spec.redo, "skills": list(spec.skills), "returnsTo": back,
+                          "saves": spec.saves, "redo": spec.redo, "canReview": spec.review is not None,
+                          "skills": list(spec.skills), "returnsTo": back,
                           "nextNodes": [k for k in edges if k not in back]})
     return {
         "id": defn.id, "version": defn.version, "domain": defn.domain, "label": defn.label, "summary": defn.summary,
@@ -279,6 +280,9 @@ def create_router(store) -> APIRouter:
 
     def detail(run_id: str) -> dict[str, Any]:
         return {"run": runtime.detail(run_id)}
+
+    def selected_agent() -> str | None:
+        return agent_cli.list_cli_capabilities(store)["activeCli"]
 
     @router.get("/definitions")
     def definitions():
@@ -383,6 +387,10 @@ def create_router(store) -> APIRouter:
         run = runtime.start(workflow, data.get("input") or {}, title=data.get("title"), policy=policy)
         return detail(run["run_id"])
 
+    @router.post("/runs/{run_id}/again")
+    def start_again(run_id: str):
+        return detail(runtime.start_again(run_id, selected_agent())["run_id"])
+
     @router.get("/runs/{run_id}")
     def get_run(run_id: str):
         return detail(run_id)
@@ -412,7 +420,7 @@ def create_router(store) -> APIRouter:
 
     @router.post("/runs/{run_id}/recover")
     def recover(run_id: str):
-        runtime.recover(run_id)
+        runtime.recover(run_id, selected_agent())
         return detail(run_id)
 
     @router.post("/runs/{run_id}/cancel")

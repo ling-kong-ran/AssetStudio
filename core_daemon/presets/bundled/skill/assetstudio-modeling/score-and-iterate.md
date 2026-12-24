@@ -24,7 +24,7 @@ model_3d(action="task_update", params={
 ## 3. Scoring rules and pass bar (strict)
 - **Held-out scoring**: views used by `voxel_carve`, `intersect_outlines`, `extrude_outline`, `silhouette_fit`, or projection are recorded in `constructionViews`. `overallScore` evaluates only `heldOutViews` (`iso`); orthographic views serve as geometry consistency (`orthoGeometryScore`).
 - **Pass criteria**: `perView.iso.overall >= 90.0` (with `isoScored == true`) AND `orthoGeometryScore >= min(90.0, geometryCeiling - 2.0)`.
-- **Round cap**: at most **10** rounds. Stop immediately upon passing and move to `game-delivery`; if round 10 does not pass, stop and deliver the best revision honestly.
+- **Round cap**: at most **10** rounds. Stop immediately upon passing and move to `assetstudio-game-delivery`; if round 10 does not pass, stop and deliver the best revision honestly.
 - **No score padding or gaming**: never add invented props, backdrops, or hidden blocks to inflate coverage; never try to clear `constructionViews`. `task_complete` rejects unscored `iso` submissions.
 
 ## 4. Prioritizing edits from `hints`

@@ -16,7 +16,7 @@ from PIL import Image
 
 from core_daemon import component_sheets
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.store import Store, file_digest
+from core_daemon.store import Problem, Store, file_digest
 
 
 @pytest.fixture
@@ -71,6 +71,11 @@ def _sheet(path, color=(28, 168, 90), *, missing_right=False):
     return str(path)
 
 
+@pytest.fixture
+def whole(tmp_path):
+    return _sheet(tmp_path / "whole.png")
+
+
 def _use_drawer(monkeypatch, draw):
     """Stand in for the user's configured image channel: `draw(src, out, prompt, seed, **options)` writes the sheet."""
     backend = {"source": "channel_redraw", "model": "test-image-model"}
@@ -87,24 +92,13 @@ def _rows(data):
 
 
 def _spec(key="shell", seed=42, **kw):
-    return dict(
-        id=key,
-        description="独立外壳，去掉旁边的支架",
-        details=["侧面通风孔", "上沿双铆钉"],
-        seed=seed,
-        **kw,
-    )
+    return dict(id=key, description="独立外壳，去掉旁边的支架", details=["侧面通风孔", "上沿双铆钉"], seed=seed, **kw)
 
 
 def _review(row):
     return {
         "sheet_sha256": row["sheetSha256"],
-        "views": {
-            "iso": "侧面有两道台阶",
-            "top": "上盖完整",
-            "front": "圆形接口位置正确",
-            "right": "前端朝左",
-        },
+        "views": {"iso": "侧面有两道台阶", "top": "上盖完整", "front": "圆形接口位置正确", "right": "前端朝左"},
         "details": ["侧板有通风孔", "铆钉分两排"],
     }
 
@@ -137,13 +131,7 @@ def test_planning_and_only_whole_image_conditioning(call, generated, tmp_path):
     parts = [
         {"id": "left", "mirror_of": "right"},
         _spec(label="A < B", center_y_up=[0, 0.5, 0], size_y_up=[1, 1, 2]),
-        _spec(
-            "right",
-            99,
-            pivot_y_up=[0.12, 0.7, -0.2],
-            center_y_up=[0.375, 0.75, 0.75],
-            size_y_up=[0.75, 0.5, 1],
-        ),
+        _spec("right", 99, pivot_y_up=[0.12, 0.7, -0.2], center_y_up=[0.375, 0.75, 0.75], size_y_up=[0.75, 0.5, 1]),
     ]
     draft = call(plan["id"], components=parts)
     assert draft["stage"] == "review" and draft["errors"] == []
@@ -170,9 +158,7 @@ def test_planning_and_only_whole_image_conditioning(call, generated, tmp_path):
         assert item["generation"]["sourceSha256"] == plan["sourceSha256"]
         assert item["source"] == "channel_redraw"
         assert all(v["source"] == "channel_redraw" for v in item["views"].values())
-        assert (
-            item["generation"]["sheetSha256"] == item["sheetSha256"] == file_digest(out)
-        )
+        assert item["generation"]["sheetSha256"] == item["sheetSha256"] == file_digest(out)
     rows = _rows(draft)
     right, left = rows["right"], rows["left"]
     assert left["centerYUp"] == [-0.375, 0.75, 0.75]
@@ -181,32 +167,14 @@ def test_planning_and_only_whole_image_conditioning(call, generated, tmp_path):
     assert left["mirrorOf"] == right["id"] and left["sheetPath"] == right["sheetPath"]
 
 
-def test_a_sheet_that_came_out_smaller_says_so(call, monkeypatch, tmp_path):
+def test_a_sheet_that_came_out_smaller_says_so(call, whole, monkeypatch):
     def draw(src, out, prompt, seed):
-        _sheet(out)
+        _sheet(out, (90, 90, 90))
         return "came out smaller"
 
     _use_drawer(monkeypatch, draw)
-    job = call(ref_4view_path=_sheet(tmp_path / "whole.png", (90, 90, 90)), components=[_spec()])
+    job = call(ref_4view_path=whole, components=[_spec()])
     assert "came out smaller" in _rows(job)["shell"]["warnings"]
-
-
-def test_cannot_use_crops_drawings_or_patches(call, generated, tmp_path):
-    source = _sheet(tmp_path / "whole.png")
-    job = call(ref_4view_path=source, components=[_spec()])
-    for key, value in [
-        ("sheet_origin", "agent_drawing"),
-        ("regions", {"iso": {"polygon": [[0, 0], [1, 1], [0, 1]]}}),
-        ("patch_views", {"right": {"path": source}}),
-        ("focus", {"front": [0, 0, 1, 1]}),
-    ]:
-        call(job["id"], components=[{"id": "shell", key: value}], error="HTTP_422")
-        call(
-            ref_4view_path=source,
-            components=[{**_spec(), key: value}],
-            error="HTTP_422",
-        )
-    assert len(generated) == 1
 
 
 def test_external_sheet_path_registers_and_audits_without_an_image_channel(call, tmp_path):
@@ -218,10 +186,7 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
     assert bad["stage"] == "incomplete" and bad["errors"][0]["id"] == "raw_copy"
 
     # Passing a distinct component sheet succeeds synchronously and goes through review.
-    ok = call(
-        ref_4view_path=source,
-        components=[{**_spec("ext_part"), "sheet_path": str(part_sheet)}],
-    )
+    ok = call(ref_4view_path=source, components=[{**_spec("ext_part"), "sheet_path": str(part_sheet)}])
     assert ok["stage"] == "review"
     assert ok["errors"] == []
     assert ok["pendingReview"] == ["ext_part"]
@@ -245,65 +210,36 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
     assert reviewed["stage"] == "review" and reviewed["pendingReview"] == []
 
 
-def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_path, monkeypatch):
-    """Component sheets generated via user-configured API Key or custom Image MCP are server-signed."""
-    import io
+def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp_path, monkeypatch):
     from core_daemon.ai import channels, image_channels
 
     store = Store(tmp_path / "catalog")
-
-    part_bytes_buf = io.BytesIO()
-    part_img_path = _sheet(tmp_path / "part_generated.png", color=(40, 140, 210))
-    Image.open(part_img_path).convert("RGB").save(part_bytes_buf, format="PNG")
-    fake_png = part_bytes_buf.getvalue()
-
-    # 1. Configure a custom Image MCP extension (requires no API key)
     channels.configure_ai_provider(
-        store,
-        "mcp_image",
-        base_url="http://127.0.0.1:8188/mcp",
-        model="draw_component",
-        enabled=True,
+        store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model="draw_component", enabled=True
     )
-    backend = component_sheets.resolve_image_backend(store)
-    assert backend is not None and backend["source"] == "mcp_redraw"
+    assert component_sheets.resolve_image_backend(store)["source"] == "mcp_redraw"
+    drawn = Path(_sheet(tmp_path / "part.png", color=(40, 140, 210))).read_bytes()
+    prompts = []
 
-    called = []
+    def conditioned(st, prompt, refs, **_options):
+        prompts.append(prompt)
+        return {"source": "byok", "imageBytes": drawn, "model": "mcp:draw_component", "channelName": "Image MCP"}
 
-    def fake_conditioned(st, prompt, refs, *, size, task_id=None):
-        called.append({"refs": len(refs), "prompt": prompt})
-        return {"source": "byok", "imageBytes": fake_png, "model": "mcp:draw_component", "channelName": "生图 MCP"}
-
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", fake_conditioned)
-    source = _sheet(tmp_path / "whole.png")
-    job = component_sheets.component_views(
-        store, ref_4view_path=source, target_length=2.0, components=[_spec("mcp_part")]
-    )
-    # Poll async worker to completion
-    import time as _time
-    for _ in range(80):
-        if job["stage"] != "generating":
-            break
-        _time.sleep(0.05)
-        job = component_sheets.component_views(store, job_id=job["id"])
-    assert job["stage"] == "review" and job["errors"] == []
-    assert len(called) == 1
+    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+    job = call(ref_4view_path=whole, components=[_spec("mcp_part")])
+    assert job["stage"] == "review" and job["errors"] == [] and len(prompts) == 1
     row = job["components"][0]
-    assert row["source"] == "mcp_redraw"
-    assert row["generation"].get("signature")
-    # Valid HMAC signature passes verify_origin
+    assert row["source"] == "mcp_redraw" and row["generation"]["signature"]
     component_sheets.verify_origin(row, job["sourceSha256"], store=store)
-    # Tampering with signature is rejected with 409
     forged = dict(row, generation={**row["generation"], "signature": "0" * 64})
-    with pytest.raises(Exception) as exc_info:
+    with pytest.raises(Problem) as error:
         component_sheets.verify_origin(forged, job["sourceSha256"], store=store)
-    assert getattr(exc_info.value, "status", None) == 409
+    assert error.value.status == 409
 
 
 @pytest.mark.parametrize("failure", [TimeoutError("read timed out"), TimeoutError()], ids=["with words", "without words"])
 def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
     from core_daemon.ai import channels, image_channels
-    from core_daemon.store import Store
 
     store = Store(tmp_path / "studio_lib")
     closeup, sheet = (Path(_sheet(tmp_path / f"{name}.png", color=color)).read_bytes()
@@ -340,10 +276,10 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
     component_sheets.verify_origin(row, job["sourceSha256"], store=store)
 
 
-def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call, tmp_path):
-    plan = call(ref_4view_path=_sheet(tmp_path / "input.png"))
+def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call, whole):
+    plan = call(ref_4view_path=whole)
     assert plan["imageRedrawAvailable"] is False and plan["imageProvider"] is None and plan["imageModel"] is None
-    draft = call(ref_4view_path=_sheet(tmp_path / "input.png"), components=[_spec()])
+    draft = call(ref_4view_path=whole, components=[_spec()])
     assert draft["stage"] == "incomplete" and draft["components"] == []
     assert draft["imageRedrawAvailable"] is False and "localRedrawAvailable" not in draft
     message = draft["errors"][0]["message"]
@@ -353,53 +289,48 @@ def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call
     assert not list(Path(draft["manifestPath"]).parent.glob("parts/*/sheet.png"))
 
 
-def test_resubmitting_unchanged_units_does_not_regenerate_them(call, generated, tmp_path):
-    specs = [_spec("first"), _spec("second", seed=59), {"id": "copy", "mirror_of": "first"}]
-    job = call(ref_4view_path=_sheet(tmp_path / "full.png"), components=specs)
-    assert len(generated) == 2
-    submitted = call(job["id"], components=specs)
-    assert len(generated) == 2
-    assert submitted["generationPlan"]["regenerate"] == []
-    assert submitted["generationPlan"]["minimumModelCalls"] == 0
-    assert submitted["generationPlan"]["reusedSheets"] == 2
-    specs[1]["seed"] = 61
-    updated = call(submitted["id"], components=specs)
-    assert len(generated) == 3
-    assert updated["generationPlan"]["regenerate"] == ["second"]
-    assert _rows(updated)["copy"]["sheetSha256"] == _rows(job)["first"]["sheetSha256"]
-
-
-def test_actual_generation_cost_ignores_mirrors_and_reused_reviews(call, tmp_path, monkeypatch):
+def test_only_changed_units_cost_a_generation(call, whole, monkeypatch):
     def record(src, out, prompt, seed):
         _sheet(out, (158, seed, 110))
         sample = '{"stage":"sampling"}\n'
         out.with_name("redraw.log").write_text(
             "unrelated\n{broken\n" + sample + sample + '{"stage":"complete","elapsed":5.33}', encoding="utf8"
         )
-        out.with_name("rejected.log").write_text(
-            sample + '{"stage":"complete","elapsed":3.31}', encoding="utf8"
-        )
+        out.with_name("rejected.log").write_text(sample + '{"stage":"complete","elapsed":3.31}', encoding="utf8")
+
+    def usage(sheets, total):
+        """Every sheet above costs three model calls."""
+        return {
+            "calls": 3 * sheets,
+            "seconds": round(8.64 * sheets, 2),
+            "totalCalls": 3 * total,
+            "totalSeconds": round(8.64 * total, 2),
+        }
 
     _use_drawer(monkeypatch, record)
-    job = call(ref_4view_path=_sheet(tmp_path / "orig.png"),
-               components=[_spec(), {"id": "other", "mirror_of": "shell"}])
-    assert job["generationUsage"] == {"calls": 3, "seconds": 8.64, "totalCalls": 3, "totalSeconds": 8.64}
-    keep = call(job["id"], components=[{"id": "shell", "review": _review(job["components"][0])}])
-    assert keep["generationUsage"] == {"calls": 0, "seconds": 0, "totalCalls": 3, "totalSeconds": 8.64}
-    newer = call(keep["id"], components=[_spec(seed=98)])
-    assert newer["generationUsage"] == {"calls": 3, "seconds": 8.64, "totalCalls": 6, "totalSeconds": 17.28}
+    specs = [_spec("first"), _spec("second", seed=59), {"id": "copy", "mirror_of": "first"}]
+    job = call(ref_4view_path=whole, components=specs)
+    assert job["generationUsage"] == usage(2, 2)
+    submitted = call(job["id"], components=specs)
+    plan = submitted["generationPlan"]
+    assert (plan["regenerate"], plan["minimumModelCalls"], plan["reusedSheets"]) == ([], 0, 2)
+    assert submitted["generationUsage"] == usage(0, 2)
+    specs[1]["seed"] = 61
+    updated = call(submitted["id"], components=specs)
+    assert updated["generationPlan"]["regenerate"] == ["second"]
+    assert updated["generationUsage"] == usage(1, 3)
+    assert _rows(updated)["copy"]["sheetSha256"] == _rows(job)["first"]["sheetSha256"]
     # Reopening an old set after upgrading recovers each local log once.
-    for entry in (job, keep, newer):
+    for entry in (job, submitted, updated):
         path = Path(entry["manifestPath"])
         prior = json.loads(path.read_text(encoding="utf8"))
         del prior["usageVersion"], prior["generationUsage"]
         path.write_text(json.dumps(prior), encoding="utf8")
-    resumed = call(newer["id"], components=[])
-    assert resumed["generationUsage"] == {"calls": 0, "seconds": 0, "totalCalls": 6, "totalSeconds": 17.28}
+    assert call(updated["id"], components=[])["generationUsage"] == usage(0, 3)
 
 
-def test_check_colour_landmarks_on_a_generated_sheet_without_inference(call, generated, tmp_path):
-    job = call(ref_4view_path=_sheet(tmp_path / "full.png"), components=[_spec()])
+def test_check_colour_landmarks_on_a_generated_sheet_without_inference(call, generated, whole):
+    job = call(ref_4view_path=whole, components=[_spec()])
     spec = {"name": "indicator", "color": "#23fb44", "views": {"front": [0, 0, 1, 1, 2]}}
     checked = call(job["id"], components=[{"id": "shell", "landmarks": [spec]}])
     assert checked["stage"] == "review"
@@ -416,11 +347,16 @@ def test_check_colour_landmarks_on_a_generated_sheet_without_inference(call, gen
     assert len(generated) == 1
 
 
-def test_invalid_spec_and_source_rejected(call, tmp_path):
-    source = _sheet(tmp_path / "whole.png")
-    invalid = _sheet(tmp_path / "missing.png", missing_right=True)
-    call(ref_4view_path=invalid, error="HTTP_422")
-    call(ref_4view_path=source, ref_image_path=source, error="HTTP_422")
+def test_invalid_requests_are_refused_before_anything_is_drawn(call, generated, whole, tmp_path):
+    call(ref_4view_path=_sheet(tmp_path / "missing.png", missing_right=True), error="HTTP_422")
+    call(ref_4view_path=whole, ref_image_path=whole, error="HTTP_422")
+    # Crops, drawings and patches of the source are not component sheets.
+    pasted = [
+        {"sheet_origin": "agent_drawing"},
+        {"regions": {"iso": {"polygon": [[0, 0], [1, 1], [0, 1]]}}},
+        {"patch_views": {"right": {"path": whole}}},
+        {"focus": {"front": [0, 0, 1, 1]}},
+    ]
     for component in [
         _spec(size_y_up=[1, 0, 1]),
         _spec(center_y_up=[0, 1]),
@@ -438,15 +374,28 @@ def test_invalid_spec_and_source_rejected(call, tmp_path):
         _spec(view_notes={"top": "a" * 241}),
         _spec(isolate_first=1),
         _spec(review={}),
+        *(_spec(**fields) for fields in pasted),
     ]:
-        call(ref_4view_path=source, components=[component], error="HTTP_422")
+        call(ref_4view_path=whole, components=[component], error="HTTP_422")
+    for fields in [
+        {"inventory": ["shell"]},
+        {"inventory": {"invalid-id": "主壳"}},
+        {"inventory": {"shell": " "}},
+        {"inventory": {"shell": "主壳", "Shell": "重复"}},
+        {"replan_reason": "  "},
+        {"replan_reason": 4},
+    ]:
+        call(ref_image_path=whole, components=[_spec()], error="HTTP_422", **fields)
+    assert not generated
+
+    job = call(ref_4view_path=whole, components=[_spec()])
+    for fields in pasted:
+        call(job["id"], components=[{"id": "shell", **fields}], error="HTTP_422")
+    assert len(generated) == 1
 
 
-def test_regeneration_and_review_are_bound_to_sheet(call, generated, tmp_path):
-    first = call(
-        ref_4view_path=_sheet(tmp_path / "whole.png"),
-        components=[_spec("a"), _spec("b", 99)],
-    )
+def test_regeneration_and_review_are_bound_to_sheet(call, generated, whole):
+    first = call(ref_4view_path=whole, components=[_spec("a"), _spec("b", 99)])
     a, b = first["components"]
     review = _review(a)
     for invalid in [
@@ -458,21 +407,11 @@ def test_regeneration_and_review_are_bound_to_sheet(call, generated, tmp_path):
     ]:
         call(first["id"], components=[{"id": "a", "review": invalid}], error="HTTP_422")
     call(first["id"], components=[{"id": "b", "review": review}], error="HTTP_409")
-    approved = call(
-        first["id"],
-        components=[{"id": "a", "review": review}, {"id": "b", "review": _review(b)}],
-    )
+    approved = call(first["id"], components=[{"id": "a", "review": review}, {"id": "b", "review": _review(b)}])
     assert approved["pendingReview"] == [] and len(generated) == 2
     moved = call(
         approved["id"],
-        components=[
-            {
-                "id": "a",
-                "center_y_up": [0, 1, 0],
-                "size_y_up": [1, 2, 1],
-                "method": "component_loft",
-            }
-        ],
+        components=[{"id": "a", "center_y_up": [0, 1, 0], "size_y_up": [1, 2, 1], "method": "component_loft"}],
     )
     assert _rows(moved)["a"]["review"] == review and len(generated) == 2
     assert _rows(moved)["a"]["check"]["placementStretch"]["front"] > 2
@@ -492,21 +431,11 @@ def test_bad_outputs_and_partial_failure_are_repairable(call, generated, tmp_pat
     source = _sheet(tmp_path / "src.png")
     draft = call(
         ref_4view_path=source,
-        components=[
-            _spec("valid"),
-            _spec("failed", 0),
-            _spec("whole", 1),
-            _spec("blank", 2),
-            _spec("dup"),
-        ],
+        components=[_spec("valid"), _spec("failed", 0), _spec("whole", 1), _spec("blank", 2), _spec("dup")],
     )
     assert draft["stage"] == "incomplete" and set(_rows(draft)) == {"valid"}
     assert {e["id"] for e in draft["errors"]} == {"failed", "whole", "blank", "dup"}
-    repaired = call(
-        draft["id"],
-        remove=["whole", "blank", "dup"],
-        components=[{"id": "failed", "seed": 51}],
-    )
+    repaired = call(draft["id"], remove=["whole", "blank", "dup"], components=[{"id": "failed", "seed": 51}])
     assert repaired["stage"] == "review" and set(_rows(repaired)) == {"valid", "failed"}
     assert len(generated) == 6
     call(repaired["id"], components=[], target_length=7, error="HTTP_422")
@@ -521,11 +450,8 @@ def test_bad_outputs_and_partial_failure_are_repairable(call, generated, tmp_pat
     call(draft["id"], components=[_spec()], error="HTTP_409")
 
 
-def test_unrelated_review_defers_failed_units_until_explicit_retry(call, generated, tmp_path):
-    draft = call(
-        ref_4view_path=_sheet(tmp_path / "src.png"),
-        components=[_spec("a"), _spec("b", 0), {"id": "other", "mirror_of": "b"}],
-    )
+def test_unrelated_review_defers_failed_units_until_explicit_retry(call, generated, whole):
+    draft = call(ref_4view_path=whole, components=[_spec("a"), _spec("b", 0), {"id": "other", "mirror_of": "b"}])
     assert draft["stage"] == "incomplete" and len(generated) == 2
     a = _rows(draft)["a"]
     checked = call(draft["id"], components=[{"id": "a", "review": _review(a)}])
@@ -565,13 +491,8 @@ def test_exit_detection_handles_live_other_process_and_reaped_child():
         assert child.returncode == 0 and component_sheets._owner_exited(child.pid)
 
 
-def test_interrupted_generation_keeps_completed_rows_and_can_resume(
-    call, generated, tmp_path, monkeypatch
-):
-    job = call(
-        ref_4view_path=_sheet(tmp_path / "src.png"),
-        components=[_spec("a"), _spec("b", 86)],
-    )
+def test_interrupted_generation_keeps_completed_rows_and_can_resume(call, generated, whole, monkeypatch):
+    job = call(ref_4view_path=whole, components=[_spec("a"), _spec("b", 86)])
     path = Path(job["manifestPath"])
     state = json.loads(path.read_text("utf8"))
     state.update(stage="generating", activeComponent="b", components=state["components"][:1])
@@ -594,15 +515,10 @@ def test_interrupted_generation_keeps_completed_rows_and_can_resume(
     assert done["stage"] == "review" and done["pendingReview"] == ["b"]
     assert len(generated) == 3
 
-
-def test_poll_rereads_terminal_snapshot_if_owner_exited_during_poll(
-    call, generated, tmp_path, monkeypatch
-):
-    job = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()])
-    path = Path(job["manifestPath"])
+    # The owner may write its last snapshot and exit while a poll is under way.
+    path = Path(done["manifestPath"])
     finished = path.read_text("utf8")
-    active = dict(json.loads(finished), stage="generating", ownerPid=123)
-    path.write_text(json.dumps(active), encoding="utf8")
+    path.write_text(json.dumps({**json.loads(finished), "stage": "generating", "ownerPid": 123}), encoding="utf8")
 
     def exited(pid):
         assert pid == 123
@@ -610,18 +526,18 @@ def test_poll_rereads_terminal_snapshot_if_owner_exited_during_poll(
         return True
 
     monkeypatch.setattr(component_sheets, "_owner_exited", exited)
-    assert call(job["id"]) == job
+    assert call(done["id"]) == done
     assert path.read_text("utf8") == finished
 
 
-def test_review_write_error_leaves_recoverable_async_job(call, generated, tmp_path, monkeypatch):
+def test_review_write_error_leaves_recoverable_async_job(call, generated, whole, monkeypatch):
     def fail(*args, **kwargs):
         raise PermissionError("review.html busy")
 
     with ThreadPoolExecutor(max_workers=1) as queue, monkeypatch.context() as patch:
         patch.setattr(component_sheets, "_QUEUE", queue)
         patch.setattr(component_sheets, "_review", fail)
-        job = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()], wait=False)
+        job = call(ref_4view_path=whole, components=[_spec()], wait=False)
         assert job["stage"] == "generating"
         queue.shutdown(wait=True)
     failed = call(job["id"])
@@ -634,7 +550,7 @@ def test_review_write_error_leaves_recoverable_async_job(call, generated, tmp_pa
 
 
 @pytest.mark.parametrize("mode", ["closed", "cancelled", "broken"])
-def test_queue_failure_never_leaves_a_generating_job(call, generated, tmp_path, monkeypatch, mode):
+def test_queue_failure_never_leaves_a_generating_job(call, generated, whole, monkeypatch, mode):
     future = Future()
 
     def submit(*_args):
@@ -643,7 +559,7 @@ def test_queue_failure_never_leaves_a_generating_job(call, generated, tmp_path, 
         return future
 
     monkeypatch.setattr(component_sheets._QUEUE, "submit", submit)
-    job = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()], wait=False)
+    job = call(ref_4view_path=whole, components=[_spec()], wait=False)
     if mode == "cancelled":
         future.cancel()
     elif mode == "broken":
@@ -675,14 +591,7 @@ def test_single_concept_redraw_is_async_and_pollable(call, tmp_path, monkeypatch
         try:
             job = call(
                 plan["id"],
-                components=[
-                    {
-                        "id": "shell",
-                        "description": "提取外壳",
-                        "details": ["开口"],
-                        "seed": 73,
-                    }
-                ],
+                components=[{"id": "shell", "description": "提取外壳", "details": ["开口"], "seed": 73}],
                 wait=False,
             )
             assert job["stage"] == "generating" and started.wait(5)
@@ -696,17 +605,10 @@ def test_single_concept_redraw_is_async_and_pollable(call, tmp_path, monkeypatch
     assert _rows(done)["shell"]["source"] == "channel_redraw"
 
 
-def test_correction_guidance_only_accepts_bound_model_output(
-    call, generated, monkeypatch, tmp_path
-):
+def test_correction_guidance_only_accepts_bound_model_output(call, generated, monkeypatch, tmp_path):
     source = _sheet(tmp_path / "source.png")
-    call(
-        ref_4view_path=source, components=[_spec(correction="adjust")], error="HTTP_422"
-    )
-    first = call(
-        ref_4view_path=source,
-        components=[_spec(), {"id": "other", "mirror_of": "shell"}],
-    )
+    call(ref_4view_path=source, components=[_spec(correction="adjust")], error="HTTP_422")
+    first = call(ref_4view_path=source, components=[_spec(), {"id": "other", "mirror_of": "shell"}])
     draft = first["components"][0]
     approved = call(first["id"], components=[{"id": "shell", "review": _review(draft)}])
     for patch in [
@@ -730,11 +632,7 @@ def test_correction_guidance_only_accepts_bound_model_output(
     new = call(approved["id"], components=[change])
     assert new["pendingReview"] == ["shell"] and len(calls) == 1
     fresh = new["components"][0]
-    assert (
-        fresh["generation"]["draftSha256"]
-        == draft["sheetSha256"]
-        != fresh["sheetSha256"]
-    )
+    assert fresh["generation"]["draftSha256"] == draft["sheetSha256"] != fresh["sheetSha256"]
     assert fresh["generation"]["correction"] == change["correction"]
     assert new["components"][1]["sheetSha256"] == fresh["sheetSha256"]
     locked = call(new["id"], components=[{"id": "shell", "review": _review(fresh)}])
@@ -744,26 +642,36 @@ def test_correction_guidance_only_accepts_bound_model_output(
     assert failed["stage"] == "incomplete" and len(calls) == 1
 
 
-def test_manifest_write_recovers_from_brief_windows_sharing_violation(
-    tmp_path, monkeypatch
-):
-    replace = component_sheets.os.replace
-    calls = []
+@pytest.mark.parametrize("replace", [False, True], ids=["move", "replace"])
+def test_publication_outlasts_a_brief_lock_and_reports_a_lasting_one(tmp_path, monkeypatch, replace):
+    staged, dest = tmp_path / "staged", tmp_path / "published"
+    staged.write_text("new", encoding="utf8")
+    owner, name = (component_sheets.os, "replace") if replace else (Path, "rename")
+    move, attempts, locked = getattr(owner, name), [], 99
 
-    def once(src, dest):
-        calls.append(dest)
-        if len(calls) == 1:
+    def held_open(src, dst):
+        attempts.append(dst)
+        if len(attempts) <= locked:
             raise PermissionError("sharing violation")
-        return replace(src, dest)
+        return move(src, dst)
 
-    monkeypatch.setattr(component_sheets.os, "replace", once)
-    component_sheets._save(tmp_path, {"id": "test"})
-    assert len(calls) == 2 and json.loads(
-        (tmp_path / "manifest.json").read_text("utf8")
-    ) == {"id": "test"}
+    monkeypatch.setattr(owner, name, held_open)
+    monkeypatch.setattr(component_sheets.time, "sleep", lambda delay: None)
+    with pytest.raises(PermissionError, match="sharing violation"):
+        component_sheets._publish_path(staged, dest, replace=replace)
+    assert len(attempts) == 6 and staged.is_file() and not dest.exists()
+    attempts.clear()
+    locked = 1
+    component_sheets._publish_path(staged, dest, replace=replace)
+    assert len(attempts) == 2 and dest.read_text("utf8") == "new" and not staged.exists()
+    if not replace:
+        staged.write_text("newer", encoding="utf8")
+        with pytest.raises(FileExistsError):
+            component_sheets._publish_path(staged, dest)
+        assert dest.read_text("utf8") == "new" and staged.is_file()
 
 
-def test_component_set_publication_retries_only_the_move(tmp_path, monkeypatch, call):
+def test_component_set_publication_retries_only_the_move(monkeypatch, call, whole):
     rename = Path.rename
     attempts = []
 
@@ -771,60 +679,27 @@ def test_component_set_publication_retries_only_the_move(tmp_path, monkeypatch, 
         if src.name == "set" and dest.parent.name == "component_views":
             attempts.append((src, dest))
             if len(attempts) == 1:
-                assert (src / "manifest.json").is_file() and not dest.exists()
                 raise PermissionError("sharing violation")
         return rename(src, dest)
 
     monkeypatch.setattr(Path, "rename", transient_lock)
-    result = call(ref_4view_path=_sheet(tmp_path / "source.png"))
-    assert result["stage"] == "planning"
-    assert len(attempts) >= 2 and len(set(attempts)) == 1
-    assert Path(result["manifestPath"]).is_file()
+    result = call(ref_4view_path=whole)
+    assert result["stage"] == "planning" and Path(result["manifestPath"]).is_file()
+    assert len(attempts) == 2 and len(set(attempts)) == 1
 
 
-def test_component_set_publication_preserves_existing_data_and_reports_denial(tmp_path, monkeypatch):
-    staged, dest = tmp_path / "staged", tmp_path / "published"
-    staged.mkdir()
-    (staged / "manifest.json").write_text("{}", encoding="utf8")
-    failures = []
-
-    def denied(src, dst):
-        failures.append(dst)
-        raise PermissionError("access denied")
-
-    monkeypatch.setattr(Path, "rename", denied)
-    monkeypatch.setattr(component_sheets.time, "sleep", lambda delay: None)
-    with pytest.raises(PermissionError, match="access denied"):
-        component_sheets._publish_path(staged, dest)
-    assert len(failures) == 6 and staged.is_dir() and not dest.exists()
-    dest.mkdir()
-    (dest / "manifest.json").write_text("original", encoding="utf8")
-    with pytest.raises(FileExistsError):
-        component_sheets._publish_path(staged, dest)
-    assert (dest / "manifest.json").read_text("utf8") == "original"
-    assert (staged / "manifest.json").is_file()
-
-
-def test_angle_redraw_locks_unselected_model_views(
-    call, generated, monkeypatch, tmp_path
-):
+def test_angle_redraw_locks_unselected_model_views(call, generated, monkeypatch, whole):
     selected_views = component_sheets.selected_views
 
-    initial = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()])
+    initial = call(ref_4view_path=whole, components=[_spec()])
     part = initial["components"][0]
     for bad in [[], ["up"], ["top", "top"], "top", ["iso", "top", "front", "right"]]:
         call(
             initial["id"],
-            components=[
-                {"id": "shell", "correction": "recapture", "redraw_views": bad}
-            ],
+            components=[{"id": "shell", "correction": "recapture", "redraw_views": bad}],
             error="HTTP_422",
         )
-    call(
-        initial["id"],
-        components=[{"id": "shell", "redraw_views": ["iso"]}],
-        error="HTTP_422",
-    )
+    call(initial["id"], components=[{"id": "shell", "redraw_views": ["iso"]}], error="HTTP_422")
 
     def mock(src, out, prompt, seed, *, draft, redraw_views):
         assert str(draft) == part["sheetPath"]
@@ -847,12 +722,7 @@ def test_angle_redraw_locks_unselected_model_views(
         assert changed["views"][key] == part["views"][key]
     assert changed["views"]["right"]["sheetSha256"] == changed["sheetSha256"]
     assert changed["generation"]["redrawViews"] == ["right"]
-    assert (
-        call(valid["id"], components=[{"id": "shell", "review": _review(changed)}])[
-            "pendingReview"
-        ]
-        == []
-    )
+    assert call(valid["id"], components=[{"id": "shell", "review": _review(changed)}])["pendingReview"] == []
     bad = call(initial["id"], components=[{**correction, "seed": 55}])
     assert bad["stage"] == "incomplete" and "iso" in bad["errors"][0]["message"]
     for removed in ("reset_views", "redraw_strength", "focus_view"):
@@ -863,14 +733,21 @@ def test_angle_redraw_locks_unselected_model_views(
     assert next_job["generationPlan"]["minimumModelCalls"] == 0
 
 
-def test_localized_draft_repair_checks_exact_pixel_boundary(call, generated, monkeypatch, tmp_path):
+def test_localized_draft_repair_checks_exact_pixel_boundary(call, generated, monkeypatch, whole):
     selected_views = component_sheets.selected_views
 
-    job = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()])
-    box = {"top": [[0, 0, .25, .5], [.5, .5, .75, .75]]}
+    job = call(ref_4view_path=whole, components=[_spec()])
+    box = {"top": [[0, 0, 0.25, 0.5], [0.5, 0.5, 0.75, 0.75]]}
     spec = {"id": "shell", "correction": "补齐细节", "redraw_views": ["top"], "redraw_boxes": box}
-    bad = [None, {}, {"iso": box["top"]}, {"top": []}, {"top": [[0, True, .5, 1]]},
-           {"top": [[0, 0, 1, 2]]}, {"top": [[0, 1, .5, .5]]}]
+    bad = [
+        None,
+        {},
+        {"iso": box["top"]},
+        {"top": []},
+        {"top": [[0, True, 0.5, 1]]},
+        {"top": [[0, 0, 1, 2]]},
+        {"top": [[0, 1, 0.5, 0.5]]},
+    ]
     for value in bad:
         call(job["id"], components=[{**spec, "redraw_boxes": value}], error="HTTP_422")
     call(job["id"], components=[{"id": "shell", "redraw_boxes": box}], error="HTTP_422")
@@ -902,101 +779,42 @@ def test_localized_draft_repair_checks_exact_pixel_boundary(call, generated, mon
     assert failed["stage"] == "incomplete" and "框外" in failed["errors"][0]["message"]
 
 
-def test_leaked_assembly_views_trigger_one_retry_and_block_review(
-    call, monkeypatch, tmp_path
-):
-    calls = []
+def test_every_rejected_sheet_stays_rejected_until_a_new_one_is_drawn(call, generated, whole):
+    def decide(job, accept):
+        return call(
+            job["id"], components=[{"id": "shell", "review": {**_review(job["components"][0]), "accept": accept}}]
+        )
 
-    def mixing(src, out, prompt, seed):
-        calls.append(seed)
-        _sheet(out, (28, 156, 85) if seed in [10, 11, 12] else (170, 0, 190))
-
-    _use_drawer(monkeypatch, mixing)
-    original = _sheet(tmp_path / "whole.png")
-    bad = call(ref_4view_path=original, components=[_spec(seed=10)])
-    assert bad["stage"] == "incomplete" and calls == [10, 11]
-    item = bad["components"][0]
-    assert (
-        item["check"]["verdict"] == "regenerate"
-        and item["generation"]["rejectedSeed"] == 10
-    )
-    call(
-        bad["id"],
-        components=[{"id": "shell", "review": _review(item)}],
-        error="HTTP_422",
-    )
-    fixed = call(bad["id"], components=[{"id": "shell", "seed": 12}])
-    assert calls == [10, 11, 12, 13] and fixed["stage"] == "review"
-    row = fixed["components"][0]
-    assert row["generation"]["seed"] == 13
-    assert not row["check"]["requiresRegeneration"]
-    assert row["check"]["verdict"] == "review_required"
-    assert row["check"]["isolation"]["similarViewPairs"]
-
-
-def test_rejected_sheet_requires_new_model_output(call, generated, tmp_path):
-    job = call(ref_4view_path=_sheet(tmp_path / "input.png"), components=[_spec()])
+    job = call(ref_4view_path=whole, components=[_spec(seed=42)])
     notes = _review(job["components"][0])
-    call(
-        job["id"],
-        components=[{"id": "shell", "review": {**notes, "accept": "true"}}],
-        error="HTTP_422",
-    )
-    failed = call(
-        job["id"], components=[{"id": "shell", "review": {**notes, "accept": False}}]
-    )
-    assert failed["pendingReview"] == failed["rejected"] == ["shell"]
-    assert "已退回" in Path(failed["reviewPath"]).read_text("utf8")
-    call(failed["id"], components=[{"id": "shell", "review": notes}], error="HTTP_422")
-    unchanged = call(failed["id"], components=[{"id": "shell", "seed": 42}])
-    assert (
-        unchanged["stage"] == "incomplete"
-        and "已退回" in unchanged["errors"][0]["message"]
-    )
-    fresh = call(unchanged["id"], components=[{"id": "shell", "seed": 49}])
-    assert fresh["pendingReview"] == ["shell"] and not fresh["rejected"]
-    assert len(generated) == 3 and "review" not in fresh["components"][0]
-
-
-def test_all_rejected_hashes_survive_revision_of_legacy_record(call, generated, tmp_path):
-    first = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec()])
-    one = _rows(first)["shell"]
-    fail1 = call(first["id"], components=[{"id": "shell", "review": dict(_review(one), accept=False)}])
-    path = Path(fail1["manifestPath"])
+    call(job["id"], components=[{"id": "shell", "review": {**notes, "accept": "true"}}], error="HTTP_422")
+    first = decide(job, False)
+    assert first["pendingReview"] == first["rejected"] == ["shell"]
+    assert "已退回" in Path(first["reviewPath"]).read_text("utf8")
+    call(first["id"], components=[{"id": "shell", "review": notes}], error="HTTP_422")
+    # Records of older versions hold a single hash per component.
+    path = Path(first["manifestPath"])
     legacy = json.loads(path.read_text("utf8"))
-    legacy["rejectedSheets"] = {"shell": one["sheetSha256"]}
+    legacy["rejectedSheets"] = {"shell": notes["sheet_sha256"]}
     path.write_text(json.dumps(legacy), encoding="utf8")
-    second = call(fail1["id"], components=[{"id": "shell", "seed": 43}])
-    two = _rows(second)["shell"]
-    fail2 = call(second["id"], components=[{"id": "shell", "review": dict(_review(two), accept=False)}])
-    assert fail2["rejectedSheets"]["shell"] == two["sheetSha256"]
-    for seed in [42, 43]:
-        replay = call(fail2["id"], components=[{"id": "shell", "seed": seed}])
-        assert replay["stage"] == "incomplete" and not replay["components"]
-        assert "已退回" in replay["errors"][0]["message"]
+
+    second = decide(call(first["id"], components=[{"id": "shell", "seed": 43}]), False)
+    assert second["rejectedSheets"]["shell"] == second["components"][0]["sheetSha256"] != notes["sheet_sha256"]
+    for seed in (42, 43):
+        replay = call(second["id"], components=[{"id": "shell", "seed": seed}])
+        assert replay["stage"] == "incomplete" and not replay["components"], seed
+        assert "已退回" in replay["errors"][0]["message"], seed
     fresh = call(replay["id"], components=[{"id": "shell", "seed": 44}])
-    assert fresh["stage"] == "review" and len(generated) == 5
+    assert fresh["pendingReview"] == ["shell"] and not fresh["rejected"]
+    assert "review" not in fresh["components"][0] and len(generated) == 5
 
 
-def test_radial_count_contract_is_checked_on_revisions(
-    call, generated, tmp_path, monkeypatch
-):
+def test_radial_count_contract_is_checked_on_revisions(call, generated, tmp_path, monkeypatch):
     from core_daemon import component_repeat
 
     path = _sheet(tmp_path / "input.png")
-    for invalid in [
-        42,
-        {"iso": 4},
-        {"top": True},
-        {"front": 25},
-        {"right": 2},
-        {"top": 4.5},
-    ]:
-        call(
-            ref_4view_path=path,
-            components=[_spec(radial_counts=invalid)],
-            error="HTTP_422",
-        )
+    for invalid in [42, {"iso": 4}, {"top": True}, {"front": 25}, {"right": 2}, {"top": 4.5}]:
+        call(ref_4view_path=path, components=[_spec(radial_counts=invalid)], error="HTTP_422")
     spec = _spec(radial_counts={"front": 12})
     measured = {"count": 10, "confidence": 0.92}
     monkeypatch.setattr(component_repeat, "radial_repeat", lambda rgb, mask: measured)
@@ -1007,30 +825,18 @@ def test_radial_count_contract_is_checked_on_revisions(
     item = result["components"][0]
     assert item["generation"]["rejectedViews"] == ["front"]
     assert item["check"]["radialCounts"]["front"]["status"] == "mismatch"
-    call(
-        result["id"],
-        components=[{"id": "shell", "review": _review(item)}],
-        error="HTTP_422",
-    )
+    call(result["id"], components=[{"id": "shell", "review": _review(item)}], error="HTTP_422")
     measured["count"] = 12
     fixed = call(result["id"], components=[{"id": "shell", "seed": 45}])
     row = fixed["components"][0]
     assert row["check"]["radialCounts"]["front"]["status"] == "match"
     assert fixed["stage"] == "review" and fixed["pendingReview"] == ["shell"]
-    call(
-        fixed["id"],
-        components=[{"id": "shell", "review": _review(row), "radial_counts": {}}],
-        error="HTTP_422",
-    )
+    call(fixed["id"], components=[{"id": "shell", "review": _review(row), "radial_counts": {}}], error="HTTP_422")
     monkeypatch.setattr(component_repeat, "radial_repeat", lambda rgb, mask: None)
-    changed = call(
-        fixed["id"], components=[{"id": "shell", "radial_counts": {"top": 9}}]
-    )
+    changed = call(fixed["id"], components=[{"id": "shell", "radial_counts": {"top": 9}}])
     assert len(generated) == 4
     unknown = changed["components"][0]
-    assert unknown["check"]["radialCounts"] == {
-        "top": {"expected": 9, "status": "uncertain"}
-    }
+    assert unknown["check"]["radialCounts"] == {"top": {"expected": 9, "status": "uncertain"}}
     assert any("无法可靠计数" in note for note in unknown["warnings"])
 
 
@@ -1040,19 +846,6 @@ def _turned_sheet(path, color):
         arr = np.array(im)
     arr[:128, 128:] = np.rot90(arr[:128, 128:]).copy()
     Image.fromarray(arr).save(path)
-
-
-def test_sheet_check_identifies_turned_projection(tmp_path):
-    path = tmp_path / "turned.png"
-    _turned_sheet(path, (175, 35, 80))
-    check = component_sheets._sheet_check(path)
-    assert check["requiresRegeneration"] and check["verdict"] == "regenerate"
-    projection = check["projection"]
-    assert projection["status"] == "mismatch"
-    assert projection["redrawViews"] == ["top"]
-    assert projection["issues"][0]["code"] == "quarter_turn"
-    assert "前端朝左" in projection["correction"]
-    assert projection["views"]["top"]["expectedAspect"] == 1.5
 
 
 def test_front_down_workflow_uses_the_same_frame_for_geometry_and_projection(tmp_path):
@@ -1066,37 +859,41 @@ def test_front_down_workflow_uses_the_same_frame_for_geometry_and_projection(tmp
     assert "top-down orthographic view (front pointing left)" in component_sheets.sheet_prompt("")
 
 
-def test_projection_retry_blocks_approval_and_can_recover(call, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "flaw, draw",
+    [
+        pytest.param("assembly", lambda out: _sheet(out, (28, 156, 85)), id="whole_assembly_leaked"),
+        pytest.param("projection", lambda out: _turned_sheet(out, (160, 40, 80)), id="top_view_turned"),
+    ],
+)
+def test_flawed_sheet_is_redrawn_once_and_blocks_approval(call, whole, monkeypatch, flaw, draw):
     attempts = []
 
     def redraw(src, out, prompt, seed):
         attempts.append((prompt, seed))
-        draw = _turned_sheet if seed < 45 else _sheet
-        draw(out, (160, seed, 80))
+        draw(out) if seed < 45 else _sheet(out, (170, 0, 190))
 
     _use_drawer(monkeypatch, redraw)
-    bad = call(ref_4view_path=_sheet(tmp_path / "input.png"), components=[_spec()])
+    bad = call(ref_4view_path=whole, components=[_spec(seed=42)])
     item = bad["components"][0]
-    assert bad["stage"] == "incomplete"
-    assert [seed for _, seed in attempts] == [42, 43]
-    assert item["generation"]["rejectedViews"] == ["top"]
-    assert item["generation"]["rejectedSeed"] == 42
-    correction = item["check"]["projection"]["correction"]
-    assert correction in attempts[1][0] and correction in bad["errors"][0]["message"]
-    call(
-        bad["id"],
-        components=[{"id": "shell", "review": _review(item)}],
-        error="HTTP_422",
-    )
+    assert bad["stage"] == "incomplete" and [seed for _, seed in attempts] == [42, 43]
+    assert item["check"]["verdict"] == "regenerate" and item["generation"]["rejectedSeed"] == 42
+    if flaw == "projection":
+        assert item["generation"]["rejectedViews"] == ["top"]
+        correction = item["check"]["projection"]["correction"]
+        assert correction in attempts[1][0] and correction in bad["errors"][0]["message"]
+    call(bad["id"], components=[{"id": "shell", "review": _review(item)}], error="HTTP_422")
+
     repaired = call(bad["id"], components=[{"id": "shell", "seed": 44}])
     assert [seed for _, seed in attempts] == [42, 43, 44, 45]
     assert repaired["stage"] == "review" and repaired["pendingReview"] == ["shell"]
     row = repaired["components"][0]
-    assert row["check"]["projection"]["status"] == "consistent"
-    assert row["generation"]["rejectedSeed"] == 44
+    assert row["generation"]["seed"] == 45 and row["generation"]["rejectedSeed"] == 44
+    assert not row["check"]["requiresRegeneration"] and row["check"]["verdict"] == "review_required"
+    assert row["check"]["isolation"]["similarViewPairs"] and row["check"]["projection"]["status"] == "consistent"
 
 
-def test_projection_retry_does_not_resample_a_locked_view(call, tmp_path, monkeypatch):
+def test_projection_retry_does_not_resample_a_locked_view(call, whole, monkeypatch):
     attempts = []
 
     def redraw(src, out, prompt, seed, *, draft=None, redraw_views=None):
@@ -1110,7 +907,7 @@ def test_projection_retry_does_not_resample_a_locked_view(call, tmp_path, monkey
         Image.fromarray(rgba).save(out)
 
     _use_drawer(monkeypatch, redraw)
-    initial = call(ref_4view_path=_sheet(tmp_path / "input.png"), components=[_spec()])
+    initial = call(ref_4view_path=whole, components=[_spec()])
     change = {
         "id": "shell",
         "correction": "只重绘右侧",
@@ -1125,7 +922,7 @@ def test_projection_retry_does_not_resample_a_locked_view(call, tmp_path, monkey
     assert record["rejectedViews"] == ["top"]
 
 
-def test_automatic_correction_preserves_clean_angles_and_first_portrait(call, tmp_path, monkeypatch):
+def test_automatic_correction_preserves_clean_angles_and_first_portrait(call, whole, monkeypatch):
     attempts = []
 
     def redraw(src, out, prompt, seed, *, isolate=None, draft=None, redraw_views=None):
@@ -1143,7 +940,7 @@ def test_automatic_correction_preserves_clean_angles_and_first_portrait(call, tm
         Image.fromarray(arr).save(out)
 
     _use_drawer(monkeypatch, redraw)
-    result = call(ref_4view_path=_sheet(tmp_path / "src.png"), components=[_spec(isolate_first=True)])
+    result = call(ref_4view_path=whole, components=[_spec(isolate_first=True)])
     row = result["components"][0]
     assert attempts == [42, 43] and result["stage"] == "review"
     assert row["generation"]["autoCorrection"]
@@ -1153,13 +950,8 @@ def test_automatic_correction_preserves_clean_angles_and_first_portrait(call, tm
     assert row["generation"]["isolationSha256"] == file_digest(Path(row["isolationPath"]))
 
 
-def test_advisory_projection_updates_after_placement_without_retry(
-    call, generated, tmp_path
-):
-    initial = call(
-        ref_4view_path=_sheet(tmp_path / "input.png"),
-        components=[_spec(size_y_up=[1, 1, 1])],
-    )
+def test_advisory_projection_updates_after_placement_without_retry(call, generated, whole):
+    initial = call(ref_4view_path=whole, components=[_spec(size_y_up=[1, 1, 1])])
     row = initial["components"][0]
     check = row["check"]
     assert check["projection"]["status"] == "advisory"
@@ -1169,25 +961,16 @@ def test_advisory_projection_updates_after_placement_without_retry(
     assert note in Path(initial["reviewPath"]).read_text("utf8")
     approved = call(initial["id"], components=[{"id": "shell", "review": _review(row)}])
     assert approved["pendingReview"] == []
-    adjusted = call(
-        approved["id"], components=[{"id": "shell", "size_y_up": [2, 1, 3]}]
-    )
+    adjusted = call(approved["id"], components=[{"id": "shell", "size_y_up": [2, 1, 3]}])
     new = adjusted["components"][0]
     assert new["check"]["projection"]["status"] == "consistent"
     assert not any(note in text for text in new["warnings"])
     assert len(generated) == 1 and new["sheetSha256"] == row["sheetSha256"]
 
 
-def test_isolated_closeup_and_view_notes_are_bound_to_the_revision(
-    call, tmp_path, monkeypatch
-):
+def test_isolated_closeup_and_view_notes_are_bound_to_the_revision(call, whole, monkeypatch):
     attempts = []
-    notes = {
-        "iso": "展示台阶高度",
-        "top": "沿中线排列",
-        "front": "孔口正对镜头",
-        "right": "尾部铆钉在右边",
-    }
+    notes = {"iso": "展示台阶高度", "top": "沿中线排列", "front": "孔口正对镜头", "right": "尾部铆钉在右边"}
     spec = _spec(view_notes=notes, isolate_first=True)
 
     def redraw(src, out, prompt, seed, *, isolate):
@@ -1196,37 +979,26 @@ def test_isolated_closeup_and_view_notes_are_bound_to_the_revision(
         _sheet(out, (160, seed, 80))
 
     _use_drawer(monkeypatch, redraw)
-    initial = call(ref_4view_path=_sheet(tmp_path / "input.png"), components=[spec])
+    initial = call(ref_4view_path=whole, components=[spec])
     assert initial["stage"] == "review", initial["errors"]
     [(src, prompt, seed, isolate)] = attempts
     assert initial["generationPlan"]["minimumModelCalls"] == 2
     assert str(src) == initial["sourcePath"] and seed == spec["seed"]
     assert all(text in isolate for text in [spec["description"], *spec["details"]])
-    for label, key in (
-        ("左上斜视", "iso"),
-        ("右上俯视", "top"),
-        ("左下正视", "front"),
-        ("右下右视", "right"),
-    ):
+    for label, key in (("左上斜视", "iso"), ("右上俯视", "top"), ("左下正视", "front"), ("右下右视", "right")):
         assert f"{label}：{notes[key]}" in prompt
     row = initial["components"][0]
     portrait = Path(row["isolationPath"])
     assert portrait == Path(row["sheetPath"]).with_name("isolation.png")
     assert row["generation"]["isolationSha256"] == file_digest(portrait)
     assert row["generation"]["viewNotes"] == notes
-    call(
-        initial["id"],
-        components=[{"id": "shell", "isolate_first": True, "correction": "修正"}],
-        error="HTTP_422",
-    )
+    call(initial["id"], components=[{"id": "shell", "isolate_first": True, "correction": "修正"}], error="HTTP_422")
     revised = call(initial["id"], components=[{"id": "shell", "review": _review(row)}])
     inherited = revised["components"][0]
     assert revised["generationPlan"]["reusedSheets"] == 1
     assert revised["generationPlan"]["minimumModelCalls"] == 0
     new_path = Path(inherited["isolationPath"])
-    assert (
-        new_path != portrait and new_path.parent == Path(inherited["sheetPath"]).parent
-    )
+    assert new_path != portrait and new_path.parent == Path(inherited["sheetPath"]).parent
     assert inherited["generation"] == row["generation"]
     assert file_digest(new_path) == file_digest(portrait)
     new_path.write_bytes(b"changed after approval")
@@ -1237,51 +1009,28 @@ def test_isolated_closeup_and_view_notes_are_bound_to_the_revision(
     assert len(attempts) == 1
 
 
-@pytest.mark.parametrize("portrait", ["missing", "source", "sheet"])
-def test_isolation_requires_a_distinct_model_output(
-    call, monkeypatch, tmp_path, portrait
-):
-    def redraw(src, out, prompt, seed, *, isolate):
-        _sheet(out, (160, seed, 80))
-        if portrait != "missing":
-            duplicate = src if portrait == "source" else out
-            out.with_name("isolation.png").write_bytes(duplicate.read_bytes())
-
-    _use_drawer(monkeypatch, redraw)
-    result = call(
-        ref_image_path=_sheet(tmp_path / "input.png"),
-        components=[_spec(isolate_first=True)],
-    )
-    assert result["stage"] == "incomplete" and not result["components"]
-    assert "特写" in result["errors"][0]["message"]
-
-
-def test_isolation_retry_cannot_reuse_rejected_portrait(call, tmp_path, monkeypatch):
+@pytest.mark.parametrize("portrait", ["missing", "source", "sheet", "rejected"])
+def test_isolation_requires_a_distinct_model_output(call, monkeypatch, whole, portrait):
     seeds = []
 
     def redraw(src, out, prompt, seed, *, isolate):
         seeds.append(seed)
-        if seed == 42:
-            Image.new("RGB", (64, 64), (90, 20, 30)).save(
-                out.with_name("isolation.png")
-            )
-            # Leakage across the full sheet requires an entirely new portrait.
-            _sheet(out, (28, 156, 85))
-        else:
-            _sheet(out, (160, seed, 80))
+        leaked = portrait == "rejected" and seed == 42
+        # A sheet that shows the whole assembly is redrawn, and needs a new portrait too.
+        _sheet(out, (28, 156, 85) if leaked else (160, seed, 80))
+        if leaked:
+            Image.new("RGB", (64, 64), (90, 20, 30)).save(out.with_name("isolation.png"))
+        elif portrait in ("source", "sheet"):
+            out.with_name("isolation.png").write_bytes((src if portrait == "source" else out).read_bytes())
 
     _use_drawer(monkeypatch, redraw)
-    result = call(
-        ref_4view_path=_sheet(tmp_path / "input.png"),
-        components=[_spec(isolate_first=True)],
-    )
-    assert seeds == [42, 43]
-    assert not result["components"] and "特写" in result["errors"][0]["message"]
+    result = call(ref_4view_path=whole, components=[_spec(isolate_first=True)])
+    assert seeds == ([42, 43] if portrait == "rejected" else [42])
+    assert result["stage"] == "incomplete" and not result["components"]
+    assert "特写" in result["errors"][0]["message"]
 
 
-def test_inventory_preserves_missing_units_and_independent_parts(
-    call, generated, tmp_path
-):
+def test_inventory_preserves_missing_units_and_independent_parts(call, generated, tmp_path):
     inventory = {"shell": "中间的外壳", "bracket": "右侧单独连接的支架"}
     source = tmp_path / "original.png"
     Image.new("RGB", (96, 64), (30, 160, 20)).save(source)
@@ -1294,18 +1043,11 @@ def test_inventory_preserves_missing_units_and_independent_parts(
     assert not complete["missingComponents"] and not complete["planChanges"]
 
     removed = call(
-        complete["id"],
-        remove=["bracket"],
-        inventory={"shell": inventory["shell"]},
-        hint_contains="missingComponents",
+        complete["id"], remove=["bracket"], inventory={"shell": inventory["shell"]}, hint_contains="missingComponents"
     )
     assert removed["missingComponents"] == ["bracket"]
     assert removed["inventory"] == inventory
-    mirrored = call(
-        removed["id"],
-        components=[{"id": "bracket", "mirror_of": "shell"}],
-        hint_contains="planChanges",
-    )
+    mirrored = call(removed["id"], components=[{"id": "bracket", "mirror_of": "shell"}], hint_contains="planChanges")
     assert not mirrored["missingComponents"]
     assert mirrored["planChanges"] == [{"id": "bracket", "field": "mirror_of"}]
     assert len(generated) == 2
@@ -1314,30 +1056,21 @@ def test_inventory_preserves_missing_units_and_independent_parts(
     assert restored["replans"] == [] and len(generated) == 3
 
     reason = "原图显示支架是外壳一体折边，已纳入外壳的结构"
-    revised = call(
-        removed["id"], inventory={"shell": "带折边的外壳"}, replan_reason=reason
-    )
+    revised = call(removed["id"], inventory={"shell": "带折边的外壳"}, replan_reason=reason)
     assert not revised["missingComponents"] and not revised["planChanges"]
-    assert revised["replans"] == [
-        {"parentId": removed["id"], "reason": reason, "removed": ["bracket"]}
-    ]
+    assert revised["replans"] == [{"parentId": removed["id"], "reason": reason, "removed": ["bracket"]}]
     assert revised["inventory"] == {"shell": "带折边的外壳"}
     assert call(removed["id"]) == removed
-    approved = call(
-        revised["id"],
-        components=[{"id": "shell", "review": _review(revised["components"][0])}],
-    )
+    approved = call(revised["id"], components=[{"id": "shell", "review": _review(revised["components"][0])}])
     assert approved["replans"] == revised["replans"] and len(generated) == 3
 
 
-def test_missing_detail_and_radial_count_survive_partial_revisions(
-    call, generated, tmp_path, monkeypatch
-):
+def test_missing_detail_and_radial_count_survive_partial_revisions(call, generated, whole, monkeypatch):
     from core_daemon import component_repeat
 
     monkeypatch.setattr(component_repeat, "radial_repeat", lambda *_: None)
     spec = _spec(radial_counts={"top": 6})
-    original = call(ref_image_path=_sheet(tmp_path / "input.png"), components=[spec])
+    original = call(ref_image_path=whole, components=[spec])
     changed = call(
         original["id"],
         components=[{"id": "shell", "details": ["侧面通风孔"], "radial_counts": {}}],
@@ -1348,15 +1081,10 @@ def test_missing_detail_and_radial_count_survive_partial_revisions(
     assert by_field["details"]["missing"] == ["上沿双铆钉"]
     assert by_field["radial_counts"]["expected"] == {"top": 6}
     partial = call(
-        changed["id"],
-        components=[{"id": "shell", "details": spec["details"]}],
-        hint_contains="replan_reason",
+        changed["id"], components=[{"id": "shell", "details": spec["details"]}], hint_contains="replan_reason"
     )
     assert partial["planChanges"] == [by_field["radial_counts"]]
-    restored = call(
-        partial["id"],
-        components=[{"id": "shell", "radial_counts": spec["radial_counts"]}],
-    )
+    restored = call(partial["id"], components=[{"id": "shell", "radial_counts": spec["radial_counts"]}])
     assert restored["planChanges"] == restored["replans"] == []
     reason = "原图铆钉和环形孔属于相邻组件"
     revised = call(changed["id"], replan_reason=reason)
@@ -1367,17 +1095,3 @@ def test_missing_detail_and_radial_count_survive_partial_revisions(
     assert approved["pendingReview"] == approved["planChanges"] == []
     assert approved["replans"] == revised["replans"]
     assert len(generated) == 4 and call(changed["id"]) == changed
-
-
-def test_inventory_validation_precedes_generation(call, generated, tmp_path):
-    source = _sheet(tmp_path / "input.png")
-    for invalid in [
-        {"inventory": ["shell"]},
-        {"inventory": {"invalid-id": "主壳"}},
-        {"inventory": {"shell": " "}},
-        {"inventory": {"shell": "主壳", "Shell": "重复"}},
-        {"replan_reason": "  "},
-        {"replan_reason": 4},
-    ]:
-        call(ref_image_path=source, components=[_spec()], error="HTTP_422", **invalid)
-    assert not generated

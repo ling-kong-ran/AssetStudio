@@ -1,59 +1,45 @@
 ---
 name: assetstudio-sfx
-description: Use when synthesizing game sound effects by sound class, layering variations, planning auto-foley cues, or importing and mastering WAV audio.
+description: Use when making, changing or importing game sounds, or planning the sounds of a scene.
 ---
 
-# Sound Effects (Sound Classes, Layering, Auto-Foley)
+# Sound workshop
 
-## When to use
-- You need one-shot or looping game audio synthesized cleanly by sound class (no fixed static presets exist).
-- You need an auto-foley cue plan for a scene, round-robin variations (up to 4), or loudness/true-peak mastering on an imported WAV clip.
-- Do **not** use to place audio clips onto a scene timeline — use `scene(action="add_audio")` after synthesizing.
+A sound is a design: layers with a source, a course and a place in time, worked out by a program. The same design, seed and take always give the same sound. A saved entry carries its design, so a later change goes on from there.
 
-## Steps
-1. **Inspect sound classes and engine status**:
-   - `sfx(action="list_classes")` returns all 14 sound classes with valid materials, length bounds, loop flags, and loudness targets.
-   - `sfx(action="status")` shows active synthesis/sample layering sources.
-2. **Synthesize by `sound_class` (preferred) or free-text `prompt`**:
-   ```json
-   sfx(action="synthesize", sound_class="swing", name="Blade_LightSwing", params={"material": "blade", "weight": "light", "variations": 3})
-   ```
-   - `weight`: `"light"`, `"medium"`, or `"heavy"`.
-   - `variations`: `1..4` (returns `data.audio`, `data.variations`, and `data.roundRobin` clip names).
-   - Optional `params.layers` customizes layer balance; optional `params.durationSec` overrides duration within class bounds; optional `params.seed` makes renders reproducible.
-   - Leave `params.source` out unless the user asks for one: with `"recipe"` or `"library"` only that source is used, and `SFX_NO_SOURCE` says why it cannot make the sound.
-3. **Plan auto-foley for a scene**:
-   ```json
-   sfx(action="auto_foley", params={"scene": {"actors": [...], "items": [...]}})
-   ```
-   Inspect returned `clips`: any cue marked `filled: false` has no generated audio yet — synthesize it explicitly with `sfx(action="synthesize")`.
-4. **Import & master external WAVs**:
-   - `sfx(action="import_audio", name="Door_Creak", category="sfx", params={"filePath": "/abs/path/creak.wav"})`.
-   - `sfx(action="master_audio", audio_id="<aud_id>", sound_class="mechanism")` normalizes loudness to the class's LUFS target and true-peak ceiling.
-5. **Manage library & wire to scene**:
-   - Browse with `sfx(action="list_library", sound_class="impact")`, remove with `sfx(action="delete_audio", audio_id="<id>")`.
-   - Attach to Scene Director via `scene(action="add_audio", audio_id="<aud_id>", frame=12)`.
+## A new sound
 
-## Complete worked example
-```json
-// 1. Check classes & synthesize 3 round-robin footsteps on stone
-sfx(action="list_classes")
-sfx(action="synthesize", sound_class="footstep", name="Knight_StoneStep", params={"material": "stone", "weight": "heavy", "variations": 3, "seed": 101})
-// -> returns {audio: {id: "aud_..."}, variations: [...], roundRobin: ["footstep_stone_01", ...]}
+1. Read `assetstudio-sfx/design`. `sfx(action="contract")` returns the format and `clips`: the sounds that come with the app, each usable as the source of a layer.
+2. `sfx(action="render", params={"design": {...}})` stores nothing. It returns `audioPath`, `picturePath`, what was measured (`heard`) and what is wrong (`issues`). Open the picture. Correct the design and render again until nothing is left that you did not mean.
+3. For something that is heard again and again render some takes, `"take": 1` to `"take": 7`; take 0 is the design as written. Another `seed` draws the chance in it anew.
+4. `sfx(action="save", name="...", category="sfx", params={"design": {...}, "takes": [0, 1, 2, 3]})` puts the takes into the library as entries that belong together. `category` is `sfx` for something that happens, `ambient` for a place or a state that goes on, `voice` for a voice.
 
-// 2. Synthesize a matching sword impact
-sfx(action="synthesize", sound_class="impact", name="Blade_MetalParry", params={"material": "metal", "weight": "medium", "variations": 2})
+You cannot hear the result. Say what you could only judge by its picture, and let the person listen.
 
-// 3. Place on scene timeline at frame 18
-scene(action="add_audio", audio_id="aud_...", frame=18, params={"volume": 0.9})
-```
+## A change
 
-## Decisions that go wrong most often
-- **Asking for preset IDs**: AssetStudio SFX has **no presets** — always supply one of the 14 `sound_class` IDs (see `reference-sound-classes`) plus `material` and `weight`, or a descriptive `prompt`.
-- **Ignoring `filled: false` cues from `auto_foley`**: `auto_foley` only fills cues it can classify and synthesize; check every clip in the plan and synthesize unfilled cues explicitly.
-- **Requesting `detail="full"` unnecessarily**: `detail="summary"` strips huge raw waveform float arrays; keep the default `"summary"` to avoid bloating context.
-- **Picking an unsupported material**: a material the class does not list is refused with the allowed ones. Check `reference-sound-classes` first.
+- `sfx(action="get", audio_id="<id>")` returns the `design` and the `clips` of an entry. Change the design, pass both to `render` and `save`. For a recording it is a design that plays it, to which layers, filters and a space can be added. The old entry stays.
+- `clips` names further material for `source.clip`: `params={"design": {...}, "clips": {"door": {"audioId": "<id>"}}}`.
 
-## Stop conditions
-- **Done**: every required clip (and round-robin variation) is synthesized or imported, mastered to its class target, and archived (`audio.id` ready for `scene(action="add_audio")` or `scene(action="compose")`).
-- **Hand back to user**: imported WAV exceeds `MAX_AUDIO_BYTES` (`HTTP_413`), or the user needs to audition subjective sound design choices.
+## The library
+
+- `sfx(action="import", name="...", category="sfx", params={"filePath": "<path>"})` takes a recording in any common audio format.
+- `sfx(action="list")` lists the entries; those with the same `group` were saved together. `rename` takes `audio_id` and `name`.
+- `sfx(action="delete", audio_id="<id>")` removes one for good. `usedBy` in the answer of `get` names the scenes that would lose it: ask before you do.
+- `sfx(action="export", params={"audioIds": ["<id>"], "format": "ogg"})` writes a zip of files named after the entries.
+
+## Into a game
+
+- `sfx(action="export", params={"audioIds": ["<id>", "<id>"], "target": "godot"})`, or `unity` or `unreal`, writes a zip to unpack into a project. The takes that were saved together become one sound of the engine: it plays them in turn, never one twice in a row, and moves pitch and level by up to what `vary` says. `audioIds` says which takes come along. The README in it says how the game plays the sound.
+- With `"projectPath"`, a project the person has chosen in the app, the takes of one sound go straight into it. Sent again, they take the place of the old ones; what refers to the sound keeps it. `"replaces"` puts them in the place of another sound: the `ident` from the receipt of that one.
+- `FILES_CHANGED` names files that someone changed in the project; nothing was written. Ask what should stay.
+
+## The sounds of a scene
+
+`assetstudio-scene/direct-and-export` says how an actor or effect gets its sounds and when they play. Several takes of one sound there take turns. A sound that is still missing stands in the scene in words, `request`: design it from them.
+
+## When it does not work
+
+- `SOUND_DESIGN` names every place of the design that breaks the format. Correct all of them at once.
+- `SOUND_RECORDING` means that a recording cannot be read or is gone. Ask for it again; do not put another in its place.
+- Speech with words and music with a tune are beyond a design. Say so and ask for a recording.

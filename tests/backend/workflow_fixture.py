@@ -15,7 +15,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from operator import add
 from pathlib import Path
 from typing import Annotated, Any, Callable, Iterator, TypedDict
@@ -39,6 +41,7 @@ CHILD_NODES = ("draw", "check", "fin")
 HOLD_POINTS = (*MAIN_NODES, "submit_accept", *CHILD_NODES)
 # In-process tests put callables here to pause or observe a node: hooks[node](run_id).
 hooks: dict[str, Callable[[str], None]] = {}
+_appending = threading.Lock()  # Windows appends in two steps: parts that write at the same moment would overwrite each other's line
 
 
 class MainState(TypedDict, total=False):
@@ -56,11 +59,12 @@ class PartState(TypedDict, total=False):
 
 
 def _append(path: str, line: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
-    try:
-        os.write(fd, (line + "\n").encode())
-    finally:
-        os.close(fd)
+    with _appending:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+        try:
+            os.write(fd, (line + "\n").encode())
+        finally:
+            os.close(fd)
 
 
 def bump(node: str, event: str = "run") -> None:
@@ -211,7 +215,8 @@ def _part_output(state: dict) -> dict:
 
 def _main_graph() -> GraphSpec:
     nodes = (
-        NodeSpec("plan", "Plan", "plan", fn=_node("plan"), review=_review("form_confirm", "plan"), next="spawn"),
+        NodeSpec("plan", "Plan", "plan", fn=_node("plan"), review=_review("form_confirm", "plan"), next="spawn",
+                 judge=lambda _state: {"action": "approve", "note": f"judged {gates.context().policy()['mode']}"}),
         NodeSpec("spawn", "Parts", "plan", fn=_spawn, next="assemble", hidden=True),
         NodeSpec("assemble", "Assemble", "build", by="ai", fn=_assemble, review=_review("gallery_review", "assemble"),
                  next="submit"),
@@ -278,6 +283,40 @@ class RecordingBus:
 
     def finished(self, run, event) -> None:
         self.calls.append(("finished", (run["run_id"], event)))
+
+
+class WebhookReceiver:
+    """A local HTTP server standing in for the user's webhook. It gives `answers` in turn, then `default`."""
+
+    def __init__(self, default: tuple[int, dict[str, str]] = (200, {"X-Request-Id": "srv_ok"})) -> None:
+        self.received: list[dict[str, Any]] = []
+        self.answers: list[tuple[int, dict[str, str]]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                # HTTP header names are case-insensitive, including over a local proxy.
+                headers = {name.lower(): value for name, value in self.headers.items()}
+                outer.received.append({"path": self.path, "headers": headers, "body": body})
+                status, extra = outer.answers.pop(0) if outer.answers else default
+                self.send_response(status)
+                for name, value in {**extra, "Content-Length": "0"}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+
+            do_GET = do_POST
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/hook"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
 
 
 @pytest.fixture

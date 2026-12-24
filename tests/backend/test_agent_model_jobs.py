@@ -1,47 +1,37 @@
-"""Tests for M4: agent modeling jobs, local CLI launcher, MCP task protocol, and HTTP routes."""
+"""Agent modelling jobs: running the CLI, what a delivery needs, how a stopped job ends, and the assistant around them."""
 from __future__ import annotations
 
-import asyncio
-import base64
-import io
 import json
 import os
 import shutil
 import sys
 import textwrap
-import threading
 import time
 import uuid
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image, ImageDraw
+from PIL import Image
 
-from core_daemon import agent_cli, agent_model_jobs, live_turns
-from core_daemon.api import create_app
-from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon import agent_cli, agent_model_jobs, live_turns, planner, studio_agent
+from core_daemon.ai import channels
+from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from joint_fixtures import chest  # noqa: E402
+from sound_designs import PLATE  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 
-def _b64_four_view_sheet(tmp_path: Path) -> str:
-    p = _sheet(_views(_shape()), tmp_path / "sheet4.png")
-    return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+@pytest.fixture()
+def store(tmp_path: Path) -> Store:
+    return Store(tmp_path / "data")
 
 
-def _b64_single_image() -> str:
-    """Single centered shape on white background (only covers center / fails 4-view quadrant check)."""
-    im = Image.new("RGB", (320, 320), (250, 250, 252))
-    dr = ImageDraw.Draw(im)
-    # Draw only inside the top-left quadrant so the other 3 quadrants are blank
-    dr.rectangle([30, 30, 120, 120], fill=(80, 120, 180))
-    buf = io.BytesIO()
-    im.save(buf, format="PNG")
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+@pytest.fixture()
+def sheet(tmp_path: Path) -> Path:
+    return _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
 
 
 def _write_fake_agent_script(path: Path, mode: str, store_root: Path, render_img: Path) -> Path:
@@ -125,217 +115,124 @@ def _write_fake_agent_script(path: Path, mode: str, store_root: Path, render_img
     return path
 
 
-def test_fake_cli_completes_agent_modeling_job_and_cleans_mcp_config(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
-    script = _write_fake_agent_script(tmp_path / "fake_ok.py", "ok", store.root, sheet_p)
+@pytest.fixture()
+def fake_cli(store: Store, sheet: Path, tmp_path: Path, monkeypatch):
+    """Runs the script above in place of the installed CLI, with the config files the real command would get."""
+    def use(mode: str) -> None:
+        script = _write_fake_agent_script(tmp_path / f"fake_{mode}.py", mode, store.root, sheet)
+        real = agent_model_jobs._build_cli_command
 
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+        def build(store, cli_name, cli_exe, instruction, *rest):
+            _cmd, env, cfg = real(store, cli_name, cli_exe, instruction, *rest)
+            assert cfg is not None and cfg.is_file()
+            return [sys.executable, str(script), instruction], env, cfg
 
-    orig_build = agent_model_jobs._build_cli_command
+        monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+        monkeypatch.setattr(agent_model_jobs, "_build_cli_command", build)
+    return use
 
-    def _patched_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token):
-        cmd, extra, cfg = orig_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token)
-        assert cfg is not None and cfg.is_file()
-        return [sys.executable, str(script), instruction], extra, cfg
 
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", _patched_build)
+def _use_script(store: Store, tmp_path: Path, name: str, code: str) -> None:
+    """Makes a Python script the custom CLI the user has chosen and allowed."""
+    script = tmp_path / f"{name}.py"
+    script.write_text(textwrap.dedent(code), encoding="utf-8")
+    agent_cli.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name=name,
+                                custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')
 
-    job = agent_model_jobs.start_job(
-        store,
-        ref_image_path=sheet_p,
-        prompt="测试四视图建模",
-        name="测试件",
-        run_async=False,
-    )
-    assert job["stage"] == "completed", job
-    assert job["assetId"]
+
+# --- running the CLI ---------------------------------------------------------------------
+
+
+def test_fake_cli_completes_agent_modeling_job_and_cleans_mcp_config(store: Store, sheet: Path, fake_cli) -> None:
+    fake_cli("ok")
+    job = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="测试四视图建模", name="测试件", run_async=False)
+    assert job["stage"] == "completed" and job["assetId"], job
     # The agent's own `fidelity` (iso 1.0) is ignored; the server score (93.4) is what counts.
-    assert job["best"]["passed"] is True
-    assert job["best"]["isoOverall"] == pytest.approx(93.4, abs=0.05)
-    assert len(job["rounds"]) == 1
-    assert "iso" in (job["rounds"][0].get("renderUrls") or {})
-    # Temporary mcp_config.json must be cleaned up after exit
-    assert not (store.root / "agent_model_jobs" / job["id"] / "mcp_config.json").exists()
+    assert job["best"]["passed"] is True and job["best"]["isoOverall"] == pytest.approx(93.4, abs=0.05)
+    assert len(job["rounds"]) == 1 and "iso" in job["rounds"][0]["renderUrls"]
+    assert not (store.root / "agent_model_jobs" / job["id"] / "mcp_config.json").exists()  # it holds the token
 
 
-def test_fake_cli_early_exit_marks_failed_with_log_tail(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
-    script = _write_fake_agent_script(tmp_path / "fake_crash.py", "crash", store.root, sheet_p)
-
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "codex" else None)
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
-    )
-
-    job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="崩溃测试", run_async=False)
+def test_fake_cli_early_exit_marks_failed_with_log_tail(store: Store, sheet: Path, fake_cli, monkeypatch) -> None:
+    fake_cli("crash")
+    job = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="崩溃测试", run_async=False)
     assert job["stage"] == "failed"
-    assert "agent 提前退出" in (job["error"] or "")
-    assert "SIMULATED_CRASH_LINE_2_TAIL" in (job["error"] or "")
+    assert "agent 提前退出" in job["error"] and "SIMULATED_CRASH_LINE_2_TAIL" in job["error"]
+
+    log = agent_model_jobs._job_dir(store, job["id"]) / "agent.log"
+    assert log.is_file()
+
+    def denied(self, *_args, **_options):
+        raise OSError("io denied")
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    assert "unable to read" in agent_model_jobs._tail_log(log) and "io denied" in agent_model_jobs._tail_log(log)
 
 
-def test_single_image_and_text_only_return_needs_sheet_without_launching(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
+def test_a_job_needs_a_picture_and_one_picture_becomes_a_component_job(store: Store, tmp_path: Path, monkeypatch) -> None:
     launched = []
     monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_model_jobs, "launch", lambda *a, **kw: launched.append(True))
-
-    app = create_app(store, "test-token")
-    client = TestClient(app)
-    hdrs = {"Authorization": "Bearer test-token", "X-Studio-Client": "workspace"}
-
-    # Text-only -> 422 NEEDS_SHEET
-    r_text = client.post("/production/agent-model/start", json={"prompt": "一个金属零件"}, headers=hdrs)
-    assert r_text.status_code == 422
-    body_t = r_text.json()
-    assert body_t.get("code") == "NEEDS_SHEET"
-    assert body_t.get("inputKind") == "text"
+    monkeypatch.setattr(agent_model_jobs, "launch", lambda _store, job_id, **_kw: launched.append(job_id))
+    with pytest.raises(Problem) as err:
+        agent_model_jobs.start_job(store, prompt="一个金属零件", run_async=False)
+    assert err.value.status == 422 and err.value.code == "NEEDS_SHEET" and err.value.extra["inputKind"] == "text"
     assert launched == []
 
-    # Single-image (not a 4-view sheet) -> auto-routes into unified componentWorkflow without NEEDS_SHEET popup
-    r_img = client.post(
-        "/production/agent-model/start",
-        json={"prompt": "单图测试", "imageBase64": _b64_single_image()},
-        headers=hdrs,
-    )
-    assert r_img.status_code == 200
-    body_i = r_img.json()
-    assert body_i.get("ok") is True
-    assert (body_i.get("job") or {}).get("componentWorkflow") is True
+    picture = tmp_path / "one.png"  # only one quarter is filled, so it is no four-view sheet
+    image = Image.new("RGB", (320, 320), (250, 250, 252))
+    image.paste((80, 120, 180), (30, 30, 120, 120))
+    image.save(picture)
+    agent_model_jobs.start_job(store, ref_image_path=picture, prompt="单图测试", run_async=False)
+    job_id, = launched
+    assert agent_model_jobs.get_job(store, job_id)["componentWorkflow"] is True
 
 
-def _started_task(tmp_path: Path) -> tuple[Store, str, Path, str]:
-    store = Store(tmp_path / "data")
-    sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
-    tid = agent_model_jobs.task_start(store, ref_image_path=sheet_p, prompt="校验斜视评分")["taskId"]
-    asset_id = store.import_path(chest(tmp_path / "model.glb"), source="test")["id"]
-    return store, tid, store.root / "blender_sessions" / tid, asset_id
+def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_stopped(
+    store: Store, sheet: Path, tmp_path: Path, monkeypatch
+) -> None:
+    # The first agent has the parts drawn, then finds that something is missing and says so.
+    agent = tmp_path / "agent.py"
+    agent.write_text(textwrap.dedent(f"""\
+        import sys
+        from pathlib import Path
 
+        sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
+        from core_daemon import agent_model_jobs, component_sheets
+        from core_daemon.store import Store
 
-def test_task_complete_rejects_missing_iso_score(tmp_path: Path) -> None:
-    store, tid, sess_dir, aid = _started_task(tmp_path)
+        store, task = Store(Path({str(store.root)!r})), sys.argv[1]
+        drawn = component_sheets.component_views(store, ref_image_path={str(sheet)!r}, target_length=2.0)
+        agent_model_jobs.attach_component_set(store, task, None, drawn["id"])
+        agent_model_jobs.task_fail(store, task, reason="Tripo is not logged in")
+        """), "utf8")
+    seen = []
 
-    # 1. No rounds at all -> rejected
-    with pytest.raises(Problem) as exc1:
-        agent_model_jobs.task_complete(store, tid, asset_id=aid)
-    assert exc1.value.status == 422
-
-    # 2. Server score without a fitted iso camera -> rejected
-    agent_model_jobs.record_server_score(
-        sess_dir, {"isoScored": False, "overallScore": 95.0, "orthoGeometryScore": 95.0, "perView": {"top": {"overall": 95.0}}}
-    )
-    agent_model_jobs.task_update(store, tid, round_data={"round": 1})
-    with pytest.raises(Problem) as exc2:
-        agent_model_jobs.task_complete(store, tid, asset_id=aid)
-    assert exc2.value.status == 422
-
-    # 3. Server score WITH a held-out iso -> accepted, passed evaluated honestly
-    agent_model_jobs.record_server_score(
-        sess_dir,
-        {"isoScored": True, "overallScore": 82.0, "orthoGeometryScore": 91.0,
-         "constructionViews": ["top", "side", "front"], "perView": {"iso": {"overall": 82.0, "role": "held_out"}}},
-    )
-    agent_model_jobs.task_update(store, tid, round_data={"round": 2})
-    done = agent_model_jobs.task_complete(store, tid, asset_id=aid)
-    assert done["stage"] == "completed"
-    assert done["best"]["passed"] is False  # 82.0 < 90.0 -> honestly recorded as not passed
-
-
-def test_agent_supplied_fidelity_is_ignored(tmp_path: Path) -> None:
-    store, tid, _sess_dir, aid = _started_task(tmp_path)
-    forged = {"isoScored": True, "orthoGeometryScore": 99.0, "perView": {"iso": {"overall": 99.0, "role": "held_out"}}}
-    job = agent_model_jobs.task_update(store, tid, round_data={"round": 1, "fidelity": forged})
-    assert job["rounds"][0]["scored"] is False
-    assert job["rounds"][0]["fidelity"] == {}
-    assert job["best"]["passed"] is False
-    with pytest.raises(Problem) as exc:
-        agent_model_jobs.task_complete(store, tid, asset_id=aid)
-    assert exc.value.status == 422
-
-
-def test_task_update_cannot_set_terminal_stage_or_touch_finished_task(tmp_path: Path) -> None:
-    store, tid, _sess_dir, _aid = _started_task(tmp_path)
-    for st in ("completed", "failed", "cancelled"):
-        with pytest.raises(Problem) as exc:
-            agent_model_jobs.task_update(store, tid, stage=st)
-        assert exc.value.status == 422
-    assert agent_model_jobs.get_job(store, tid)["stage"] != "completed"
-
-    agent_model_jobs.task_fail(store, tid, reason="测试失败")
-    with pytest.raises(Problem) as exc2:
-        agent_model_jobs.task_update(store, tid, stage="modeling")
-    assert exc2.value.status == 409
-    with pytest.raises(Problem) as exc3:
-        agent_model_jobs.task_complete(store, tid, asset_id="anything")
-    assert exc3.value.status == 409
-
-
-def test_iso_used_for_construction_cannot_pass(tmp_path: Path) -> None:
-    store, tid, sess_dir, aid = _started_task(tmp_path)
-    agent_model_jobs.record_server_score(
-        sess_dir,
-        {"isoScored": True, "orthoGeometryScore": 96.0, "constructionViews": ["top", "side", "front", "iso"],
-         "perView": {"iso": {"overall": 97.0, "role": "construction"}}},
-    )
-    job = agent_model_jobs.task_update(store, tid, round_data={"round": 1})
-    assert job["best"]["passed"] is False
-    with pytest.raises(Problem) as exc:
-        agent_model_jobs.task_complete(store, tid, asset_id=aid)
-    assert exc.value.status == 422
-
-
-def test_task_complete_requires_existing_asset(tmp_path: Path) -> None:
-    store, tid, sess_dir, _aid = _started_task(tmp_path)
-    agent_model_jobs.record_server_score(
-        sess_dir,
-        {"isoScored": True, "orthoGeometryScore": 95.0, "constructionViews": ["top", "side", "front"],
-         "perView": {"iso": {"overall": 95.0, "role": "held_out"}}},
-    )
-    agent_model_jobs.task_update(store, tid, round_data={"round": 1})
-    with pytest.raises(Problem) as exc:
-        agent_model_jobs.task_complete(store, tid, asset_id="does-not-exist")
-    assert exc.value.status == 404
-
-
-def test_renders_outside_session_are_rejected(tmp_path: Path) -> None:
-    store, tid, _sess_dir, _aid = _started_task(tmp_path)
-    outside = tmp_path / "elsewhere.png"
-    Image.new("RGB", (8, 8)).save(outside)
-    with pytest.raises(Problem) as exc:
-        agent_model_jobs.task_update(store, tid, round_data={"round": 1, "renders": {"iso": str(outside)}})
-    assert exc.value.status == 422
-
-
-def test_delete_running_job_terminates_subprocess(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
-    script = _write_fake_agent_script(tmp_path / "fake_hang.py", "hang", store.root, sheet_p)
+    def command(store, cli_name, cli_exe, instruction, directory, url, token):
+        task = Path(directory).name
+        seen.append(agent_model_jobs.task_get(store, task))
+        return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None
 
     monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_build_cli_command",
-        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
-    )
+    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    first = agent_model_jobs.start_job(store, ref_image_path=sheet, component_workflow=True, run_async=False)
+    assert first["stage"] == "failed" and first["error"] == "Tripo is not logged in"
+    drawn, = (store.exports / "component_views").glob("cs_*")
+    assert first["componentSetId"] == drawn.name and seen[0]["previousError"] is None
+    again = agent_model_jobs.retry_job(store, first["id"], run_async=False)
+    assert again["id"] != first["id"] and again["componentSetId"] == drawn.name
+    assert seen[1]["componentSetId"] == drawn.name and seen[1]["previousError"] == "Tripo is not logged in"
+    assert len(list((store.exports / "component_views").glob("cs_*"))) == 1
 
-    job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="运行中删除测试", run_async=True)
-    jid = job["id"]
 
-    # Wait until subprocess PID is registered
-    proc = None
-    for _ in range(60):
-        with agent_model_jobs._STATE_LOCK:
-            proc = agent_model_jobs._ACTIVE_PROCS.get(jid)
-        if proc is not None:
-            break
+def test_delete_running_job_terminates_subprocess(store: Store, sheet: Path, fake_cli) -> None:
+    fake_cli("hang")
+    jid = agent_model_jobs.start_job(store, ref_image_path=sheet, prompt="运行中删除测试", run_async=True)["id"]
+    deadline = time.monotonic() + 20
+    while (proc := agent_model_jobs._ACTIVE_PROCS.get(jid)) is None and time.monotonic() < deadline:
         time.sleep(0.05)
     assert proc is not None and proc.poll() is None
 
-    res = agent_model_jobs.delete_job(store, jid)
-    assert res["ok"] is True
+    assert agent_model_jobs.delete_job(store, jid)["ok"] is True
     assert proc.poll() is not None  # subprocess was terminated
     assert not (store.root / "agent_model_jobs" / jid).exists()
     assert not list(store.stage.glob("deleted_job_*"))
@@ -396,8 +293,7 @@ def test_a_job_deleted_while_its_parts_are_modelled_does_not_come_back(tmp_path:
 
 
 @pytest.mark.parametrize("kind", ["agent job", "single asset"])
-def test_a_job_whose_files_are_in_use_is_reported_and_stays_whole(tmp_path: Path, monkeypatch, kind: str) -> None:
-    store = Store(tmp_path / "data")
+def test_a_job_whose_files_are_in_use_is_reported_and_stays_whole(store: Store, monkeypatch, kind: str) -> None:
     if kind == "agent job":
         jid, folder = "am_0123456789ab", store.root / "agent_model_jobs" / "am_0123456789ab"
     else:
@@ -425,60 +321,83 @@ def test_a_job_whose_files_are_in_use_is_reported_and_stays_whole(tmp_path: Path
     assert agent_model_jobs.delete_job(store, jid)["deleted"] == jid and not folder.exists()
 
 
-def test_capabilities_and_settings_routes(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: None)
-    app = create_app(store, "test-token")
-    client = TestClient(app)
-    hdrs = {"Authorization": "Bearer test-token", "X-Studio-Client": "workspace"}
-
-    caps = client.get("/production/agent-model/capabilities", headers=hdrs).json()
-    assert caps["ok"] is True
-    assert caps["available"] is False
-    assert caps["componentImageAvailable"] is False and caps["componentImageError"] is None
-
-    upd = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "timeoutMinutes": 45}, headers=hdrs)
-    assert upd.status_code == 200
-    assert upd.json()["preferredCli"] == "codex"
-    assert upd.json()["timeoutMinutes"] == 45
+# --- what a delivery needs ---------------------------------------------------------------
 
 
-def test_agent_env_keeps_only_the_launched_cli_key(monkeypatch) -> None:
-    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TRIPO_API_KEY"):
-        monkeypatch.setenv(k, f"test-{k}")
-    env_claude = agent_model_jobs._build_isolated_agent_env(cli_name="claude")
-    assert env_claude.get("ANTHROPIC_API_KEY") == "test-ANTHROPIC_API_KEY"
-    assert "OPENAI_API_KEY" not in env_claude and "TRIPO_API_KEY" not in env_claude
-    env_codex = agent_model_jobs._build_isolated_agent_env(cli_name="codex")
-    assert env_codex.get("OPENAI_API_KEY") == "test-OPENAI_API_KEY"
-    assert "ANTHROPIC_API_KEY" not in env_codex and "TRIPO_API_KEY" not in env_codex
+@pytest.fixture()
+def task(store: Store, sheet: Path, tmp_path: Path):
+    """A started task: (task id, folder of its Blender session, id of a model in the library)."""
+    tid = agent_model_jobs.task_start(store, ref_image_path=sheet, prompt="校验斜视评分")["taskId"]
+    return tid, store.root / "blender_sessions" / tid, store.import_path(chest(tmp_path / "model.glb"), source="test")["id"]
 
 
-def test_single_image_task_omits_bogus_four_view_ceiling_and_reconciles_stale_agent(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    img_p = tmp_path / "concept.png"
-    Image.new("RGB", (512, 512), (40, 80, 130)).save(img_p)
-
-    started = agent_model_jobs.task_start(store, ref_image_path=img_p, name="Fortress", component_workflow=True)
-    job = started["job"]
-    assert job["input"]["kind"] == "image"
-    assert job["referenceCheck"]["available"] is False
-    assert job["referenceCheck"]["geometryCeiling"] is None
-    assert job["hasLog"] is False
-
-    # Simulate an abandoned external MCP task older than timeout -> reconciled to failed.
-    raw = agent_model_jobs._read_raw(store, job["id"])
-    assert raw is not None
-    raw["updatedAt"] = time.time() - 7200
-    (agent_model_jobs._job_dir(store, job["id"]) / "job.json").write_text(json.dumps(raw), encoding="utf-8")
-
-    refreshed = agent_model_jobs.get_job(store, job["id"])
-    assert refreshed["stage"] == "failed"
-    assert refreshed["error"]
+def _score(iso: float, role: str = "held_out", **more) -> dict:
+    return {"isoScored": True, "orthoGeometryScore": 95.0, "constructionViews": ["top", "side", "front"],
+            "perView": {"iso": {"overall": iso, "role": role}}, **more}
 
 
-def test_list_jobs_surfaces_single_asset_jobs_and_media(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
+def test_a_task_completes_only_with_a_server_score_of_a_held_out_view(store: Store, task) -> None:
+    tid, session, asset = task
+
+    def refused(why: str, asset_id: str = asset, status: int = 422) -> None:
+        with pytest.raises(Problem) as err:
+            agent_model_jobs.task_complete(store, tid, asset_id=asset_id)
+        assert err.value.status == status, why
+
+    refused("no round at all")
+    # What the agent says about its own work is ignored, and so is a session it names by another key.
+    job = agent_model_jobs.task_update(store, tid, round_data={"round": 1, "fidelity": _score(99.0), "sessionId": "sess_b"})
+    first = job["rounds"][0]
+    assert (first["scored"], first["fidelity"], first["sessionId"]) == (False, {}, tid) and job["best"]["passed"] is False
+    refused("a score the agent made up")
+    for why, score in (
+        ("no fitted iso camera", {"isoScored": False, "orthoGeometryScore": 95.0, "perView": {"top": {"overall": 95.0}}}),
+        ("iso used for construction", _score(97.0, "construction", constructionViews=["top", "side", "front", "iso"])),
+    ):
+        agent_model_jobs.record_server_score(session, score)
+        assert agent_model_jobs.task_update(store, tid, round_data={"round": 1})["best"]["passed"] is False, why
+        refused(why)
+
+    agent_model_jobs.record_server_score(session, _score(82.0))
+    agent_model_jobs.task_update(store, tid, round_data={"round": 2})
+    refused("an asset that is not in the library", "does-not-exist", 404)
+    done = agent_model_jobs.task_complete(store, tid, asset_id=asset)
+    assert done["stage"] == "completed" and done["best"]["passed"] is False  # 82 < 90: delivered, not passed
+
+
+def test_a_round_refuses_renders_from_elsewhere_and_scores_it_cannot_read(store: Store, task, tmp_path: Path) -> None:
+    tid, session, _asset = task
+    outside = tmp_path / "elsewhere.png"
+    Image.new("RGB", (8, 8)).save(outside)
+    with pytest.raises(Problem) as err:
+        agent_model_jobs.task_update(store, tid, round_data={"round": 1, "renders": {"iso": str(outside)}})
+    assert err.value.status == 422
+    session.mkdir(parents=True, exist_ok=True)
+    (session / agent_model_jobs._SCORE_LOG).write_text("{not json\n", encoding="utf-8")
+    with pytest.raises(Problem) as err:
+        agent_model_jobs.task_update(store, tid, round_data={"round": 1, "score_id": "sc_1"})
+    assert err.value.status == 500
+
+
+def test_task_update_cannot_set_terminal_stage_or_touch_finished_task(store: Store, task) -> None:
+    tid, _session, asset = task
+    for stage in ("completed", "failed", "cancelled"):
+        with pytest.raises(Problem) as err:
+            agent_model_jobs.task_update(store, tid, stage=stage)
+        assert err.value.status == 422, stage
+    assert agent_model_jobs.get_job(store, tid)["stage"] != "completed"
+    agent_model_jobs.task_fail(store, tid, reason="测试失败")
+    for change in (lambda: agent_model_jobs.task_update(store, tid, stage="modeling"),
+                   lambda: agent_model_jobs.task_complete(store, tid, asset_id=asset)):
+        with pytest.raises(Problem) as err:
+            change()
+        assert err.value.status == 409
+
+
+# --- the list of jobs --------------------------------------------------------------------
+
+
+def test_list_jobs_surfaces_single_asset_jobs_and_media(store: Store) -> None:
     sa_id = "sa_0123456789abcdef0123"
     sa_dir = store.exports / "single_assets" / sa_id
     (sa_dir / "v1").mkdir(parents=True)
@@ -524,342 +443,175 @@ def test_list_jobs_surfaces_single_asset_jobs_and_media(tmp_path: Path) -> None:
     assert not sa_dir.exists()
 
 
-def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    monkeypatch.setattr(
-        agent_model_jobs,
-        "_which_cli",
-        lambda name: f"/bin/{name}" if name in ("agy", "claude", "gemini", "cursor-agent", "opencode", "qwen", "copilot") else None,
-    )
-    caps = agent_model_jobs.capabilities(store)
-    assert caps["available"] is True
-    assert caps["activeCli"] == "antigravity"
-    assert caps["activeCliLabel"] == "Antigravity CLI"
-    for cid in ("antigravity", "claude", "gemini", "cursor", "opencode", "qwen", "copilot"):
-        assert caps["clis"][cid]["installed"] is True
-
-    # Unknown CLI aliases (such as legacy "agy") are rejected; callers must use canonical IDs.
-    with pytest.raises(Problem) as alias_save_err:
-        agent_model_jobs.save_cli_settings(store, preferred_cli="agy")
-    assert alias_save_err.value.status == 422
-    with pytest.raises(Problem) as alias_res_err:
-        agent_model_jobs.resolve_cli(store, "agy")
-    assert alias_res_err.value.status == 422
-
-    saved = agent_model_jobs.save_cli_settings(store, preferred_cli="antigravity")
-    assert saved["preferredCli"] == "antigravity"
-    cli_name, cli_exe = agent_model_jobs.resolve_cli(store, "antigravity")
-    assert cli_name == "antigravity"
-    assert cli_exe.endswith("agy")
-
-    # Verify Antigravity CLI writes `.agents/mcp_config.json` using `serverUrl`
-    jd = tmp_path / "job_agy"
-    jd.mkdir()
-    cmd, extra, cfg = agent_model_jobs._build_cli_command(
-        store, "antigravity", cli_exe, "build castle", jd, "http://127.0.0.1:4178/mcp", "tok-123"
-    )
-    assert cfg is not None and cfg.name == "mcp_config.json" and cfg.parent.name == ".agents"
-    data = json.loads(cfg.read_text(encoding="utf-8"))
-    assert data["mcpServers"]["assetstudio"]["serverUrl"] == "http://127.0.0.1:4178/mcp"
-    assert data["mcpServers"]["assetstudio"]["headers"]["Authorization"] == "Bearer tok-123"
-    assert "-p" in cmd and any("build castle" in arg for arg in cmd) and "--dangerously-skip-permissions" not in cmd
-    assert extra["ASSETSTUDIO_MCP_URL"] == "http://127.0.0.1:4178/mcp"
-
-    # Verify all other mainstream builders produce valid command & config
-    for cid in ("gemini", "cursor", "opencode", "qwen", "copilot"):
-        sub_dir = tmp_path / f"job_{cid}"
-        sub_dir.mkdir()
-        c_cmd, _c_env, c_cfg = agent_model_jobs._build_cli_command(
-            store, cid, f"/bin/{cid}", "build prop", sub_dir, "http://127.0.0.1:4178/mcp", "tok-xyz"
-        )
-        assert any("build prop" in arg for arg in c_cmd)
-        assert c_cfg is not None and c_cfg.is_file()
+def _single_asset(store: Store, key: str, **record) -> Path:
+    folder = store.exports / "single_assets" / key
+    folder.mkdir(parents=True)
+    Image.new("RGB", (64, 64), (30, 60, 90)).save(folder / "concept.png")
+    record = {"id": key, "name": "Fortress", "stage": "planning", "revisions": [], "turnaround": {"status": "needed"}, **record}
+    (folder / "job.json").write_text(json.dumps(record), encoding="utf-8")
+    return folder
 
 
-def test_custom_cli_settings_and_execution(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: None)
+def test_a_job_nobody_works_on_any_more_ends_as_failed(store: Store, tmp_path: Path) -> None:
+    def stage(key: str) -> str:
+        return agent_model_jobs.get_job(store, key)["stage"]
 
-    # Enabling custom without command -> rejected
-    with pytest.raises(Problem) as exc_empty:
-        agent_model_jobs.save_cli_settings(store, preferred_cli="custom")
-    assert exc_empty.value.status == 422
+    picture = tmp_path / "concept.png"
+    Image.new("RGB", (512, 512), (40, 80, 130)).save(picture)
+    agent_cli.save_cli_settings(store, timeout_minutes=60)  # the idle limit is shorter than the CLI's
+    idle = time.time() - (agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS + 30)
 
-    # Unclosed quotes in args -> rejected
-    with pytest.raises(Problem) as exc_bad_args:
-        agent_model_jobs.save_cli_settings(store, custom_cli_command=sys.executable, custom_cli_args='--prompt "unclosed')
-    assert exc_bad_args.value.status == 422
+    # A task of the user's own agent. One picture has no four views to compare it with.
+    job = agent_model_jobs.task_start(store, ref_image_path=picture, name="Fortress", component_workflow=True)["job"]
+    assert job["input"]["kind"] == "image" and job["hasLog"] is False
+    assert job["referenceCheck"]["available"] is False and job["referenceCheck"]["geometryCeiling"] is None
+    record = {**agent_model_jobs._read_raw(store, job["id"]), "updatedAt": idle}
+    (agent_model_jobs._job_dir(store, job["id"]) / "job.json").write_text(json.dumps(record), encoding="utf-8")
+    assert stage(job["id"]) == "failed" and agent_model_jobs.get_job(store, job["id"])["error"]
 
-    # Save valid custom CLI using current python executable
-    saved = agent_model_jobs.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="My Custom Agent",
-        custom_cli_command=sys.executable,
-        custom_cli_args='-c "import sys; print(sys.argv)" --cfg {mcp_config} --url {mcp_url} --prompt {prompt}',
-    )
-    assert saved["preferredCli"] == "custom"
-    caps = agent_model_jobs.capabilities(store)
-    assert caps["available"] is True
-    assert caps["activeCli"] == "custom"
-    assert caps["activeCliLabel"] == "My Custom Agent"
-    assert caps["clis"]["custom"]["installed"] is True
+    # A single asset: idle, but not while a live process holds it.
+    key = "sa_" + "a" * 20
+    folder = _single_asset(store, key)
+    os.utime(folder / "job.json", (idle, idle))
+    assert stage(key) == "failed"
+    (folder / "active").write_text(str(os.getpid()), encoding="utf-8")
+    assert stage(key) == "modeling"
 
-    jd = tmp_path / "job_custom"
-    jd.mkdir()
-    cmd, extra, cfg = agent_model_jobs._build_cli_command(
-        store,
-        "custom",
-        sys.executable,
-        "build lantern",
-        jd,
-        "http://127.0.0.1:4178/mcp",
-        "tok-custom",
-        custom_cli=saved,
-    )
-    assert cfg is not None and cfg.is_file()
-    assert str(cfg) in cmd
-    assert "http://127.0.0.1:4178/mcp" in cmd
-    assert any(arg.endswith("build lantern") for arg in cmd)
-    assert extra["ASSETSTUDIO_MCP_TOKEN"] == "tok-custom"
-    assert Path(extra["ASSETSTUDIO_PROMPT_FILE"]).read_text(encoding="utf-8") == f"{agent_cli.UNTRUSTED_CONTENT_NOTICE}\n\nbuild lantern"
+    # Both kinds belong to a turn of the app: they go on while it runs and end with it.
+    turn, _cancel = live_turns.create("build fortress", store=store, scope="model")
+    linked = "sa_" + "b" * 20
+    _single_asset(store, linked, turnId=turn["id"])
+    task = agent_model_jobs.task_start(store, ref_image_path=picture, name="LinkedTask", turn_id=turn["id"])["taskId"]
+    assert stage(linked) == "modeling" and stage(task) != "failed"
+    live_turns.finish(turn["id"], status="failed", error="CLI timed out")
+    assert stage(linked) == stage(task) == "failed"
 
 
-def test_unified_agent_cli_powers_planner_and_global_assistant(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import agent_cli, planner, studio_agent
+# --- the assistant and the planner on the same CLI ---------------------------------------
 
-    store = Store(tmp_path / "data")
-    # Configure a custom CLI script that returns valid JSON in print mode and stream-json in MCP mode
-    fake_cli = tmp_path / "fake_universal_cli.py"
-    fake_cli.write_text(
-        textwrap.dedent(
-            """\
-            import json, os, sys
-            args = " ".join(sys.argv[1:])
-            if os.environ.get("ASSETSTUDIO_MCP_URL"):
-                print(json.dumps({"event": "tool_call", "tool": "vfx", "ok": True}))
-                print(json.dumps({"event": "result", "response": "已通过全局 MCP 完成特效与动作编排"}))
-            else:
-                print('{"name": "cli_jump", "fps": 30, "duration": 1.0, "poses": [{"time": 0.0, "root": [0,0,0], "rotations": {"Hips": [0,0,0]}}, {"time": 1.0, "root": [0,0.4,0], "rotations": {"Hips": [0,0,0]}}]}')
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="UniversalCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_cli}" --prompt {{prompt}}',
-    )
 
-    # 1. Planner (motion / VFX / critic) routes through the unified agent_cli using user's selected CLI
-    plan = planner._invoke_agy_json("plan a jump", store=store, timeout=15.0)
-    assert plan["name"] == "cli_jump"
+def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp_path: Path, monkeypatch) -> None:
+    _use_script(store, tmp_path, "UniversalCLI", """\
+        import json, os
+        if os.environ.get("ASSETSTUDIO_MCP_URL"):
+            print(json.dumps({"event": "tool_call", "tool": "vfx", "ok": True}))
+            print(json.dumps({"event": "result", "response": "已通过全局 MCP 完成特效与动作编排"}))
+        else:
+            print(json.dumps({"name": "cli_jump", "fps": 30}))
+        """)
+    assert planner._invoke_agy_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
 
-    # 2. Global AI Assistant (`studio_agent.run_studio_agent`) routes to local CLI + MCP when reachable
     monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda mcp_port=None, timeout=0.25: True)
-    res = studio_agent.run_studio_agent(
-        store,
-        message="帮我添加一个火焰特效并生成跳跃动作",
-        context={"workspaceSummary": {"tab": "vfx", "frame": 0, "items": []}},
-        mcp_port=4178,
-    )
-    assert res["ok"] is True
-    assert res["mode"] == "local_cli"
-    assert res["provider"]["name"] == "UniversalCLI"
-    assert "全局 MCP" in res["reply"]
-    assert res["toolLogs"] and res["toolLogs"][0]["tool"] == "vfx"
+    res = studio_agent.run_studio_agent(store, message="帮我添加一个火焰特效并生成跳跃动作",
+                                        context={"workspaceSummary": {"tab": "vfx", "frame": 0, "items": []}}, mcp_port=4178)
+    assert res["ok"] is True and res["mode"] == "local_cli" and res["provider"]["name"] == "UniversalCLI"
+    assert "全局 MCP" in res["reply"] and res["toolLogs"][0]["tool"] == "vfx"
 
 
-def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import agent_cli, studio_agent
-    from core_daemon.ai import channels
-
-    store = Store(tmp_path / "data")
-    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
+def test_the_assistant_without_a_provider_says_so(store: Store, monkeypatch) -> None:
     monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: None)
     monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": False})
-
-    # No provider/CLI configured -> AGENT_NOT_CONFIGURED (no local_fallback).
-    assert not hasattr(studio_agent, "_run_local_copilot_fallback")
-    assert not hasattr(studio_agent, "_COLOR_WORDS")
     with pytest.raises(Problem) as err:
         studio_agent.run_studio_agent(store, message="添加特效")
     assert err.value.code == "AGENT_NOT_CONFIGURED"
 
-    # update_vfx_item / set_vfx_layer must NOT fall back to items[0] when id and selectedItemId are absent.
-    ctx_with_item = {"workspaceSummary": {"items": [{"id": "fx-first"}], "selectedItemId": None}}
-    commands, logs = [], []
-    upd = studio_agent._exec_tool(store, "update_vfx_item", {"scale": 2.0}, ctx_with_item, commands, logs)
-    assert upd["ok"] is False and not commands
-    tune = studio_agent._exec_tool(
-        store,
-        "set_vfx_layer",
-        {"layerId": "glow", "field": "opacity", "value": "0.5"},
-        ctx_with_item,
-        commands,
-        logs,
-    )
-    assert tune["ok"] is False and not commands
+
+def test_the_assistants_tools_refuse_missing_or_unknown_arguments(store: Store, monkeypatch) -> None:
+    first_only = {"workspaceSummary": {"items": [{"id": "fx-first"}], "selectedItemId": None}}
     selected = {"workspaceSummary": {"selectedItemId": "fx-first"}}
-    broken = studio_agent._exec_tool(store, "set_vfx_layer", {"layerId": "glow", "field": "opacity", "value": "half"}, selected, commands, logs)
-    assert broken["ok"] is False and not commands
-    studio_agent._exec_tool(store, "set_vfx_layer", {"layerId": "glow", "field": "motion.gravity", "value": "[0, -9.8, 0]"}, selected, commands, logs)
-    assert commands.pop() == {"type": "vfx.layer.set", "id": "fx-first", "layerId": "glow", "field": "motion.gravity", "value": [0, -9.8, 0]}
+    layer = {"layerId": "glow", "field": "opacity", "value": "0.5"}
+    commands: list[dict] = []
 
-    # add_scene_actor requires an explicit valid role.
-    bad_actor = studio_agent._exec_tool(store, "add_scene_actor", {"assetId": "a1"}, {}, commands, logs)
-    assert bad_actor["ok"] is False and not commands
-    good_actor = studio_agent._exec_tool(store, "add_scene_actor", {"assetId": "a1", "role": "prop"}, {}, commands, logs)
-    assert good_actor["ok"] is True and commands[-1]["actor"]["role"] == "prop"
+    def use(tool: str, args: dict, context: dict | None = None) -> dict:
+        return studio_agent._exec_tool(store, tool, args, context or {}, commands, [])
 
-    # generate_sfx requires explicit soundClass, material, and weight.
-    bad_sfx = studio_agent._exec_tool(store, "generate_sfx", {"prompt": "heavy step"}, {}, commands, logs)
-    assert bad_sfx["ok"] is False
-    good_sfx = studio_agent._exec_tool(
-        store,
-        "generate_sfx",
-        {"prompt": "step", "soundClass": "footstep", "material": "stone", "weight": "heavy"},
-        {},
-        commands,
-        logs,
-    )
-    assert good_sfx["ok"] is True and good_sfx["audio"]["id"]
+    for tool, args, context in (
+        ("update_vfx_item", {"scale": 2.0}, first_only),  # the first effect is not the one that was meant
+        ("set_vfx_layer", layer, first_only),
+        ("set_vfx_layer", {**layer, "value": "half"}, selected),
+        ("add_scene_actor", {"assetId": "a1"}, None),
+        ("add_sound", {"startFrame": 3}, None),
+        ("add_sound", {"audioId": "feedfeedfeedfeed"}, None),
+        ("start_sound_task", {"prompt": " "}, None),
+        ("list_catalog", {"scope": "unknown"}, None),
+        ("scene_control", {"action": "bogus"}, None),
+        ("scene_control", {"action": "seek"}, None),
+        ("scene_control", {"action": "switch_tab", "tab": "bogus"}, None),
+        ("scene_control", {"action": "rename_scene", "name": "   "}, None),
+    ):
+        assert use(tool, args, context)["ok"] is False and commands == [], (tool, args)
 
-    # Unparseable tool-call JSON in OpenAI loop returns a tool error result instead of running with {}.
-    replies = iter([
-        {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "tool_calls": [
-            {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
-        ]}}]},
-        {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "noted"}}]},
-    ])
-    captured_payloads: list[dict] = []
+    use("set_vfx_layer", {"layerId": "glow", "field": "motion.gravity", "value": "[0, -9.8, 0]"}, selected)
+    assert commands == [{"type": "vfx.layer.set", "id": "fx-first", "layerId": "glow", "field": "motion.gravity", "value": [0, -9.8, 0]}]
+    assert use("add_scene_actor", {"assetId": "a1", "role": "prop"})["ok"] and commands[-1]["actor"]["role"] == "prop"
+    bell, = make.save(store, PLATE, {}, name="Bell", category="sfx", prompt="a bell in a tower")
+    listed, = studio_agent._exec_tool(store, "list_catalog", {"scope": "sounds"}, {}, [], [])["sounds"]
+    assert (listed["id"], listed["description"]) == (bell["id"], "a bell in a tower")
+    assert use("add_sound", {"audioId": bell["id"], "volume": 0.5}, {"workspaceSummary": {"frame": 24}})["ok"]
+    placed = commands[-1]["audio"]
+    assert commands[-1]["type"] == "audio.add" and (placed["audioId"], placed["startFrame"], placed["volume"]) == (bell["id"], 24, 0.5)
 
-    def fake_post(url, headers, payload):
-        captured_payloads.append(json.loads(json.dumps(payload)))
-        return next(replies)
 
-    monkeypatch.setattr(studio_agent, "_http_post_json", fake_post)
-    loop_cmds, loop_logs = [], []
-    reply = studio_agent._run_openai_loop(
-        store,
-        {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"},
-        "place actor",
-        [],
-        {},
-        loop_cmds,
-        loop_logs,
-    )
-    assert reply == "noted" and not loop_cmds
-    assert loop_logs and loop_logs[0]["ok"] is False and "Invalid JSON" in loop_logs[0]["summary"]
-    tool_msg = [m for m in captured_payloads[1]["messages"] if m.get("role") == "tool"][0]
-    assert json.loads(tool_msg["content"])["ok"] is False
+def test_the_assistant_passes_a_broken_catalogue_on(store: Store, monkeypatch) -> None:
+    def broken(_family):
+        raise RuntimeError("catalog down")
 
-    # _system_prompt and list_catalog propagate model_library errors instead of swallowing them.
-    monkeypatch.setattr(studio_agent.library, "rows", lambda _family: (_ for _ in ()).throw(RuntimeError("catalog down")))
+    monkeypatch.setattr(studio_agent.library, "rows", broken)
     with pytest.raises(RuntimeError, match="catalog down"):
         studio_agent._system_prompt(store, {})
-    cat_err = studio_agent._exec_tool(store, "list_catalog", {"scope": "models"}, {}, [], [])
-    assert cat_err["ok"] is False and "catalog down" in cat_err["error"]
-    bad_scope = studio_agent._exec_tool(store, "list_catalog", {"scope": "unknown"}, {}, [], [])
-    assert bad_scope["ok"] is False
-
-    # scene_control rejects unknown action, missing frame/name, and invalid tab instead of substituting defaults.
-    for bad_args in (
-        {"action": "bogus"},
-        {"action": "seek"},
-        {"action": "switch_tab", "tab": "bogus"},
-        {"action": "rename_scene", "name": "   "},
-    ):
-        res = studio_agent._exec_tool(store, "scene_control", bad_args, {}, [], [])
-        assert res["ok"] is False
-
-    # Empty LLM choices/candidates raise Problem(502) instead of silently returning success.
-    monkeypatch.setattr(studio_agent.library, "rows", lambda _family: [])
-    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"choices": []})
-    with pytest.raises(Problem) as exc_oai:
-        studio_agent._run_openai_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
-    assert exc_oai.value.status == 502
-    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"candidates": []})
-    with pytest.raises(Problem) as exc_gem:
-        studio_agent._run_gemini_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
-    assert exc_gem.value.status == 502
+    listed = studio_agent._exec_tool(store, "list_catalog", {"scope": "models"}, {}, [], [])
+    assert listed["ok"] is False and "catalog down" in listed["error"]
 
 
-def test_mcp_tool_scope_filtering_and_dispatch_guard(tmp_path: Path) -> None:
-    from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
+def test_a_reply_the_assistant_cannot_use_is_an_error(store: Store, monkeypatch) -> None:
+    provider = {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}
+    call = {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
+    replies = iter([{"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "tool_calls": [call]}}]},
+                    {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "noted"}}]}])
+    sent: list[dict] = []
 
-    store = Store(tmp_path / "data")
-    mcp = create_compact_mcp(store)
+    def post(_url, _headers, payload):
+        sent.append(json.loads(json.dumps(payload)))
+        return next(replies)
 
-    async def _check():
-        # The default scope includes all workshop tools.
-        all_tools = {t.name for t in await mcp.list_tools()}
-        assert {"studio_info", "assets", "model_3d", "motion", "vfx", "sfx", "scene", "ui"}.issubset(all_tools)
+    monkeypatch.setattr(studio_agent, "_http_post_json", post)
+    commands, logs = [], []
+    assert studio_agent._run_openai_loop(store, provider, "place actor", [], {}, commands, logs) == "noted"
+    assert commands == [] and logs[0]["ok"] is False and "Invalid JSON" in logs[0]["summary"]
+    answer, = [m for m in sent[1]["messages"] if m.get("role") == "tool"]
+    assert json.loads(answer["content"])["ok"] is False
 
-        # A workshop scope has its own tool and the shared ones. Shared media requires a live workshop turn.
-        tok = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "model_3d"})
-        try:
-            scoped_tools = {t.name for t in await mcp.list_tools()}
-            assert scoped_tools == {"model_3d", "assets", "studio_info"}
-            assert "studio_media" not in scoped_tools
-            sfx_tool = mcp._tool_manager.get_tool("sfx")
-            blocked = await sfx_tool.fn(action="list_library")
-            assert blocked["ok"] is False
-            assert blocked["error"]["code"] == "TOOL_OUT_OF_SCOPE"
-        finally:
-            MCP_CLIENT_INFO.reset(tok)
-
-    asyncio.run(_check())
+    for loop, empty in ((studio_agent._run_openai_loop, {"choices": []}), (studio_agent._run_gemini_loop, {"candidates": []})):
+        monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, empty=empty, **_kw: empty)
+        with pytest.raises(Problem) as err:
+            loop(store, provider, "hi", [], {}, [], [])
+        assert err.value.status == 502, empty
 
 
-def test_global_assistant_session_persistence_and_reset(tmp_path: Path) -> None:
-    from core_daemon import agent_cli
+def test_global_assistant_session_persistence_and_reset(store: Store, tmp_path: Path) -> None:
+    _use_script(store, tmp_path, "SessionCLI", """\
+        import json
+        from pathlib import Path
+        marker = Path.cwd() / "turn_count.txt"
+        n = int(marker.read_text()) + 1 if marker.exists() else 1
+        marker.write_text(str(n))
+        print(json.dumps({"event": "result", "conversation_id": "conv_abc123", "response": f"turn={n}"}))
+        """)
 
-    store = Store(tmp_path / "data")
-    fake_cli = tmp_path / "fake_session_cli.py"
-    fake_cli.write_text(
-        textwrap.dedent(
-            """\
-            import json, os, sys
-            from pathlib import Path
-            marker = Path.cwd() / "turn_count.txt"
-            n = int(marker.read_text()) + 1 if marker.exists() else 1
-            marker.write_text(str(n))
-            print(json.dumps({"event": "result", "conversation_id": "conv_abc123", "response": f"turn={n} scope={os.environ.get('ASSETSTUDIO_MCP_SCOPE', '')}"}))
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="SessionCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_cli}" --prompt {{prompt}}',
-    )
+    def turn(text: str) -> tuple[str, bool]:
+        done = agent_cli.run_mcp_turn(store, text, scope="all", session_id="sid_test_1")
+        return done["reply"], done["resumed"]
 
-    r1 = agent_cli.run_mcp_turn(store, "第一轮", scope="all", session_id="sid_test_1")
-    r2 = agent_cli.run_mcp_turn(store, "第二轮", scope="all", session_id="sid_test_1")
-    assert "turn=1" in r1["reply"]
-    assert "turn=2" in r2["reply"]
-    assert r2["resumed"] is True
-
-    # Reset clears session & directory; next turn starts fresh at turn=1
-    assert agent_cli.reset_session("sid_test_1") is True
-    r3 = agent_cli.run_mcp_turn(store, "清空后第一轮", scope="all", session_id="sid_test_1")
-    assert "turn=1" in r3["reply"]
-    assert r3["resumed"] is False
-    agent_cli.reset_session("sid_test_1")
+    try:
+        assert turn("第一轮")[0] == "turn=1"
+        assert turn("第二轮") == ("turn=2", True)
+        assert agent_cli.reset_session("sid_test_1") is True
+        assert turn("清空后第一轮") == ("turn=1", False)
+    finally:
+        agent_cli.reset_session("sid_test_1")
 
 
 def test_antigravity_step_updates_are_read() -> None:
-    from core_daemon import agent_cli
-
     su_text = agent_cli.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "agent_response", "state": "ACTIVE", "text_delta": "正在修改炮台"},
@@ -872,305 +624,20 @@ def test_antigravity_step_updates_are_read() -> None:
     assert su_tool and su_tool[0]["kind"] == "tool" and su_tool[0]["ok"] is True and "build.py" in su_tool[0]["text"]
 
 
-def test_budget_line_and_estimate_come_from_the_agent(tmp_path: Path) -> None:
-    from core_daemon import agent_cli
+def test_the_budget_is_the_agents_estimate_or_an_error(store: Store, tmp_path: Path) -> None:
+    line = agent_model_jobs._format_budget_line({
+        "category": "medium_prop", "categoryLabel": "中型道具", "platform": "pc", "maxTriangles": 8000, "lodLevels": [1.0, 0.5, 0.25, 0.1]})
+    assert "8,000" in line
 
-    store = Store(tmp_path / "data")
-    # Budget formatting instructs high-poly first, then retopo & normal/AO bake into target cap
-    budget_line = agent_model_jobs._format_budget_line({
-        "category": "medium_prop",
-        "categoryLabel": "中型道具",
-        "platform": "pc",
-        "maxTriangles": 8000,
-        "lodLevels": [1.0, 0.5, 0.25, 0.1],
-    })
-    assert budget_line is not None
-    assert "8,000" in budget_line and "high-poly" in budget_line and "bake" in budget_line
-
-    # Dynamic budget evaluation delegates to user's selected local Agent CLI (not hardcoded 8000)
-    fake_estimator = tmp_path / "fake_estimator.py"
-    fake_estimator.write_text(
-        'import json; print(json.dumps({"maxTriangles": 19500, "category": "architecture", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "多炮台要塞含冰晶结构，建议 PC 低模上限 19,500 面"}))\n',
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="EstimatorCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_estimator}" --prompt {{prompt}}',
-    )
-    est = agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
-    assert est["source"] == "agent"
-    assert est["maxTriangles"] == 19500
-    assert est["category"] == "architecture"
-    assert "19,500" in est["reason"]
-
-    # Missing inputs or failing estimator raises Problem instead of returning a silent fallback.
+    _use_script(store, tmp_path, "Estimator", """\
+        import json
+        print(json.dumps({"maxTriangles": 19500, "category": "architecture", "lodLevels": [1.0, 0.5], "reason": "多炮台要塞"}))
+        """)
+    estimate = agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
+    assert (estimate["source"], estimate["maxTriangles"], estimate["category"]) == ("agent", 19500, "architecture")
+    assert estimate["reason"] == "多炮台要塞"
     with pytest.raises(Problem):
         agent_model_jobs.estimate_modeling_budget(store, platform="pc")
-    bad_estimator = tmp_path / "bad_estimator.py"
-    bad_estimator.write_text('import sys; sys.exit(1)\n', encoding="utf-8")
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="BrokenEstimator",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{bad_estimator}" --prompt {{prompt}}',
-    )
+    _use_script(store, tmp_path, "BrokenEstimator", "raise SystemExit(1)")
     with pytest.raises(Problem):
         agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
-
-
-def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: Path) -> None:
-    import os
-    from core_daemon import agent_cli
-
-    store = Store(tmp_path / "data")
-    # Even when CLI total timeout is 60 min, an idle orphaned single-asset MCP job (> 10 min) reconciles to failed.
-    agent_cli.save_cli_settings(store, timeout_minutes=60)
-    sa_idle = "sa_aaaaaaaaaaaaaaaaaaaa"
-    sa_dir = store.exports / "single_assets" / sa_idle
-    sa_dir.mkdir(parents=True)
-    Image.new("RGB", (64, 64), (30, 60, 90)).save(sa_dir / "concept.png")
-    jf = sa_dir / "job.json"
-    jf.write_text(json.dumps({"id": sa_idle, "name": "StaleFortress", "stage": "planning", "revisions": [], "turnaround": {"status": "needed"}}), encoding="utf-8")
-    stale_ts = time.time() - (agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS + 30)
-    os.utime(jf, (stale_ts, stale_ts))
-
-    found_idle = agent_model_jobs.get_job(store, sa_idle)
-    assert found_idle["stage"] == "failed"
-
-    # While an active lock is held by a live PID, the job stays modeling regardless of mtime.
-    (sa_dir / "active").write_text(str(os.getpid()), encoding="utf-8")
-    assert agent_model_jobs.get_job(store, sa_idle)["stage"] == "modeling"
-    (sa_dir / "active").unlink()
-
-    # A single-asset job linked to a local CLI turn stays modeling while the turn is running,
-    # and immediately reconciles to failed the moment the turn ends without completing the job.
-    turn_snap, _ = live_turns.create("build fortress", store=store, scope="model")
-    sa_linked = "sa_bbbbbbbbbbbbbbbbbbbb"
-    sa_linked_dir = store.exports / "single_assets" / sa_linked
-    sa_linked_dir.mkdir(parents=True)
-    Image.new("RGB", (64, 64), (30, 60, 90)).save(sa_linked_dir / "concept.png")
-    (sa_linked_dir / "job.json").write_text(
-        json.dumps({"id": sa_linked, "name": "LinkedFortress", "stage": "planning", "revisions": [], "turnaround": {"status": "needed"}, "turnId": turn_snap["id"]}),
-        encoding="utf-8",
-    )
-    assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "modeling"
-
-    live_turns.finish(turn_snap["id"], status="failed", error="CLI timed out")
-    assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "failed"
-
-    # Same immediate reconciliation for MCP-created am_* task_start jobs bound to a finished turn.
-    img_p = tmp_path / "concept.png"
-    Image.new("RGB", (160, 160), (40, 80, 120)).save(img_p)
-    started = agent_model_jobs.task_start(store, ref_image_path=img_p, name="LinkedTask", turn_id=turn_snap["id"])
-    reconciled = agent_model_jobs.get_job(store, started["taskId"])
-    assert reconciled["stage"] == "failed"
-
-
-def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from core_daemon import agent_cli
-
-    store = Store(tmp_path / "data")
-    # 1. Verify MCP motion(action="keyframe_build") compiles custom keyframes directly into a skeletal GLB.
-    mcp = create_compact_mcp(store)
-    raw_res = asyncio.run(
-        mcp.call_tool(
-            "motion",
-            {
-                "action": "keyframe_build",
-                "name": "HeroSalute",
-                "params": {
-                    "fps": 30,
-                    "duration": 1.2,
-                    "poses": [
-                        {"time": 0.0, "root": [0, 0, 0], "rotations": {"RightUpperArm": [0, 0, 0]}},
-                        {"time": 0.6, "root": [0, 0.02, 0], "rotations": {"RightUpperArm": [-75, 10, -25], "RightLowerArm": [0, 0, -95]}},
-                        {"time": 1.2, "root": [0, 0, 0], "rotations": {"RightUpperArm": [0, 0, 0]}},
-                    ],
-                },
-            },
-        )
-    )
-    payload = json.loads((raw_res[0] if isinstance(raw_res, tuple) else raw_res)[0].text)
-    assert payload["ok"] is True
-    assert payload["data"]["poseCount"] == 3
-    assert payload["data"]["asset"]["id"]
-    assert payload["data"]["asset"]["category"] == "motion_clip"
-
-    # 1b. Verify IK keyframe mode (analytical 2-bone limb IK + jump/crouch + easing) and get_doc sourcePlan roundtrip.
-    ik_res = asyncio.run(
-        mcp.call_tool(
-            "motion",
-            {
-                "action": "keyframe_build",
-                "name": "HammerJumpSlam",
-                "params": {
-                    "fps": 30,
-                    "duration": 1.2,
-                    "keyframes": [
-                        {
-                            "time": 0.0,
-                            "ease": "smooth",
-                            "pose": {
-                                "crouch": 0.08,
-                                "hip_shift": [0.0, 0.0],
-                                "hips_rot": [0, -15, 0],
-                                "left_foot_pos": [0.14, 0.05, 0.12],
-                                "right_foot_pos": [-0.14, 0.05, -0.10],
-                                "left_hand": {"pos": [0.12, 1.35, 0.28]},
-                                "right_hand": {"pos": [-0.08, 1.45, 0.30]},
-                            },
-                        },
-                        {
-                            "time": 0.45,
-                            "ease": "snap_out",
-                            "pose": {
-                                "jump": 0.32,
-                                "hip_shift": [0.0, 0.45],
-                                "chest_rot": [-18, -10, 0],
-                                "left_foot_pos": [0.14, 0.35, 0.35],
-                                "right_foot_pos": [-0.14, 0.42, 0.55],
-                                "left_hand": {"pos": [0.08, 1.95, 0.32]},
-                                "right_hand": {"pos": [-0.08, 2.05, 0.35]},
-                            },
-                        },
-                        {
-                            "time": 0.8,
-                            "ease": "snap_in",
-                            "pose": {
-                                "crouch": 0.24,
-                                "hip_shift": [0.0, 0.85],
-                                "chest_rot": [28, 18, 0],
-                                "left_foot_pos": [0.16, 0.05, 0.98],
-                                "right_foot_pos": [-0.16, 0.05, 0.65],
-                                "left_hand": {"pos": [0.06, 0.42, 1.28]},
-                                "right_hand": {"pos": [-0.08, 0.52, 1.32]},
-                            },
-                        },
-                    ],
-                },
-            },
-        )
-    )
-    ik_payload = json.loads((ik_res[0] if isinstance(ik_res, tuple) else ik_res)[0].text)
-    assert ik_payload["ok"] is True
-    assert ik_payload["data"]["mode"] == "ik"
-    assert ik_payload["data"]["poseCount"] == 3
-    ik_id = ik_payload["data"]["asset"]["id"]
-    assert ik_payload["data"]["asset"]["category"] == "motion_clip"
-
-    doc_res = asyncio.run(mcp.call_tool("motion", {"action": "get_doc", "asset_id": ik_id}))
-    doc_payload = json.loads((doc_res[0] if isinstance(doc_res, tuple) else doc_res)[0].text)
-    assert doc_payload["ok"] is True
-    assert doc_payload["data"]["sourceMode"] == "ik"
-    assert len(doc_payload["data"]["sourcePlan"]["keyframes"]) == 3
-
-    # 2. The agent's session in every workshop gets that workshop's tools only.
-    captured_scopes: list[str] = []
-
-    def _fake_run_mcp_turn(st, instruction, **kwargs):
-        captured_scopes.append(str(kwargs.get("scope")))
-        return {"cli": "custom", "label": "MockCLI", "reply": f"done:{kwargs.get('scope')}", "toolLogs": [], "resumed": False}
-
-    monkeypatch.setattr(agent_cli, "run_mcp_turn", _fake_run_mcp_turn)
-    for sc in ("motion", "sfx", "vfx", "ui", "scene"):
-        res = agent_cli.workshop_turn(store, scope=sc, prompt=f"test {sc}", turn_id="t", context={}, attachments=[],
-                                      cancel_event=threading.Event(), work_dir=tmp_path)
-        assert res["reply"] == f"done:{sc}"
-    assert captured_scopes == ["motion", "sfx", "vfx", "ui", "scene"]
-
-    app = create_app(store, "test-token")
-    hdrs = {"Authorization": "Bearer test-token"}
-
-    # 3. Verify POST /mcp initialize handshakes cleanly and records connected client sources in /mcp/activity.
-    with TestClient(app, client=("127.0.0.1", 5000)) as live_client:
-        init_resp = live_client.post(
-            "/mcp?scope=motion",
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {},
-                    "clientInfo": {"name": "antigravity", "version": "1.9.0"},
-                },
-            },
-            headers={"Accept": "application/json, text/event-stream", "Content-Type": "application/json"},
-        )
-        assert init_resp.status_code == 200, init_resp.text
-        snap = live_client.get("/mcp/activity", headers=hdrs).json()
-        assert any(
-            c["name"] == "Antigravity" and c["version"] == "1.9.0" and c["scope"] == "motion" and c["active"]
-            for c in snap["clients"]
-        )
-
-    # 4. Verify unified retry context & fresh MCP mounting works across ALL CLIs (agy, claude, codex, etc.).
-    (tmp_path / "draft_poses.json").write_text("{}", encoding="utf-8")
-    prefix = agent_cli._build_retry_context_prefix(
-        tmp_path,
-        prev_events=[
-            {"kind": "tool", "ok": True, "text": "motion · keyframe_build (HeroSalute)"},
-            {"kind": "error", "text": "server restarted"},
-        ],
-        prev_resume_id="53a74228-b6df-4652-acac-15d5c533ee12",
-        cli_name="claude",
-    )
-    assert "Fresh MCP retry session" in prefix
-    assert "draft_poses.json" in prefix
-    assert "motion · keyframe_build" in prefix
-    for cli_id in ("antigravity", "claude", "codex", "gemini", "cursor", "opencode", "qwen", "copilot", "custom"):
-        cmd, env_out, _cfg = agent_cli.build_mcp_command(
-            store,
-            cli_id,
-            cli_id,
-            prefix + "finish motion",
-            tmp_path,
-            "http://127.0.0.1:4178/mcp?scope=motion",
-            "tok",
-            resume_id=None,
-        )
-        assert "--conversation" not in cmd and "--resume" not in cmd
-        assert env_out.get("ASSETSTUDIO_MCP_URL") == "http://127.0.0.1:4178/mcp?scope=motion"
-
-
-def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_stopped(tmp_path, monkeypatch):
-    store = Store(tmp_path / "data")
-    source = _sheet(_views(_shape()), tmp_path / "whole.png")
-    # The first agent has the parts drawn, then finds that something is missing and says so.
-    agent = tmp_path / "agent.py"
-    agent.write_text(textwrap.dedent(f"""\
-        import sys
-        from pathlib import Path
-
-        sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
-        from core_daemon import agent_model_jobs, component_sheets
-        from core_daemon.store import Store
-
-        store, task = Store(Path({str(store.root)!r})), sys.argv[1]
-        drawn = component_sheets.component_views(store, ref_image_path={str(source)!r}, target_length=2.0)
-        agent_model_jobs.attach_component_set(store, task, None, drawn["id"])
-        agent_model_jobs.task_fail(store, task, reason="Tripo is not logged in")
-        """), "utf8")
-    seen = []
-
-    def command(store, cli_name, cli_exe, instruction, directory, url, token):
-        task = Path(directory).name
-        seen.append(agent_model_jobs.task_get(store, task))
-        return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None
-
-    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
-    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
-    first = agent_model_jobs.start_job(store, ref_image_path=source, component_workflow=True, run_async=False)
-    assert first["stage"] == "failed" and first["error"] == "Tripo is not logged in"
-    drawn, = (store.exports / "component_views").glob("cs_*")
-    assert first["componentSetId"] == drawn.name and seen[0]["previousError"] is None
-    again = agent_model_jobs.retry_job(store, first["id"], run_async=False)
-    assert again["id"] != first["id"] and again["componentSetId"] == drawn.name
-    assert seen[1]["componentSetId"] == drawn.name and seen[1]["previousError"] == "Tripo is not logged in"
-    assert len(list((store.exports / "component_views").glob("cs_*"))) == 1

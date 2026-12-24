@@ -1,5 +1,32 @@
 import type { WorkflowDomain } from "./types";
 
+/**
+ * Something asked of the workshop of `domain` from elsewhere in the app. That workshop may not be mounted yet, so what is
+ * asked also waits for it.
+ */
+function requests<T extends { domain: WorkflowDomain }>() {
+  let waiting: T | null = null;
+  const workshops = new Set<{ domain: WorkflowDomain; take: (detail: T) => void }>();
+  return {
+    ask(detail: T): void {
+      const here = [...workshops].filter((w) => w.domain === detail.domain);
+      waiting = here.length ? null : detail;
+      for (const w of here) w.take(detail);
+    },
+    /** Take what is asked of `domain`: what waits already, and what comes until the returned function is called. */
+    listen(domain: WorkflowDomain, take: (detail: T) => void): () => void {
+      const own = { domain, take };
+      workshops.add(own);
+      if (waiting?.domain === domain) {
+        const detail = waiting;
+        waiting = null;
+        take(detail);
+      }
+      return () => { workshops.delete(own); };
+    },
+  };
+}
+
 export interface WorkflowOpenDetail {
   runId: string;
   domain: WorkflowDomain;
@@ -7,35 +34,15 @@ export interface WorkflowOpenDetail {
   interruptId?: string;
 }
 
-const EVENT = "studio-workflow-open";
-let pending: WorkflowOpenDetail | null = null;
+const runs = requests<WorkflowOpenDetail>();
+/** Ask a workshop to show a run (a clicked notification, a link, a line of the task list). */
+export const requestWorkflowOpen = runs.ask;
+export const onWorkflowOpenRequest = runs.listen;
 
-/**
- * Ask the workshop of `domain` to show a run (a clicked notification, a link). The workshop may not be mounted yet,
- * so the request also waits for the next workshop that asks.
- */
-export function requestWorkflowOpen(detail: WorkflowOpenDetail): void {
-  pending = detail;
-  window.dispatchEvent(new CustomEvent<WorkflowOpenDetail>(EVENT, { detail }));
-}
-
-export function consumePendingOpen(domain: WorkflowDomain): WorkflowOpenDetail | null {
-  if (pending?.domain !== domain) return null;
-  const found = pending;
-  pending = null;
-  return found;
-}
-
-export function onWorkflowOpenRequest(fn: (detail: WorkflowOpenDetail) => void): () => void {
-  const handler = (e: Event) => {
-    const detail = (e as CustomEvent<WorkflowOpenDetail>).detail;
-    if (!detail) return;
-    if (pending?.runId === detail.runId) pending = null;
-    fn(detail);
-  };
-  window.addEventListener(EVENT, handler);
-  return () => window.removeEventListener(EVENT, handler);
-}
+const charts = requests<{ domain: WorkflowDomain; workflow?: string }>();
+/** Ask a workshop for its flow chart, on one of its workflows when `workflow` names it. */
+export const requestWorkflowChart = charts.ask;
+export const onWorkflowChartRequest = charts.listen;
 
 type OpenListener = (fn: (detail: WorkflowOpenDetail) => void) => () => void;
 

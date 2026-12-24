@@ -46,8 +46,15 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
         "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
     },
     "motion": {"name": "Motion", "image": False, "attachments": _ANY_FILES},
-    "sfx": {"name": "Sound effects", "image": False, "attachments": _ANY_FILES},
-    "ui": {"name": "Game UI", "image": False, "attachments": _ANY_FILES},
+    "sfx": {
+        "name": "Sound effects", "image": False, "attachments": {"max": 8, "kinds": ("image", "video", "audio")},
+        "prompt": "What is heard. May be left out when an attached recording, picture or video shows it.",
+    },
+    "ui": {
+        "name": "Game UI", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "prompt": "Which screens, what a player does on them and what they look like. May be left out when an attached picture or video shows it. "
+                  "A picture that is to stand on a screen, such as a logo, is attached too.",
+    },
     "scene": {"name": "Scene director", "image": False, "attachments": _ANY_FILES},
 }
 
@@ -79,7 +86,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, blender, vfx_model
+    from . import agent_cli, blender, media, vfx_model
     from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
@@ -96,9 +103,10 @@ def environment(store) -> dict[str, dict[str, Any]]:
     checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
                                else "No dialogue model is set up in AssetStudio's AI settings."}
     try:
-        backend = resolve_image_backend(store)
-        checks["imageChannel"] = {"ok": backend is not None, "detail": backend["model"] if backend
-                                  else "No image channel is set up; steps that draw images cannot run."}
+        backend, drawer = resolve_image_backend(store), media.image_route(store)
+        checks["imageChannel"] = {"ok": drawer != "default", "detail": backend["model"] if backend
+                                  else "No image channel is set up; steps that draw images cannot run." if drawer == "default"
+                                  else "No image channel is set up, so the agent CLI is asked to draw. That works when it has a picture tool."}
     except Problem as exc:
         checks["imageChannel"] = {"ok": False, "detail": str(exc)}
     try:
@@ -159,8 +167,6 @@ def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[st
 
 
 def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    from .workflow import workshop_steps
-
     out = []
     for key, spec in WORKSHOPS.items():
         accepts: dict[str, str] = {"prompt": spec.get("prompt") or "What to make or change, as typed into the input box."}
@@ -175,7 +181,7 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
         edits = _flows(key, target=True)
         if edits:
             accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run"
-                                 + (", or an asset id." if workshop_steps.WORKSHOPS[key].library else "."))
+                                 + (", or an asset id." if edits[0].target == "assetId" else "."))
         rows = []
         for flow in [*_flows(key), *edits]:
             gaps = missing(flow.needs, checks)
@@ -252,7 +258,7 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
     text = str(prompt or "").strip()
     data: dict[str, Any] = {"prompt": text, "attachments": _stage(store, attachments, spec["attachments"]), **options}
     if target is not None:
-        data["context"] = workshop_steps.edit_context(workshop, target)
+        data["context"] = workshop_steps.edit_context(flow.target, target)
     if image:
         data["imageBase64"] = _image_data(image)
     started = _services(store).runtime.start(flow.id, data, title=text[:40] or None)
@@ -330,7 +336,9 @@ def _feed_line(event: dict[str, Any], labels: dict[str, str]) -> dict[str, Any] 
         text = "review answered, continuing"
     elif kind == "rollback":
         text = "went back to this step to run it again"
-    elif kind in ("doubt", "log", "tool"):
+    elif kind == "doubt":
+        text = payload["what"]
+    elif kind in ("log", "tool"):
         text = msg
     else:
         text = ""

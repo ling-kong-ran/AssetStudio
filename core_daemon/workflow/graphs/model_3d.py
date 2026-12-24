@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-import os
 import re
-import tomllib
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -151,9 +149,9 @@ MODULE_NODES = (
           reads=("drafts",)),
     _node(module_build, "module_check", tr("模块装配检查"), "high", next="module_review", redo=tr("这一步"), saves=tr("检查报告、渲染图"),
           reads=("drafts",), writes=("previews",)),
-    _node(module_build, "module_review", tr("汇总模块检查"), "high", by="ai", routes=("module_shape", END),
+    _node(module_build, "module_review", tr("汇总模块检查"), "high", routes=("module_shape", END),
           saves=tr("模块检查结果与待复核项"), redo=tr("这一步"),
-          reads=("drafts", "previews"), skills=("assetstudio-modeling/workflow-nodes#module_review",)),
+          reads=("drafts", "previews")),
 )
 
 # ---------------------------------------------------------------- input and digest
@@ -164,7 +162,7 @@ def _fail(text: str) -> Problem:
 
 
 def _image_file(store: Any, value: Any, what: str) -> str:
-    path = Path(str(value)).expanduser()
+    path = store.resolve(str(value)).expanduser()
     if not path.is_file():
         raise _fail(tr("找不到{what}：{path}", what=what, path=str(value)))
     return str(path.resolve())
@@ -185,16 +183,6 @@ def _decode_image(store: Any, raw: str) -> str:
     return str(target)
 
 
-def _codex_model() -> str | None:
-    """Read just the model name, leaving Codex plugins, hooks and tools disabled."""
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    config_path = home / "config.toml"
-    if not config_path.is_file():
-        return None
-    model = tomllib.loads(config_path.read_text(encoding="utf-8-sig")).get("model")
-    return model if isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model) else None
-
-
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     """Validate the input of POST /workflow/runs and complete it."""
     data = dict(raw)
@@ -204,7 +192,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         if preferred != "auto":
             data["cli"] = preferred
     if data.get("cli") == "codex" and not data.get("cliModel"):
-        data["cliModel"] = _codex_model()
+        data["cliModel"] = agent_cli.codex_model()
     if data.get("cliModel") is not None and (
         data.get("cli") != "codex" or not isinstance(data["cliModel"], str)
         or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", data["cliModel"])
@@ -228,6 +216,8 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("请写一句话描述要做什么，或者给一张概念图"))
     if kind in ("edit", "model") and not data.get("sourceAssetId"):
         raise _fail(tr("局部修改和导入模型需要给出原模型"))
+    if data.get("sourceAssetId"):
+        store.check_asset_access(str(data["sourceAssetId"]))
     if kind == "edit" and not data.get("parts"):
         raise _fail(tr("局部修改需要选择要改的零件"))
     if kind == "sheet" and not data.get("sheetPath"):
@@ -369,6 +359,7 @@ DEFINITION = WorkflowDefinition(
     needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,
     label=tr("3D 建模"),
+    summary=tr("按文字或参考图从零做一个模型：先拆件画图纸，再建高模、烘焙和检查，最后交付到引擎"),
     graphs={
         "main": GraphSpec(name="main", state=Model3DState, entry="intake", nodes=MAIN_NODES),
         "sheet": GraphSpec(name="sheet", state=SheetState, entry="draw", nodes=SHEET_NODES, enter=sheets.enter_sheet,

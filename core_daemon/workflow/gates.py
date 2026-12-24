@@ -13,9 +13,10 @@ Rules the construction keeps (they come from how LangGraph re-runs a node after 
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import time
-from typing import Any, Callable, get_type_hints
+from typing import Any, Callable, Iterator, get_type_hints
 
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
@@ -50,6 +51,20 @@ def set_context(ctx: RunContext | None) -> contextvars.Token:
 
 def reset_context(token: contextvars.Token) -> None:
     _context.reset(token)
+
+
+@contextlib.contextmanager
+def use_context(ctx: RunContext) -> Iterator[None]:
+    token = set_context(ctx)
+    try:
+        yield
+    finally:
+        reset_context(token)
+
+
+def current() -> RunContext | None:
+    """The run whose step executes here, or None outside of one."""
+    return _context.get()
 
 
 def context() -> RunContext:

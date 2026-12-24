@@ -16,6 +16,9 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
 
 
+BUILD = {"resolution": 32, "budget": 3400, "material_plan": {"metallic": 0.2, "roughness": 0.55}}
+
+
 def _sheet(path, intensity):
     pixels = np.zeros((256, 256, 4), np.uint8)
     for x, y, w, h in [(64, 64, 90, 70), (192, 64, 96, 64), (64, 192, 64, 32), (192, 192, 96, 32)]:
@@ -186,12 +189,7 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     result = client.get(status_url).json()["data"]
     assert result["id"] == reviewed["id"] and not result["pendingReview"]
     assert result["components"][0]["review"]["details"] == review["details"]
-    kwargs = {
-        "component_set_id": reviewed["id"],
-        "resolution": 32,
-        "budget": 3400,
-        "material_plan": {"metallic": 0.2, "roughness": 0.55},
-    }
+    kwargs = {**BUILD, "component_set_id": reviewed["id"]}
     package = call("build_game_asset", **kwargs)
     assert len(package["components"]) == 2 and len(package["componentModels"]) == 1
     assert len(store.list_assets()) == 1
@@ -243,25 +241,22 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     assert final["deliverables"]["reportPath"] == str(receipt)
     assert final["deliverables"]["componentReviews"] == deliverables["componentReviews"]
     call("component_views", reviewed["id"], task_id=tid, components=parts, error=409)
-    call("build_game_asset", **kwargs, component_assets={"b": aid}, error=422)
-    call(
-        "build_game_asset",
-        **kwargs,
-        component_assets={"a": {"asset_id": aid, "nodes": ["absent"]}},
-        error=422,
-    )
-    upgraded = call("build_game_asset", **kwargs, component_assets={"a": {"asset_id": aid, "nodes": ["a"]}})
-    model = upgraded["componentModels"][0]
-    assert model["method"] == "component_asset" and model["fit"]["assetId"] == aid
-    assert model["sheetSha256"] == draft["components"][0]["sheetSha256"]
-    assert upgraded["components"][1]["mirrorX"] and len(upgraded["components"]) == 2
-    call("build_game_asset", **kwargs, component_assets={"a": {"asset_id": aid, "preserve_nodes": "yes"}}, error=422)
-    kept = call("build_game_asset", **kwargs, component_assets={
+    # A finished asset can stand in for a reviewed component, and its mirrored copy follows.
+    for binding in (
+        {"b": aid},
+        {"a": {"asset_id": aid, "nodes": ["absent"]}},
+        {"a": {"asset_id": aid, "preserve_nodes": "yes"}},
+    ):
+        call("build_game_asset", **kwargs, component_assets=binding, error=422)
+    upgraded = call("build_game_asset", **kwargs, component_assets={
         "a": {"asset_id": aid, "nodes": ["a", "b"], "preserve_nodes": True}
     })
-    assert len(kept["componentModels"]) == 1
-    assert [n["name"] for c in kept["components"] for n in c["nodes"]] == ["a__a", "a__b", "b__a", "b__b"]
-    assert all(c["pivotMode"] == "source_nodes" for c in kept["components"])
+    (model,) = upgraded["componentModels"]
+    assert model["method"] == "component_asset" and model["fit"]["assetId"] == aid
+    assert model["sheetSha256"] == draft["components"][0]["sheetSha256"]
+    assert [c["mirrorX"] for c in upgraded["components"]] == [False, True]
+    assert [n["name"] for c in upgraded["components"] for n in c["nodes"]] == ["a__a", "a__b", "b__a", "b__b"]
+    assert all(c["pivotMode"] == "source_nodes" for c in upgraded["components"])
 
 
 def test_uncertain_clay_counts_need_per_view_observations(pipeline, tmp_path, monkeypatch):
@@ -273,13 +268,7 @@ def test_uncertain_clay_counts_need_per_view_observations(pipeline, tmp_path, mo
     piece = dict(_piece(), radial_counts={"front": 12, "top": 6})
     draft = _wait_for_sheets(call, call("component_views", task_id=tid, target_length=2.0, components=[piece]))
     reviewed = _submit_review(call, tid, draft, _review(draft))
-    package = call(
-        "build_game_asset",
-        component_set_id=reviewed["id"],
-        resolution=32,
-        budget=3400,
-        material_plan={"metallic": 0.2, "roughness": 0.55},
-    )
+    package = call("build_game_asset", component_set_id=reviewed["id"], **BUILD)
     model = package["componentModels"][0]
     assert {view: row["status"] for view, row in model["clayRadialCounts"].items()} == {
         "front": "uncertain", "top": "uncertain",
@@ -349,21 +338,9 @@ def test_single_concept_and_tampered_references(pipeline, tmp_path):
         prior = target[field]
         target[field] = value
         manifest.write_text(json.dumps(data), encoding="utf8")
-        call(
-            "build_game_asset",
-            component_set_id=reviewed["id"],
-            budget=3400,
-            material_plan={"metallic": 0.2, "roughness": 0.55},
-            error=409,
-        )
+        call("build_game_asset", component_set_id=reviewed["id"], **BUILD, error=409)
         target[field] = prior
     manifest.write_bytes(original)
     Path(reviewed["components"][0]["sheetPath"]).write_bytes(b"changed")
-    call(
-        "build_game_asset",
-        component_set_id=reviewed["id"],
-        budget=3400,
-        material_plan={"metallic": 0.2, "roughness": 0.55},
-        error=409,
-    )
+    call("build_game_asset", component_set_id=reviewed["id"], **BUILD, error=409)
     assert not store.list_assets()

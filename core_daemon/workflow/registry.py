@@ -5,6 +5,7 @@ are not in `all` and `of`; `get` and `of_run` find both."""
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import logging
 import pkgutil
@@ -13,12 +14,14 @@ import threading
 from typing import Any
 
 from .. import store
-from ..i18n import tr
+from ..i18n import SOURCE_LOCALE, current_locale, retranslate, tr, use_locale
 from .types import Starts, WorkflowDefinition
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _definitions: dict[str, WorkflowDefinition] = {}
+# The same in another interface language: (id, locale) -> (the one it was made from, the translated one).
+_translated: dict[tuple[str, str], tuple[WorkflowDefinition, WorkflowDefinition]] = {}
 _ID = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
 
 
@@ -38,6 +41,10 @@ def register(defn: WorkflowDefinition) -> None:
         raise ValueError(f"workflow id {defn.id!r}: names that start with {packs.FAMILY!r} are those of paid workflows")
     if defn.version < 1:
         raise ValueError(f"workflow {defn.id!r} needs a version of 1 or more")
+    if not 1 <= defn.input_since <= defn.version:
+        raise ValueError(f"workflow {defn.id!r}: input_since must be one of its versions, 1 to {defn.version}")
+    if (defn.starts == "edit") != bool(defn.target):
+        raise ValueError(f"workflow {defn.id!r}: one that starts as an edit, and only that, says what its target is")
     with _lock:
         if defn.default:
             for other in _definitions.values():
@@ -51,10 +58,27 @@ def unregister(workflow: str) -> None:
         _definitions.pop(workflow, None)
 
 
+def _in_language(defn: WorkflowDefinition) -> WorkflowDefinition:
+    """`defn` with its names and descriptions in the language of the request; the modules write them once, on import."""
+    locale = current_locale()
+    if locale == SOURCE_LOCALE:
+        return defn
+    made = _translated.get((defn.id, locale))
+    if made is None or made[0] is not defn:
+        graphs = {name: dataclasses.replace(graph, nodes=tuple(
+            dataclasses.replace(spec, label=retranslate(spec.label), saves=retranslate(spec.saves), redo=retranslate(spec.redo))
+            for spec in graph.nodes)) for name, graph in defn.graphs.items()}
+        stages = tuple(dataclasses.replace(stage, label=retranslate(stage.label)) for stage in defn.stages)
+        made = _translated[(defn.id, locale)] = (defn, dataclasses.replace(
+            defn, label=retranslate(defn.label), summary=retranslate(defn.summary), graphs=graphs, stages=stages))
+    return made[1]
+
+
 def find(workflow: str) -> WorkflowDefinition | None:
     """The built-in workflow, or None: a stored run may name one this version of the app does not have."""
     with _lock:
-        return _definitions.get(workflow)
+        defn = _definitions.get(workflow)
+        return _in_language(defn) if defn else None
 
 
 def get(workflow: str) -> WorkflowDefinition:
@@ -98,15 +122,15 @@ def default(domain: str, starts: Starts) -> WorkflowDefinition:
 
 def all() -> list[WorkflowDefinition]:  # noqa: A001 - the contract names it `all`
     with _lock:
-        return list(_definitions.values())
+        return [_in_language(defn) for defn in _definitions.values()]
 
 
 def load_builtin() -> None:
     from . import graphs
 
-    for info in pkgutil.iter_modules(graphs.__path__):
-        name = f"{graphs.__name__}.{info.name}"
-        importlib.import_module(name)
+    with use_locale(SOURCE_LOCALE):  # what `_in_language` starts from, whoever asks first
+        for info in pkgutil.iter_modules(graphs.__path__):
+            importlib.import_module(f"{graphs.__name__}.{info.name}")
 
 
 # packs builds its definitions from the built-in ones above.

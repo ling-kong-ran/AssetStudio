@@ -24,17 +24,6 @@ DEFAULT_POLICY: WorkflowPolicy = {
 }
 
 
-def _visible_node_ids(defn: WorkflowDefinition) -> list[str]:
-    seen: set[str] = set()
-    out: list[str] = []
-    for graph in defn.graphs.values():
-        for spec in graph.nodes:
-            if not spec.hidden and spec.id not in seen:
-                seen.add(spec.id)
-                out.append(spec.id)
-    return out
-
-
 def _clean_max_rework(raw: Any) -> int:
     if raw is None:
         return DEFAULT_POLICY["maxRework"]
@@ -121,29 +110,6 @@ def stops_at(policy: Mapping[str, Any], defn: WorkflowDefinition, node_id: str) 
     return False
 
 
-def with_stop(
-    policy: Mapping[str, Any],
-    defn: WorkflowDefinition,
-    node_id: str,
-    stop: bool,
-) -> WorkflowPolicy:
-    """Toggle one node's stop flag, turning any mode into `custom` while preserving prior stops."""
-    base = clean_policy(policy, defn)
-    if base["mode"] == "custom":
-        stops = dict(base["stops"])
-    else:
-        stops = {nid: True for nid in _visible_node_ids(defn) if stops_at(base, defn, nid)}
-    spec = defn.node(node_id)
-    if spec is not None and not spec.hidden:
-        stops[node_id] = bool(stop)
-    return {
-        "mode": "custom",
-        "stops": stops,
-        "maxRework": base["maxRework"],
-        "spendCap": dict(base["spendCap"]),
-    }
-
-
 def over_cap(policy: Mapping[str, Any], spent: Mapping[str, float]) -> list[str]:
     """Return spend kinds whose accumulated amount has reached or exceeded the configured cap."""
     raw_cap = policy.get("spendCap")
@@ -167,6 +133,8 @@ def load_defaults(records: Any) -> dict[str, Any]:
         "maxRework": DEFAULT_POLICY["maxRework"],
         "spendCap": {},
         "workflows": {},
+        # The steps to stop at of each workflow whose mode is "custom".
+        "stops": {},
     }
     if not isinstance(raw, Mapping):
         return base
@@ -195,14 +163,24 @@ def load_defaults(records: Any) -> dict[str, Any]:
     if isinstance(raw_workflows, Mapping):
         workflows: dict[str, str] = {}
         for flow, flow_mode in raw_workflows.items():
-            if isinstance(flow, str) and flow.strip() and isinstance(flow_mode, str) and flow_mode in DEFAULT_MODES:
+            if isinstance(flow, str) and flow.strip() and isinstance(flow_mode, str) and flow_mode in POLICY_MODES:
                 workflows[flow] = flow_mode
         base["workflows"] = workflows
+    raw_stops = raw.get("stops")
+    if isinstance(raw_stops, Mapping):
+        base["stops"] = {
+            flow: {node: stop for node, stop in nodes.items() if isinstance(node, str) and isinstance(stop, bool)}
+            for flow, nodes in raw_stops.items()
+            if isinstance(nodes, Mapping) and base["workflows"].get(flow) == "custom"
+        }
     return base
 
 
 def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate and persist default policy settings; setting a workflow to None clears its override."""
+    """Validate and persist default policy settings; setting a workflow to None clears its override.
+
+    A workflow can stop at steps of its own: mode "custom" with the steps under `stops`.
+    """
     if not isinstance(body, Mapping):
         raise store.Problem(422, tr("默认审批设置必须为对象"), code="INVALID_POLICY")
 
@@ -231,6 +209,13 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     if "spendCap" in body:
         spend_cap = _clean_spend_cap(body["spendCap"])
 
+    stops = dict(current["stops"])
+    if body.get("stops") is not None:
+        if not isinstance(body["stops"], Mapping):
+            raise store.Problem(422, tr("节点停靠设置无效"), code="INVALID_POLICY")
+        for flow, nodes in body["stops"].items():
+            stops[flow] = clean_policy({"mode": "custom", "stops": nodes}, registry.get(flow))["stops"]
+
     workflows = dict(current["workflows"])
     if "workflows" in body:
         raw_workflows = body["workflows"]
@@ -248,7 +233,7 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
                 # One saved earlier may belong to a workflow this version of the app does not have; it is kept.
                 if flow not in workflows:
                     registry.get(flow)
-                if not isinstance(flow_mode, str) or flow_mode not in DEFAULT_MODES:
+                if not isinstance(flow_mode, str) or flow_mode not in POLICY_MODES or (flow_mode == "custom" and flow not in stops):
                     raise store.Problem(
                         422,
                         tr("不支持的审批方式：{mode}", mode=str(flow_mode)),
@@ -261,6 +246,7 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         "maxRework": max_rework,
         "spendCap": spend_cap,
         "workflows": workflows,
+        "stops": {flow: nodes for flow, nodes in stops.items() if workflows.get(flow) == "custom"},
     }
     records.put_setting(_DEFAULTS_KEY, saved)
     return {
@@ -268,18 +254,17 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         "maxRework": saved["maxRework"],
         "spendCap": dict(saved["spendCap"]),
         "workflows": dict(saved["workflows"]),
+        "stops": dict(saved["stops"]),
     }
 
 
 def default_policy(records: Any, workflow: str | None = None) -> WorkflowPolicy:
     """Build the starting WorkflowPolicy for `workflow`, preferring the workflow's mode override over the global mode."""
     defaults = load_defaults(records)
-    mode = defaults["workflows"].get(workflow) if workflow else None
-    if mode not in DEFAULT_MODES:
-        mode = defaults["mode"]
+    mode = defaults["workflows"].get(workflow, defaults["mode"])
     return {
         "mode": mode,  # type: ignore[typeddict-item]
-        "stops": {},
+        "stops": dict(defaults["stops"].get(workflow, {})),
         "maxRework": defaults["maxRework"],
         "spendCap": dict(defaults["spendCap"]),
     }
