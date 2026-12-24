@@ -5,9 +5,9 @@ import time
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, Mapping
 
-from .. import agent_files, projects
+from .. import agent_files, mcp_scopes, projects
 from ..i18n import tr
 from ..store import Problem
 
@@ -98,3 +98,91 @@ class Outside:
 
     def spent(self) -> dict[str, float]:
         return {}
+
+
+# ------------------------------------------------------------------------------------------------ who does it
+
+
+@dataclass(frozen=True)
+class Who:
+    """Who works with tools, answers a question, judges pictures, draws, and makes videos. None where nobody can: `missing` has the
+    reason under the name of the field."""
+
+    agent: Helper | None
+    answers: Helper | None
+    reviews: Helper | None
+    draws: Helper | None
+    films: Helper | None
+    missing: Mapping[str, Problem]
+
+    def need(self, name: str) -> Helper:
+        """The one for `name`, or the error that says why there is none."""
+        found = getattr(self, name)
+        if found is None:
+            raise self.missing[name]
+        return found
+
+
+def who(ctx: Any, *, scope: str = "all") -> Who:
+    """Who would do it now, without starting or asking anybody. `scope`: the tools the work of `agent` needs; not every program can
+    work on a website.
+
+    What the person chose does it or nobody does: an unusable channel or a missing program is the error that says so. Only where
+    nothing was chosen, the first one that is ready does it, and for a review in a run another program than the builder.
+    """
+    from .. import planner
+    from . import channels, programs
+
+    if scope not in mcp_scopes.SCOPES:
+        raise ValueError(f"no such scope: {scope} (there are {', '.join(mcp_scopes.SCOPES)})")
+    store, missing = ctx.store, {}
+
+    def program(name: str | None = None, choose: Callable[..., tuple[str, str]] = programs.resolve_cli) -> Helper:
+        found = choose(store, name or ctx.program)[0]
+        return Helper("program", found, programs.active_cli_label(store, found))
+
+    def dialogue(chosen: Callable[[Any], dict[str, Any] | None], instead: Callable[[], Helper]) -> Helper:
+        if not planner._should_use_agy():
+            raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
+        found = chosen(store)
+        return _channel(found) if found else instead()
+
+    def reviewer() -> Helper:
+        return program(programs.another(store) if ctx.run_id and not ctx.program else None)
+
+    def drawer() -> Helper:
+        if found := channels.get_active_image_config(store):
+            return _channel(found)
+        nobody = Problem(422, tr("未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。"), code="IMAGE_GEN_NOT_CONFIGURED")
+        try:
+            found = program()
+        except Problem as exc:
+            if exc.code not in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
+                raise
+            raise nobody from exc
+        if found.id != "codex":  # the only one with a tool of its own for pictures
+            raise nobody
+        return found
+
+    def films() -> Helper:
+        from ..flow_media.config import preferences
+
+        flow = preferences(store)
+        if not flow.videos:
+            raise Problem(422, tr("未启用 Google Flow 视频"), code="FLOW_DISABLED")
+        return Helper("channel", "google_flow", "Google Flow", flow.videoModel)
+
+    def found(name: str, look: Callable[[], Helper]) -> Helper | None:
+        try:
+            return look()
+        except Problem as exc:
+            missing[name] = exc
+            return None
+
+    at_work = programs.website_cli if scope == "website" else programs.resolve_cli
+    return Who(found("agent", lambda: program(choose=at_work)), found("answers", lambda: dialogue(channels.get_active_llm_config, program)),
+               found("reviews", lambda: dialogue(channels.get_reviewer_config, reviewer)), found("draws", drawer), found("films", films), missing)
+
+
+def _channel(config: Mapping[str, Any]) -> Helper:
+    return Helper("channel", config["id"], config["name"], config["model"], hears=config["protocol"] == "gemini")

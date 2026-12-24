@@ -9731,6 +9731,7 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
+      "core_daemon/ai/work.py",
       "core_daemon/planner.py",
       "core_daemon/vfx_model.py"
     ]
@@ -10914,6 +10915,7 @@
   "未启用 Google Flow 视频": {
     "text": "未启用 Google Flow 视频",
     "files": [
+      "core_daemon/ai/work.py",
       "core_daemon/flow_media/provider.py"
     ]
   },
@@ -11306,7 +11308,8 @@
   "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。": {
     "text": "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。",
     "files": [
-      "core_daemon/ai/image_channels.py"
+      "core_daemon/ai/image_channels.py",
+      "core_daemon/ai/work.py"
     ]
   },
   "未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。": {
