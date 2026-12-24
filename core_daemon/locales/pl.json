@@ -1223,7 +1223,6 @@
     "one": "Wykonano {n} naprawę geometrii.",
     "other": "Wykonano {n} naprawy geometrii."
   },
-  "已执行完毕，请在 3D 视口查看效果。": "Gotowe. Sprawdź wynik w widoku 3D.",
   "已找到校验通过的安装包，跳过下载": "Znaleziono zweryfikowany pakiet instalacyjny. Pomijanie pobierania.",
   "已把 {n} 段动作打包进角色，请在视口里看一眼": {
     "few": "Spakowano {n} klipy ruchu do postaci — sprawdź w widoku 3D",
@@ -3259,5 +3258,6 @@
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Ta część nie została jeszcze zbudowana, więc nie ma modelu do zaakceptowania. Wybierz poprawienie albo zatrzymanie",
   "这个零件重做失败，保留了上一版：{reason}": "Ponowne wykonanie tej części nie powiodło się; zachowano poprzednią wersję: {reason}",
   "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "Obraz jest już narysowany, ale teraz nie można go pobrać ({reason}). Spróbuj ponownie później: zostanie pobrany ten sam obraz, bez ponownej opłaty. Jeśli nadal nie dociera, zmień kanał obrazów i spróbuj ponownie.",
-  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Obraz został narysowany, ale nie można go już pobrać ({reason}). Ponowne rysowanie może oznaczać kolejną opłatę"
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Obraz został narysowany, ale nie można go już pobrać ({reason}). Ponowne rysowanie może oznaczać kolejną opłatę",
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "W tej turze wykorzystano wszystkie wywołania narzędzi (najwyżej {n}), a prośba nie jest jeszcze wykonana. To, co gotowe, zostaje; wyślij „kontynuuj”, aby iść dalej."
 }

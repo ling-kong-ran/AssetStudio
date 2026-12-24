@@ -103,10 +103,10 @@ def chat_completions(request, body):
     # DeepSeek answers 400 to a turn of the model without its reasoning, once the request has tools.
     assert all("reasoning_content" in turn for turn in turns)
     if not turns:
-        return {"choices": [{"message": {"role": "assistant", "content": "", "reasoning_content": "hm", "tool_calls": [
+        return {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "content": "", "reasoning_content": "hm", "tool_calls": [
             {"id": "c1", "type": "function", "function": {"name": "add_vfx", "arguments": '{"assetId": "spark"}'}}]}}]}
     assert body["messages"][-1] == {"role": "tool", "tool_call_id": "c1", "content": '{"ok": true}'}
-    return {"choices": [{"message": {"role": "assistant", "content": "placed"}}]}
+    return {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "placed"}}]}
 
 
 def responses(request, body):
@@ -137,10 +137,10 @@ def gemini(request, body):
     assert set(body) == {"systemInstruction", "contents", "tools"}
     turn = [{"functionCall": {"id": "c1", "name": "add_vfx", "args": {"assetId": "spark"}}, "thoughtSignature": "sealed"}]
     if len(body["contents"]) == 1:
-        return {"candidates": [{"content": {"role": "model", "parts": turn}}]}
+        return {"candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": turn}}]}
     assert body["contents"][1] == {"role": "model", "parts": turn}
     assert body["contents"][2]["parts"] == [{"functionResponse": {"id": "c1", "name": "add_vfx", "response": {"ok": True}}}]
-    return {"candidates": [{"content": {"parts": [{"text": "placed"}]}}]}
+    return {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "placed"}]}}]}
 
 
 BEARER = ("authorization", "Bearer sk-test")
@@ -226,9 +226,17 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
     ("openai", {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
                 "output": [{"type": "function_call", "call_id": "c1", "name": "add_vfx", "arguments": '{"asse'}]}, "max_output_tokens"),
     ("openai", {"status": "failed", "error": {"code": "server_error", "message": "try later"}, "output": []}, "try later"),
+    ("anthropic", {"stop_reason": "model_context_window_exceeded", "content": [{"type": "text", "text": "I will place the la"}]},
+     "model_context_window_exceeded"),
+    *(("openai_compatible", {"choices": [{"finish_reason": end, "message": {"content": "I will place the la", "tool_calls": [
+        {"id": "c1", "function": {"name": "add_vfx", "arguments": '{"assetId": "spark"}'}}]}}]}, end)
+      for end in ("length", "content_filter", "insufficient_system_resource", "error", "sensitive")),
+    ("openai_compatible", {"choices": [{"message": {"content": "I will place the la"}}]}, "finish_reason: null"),
+    *(("gemini", {"candidates": [{"finishReason": end, "content": {"parts": [{"text": "I will place the la"}]}}]}, end)
+      for end in ("MAX_TOKENS", "SAFETY", "MALFORMED_FUNCTION_CALL", "OTHER")),
 ])
 def test_an_answer_that_was_cut_off_runs_no_tool_and_is_an_error(store, provider, monkeypatch, name, answer, reason):
-    add(store, "earlier", name)
+    dialogue(store, name)
     provider.answer = lambda request, body: answer
     monkeypatch.setattr(studio_agent, "_exec_tool", lambda *a: pytest.fail("a tool call that may be cut off"))
     with pytest.raises(Problem) as stopped:
@@ -237,17 +245,77 @@ def test_an_answer_that_was_cut_off_runs_no_tool_and_is_an_error(store, provider
 
 
 @pytest.mark.parametrize("name,answer", [
-    ("openai_compatible", {"choices": [{"message": {"content": None, "reasoning_content": "hm"}}]}),
+    ("openai_compatible", {"choices": [{"finish_reason": "stop", "message": {"content": None, "reasoning_content": "hm"}}]}),
     ("openai", {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1"}]}),
     ("anthropic", {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}]}),
-    ("gemini", {"candidates": [{"content": {"parts": []}}]}),
+    ("gemini", {"candidates": [{"finishReason": "STOP", "content": {"parts": []}}]}),
 ])
 def test_an_empty_answer_is_not_reported_as_done(store, provider, name, answer):
-    add(store, "earlier", name)
+    dialogue(store, name)
     provider.answer = lambda request, body: answer
-    with pytest.raises(Problem) as stopped:
+    with pytest.raises(Problem, match="返回结果为空") as stopped:
         studio_agent.run_studio_agent(store, message="put a spark here")
     assert stopped.value.status == 502
+
+
+CALL = {"name": "add_vfx", "arguments": '{"assetId": "spark"}'}
+ASKS_FOR_A_TOOL = {
+    "openai_compatible": {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "c1", "function": CALL}]}}]},
+    "openai": {"status": "completed", "output": [{"type": "function_call", "call_id": "c1", **CALL}]},
+    "anthropic": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "c1", "name": "add_vfx", "input": {"assetId": "spark"}}]},
+    "gemini": {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"functionCall": {"name": "add_vfx", "args": {"assetId": "spark"}}}]}}]},
+}
+
+
+def dialogue(store, name):
+    add(store, "builtin" if name == "openai_compatible" else "earlier", name)
+
+
+@pytest.fixture
+def placed(monkeypatch):
+    """What the tool put into the scene."""
+    done = []
+
+    def run(store, tool, args, context, commands, logs):
+        done.append(args)
+        commands.append({"type": "vfx.add", **args})
+        logs.append({"tool": tool, "ok": True, "summary": "spark"})
+        return {"ok": True}
+
+    monkeypatch.setattr(studio_agent, "_exec_tool", run)
+    return done
+
+
+@pytest.mark.parametrize("name,answer,reason", [
+    ("openai_compatible", {"choices": [{"finish_reason": "length", "message": {"content": ""}}]}, "length"),
+    ("openai", {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}, "output": []}, "content_filter"),
+    ("anthropic", {"stop_reason": "model_context_window_exceeded", "content": [{"type": "text", "text": "Now the la"}]},
+     "model_context_window_exceeded"),
+    ("gemini", {"candidates": [{"finishReason": "MALFORMED_FUNCTION_CALL", "content": {}}]}, "MALFORMED_FUNCTION_CALL"),
+])
+def test_an_answer_that_breaks_off_after_a_tool_is_not_reported_as_done(store, provider, placed, name, answer, reason):
+    """The person asked for a spark and a lamp. The spark is there, the lamp is not."""
+    dialogue(store, name)
+    answers = iter([ASKS_FOR_A_TOOL[name], answer])
+    provider.answer = lambda request, body: next(answers)
+    with pytest.raises(Problem, match=reason) as stopped:
+        studio_agent.run_studio_agent(store, message="put a spark and a lamp here")
+    assert stopped.value.status == 502 and len(placed) == 1
+
+
+@pytest.mark.parametrize("name", ASKS_FOR_A_TOOL)
+def test_a_model_that_still_wants_tools_at_the_end_has_not_finished(store, provider, placed, name):
+    dialogue(store, name)
+    provider.answer = lambda request, body: ASKS_FOR_A_TOOL[name]
+    answer = studio_agent.run_studio_agent(store, message="put a spark on every anvil")
+    assert "没有做完" in answer["reply"] and "4" in answer["reply"]
+    assert len(placed) == len(provider.requests) == len(answer["workspaceCommands"]) == 4, "what was done is kept"
+
+
+def test_siliconflow_names_the_normal_end_eos(store, provider):
+    dialogue(store, "openai_compatible")
+    provider.answer = lambda request, body: {"choices": [{"finish_reason": "eos", "message": {"content": "hello"}}]}
+    assert studio_agent.run_studio_agent(store, message="hello")["reply"] == "hello"
 
 
 def test_a_turn_stopped_while_the_model_thinks_runs_no_tool(store, provider, monkeypatch):

@@ -7937,12 +7937,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "已执行完毕，请在 3D 视口查看效果。": {
-    "text": "已执行完毕，请在 3D 视口查看效果。",
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "已找到校验通过的安装包，跳过下载": {
     "text": "已找到校验通过的安装包，跳过下载",
     "files": [
@@ -17184,6 +17178,16 @@
     ],
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": {
+    "text": "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {

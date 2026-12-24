@@ -1180,7 +1180,6 @@
     "one": "{n} reparo de geometria aplicado.",
     "other": "{n} reparos de geometria aplicados."
   },
-  "已执行完毕，请在 3D 视口查看效果。": "Concluído. Verifique o resultado na viewport 3D.",
   "已找到校验通过的安装包，跳过下载": "Pacote de instalação verificado encontrado. Pulando o download.",
   "已把 {n} 段动作打包进角色，请在视口里看一眼": {
     "many": "{n} clipes de movimento empacotados no personagem; confira na viewport",
@@ -3169,5 +3168,6 @@
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Esta peça ainda não foi criada, então não há modelo para aceitar. Escolha refazer ou parar",
   "这个零件重做失败，保留了上一版：{reason}": "Falha ao refazer esta peça; a versão anterior foi mantida: {reason}",
   "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "A imagem já foi desenhada, mas não dá para baixá-la agora ({reason}). Tente de novo mais tarde: a mesma imagem será buscada, sem nova cobrança. Se ela nunca chegar, troque o canal de imagens e tente novamente.",
-  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "A imagem foi desenhada, mas não pode mais ser recuperada ({reason}). Desenhar de novo pode gerar outra cobrança"
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "A imagem foi desenhada, mas não pode mais ser recuperada ({reason}). Desenhar de novo pode gerar outra cobrança",
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "Este turno esgotou as chamadas de ferramentas (no máximo {n}) e o pedido não está concluído. O que já foi feito fica; envie “continue” para prosseguir."
 }

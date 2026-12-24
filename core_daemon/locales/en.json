@@ -1128,7 +1128,6 @@
     "one": "Applied {n} geometry repair.",
     "other": "Applied {n} geometry repairs."
   },
-  "已执行完毕，请在 3D 视口查看效果。": "Done. Check the result in the 3D viewport.",
   "已找到校验通过的安装包，跳过下载": "Found a verified package. Skipping the download.",
   "已把 {n} 段动作打包进角色，请在视口里看一眼": {
     "one": "Packed {n} motion clip into the character; check it in the viewport",
@@ -3056,5 +3055,6 @@
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "This part has not been built yet, so there is no model to accept. Choose rework, or stop",
   "这个零件重做失败，保留了上一版：{reason}": "Rebuilding this part failed; kept the previous version: {reason}",
   "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "The picture is drawn, but it cannot be downloaded right now ({reason}). Retry later: the same picture is fetched and nothing is charged again. If it never arrives, switch to another image channel and retry.",
-  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "The picture was drawn, but it can no longer be fetched ({reason}). Drawing it again may be charged again"
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "The picture was drawn, but it can no longer be fetched ({reason}). Drawing it again may be charged again",
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "This turn has used up its tool calls (at most {n}), and the request is not finished. What is done stays; send “continue” to go on."
 }

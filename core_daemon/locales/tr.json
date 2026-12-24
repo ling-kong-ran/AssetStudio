@@ -1137,7 +1137,6 @@
     "one": "{n} geometri onarımı uygulandı.",
     "other": "{n} geometri onarımı uygulandı."
   },
-  "已执行完毕，请在 3D 视口查看效果。": "Tamamlandı. Sonucu 3D görünüm penceresinde inceleyin.",
   "已找到校验通过的安装包，跳过下载": "Doğrulanmış kurulum paketi bulundu, indirme atlanıyor.",
   "已把 {n} 段动作打包进角色，请在视口里看一眼": {
     "one": "{n} hareket klibi karaktere paketlendi; lütfen görünüm alanında kontrol edin",
@@ -3079,5 +3078,6 @@
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Bu parça henüz oluşturulmadı, kabul edilecek bir model yok. Yeniden işlemeyi veya durdurmayı seçin",
   "这个零件重做失败，保留了上一版：{reason}": "Bu parçanın yeniden yapımı başarısız oldu; önceki sürüm korundu: {reason}",
   "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "Görsel çizildi ama şu anda indirilemiyor ({reason}). Daha sonra yeniden deneyin: aynı görsel alınır, yeniden ücret alınmaz. Hiç gelmezse başka bir görsel kanalına geçip yeniden deneyin.",
-  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Görsel çizildi ama artık alınamıyor ({reason}). Yeniden çizmek tekrar ücretlendirilebilir"
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Görsel çizildi ama artık alınamıyor ({reason}). Yeniden çizmek tekrar ücretlendirilebilir",
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "Bu turda araç çağrılarının tümü kullanıldı (en fazla {n}) ve istek henüz bitmedi. Yapılanlar korunur; sürdürmek için “devam et” gönderin."
 }

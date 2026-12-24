@@ -54,9 +54,9 @@ def model(store, monkeypatch):
 
 
 DONE = {
-    "openai": {"choices": [{"message": {"content": "a red box"}}]},
-    "anthropic": {"content": [{"type": "text", "text": "a red box"}]},
-    "gemini": {"candidates": [{"content": {"parts": [{"text": "a red box"}]}}]},
+    "openai": {"choices": [{"finish_reason": "stop", "message": {"content": "a red box"}}]},
+    "anthropic": {"stop_reason": "end_turn", "content": [{"type": "text", "text": "a red box"}]},
+    "gemini": {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "a red box"}]}}]},
 }
 
 
@@ -97,7 +97,7 @@ def test_a_large_photo_is_sent_in_a_size_the_providers_take(store, model):
 
 def test_an_attached_picture_still_goes_to_a_tool(store, model, monkeypatch):
     picture = staged(store, "box.png")
-    call = {"choices": [{"message": {"content": "", "tool_calls": [{"id": "c1", "function": {
+    call = {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [{"id": "c1", "function": {
         "name": "start_model_task", "arguments": json.dumps({"prompt": "a box", "refImagePath": picture["path"]})}}]}}]}
     model("openai", call, DONE["openai"])
     asked = []

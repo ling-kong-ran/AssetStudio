@@ -560,6 +560,23 @@ def _broken_off(reason: Any) -> Problem:
     return Problem(502, tr("对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。", reason=reason))
 
 
+# How an answer ends when the model has said all of it, or waits for the tools it asks for. SiliconFlow also writes `eos`.
+_WHOLE = {"finish_reason": ("stop", "tool_calls", "eos"), "stop_reason": ("end_turn", "tool_use"), "finishReason": ("STOP",)}
+
+
+def _whole(answer: dict[str, Any], field: str) -> None:
+    """Any other end, or none given, means that something is missing. A tool call in the answer may be cut off too."""
+    if answer.get(field) not in _WHOLE[field]:
+        raise _broken_off(answer.get(field) or f"{field}: null")
+
+
+_ROUNDS = 4  # how often a model may ask for tools in one turn
+
+
+def _out_of_rounds() -> str:
+    return tr("这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=_ROUNDS)
+
+
 def _last_words(text: str, tool_logs: list[dict[str, Any]]) -> str:
     if not text.strip() and not tool_logs:
         raise Problem(502, tr("LLM 返回结果为空"))
@@ -588,12 +605,13 @@ def _run_openai_loop(
         {"role": "user", "content": ai_keys.user_content("openai", _with_history(message, history), pictures)},
     ]
 
-    for _ in range(4):
+    for _ in range(_ROUNDS):
         # No `temperature`: models that think refuse it or ignore it.
         resp = _ask(cancel_event, url, headers, {"model": cfg["model"], "messages": messages, "tools": tools_spec, "tool_choice": "auto"})
         choices = resp.get("choices") or []
         if not choices:
             raise Problem(502, tr("LLM 返回结果为空"))
+        _whole(choices[0], "finish_reason")
         msg = choices[0].get("message") or {}
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
@@ -606,7 +624,7 @@ def _run_openai_loop(
                 "role": "tool", "tool_call_id": tc.get("id") or tname,
                 "content": _called(store, tname, fn.get("arguments"), context, workspace_commands, tool_logs),
             })
-    return tr("已执行完毕，请在 3D 视口查看效果。")
+    return _out_of_rounds()
 
 
 def _run_responses_loop(
@@ -633,7 +651,7 @@ def _run_responses_loop(
     items: list[dict[str, Any]] = [
         {"role": "user", "content": ai_keys.user_content("responses", _with_history(message, history), pictures)}]
 
-    for _ in range(4):
+    for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "input": items})
         if resp.get("status") != "completed":
             why = resp.get("incomplete_details") or resp.get("error") or {}
@@ -647,7 +665,7 @@ def _run_responses_loop(
         items += [{"type": "function_call_output", "call_id": call["call_id"],
                    "output": _called(store, str(call.get("name") or ""), call.get("arguments"), context, workspace_commands, tool_logs)}
                   for call in calls]
-    return tr("已执行完毕，请在 3D 视口查看效果。")
+    return _out_of_rounds()
 
 
 def _run_anthropic_loop(
@@ -676,10 +694,9 @@ def _run_anthropic_loop(
     messages: list[dict[str, Any]] = [
         {"role": "user", "content": ai_keys.user_content("anthropic", _with_history(message, history), pictures)}]
 
-    for _ in range(4):
+    for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "messages": messages})
-        if resp.get("stop_reason") in ("max_tokens", "refusal"):
-            raise _broken_off(resp["stop_reason"])  # a tool call in it may be cut off
+        _whole(resp, "stop_reason")
         blocks = resp.get("content") or []
         tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
         if not tool_uses:
@@ -696,7 +713,7 @@ def _run_anthropic_loop(
                 }
             )
         messages.append({"role": "user", "content": result_blocks})
-    return tr("已执行完毕，请在 3D 视口查看效果。")
+    return _out_of_rounds()
 
 
 def _run_gemini_loop(
@@ -723,11 +740,12 @@ def _run_gemini_loop(
     contents: list[dict[str, Any]] = [
         {"role": "user", "parts": ai_keys.user_content("gemini", _with_history(message, history), pictures)}]
 
-    for _ in range(4):
+    for _ in range(_ROUNDS):
         resp = _ask(cancel_event, url, headers, {**fixed, "contents": contents})
         cands = resp.get("candidates") or []
         if not cands:
             raise Problem(502, tr("LLM 返回结果为空"))
+        _whole(cands[0], "finishReason")
         parts = (cands[0].get("content") or {}).get("parts") or []
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
         if not fn_calls:
@@ -738,7 +756,7 @@ def _run_gemini_loop(
             res = _exec_tool(store, str(fc.get("name") or ""), dict(fc.get("args") or {}), context, workspace_commands, tool_logs)
             fn_responses.append({"functionResponse": {**({"id": fc["id"]} if fc.get("id") else {}), "name": fc.get("name"), "response": res}})
         contents.append({"role": "user", "parts": fn_responses})
-    return tr("已执行完毕，请在 3D 视口查看效果。")
+    return _out_of_rounds()
 
 
 def _build_local_cli_assistant_prompt(

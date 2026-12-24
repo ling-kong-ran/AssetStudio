@@ -729,10 +729,10 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
 
     # Unparseable tool-call JSON in OpenAI loop returns a tool error result instead of running with {}.
     replies = iter([
-        {"choices": [{"message": {"role": "assistant", "tool_calls": [
+        {"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant", "tool_calls": [
             {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
         ]}}]},
-        {"choices": [{"message": {"role": "assistant", "content": "noted"}}]},
+        {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "noted"}}]},
     ])
     captured_payloads: list[dict] = []
 
