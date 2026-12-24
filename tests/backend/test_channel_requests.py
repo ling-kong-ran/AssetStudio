@@ -299,9 +299,31 @@ def test_an_answer_that_breaks_off_after_a_tool_is_not_reported_as_done(store, p
     dialogue(store, name)
     answers = iter([ASKS_FOR_A_TOOL[name], answer])
     provider.answer = lambda request, body: next(answers)
-    with pytest.raises(Problem, match=reason) as stopped:
-        studio_agent.run_studio_agent(store, message="put a spark and a lamp here")
-    assert stopped.value.status == 502 and len(placed) == 1
+    told = studio_agent.run_studio_agent(store, message="put a spark and a lamp here")
+    assert "没有做完" in told["reply"] and reason in told["reply"]
+    assert len(placed) == len(told["workspaceCommands"]) == len(told["toolLogs"]) == 1, "what was done is handed over"
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_provider_that_fails_after_a_tool_does_not_lose_what_the_tool_did(store, provider, monkeypatch, ok):
+    dialogue(store, "openai_compatible")
+
+    def tool(store, name, args, context, commands, logs):
+        logs.append({"tool": name, "ok": ok, "summary": "spark"})
+        return {"ok": ok}
+
+    def answer(request, body):
+        if len(provider.requests) == 1:
+            return ASKS_FOR_A_TOOL["openai_compatible"]
+        raise Problem(502, "HTTP 503: try later")
+
+    monkeypatch.setattr(studio_agent, "_exec_tool", tool)
+    provider.answer = answer
+    if ok:
+        assert "HTTP 503" in studio_agent.run_studio_agent(store, message="put a spark here")["reply"]
+    else:
+        with pytest.raises(Problem, match="HTTP 503"):  # there is nothing to keep
+            studio_agent.run_studio_agent(store, message="put a spark here")
 
 
 @pytest.mark.parametrize("name", ASKS_FOR_A_TOOL)

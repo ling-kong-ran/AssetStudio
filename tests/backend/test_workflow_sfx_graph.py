@@ -562,6 +562,16 @@ def test_a_sound_that_no_source_can_make_does_not_start_a_run_that_cannot_end(ru
     assert _wait_next_interrupt(runtime, run_id, {question["interrupt_id"]})["node_id"] == "audition"
 
 
+def test_a_run_switched_to_auto_ends_with_the_reason_when_no_source_can_make_its_sound(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
+    """Nobody is asked any more, so the question must not stay open without a word."""
+    monkeypatch.setattr(planner, "plan_sound", lambda *a, **k: {"soundClass": "footstep", "material": "snow", "weight": "medium"})
+    run_id = runtime.start("sfx.standard", {"prompt": "a step", "variations": 1, "seed": 3}, policy={"mode": "every"})["run_id"]
+    _wait_next_interrupt(runtime, run_id, set())
+    runtime.set_policy(run_id, {"mode": "auto"})
+    wait_for(lambda: runtime.records.run(run_id)["status"] == "failed")
+    assert "脚步" in str(runtime.records.run(run_id)["error"])
+
+
 def test_a_change_that_no_source_can_follow_is_refused_and_the_question_stays_open(runtime: WorkflowRuntime):
     run_id = runtime.start("sfx.standard", {"soundClass": "footstep", "material": "stone", "weight": "medium", "variations": 1, "seed": 3},
                            policy={"mode": "every", "maxRework": 1})["run_id"]

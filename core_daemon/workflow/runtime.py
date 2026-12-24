@@ -859,7 +859,8 @@ class WorkflowRuntime:
         data = (record.get("payload") or {}).get("data") or {}
         if data.get("reason") == "spend_cap" and answer.get("action") not in ("approve", "abort"):
             raise Problem(422, tr("花费上限设置无效"), code="INVALID_POLICY")
-        if data.get("origin") == "gate" and answer.get("action") != "abort":
+        # The judge of a step is not asked again: as in a run that starts on its own, the step after it says what is wrong.
+        if data.get("origin") == "gate" and answer.get("action") != "abort" and channel != "autopilot":
             spec = registry.of_run(run).node(record["node_id"])
             if spec and spec.validate_decision:
                 graph = self._graph(run)

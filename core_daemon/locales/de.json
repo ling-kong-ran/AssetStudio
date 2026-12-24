@@ -3141,5 +3141,6 @@
   "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。": "{label}: {why}. Diese Generierung hat möglicherweise bereits {provider}-Guthaben verbraucht. Öffne AssetStudio Desktop, melde dich bei {provider} an und klicke auf „Erledigt“: Zuerst wird dieses Ergebnis abgeholt oder weiter darauf gewartet, falls es noch entsteht. Nur wenn es sich nicht mehr abholen lässt, wird erneut generiert und nochmals Guthaben verbraucht.",
   "生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}": "Der Bild-MCP-Server hat kein Werkzeug namens „{name}“. Stellen Sie unter Einstellungen → KI-Modelle & Schlüssel das Modell dieses Kanals auf eines von diesen um: {names}",
   "生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。": "Das Bild-MCP-Werkzeug „{name}“ nimmt keine Referenzbilder an, dieses Bild muss aber einem folgen. Wählen Sie ein Werkzeug, das Referenzbilder annimmt, oder einen anderen Bildkanal.",
-  "对话模型没有返回结果：{err}": "Das Chat-Modell hat kein Ergebnis geliefert: {err}"
+  "对话模型没有返回结果：{err}": "Das Chat-Modell hat kein Ergebnis geliefert: {err}",
+  "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Dieser Durchgang ist nicht fertig: {reason}\nWas bereits erledigt ist, bleibt erhalten. Senden Sie „weiter“, um fortzufahren."
 }

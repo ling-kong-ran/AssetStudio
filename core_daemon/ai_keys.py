@@ -658,12 +658,13 @@ def configure_ai_provider(
         entry["protocol"] = protocol
 
     active_proto = str(entry.get("protocol") or spec["protocol"])
-    requires_key = active_proto != "ollama" and bool(spec.get("requiresKey", True))
+    requires_key = active_proto not in ("ollama", "mcp_image") and bool(spec.get("requiresKey", True))
 
     if clear_key:
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
-        entry["enabled"] = False
+        if requires_key:
+            entry["enabled"] = False
         if provider_id == "meshy_api":
             legacy_providers.configure_provider(store, "meshy_api", None)
     elif api_key is not None and api_key.strip():
