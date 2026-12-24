@@ -51,6 +51,8 @@ class Tree:
         def fn(state: State) -> dict:
             results = gates.wait_children([ChildSpec(
                 graph=graph, key=key, title=key, required=self.required, input={"name": key}) for key in keys(state)])
+            if hook := self.hooks.get("joined"):
+                hook(gates.context().run_id)
             return {"parts": {**(state.get("parts") or {}), **{
                 result["key"]: result["output"].get("made", result["status"]) for result in results}}, "again": []}
 
@@ -151,6 +153,34 @@ def test_a_part_that_failed_is_tried_again_alone(tree, rt, required, how):  # no
     assert len(rt._tree(run_id)) == 7 and rt.records.run(run_id)["error"] is None
 
 
+def test_a_part_is_tried_again_after_a_stop_while_its_first_result_was_taken_over(tree, rt):  # noqa: F811
+    """The run had read that the part failed, and was stopped before the step that waited for it was saved."""
+    tree.required, broken, joining = False, [True], threading.Event()
+
+    def breaks(run_id):
+        if broken and run_id.endswith(":g1:leaf:y"):
+            raise RuntimeError("it broke")
+
+    def slow(run_id):
+        if run_id.endswith(":g1") and not joining.is_set():
+            joining.set()
+            while True:
+                gates.context().check_cancelled()
+                time.sleep(0.01)
+
+    tree.hooks.update(trim=breaks, joined=slow)
+    run_id = tree.start()
+    assert joining.wait(20)
+    rt.cancel(run_id)
+    tree.quiet()
+    broken.clear()
+    leaf = f"{run_id}:group:g1:leaf:y"
+    rt.recover(leaf)
+    finish(rt, leaf)
+    rt.recover(run_id)
+    assert tree.made(run_id)["g1"] == {"x": 1, "y": 1} and tree.ran["group:g1:leaf:x/trim"] == 1
+
+
 def test_the_run_fails_again_with_the_parts_that_are_still_missing(tree, rt):  # noqa: F811
     broken = {"x", "y"}
 
@@ -195,8 +225,10 @@ def test_a_stopped_run_goes_on_with_all_its_parts(tree, rt, required):  # noqa: 
     run_id = tree.start()
     assert entered.wait(20)
     if not required:
-        rt.cancel(f"{run_id}:group:g2:leaf:x")  # may be through already
-        alone = rt.records.run(f"{run_id}:group:g2:leaf:x")["status"]
+        other = f"{run_id}:group:g2:leaf:x"
+        wait_for(lambda: rt.records.run(other))
+        rt.cancel(other)  # may be through already
+        alone = rt.records.run(other)["status"]
     rt.cancel(run_id)
     tree.quiet()
     release.set()

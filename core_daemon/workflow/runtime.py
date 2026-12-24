@@ -1120,7 +1120,8 @@ class WorkflowRuntime:
                 index = self._where_waited(lineage, wait)
                 if index is None and not returning:
                     raise Problem(409, tr("这个部分已经被后来的结果取代，不能再单独重做"), code="WORKFLOW_PART_REPLACED")
-                if returning or index == len(lineage) - 1:
+                stands = index == len(lineage) - 1 and not self._joined(run, part)
+                if returning or stands:
                     others = [c for c in self.records.children(run["run_id"])
                               if c["parent_interrupt_id"] == link and c["run_id"] != part["run_id"]]
                     if any(self._stopped_with(run, other) for other in others):
@@ -1133,6 +1134,14 @@ class WorkflowRuntime:
                     moves.append(_Move(run, lineage=lineage, index=index, wait=wait))
             part = run
         return moves
+
+    def _joined(self, run: dict[str, Any], part: dict[str, Any]) -> bool:
+        """Whether the step that waited has taken over the result of this part, but was stopped before its own was saved. It
+        keeps what it was given, so only going back makes it wait for another one."""
+        saved = self._graph(run).checkpointer.get_tuple(self._config(run["run_id"]))
+        return any(isinstance(result, dict) and result.get("runId") == part["run_id"]
+                   for _, channel, given in (saved.pending_writes or [] if saved else []) if channel == "__resume__"
+                   for results in given if isinstance(results, list) for result in results)
 
     def _where_waited(self, lineage: list[Any], wait: str) -> int | None:
         return next((index for index, snap in enumerate(lineage) if any(item.id == wait for item in snap.interrupts)), None)
