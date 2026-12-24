@@ -505,7 +505,7 @@ export default function StudioAgentDrawer({
             )}
             <div className="as-chat-text">
               {m.id === "welcome"
-                ? t("你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。")
+                ? t("你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。")
                 : m.display ?? m.content}
             </div>
             {m.toolLogs && m.toolLogs.length > 0 && (

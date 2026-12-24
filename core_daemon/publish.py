@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from typing import Literal
 import uuid
@@ -19,6 +20,8 @@ from .engine_place import (
 )
 from .i18n import tr
 from .store import Problem, Store, file_digest
+from .workflow import procs
+from .workflow.types import Cancelled
 
 
 def blender_worker(source, output, report, ident, *, store, verify_fbx=False):
@@ -406,9 +409,10 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
             except Problem as exc:
                 detail = log.read_text(encoding="utf-8", errors="replace")[-1800:] if log.exists() else ""
                 raise Problem(exc.status, f"{exc} {detail}") from exc
-        deadline = time.monotonic()+40
+        deadline, stopped = time.monotonic()+40, procs.stop_event() or threading.Event()
         while not receipt.exists() and time.monotonic()<deadline:
-            time.sleep(.15)
+            if stopped.wait(.15):
+                raise Cancelled()
         if not receipt.exists():
             raise Problem(504, tr("Unity 尚未确认导入。请检查编辑器的脚本编译状态"))
         info = json.loads(receipt.read_text(encoding="utf-8-sig"))
@@ -582,7 +586,7 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, 
         if not info.get("updatedPrefab"):
             raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=prefab.name))
         _unity_character_made(states, info)
-    except (Problem, OSError) as exc:
+    except (Exception, Cancelled) as exc:
         try:
             put(kept, [*reversed(names), *extended])
         except OSError as undo:

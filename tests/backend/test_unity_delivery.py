@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import threading
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ from core_daemon import publish
 
 from core_daemon.presets import paid_export
 from core_daemon.store import Problem, Store
+from core_daemon.workflow import procs
+from core_daemon.workflow.types import Cancelled
 
 
 class FakeUnity:
@@ -222,6 +225,19 @@ def test_a_failed_update_leaves_the_delivered_version_as_it_was(crate):
     assert _files(crate) == before
     crate.dies = False
     assert _put(crate, crate.v1)["reused"] is True
+
+
+def test_an_update_that_is_stopped_while_unity_works_puts_the_delivered_version_back(crate, monkeypatch):
+    before, stop = _files(crate), threading.Event()
+
+    def goes_on(args, *, env=None, timeout=180):  # it is open already, or never says that it is done
+        crate.imported = crate.fbx.read_bytes()
+        stop.set()
+
+    monkeypatch.setattr(publish, "run", goes_on)
+    with procs.bind(None, "run", lambda: "engine", stop=stop), pytest.raises(Cancelled):
+        _put(crate, crate.v2, replaces=crate.v1)
+    assert crate.imported == b"fbx of " + crate.v2.encode() and _files(crate) == before
 
 
 @pytest.mark.parametrize("retry", ["v1", "v2"])

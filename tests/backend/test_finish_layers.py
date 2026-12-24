@@ -21,6 +21,7 @@ from core_daemon.solid_surfaces import (
     validate_palette,
 )
 from core_daemon.workflow.model3d import engineering
+from core_daemon.workflow.types import Cancelled
 
 
 def test_smooth_normals_recover_all_lanes_under_reindexing():
@@ -140,10 +141,10 @@ def test_contact_cancel_is_not_retried_on_cpu(monkeypatch):
     def check():
         calls.append(1)
         if len(calls) > 1:
-            raise RuntimeError("operation cancelled")
+            raise Cancelled()
 
-    with pytest.raises(RuntimeError, match="operation cancelled"):
-        backend._attempt(check, lambda stop: stop())
+    with pytest.raises(Cancelled):
+        backend._attempt(check, check)
     assert len(calls) == 2
     assert not backend._lock.locked()
 

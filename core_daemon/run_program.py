@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 import threading
 import time
 from collections import deque
@@ -72,6 +73,7 @@ def run(
     on_stdout_line: Callable[[str], None] | None = None,
     on_stderr_line: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
+    output_to_file: bool = False,
 ) -> tuple[int, bytes, bytes, bool]:
     """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time.
 
@@ -79,16 +81,22 @@ def run(
     says its output (`stop_on_result_event`), or `done_event`, which is set from outside while the program still has to round off.
 
     In a run the program ends when the run is stopped: `Cancelled`, whatever it had done by then. A caller that has something to do
-    first gives a `cancel_event` of its own instead: the program ends when that is set, and the caller gets what it said so far."""
+    first gives a `cancel_event` of its own instead: the program ends when that is set, and the caller gets what it said so far.
+
+    `output_to_file` is for a program that leaves others behind, such as a game editor its crash reporter: they would go on holding a
+    pipe. It writes both streams into one file instead; the end of that is the first stream, the second is empty. Nobody reads along."""
+    if output_to_file and (stop_on_result_event or on_stdout_line or on_stderr_line):
+        raise ValueError("output that goes to a file is not read before the end")
     run_stop = procs.stop_event() if cancel_event is None else None
     if run_stop is not None and run_stop.is_set():
         raise Cancelled()
     stop = cancel_event or run_stop
+    log = tempfile.TemporaryFile() if output_to_file else None
     popen_kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
+        "stdout": subprocess.PIPE if log is None else log,
+        "stderr": subprocess.PIPE if log is None else subprocess.STDOUT,
         "shell": False,
         "env": dict(env) if env is not None else None,
     }
@@ -99,7 +107,12 @@ def run(
     else:
         popen_kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen(list(cmd), **popen_kwargs)
+    try:
+        proc = subprocess.Popen(list(cmd), **popen_kwargs)
+    except BaseException:
+        if log is not None:
+            log.close()
+        raise
     procs.started(proc.pid, str(cmd[0]))
     out, err = _End(max_output_bytes), _End(max_output_bytes)
     reader_errors: list[BaseException] = []
@@ -168,10 +181,9 @@ def run(
             except Exception:
                 pass
 
-    t_out = threading.Thread(target=_read_stdout, daemon=True)
-    t_err = threading.Thread(target=_read_stderr, daemon=True)
-    t_out.start()
-    t_err.start()
+    readers = [threading.Thread(target=read, daemon=True) for read in (_read_stdout, _read_stderr)] if log is None else []
+    for reader in readers:
+        reader.start()
 
     def _write_stdin() -> None:
         if proc.stdin is None:
@@ -222,8 +234,12 @@ def run(
         procs.ended(proc.pid)
         if t_in is not None:
             t_in.join(timeout=1.0)
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
+        for reader in readers:
+            reader.join(timeout=2.0)
+        if log is not None:
+            with log:
+                log.seek(max(0, log.seek(0, os.SEEK_END) - max_output_bytes))
+                out.add(log.read(max_output_bytes))
 
     # It may also have ended by the hand of `procs.kill_run`. One that ended by itself in this moment has a result.
     if run_stop is not None and run_stop.is_set() and proc.returncode != 0 and not finished:

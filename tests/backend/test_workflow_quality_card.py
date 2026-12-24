@@ -43,6 +43,29 @@ def test_share_audit_once_when_lighting_finishes_before_cpu(tmp_path, monkeypatc
     assert seen == ["qa"]
 
 
+def test_nothing_new_is_begun_after_a_check_failed(tmp_path, monkeypatch):
+    from core_daemon.workflow import runtime
+
+    model = tmp_path / "model.glb"
+    model.write_bytes(b"asset")
+    monkeypatch.setattr(runtime, "available_memory_gb", lambda: 3)  # one worker beside the checks of the step
+    begun, going, failed = [], threading.Event(), threading.Event()
+
+    def first():
+        begun.append("first")
+        going.set()
+        failed.wait(5)
+
+    with pytest.raises(OSError, match="disk"):
+        with delivery_checks.inspection_jobs(SimpleNamespace(check_cancelled=lambda: None), model, analytic=True) as (_, submit):
+            submit(first)
+            submit(lambda: begun.append("second"))
+            assert going.wait(5)
+            threading.Timer(.2, failed.set).start()
+            raise OSError("disk")
+    assert begun == ["first"]
+
+
 def test_serial_inspection_defers_jobs_and_shares_failures(tmp_path, monkeypatch):
     from core_daemon.workflow import runtime
 

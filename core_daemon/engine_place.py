@@ -36,7 +36,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -47,7 +46,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import engine_projects
+from . import engine_projects, run_program
 from .i18n import tr
 from .skill_packages import app_version, parse_semver
 from .store import Problem, Store
@@ -98,20 +97,17 @@ def editor_path(kind, store):
 
 
 def run(args, *, env=None, timeout=180):
+    """An editor without a window: what it printed. In a workflow a stop of the run ends it: `workflow.types.Cancelled`."""
     try:
-        # A crash reporter can inherit stdout and outlive the editor on Windows.
-        # A file lets the editor exit or time out independently of its descendants.
-        with tempfile.TemporaryFile() as log:
-            proc = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                  env=env, timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            log.seek(0)
-            output = log.read().decode("utf-8", errors="replace")
-    except subprocess.TimeoutExpired as exc:
-        raise Problem(504, tr("编辑器处理超过 {timeout} 秒", timeout=timeout)) from exc
+        # A crash reporter can outlive the editor on Windows.
+        code, said, _, timed_out = run_program.run(args, cwd=Path.cwd(), env=env, timeout=timeout, output_to_file=True)
     except OSError as exc:
         raise Problem(503, tr("编辑器启动失败: {exc}", exc=exc)) from exc
-    if proc.returncode:
-        raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=proc.returncode, value=output[-1600:]))
+    if timed_out:
+        raise Problem(504, tr("编辑器处理超过 {timeout} 秒", timeout=timeout))
+    output = said.decode("utf-8", errors="replace")
+    if code:
+        raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]))
     return output
 
 

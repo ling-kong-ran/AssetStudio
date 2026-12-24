@@ -822,7 +822,7 @@ def run_light_check(
         if callable(inspected_surfaces):
             inspected_surfaces = inspected_surfaces()
         if not isinstance(inspected_surfaces,SurfaceAudit) or file_digest(glb)!=inspected_surfaces.digest:
-            raise ValueError("delivery changed between surface and lighting inspection")
+            raise RuntimeError("delivery changed between surface and lighting inspection")
         audit=inspected_surfaces.report
     else:
         audit = audit_delivery(glb)

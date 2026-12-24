@@ -14,6 +14,7 @@ modules (`store`, `delivery_audit`, `geometry_repair`, `deliver`, `engine_lods`,
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 from copy import deepcopy
 from io import BytesIO
 import json
@@ -24,7 +25,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image
@@ -1841,9 +1842,18 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 break
             if isinstance(exc, blender.NotInstalled):
                 break
+            if isinstance(exc, blender.Crashed):
+                attempts[-1]["crashed"] = True
             cur_quads = min(150000, max(deliver._QUAD_RETOPO_MIN_FACES, int(round(cur_quads * bump))))
 
     if chosen_glb is None:
+        errs = "；".join(
+            tr("第{attempt}次（目标 {targetFaces} 面）：{error}",
+               attempt=a.get("attempt"), targetFaces=a.get("targetFaces"), error=a.get("error"))
+            for a in attempts
+        )
+        if attempts[-1].get("crashed"):  # whether this target would have done is not known
+            raise Problem(500, tr("四边面重拓扑失败：{errs}", errs=errs))
         # A failed remesh cannot replace an analytic game model with the
         # archive mesh. Preserve the low mesh's independent UV and bake lineage.
         previous = state.get("low") or {}
@@ -1860,11 +1870,6 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                     "low": {**previous, "reworkRejected": True, "attempts": attempts, "qaRound": qa_round},
                     "history": [{"node": "retopo", "reworkRejected": True, "method": "analytic"}],
                 }
-        errs = "；".join(
-            tr("第{attempt}次（目标 {targetFaces} 面）：{error}",
-               attempt=a.get("attempt"), targetFaces=a.get("targetFaces"), error=a.get("error"))
-            for a in attempts
-        )
         if not any("silhouetteIoUPct" in a or a.get("timedOut") or a.get("solverFailed") for a in attempts):
             raise Problem(500, tr("四边面重拓扑失败：{errs}", errs=errs))
         ctx.doubt({"nodeId": "retopo", "tool": "shape", "what": tr("低模候选未达标，已保留原模型：{errs}", errs=errs)})
@@ -2068,6 +2073,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
         else:
             raise
 
+    ctx.check_cancelled()
     # Bind the exact inputs to the later inspection and packaging stages.
     level_sources = [base_dir / f"lod{i}.glb" for i in range(3)]
 
@@ -2140,16 +2146,16 @@ def lod(state: Model3DState) -> dict[str, Any]:
             "tool": "texture",
         })
 
+    ctx.check_cancelled()
     base_tris = max(1, levels[0]["triangles"])
     target_ratios = [1.0 if i == 0 else min(1.0, lv["target"] / float(base_tris)) for i, lv in enumerate(levels)]
     try:
         lod_quality=delivery_checks.levels(ctx,lod_paths,target_ratios,state=state,
                                           analytic=(state.get("low") or {}).get("method")=="analytic")
     except (OSError,ValueError,RuntimeError,KeyError,ArithmeticError) as exc:
-        # QA retries an unavailable measurement and marks it as not run
-        # if the observer still cannot inspect the complete chain.
+        # QA measures again and settles what a chain that cannot be measured means.
         ctx.log(f"lod: visual inspection unavailable ({str(exc)[:180]})")
-        lod_quality={"passed":False,"unavailable":True,"defects":[str(exc)[:180]]}
+        lod_quality=None
 
     ctx.log(
         f"lod: built {len(levels)} levels ({[lv['triangles'] for lv in levels]} tris, "
@@ -2235,10 +2241,9 @@ def collider(state: Model3DState) -> dict[str, Any]:
     quality: dict[str, Any] | None = None
     try:
         quality = delivery_checks.collision(ctx,src_path,colliders_list)
-    except Exception as exc:
+    except Exception as exc:  # QA checks again and settles what a check that cannot run means
         logger.warning("check_collision failed during collider node: %s", exc)
         ctx.log(f"collider: collision quality check failed: {str(exc)[:240]}")
-        quality = {"passed": False, "unavailable": True, "error": str(exc)[:300]}
 
     return {
         "colliders": {
@@ -2310,7 +2315,8 @@ def _collect_material_plan(state: Model3DState) -> dict[str, Any]:
 @master_source.preserved
 @lod_checkpoint.verified
 def qa(state: Model3DState) -> dict[str, Any]:
-    """Run all delivery quality checks; any check that could not run is listed in `notRun` and never passes."""
+    """Run all delivery quality checks. One that is not possible here is listed in `notRun` and never passes; one that failed
+    to run fails the step, so that taking up the run repeats it."""
     ctx = gates.context()
     ctx.check_cancelled()
     glb_path = _latest_model_path(state, prefer=("lods", "baked", "low", "repaired", "master"))
@@ -2345,21 +2351,10 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
     """Run `rig_linter.diagnose_asset` handoff validation for explicit `organic_character` assets."""
     from ... import rig_linter
 
-    store = getattr(ctx, "store", None)
+    store = ctx.store
     sha = file_digest(glb_path)
     asset_id = f"glb-{sha}"
     master = state.get("master") or {}
-    if store is None:
-        return {
-            "assetType": "organic_character",
-            "checked": False,
-            "rigged": False,
-            "motionStudioReady": False,
-            "needsRigging": True,
-            "status": "unavailable",
-            "diagnostic": tr("缺少资产库上下文，跳过骨架体检"),
-            "issues": [],
-        }
 
     # Ensure the exact inspected GLB is addressable by store for `rig_linter.diagnose_asset`.
     target_id: str | None = None
@@ -2383,6 +2378,8 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
     try:
         report = rig_linter.diagnose_asset(store, target_id)
     except Exception as exc:
+        if not delivery_checks.refused(exc):
+            raise
         gltf = _load_glb(glb_path).gltf
         has_skins = bool(gltf.get("skins"))
         return {
@@ -2464,10 +2461,24 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     not_run: list[dict[str, str]] = []
     checks_summary: dict[str, dict[str, Any]] = {}
 
+    def left_out(name: str, reason: str) -> None:
+        not_run.append({"check": name, "reason": reason})
+        checks_summary[name] = {"status": "not_run", "reason": reason}
+
+    @contextmanager
+    def check(name: str):
+        try:
+            yield
+        except Exception as exc:
+            ctx.log(f"qa: {name} could not run: {str(exc)[:240] or type(exc).__name__}")
+            if not delivery_checks.refused(exc):
+                raise
+            left_out(name, str(exc)[:300])
+
     if (state.get("low") or {}).get("rejected"):
         faults.append(_fault("topology", "", tr("重拓扑未产出合格低模，保留了原模型"), "none"))
     # 1. Scale & pivots
-    try:
+    with check("scale_pivots"):
         sp = stage_quality.check_scale_and_pivots(
             glb_path,
             expected_engine=expected_engine if expected_engine in ("gltf", "godot", "unity", "unreal") else "gltf",
@@ -2493,13 +2504,10 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                         faults.append(_fault("scale_pivots", part, detail, "none"))
                 else:
                     faults.append(_fault("scale_pivots", "", f"{cname}: {detail}", "none"))
-    except Exception as exc:
-        not_run.append({"check": "scale_pivots", "reason": str(exc)[:300]})
-        checks_summary["scale_pivots"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 2. Topology & triangle budget
     require_closed = asset_type_of(state) != "cutout_foliage"
-    try:
+    with check("topology"):
         topo = stage_quality.check_topology(
             glb_path,
             category=budget["category"],
@@ -2530,12 +2538,9 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                         faults.append(_fault("topology", part, f"{cname}: {detail}", "retopo"))
                 else:
                     faults.append(_fault("topology", "", f"{cname}: {detail}", "retopo"))
-    except Exception as exc:
-        not_run.append({"check": "topology", "reason": str(exc)[:300]})
-        checks_summary["topology"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 3. UVs
-    try:
+    with check("uv"):
         uv_rep = stage_quality.check_uvs(
             glb_path,
             platform=budget["platform"],
@@ -2545,12 +2550,9 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         if not uv_rep["passed"]:
             for defect in uv_rep.get("defects") or []:
                 faults.append(_fault("uv", "", str(defect), "none"))
-    except Exception as exc:
-        not_run.append({"check": "uv", "reason": str(exc)[:300]})
-        checks_summary["uv"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 4. Textures & surface maps (`delivery_audit.audit_delivery` + `material_process.measure_glb_texel_density`)
-    try:
+    with check("textures"):
         audit = inspect().report
         tex_dens = material_process.measure_glb_texel_density(glb_path)
         surf = audit.get("surfaceMaterials") or {}
@@ -2586,15 +2588,12 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         }
         for issue in tex_issues:
             faults.append(_fault("textures", "", issue, "none"))
-    except Exception as exc:
-        not_run.append({"check": "textures", "reason": str(exc)[:300]})
-        checks_summary["textures"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 5. LOD chain
     lods_state = state.get("lods") or {}
     lod_paths = _complete_lod_paths(lods_state)
     if lod_paths:
-        try:
+        with check("lod"):
             levels = lods_state.get("levels") or []
             if len(levels) == len(lod_paths) and levels[0].get("triangles"):
                 base_tris = max(1, int(levels[0]["triangles"]))
@@ -2611,44 +2610,27 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                 for defect in lod_rep.get("defects") or []:
                     fix = "retopo" if str(defect).startswith(("ratio_accuracy:", "silhouette_at_screen_size:", "no_new_holes:")) else "none"
                     faults.append(_fault("lod", "", str(defect), fix))
-        except Exception as exc:
-            not_run.append({"check": "lod", "reason": str(exc)[:300]})
-            checks_summary["lod"] = {"status": "not_run", "reason": str(exc)[:300]}
     else:
-        reason = tr("缺少独立的 LOD0、LOD1 或 LOD2 文件")
-        not_run.append({"check": "lod", "reason": reason})
-        checks_summary["lod"] = {"status": "not_run", "reason": reason}
+        left_out("lod", tr("缺少独立的 LOD0、LOD1 或 LOD2 文件"))
 
     # 6. Colliders
     col_state = state.get("colliders") or {}
     col_list = col_state.get("colliders")
-    col_read_err: str | None = None
     if col_list is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
-        try:
-            col_list = json.loads(Path(str(col_state["path"])).read_text(encoding="utf-8")).get("colliders")
-        except Exception as exc:
-            col_read_err = f"collider file unreadable: {str(exc)[:260]}"
-            col_list = None
-    if col_read_err is not None:
-        not_run.append({"check": "collision", "reason": col_read_err})
-        checks_summary["collision"] = {"status": "not_run", "reason": col_read_err}
-    elif isinstance(col_list, list) and col_list:
-        try:
+        col_list = json.loads(Path(str(col_state["path"])).read_text(encoding="utf-8")).get("colliders")
+    if isinstance(col_list, list) and col_list:
+        with check("collision"):
             col_rep = delivery_checks.collision(ctx,glb_path,col_list)
             checks_summary["collision"] = {"status": "passed" if col_rep["passed"] else "failed", "report": col_rep}
             if not col_rep["passed"]:
                 for defect in col_rep.get("defects") or []:
                     faults.append(_fault("collision", "", str(defect), "none"))
-        except Exception as exc:
-            not_run.append({"check": "collision", "reason": str(exc)[:300]})
-            checks_summary["collision"] = {"status": "not_run", "reason": str(exc)[:300]}
     else:
-        not_run.append({"check": "collision", "reason": "no colliders generated"})
-        checks_summary["collision"] = {"status": "not_run", "reason": "no colliders generated"}
+        left_out("collision", "no colliders generated")
 
     # 7. Joints (only when joints are declared on this asset)
     if raw_joints:
-        try:
+        with check("joints"):
             internal = _internal_joint_mesh(state, glb_path)
             j_rep = (delivery_checks.joints(ctx,glb_path,raw_joints) if internal
                      else stage_quality.check_joints(glb_path,raw_joints))
@@ -2660,14 +2642,11 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                 if not any(f["check"] == "joints" for f in faults):
                     for defect in j_rep.get("defects") or []:
                         faults.append(_fault("joints", "", str(defect), "none"))
-        except Exception as exc:
-            not_run.append({"check": "joints", "reason": str(exc)[:300]})
-            checks_summary["joints"] = {"status": "not_run", "reason": str(exc)[:300]}
     else:
         checks_summary["joints"] = {"status": "not_applicable"}
 
     # 8. Export roundtrip (`stage_quality.check_export_roundtrip`)
-    try:
+    with check("export_roundtrip"):
         rows = probe()
         if not rows:
             raise RuntimeError("export roundtrip probe returned no results")
@@ -2697,13 +2676,9 @@ def _inspect_delivery(state,ctx,glb_path,submit):
             "reports": rt_reports,
             **({"artifactVersion": 1} if any("file" in rt for rt in rt_reports) else {}),
         }
-    except Exception as exc:
-        logger.warning("export_roundtrip check could not run: %s", exc)
-        not_run.append({"check": "export_roundtrip", "reason": str(exc)[:300]})
-        checks_summary["export_roundtrip"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 9. Light check (`material_process.run_light_check`)
-    try:
+    with check("light_check"):
         light_rep = lights()
         light_passed = bool(light_rep.get("passed"))
         checks_summary["light_check"] = {"status": "passed" if light_passed else "failed", "report": light_rep}
@@ -2715,10 +2690,6 @@ def _inspect_delivery(state,ctx,glb_path,submit):
                 faults.append(_fault("light_check", "", str(msg), "none"))
             if not any(f["check"] == "light_check" for f in faults):
                 faults.append(_fault("light_check", "", "light check failed", "none"))
-    except Exception as exc:
-        logger.warning("run_light_check could not run: %s", exc)
-        not_run.append({"check": "light_check", "reason": str(exc)[:300]})
-        checks_summary["light_check"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 10. Organic / Character rig handoff check (`rig_linter.diagnose_asset`)
     rig_report: dict[str, Any] | None = None
@@ -2726,7 +2697,9 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         rig_report = _run_rig_handoff_check(state, ctx, glb_path)
         if rig_report["status"] == "ready":
             checks_summary["rig_handoff"] = {"status": "passed", "report": rig_report}
-        elif rig_report["status"] in ("needs_rigging", "unavailable"):
+        elif rig_report["status"] == "unavailable":
+            left_out("rig_handoff", rig_report["error"])
+        elif rig_report["status"] == "needs_rigging":
             # Clear non-fatal diagnostic when an unrigged character mesh still needs rigging.
             checks_summary["rig_handoff"] = {
                 "status": rig_report["status"],
@@ -2750,13 +2723,13 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         from ...fidelity import score_concept_view
 
         frame = out_dir / "light_check" / "concept_lit.png"
-        try:
+        if checks_summary["light_check"]["status"] == "not_run":
+            visual = {"score": None, "reason": checks_summary["light_check"]["reason"]}
+        else:
             visual = score_concept_view(reference, frame)
             visual.update(frame=str(frame), modelSha256=file_digest(glb_path), imageSha256=file_digest(frame),
                           referenceSha256=file_digest(Path(reference)),
                           view="concept_perspective" if projection else "concept_ortho")
-        except (OSError, ValueError, ArithmeticError) as exc:
-            visual = {"score": None, "reason": str(exc)[:180]}
         ctx.log(f"qa: concept view={visual.get('score')} / 100")
     passed = (len(faults) == 0) and (len(not_run) == 0)
     qa_result: dict[str, Any] = {
@@ -3025,9 +2998,11 @@ def pack(state: Model3DState) -> dict[str, Any]:
     lod0_sha = staged_hashes[0]
     fbx_files = {}
     for eng in engines:
+        ctx.check_cancelled()
         (out_dir / eng).mkdir(parents=True, exist_ok=True)
         fbx_files[eng] = fbx_artifact.stage(ctx, qa_record, eng, lod0_sha, out_dir / eng)
 
+    ctx.check_cancelled()
     # Engine-packed textures + material notes
     stats = _measure_glb_mesh_stats(staged_lods[0])
     longest_m = stats["longest"] or float(state.get("targetLength") or 1.0)
@@ -3046,6 +3021,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
 
     material_mapping = game_bundle.engine_material_mapping(staged_lods[0])
     for eng in engines:
+        ctx.check_cancelled()
         eng_dir = out_dir / eng
         eng_dir.mkdir(parents=True, exist_ok=True)
         eng_col = eng_dir / "colliders.json"
@@ -3282,8 +3258,8 @@ def _project_copy_bytes(user_project: Path, limit: int = MAX_PROJECT_COPY_BYTES)
     return total
 
 
-def _copy_project_throwaway(user_project: Path, copy_dir: Path) -> Path:
-    """Copy the user's project into a throw-away folder inside `ctx.new_dir()`. Never touch `user_project`."""
+def _copy_project_throwaway(user_project: Path, copy_dir: Path, check: Callable[[], None]) -> Path:
+    """Copy the user's project into a throw-away folder. Never touch `user_project`."""
     is_uproject = user_project.is_file() and user_project.suffix.lower() == ".uproject"
     src_root = (user_project.parent if is_uproject else user_project).resolve()
     dst_resolved = copy_dir.resolve()
@@ -3297,10 +3273,15 @@ def _copy_project_throwaway(user_project: Path, copy_dir: Path) -> Path:
                 ignored.add(n)
         return ignored
 
+    def _copy(source: str, destination: str) -> str:
+        check()
+        return shutil.copy2(source, destination)
+
     shutil.copytree(
         src_root,
         copy_dir,
         ignore=_ignore,
+        copy_function=_copy,
         symlinks=True,
         dirs_exist_ok=False,
     )
@@ -3401,14 +3382,16 @@ def engine(state: Model3DState) -> dict[str, Any]:
 
     for eng, exe in installed:
         ctx.check_cancelled()
-        copy_dir = out_dir / f"throwaway_{eng}"
+        # In the staging folder, which is emptied with the caches: a backend that was ended leaves the copy, and the run may never go on.
+        copy_dir = ctx.store.stage / f"throwaway_{_safe_name(ctx.run_id)}_{eng}"
+        shutil.rmtree(copy_dir, ignore_errors=True)
         try:
             if pkg.get("files"):
                 entry = pkg["files"].get(eng) or pkg["files"].get("generic") or {}
                 lod0 = Path(entry.get("lod0") or "")
                 if not lod0.is_file() or file_digest(lod0) != pkg.get("sha256"):
                     raise ValueError(tr("交付包的 LOD0 文件缺失或已发生变更"))
-            copy_target = _copy_project_throwaway(user_project, copy_dir)
+            copy_target = _copy_project_throwaway(user_project, copy_dir, ctx.check_cancelled)
             receipt = publish_mod.publish(
                 ctx.store,
                 str(asset_id),

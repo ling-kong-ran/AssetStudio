@@ -1265,7 +1265,7 @@ export default function MotionStudio({
             <div className="empty mo-empty" role="status">
               <div className="glyph"><Sparkles className="i" /></div>
               <div className="t">{previewLoading ? t("载入角色动作…") : t("选择一个动作开始")}</div>
-              <div className="b">{previewLoading ? t("正在匹配角色骨架") : t("从动作库选择或用文字编排。")}</div>
+              <div className="b">{previewLoading ? t("正在匹配角色骨架") : t("从动作库选择，或用文字描述来生成。")}</div>
             </div>
           )}
           {notice && (

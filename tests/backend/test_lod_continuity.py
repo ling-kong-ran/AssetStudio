@@ -92,7 +92,8 @@ def test_reuse_requires_identical_run_settings_and_bytes(tmp_path):
         source.write_bytes(b"clip-c")
         return {"passed": True}
 
-    with pytest.raises(ValueError, match="changed"):
+    # Not a ValueError: that is how a check says that this model cannot be checked.
+    with pytest.raises(RuntimeError, match="changed"):
         delivery_checks.measured(ctx, "lod", [source], None, mutate)
 
 
