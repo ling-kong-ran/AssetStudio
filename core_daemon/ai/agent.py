@@ -122,7 +122,7 @@ def run_session(
         if ctx.cancel.is_set():
             ctx.check_cancelled()
         if late:
-            raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(left)), code="AGENT_TIMEOUT")
+            raise net.TimeUp(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(left)), code="AGENT_TIMEOUT")
         text, tools, _error = events.extract_output_text(printed)
         if (failure := events.turn_failure(code, printed, complaint)) is not None:
             told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=failure)

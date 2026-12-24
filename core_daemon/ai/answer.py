@@ -11,7 +11,7 @@ from typing import Any, Callable, Generic, Iterable, Mapping, Protocol, Sequence
 from ..i18n import tr
 from ..store import Problem
 from . import agent as sessions
-from . import channels, chat, reading, work
+from . import channels, chat, net, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
 from .work import Helper
 
@@ -60,7 +60,8 @@ def ask(
         person named none.
     `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop.
     `background`: what the model has to know. It stands before every question, also before the one of a `Repair`.
-    `seconds` per answer. Outside a run they cover the answers sent back too.
+    `seconds` per answer. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
+        it ends with.
     """
     work.require_models()
     channel = None if agent else (channels.get_reviewer_config if review else channels.get_active_llm_config)(ctx.store)
@@ -96,6 +97,7 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
     """(the value, how often an answer was sent back). `before` stands before the instruction and before that of a `Repair`."""
     framed = lambda text: asked.framed(f"{before}\n\n{text}" if before else text)  # noqa: E731
     question, problem, reply = framed(instruction), "", ""
+    refused: Problem | None = None  # what it comes to when no better answer follows
     slip: reading.Correction | None = None
     for attempt in range(1 + CORRECTIONS):
         ctx.check_cancelled()
@@ -106,7 +108,12 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
                     "Answer again and fix exactly that.")
         else:
             text = question
-        said = asked.say(text, None if slip else schema, alone=slip is not None)
+        try:
+            said = asked.say(text, None if slip else schema, alone=slip is not None)
+        except net.TimeUp:
+            if ctx.run_id or refused is None:
+                raise
+            raise refused from None  # the time that was left was only too short for another answer
         if slip:
             try:
                 data = slip.apply(reading.read(said))
@@ -120,12 +127,14 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             return check(reading.read(reply)), attempt
         except ValueError as exc:
             problem = str(exc)[:2000]
+            refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=problem),
+                              code="ANSWER_REFUSED")
             ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + CORRECTIONS, reason=problem))
             if isinstance(exc, Repair) and attempt < CORRECTIONS:
                 question, check, schema, problem = framed(exc.instruction), exc.check, None, ""
             elif isinstance(exc, reading.Unreadable) and attempt == 0:
                 slip = reading.offer(exc)
-    raise Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=1 + CORRECTIONS, problem=problem), code="ANSWER_REFUSED")
+    raise refused
 
 
 class _Time:
@@ -140,7 +149,10 @@ class _Time:
         if not self._ends:
             self._ends = time.monotonic() + self._seconds
             return self._seconds
-        return max(1.0, self._ends - time.monotonic())
+        left = self._ends - time.monotonic()
+        if left <= 0:
+            raise net.no_answer(TimeoutError(), "", self._seconds)
+        return left
 
 
 # ------------------------------------------------------------------------------------------------ who is asked

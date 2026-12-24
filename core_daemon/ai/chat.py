@@ -306,13 +306,15 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
     known, used = {tool.name: tool for tool in tools}, []
     for _ in range(ROUNDS):
         answer = _answer(ctx, channel, protocol, said, timeout=SPEAKS_S, connect=REACHED_S)
-        ctx.check_cancelled()  # before a function it asks for runs
         if not answer.calls:
             text = "\n".join(text for text in answer.texts if text).strip()
             if not text and not used:
                 raise _nothing_said()
             return Reply(text, work.by_channel(channel), used)
-        done = [(call, _called(ctx, known, call)) for call in answer.calls]
+        done = []
+        for call in answer.calls:
+            ctx.check_cancelled()  # also between two of them
+            done.append((call, _called(ctx, known, call)))
         used += [{"tool": call.name, "ok": result.get("ok")} for call, result in done]
         said += [*answer.own, *protocol.results(done)]
     return Reply(tr("这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=ROUNDS),

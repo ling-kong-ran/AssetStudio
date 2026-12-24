@@ -132,7 +132,8 @@ def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: flo
             max_output_bytes=OUTPUT_BYTES, cancel_event=ctx.cancel)
     ctx.check_cancelled()
     if late:
-        raise _error(tr("生图超时，未切换其他渠道"))
+        slow = _error(tr("生图超时，未切换其他渠道"))
+        raise net.TimeUp(slow.status, str(slow), code=slow.code)
     output, said = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
     if why := events.turn_failure(ended, output, said):
         error = _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度") + f"\n{why}")

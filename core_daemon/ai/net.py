@@ -37,6 +37,10 @@ class Passing(Problem):
         self.reason = reason or text
 
 
+class TimeUp(Problem):
+    """It took longer than it may."""
+
+
 def without_key(text: str, key: str | None) -> str:
     """The words of a provider or of an error, as they may be shown: some providers repeat the key they refuse, and an error of the
     connection can quote the header it stands in. Shorten a text afterwards, or half of the key stays."""
@@ -99,21 +103,23 @@ def send(
     While it waits it calls `ctx.check_cancelled()`; what that raises ends the connection and goes on to the caller.
     `key` stands in one of the `headers`, whichever the provider wants, and is told so that no text shows it.
     `body` is sent as JSON, `form` and `files` (field, (name, data, media type)) as a multipart form.
-    `timeout`: seconds without anything from the provider; `connect`: until it is reached, when that is less.
+    `timeout`: seconds until the whole answer is here, also from a provider that keeps the line busy; `connect`: until it is reached,
+    when that is less.
     No answer at all is a `Problem` with the code CHANNEL_UNUSABLE, a `Passing` one when the provider was there and broke off.
     """
     content = {name: value for name, value in (("json", body), ("data", form), ("files", files)) if value is not None}
     try:
-        status, data = _exchange(ctx, method, address, httpx.Timeout(timeout, connect=connect or timeout), headers=dict(headers or {}), **content)
-    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
+        status, data = _exchange(ctx, method, address, httpx.Timeout(timeout, connect=connect or timeout), within=timeout,
+                                 headers=dict(headers or {}), **content)
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError, TimeoutError) as exc:
         raise no_answer(exc, key, timeout) from None  # not `from exc`: a log would show the original text with the key
     return Reply(status, data, key)
 
 
 def no_answer(exc: Exception, key: str, seconds: float) -> Problem:
-    """The error for a request that nothing came back for, `Passing` when the provider was there and broke off."""
+    """The error for a request that nothing came back for: `TimeUp`, or `Passing` when the provider was there and broke off."""
     if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout, TimeoutError)):
-        return Problem(503, tr("{seconds} 秒内没有收到接口的答复", seconds=round(seconds)), code="CHANNEL_UNUSABLE")
+        return TimeUp(503, tr("{seconds} 秒内没有收到接口的答复", seconds=round(seconds)), code="CHANNEL_UNUSABLE")
     broke_off = isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)) and not isinstance(exc, httpx.ConnectError)
     return (Passing if broke_off else Problem)(
         503, tr("无法连接接口：{exc}", exc=without_key(str(exc), key) or type(exc).__name__), code="CHANNEL_UNUSABLE")
@@ -122,19 +128,25 @@ def no_answer(exc: Exception, key: str, seconds: float) -> Problem:
 def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) -> T:
     """`ask(seconds)`, and again after a pause as long as it raises `Passing`.
 
-    In a run every try has `seconds`. Elsewhere they cover everything, and `ask` is told how many are left. `name`: who is
-    asked, for the line that says why it takes longer."""
+    In a run every try has `seconds`. Elsewhere they cover everything, and `ask` is told how many are left; a try for which they are
+    too few ends with the failure before it. `name`: who is asked, for the line that says why it takes longer."""
     ends, left = None if ctx.run_id else time.monotonic() + seconds, seconds
+    failed: Passing | None = None
     for pause in (*(SHORT_PAUSES if ends else PAUSES), None):
         try:
             return ask(left)
+        except TimeUp:
+            if ends and failed:
+                raise failed from None
+            raise
         except Passing as exc:
+            failed = exc
             if pause is None or ends and time.monotonic() + pause >= ends:
                 raise
             ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason[:120], seconds=int(pause)))
             wait(ctx, pause)
-        if ends:
-            left = max(1.0, ends - time.monotonic())
+        if ends and (left := ends - time.monotonic()) <= 0:
+            raise failed
     raise AssertionError
 
 
@@ -147,13 +159,15 @@ def wait(ctx: Any, seconds: float) -> None:
         time.sleep(min(left, LOOKS_S))
 
 
-def _exchange(ctx: Any, method: str, address: str, timeout: httpx.Timeout | float, **content: Any) -> tuple[int, bytes]:
-    """On a thread of its own, so that the caller can stop waiting and nobody waits for the request of somebody else."""
+def _exchange(ctx: Any, method: str, address: str, timeout: httpx.Timeout | float, *, within: float | None = None,
+              **content: Any) -> tuple[int, bytes]:
+    """On a thread of its own, so that the caller can stop waiting and nobody waits for the request of somebody else. `timeout` only
+    limits how long the other side may be silent, `within` all of it: TimeoutError."""
     over, unwanted = threading.Event(), threading.Event()
     result: list[Any] = []
 
     async def exchange() -> tuple[int, bytes]:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        async with asyncio.timeout(within), httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             asked = asyncio.ensure_future(client.request(method, address, **content))
             while not (await asyncio.wait({asked}, timeout=LOOKS_S))[0]:
                 if unwanted.is_set():

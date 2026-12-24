@@ -311,6 +311,27 @@ def test_outside_a_run_the_seconds_are_for_all_answers_together(store, provider,
     assert [r.extensions["timeout"]["read"] for r in asked] == [60, 35, 10]
 
 
+@pytest.mark.parametrize("takes", [25, 45])
+def test_an_answer_that_was_refused_is_what_a_question_ends_with_when_its_time_is_up(store, program, monkeypatch, takes):
+    """The next one could not be waited for, or not even asked for: what was wrong with the last one is the reason."""
+    now, session = [100.0], agent.run_session
+    monkeypatch.setattr(answer.time, "monotonic", lambda: now[0])
+
+    def slow(*given, **options):
+        if options["seconds"] < takes:
+            raise net.TimeUp(504, "too slow", code="AGENT_TIMEOUT")
+        now[0] += takes
+        return session(*given, **options)
+
+    monkeypatch.setattr(agent, "run_session", slow)
+    program(*['{"n": "few"}'] * 3)
+    with pytest.raises(Problem, match="n must be a whole number") as end:
+        answer.ask(Outside(store), "how many?", number, seconds=45)
+    assert end.value.code == "ANSWER_REFUSED" and "连续 1 次" in str(end.value)
+    with pytest.raises(net.TimeUp):
+        answer.ask(Outside(store), "how many?", number, seconds=20)
+
+
 def test_nothing_is_asked_once_it_is_stopped(store, provider):
     channel(store)
     stop = threading.Event()
@@ -360,6 +381,21 @@ def test_the_folder_of_a_question_is_gone_when_it_fails(store, program, monkeypa
     with pytest.raises(Problem, match="the wheel came off"):
         answer.ask(Outside(store), "how many?", number, files={"a.png": png()})
     assert not [p for p in agent_files.scratch_root(store).iterdir() if p.name.startswith("outside_")]
+
+
+def test_no_other_function_of_an_answer_runs_once_it_is_stopped(store, provider):
+    channel(store)
+    calls = [{"id": f"c{n}", "type": "function", "function": {"name": "carve", "arguments": json.dumps({"n": n})}} for n in range(3)]
+    asked, carved = provider({"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": calls}}]}), []
+
+    def carve(given):
+        carved.append(given["n"])
+        return {"ok": True}
+
+    with pytest.raises(Problem) as stopped:
+        chat.converse(Outside(store, stopped=lambda: bool(carved)), "You help.", [chat.Message("user", "carve three")],
+                      [chat.Tool("carve", "Carves.", {"type": "object"}, carve)])
+    assert stopped.value.code == "TURN_CANCELLED" and carved == [0] and len(asked) == 1
 
 
 def test_a_conversation_with_pictures_shows_them_with_the_last_message(store, provider):

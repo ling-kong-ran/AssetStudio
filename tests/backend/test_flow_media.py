@@ -628,6 +628,15 @@ def test_a_retry_asks_codex_again_however_its_last_session_ended(workflow, tmp_p
     assert pictures.drawn_by(workflow, CODEX, "a crack", (), "one").path.is_file()
 
 
+def test_a_picture_of_codex_that_takes_too_long(workflow, codex_session):
+    from core_daemon.ai import codex_picture, net
+
+    codex_session([], None, "__import__('time').sleep(60)")
+    with pytest.raises(net.TimeUp) as late:
+        codex_picture.picture(workflow, "a crack", (), 1)
+    assert late.value.code == "CODEX_VFX_IMAGE" and "超时" in str(late.value)
+
+
 def test_a_full_disk_is_not_called_an_unusable_picture(workflow, tmp_path, codex_session, monkeypatch):
     workflow.new_dir = lambda: tmp_path
     codex_session([DREW, ENDED], FIXTURE.read_bytes())

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -178,6 +179,36 @@ def test_a_provider_that_takes_too_long(ctx, place):
     assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, net.Passing)
 
 
+def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place):
+    """Some gateways send a blank line now and then, until the model has thought."""
+    over = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            while not over.wait(0.1):
+                try:
+                    self.wfile.write(b"\n")
+                except OSError:
+                    over.set()
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        waiting = Work(lambda: net.send(ctx, "POST", f"http://127.0.0.1:{server.server_port}/", body={}, timeout=1))
+        late = waiting.result(seconds=10)
+        assert isinstance(late, net.TimeUp) and "1 秒" in str(late) and over.wait(WAIT_S), "and the connection is closed"
+    finally:
+        over.set()
+        server.shutdown()
+        server.server_close()
+
+
 @pytest.fixture
 def slept(monkeypatch):
     """Pauses take no time, and the clock goes on by their length."""
@@ -219,6 +250,25 @@ def test_outside_of_a_run_the_time_covers_everything(slept, ctx):
     with pytest.raises(net.Passing):  # no time is left for the second pause
         net.patiently(ctx, "Own", 20, fails(2, []))
     assert slept.pauses == [5, 15, 5]
+
+
+def test_a_try_without_enough_time_ends_with_the_failure_before_it(slept, ctx):
+    """That the service was overloaded, not that it did not answer within the last seconds."""
+    def overloaded_then_slow(seconds):
+        tries.append(seconds)
+        if len(tries) == 1:
+            slept.forward(10)
+            raise net.Passing(503, "Overloaded")
+        raise net.TimeUp(503, "too slow")
+
+    tries = []
+    with pytest.raises(net.Passing, match="Overloaded"):
+        net.patiently(ctx, "Own", 20, overloaded_then_slow)
+    assert tries == [20, 5]
+    tries = []
+    with pytest.raises(net.TimeUp):  # there it had all of its time again
+        net.patiently(Wanted("run-1"), "Own", 20, overloaded_then_slow)
+    assert tries == [20, 20]
 
 
 def test_another_failure_is_told_at_once(slept, ctx):
