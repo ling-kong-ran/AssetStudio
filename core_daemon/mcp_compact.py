@@ -6358,11 +6358,8 @@ def create_compact_mcp(
                     await asyncio.to_thread(sfx_engine.ready, store, eff_src)
                     try:
                         planned = await asyncio.to_thread(planner.plan_sound, clean_prompt, store=store)
-                    except planner.PlannerError as exc:
-                        status = 422 if isinstance(exc, planner.PlannerValidationError) else (
-                            503 if isinstance(exc, planner.PlannerUnavailableError) else 502
-                        )
-                        raise Problem(status, exc.user_message, code="SFX_PLAN") from exc
+                    except planner.PlannerValidationError as exc:
+                        raise Problem(422, exc.user_message, code="SFX_PLAN") from exc
                     eff_cls = planned["soundClass"]
                     eff_mat = eff_mat if eff_mat is not None else planned["material"]
                     eff_wt = eff_wt if eff_wt is not None else planned["weight"]
@@ -6624,11 +6621,8 @@ def create_compact_mcp(
                     payload["instruction"] = instruction
                 try:
                     res = await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload)
-                except planner.PlannerError as exc:
-                    status = 422 if isinstance(exc, planner.PlannerValidationError) else (
-                        503 if isinstance(exc, planner.PlannerUnavailableError) else 502
-                    )
-                    raise Problem(status, exc.user_message, code="SCENE_EDIT_PLAN") from exc
+                except planner.PlannerValidationError as exc:
+                    raise Problem(422, exc.user_message, code="SCENE_EDIT_PLAN") from exc
                 return _ok("scene", action, res)
             if action == "apply_patches":
                 from . import scene_director

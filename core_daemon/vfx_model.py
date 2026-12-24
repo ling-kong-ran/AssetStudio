@@ -4,11 +4,12 @@ import os
 
 from . import ai_keys, planner
 from .i18n import tr
+from .store import Problem
 
 
 def require_model(mode="auto"):
     if mode == "local" or not planner._should_use_agy():
-        raise planner.PlannerUnavailableError(tr("文字设计需要已连接的模型，请检查 Agent 设置"))
+        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
 
 
 def plan_model():
@@ -67,17 +68,17 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
         headers = {"x-goog-api-key": key}
         body = {"contents": [{"parts": ai_keys.user_content(protocol, instruction, pictures)}]}
     else:
-        raise planner.PlannerUnavailableError("当前模型不支持特效规划")
+        raise Problem(503, "当前模型不支持特效规划", code="CHANNEL_UNUSABLE")
 
     def unusable(status, said):
         if key:
             said = said.replace(key, "***")  # some providers repeat the key they refuse
-        return planner.PlannerUnavailableError(tr("LLM 接口返回 HTTP {code}：{body}", code=status, body=said[:260]))
+        return Problem(503, tr("LLM 接口返回 HTTP {code}：{body}", code=status, body=said[:260]), code="CHANNEL_UNUSABLE")
 
     try:
         status, response, said = ai_keys._http_post_json(url, body, headers, timeout=timeout)
     except Exception as exc:
-        raise planner.PlannerUnavailableError(tr("无法连接接口：{exc}", exc=str(exc) or type(exc).__name__)) from exc
+        raise Problem(503, tr("无法连接接口：{exc}", exc=str(exc) or type(exc).__name__), code="CHANNEL_UNUSABLE") from exc
     if not 200 <= status < 300:
         raise unusable(status, said)
     try:

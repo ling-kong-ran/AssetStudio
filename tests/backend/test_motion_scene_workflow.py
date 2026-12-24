@@ -142,7 +142,7 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
 
     # Natural-language entry calls planner.plan_scene_edit; planner unavailable raises without fallback.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    with pytest.raises(planner.PlannerUnavailableError):
+    with pytest.raises(Problem, match="需要已连接的模型"):
         scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make glow2 brighter"})
 
     # Counterexample: with a fixed planner return, renaming a row or rewording the instruction gives the exact same patch result.

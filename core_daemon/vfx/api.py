@@ -162,15 +162,13 @@ def moments(path) -> list[dict[str, Any]]:
 
 
 def planned(store, **request) -> dict[str, Any]:
-    """`design.plan` with the errors of the planner as HTTP problems."""
+    """`design.plan`, and what does not fit is an HTTP problem too."""
     from .design import plan
 
     try:
         return plan(store, request.pop("prompt"), **request)
-    except planner.PlannerError as exc:
-        status = (422 if isinstance(exc, planner.PlannerValidationError) else 503 if isinstance(exc, planner.PlannerUnavailableError)
-                  else 504 if isinstance(exc, planner.PlannerTimeoutError) else 502)
-        raise Problem(status, exc.user_message, code="VFX_PLAN", extra={"detail": exc.detail} if exc.detail else None) from exc
+    except planner.PlannerValidationError as exc:
+        raise Problem(422, exc.user_message, code="VFX_PLAN", extra={"detail": exc.detail} if exc.detail else None) from exc
 
 
 @router.post("/production/vfx")

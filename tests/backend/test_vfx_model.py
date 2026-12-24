@@ -6,7 +6,8 @@ import pytest
 from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
-from core_daemon import ai_keys, concept_guide, model_critic, planner, vfx_model
+from core_daemon import ai_keys, concept_guide, model_critic, vfx_model
+from core_daemon.store import Problem
 
 KEY = "sk-secret-0123456789"
 REFUSED = json.dumps({"error": {"message": f"this model does not support image input (key {KEY})"}})
@@ -44,15 +45,15 @@ def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, proto
     provider(200, DONE[protocol])
     assert ask(protocol) == {"a": 1}
     provider(400, REFUSED)
-    with pytest.raises(planner.PlannerUnavailableError) as refused:
+    with pytest.raises(Problem) as refused:
         ask(protocol)
-    assert "400" in refused.value.user_message and "does not support image input" in refused.value.user_message
-    assert KEY not in refused.value.user_message and KEY not in str(refused.value)
+    assert "400" in str(refused.value) and "does not support image input" in str(refused.value)
+    assert refused.value.status == 503 and KEY not in str(refused.value)
     provider(200, EMPTY[protocol])
-    with pytest.raises(planner.PlannerUnavailableError, match="not something I can help with|refusal|PROHIBITED_CONTENT"):
+    with pytest.raises(Problem, match="not something I can help with|refusal|PROHIBITED_CONTENT"):
         ask(protocol)
     provider(0, httpx.ConnectError("Name or service not known"))
-    with pytest.raises(planner.PlannerUnavailableError, match="Name or service not known"):
+    with pytest.raises(Problem, match="Name or service not known"):
         ask(protocol)
 
 

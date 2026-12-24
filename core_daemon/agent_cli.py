@@ -1747,7 +1747,7 @@ def invoke_json(
     try:
         cli_name, cli_exe = resolve_cli(store, cli)
     except Problem as exc:
-        raise planner.PlannerUnavailableError(str(exc), str(exc)) from exc
+        raise Problem(503, str(exc), code=exc.code) from exc  # the program is missing, not something in the request
 
     settings = get_cli_settings(store) if cli_name == "custom" else None
     with tempfile.TemporaryDirectory(
@@ -1783,24 +1783,19 @@ def invoke_json(
                     and 0 < last.stat().st_size <= run_program.MAX_OUTPUT_BYTES):
                 return planner._strip_fences_and_parse_json(last.read_text("utf-8-sig"))
         except FileNotFoundError as exc:
-            raise planner.PlannerUnavailableError(
-                tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=cli_name),
-                str(exc),
-            ) from exc
+            raise Problem(503, tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=cli_name), code="NO_AGENT_CLI") from exc
         except OSError as exc:
-            raise planner.PlannerError(tr("启动本地 Agent 命令行失败，请检查环境配置"), str(exc)) from exc
+            raise Problem(502, tr("启动本地 Agent 命令行失败，请检查环境配置"), code="AGENT_FAILED") from exc
 
     if timed_out:
-        raise planner.PlannerTimeoutError(tr("规划服务响应超时，请稍后重试"), f"{cli_name} timed out after {timeout}s")
+        raise Problem(504, tr("规划服务响应超时，请稍后重试"), code="AGENT_TIMEOUT")
 
     if broke_off:
-        raise planner.PlannerError(
-            tr("本地 {label} 命令行执行失败：{detail}", label=active_cli_label(store, cli_name), detail=broke_off),
-            f"{cli_name} exited with code {rc}: {broke_off}",
-        )
+        raise Problem(502, tr("本地 {label} 命令行执行失败：{detail}", label=active_cli_label(store, cli_name), detail=broke_off),
+                      code="AGENT_FAILED")
     reply_text, _tool_logs, _error = extract_output_text(stdout_bytes.decode("utf-8", errors="replace"))
     if not reply_text:
-        raise planner.PlannerError(tr("规划服务未返回有效结果"), f"{cli_name} empty output")
+        raise Problem(502, tr("规划服务未返回有效结果"), code="AGENT_SILENT")
     return planner._strip_fences_and_parse_json(reply_text)
 
 

@@ -11,7 +11,7 @@ import threading
 import pytest
 
 from core_daemon import (
-    agent_cli, component_parallel, component_parallel_assembly, component_steps, planner, run_program,
+    agent_cli, component_parallel, component_parallel_assembly, component_steps, run_program,
 )
 from core_daemon.store import Problem, Store
 
@@ -113,9 +113,9 @@ def test_a_single_answer_that_breaks_off_is_not_taken(store, tmp_path):
         print(json.dumps({"event": "message", "text": json.dumps({"name": "half a plan"})}))
         sys.exit(1)
     """)
-    with pytest.raises(planner.PlannerError) as broke:
+    with pytest.raises(Problem) as broke:
         agent_cli.invoke_json("plan", store=store)
-    assert "half a plan" in broke.value.user_message and "half a plan" in str(broke.value)
+    assert broke.value.status == 502 and "half a plan" in str(broke.value)
 
 
 def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path):

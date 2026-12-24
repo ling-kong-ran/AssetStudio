@@ -1016,8 +1016,6 @@ def estimate_modeling_budget(
             study_png=study_png,
             cli=cli,
         )
-    except Problem:
-        raise
     except Exception as exc:
         raise Problem(502, tr("无法取得智能体预算估算：{exc}", exc=exc)) from exc
 

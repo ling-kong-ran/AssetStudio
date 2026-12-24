@@ -17,7 +17,7 @@ from core_daemon import (
     motion_library,
 )
 from core_daemon.api import create_app
-from core_daemon.store import Store, inspect_glb
+from core_daemon.store import Problem, Store, inspect_glb
 from cloud_fixture import offline_licence
 
 # Motion presets come from the seeded cloud catalogue (tests/backend/cloud_fixture.py).
@@ -176,7 +176,7 @@ def test_motion_ai_engine_status_and_explicit_planner_contract(tmp_path: Path, m
 
     # Offline text planning fails loudly instead of fabricating keyword-matched fallback poses.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    with pytest.raises(planner.PlannerUnavailableError):
+    with pytest.raises(Problem, match="需要已连接的模型"):
         planner.plan_motion("向前走两步，然后挥手打招呼，再原地起跳", store=store)
 
     # Counterexample: with a fixed structured model plan, renaming/negating/rewording the prompt

@@ -26,9 +26,6 @@ from starlette.concurrency import run_in_threadpool
 from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
-    PlannerError,
-    PlannerTimeoutError,
-    PlannerUnavailableError,
     PlannerValidationError,
     get_humanoid_joints,
     plan_motion,
@@ -663,7 +660,7 @@ class ProductionJobManager:
                         error=None,
                         finishedAt=_utc_now_iso(),
                     )
-                except (PlannerError, ProductionError, Problem) as exc:
+                except (PlannerValidationError, ProductionError, Problem) as exc:
                     logger.warning("Production job %s failed: %s", job_id, exc)
                     self._update_record(
                         job_id,
@@ -948,7 +945,9 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
         )
         try:
             t2m_res = motion_t2m.generate_text_motion(t2m_req, provider=body.provider, store=store)
-        except PlannerError as exc:
+        except Problem:
+            raise
+        except PlannerValidationError as exc:
             raise ProductionError(exc.user_message, str(exc)) from exc
         except motion_t2m.T2MProviderError as exc:
             raise ProductionError(str(exc), exc.detail) from exc
@@ -2056,12 +2055,6 @@ async def generate_audio_endpoint(body: SfxGenerateRequest, request: Request) ->
         )
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
     return {"ok": True, "audio": clip}
 
 
@@ -3504,12 +3497,6 @@ async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) 
         planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
     return await run_in_threadpool(
         sfx_engine.synthesize,
         store,
@@ -3577,12 +3564,6 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
         return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
 
 
 @router.post("/production/scene/export-bundle")

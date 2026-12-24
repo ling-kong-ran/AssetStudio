@@ -4,15 +4,10 @@ import json
 import math
 import os
 import re
-import shutil
-import tempfile
-import threading
-from pathlib import Path
 from typing import Any, Mapping, Sequence
-from . import run_program
 from .i18n import tr
+from .store import Problem
 
-DEFAULT_AGY_MODEL = (os.environ.get("ASSET_STUDIO_AGY_MODEL") or "gemini-4-neon-high").strip() or "gemini-4-neon-high"
 DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
 MAX_MODEL_OBJECTS = 64
@@ -24,7 +19,6 @@ ALLOWED_SHAPES = frozenset({"cube", "sphere", "cylinder", "cone", "torus"})
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SAFE_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*\r?\n(.*?)\r?\n?```\s*$", re.DOTALL)
-SANDBOX_FLAG_RE = re.compile(r"(?:^|\s)--sandbox(?:\s|,|=|$)")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
@@ -53,27 +47,14 @@ STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
 )
 
 
-_SANDBOX_CACHE_LOCK = threading.Lock()
-_SANDBOX_SUPPORT_CACHE: dict[str, bool] = {}
+class PlannerValidationError(ValueError):
+    """What a person typed or a model answered does not fit: `user_message` is for the user, `detail` (its text for logs
+    and agents) says why."""
 
-
-class PlannerError(RuntimeError):
     def __init__(self, user_message: str, detail: str = "") -> None:
         super().__init__(detail or user_message)
         self.user_message = user_message
         self.detail = detail
-
-
-class PlannerUnavailableError(PlannerError):
-    pass
-
-
-class PlannerTimeoutError(PlannerError):
-    pass
-
-
-class PlannerValidationError(PlannerError):
-    pass
 
 
 def _reject_non_finite(token: str) -> Any:
@@ -157,116 +138,6 @@ def get_humanoid_joints() -> tuple[str, ...]:
         if items:
             return tuple(items)
     return STANDARD_HUMANOID_JOINTS
-
-
-def find_agy_executable() -> Path:
-    candidates: list[Path] = []
-    for env_key in ("ASSET_STUDIO_AGY", "AGY_BIN"):
-        raw = (os.environ.get(env_key) or "").strip()
-        if raw:
-            p = Path(raw)
-            if p.is_file():
-                return p
-            if p.is_dir():
-                candidates.extend([p / "agy.exe", p / "agy"])
-
-    if os.name == "nt":
-        for name in ("agy.exe", "agy"):
-            found = shutil.which(name)
-            if found:
-                p = Path(found)
-                if p.suffix.lower() == ".exe" and p.is_file():
-                    return p
-                candidates.append(p)
-        home = Path.home()
-        local_app = os.environ.get("LOCALAPPDATA", "")
-        prog_files = os.environ.get("ProgramFiles", "")
-        win_paths = [
-            home / ".local" / "bin" / "agy.exe",
-            home / ".gemini" / "antigravity-cli" / "bin" / "agy.exe",
-            home / ".gemini" / "antigravity" / "bin" / "agy.exe",
-        ]
-        if local_app:
-            la = Path(local_app)
-            win_paths.extend(
-                [
-                    la / "Programs" / "antigravity" / "agy.exe",
-                    la / "Programs" / "Antigravity" / "agy.exe",
-                    la / "Programs" / "agy" / "agy.exe",
-                    la / "Antigravity" / "agy.exe",
-                    la / "antigravity-cli" / "agy.exe",
-                ]
-            )
-        if prog_files:
-            pf = Path(prog_files)
-            win_paths.extend(
-                [
-                    pf / "Antigravity" / "agy.exe",
-                    pf / "Google" / "Antigravity" / "agy.exe",
-                ]
-            )
-        candidates.extend(win_paths)
-    else:
-        found = shutil.which("agy")
-        if found:
-            p = Path(found)
-            if p.is_file():
-                return p
-        candidates.extend([Path.home() / ".local" / "bin" / "agy", Path("/usr/local/bin/agy")])
-
-    for cand in candidates:
-        try:
-            if cand.is_file():
-                if os.name == "nt" and cand.suffix.lower() in {".cmd", ".bat"}:
-                    sibling_exe = cand.with_suffix(".exe")
-                    if sibling_exe.is_file():
-                        return sibling_exe
-                    continue
-                return cand
-        except OSError:
-            continue
-
-    raise PlannerUnavailableError(
-        tr("未找到本地 AGY CLI（agy），请安装 Antigravity CLI 并加入 PATH，或设置 ASSET_STUDIO_AGY 环境变量"),
-        "AGY CLI executable not found",
-    )
-
-
-def _supports_sandbox(agy_exe: Path) -> bool:
-    key = str(agy_exe.resolve())
-    with _SANDBOX_CACHE_LOCK:
-        if key in _SANDBOX_SUPPORT_CACHE:
-            return _SANDBOX_SUPPORT_CACHE[key]
-
-    supported = False
-    with tempfile.TemporaryDirectory(prefix="assetstudio_agy_probe_") as tmp_dir:
-        rc, out, err, timed_out = run_program.run(
-            [str(agy_exe), "--help"],
-            cwd=Path(tmp_dir),
-            stdin_bytes=None,
-            timeout=10.0,
-            env=_build_isolated_env(),
-            max_output_bytes=256 * 1024,
-        )
-        if timed_out:
-            raise PlannerUnavailableError(
-                tr("检测本地 AGY CLI 沙箱支持超时"),
-                "AGY CLI --help timed out while probing sandbox support",
-            )
-        if rc in (0, 1, 2):
-            help_text = (out + b"\n" + err).decode("utf-8", errors="replace")
-            supported = bool(SANDBOX_FLAG_RE.search(help_text))
-
-    with _SANDBOX_CACHE_LOCK:
-        _SANDBOX_SUPPORT_CACHE[key] = supported
-    return supported
-
-
-def _build_isolated_env() -> dict[str, str]:
-    env = dict(os.environ)
-    for var in ("PWD", "INIT_CWD", "AGY_WORKSPACE", "AGY_PROJECT_ROOT"):
-        env.pop(var, None)
-    return env
 
 
 def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> dict[str, Any]:
@@ -413,7 +284,7 @@ def plan_motion(
     clean_prompt = validate_prompt(prompt)
     allowed_joints = tuple(joints) if joints else get_humanoid_joints()
     if not _should_use_agy():
-        raise PlannerUnavailableError(tr("文字设计需要已连接的模型，请检查 Agent 设置"))
+        raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
     joints_csv = ", ".join(allowed_joints)
     instruction = (
         "You are a humanoid skeletal animation planner. "

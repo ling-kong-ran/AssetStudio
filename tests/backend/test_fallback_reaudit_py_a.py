@@ -709,9 +709,7 @@ def test_motion_steps_audit_preserves_video_error_and_warnings(tmp_path: Path, m
     assert rev["data"]["warnings"]
 
 
-def test_planner_reraises_callback_error_and_sandbox_probe_timeout(tmp_path: Path, monkeypatch):
-    from core_daemon import planner
-
+def test_an_error_in_the_line_callback_is_passed_on(tmp_path: Path):
     def bad_stdout(_line: str) -> None:
         raise ValueError("callback exploded")
 
@@ -723,15 +721,6 @@ def test_planner_reraises_callback_error_and_sandbox_probe_timeout(tmp_path: Pat
             timeout=10.0,
             on_stdout_line=bad_stdout,
         )
-
-    planner._SANDBOX_SUPPORT_CACHE.clear()
-    monkeypatch.setattr(
-        run_program,
-        "run",
-        lambda *_a, **_k: (-1, b"", b"", True),
-    )
-    with pytest.raises(planner.PlannerUnavailableError):
-        planner._supports_sandbox(tmp_path / "agy")
 
 
 def test_blender_deliver_usd_pxr_missing_reports_error_and_none(tmp_path: Path, monkeypatch):

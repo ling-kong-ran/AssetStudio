@@ -915,7 +915,7 @@ def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch
 
     def request(config, instruction, **options):
         if "broken brief" in instruction:
-            raise planner.PlannerUnavailableError("gone")
+            raise Problem(503, "gone")
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)
@@ -989,7 +989,7 @@ def test_a_piece_that_was_given_up_stays_so_when_the_one_beside_it_is_tried_agai
 
     def request(config, instruction, **options):
         if "third brief" in instruction and broken[0]:
-            raise planner.PlannerUnavailableError("gone")
+            raise Problem(503, "gone")
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)

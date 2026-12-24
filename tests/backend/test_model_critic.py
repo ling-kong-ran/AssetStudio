@@ -4,7 +4,8 @@ import pytest
 from PIL import Image
 from test_engine_lods import _box
 
-from core_daemon import agent_cli, model_critic, planner, vfx_model
+from core_daemon import agent_cli, model_critic, vfx_model
+from core_daemon.store import Problem
 
 
 @pytest.fixture
@@ -66,7 +67,7 @@ def test_a_reply_that_fails_validation_is_not_used(model, monkeypatch, answer):
     assert "校验码" in got["reason"]
 
 
-@pytest.mark.parametrize("error", [planner.PlannerUnavailableError("down"), TimeoutError(), KeyError("choices")])
+@pytest.mark.parametrize("error", [Problem(503, "down"), TimeoutError(), KeyError("choices")])
 def test_a_failed_call_is_unavailable(model, monkeypatch, error):
     _reply(monkeypatch, error)
     assert model_critic.review(None, *model)["available"] is False

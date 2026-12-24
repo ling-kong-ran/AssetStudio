@@ -142,7 +142,7 @@ def _recover_delimiters(error: json.JSONDecodeError) -> dict[str, Any] | None:
 def _unwrap(reply: str) -> dict[str, Any]:
     try:
         return planner._strip_fences_and_parse_json(reply, object_pairs_hook=_unique_fields)
-    except planner.PlannerError as exc:
+    except planner.PlannerValidationError as exc:
         if isinstance(exc.__cause__,json.JSONDecodeError):
             recovered = _recover_delimiters(exc.__cause__)
             if recovered is not None:
@@ -416,7 +416,7 @@ def ask_json(
                 data = _read_answer(target, reply)
             except ValueError as parse_error:
                 cause = parse_error.__cause__
-                error = cause.__cause__ if isinstance(cause, planner.PlannerError) else None
+                error = cause.__cause__ if isinstance(cause, planner.PlannerValidationError) else None
                 if name != "split" or correction or not isinstance(error, json.JSONDecodeError):
                     raise
                 data = json_splice.recover_record(error, _unique_fields, _reject_constant)
@@ -448,7 +448,7 @@ def ask_json(
                 active_schema = None
                 if attempt < MAX_REPEATS:
                     problem=""
-            elif attempt == 0 and isinstance(exc.__cause__, planner.PlannerError):
+            elif attempt == 0 and isinstance(exc.__cause__, planner.PlannerValidationError):
                 error = exc.__cause__.__cause__
                 if isinstance(error, json.JSONDecodeError):
                     correction = json_splice.offer(error)

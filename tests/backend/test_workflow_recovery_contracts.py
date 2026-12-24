@@ -98,7 +98,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monk
     def plan(instruction, *a, **k):
         asked.append(instruction)
         if len(asked) == 1:
-            raise planner.PlannerTimeoutError("no answer")
+            raise Problem(504, "no answer")
         return [{"targetId": "hero", "field": "speed", "op": "set", "value": 2},
                 {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30}}]
 
@@ -112,7 +112,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_of_its_sound(ctx, monk
     monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
     state = {"scene": {"durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}, "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
     monkeypatch.setattr(scene_steps.scenes, "save_scene", lambda *a, **k: None)
-    with pytest.raises(planner.PlannerTimeoutError):
+    with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)
     with pytest.raises(Problem, match="no answer"):
         scene_steps.edit_frames(state)

@@ -222,7 +222,7 @@ def test_a_change_needs_words_and_shows_the_current_design():
 def test_no_model_no_design(monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     for words in ("x", "陨石 meteor", "冰棱 ice spike"):
-        with pytest.raises(planner.PlannerUnavailableError):
+        with pytest.raises(Problem, match="需要已连接的模型"):
             design.plan(None, words)
 
 

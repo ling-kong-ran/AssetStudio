@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .store import Problem
 from .workflow.records import Records
 
 logger = logging.getLogger(__name__)
@@ -143,7 +144,7 @@ def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
     )
     try:
         said = agent_cli.invoke_json(prompt, store=store, timeout=JUDGE_S, output_schema=_ANSWER)
-    except planner.PlannerError as exc:
+    except (Problem, planner.PlannerValidationError) as exc:
         raise _NoAnswer(str(exc)) from exc
     if set(said) != {"signedIn"} or said["signedIn"] not in (True, False, None):
         raise _NoAnswer(f"unusable reply: {said}")

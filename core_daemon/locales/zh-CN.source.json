@@ -11013,12 +11013,6 @@
       "core_daemon/editors.py"
     ]
   },
-  "未找到本地 AGY CLI（agy），请安装 Antigravity CLI 并加入 PATH，或设置 ASSET_STUDIO_AGY 环境变量": {
-    "text": "未找到本地 AGY CLI（agy），请安装 Antigravity CLI 并加入 PATH，或设置 ASSET_STUDIO_AGY 环境变量",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "未找到本地 {cli} 命令行，请确认已正确安装": {
     "text": "未找到本地 {cli} 命令行，请确认已正确安装",
     "params": [
@@ -11626,12 +11620,6 @@
     ],
     "files": [
       "core_daemon/component_inspection.py"
-    ]
-  },
-  "检测本地 AGY CLI 沙箱支持超时": {
-    "text": "检测本地 AGY CLI 沙箱支持超时",
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}": {
