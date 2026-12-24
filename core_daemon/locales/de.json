@@ -3100,6 +3100,7 @@
   "生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}": "Der Bild-MCP-Server hat kein Werkzeug namens „{name}“. Stellen Sie unter Einstellungen → KI-Modelle & Schlüssel das Modell dieses Kanals auf eines von diesen um: {names}",
   "生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。": "Das Bild-MCP-Werkzeug „{name}“ nimmt keine Referenzbilder an, dieses Bild muss aber einem folgen. Wählen Sie ein Werkzeug, das Referenzbilder annimmt, oder einen anderen Bildkanal.",
   "对话模型没有返回结果：{err}": "Das Chat-Modell hat kein Ergebnis geliefert: {err}",
+  "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Dieser Durchgang ist nicht fertig: {reason}\nWas bereits erledigt ist, bleibt erhalten. Senden Sie „weiter“, um fortzufahren.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Nicht unterstützte Kanalkategorie: {capability} (erlaubt: {allowed})",
   "不支持的渠道协议：{protocol}（可选：{allowed}）": "Nicht unterstütztes Kanalprotokoll: {protocol} (erlaubt: {allowed})"
 }

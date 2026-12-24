@@ -971,12 +971,15 @@ def run_studio_agent(
     try:
         reply = converse(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures, cancel_event)
     except Problem as exc:
-        if exc.code != "LLM_REQUEST_REFUSED" or not unanswered:
-            raise
-        # They may be why it was refused already the first time, and nobody can see that they went along again.
-        raise Problem(exc.status, f"{exc}\n" + tr(
-            "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。",
-            names=", ".join(unanswered)), code=exc.code) from exc
+        if exc.code == "LLM_REQUEST_REFUSED" and unanswered:
+            # They may be why it was refused already the first time, and nobody can see that they went along again.
+            exc = Problem(exc.status, f"{exc}\n" + tr(
+                "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。",
+                names=", ".join(unanswered)), code=exc.code)
+        if exc.code == "TURN_CANCELLED" or not any(log["ok"] for log in tool_logs):
+            raise exc
+        # What the tools made reaches the workspace only with an answer.
+        reply = tr("这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。", reason=str(exc))
 
     return {
         "ok": True,

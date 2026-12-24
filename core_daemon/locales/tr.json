@@ -3048,6 +3048,7 @@
   "生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}": "Görsel MCP sunucusunda “{name}” adlı bir araç yok. Ayarlar → AI modelleri ve anahtarlar bölümünde bu kanalın modelini şunlardan biriyle değiştirin: {names}",
   "生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。": "Görsel MCP aracı “{name}” referans görsel almıyor, ancak bu görselin bir referansa göre çizilmesi gerekiyor. Referans görsel alan bir araç ya da başka bir görsel kanalı seçin.",
   "对话模型没有返回结果：{err}": "Sohbet modeli sonuç döndürmedi: {err}",
+  "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Bu tur tamamlanmadı: {reason}\nDaha önce yapılanlar korunur. Sürdürmek için “devam” yazıp gönderin.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Desteklenmeyen kanal kategorisi: {capability} (izin verilen: {allowed})",
   "不支持的渠道协议：{protocol}（可选：{allowed}）": "Desteklenmeyen kanal protokolü: {protocol} (izin verilen: {allowed})"
 }

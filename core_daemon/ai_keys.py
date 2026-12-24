@@ -612,12 +612,13 @@ def configure_ai_provider(
         entry["protocol"] = protocol
 
     active_proto = str(entry.get("protocol") or spec["protocol"])
-    requires_key = active_proto != "ollama" and bool(spec.get("requiresKey", True))
+    requires_key = active_proto not in ("ollama", "mcp_image") and bool(spec.get("requiresKey", True))
 
     if clear_key:
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
-        entry["enabled"] = False
+        if requires_key:
+            entry["enabled"] = False
     elif api_key is not None and api_key.strip():
         clean_key = api_key.strip()
         if len(clean_key) < 4 or len(clean_key) > 512:

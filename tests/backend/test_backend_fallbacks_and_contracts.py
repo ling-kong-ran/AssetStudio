@@ -209,6 +209,16 @@ def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_progra
     assert "生图 MCP" in offered and "stdio" not in offered
 
 
+@pytest.mark.parametrize("channel,draws", [("mcp_image", True), ("openai_image", False)])
+def test_a_channel_that_needs_no_key_goes_on_without_it(tmp_path: Path, channel, draws) -> None:
+    store = Store(tmp_path / "library")
+    ai_keys.configure_ai_provider(store, channel, api_key="a token", base_url="http://127.0.0.1:8188/mcp")
+    assert ai_keys.get_active_image_config(store)["id"] == channel
+    [row] = [p for p in ai_keys.configure_ai_provider(store, channel, clear_key=True)["providers"] if p["id"] == channel]
+    assert row["configured"] is row["enabled"] is draws
+    assert bool(ai_keys.get_active_image_config(store)) is draws
+
+
 def test_ai_keys_rejects_invalid_image_size_format(monkeypatch) -> None:
     monkeypatch.setattr(ai_keys, "_http_post_json", lambda *_a, **_kw: pytest.fail("must validate size before HTTP"))
     for bad in ("bad_size", "abcxdef", "0x1024"):
