@@ -799,11 +799,11 @@ def test_mcp_tool_scope_filtering_and_dispatch_guard(tmp_path: Path) -> None:
         all_tools = {t.name for t in await mcp.list_tools()}
         assert {"studio_info", "assets", "model_3d", "motion", "vfx", "sfx", "scene", "ui"}.issubset(all_tools)
 
-        # The 3D scope also registers the desktop provider bridge. Shared media requires a live workshop turn.
+        # A workshop scope has its own tool and the shared ones. Shared media requires a live workshop turn.
         tok = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "model_3d"})
         try:
             scoped_tools = {t.name for t in await mcp.list_tools()}
-            assert scoped_tools == {"model_3d", "assets", "studio_info", "provider_browser"}
+            assert scoped_tools == {"model_3d", "assets", "studio_info"}
             assert "studio_media" not in scoped_tools
             sfx_tool = mcp._tool_manager.get_tool("sfx")
             blocked = await sfx_tool.fn(action="list_library")

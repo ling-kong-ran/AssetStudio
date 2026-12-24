@@ -3124,6 +3124,7 @@
   "向上滚动": "Nach oben scrollen",
   "向下滚动": "Nach unten scrollen",
   "填写“{name}”": "„{name}“ ausfüllen",
+  "填写一个输入框": "Ein Feld ausfüllen",
   "密码、验证码和银行卡只能由你自己填写": "Passwörter, Einmalcodes und Kartendaten kannst nur du selbst eingeben",
   "打开 {url}": "{url} öffnen",
   "把鼠标移到“{name}”上": "Maus über „{name}“ bewegen",
@@ -3139,6 +3140,6 @@
   "网页正被另一个任务使用": "eine andere Aufgabe nutzt die Seite",
   "网页没有打开，或窗口被关闭了": "die Seite ging nicht auf oder ihr Fenster wurde geschlossen",
   "这个地址不属于该网站": "diese Adresse gehört nicht zur Website",
-  "那里不能填写或上传": "dort kann nichts eingegeben oder hochgeladen werden",
+  "那里不能这样操作": "das geht dort nicht",
   "那里被别的内容挡住了": "etwas anderes liegt darüber"
 }

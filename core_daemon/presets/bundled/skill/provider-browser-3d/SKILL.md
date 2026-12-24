@@ -14,7 +14,7 @@ answers with the page as it is afterwards. Nobody wrote down how this site works
 | --- | --- |
 | `task` | What is wanted, in the person's words (`description`) and in those of whoever uses the model next (`good`); the picture of the task; the name its file has on the site (`file`); `now` and when the task `began`; how its `earlier` sessions ended; the `models` downloaded for it so far. |
 | `look` | A view: its name (`view`), `url`, `title`, the visible `text`, the `elements` with number, role, name, state and value, and a picture. Every action below answers with a new view, so you rarely need this one. |
-| `click`, `hover` | With `element`, or with `x` and `y` in pixels of the picture when what you want is not in the list. Some menus only open under the mouse, and it stays where `hover` left it. |
+| `click`, `hover` | With `element`, or with `x` and `y` in pixels of the picture when what you want is not in the list. Some menus only open under the mouse, and it stays where `hover` left it. A list of the system does not open: click one of its entries, which have the role `option`. |
 | `type` | Replaces what the field holds. |
 | `press` | Enter or Escape, for whatever has the focus. |
 | `scroll` | Over the middle of the page, or over an element that scrolls by itself. The list only has what is visible. |
@@ -25,7 +25,8 @@ answers with the page as it is afterwards. Nobody wrote down how this site works
 
 `view` always names the latest view. If the page changed since, nothing is done and you get a new view: decide again from that one.
 A refusal has a `code` and a reason. `sent: false` means that the page received nothing. `NO_ANSWER` without it means that your
-action may have arrived: look before you repeat it.
+action may have arrived: look before you repeat it. `NO_PAGE` means that the window is gone, and the next `look` opens the site
+again. If its reason says that the page waits for the person to answer a box of the system, only they can go on.
 
 ## Before you start something new
 
@@ -39,7 +40,8 @@ come out as one GLB file. Choose settings by `good`; where it says nothing, by t
 
 `downloading` counts files on their way: wait for them instead of asking again, because some accounts pay for each one. A model
 that arrived is in `filed`, with its `assetId`. A file that was not kept is in `refused` with the reason; another format in the
-site's own choice often solves that.
+site's own choice often solves that. An address outside the site is never visited but fetched like a file, so a page of another
+site ends up in `refused` too.
 
 ## How a session ends
 

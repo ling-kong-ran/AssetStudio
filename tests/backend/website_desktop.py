@@ -59,12 +59,14 @@ def commands(store: Store) -> list[tuple[str, str]]:
 
 
 class Page:
-    """What the stand-in shows. Called with a command, it answers like the contract says; a test overrides what it needs."""
+    """What the stand-in shows. Called with a command, it answers like the contract says; a test overrides what it needs.
+    Like the app it keeps the page of a site for one task until it hears `release`."""
 
     def __init__(self, names: tuple[str, ...] = NAMES, url: str = "https://example.test/work", **answers: Any):
         self.names, self.url, self.answers = names, url, answers
         self.count = 0
         self.filed: list[dict[str, Any]] = []
+        self.holder: dict[str, str] = {}
         self.has_cookies = True
 
     def view(self, **changes: Any) -> dict[str, Any]:
@@ -83,7 +85,15 @@ class Page:
         return {"ok": False, "code": code, "error": "words of the app", **sent, **shown, **changes}
 
     def __call__(self, command: dict[str, Any]) -> dict[str, Any] | None:
-        action = command["action"]
+        action, site, task = command["action"], command["provider"], command.get("task")
+        if action == "release":
+            if self.holder.get(site) == task:
+                del self.holder[site]
+        elif action != "session":
+            if self.holder.get(site, task) != task:
+                return self.refusal(command, "BUSY")
+            if task is not None:
+                self.holder[site] = task
         if action in self.answers:
             answer = self.answers[action]
             return answer(command) if callable(answer) else answer

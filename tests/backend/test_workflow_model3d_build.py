@@ -1,6 +1,6 @@
 """The part build graph (owner C): choose, shape, ready + picture + website, uv, mat, maps, partcheck, partreview.
 
-Only the agent CLI (`agent_step.run_cli`) and the model websites (website_task_stand_in.py) are faked. Stores, records, runtime, GLB
+Only the agent CLI (`agent_step.run_cli`) and the desktop app (scripted_websites.py) are faked. Stores, records, runtime, GLB
 files, the program checks and (where it is installed) Blender are real.
 """
 
@@ -14,12 +14,11 @@ from pathlib import Path
 import pytest
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
+from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import make_box_mesh, write_glb_parts
-from website_task_stand_in import Websites, connect
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli
-from core_daemon import store as store_module
+from core_daemon import agent_cli, provider_login, website_task
 from core_daemon.store import Problem, Store
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry
@@ -41,8 +40,8 @@ class Crash(BaseException):
 
 
 class Harness:
-    def __init__(self, tmp_path: Path, *, mode: str = "auto", project: str | None = "proj"):
-        self.tmp = tmp_path
+    def __init__(self, tmp_path: Path, sites: Websites, *, mode: str = "auto", project: str | None = "proj"):
+        self.tmp, self.sites = tmp_path, sites
         self.store = Store(tmp_path / "lib")
         self.runtime = WorkflowRuntime(self.store, workers=2)
         self.records: Records = self.runtime.records
@@ -79,24 +78,23 @@ class Harness:
             gates.reset_context(token)
 
     def online(self) -> None:
-        connect(self.store)
+        self.sites.online(self.store)
 
     def offline(self) -> None:
-        store_module._PROVIDER_SEEN.pop(str(self.store.root), None)
+        self.sites.offline()
 
     def close(self) -> None:
         self.runtime.close()
 
 
 @pytest.fixture(autouse=True)
-def sites(monkeypatch) -> Websites:
-    """Every website is signed in, and every agent program can work on one, unless a test says otherwise."""
-    return Websites(monkeypatch)
+def sites(websites) -> Websites:  # noqa: F811
+    return websites
 
 
 @pytest.fixture
-def harness(tmp_path):
-    h = Harness(tmp_path)
+def harness(tmp_path, sites):
+    h = Harness(tmp_path, sites)
     yield h
     h.close()
 
@@ -217,7 +215,7 @@ def test_user_fixed_backend_is_used_without_an_ai_call(harness, agent, sites, tm
     harness.online()
     with harness.node("choose"):
         update = build.choose(state)
-    assert agent.calls == [] and sites.looks == [], "nothing is open, so no website is asked who is signed in"
+    assert agent.calls == [] and sites.checked == [], "nothing is open, so no website is asked who is signed in"
     assert update["backend"] == "meshy"
     assert update["component"]["backendChoice"]["by"] == "user"
     assert build.route_choose({**state, **update}) == "ready"
@@ -530,7 +528,7 @@ def test_the_website_gets_the_part_and_its_model_is_fitted_to_the_contract(harne
     assert (task.site, task.picture, task.label) == ("tripo", Path(state["singlePath"]), "炮塔")
     assert "a gun turret" in task.description and "Only the shape counts" in task.good
     shape = update["shape"]
-    assert shape["assetId"] == sites.results[task.id].asset_id and shape["parts"] == ["tower_body"]
+    assert shape["assetId"] == website_task.delivered(harness.store, task).asset_id and shape["parts"] == ["tower_body"]
     assert max(audit_delivery(Path(shape["glbPath"]))["bounds"]["size"]) == pytest.approx(2.0, rel=0.01)
     assert update["tried"] == ["tripo"] and build.route_website({**state, **update}) == "uv"
     said = " ".join(e["payload"].get("text", "") for e in harness.records.events(ctx.root_run_id) if e["kind"] == "log")
@@ -539,7 +537,7 @@ def test_the_website_gets_the_part_and_its_model_is_fitted_to_the_contract(harne
     with harness.node("website", restart(harness, ctx)):
         assert build.website(state)["shape"]["assetId"] == shape["assetId"]
     assert len(sites.visits) == 1
-    on_site(harness, sites, {**state, "tried": ["tripo"], "attempt": 2}, tmp_path / "site.glb", ctx)
+    on_site(harness, sites, {**state, "tried": ["tripo"], "attempt": 2}, box_glb(tmp_path / "next.glb", size=(1.0, 1.0, 1.0)), ctx)
     assert sites.visits[1].task.id != task.id
 
 
@@ -622,7 +620,7 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
     with harness.node("picture", ctx):
         again = build.picture(state)
     assert again["singlePath"] != drawn["singlePath"] and len(painter.prompts) == 2
-    on_site(harness, sites, {**state, **again}, glb)
+    on_site(harness, sites, {**state, **again}, box_glb(tmp_path / "next.glb", size=(1.0, 3.0, 1.0)))
     for text in (painter.prompts[1], sites.visits[-1].task.description):
         assert state["request"] in text and "the muzzle is closed" in text
 
@@ -741,7 +739,8 @@ def test_a_model_that_cannot_be_used_is_followed_by_another_one(harness, sites, 
         assert build.website(site_state(tmp_path))["shape"]["assetId"] not in broken
     assert not asked and "no mesh in it" in sites.visits[1].task.good and "Only the shape counts" in sites.visits[1].task.good
     # Three of them in a row are more than a slip: then the person hears about it.
-    sites.script = [useless, useless, useless, lambda visit: visit.make(good)]
+    better = box_glb(tmp_path / "better.glb", size=(1.0, 4.0, 1.0))
+    sites.script = [useless, useless, useless, lambda visit: visit.make(better)]
     with harness.node("website"):
         assert build.website(site_state(tmp_path))["shape"]["assetId"] not in broken
     assert len(asked) == 1 and "不能用" in asked[0]["title"] and "no mesh in it" in asked[0]["summary"]
@@ -771,7 +770,9 @@ def test_only_the_websites_the_user_is_signed_in_to_are_offered(harness, agent, 
 
 def test_a_website_that_keeps_failing_is_not_offered(harness, agent, sites, tmp_path):
     harness.online()
-    sites.resting, sites.signed["meshy"] = {"tripo"}, False
+    sites.signed["meshy"] = False
+    for _ in range(provider_login.FAILURES_TO_REST):
+        provider_login.session_ended(harness.store, "tripo", "failed")
     with harness.node("choose"):
         assert build.choose(part_state(tmp_path))["component"]["backendChoice"]["available"] == ["blender"]
 
@@ -784,7 +785,7 @@ def test_a_program_that_cannot_work_on_a_page_gets_no_website_offered_and_the_ru
     monkeypatch.setattr(agent_cli, "website_cli", unfit)
     with harness.node("choose") as ctx:
         assert build.choose(part_state(tmp_path))["component"]["backendChoice"]["available"] == ["blender"]
-    assert not sites.looks
+    assert not sites.checked
     assert any("Cursor 不能操作建模网站" in e["payload"].get("text", "") for e in harness.records.events(ctx.root_run_id))
 
 

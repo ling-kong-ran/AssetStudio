@@ -52,6 +52,7 @@ jobs:
         run: |
           xvfb-run -a node tests/backend/test_provider_pages.mjs
           xvfb-run -a node tests/backend/test_provider_session_persistence.mjs
+          xvfb-run -a node tests/backend/test_website_run.mjs
       - name: Browser review and live daemon round trip
         run: >-
           npm test -- tests/workflow-ui.spec.ts tests/workflow-integration.spec.ts

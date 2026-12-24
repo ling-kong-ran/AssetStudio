@@ -6914,6 +6914,12 @@
       "core_daemon/website_task.py"
     ]
   },
+  "填写一个输入框": {
+    "text": "填写一个输入框",
+    "files": [
+      "core_daemon/website_task.py"
+    ]
+  },
   "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP": {
     "text": "增益 {gain} dB · 限幅 {lim} dB · 真峰值 {tp} dBTP",
     "params": [
@@ -17762,8 +17768,8 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "那里不能填写或上传": {
-    "text": "那里不能填写或上传",
+  "那里不能这样操作": {
+    "text": "那里不能这样操作",
     "files": [
       "core_daemon/website_task.py"
     ]

@@ -125,7 +125,7 @@ ERRORS: dict[str, str] = {
     "PAGE_CHANGED": "The page is no longer what that view showed: another address, scrolled, resized, or the element is gone or different.",
     "NOT_IN_VIEW": "That view has no element with this number, or the point lies outside its picture.",
     "COVERED": "Something else lies over the element, or there is a frame: at that point, or holding the focus.",
-    "WRONG_ELEMENT": "The element takes no text, or no file.",
+    "WRONG_ELEMENT": "The element takes no text, or no file, or is a list of the system: its entries are clicked, not the list.",
     "PROTECTED_FIELD": "A password, a one-time code or card data. Only the person types these.",
     "OFF_SITE": "The address does not belong to the site.",
     "BUSY": "Another task has the page.",
@@ -408,6 +408,7 @@ def begin(
         if folder in _opened:
             raise ValueError(f"another session is open in {folder}")
         folder.mkdir(parents=True, exist_ok=True)
+        _free_from_the_last(found, task, cancel)
         if task.picture is not None:
             # The site shows the name of the file, so the agent recognises its own work in a list there.
             found.upload = folder / f"{task.id}{Path(task.picture).suffix.lower()}"
@@ -422,6 +423,22 @@ def begin(
     except BaseException:
         _free_page(page, found)
         raise
+
+
+def _holder_key(site: str) -> str:
+    return f"website_page:{site}"
+
+
+def _free_from_the_last(found: _Open, task: Task, cancel: threading.Event) -> None:
+    """The desktop app keeps the page for a task until it hears `release`. A daemon that stopped, or an app that was not there
+    when a session ended, leaves it with one that is over, and every other task would be told that it is `BUSY`."""
+    records, key = Records(found.store), _holder_key(task.site)
+    last = records.get_setting(key)
+    if last and last != task.id and found.store.provider_worker()["online"]:
+        reply = _send(found.store, {"provider": task.site, "task": last, "action": "release"}, cancel.is_set)
+        if not reply["ok"]:
+            logger.warning("the page of %s was not released by the session before: %s", task.site, reply.get("code"))
+    records.put_setting(key, task.id)
 
 
 def close(session: Session) -> Outcome:
@@ -449,7 +466,9 @@ def close(session: Session) -> Outcome:
         if store.provider_worker()["online"]:
             # Answered after whatever the app still does for this session, so the next one finds the page at rest.
             reply = _send(store, {"provider": task.site, "task": task.id, "action": "release"}, lambda: False)
-            if not reply["ok"]:
+            if reply["ok"]:
+                Records(store).put_setting(_holder_key(task.site), None)
+            else:
                 logger.warning("the page of %s was not released: %s", task.site, reply.get("code"))
         return outcome
     finally:
@@ -556,15 +575,15 @@ def _in_words(found: _Open, action: str, fields: dict[str, Any]) -> str:
     """What the agent does, from the action and its own fields, in the person's language."""
     with use_locale(found.locale):
         listed = {row["n"]: row["name"] for row in (found.view or {}).get("elements", ())}
-        name = listed.get(fields.get("element")) or f"#{fields.get('element')}"
+        name = listed.get(fields.get("element"))  # an icon often has none
         if action == "click":
-            return tr("点击“{name}”", name=name) if "element" in fields else tr("点击画面上的一处")
+            return tr("点击“{name}”", name=name) if name else tr("点击画面上的一处")
         if action == "hover":
-            return tr("把鼠标移到“{name}”上", name=name) if "element" in fields else tr("把鼠标移到画面上的一处")
+            return tr("把鼠标移到“{name}”上", name=name) if name else tr("把鼠标移到画面上的一处")
         if action == "press":
             return tr("按下 {key} 键", key=fields["key"])
         if action == "type":
-            return tr("填写“{name}”", name=name)
+            return tr("填写“{name}”", name=name) if name else tr("填写一个输入框")
         if action == "scroll":
             return tr("向下滚动") if fields["direction"] == "down" else tr("向上滚动")
         if action == "go":
@@ -583,7 +602,7 @@ def _why(reply: dict[str, Any]) -> str:
     if code == "COVERED":
         return tr("那里被别的内容挡住了")
     if code == "WRONG_ELEMENT":
-        return tr("那里不能填写或上传")
+        return tr("那里不能这样操作")
     if code == "PROTECTED_FIELD":
         return tr("密码、验证码和银行卡只能由你自己填写")
     if code == "OFF_SITE":

@@ -3161,6 +3161,7 @@
   "向上滚动": "Scorri verso l'alto",
   "向下滚动": "Scorri verso il basso",
   "填写“{name}”": "Compila “{name}”",
+  "填写一个输入框": "Compila un campo",
   "密码、验证码和银行卡只能由你自己填写": "solo tu puoi inserire password, codici monouso e dati della carta",
   "打开 {url}": "Apri {url}",
   "把鼠标移到“{name}”上": "Porta il mouse su “{name}”",
@@ -3176,6 +3177,6 @@
   "网页正被另一个任务使用": "un'altra attività sta usando la pagina",
   "网页没有打开，或窗口被关闭了": "la pagina non si è aperta o la finestra è stata chiusa",
   "这个地址不属于该网站": "questo indirizzo non appartiene al sito",
-  "那里不能填写或上传": "lì non si può scrivere né caricare nulla",
+  "那里不能这样操作": "lì non si può fare",
   "那里被别的内容挡住了": "è coperto da un altro elemento"
 }

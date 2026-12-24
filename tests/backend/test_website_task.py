@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import provider_login, turn_work, website_task
+from core_daemon import provider_login, store as store_module, turn_work, website_task
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.store import Problem, Store
@@ -350,6 +350,26 @@ def test_the_page_is_free_again_when_a_session_cannot_begin(store, tmp_path):
         pass
 
 
+def test_a_page_the_app_keeps_for_a_session_that_is_gone_is_let_go_first(store, monkeypatch):
+    page = Page()
+    with Desktop(store, page) as desktop:
+        Agent(store, task("t1")).begin().act("look")
+        store = restart(store)  # nobody told the app that this session is over
+        with Agent(store, task("t1", description="the same one again")) as agent:
+            assert agent.act("look")["ok"] and desktop.actions() == ["look", "look"], "its own page needs no release"
+            store = restart(store)
+        with Agent(store, task("t2")) as agent:
+            assert agent.act("look")["ok"]
+    assert [(c["task"], c["action"]) for c in desktop.commands][2:] == [("t1", "release"), ("t2", "look"), ("t2", "release")]
+    # The app was closed to the daemon when a session ended, and is there again for the next one.
+    page.holder["meshy"] = "t2"
+    monkeypatch.setitem(store_module._PROVIDER_SEEN, str(store.root), 0.0)
+    with Agent(store, task("t2")):
+        pass
+    with Desktop(store, page) as desktop, Agent(store, task("t3")) as agent:
+        assert agent.act("look")["ok"] and desktop.actions() == ["release", "look"]
+
+
 def test_one_folder_belongs_to_one_session(store):
     with Agent(store, task("t1"), "same"), pytest.raises(ValueError):
         Agent(store, task("t2", site="tripo"), "same").begin()
@@ -567,6 +587,14 @@ def test_the_log_is_in_the_language_of_the_run_and_names_what_was_used(store):
     assert not re.search("[一-鿿]", "".join(lines["en"])), "translated"
     for log in lines.values():
         assert len(log) == 4 and "What to make" in log[3] and "words of the app" not in "".join(log)
+
+
+def test_the_log_does_not_name_a_thing_without_a_name_by_its_number(store):
+    with Desktop(store, Page(names=("", "", ""))), Agent(store, task()) as agent:
+        view = agent.act("look")["view"]
+        for action, more in (("click", {"element": 3}), ("hover", {"element": 3}), ("type", {"element": 2, "text": "x"})):
+            view = agent.act(action, view=view, **more)["view"]
+    assert agent.log[1:] == ["点击画面上的一处", "把鼠标移到画面上的一处", "填写一个输入框"]
 
 
 def test_other_words_on_the_page_change_nothing(store):

@@ -3049,6 +3049,7 @@
   "向上滚动": "Scroll up",
   "向下滚动": "Scroll down",
   "填写“{name}”": "Fill in “{name}”",
+  "填写一个输入框": "Fill in a field",
   "密码、验证码和银行卡只能由你自己填写": "only you can enter passwords, one-time codes and card details",
   "打开 {url}": "Open {url}",
   "把鼠标移到“{name}”上": "Move the mouse over “{name}”",
@@ -3064,6 +3065,6 @@
   "网页正被另一个任务使用": "another task is using the page",
   "网页没有打开，或窗口被关闭了": "the page did not open, or its window was closed",
   "这个地址不属于该网站": "this address does not belong to the website",
-  "那里不能填写或上传": "nothing can be typed or uploaded there",
+  "那里不能这样操作": "that cannot be done there",
   "那里被别的内容挡住了": "something else covers it"
 }

@@ -101,7 +101,7 @@ async function exercise(standIns) {
   const {createGateway} = require('../../desktop/service.cjs');
   const {createProviderSessions} = require('../../desktop/providerSession.cjs');
   const {createProviderViews, onSite} = require('../../desktop/providerView.cjs');
-  const {audit, glb} = standIns;
+  const {audit} = standIns;
   const main = new BrowserWindow({width: 900, height: 600});
   await main.loadURL('about:blank');
   const gateway = createGateway({root});
@@ -243,7 +243,7 @@ async function exercise(standIns) {
     const [{assetId, name, at}] = view.filed;
     assert.ok(name.endsWith('.glb') && Math.abs(at - Date.now() / 1000) < 60);
     const saved = await gateway.request('/assets/' + assetId + '/file');
-    assert.deepEqual(Buffer.from(await saved.arrayBuffer()), glb);
+    assert.deepEqual(Buffer.from(await saved.arrayBuffer()), standIns.lastModel(source === 'tripo' ? 'kiln' : 'garden'));
     const search = uploads.filter(url => url.pathname === '/assets').at(-1).searchParams;
     assert.deepEqual(Object.fromEntries(search), {source, name, task});
     assert.deepEqual(sent.filter(([channel]) => channel === 'studio:asset').at(-1)[1].asset.id, assetId);

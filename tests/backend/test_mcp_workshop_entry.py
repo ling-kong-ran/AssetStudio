@@ -22,7 +22,8 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import library
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import packs, registry
-from website_task_stand_in import Websites, connect
+
+from scripted_websites import websites  # noqa: F401  (fixture)
 
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
@@ -230,10 +231,9 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     assert data["prompt"] == "" and title is None
 
 
-def test_a_model_website_is_ordered_by_naming_its_workflow_and_the_site(entry, tmp_path: Path, monkeypatch) -> None:
+def test_a_model_website_is_ordered_by_naming_its_workflow_and_the_site(entry, tmp_path: Path, websites) -> None:  # noqa: F811
     store, svc, _checks, call = entry
-    Websites(monkeypatch)
-    connect(store)
+    websites.online(store)
     svc.records.rows["model_3d-1"] = _row("model_3d-1", "model_3d", "queued")
     picture = tmp_path / "stool.png"
     Image.new("RGB", (256, 192), "white").save(picture)

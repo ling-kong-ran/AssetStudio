@@ -64,6 +64,16 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
   const [key, cert] = String(execFileSync(python, ['-c', CERTIFICATE])).split(/(?=-----BEGIN CERT)/);
   const glb = execFileSync(python, ['-B', '-c', GLB], {cwd: root});
   const {buildSync} = createRequire(import.meta.url)('esbuild');
+  /** Every work is a file of its own: one model is the result of one task only. */
+  function model(ident) {
+    const size = glb.readUInt32LE(12), scene = JSON.parse(glb.subarray(20, 20 + size));
+    scene.asset.generator = ident;
+    const text = Buffer.from(JSON.stringify(scene).padEnd(Math.ceil(JSON.stringify(scene).length / 4) * 4));
+    const head = Buffer.from(glb.subarray(0, 20));
+    head.writeUInt32LE(glb.length - size + text.length, 8);
+    head.writeUInt32LE(text.length, 12);
+    return Buffer.concat([head, text, glb.subarray(20 + size)]);
+  }
   const garden = buildSync({entryPoints: [path.join(here, 'garden.jsx')], bundle: true, write: false, platform: 'browser',
     define: {'process.env.NODE_ENV': '"production"'}, logLevel: 'error'}).outputFiles[0].text;
   const works = {kiln: [], garden: [{id: 'old-1', text: '古い壺', ready: 0}, {id: 'old-2', text: '古い皿', ready: 0}]};
@@ -79,7 +89,7 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
       audit.files++;
       const name = url.searchParams.get('name');
       if (url.pathname === '/gone') return res.writeHead(404, {'content-type': 'text/html'}).end('gone');
-      return send('binary/octet-stream', glb, {'content-disposition': name ? `attachment; filename*=UTF-8''${encodeURIComponent(name)}` : 'attachment'});
+      return send('binary/octet-stream', model(url.pathname.slice(1)), {'content-disposition': name ? `attachment; filename*=UTF-8''${encodeURIComponent(name)}` : 'attachment'});
     }
     if (!site) {
       audit.visited.push(url.href);
@@ -102,7 +112,7 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
     if (url.pathname === '/api/works' && req.method === 'POST') {
       const wish = JSON.parse(body);
       audit.started[site].push(wish);
-      list.unshift({id: 'w' + audit.started[site].length, text: wish.text, ready: Date.now() + seconds * 1000});
+      list.unshift({id: site + audit.started[site].length, text: wish.text, ready: Date.now() + seconds * 1000});
       return send('application/json', '{}');
     }
     if (url.pathname === '/api/works') {
@@ -135,7 +145,9 @@ export async function startStandIns({hosts, pages = {}, seconds = 1.2}) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const {port} = server.address();
-  return {audit, glb, port, files: FILES,
+  return {audit, port, files: FILES,
+    /** The file of the work that was started last on a site. */
+    lastModel: site => model(works[site][0].id),
     /** What Chromium has to be started with. */
     switches: {'host-resolver-rules': `MAP * 127.0.0.1:${port}, EXCLUDE 127.0.0.1`, 'ignore-certificate-errors': ''},
     close: () => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); }};

@@ -1,6 +1,6 @@
 """A model from a website: the sessions of the agent, what the person is asked, and what survives a restart.
 
-The websites and the agent program are stood in for (website_task_stand_in.py); runtime, records and library are real.
+The desktop app and the agent program are stood in for (scripted_websites.py); sessions, runtime, records and library are real.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_skills, i18n, planner, provider_login, store as store_module, website_task
+from core_daemon import agent_cli, agent_skills, i18n, planner, provider_login, website_task
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
@@ -22,22 +22,28 @@ from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 from joint_fixtures import box, chest, write_glb
-from website_task_stand_in import Websites, connect
+from scripted_websites import Websites, download, websites  # noqa: F401  (fixture)
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 WORKFLOW = "model_3d.website"
 
 
 @pytest.fixture
-def sites(rt, monkeypatch) -> Websites:
+def sites(rt, websites) -> Websites:  # noqa: F811
     registry.load_builtin()
-    connect(rt.store)
-    return Websites(monkeypatch)
+    websites.online(rt.store)
+    return websites
 
 
 @pytest.fixture
 def glb(tmp_path) -> Path:
     return chest(tmp_path / "chest.glb")
+
+
+@pytest.fixture
+def other(tmp_path) -> Path:
+    """Another model: one file is the result of one task only."""
+    return write_glb(tmp_path / "other.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))})
 
 
 def picture() -> str:
@@ -80,7 +86,7 @@ def test_the_form_gets_a_model_and_what_the_agent_chose(rt, sites, glb) -> None:
     run_id = start(rt, imageBase64=picture())
     digest = finish(rt, run_id)["output"]["digest"]
     (visit,), (told,) = sites.visits, sites.told
-    assert digest["assetId"] == sites.results[visit.task.id].asset_id and digest["passed"] is True
+    assert digest["assetId"] == website_task.delivered(rt.store, visit.task).asset_id and digest["passed"] is True
     assert digest["summary"] == digest["reply"] == digest["notices"][0] == "低面模型，不带贴图，页面标价 20 积分"
     task = visit.task
     assert (task.site, task.description, task.good, task.label) == ("tripo", "a bronze bell", "", "铜铃")
@@ -124,21 +130,20 @@ def test_without_the_desktop_app_or_a_program_that_can_do_it_nothing_starts(rt, 
         # A run that is set to that program does not change with the settings, so it says that too.
         assert "重新开始一次" in website_steps.hindrance(rt.store, "cursor")
         assert "重新开始一次" not in website_steps.hindrance(rt.store)
-    store_module._PROVIDER_SEEN.pop(str(rt.store.root), None)
+    sites.offline()
     with pytest.raises(Problem, match="桌面版没有在线"):
         start(rt)
 
 
-def test_its_own_stored_input_starts_it_again(rt, sites, glb) -> None:
-    sites.script = [lambda visit: visit.make(glb)] * 2
+def test_its_own_stored_input_starts_it_again(rt, sites, glb, other) -> None:
+    sites.script = [lambda visit: visit.make(glb), lambda visit: visit.make(other)]
     first = finish(rt, start(rt, imageBase64=picture(), attachments=[]))
     again = finish(rt, rt.start(WORKFLOW, first["input"])["run_id"])
     assert first["input"] == again["input"] and set(first["input"]) == {"site", "prompt", "referencePath"}
     assert sites.visits[0].task.id != sites.visits[1].task.id, "another run wants another model"
 
 
-def test_doing_the_step_again_makes_another_model(rt, sites, glb, tmp_path) -> None:
-    other = write_glb(tmp_path / "other.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))})
+def test_doing_the_step_again_makes_another_model(rt, sites, glb, other) -> None:
     sites.script = [lambda visit: visit.make(glb, "one"), lambda visit: visit.make(other, "two")]
     run_id = start(rt)
     first = finish(rt, run_id)["output"]["digest"]["assetId"]
@@ -165,7 +170,7 @@ def test_the_person_is_asked_with_the_agents_reason_and_the_answer_starts_a_sess
     assert f"「{button}」" in asked["summary"] and len(sites.visits) == 1
     answer(rt, run_id, "approve")
     finish(rt, run_id)
-    assert len(sites.visits) == 2 and len({visit.task.id for visit in sites.visits}) == 1 and not sites.walls
+    assert len(sites.visits) == 2 and len({visit.task.id for visit in sites.visits}) == 1 and website_task.wall(rt.store, "tripo") is None
 
 
 def test_a_session_that_breaks_off_is_followed_by_two_more_before_the_person_is_asked(rt, sites, glb) -> None:
@@ -194,7 +199,7 @@ def test_a_model_the_person_downloads_during_the_question_is_taken(rt, sites, gl
     sites.script = [needs("payment", "没有积分了"), lambda visit: visit.make(glb)]
     run_id = start(rt)
     question(rt, run_id)
-    mine = [sites.download(rt.store, sites.visits[0].task, write_glb(
+    mine = [download(rt.store, sites.visits[0].task, write_glb(
         tmp_path / f"{n}.glb", {"Block": (box((0, 0, 0), (1, 1, 1 + n)), (0, 0, 0))})) for n in range(downloads)]
     answer(rt, run_id, "approve")
     digest = finish(rt, run_id)["output"]["digest"]
@@ -217,28 +222,27 @@ def test_what_was_downloaded_before_the_question_is_left_to_the_agent(rt, sites,
     assert "没有做出模型" in wait_for(lambda: question(rt, run_id))["title"]
 
 
-def test_a_signed_out_site_is_asked_about_without_starting_an_agent(rt, sites, glb) -> None:
+def test_a_signed_out_site_is_asked_about_without_starting_an_agent(rt, sites, glb, other) -> None:
     sites.signed["tripo"] = False
-    sites.script = [lambda visit: visit.make(glb)]
+    sites.script = [lambda visit: visit.make(glb), lambda visit: visit.make(other)]
     run_id = start(rt)
     assert "没有登录 Tripo" in question(rt, run_id)["summary"] and not sites.visits
+    assert provider_login.known(rt.store, "tripo")[0] is False
     # What is remembered is looked at again first: the person may have signed in since.
-    assert sites.looks == [("tripo", True)]
     sites.signed["tripo"] = True
+    finish(rt, start(rt))
+    assert len(sites.checked) == 2 and len(sites.visits) == 1
     answer(rt, run_id, "approve")
     finish(rt, run_id)
-    assert sites.looks[-1] == ("tripo", False) and len(sites.visits) == 1
+    assert len(sites.checked) == 2 and len(sites.visits) == 2, "a model came out there, so nobody has to look"
 
 
 def test_a_desktop_app_that_goes_away_is_asked_about_and_then_goes_on(rt, sites, glb) -> None:
-    def closes_the_app(_visit):
-        store_module._PROVIDER_SEEN.pop(str(rt.store.root), None)
-
-    sites.script = [closes_the_app, lambda visit: visit.make(glb)]
+    sites.script = [lambda _visit: sites.offline(), lambda visit: visit.make(glb)]
     run_id = start(rt)
     asked = question(rt, run_id)
     assert "桌面版没有在线" in asked["summary"] and len(sites.visits) == 1
-    connect(rt.store)
+    sites.online(rt.store)
     answer(rt, run_id, "approve")
     finish(rt, run_id)
 
@@ -246,7 +250,7 @@ def test_a_desktop_app_that_goes_away_is_asked_about_and_then_goes_on(rt, sites,
 # ------------------------------------------------------------------ several at once
 
 
-def test_the_ones_that_waited_for_the_page_ask_too_instead_of_running_into_the_same_wall(rt, sites, glb) -> None:
+def test_the_ones_that_waited_for_the_page_ask_too_instead_of_running_into_the_same_wall(rt, sites, glb, other) -> None:
     here, go = threading.Event(), threading.Event()
 
     def meets_it(visit):
@@ -266,7 +270,7 @@ def test_the_ones_that_waited_for_the_page_ask_too_instead_of_running_into_the_s
     waited = next(outcome for task, outcome in sites.ended if task not in {visit.task.id for visit in sites.visits})
     assert (waited.kind, waited.what) == ("needs_person", "human_check"), "it did not break off"
     go.clear()
-    sites.script = [lambda visit: visit.make(glb), lambda visit: visit.finish(Outcome("failed", reason="x"))]
+    sites.script = [lambda visit: visit.make(other)]
     answer(rt, second, "approve")
     finish(rt, second)
     assert rt.records.run(first)["status"] == "waiting_human", "every question has its own answer"
@@ -277,7 +281,7 @@ def test_what_an_earlier_run_met_is_tried_again_by_a_new_one(rt, sites, glb) -> 
     old = start(rt)
     question(rt, old)
     rt.cancel(old)
-    assert sites.walls
+    assert website_task.wall(rt.store, "tripo").what == "sign_in"
     finish(rt, start(rt))  # the person signed in meanwhile and starts it anew
 
 
@@ -301,16 +305,15 @@ def test_stopping_ends_the_program_and_says_that_the_site_goes_on(rt, sites) -> 
     finish(rt, second, "cancelled")
     rt.cancel(first)
     finish(rt, first, "cancelled")
-    wait_for(lambda: not sites.open)
+    wait_for(lambda: not website_task._opened)
     assert "已经开始的生成会接着做完" in logs(rt, first) and "已经开始" not in logs(rt, second)
-    assert len(sites.visits) == 1 and all(page.acquire(timeout=5) for page in sites.pages.values())
+    assert len(sites.visits) == 1 and not any(website_task._queues.values()), "the page is free"
 
 
 def again(old: WorkflowRuntime) -> WorkflowRuntime:
     old.close()
     fresh = WorkflowRuntime(old.store)
     fresh.startup()
-    connect(old.store)
     return fresh
 
 
@@ -349,7 +352,7 @@ def test_an_answered_question_is_not_asked_again_and_acts_only_once(rt, sites, g
 
     def crashes(visit):
         # Another run has met something new on this site by the time this one is started again.
-        sites.walls["tripo"] = website_task.Wall("human_check", "新的验证", 0.0)
+        provider_login.session_ended(rt.store, "tripo", "needs_person", "human_check", "新的验证")
         broken.set()
         raise RuntimeError("the daemon died")
 
@@ -362,8 +365,10 @@ def test_an_answered_question_is_not_asked_again_and_acts_only_once(rt, sites, g
         assert broken.wait(20)
         finish(fresh, run_id, "failed")
         fresh.recover(run_id)
+        assert "新的验证" in question(fresh, run_id)["summary"], "the first answer did not count for it"
+        answer(fresh, run_id, "approve")
         finish(fresh, run_id)
-        assert len(sites.visits) == 3 and sites.walls["tripo"].reason == "新的验证"
+        assert len(sites.visits) == 3 and website_task.wall(rt.store, "tripo") is None
     finally:
         fresh.close()
 
