@@ -3841,7 +3841,6 @@
   "自定义源定义不是列表。": "As definições de fontes personalizadas não são uma lista.",
   "自定义源标识重复或无效。": "ID de fonte personalizada duplicado ou inválido.",
   "自定义特效源标识已存在。": "O ID da fonte de VFX personalizada já existe.",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Extensão MCP de imagens personalizada (HTTP / stdio)",
   "自定义角色…": "Personagem personalizado…",
   "自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Mapeamento de ossos personalizado salvo: {matched}/{total} ossos principais alinhados",
   "自定义：{name}": "Personalizado: {name}",
@@ -5051,5 +5050,7 @@
   "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Nenhum projeto do Unreal foi escolhido, então só foi exportado um pacote de intercâmbio UE5. Execute o import_to_ue5.py dele no seu projeto para importar: {path}",
   "图片尺寸": "Tamanho da imagem",
   "没有做模型评审：{reason}": "Sem revisão do modelo: {reason}",
-  "造型没有经过独立检查，请自己对照原图确认。": "A forma não passou por uma verificação independente; compare você mesmo com a imagem original."
+  "造型没有经过独立检查，请自己对照原图确认。": "A forma não passou por uma verificação independente; compare você mesmo com a imagem original.",
+  "自定义生图 MCP 扩展（HTTP）": "Extensão MCP de imagens personalizada (HTTP)",
+  "一次最多附加 {n} 个文件，没有加入：{names}": "É possível anexar no máximo {n} arquivos por vez. Não adicionados: {names}"
 }

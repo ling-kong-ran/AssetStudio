@@ -755,6 +755,17 @@ def _build_local_cli_assistant_prompt(
 _PNG_BYTES = 1_500_000
 
 
+def _picture(store: Store, path: Any) -> tuple[str, bytes]:
+    """(media type, bytes) as a provider takes them. Anything but a picture is a `Problem`."""
+    png = clean_image(store, path).read_bytes()
+    if len(png) <= _PNG_BYTES:
+        return "image/png", png
+    packed = io.BytesIO()
+    with Image.open(io.BytesIO(png)) as picture:
+        Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
+    return "image/jpeg", packed.getvalue()
+
+
 def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
     """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
     shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
@@ -765,17 +776,10 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
     lines, pictures, unseen = [], [], []
     for name, _kind, path in agent_cli.attachment_files(store, attachments):
         try:
-            png = clean_image(store, path).read_bytes()
+            pictures.append(_picture(store, path))
         except Problem:
             unseen.append(name)
             continue
-        if len(png) > _PNG_BYTES:
-            packed = io.BytesIO()
-            with Image.open(io.BytesIO(png)) as picture:
-                Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
-            pictures.append(("image/jpeg", packed.getvalue()))
-        else:
-            pictures.append(("image/png", png))
         lines.append(f"  - {name}: {path}")
     if unseen:
         raise Problem(422, tr(
@@ -784,6 +788,51 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
     if lines:
         lines.insert(0, "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:")
     return lines, pictures
+
+
+def _attached_before(store: Store, cfg: dict[str, Any], history: list[dict[str, Any]], attachments: Any
+                     ) -> tuple[list[str], list[tuple[str, bytes]], list[str]]:
+    """(prompt lines, pictures, what to tell the person) for the files of earlier messages. A provider keeps nothing, so
+    every request carries the pictures again: the newest first, as many as one message may have. Only those this very
+    model has answered to (`shownTo`): another one may take no pictures and refuse everything said after them."""
+    from . import agent_cli
+
+    seen = {path for _name, _kind, path in agent_cli.attachment_files(store, attachments)}
+    room = agent_cli.MAX_ATTACHMENTS - len(seen)
+    lines: list[str] = []
+    pictures: list[tuple[str, bytes]] = []
+    many: list[str] = []
+    gone: list[str] = []
+    others: list[str] = []
+    for item in reversed(history[-10:]):
+        for name, _kind, path in agent_cli.attachment_files(store, item.get("attachments"), gone):
+            if path in seen:
+                continue
+            seen.add(path)
+            if item.get("shownTo") != {"id": cfg["id"], "model": cfg["model"]}:
+                others.append(name)
+                continue
+            if len(pictures) == room:
+                many.append(name)
+                continue
+            try:
+                pictures.append(_picture(store, path))
+            except Problem:
+                gone.append(name)
+                continue
+            lines.append(f"  - {name}: {path} (came with: {str(item.get('content') or '')[:120]!r})")
+    if lines:
+        lines.insert(0, "Pictures of earlier messages, shown to you after any above and in this order:")
+    notes = []
+    if many:
+        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_cli.MAX_ATTACHMENTS, names=", ".join(many)))
+    if gone:
+        notes.append(tr("之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
+    if others:
+        notes.append(tr("之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加", names=", ".join(others), model=cfg["model"]))
+    if notes:
+        lines.append("Files of earlier messages that you are not shown now: " + ", ".join(dict.fromkeys(many + gone + others)))
+    return lines, pictures, notes
 
 
 def run_studio_agent(
@@ -845,9 +894,12 @@ def run_studio_agent(
         )
 
     protocol = cfg["protocol"]
+    lines_before, pictures_before, notes = _attached_before(store, cfg, hist, ctx.get("attachments"))
+    att_lines += lines_before
+    pictures += pictures_before
     if turn_id:
-        from . import agent_cli
-
+        for note in notes:
+            agent_cli.append_turn_event(turn_id, "status", note)
         agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
     if protocol in ("openai", "ollama"):
@@ -865,7 +917,7 @@ def run_studio_agent(
         "provider": {"id": cfg["id"], "name": cfg["name"], "model": cfg["model"]},
         "reply": reply,
         "workspaceCommands": workspace_commands,
-        "toolLogs": tool_logs,
+        "toolLogs": [*({"tool": "attachments", "ok": False, "summary": note} for note in notes), *tool_logs],
     }
 
 

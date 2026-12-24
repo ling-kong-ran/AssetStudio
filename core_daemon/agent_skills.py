@@ -217,9 +217,12 @@ def split_ref(ref: str) -> tuple[str, str, str]:
     return skill, chapter, section
 
 
-def _section(text: str, section: str) -> str | None:
+def _part(text: str, section: str) -> str:
+    """What a step gets of a chapter: the section, or the whole chapter without one. Empty when it is not there."""
+    if not section:
+        return text.strip()
     found = re.search(rf"(?ms)^## {re.escape(section)}[ \t]*\n(.+?)(?=^## |\Z)", text)
-    return found[1].strip() if found else None
+    return found[1].strip() if found else ""
 
 
 def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
@@ -233,9 +236,9 @@ def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
     except Problem as exc:
         if exc.status != 404:
             raise
-        layer, body = skill_store.resolve_official_skill(store, skill) or {"version": "?"}, None
+        layer, body = skill_store.resolve_official_skill(store, skill) or {"version": "?"}, ""
     else:
-        body = _section(layer["baseContent"], section) if section else layer["baseContent"].strip()
+        body = _part(layer["baseContent"], section)
     if not body:
         raise Problem(409, tr(
             "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。",
@@ -244,13 +247,15 @@ def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
             "sha256": hashlib.sha256(body.encode()).hexdigest(), "content": body, "delivery": "inline"}
 
 
-def lacking_sections(skill: str, chapter: str, text: str) -> list[str]:
-    """The sections of this chapter that the built-in workflows hand to their steps and that `text` does not have."""
+def lacking_parts(skill: str, chapters: dict[str, str]) -> list[str]:
+    """What the workflows hand to their steps from this skill and `chapters` (its texts by chapter) does not have, each as
+    "chapter" or "chapter#section"."""
     from .workflow import registry
 
     registry.load_builtin()
     declared = {split_ref(ref) for defn in registry.all() for graph in defn.graphs.values() for node in graph.nodes for ref in node.skills}
-    return sorted(section for at, ch, section in declared if (at, ch) == (skill, chapter) and section and not _section(text, section))
+    return sorted(chapter + (f"#{section}" if section else "") for at, chapter, section in declared
+                  if at == skill and chapter and not _part(chapters.get(chapter, ""), section))
 
 
 def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], work_dir: Path) -> str:

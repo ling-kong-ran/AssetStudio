@@ -884,6 +884,16 @@
       "core_daemon/flow_media/provider.py"
     ]
   },
+  "Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。": {
+    "text": "Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。",
+    "params": [
+      "got",
+      "size"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
   "Google Flow 里没有找到这张图": {
     "text": "Google Flow 里没有找到这张图",
     "files": [
@@ -907,7 +917,8 @@
       "code"
     ],
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/studio_agent.py",
+      "core_daemon/vfx_model.py"
     ]
   },
   "LLM 返回结果为空": {
@@ -3609,6 +3620,17 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
+  "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": {
+    "text": "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "一次规划": {
     "text": "一次规划",
     "files": [
@@ -4211,6 +4233,25 @@
     "text": "主体边缘贴住或超出画框，可能存在裁切，建议让整个物体留白入画。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加": {
+    "text": "之前的附件 {names} 已经打不开，这一轮没有发送。需要的话请重新添加",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
+  "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加": {
+    "text": "之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加",
+    "params": [
+      "model",
+      "names"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "云端 AI 动作大模型 API": {
@@ -6579,6 +6620,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。": {
+    "text": "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。",
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
@@ -7280,14 +7327,17 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "对话模型没有读对校验码或回复格式不对，未采用": {
-    "text": "对话模型没有读对校验码或回复格式不对，未采用",
+  "对话模型没有给出评审：{error}": {
+    "text": "对话模型没有给出评审：{error}",
+    "params": [
+      "error"
+    ],
     "files": [
       "core_daemon/model_critic.py"
     ]
   },
-  "对话模型没有返回结果，可能不支持识图、超时或网络不通": {
-    "text": "对话模型没有返回结果，可能不支持识图、超时或网络不通",
+  "对话模型没有读对校验码或回复格式不对，未采用": {
+    "text": "对话模型没有读对校验码或回复格式不对，未采用",
     "files": [
       "core_daemon/model_critic.py"
     ]
@@ -10509,7 +10559,8 @@
       "exc"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai_keys.py",
+      "core_daemon/vfx_model.py"
     ]
   },
   "无法连接账号服务，请检查网络后重试": {
@@ -13129,20 +13180,14 @@
       "core_daemon/storage.py"
     ]
   },
-  "生图 MCP stdio 命令不能为空": {
-    "text": "生图 MCP stdio 命令不能为空",
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "生图 MCP 响应中未找到有效图片数据": {
     "text": "生图 MCP 响应中未找到有效图片数据",
     "files": [
       "core_daemon/ai_keys.py"
     ]
   },
-  "生图 MCP 地址须以 http://、https:// 或 stdio: 开头": {
-    "text": "生图 MCP 地址须以 http://、https:// 或 stdio: 开头",
+  "生图 MCP 地址须以 http:// 或 https:// 开头": {
+    "text": "生图 MCP 地址须以 http:// 或 https:// 开头",
     "files": [
       "core_daemon/ai_keys.py"
     ]
@@ -13152,12 +13197,6 @@
     "params": [
       "detail"
     ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
-  "生图 MCP 扩展缺少服务地址或 stdio 命令": {
-    "text": "生图 MCP 扩展缺少服务地址或 stdio 命令",
     "files": [
       "core_daemon/ai_keys.py"
     ]
@@ -17226,6 +17265,15 @@
     ],
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}": {
+    "text": "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}",
+    "params": [
+      "parts"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": {

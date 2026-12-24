@@ -844,6 +844,33 @@ def test_a_failed_texture_does_not_cost_the_others_again(runtime, world, monkeyp
     assert sorted(sum(f"number {i}" in t for t in tries) for i in range(3)) == [1, 1, 2]
 
 
+def test_a_smaller_texture_is_named_once_and_again_after_going_back(runtime, world, monkeypatch, simulated):
+    """The page of the run lists what somebody should look at. Trying the step again adds nothing to it. Going back to the step
+    clears its lines, and the kept pictures are used once more, so they have to be named once more."""
+    world.graph, broken = signs(2), ["number 1"]
+
+    def image(ctx, prompt, refs, task, *, channel):
+        if any(part in prompt for part in broken):
+            raise Problem(400, "THE WHOLE REASON " * 40, code="IMAGE_REFUSED")
+        return {**world.image(ctx, prompt, refs, task, channel=channel), "warning": "came out smaller"}
+
+    def noted():
+        return sorted((row["componentId"], row["what"]) for row in runtime.records.doubts(run_id))
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = start(runtime)
+    failed = wait(runtime, run_id)
+    assert failed["status"] == "failed" and failed["error"] == ("THE WHOLE REASON " * 40).strip()
+    assert noted() == [("sign_0", "came out smaller")]
+    broken.clear()
+    runtime.recover(run_id)
+    assert drive(runtime, run_id)[0]["status"] == "completed"
+    assert noted() == [("sign_0", "came out smaller"), ("sign_1", "came out smaller")]
+    runtime.rollback(run_id, node_id="textures")
+    assert drive(runtime, run_id)[0]["status"] == "completed"
+    assert noted() == [("sign_0", "came out smaller"), ("sign_1", "came out smaller")]
+
+
 def test_several_runs_work_at_the_same_time_and_keep_apart(runtime, world, monkeypatch):
     meet, model = threading.Barrier(2), world.model
 

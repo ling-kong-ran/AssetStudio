@@ -255,7 +255,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         except Problem:
             pictures.refuse(ctx, key)
             raise
-        media.tell(ctx, key, vfx_textures.too_small(drawn, width, height))
+        media.tell(ctx, key, vfx_textures.too_small(drawn, width, height), componentId=name)
         return vfx_textures.archive_texture_png(ctx.store, png, source=channel, prompt=entries[name]["prompt"])
 
     def simulate():

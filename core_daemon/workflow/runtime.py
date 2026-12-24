@@ -608,9 +608,9 @@ class WorkflowRuntime:
         run = self._need(run_id)
         defn = registry.known(run)
         node = defn.node(node_id) if defn else None
-        text = str(exc).strip().splitlines()[0][:300] if str(exc).strip() else type(exc).__name__
-        if not isinstance(exc, Problem):
-            text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text)
+        text = str(exc).strip() or type(exc).__name__
+        if not isinstance(exc, Problem):  # a Problem says what to do and is shown whole, any other text can be a log
+            text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text.splitlines()[0][:300])
         if not self._set(run_id, "failed", expect=["running"], error=text):
             return
         run = self._need(run_id)

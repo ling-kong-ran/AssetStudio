@@ -428,8 +428,11 @@ def install_verified_package(
 ) -> dict[str, Any]:
     """Verify a signed package and install it atomically into `skills/official/<version>/<skill>/`.
 
-    Never touches `skills/overrides/` and never replaces an already-installed version on failure.
+    Never touches `skills/overrides/` and never replaces an already-installed version on failure. A package without a part
+    that the workflows of this app hand to their steps is refused: a run would stop there, and nothing in the app could add it.
     """
+    from . import agent_skills
+
     keys = public_keys if public_keys is not None else pinned_skill_keys(store)
     manifest = skill_packages.verify_signed_package(
         envelope,
@@ -440,6 +443,9 @@ def install_verified_package(
     )
     skill_id = manifest["skill"]
     version = int(manifest["version"])
+    if lacking := agent_skills.lacking_parts(skill_id, {Path(name).stem: text for name, text in files.items()}):
+        raise Problem(422, tr("这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}", parts=", ".join(lacking)),
+                      code="SKILL_PACKAGE_INCOMPLETE")
     ver_root = official_root(store) / str(version)
     ver_root.mkdir(parents=True, exist_ok=True)
     target_dir = ver_root / skill_id
@@ -552,7 +558,8 @@ def save_override(store: Store, skill_id: str, chapter: str, content: str | None
         raise Problem(422, tr("章节内容不能为空"), code="EMPTY_CHAPTER")
     if len(body.encode("utf-8")) > 64 * 1024:
         raise Problem(422, tr("章节内容不能超过 64 KB"), code="CHAPTER_TOO_LARGE")
-    if content is not None and (lacking := agent_skills.lacking_sections(skill_id, ch, body)):
+    lacking = [part.partition("#")[2] for part in agent_skills.lacking_parts(skill_id, {ch: body}) if part.startswith(ch + "#")]
+    if content is not None and lacking:
         raise Problem(422, tr("工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}",
                               sections=", ".join("## " + name for name in lacking)), code="CHAPTER_SECTIONS")
     md_path, meta_path = _override_paths(store, skill_id, ch)

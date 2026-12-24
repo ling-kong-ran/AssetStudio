@@ -111,7 +111,7 @@ function protocolOptions(): Record<AiCapability, Array<{ value: string; label: s
     image: [
       { value: "openai_image", label: t("OpenAI 图像接口（/images/generations）") },
       { value: "gemini_image", label: t("Google Gemini 图像模型") },
-      { value: "mcp_image", label: t("自定义生图 MCP 扩展（HTTP / stdio）") },
+      { value: "mcp_image", label: t("自定义生图 MCP 扩展（HTTP）") },
     ],
     model3d: [
       { value: "tripo", label: t("Tripo3D 开放接口") },

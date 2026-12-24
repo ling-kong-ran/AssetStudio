@@ -97,7 +97,7 @@ def configured_image(store, prompt, refs=(), *, task=None, expected=None):
         told = _about_size(exc, size)
         told.media_not_submitted = exc.media_not_submitted
         raise told from exc
-    warning = _smaller(result["imageBytes"], size)
+    warning = _smaller(result["imageBytes"], size, flow)
     return {**result, "warning": warning} if warning else result
 
 
@@ -112,24 +112,27 @@ def _about_size(exc, size):
         size=_shown(size), reason=str(exc)), code=exc.code, extra=exc.extra)
 
 
-def _smaller(data, size):
+def _smaller(data, size, flow):
     try:
         with Image.open(io.BytesIO(data)) as picture:
             width, height = picture.size
     except (OSError, ValueError, Image.DecompressionBombError):
         return None  # not a picture that can be read: whoever uses it says so
-    asked = [int(side) for side in size.split("x")]
-    if width * height >= asked[0] * asked[1]:
+    # Another aspect ratio at the same resolution has fewer pixels, not less detail.
+    if max(width, height) >= max(int(side) for side in size.split("x")):
         return None
-    return tr("生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。",
-              got=f"{width} × {height}", size=_shown(size))
+    found = {"got": f"{width} × {height}", "size": _shown(size)}
+    if flow:  # it has no setting for the size
+        return tr("Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。", **found)
+    return tr("生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。", **found)
 
 
 def tell(ctx, task, warning, **where):
-    """Has the page of a run mention once that the picture `task` came out smaller than asked for."""
-    if warning and not ctx.marked("smaller:" + task):
-        ctx.doubt({"what": warning, **where})
-        ctx.mark("smaller:" + task)
+    """Has the page of a run mention that the picture `task` came out smaller than asked for. Whether it already does is read
+    from the page itself: going back to a step takes its notes away, but the step uses the same picture again."""
+    picture = {"picture": task}
+    if warning and all(known.get("anchor") != picture for known in ctx.records.doubts(ctx.root_run_id)):
+        ctx.doubt({"what": warning, "anchor": picture, **where})
 
 
 def image(ctx, prompt, refs, task, *, channel=None):
@@ -286,6 +289,12 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                 result = video(store, prompt, seconds=seconds, task=key)
             else:
                 result = image(ctx, prompt, refs, key, channel=route)
+        except Exception as exc:
+            if route == "google_flow" or not lost(ctx, route, key):
+                raise
+            raise Problem(getattr(exc, "status", 502), str(exc) + "\n" + tr(
+                "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。"),
+                code=getattr(exc, "code", None), extra=getattr(exc, "extra", None)) from exc
         finally:
             active_turn.reset(token)
         details = result["media"]

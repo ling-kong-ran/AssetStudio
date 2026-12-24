@@ -244,7 +244,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
 
     t0 = time.monotonic()
     calls = 0
-    refs = [Path(src)]
+    refs, smaller = [Path(src)], None
     if isolate is not None:
         portrait = Path(out).with_name("isolation.png")
         iso_res = configured_image(
@@ -253,6 +253,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
             [Path(src)],
         )
         calls += 1
+        smaller = iso_res.get("warning")
         with Image.open(io.BytesIO(iso_res["imageBytes"])) as im:
             im.convert("RGB").save(portrait)
         refs.append(portrait)
@@ -285,7 +286,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
     events = [json.dumps({"stage": "sampling"}) for _ in range(calls)]
     events.append(json.dumps({"stage": "complete", "elapsed": elapsed, "model": backend["model"], "seed": seed}))
     log_path.write_text("\n".join(events) + "\n", encoding="utf-8")
-    return res.get("warning")
+    return res.get("warning") or smaller
 
 
 def _vector(value, key):

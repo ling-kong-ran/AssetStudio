@@ -3840,7 +3840,6 @@
   "自定义源定义不是列表。": "Les définitions de sources personnalisées ne forment pas une liste.",
   "自定义源标识重复或无效。": "Un identifiant de source personnalisée est dupliqué ou invalide.",
   "自定义特效源标识已存在。": "L'identifiant de source VFX personnalisée existe déjà.",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Extension MCP d'images personnalisée (HTTP / stdio)",
   "自定义角色…": "Personnage personnalisé…",
   "自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Mappage d'os personnalisé enregistré : {matched}/{total} os principaux associés",
   "自定义：{name}": "Personnalisé : {name}",
@@ -5050,5 +5049,7 @@
   "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Aucun projet Unreal n'est choisi : seul un paquet d'échange UE5 a été exporté. Exécutez son import_to_ue5.py dans votre projet pour l'importer : {path}",
   "图片尺寸": "Taille d'image",
   "没有做模型评审：{reason}": "Aucune revue du modèle : {reason}",
-  "造型没有经过独立检查，请自己对照原图确认。": "La forme n'a pas été vérifiée de façon indépendante ; comparez-la vous-même avec l'image d'origine."
+  "造型没有经过独立检查，请自己对照原图确认。": "La forme n'a pas été vérifiée de façon indépendante ; comparez-la vous-même avec l'image d'origine.",
+  "自定义生图 MCP 扩展（HTTP）": "Extension MCP d'images personnalisée (HTTP)",
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Vous pouvez joindre au plus {n} fichiers à la fois. Non ajoutés : {names}"
 }

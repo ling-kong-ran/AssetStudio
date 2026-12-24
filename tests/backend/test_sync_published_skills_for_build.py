@@ -31,8 +31,27 @@ def _gen_keypair():
 def _sample_files(tag: str) -> dict[str, str]:
     return {
         "SKILL.md": f"---\nname: assetstudio-vfx\ndescription: {tag}\n---\n# VFX ({tag})\n\nCall vfx(action=\"list\").\n",
+        "design.md": f"# Design ({tag})\n\nThe workflow hands this chapter to its step.\n",
         "extra.md": f"# Extra ({tag})\n\nUse studio_info(action=\"status\").\n",
     }
+
+
+def test_a_published_skill_without_a_chapter_the_workflows_need_stops_the_build(tmp_path: Path) -> None:
+    kid, priv, _pub, pub_b64 = _gen_keypair()
+    cfg_path = tmp_path / "cloud_public_key.json"
+    cfg_path.write_text(
+        json.dumps({"cloudUrl": "https://cloud.example.test", "skillKeys": [{"kid": kid, "publicKey": pub_b64}]}), encoding="utf-8")
+    files = _sample_files("v2")
+    del files["design.md"]
+    manifest = skill_packages.build_manifest(skill="assetstudio-vfx", version=2, files=files, min_app_version="0.1.0",
+                                             max_app_version="9.9.9", published_at=1700000000)
+    package = {"ok": True, "package": skill_packages.sign_manifest(manifest, kid=kid, private_key_bytes=priv), "files": files}
+    index = {"ok": True, "skills": [{"skill": "assetstudio-vfx", "version": 2, "rolloutPct": 100}]}
+    with pytest.raises(skill_packages.PackageError, match="lacks design"):
+        syncer.sync_published_skills(config_path=cfg_path, out_dir=tmp_path / "published", app_version="0.2.0",
+                                     fetcher=lambda url: index if "/cloud/skills/index" in url else package,
+                                     valid_actions={"vfx": frozenset({"list"}), "studio_info": frozenset({"status"})})
+    assert not (tmp_path / "published").exists(), "nothing of it gets into the installer"
 
 
 def test_sync_published_skills_verifies_signature_and_skips_partial_rollout(tmp_path: Path) -> None:

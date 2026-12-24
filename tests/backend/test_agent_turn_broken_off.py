@@ -5,10 +5,11 @@ The streams are the shapes the supported CLIs print; nothing is started but smal
 import json
 import sys
 import textwrap
+import threading
 
 import pytest
 
-from core_daemon import agent_cli, component_parallel, planner
+from core_daemon import agent_cli, component_parallel, component_parallel_assembly, component_steps, planner
 from core_daemon.store import Problem, Store
 
 HALF = "The hull is built, the turret comes next."
@@ -122,8 +123,6 @@ def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path)
 
 
 def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):
-    import threading
-
     script(store, tmp_path, """
         import json
         print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "model unavailable", "response": "half"}}))
@@ -133,3 +132,30 @@ def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):
         store, job_id="job", proc_key="part", work_dir=tmp_path, instruction="build", cli_name=name, cli_exe=exe, mcp_port=None,
         timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
     assert "model unavailable" in failure and not timed_out
+
+
+def broken_off(*_, **__):
+    """A session that says yes and then breaks off."""
+    return "model unavailable", '{"accept": true}', False
+
+
+def test_a_check_of_a_part_that_breaks_off_is_no_pass(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(component_steps, "_run_isolated_cli_process", broken_off)
+    result = component_steps._run_fresh_step(
+        store, step={"id": "component_review"}, job_id="job", contract={"id": "lid"}, out_dir=tmp_path, master_path=tmp_path / "none.glb",
+        prior_results={}, cli_name="claude", cli_exe="claude", mcp_port=None, timeout_s=60, cancel_event=threading.Event())
+    assert result == {"ok": False, "issues": ["model unavailable"]}
+
+
+def test_a_review_of_the_assembly_that_breaks_off_is_no_pass(store, tmp_path, monkeypatch):
+    assembly = component_parallel_assembly
+    monkeypatch.setattr(assembly, "_run_isolated_cli_process", broken_off)
+    monkeypatch.setattr(assembly, "_expand_assembly_items", lambda *a: ([], {}))
+    monkeypatch.setattr(assembly, "assemble_components", lambda items, out: out.write_bytes(b"glb"))
+    monkeypatch.setattr(assembly, "check_assembly_interfaces", lambda *a: {"ok": True, "interfaceChecks": []})
+    monkeypatch.setattr(assembly, "_render_assembly_views", lambda *a: [])
+    monkeypatch.setattr(assembly, "_finalize_delivery", lambda *a, **k: pytest.fail("delivered without a review"))
+    with pytest.raises(Problem, match="model unavailable"):
+        assembly.run_assembly_with_sendback(
+            store, job_id="job", job_dir=tmp_path, manifest={"components": []}, state={"assembly": {}, "components": {}},
+            cli_name="claude", cli_exe="claude")

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production, publish, reference_jobs,
+    agent_cli, agent_skills, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production, publish, reference_jobs,
     scene_runtime, scenes, sfx_engine, sfx_sources, skill_packages, skill_store, vfx_textures,
 )
 from core_daemon.api import create_app
@@ -205,10 +205,12 @@ def test_godot_looks_for_a_bone_under_the_name_its_importer_gives_it():
 
 # --- Skill packages --------------------------------------------------------------------------------------------------
 
-def _install_skill(store: Store, version: int, key) -> Path:
+def _install_skill(store: Store, version: int, key, without: str = "") -> Path:
     raw = key.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    files = {"SKILL.md": f"---\nname: assetstudio-vfx\ndescription: Effects.\n---\n\n# Effects, version {version}\n"}
+    files = {"SKILL.md": f"---\nname: assetstudio-vfx\ndescription: Effects.\n---\n\n# Effects, version {version}\n",
+             "design.md": "# Design\n\nWhat the workflow hands to its step.\n"}
+    files.pop(without, None)
     manifest = skill_packages.build_manifest(skill="assetstudio-vfx", version=version, files=files, min_app_version="0.1.0",
                                              max_app_version="9.0.0", published_at=1700000000 + version)
     envelope = skill_packages.sign_manifest(manifest, kid="sk_test", private_key_bytes=raw)
@@ -230,6 +232,27 @@ def test_a_damaged_skill_package_is_passed_over_named_and_replaceable(tmp_path, 
     assert [(d["skill"], d["version"]) for d in picked["damaged"]] == [("assetstudio-vfx", 3)]
     other = skill_store.resolve_official_skill(store, "assetstudio-motion", current_app_version="1.0.0")
     assert other["source"] == "bundled" and other["damaged"] == []
+
+
+def test_a_skill_package_without_a_chapter_the_workflows_need_is_not_installed(tmp_path):
+    """Nothing in the app could add the chapter to it, so every run of that workflow would stop."""
+    store, key = Store(tmp_path), Ed25519PrivateKey.generate()
+    for version, source in ((1, "bundled"), (2, "updated")):
+        if version == 2:
+            _install_skill(store, 2, key)
+        with pytest.raises(Problem) as refused:
+            _install_skill(store, 3, key, without="design.md")
+        assert refused.value.code == "SKILL_PACKAGE_INCOMPLETE" and "design" in str(refused.value)
+        in_use = skill_store.resolve_official_skill(store, "assetstudio-vfx", current_app_version="1.0.0")
+        assert (in_use["version"], in_use["source"], in_use["damaged"]) == (version, source, [])
+
+
+def test_the_missing_parts_of_a_skill_are_named_down_to_the_section():
+    chapter = (agent_skills.skills_root() / "assetstudio-part-sheets" / "workflow-nodes.md").read_text(encoding="utf-8")
+    assert agent_skills.lacking_parts("assetstudio-part-sheets", {"workflow-nodes": chapter}) == []
+    renamed = chapter.replace("## split\n", "## divide\n")
+    assert agent_skills.lacking_parts("assetstudio-part-sheets", {"workflow-nodes": renamed}) == ["workflow-nodes#split"]
+    assert agent_skills.lacking_parts("assetstudio-part-sheets", {}) == ["workflow-nodes#blueprint", "workflow-nodes#split"]
 
 
 # --- Agent sessions --------------------------------------------------------------------------------------------------
