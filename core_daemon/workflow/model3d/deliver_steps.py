@@ -2069,6 +2069,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
         else:
             raise
 
+    ctx.check_cancelled()
     # Bind the exact inputs to the later inspection and packaging stages.
     level_sources = [base_dir / f"lod{i}.glb" for i in range(3)]
 
@@ -2141,6 +2142,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
             "tool": "texture",
         })
 
+    ctx.check_cancelled()
     base_tris = max(1, levels[0]["triangles"])
     target_ratios = [1.0 if i == 0 else min(1.0, lv["target"] / float(base_tris)) for i, lv in enumerate(levels)]
     try:
@@ -2992,9 +2994,11 @@ def pack(state: Model3DState) -> dict[str, Any]:
     lod0_sha = staged_hashes[0]
     fbx_files = {}
     for eng in engines:
+        ctx.check_cancelled()
         (out_dir / eng).mkdir(parents=True, exist_ok=True)
         fbx_files[eng] = fbx_artifact.stage(ctx, qa_record, eng, lod0_sha, out_dir / eng)
 
+    ctx.check_cancelled()
     # Engine-packed textures + material notes
     stats = _measure_glb_mesh_stats(staged_lods[0])
     longest_m = stats["longest"] or float(state.get("targetLength") or 1.0)
@@ -3013,6 +3017,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
 
     material_mapping = game_bundle.engine_material_mapping(staged_lods[0])
     for eng in engines:
+        ctx.check_cancelled()
         eng_dir = out_dir / eng
         eng_dir.mkdir(parents=True, exist_ok=True)
         eng_col = eng_dir / "colliders.json"

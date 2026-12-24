@@ -614,6 +614,43 @@ def test_only_an_accepted_model_appears_in_the_library(ctx, with_lods):
     assert draft["assetId"] == final["assetId"] and [asset["id"] for asset in ctx.store.list_assets()] == [final["assetId"]]
 
 
+@pytest.mark.parametrize("step, during, module, then", [
+    pytest.param("lod", "engine_lods.build_engine_lods", ds, "_filter_glb_nodes", id="levels-built"),
+    pytest.param("lod", "_inspect_transparent_separation", ds.delivery_checks, "levels", id="before-the-levels-are-compared"),
+    pytest.param("pack", "fbx_artifact.stage", ds.fbx_artifact, "stage", id="before-the-next-engine"),
+    pytest.param("pack", "fbx_artifact.stage", deliver, "pack_engine_textures", id="before-the-textures"),
+    pytest.param("pack", "game_bundle.bundle_engines", ds.game_bundle, "bundle_engines", id="before-the-next-bundle"),
+])
+def test_a_stop_is_seen_between_the_pieces_of_a_long_step(ctx, with_lods, monkeypatch, step, during, module, then):
+    stopped, engines = [], ["unity"] if then == "pack_engine_textures" else ["unity", "unreal"]
+    owner = ds
+    for name in during.split(".")[:-1]:
+        owner = getattr(owner, name)
+    work = getattr(owner, during.split(".")[-1])
+
+    def once(*args, **kwargs):
+        if stopped:
+            pytest.fail("it went on after the stop")
+        result = work(*args, **kwargs)
+        stopped.append(1)
+        return result
+
+    def check():
+        if stopped:
+            raise Cancelled()
+
+    if (module, then) != (owner, during.split(".")[-1]):
+        monkeypatch.setattr(module, then, lambda *args, **kwargs: pytest.fail("it went on after the stop"))
+    monkeypatch.setattr(owner, during.split(".")[-1], once)
+    state = {**with_lods, "engines": engines, "components": {"box": {"thin": True, "placements": [{"id": "Box"}]}}}
+    monkeypatch.setattr(ds, "_thin_node_names", lambda *args: {"Box"})
+    if step == "pack":
+        state |= ds.collider(state)
+    monkeypatch.setattr(ctx, "check_cancelled", check)
+    with pytest.raises(Cancelled):
+        getattr(ds, step)(state)
+
+
 # ---------------------------------------------------------------- engine
 
 PROJECT_FILES = {"unity": "ProjectSettings/ProjectVersion.txt", "godot": "project.godot", "unreal": "Game.uproject"}
