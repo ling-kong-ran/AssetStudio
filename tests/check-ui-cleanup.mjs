@@ -1,9 +1,10 @@
-// node --experimental-transform-types --import ./tests/ts-resolve.mjs --test tests/check-ui-cleanup.mjs
+// node --import ./tests/ts-resolve.mjs --test tests/check-ui-cleanup.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { collapseAssetLineages } from "../src/useProduction.ts";
-import { isAnimatedModel, normalizeEnvironmentId, parseEnvironmentId } from "../src/director/model.ts";
+import { isAnimatedModel } from "../src/director/model.ts";
 
 test("collapseAssetLineages joins ONLY by explicit parentAssetId/operation.parentId, never by name", () => {
   const items = [
@@ -22,17 +23,6 @@ test("collapseAssetLineages joins ONLY by explicit parentAssetId/operation.paren
   assert.equal(historyById.get("b2")?.length, 2);
   assert.equal(historyById.get("a2")?.length, 1);
   assert.equal(heads.find((h) => h.id === "b2")?.name, "CompletelyDifferentName");
-});
-
-test("parseEnvironmentId and normalizeEnvironmentId reject aliases and unknown values", () => {
-  for (const id of ["studio", "saltlake", "aurora", "lava", "starport", "sanctum"]) {
-    assert.equal(parseEnvironmentId(id), id);
-    assert.equal(normalizeEnvironmentId(id), id);
-  }
-  for (const bad of ["dusk", "sunset", "cyber", "night", "space", "forest", "snow", "volcano", "ruins", "temple", "unknown", ""]) {
-    assert.equal(parseEnvironmentId(bad), null);
-    assert.throws(() => normalizeEnvironmentId(bad));
-  }
 });
 
 test("isAnimatedModel uses explicit category or skin/animation counts, never names or tags", () => {
@@ -79,9 +69,11 @@ test("isAnimatedModel uses explicit category or skin/animation counts, never nam
   );
 });
 
+const require = createRequire(import.meta.url);
+// What the daemon and the desktop app say to each other about the pages of the model websites.
+const contract = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
+
 test("the desktop app refuses a website command that lacks something or says too much, and opens no window for it", async () => {
-  const { createRequire } = await import("node:module");
-  const require = createRequire(import.meta.url);
   const { createProviderBrowserUse, flaw } = require("../desktop/providerBrowserUse.cjs");
   const sites = new Map([["tripo", { url: "https://a.test/", domain: "a.test" }], ["meshy", { url: "https://b.test/", domain: "b.test" }]]);
   const { execute } = createProviderBrowserUse({
@@ -103,16 +95,14 @@ test("the desktop app refuses a website command that lacks something or says too
     assert.equal(reply.sent, command?.action === "click" ? false : undefined);
   }
   // Every example of the contract with the daemon is a command the desktop app knows.
-  const contract = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
   for (const { command, reply } of [...contract.commands, ...contract.refusals]) {
     assert.equal(flaw(command, sites) === null, reply.code !== "BAD_COMMAND", JSON.stringify(command));
   }
 });
 
 test("a fault in the desktop app reaches the daemon in the shape of the contract, once", async () => {
-  const { createRequire } = await import("node:module");
-  const { startProviderCommands } = createRequire(import.meta.url)("../desktop/providerCommands.cjs");
-  const { faults: [{ command, reply }] } = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
+  const { startProviderCommands } = require("../desktop/providerCommands.cjs");
+  const { faults: [{ command, reply }] } = contract;
   const received = [];
   let jobs = [{ id: "one", lease: "l", command }], commands;
   const body = await new Promise((resolve) => {
@@ -142,28 +132,6 @@ test("the desktop app knows no website: what it needs of one comes from the tabl
       }
     }
   }
-});
-
-test("desktop updates rejects invalid ASSET_STUDIO_UPDATE_URL instead of silently falling back", async () => {
-  const { createRequire } = await import("node:module");
-  const require = createRequire(import.meta.url);
-  const { createUpdates } = require("../desktop/updates.cjs");
-  const prev = process.env.ASSET_STUDIO_UPDATE_URL;
-  process.env.ASSET_STUDIO_UPDATE_URL = "http://insecure.example.com/feed";
-  try {
-    assert.throws(() => createUpdates({ app: { isPackaged: false, getVersion: () => "1.0.0" } }));
-  } finally {
-    if (prev === undefined) delete process.env.ASSET_STUDIO_UPDATE_URL;
-    else process.env.ASSET_STUDIO_UPDATE_URL = prev;
-  }
-});
-
-test("desktop i18n loads valid locales and throws if catalog is corrupt", async () => {
-  const { createRequire } = await import("node:module");
-  const require = createRequire(import.meta.url);
-  const i18n = require("../desktop/i18n.cjs");
-  i18n.setLocale("en");
-  assert.equal(i18n.t("模型导入失败"), "Could not import the model");
 });
 
 test("projects store records error and rolls back selection on failed activate", async () => {

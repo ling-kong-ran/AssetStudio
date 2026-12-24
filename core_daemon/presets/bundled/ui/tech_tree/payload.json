@@ -1,0 +1,2227 @@
+{
+ "version": 2,
+ "name": "5 列 × 4 层科技蓝图树",
+ "gameTag": "",
+ "colors": {
+  "bg": "#0F0C0A",
+  "surface": "#1A1411E6",
+  "surfaceAlt": "#261D18F0",
+  "glass": "#16100DC7",
+  "border": "#D4AF6A3D",
+  "borderStrong": "#D4AF6A85",
+  "accent": "#D4AF6A",
+  "accentSoft": "#D4AF6A2E",
+  "accentText": "#18110A",
+  "text": "#F5ECE0",
+  "textMuted": "#A89882",
+  "danger": "#DC4C4C",
+  "success": "#63B878",
+  "warning": "#E8A646",
+  "info": "#7AA4D8"
+ },
+ "numbers": {
+  "radiusSm": 3,
+  "radiusMd": 6,
+  "radiusLg": 10
+ },
+ "fonts": {
+  "mono": {
+   "file": "97b211350005816b.ttf"
+  }
+ },
+ "textStyles": {
+  "text-12-500": {
+   "size": 12,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-12-700": {
+   "size": 12,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-11-600": {
+   "font": "mono",
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-12-700": {
+   "font": "mono",
+   "size": 12,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-10-500": {
+   "font": "mono",
+   "size": 10,
+   "weight": 500,
+   "lineHeight": 1.35
+  }
+ },
+ "texts": {},
+ "components": [],
+ "artboards": [
+  {
+   "id": "ab_tech_tree",
+   "name": "03 · 5×4 科技蓝图树",
+   "x": 0,
+   "y": 0,
+   "width": 960,
+   "height": 540,
+   "backdrop": {
+    "type": "linear",
+    "angle": 90,
+    "stops": [
+     [
+      0,
+      "#121824"
+     ],
+     [
+      1,
+      "#090C12"
+     ]
+    ]
+   },
+   "root": {
+    "id": "tt_root",
+    "type": "box",
+    "name": "蓝图树画板",
+    "width": "fill",
+    "height": "fill",
+    "layout": "column",
+    "gap": 12,
+    "padding": 18,
+    "blur": 14,
+    "fill": "$glass",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": "$radiusLg",
+    "children": [
+     {
+      "id": "tt_topbar",
+      "type": "box",
+      "name": "顶部主导航栏",
+      "width": "fill",
+      "height": 46,
+      "layout": "row",
+      "align": "center",
+      "justify": "between",
+      "padding": [
+       18,
+       0,
+       18,
+       0
+      ],
+      "fill": "$surface",
+      "stroke": {
+       "color": "$border",
+       "width": 1
+      },
+      "radius": "$radiusMd",
+      "children": [
+       {
+        "id": "tt_nav_group",
+        "type": "box",
+        "name": "标签组",
+        "width": "hug",
+        "height": "hug",
+        "layout": "row",
+        "gap": 8,
+        "align": "center",
+        "children": [
+         {
+          "id": "tt_tab_0",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 物品栏",
+          "group": "tt_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_0_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_0_lbl",
+            "type": "text",
+            "name": "物品栏",
+            "width": "hug",
+            "height": "hug",
+            "text": "物品栏",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "tt_tab_1",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 属性与技能",
+          "group": "tt_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_1_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_1_lbl",
+            "type": "text",
+            "name": "属性与技能",
+            "width": "hug",
+            "height": "hug",
+            "text": "属性与技能",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "tt_tab_2",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 制作",
+          "group": "tt_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_2_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_2_lbl",
+            "type": "text",
+            "name": "制作",
+            "width": "hug",
+            "height": "hug",
+            "text": "制作",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "tt_tab_3",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 蓝图",
+          "group": "tt_tabs",
+          "on": true,
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_3_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_3_lbl",
+            "type": "text",
+            "name": "蓝图",
+            "width": "hug",
+            "height": "hug",
+            "text": "蓝图",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "tt_tab_4",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 日志",
+          "group": "tt_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_4_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_4_lbl",
+            "type": "text",
+            "name": "日志",
+            "width": "hug",
+            "height": "hug",
+            "text": "日志",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "tt_tab_5",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 设置",
+          "group": "tt_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "tt_tab_5_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_tab_5_lbl",
+            "type": "text",
+            "name": "设置",
+            "width": "hug",
+            "height": "hug",
+            "text": "设置",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "tt_nav_esc",
+        "type": "text",
+        "name": "退出提示",
+        "width": "hug",
+        "height": "hug",
+        "text": "ESC 关闭",
+        "style": "mono-11-600",
+        "color": "$textMuted"
+       }
+      ]
+     },
+     {
+      "id": "tt_subbar",
+      "type": "box",
+      "name": "蓝图点数栏",
+      "width": "fill",
+      "height": 34,
+      "layout": "row",
+      "align": "center",
+      "justify": "between",
+      "padding": [
+       14,
+       0,
+       14,
+       0
+      ],
+      "fill": "$surface",
+      "stroke": {
+       "color": "$border",
+       "width": 1
+      },
+      "radius": "$radiusSm",
+      "children": [
+       {
+        "id": "tt_sub_title",
+        "type": "text",
+        "name": "科技树副标题",
+        "width": "hug",
+        "height": "hug",
+        "text": "科技蓝图研究 · TIER 1–4",
+        "style": "text-12-700",
+        "color": "$text"
+       },
+       {
+        "id": "tt_points",
+        "type": "text",
+        "name": "可用蓝图点",
+        "width": "hug",
+        "height": "hug",
+        "text": "可用蓝图点：99 BP",
+        "style": "mono-12-700",
+        "color": "$accent"
+       }
+      ]
+     },
+     {
+      "id": "tt_grid_row",
+      "type": "box",
+      "name": "5 列科技矩阵",
+      "width": "fill",
+      "height": "fill",
+      "layout": "row",
+      "gap": 10,
+      "children": [
+       {
+        "id": "tt_col_0",
+        "type": "box",
+        "name": "分类列 · 生存",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "children": [
+         {
+          "id": "tt_col_0_head",
+          "type": "box",
+          "name": "列头 · 生存",
+          "width": "fill",
+          "height": 32,
+          "layout": "row",
+          "gap": 6,
+          "align": "center",
+          "justify": "center",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$borderStrong",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "tt_col_0_ico",
+            "type": "vector",
+            "name": "flame",
+            "width": 14,
+            "height": 14,
+            "ink": "$accent",
+            "icon": "flame"
+           },
+           {
+            "id": "tt_col_0_txt",
+            "type": "text",
+            "name": "生存",
+            "width": "hug",
+            "height": "hug",
+            "text": "生存",
+            "style": "text-12-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "tt_node_0_0",
+          "type": "control",
+          "role": "button",
+          "name": "T1 · 营火",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_0_0_ico",
+            "type": "vector",
+            "name": "flame",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "flame"
+           },
+           {
+            "id": "tt_node_0_0_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_0_0_name",
+              "type": "text",
+              "name": "营火",
+              "width": "hug",
+              "height": "hug",
+              "text": "营火",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_0_0_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_0_1",
+          "type": "control",
+          "role": "button",
+          "name": "T2 · 净水器",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_0_1_ico",
+            "type": "vector",
+            "name": "droplet",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "droplet"
+           },
+           {
+            "id": "tt_node_0_1_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_0_1_name",
+              "type": "text",
+              "name": "净水器",
+              "width": "hug",
+              "height": "hug",
+              "text": "净水器",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_0_1_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_0_2",
+          "type": "control",
+          "role": "button",
+          "name": "T3 · 防辐射服",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_0_2_ico",
+            "type": "vector",
+            "name": "radiation",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "radiation"
+           },
+           {
+            "id": "tt_node_0_2_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_0_2_name",
+              "type": "text",
+              "name": "防辐射服",
+              "width": "hug",
+              "height": "hug",
+              "text": "防辐射服",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_0_2_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 15 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_0_3",
+          "type": "control",
+          "role": "button",
+          "name": "T4 · 避难核心",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_0_3_ico",
+            "type": "vector",
+            "name": "shield",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "shield"
+           },
+           {
+            "id": "tt_node_0_3_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_0_3_name",
+              "type": "text",
+              "name": "避难核心",
+              "width": "hug",
+              "height": "hug",
+              "text": "避难核心",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_0_3_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 20 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "tt_col_1",
+        "type": "box",
+        "name": "分类列 · 武器",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "children": [
+         {
+          "id": "tt_col_1_head",
+          "type": "box",
+          "name": "列头 · 武器",
+          "width": "fill",
+          "height": 32,
+          "layout": "row",
+          "gap": 6,
+          "align": "center",
+          "justify": "center",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$borderStrong",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "tt_col_1_ico",
+            "type": "vector",
+            "name": "rifle",
+            "width": 14,
+            "height": 14,
+            "ink": "$accent",
+            "icon": "rifle"
+           },
+           {
+            "id": "tt_col_1_txt",
+            "type": "text",
+            "name": "武器",
+            "width": "hug",
+            "height": "hug",
+            "text": "武器",
+            "style": "text-12-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "tt_node_1_0",
+          "type": "control",
+          "role": "button",
+          "name": "T1 · 土制手枪",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_1_0_ico",
+            "type": "vector",
+            "name": "pistol",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "pistol"
+           },
+           {
+            "id": "tt_node_1_0_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_1_0_name",
+              "type": "text",
+              "name": "土制手枪",
+              "width": "hug",
+              "height": "hug",
+              "text": "土制手枪",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_1_0_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_1_1",
+          "type": "control",
+          "role": "button",
+          "name": "T2 · 全息瞄具",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_1_1_ico",
+            "type": "vector",
+            "name": "optic",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "optic"
+           },
+           {
+            "id": "tt_node_1_1_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_1_1_name",
+              "type": "text",
+              "name": "全息瞄具",
+              "width": "hug",
+              "height": "hug",
+              "text": "全息瞄具",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_1_1_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_1_2",
+          "type": "control",
+          "role": "button",
+          "name": "T3 · TR15步枪",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_1_2_ico",
+            "type": "vector",
+            "name": "rifle",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "rifle"
+           },
+           {
+            "id": "tt_node_1_2_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_1_2_name",
+              "type": "text",
+              "name": "TR15步枪",
+              "width": "hug",
+              "height": "hug",
+              "text": "TR15步枪",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_1_2_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 15 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_1_3",
+          "type": "control",
+          "role": "button",
+          "name": "T4 · C4爆破包",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_1_3_ico",
+            "type": "vector",
+            "name": "c4",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "c4"
+           },
+           {
+            "id": "tt_node_1_3_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_1_3_name",
+              "type": "text",
+              "name": "C4爆破包",
+              "width": "hug",
+              "height": "hug",
+              "text": "C4爆破包",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_1_3_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 20 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "tt_col_2",
+        "type": "box",
+        "name": "分类列 · 农业",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "children": [
+         {
+          "id": "tt_col_2_head",
+          "type": "box",
+          "name": "列头 · 农业",
+          "width": "fill",
+          "height": 32,
+          "layout": "row",
+          "gap": 6,
+          "align": "center",
+          "justify": "center",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$borderStrong",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "tt_col_2_ico",
+            "type": "vector",
+            "name": "leaf",
+            "width": 14,
+            "height": 14,
+            "ink": "$accent",
+            "icon": "leaf"
+           },
+           {
+            "id": "tt_col_2_txt",
+            "type": "text",
+            "name": "农业",
+            "width": "hug",
+            "height": "hug",
+            "text": "农业",
+            "style": "text-12-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "tt_node_2_0",
+          "type": "control",
+          "role": "button",
+          "name": "T1 · 种植箱",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_2_0_ico",
+            "type": "vector",
+            "name": "leaf",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "leaf"
+           },
+           {
+            "id": "tt_node_2_0_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_2_0_name",
+              "type": "text",
+              "name": "种植箱",
+              "width": "hug",
+              "height": "hug",
+              "text": "种植箱",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_2_0_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_2_1",
+          "type": "control",
+          "role": "button",
+          "name": "T2 · 灌溉系统",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_2_1_ico",
+            "type": "vector",
+            "name": "droplet",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "droplet"
+           },
+           {
+            "id": "tt_node_2_1_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_2_1_name",
+              "type": "text",
+              "name": "灌溉系统",
+              "width": "hug",
+              "height": "hug",
+              "text": "灌溉系统",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_2_1_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 10 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_2_2",
+          "type": "control",
+          "role": "button",
+          "name": "T3 · 基因种子",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_2_2_ico",
+            "type": "vector",
+            "name": "star",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "star"
+           },
+           {
+            "id": "tt_node_2_2_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_2_2_name",
+              "type": "text",
+              "name": "基因种子",
+              "width": "hug",
+              "height": "hug",
+              "text": "基因种子",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_2_2_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 15 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_2_3",
+          "type": "control",
+          "role": "button",
+          "name": "T4 · 温室穹顶",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_2_3_ico",
+            "type": "vector",
+            "name": "shield",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "shield"
+           },
+           {
+            "id": "tt_node_2_3_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_2_3_name",
+              "type": "text",
+              "name": "温室穹顶",
+              "width": "hug",
+              "height": "hug",
+              "text": "温室穹顶",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_2_3_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 20 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "tt_col_3",
+        "type": "box",
+        "name": "分类列 · 医疗",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "children": [
+         {
+          "id": "tt_col_3_head",
+          "type": "box",
+          "name": "列头 · 医疗",
+          "width": "fill",
+          "height": 32,
+          "layout": "row",
+          "gap": 6,
+          "align": "center",
+          "justify": "center",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$borderStrong",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "tt_col_3_ico",
+            "type": "vector",
+            "name": "medkit",
+            "width": 14,
+            "height": 14,
+            "ink": "$accent",
+            "icon": "medkit"
+           },
+           {
+            "id": "tt_col_3_txt",
+            "type": "text",
+            "name": "医疗",
+            "width": "hug",
+            "height": "hug",
+            "text": "医疗",
+            "style": "text-12-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "tt_node_3_0",
+          "type": "control",
+          "role": "button",
+          "name": "T1 · 止血绷带",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_3_0_ico",
+            "type": "vector",
+            "name": "bandage",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "bandage"
+           },
+           {
+            "id": "tt_node_3_0_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_3_0_name",
+              "type": "text",
+              "name": "止血绷带",
+              "width": "hug",
+              "height": "hug",
+              "text": "止血绷带",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_3_0_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_3_1",
+          "type": "control",
+          "role": "button",
+          "name": "T2 · 抗辐药剂",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_3_1_ico",
+            "type": "vector",
+            "name": "potion",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "potion"
+           },
+           {
+            "id": "tt_node_3_1_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_3_1_name",
+              "type": "text",
+              "name": "抗辐药剂",
+              "width": "hug",
+              "height": "hug",
+              "text": "抗辐药剂",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_3_1_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_3_2",
+          "type": "control",
+          "role": "button",
+          "name": "T3 · 战地急救",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_3_2_ico",
+            "type": "vector",
+            "name": "medkit",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "medkit"
+           },
+           {
+            "id": "tt_node_3_2_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_3_2_name",
+              "type": "text",
+              "name": "战地急救",
+              "width": "hug",
+              "height": "hug",
+              "text": "战地急救",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_3_2_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 15 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_3_3",
+          "type": "control",
+          "role": "button",
+          "name": "T4 · 肾上腺素",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_3_3_ico",
+            "type": "vector",
+            "name": "heart",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "heart"
+           },
+           {
+            "id": "tt_node_3_3_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_3_3_name",
+              "type": "text",
+              "name": "肾上腺素",
+              "width": "hug",
+              "height": "hug",
+              "text": "肾上腺素",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_3_3_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 20 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "tt_col_4",
+        "type": "box",
+        "name": "分类列 · 工具",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "children": [
+         {
+          "id": "tt_col_4_head",
+          "type": "box",
+          "name": "列头 · 工具",
+          "width": "fill",
+          "height": 32,
+          "layout": "row",
+          "gap": 6,
+          "align": "center",
+          "justify": "center",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$borderStrong",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "tt_col_4_ico",
+            "type": "vector",
+            "name": "hammer",
+            "width": 14,
+            "height": 14,
+            "ink": "$accent",
+            "icon": "hammer"
+           },
+           {
+            "id": "tt_col_4_txt",
+            "type": "text",
+            "name": "工具",
+            "width": "hug",
+            "height": "hug",
+            "text": "工具",
+            "style": "text-12-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "tt_node_4_0",
+          "type": "control",
+          "role": "button",
+          "name": "T1 · 采矿镐",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_4_0_ico",
+            "type": "vector",
+            "name": "pickaxe",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "pickaxe"
+           },
+           {
+            "id": "tt_node_4_0_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_4_0_name",
+              "type": "text",
+              "name": "采矿镐",
+              "width": "hug",
+              "height": "hug",
+              "text": "采矿镐",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_4_0_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_4_1",
+          "type": "control",
+          "role": "button",
+          "name": "T2 · 建筑锤",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$accentSoft",
+          "stroke": {
+           "color": "$accent",
+           "width": 1.5
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_4_1_ico",
+            "type": "vector",
+            "name": "hammer",
+            "width": 22,
+            "height": 22,
+            "ink": "$accent",
+            "icon": "hammer"
+           },
+           {
+            "id": "tt_node_4_1_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_4_1_name",
+              "type": "text",
+              "name": "建筑锤",
+              "width": "hug",
+              "height": "hug",
+              "text": "建筑锤",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_4_1_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "已解锁",
+              "style": "mono-10-500",
+              "color": "$success"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_4_2",
+          "type": "control",
+          "role": "button",
+          "name": "T3 · 密码锁",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_4_2_ico",
+            "type": "vector",
+            "name": "lock",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "lock"
+           },
+           {
+            "id": "tt_node_4_2_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_4_2_name",
+              "type": "text",
+              "name": "密码锁",
+              "width": "hug",
+              "height": "hug",
+              "text": "密码锁",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_4_2_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 15 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "tt_node_4_3",
+          "type": "control",
+          "role": "button",
+          "name": "T4 · 便携机床",
+          "width": "fill",
+          "height": 74,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           10,
+           12,
+           10
+          ],
+          "radius": "$radiusMd",
+          "fill": "$surface",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "tt_node_4_3_ico",
+            "type": "vector",
+            "name": "gear",
+            "width": 22,
+            "height": 22,
+            "ink": "$textMuted",
+            "icon": "gear"
+           },
+           {
+            "id": "tt_node_4_3_meta",
+            "type": "box",
+            "name": "卡片信息",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 3,
+            "children": [
+             {
+              "id": "tt_node_4_3_name",
+              "type": "text",
+              "name": "便携机床",
+              "width": "hug",
+              "height": "hug",
+              "text": "便携机床",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "tt_node_4_3_st",
+              "type": "text",
+              "name": "状态",
+              "width": "hug",
+              "height": "hug",
+              "text": "需要 20 蓝图点",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "target": 30
+  }
+ ]
+}

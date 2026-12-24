@@ -1,28 +1,28 @@
-import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import {
-  Check, ChevronDown, Circle, Compass, Copy, Edit3, Eye, EyeOff, Frame, Grid2X2, LayoutTemplate, Plus, SlidersHorizontal,
-  Sparkles, Square, Trash2, Type,
+  Check, Component, Copy, Edit3, Eye, EyeOff, FolderOpen, Frame, Gauge, Image, Plus, RectangleHorizontal, Repeat, Shapes, SlidersHorizontal, Square,
+  TextCursorInput, ToggleLeft, Trash2, Type, type LucideIcon,
 } from "lucide-react";
-import { formatNumber, tc, useT } from "../i18n";
+import { formatNumber, useT } from "../i18n";
+import NumField from "../shell/NumField";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
-import { PlateHead, Prop, Select } from "../shell/Plate";
-import { countTreeNodes, type QuickNodeType, type UiArtboard, type UiNode, type UiProjectCard, type UiTemplateMeta, type UiThemeMeta } from "./model";
+import { PlateHead, Prop } from "../shell/Plate";
+import { countNodes, type UiArtboard, type UiExample, type UiProjectCard } from "./model";
 
-/** Type icon of a vector node (layer rows, inspector header). */
-export function NodeIcon({ type, className = "i" }: { type: UiNode["type"] | "artboard"; className?: string }) {
-  if (type === "artboard") return <Frame className={className} aria-hidden="true" />;
-  if (type === "frame") return <Square className={className} aria-hidden="true" />;
-  if (type === "text") return <Type className={className} aria-hidden="true" />;
-  if (type === "progress") return <SlidersHorizontal className={className} aria-hidden="true" />;
-  if (type === "radial") return <Compass className={className} aria-hidden="true" />;
-  if (type === "slot_grid") return <Grid2X2 className={className} aria-hidden="true" />;
-  if (type === "path") return <Sparkles className={className} aria-hidden="true" />;
-  return <Circle className={className} aria-hidden="true" />;
+const ICONS: Record<string, LucideIcon> = {
+  artboard: Frame, box: Square, text: Type, image: Image, vector: Shapes, use: Component, repeat: Repeat, button: RectangleHorizontal, toggle: ToggleLeft,
+  slider: SlidersHorizontal, progress: Gauge, input: TextCursorInput,
+};
+/** Icon of a node by its kind (layer rows, inspector header). */
+export function NodeIcon({ type, className = "i" }: { type: string; className?: string }) {
+  const Icon = ICONS[type];
+  return <Icon className={className} aria-hidden="true" />;
 }
 
-const close = (t: (s: string) => string) => t("收起左侧面板");
+export const close = (t: (s: string) => string) => t("收起左侧面板");
 
 /* ---------- 套件: one UI kit per game ---------- */
+export type NewProject = { name: string; gameTag: string; width: number; height: number };
 export function ProjectsDrawer({
   projects,
   busy,
@@ -30,12 +30,12 @@ export function ProjectsDrawer({
   onCreating,
   form,
   onForm,
-  templates,
-  themes,
   onCreate,
   onActivate,
   onRename,
   onDuplicate,
+  deleting,
+  onDeleting,
   onDelete,
   onMenu,
   onClose,
@@ -44,14 +44,15 @@ export function ProjectsDrawer({
   busy: boolean;
   creating: boolean;
   onCreating: (v: boolean) => void;
-  form: { name: string; gameTag: string; template: string; theme: string };
-  onForm: (patch: Partial<{ name: string; gameTag: string; template: string; theme: string }>) => void;
-  templates: UiTemplateMeta[];
-  themes: UiThemeMeta[];
+  form: NewProject;
+  onForm: (patch: Partial<NewProject>) => void;
   onCreate: () => void;
   onActivate: (id: string) => void;
   onRename: (p: UiProjectCard) => void;
   onDuplicate: (id: string) => void;
+  /** The one that is deleted with one more click; a deleted document cannot be brought back. */
+  deleting: string | null;
+  onDeleting: (id: string | null) => void;
   onDelete: (id: string) => void;
   onMenu: (e: ReactMouseEvent, p: UiProjectCard) => void;
   onClose: () => void;
@@ -84,17 +85,15 @@ export function ProjectsDrawer({
               <label className="input fill"><input value={form.name} aria-label={t("UI 套件名称")} placeholder={t("如：赛博战斗 HUD + 背包套件")}
                 onChange={(e) => onForm({ name: e.target.value })} /></label>
             </Prop>
-            <Prop label={t("起始模板")}>
-              <Select className="fill" label={t("起始模板")} value={form.template} onChange={(v) => onForm({ template: v })}
-                options={templates.map((tpl) => ({ value: tpl.id, label: tc(tpl.name) }))} />
-            </Prop>
-            <Prop label={t("设计主题")}>
-              <Select className="fill" label={t("设计主题")} value={form.theme} onChange={(v) => onForm({ theme: v })}
-                options={themes.map((th) => ({ value: th.id, label: tc(th.name) }))} />
+            <Prop label={t("屏幕尺寸")}>
+              <div className="vec uiv-vec2">
+                <NumField label={t("屏幕宽度")} min={16} max={8192} value={form.width} onChange={(width) => onForm({ width })} />
+                <NumField label={t("屏幕高度")} min={16} max={8192} value={form.height} onChange={(height) => onForm({ height })} />
+              </div>
             </Prop>
             <div className="drawer-row drawer-actions">
               <button type="button" className="btn btn-quiet" onClick={() => onCreating(false)}>{t("取消")}</button>
-              <button type="button" className="btn btn-secondary has-icon" disabled={busy} onClick={onCreate}>
+              <button type="button" className="btn btn-secondary has-icon" disabled={busy || !form.name.trim()} onClick={onCreate}>
                 <Check className="i" />{t("创建并切换至此游戏")}
               </button>
             </div>
@@ -104,7 +103,7 @@ export function ProjectsDrawer({
           {projects.map((p) => (
             <div key={p.projectId} className={"row uiv-two-line" + (p.active ? " is-selected" : "")} onContextMenu={(e) => onMenu(e, p)}>
               <button type="button" className="row-main" aria-pressed={p.active} disabled={busy} onClick={() => !p.active && onActivate(p.projectId)}>
-                <span className="uiv-swatch" style={{ background: p.bg }}><i style={{ background: p.accent }} /></span>
+                <span className="uiv-swatch uiv-colors">{p.colors.map((color, i) => <i key={i} style={{ background: color }} />)}</span>
                 <span className="uiv-row-text">
                   <span className="name" title={p.name}>
                     {p.name}
@@ -112,10 +111,12 @@ export function ProjectsDrawer({
                       <> · <span className="proj-row-badge" title={projectNameById(p.studioProjectId)}>{projectNameById(p.studioProjectId)}</span></>
                     )}
                   </span>
-                  <span className="sub">{p.gameTag} · {t("{boards} 画板 · {nodes} 节点 · Rev {rev}", { boards: p.artboardCount, nodes: p.totalNodes, rev: String(p.revision) })}</span>
+                  <span className="sub">{p.gameTag && `${p.gameTag} · `}{t("{boards} 画板 · {nodes} 节点 · Rev {rev}", { boards: p.artboardCount, nodes: p.totalNodes, rev: String(p.revision) })}</span>
                 </span>
               </button>
-              <span className="trail">
+              {deleting === p.projectId ? (
+                <button type="button" className="btn btn-danger uiv-sure" autoFocus disabled={busy} title={t("再次点击确认永久删除")} onBlur={() => onDeleting(null)} onClick={() => onDelete(p.projectId)}>{t("确认删除")}</button>
+              ) : <span className="trail">
                 <button type="button" className="ibtn cmp" title={t("重命名 / 修改游戏标签")} aria-label={t("重命名 / 修改游戏标签")} onClick={() => onRename(p)}>
                   <Edit3 className="i sm" />
                 </button>
@@ -123,11 +124,11 @@ export function ProjectsDrawer({
                   <Copy className="i sm" />
                 </button>
                 {projects.length > 1 && (
-                  <button type="button" className="ibtn cmp is-danger" title={t("删除此 UI 套件")} aria-label={t("删除此 UI 套件")} onClick={() => onDelete(p.projectId)}>
+                  <button type="button" className="ibtn cmp is-danger" title={t("删除此 UI 套件")} aria-label={t("删除此 UI 套件")} onClick={() => onDeleting(p.projectId)}>
                     <Trash2 className="i sm" />
                   </button>
                 )}
-              </span>
+              </span>}
             </div>
           ))}
         </div>
@@ -192,7 +193,7 @@ export function ArtboardsDrawer({
                     <Frame className="i" />
                     <span className="uiv-row-text">
                       <span className="name uiv-ab-name">{ab.name}</span>
-                      <span className="sub"><span className="num">{ab.width}×{ab.height}</span> · {t("{n} 节点", { n: countTreeNodes(ab.root) })}</span>
+                      <span className="sub"><span className="num">{ab.width}×{ab.height}</span> · {t("{n} 节点", { n: countNodes(ab.root) })}</span>
                     </span>
                   </button>
                   <span className="trail">
@@ -219,220 +220,33 @@ export function ArtboardsDrawer({
   );
 }
 
-/* ---------- 图层: the node tree of the selected artboard ---------- */
-export function LayersDrawer({
-  artboards,
-  artboard,
-  selectedNodeId,
-  collapsed,
-  onToggle,
-  onSelect,
-  onMenu,
-  onArtboard,
-  onClose,
-}: {
-  artboards: UiArtboard[];
-  artboard: UiArtboard | null;
-  selectedNodeId: string | null;
-  collapsed: Record<string, boolean>;
-  onToggle: (id: string) => void;
-  onSelect: (ab: UiArtboard, node: UiNode) => void;
-  onMenu: (e: ReactMouseEvent, node: UiNode, ab: UiArtboard) => void;
-  onArtboard: (id: string) => void;
-  onClose: () => void;
+/* ---------- 示例: finished documents to open or to take artboards from ---------- */
+export function ExamplesDrawer({ examples, pictures, busy, canAdd, onOpen, onAdd, onClose }: {
+  examples: UiExample[]; pictures: Record<string, string>; busy: boolean; canAdd: boolean; onOpen: (id: string) => void; onAdd: (id: string) => void; onClose: () => void;
 }) {
   const t = useT();
-  const rows: ReactNode[] = [];
-  const walk = (node: UiNode, ab: UiArtboard, depth: number) => {
-    const isSel = selectedNodeId === node.id;
-    const hasKids = Boolean(node.children && node.children.length > 0);
-    const isCollapsed = Boolean(collapsed[node.id]);
-    const isRoot = node.id === ab.root.id;
-    rows.push(
-      <div key={node.id} className={"row uiv-layer-row" + (isSel ? " is-selected" : "")} data-type={isRoot ? "artboard" : node.type}
-        style={{ paddingLeft: depth * 14 }} onContextMenu={(e) => onMenu(e, node, ab)} onClick={() => onSelect(ab, node)}>
-        {hasKids ? (
-          <button type="button" className="uiv-disc" aria-label={isCollapsed ? t("展开") : t("折叠")} aria-expanded={!isCollapsed}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggle(node.id);
-            }}>
-            <ChevronDown className={"i sm" + (isCollapsed ? " is-closed" : "")} />
-          </button>
-        ) : (
-          <span className="uiv-disc" aria-hidden="true" />
-        )}
-        <button type="button" className="row-main" aria-pressed={isSel}>
-          <NodeIcon type={isRoot ? "artboard" : node.type} />
-          <span className="name" title={node.name || node.text || node.id}>{isRoot ? ab.name : node.name || node.text || node.id}</span>
-        </button>
-      </div>,
-    );
-    if (hasKids && !isCollapsed) for (const ch of node.children ?? []) walk(ch, ab, depth + 1);
-  };
-  if (artboard) walk(artboard.root, artboard, 0);
   return (
     <>
-      <PlateHead title={t("图层")} count={artboard ? formatNumber(countTreeNodes(artboard.root)) : undefined} onClose={onClose} closeLabel={close(t)} />
-      {artboards.length > 1 && artboard && (
-        <div className="drawer-tools">
-          <Select label={t("画板")} value={artboard.id} onChange={onArtboard}
-            options={artboards.map((ab) => ({ value: ab.id, label: ab.name }))} />
-        </div>
-      )}
-      <div className="drawer-body uiv-layers">
-        {artboard ? <div className="list">{rows}</div> : <p className="drawer-note uiv-none">{t("暂无画板，点击上方「+」或右键画布新建。")}</p>}
-      </div>
-      <div className="drawer-foot">{t("右键图层可复制、添加子元素或删除；Delete 删除选中")}</div>
-    </>
-  );
-}
-
-/* ---------- 组件: primitives inserted into the selected container ---------- */
-export function ComponentsDrawer({
-  busy,
-  target,
-  onAdd,
-  onClose,
-}: {
-  busy: boolean;
-  target: string;
-  onAdd: (type: QuickNodeType) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const items: Array<{ type: QuickNodeType; label: string; hint: string }> = [
-    { type: "frame", label: t("毛玻璃面板"), hint: t("纵向自动布局容器") },
-    { type: "text", label: t("矢量文本"), hint: t("一行文字，颜色跟随主题") },
-    { type: "progress", label: t("状态进度条"), hint: t("血量、护盾、经验") },
-    { type: "radial", label: t("6 扇区轮盘"), hint: t("快捷武器 / 道具选择") },
-    { type: "slot_grid", label: t("装备网格"), hint: t("背包、快捷栏") },
-    { type: "path", label: t("游戏图标"), hint: t("内置矢量图标库") },
-  ];
-  return (
-    <>
-      <PlateHead title={t("组件")} count={formatNumber(items.length)} onClose={onClose} closeLabel={close(t)} />
+      <PlateHead title={t("界面示例")} count={formatNumber(examples.length)} onClose={onClose} closeLabel={close(t)} />
       <div className="drawer-body">
-        <p className="drawer-note">{t("插入到「{name}」", { name: target })}</p>
-        <div className="cards uiv-prims">
-          {items.map((it) => (
-            <button key={it.type} type="button" className="card uiv-prim" disabled={busy} onClick={() => onAdd(it.type)}>
-              <span className="glyph"><NodeIcon type={it.type} /></span>
-              <span className="title">{it.label}</span>
-              <span className="meta">{it.hint}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="drawer-foot">{t("选中面板后插入为其子元素，否则插入画板")}</div>
-    </>
-  );
-}
-
-/* ---------- 模板: ready-made pages, appended by default ---------- */
-export function TemplatesDrawer({
-  templates,
-  busy,
-  onAppend,
-  onReplace,
-  onClose,
-}: {
-  templates: UiTemplateMeta[];
-  busy: boolean;
-  onAppend: (id: string) => void;
-  onReplace: (id: string) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  return (
-    <>
-      <PlateHead title={t("模板")} count={formatNumber(templates.length)} onClose={onClose} closeLabel={close(t)} />
-      <div className="drawer-body">
-        <p className="drawer-note">{t("现成页面模板（默认追加，不覆盖）")}</p>
-        {templates.map((tpl) => (
-          <div key={tpl.id} className="drawer-block">
+        {examples.map((example) => (
+          <div key={example.id} className="drawer-block">
+            {pictures[example.thumbUrl] && <img className="uiv-example" alt="" src={pictures[example.thumbUrl]} />}
             <div className="drawer-row uiv-tpl-head">
-              <LayoutTemplate className="i sm" />
-              <span className="drawer-card-title trunc" title={tc(tpl.name)}>{tc(tpl.name)}</span>
-              <span className="tag">{t("{n} 页", { n: tpl.artboardCount })}</span>
+              <span className="drawer-card-title trunc" title={example.name}>{example.name}</span>
+              <span className="tag">{t("{n} 页", { n: example.artboardCount })}</span>
             </div>
-            <p className="drawer-note">{tc(tpl.desc)}</p>
+            <p className="drawer-note">{example.description}</p>
             <div className="drawer-row drawer-actions">
-              <button type="button" className="btn btn-quiet" disabled={busy} title={t("用该模板清空并替换当前界面稿所有画板")} onClick={() => onReplace(tpl.id)}>
-                {t("整套替换")}
-              </button>
-              <button type="button" className="btn btn-secondary has-icon" disabled={busy} onClick={() => onAppend(tpl.id)}>
+              <button type="button" className="btn btn-quiet has-icon" disabled={busy || !canAdd} onClick={() => onAdd(example.id)}>
                 <Plus className="i" />{t("追加为新画板")}
+              </button>
+              <button type="button" className="btn btn-secondary has-icon" disabled={busy} onClick={() => onOpen(example.id)}>
+                <FolderOpen className="i" />{t("打开为新界面稿")}
               </button>
             </div>
           </div>
         ))}
-      </div>
-    </>
-  );
-}
-
-/* ---------- 样式: the kit's theme and design tokens ---------- */
-export function StylesDrawer({
-  themes,
-  themeId,
-  tokens,
-  busy,
-  onTheme,
-  onToken,
-  onClose,
-}: {
-  themes: UiThemeMeta[];
-  themeId?: string;
-  tokens: Record<string, string | number>;
-  busy: boolean;
-  onTheme: (id: string) => void;
-  onToken: (key: string, value: string) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const colorTokenKeys = ["bg", "surface", "accent", "text", "textMuted", "success", "warning", "danger", "info"];
-  return (
-    <>
-      <PlateHead title={t("样式")} onClose={onClose} closeLabel={close(t)} />
-      <div className="drawer-body">
-        <div className="drawer-block-title">{t("全局设计系统（同步所有画板）")}</div>
-        <div className="list">
-          {themes.map((th) => {
-            const on = themeId === th.id;
-            return (
-              <div key={th.id} className={"row uiv-two-line" + (on ? " is-selected" : "")}>
-                <button type="button" className="row-main" aria-pressed={on} disabled={busy} onClick={() => onTheme(th.id)}>
-                  <span className="uiv-swatch" style={{ background: String(th.tokens.bg ?? "#0C1016") }}><i style={{ background: String(th.tokens.accent ?? "#E8DFC8") }} /></span>
-                  <span className="uiv-row-text">
-                    <span className="name">{tc(th.name)}</span>
-                    <span className="sub" title={tc(th.desc)}>{tc(th.desc)}</span>
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <div className="drawer-block-title">{t("Design Tokens 实时变量")}</div>
-        <div className="uiv-tokens">
-          {colorTokenKeys.map((k) => {
-            const raw = String(tokens[k] ?? "#ffffff");
-            const isHex = raw.startsWith("#") && raw.length === 7;
-            return (
-              <Prop key={k} label={<code className="mono">${k}</code>}>
-                {isHex ? (
-                  <label className="uiv-color">
-                    <input type="color" value={raw} aria-label={`$${k}`} onChange={(e) => onToken(k, e.target.value)} />
-                    <span className="uiv-color-chip" style={{ background: raw }} />
-                    <span className="num">{raw.toUpperCase()}</span>
-                  </label>
-                ) : (
-                  <span className="num uiv-token-raw trunc" title={raw}>{raw}</span>
-                )}
-              </Prop>
-            );
-          })}
-        </div>
       </div>
     </>
   );

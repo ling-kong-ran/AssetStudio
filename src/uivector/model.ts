@@ -1,62 +1,98 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState } from "react";
+import { apiJson } from "../coreApi";
+import type { FieldSpec, FieldSpecs } from "../shell/FormatFields";
 
-/* ============================================================================
-   Types matching core_daemon/ui_vector.py, and pure helpers of the UI vector workshop
-   ============================================================================ */
+/** Shapes of an interface document as the renderer reads them. The format itself, with every limit and explanation, is
+ * in core_daemon/ui_design/schema.py and comes from `GET /ui/format`. */
+export type UiAmount = number | string;
+export type UiPaint = string | { type: "linear" | "radial"; angle?: number; stops: [number, string][] };
+export type UiStroke = { color?: string; width: UiAmount | UiAmount[] };
+export type UiShadow = { x: number; y: number; blur?: number; spread?: number; color: string };
+export type UiPart = { size?: UiAmount; width?: UiAmount; height?: UiAmount; fill: UiPaint; stroke?: UiStroke; radius?: UiAmount | UiAmount[]; shadow?: UiShadow };
+export type UiPatch = { fill?: UiPaint; stroke?: UiStroke; ink?: string; shadow?: UiShadow; opacity?: number; scale?: number; move?: [number, number] };
+export type UiPatches = Record<string, Record<string, unknown>>;
+export type UiType = "box" | "text" | "image" | "vector" | "control" | "use" | "repeat";
 
 export interface UiNode {
   id: string;
-  type: "frame" | "rect" | "ellipse" | "path" | "text" | "progress" | "radial" | "slot_grid";
+  type: UiType;
   name?: string;
-  layout?: "horizontal" | "vertical" | "grid" | "absolute" | "overlay";
-  width?: number | string;
-  height?: number | string;
-  flex?: number;
-  x?: number;
-  y?: number;
-  gap?: number;
-  padding?: number | [number, number, number, number];
-  align?: "start" | "center" | "end" | "stretch";
-  justify?: "start" | "center" | "end" | "between";
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  radius?: number | string;
-  blur?: number;
+  code?: string;
+  width?: UiAmount;
+  height?: UiAmount;
+  share?: number;
+  min?: (UiAmount | null)[];
+  max?: (UiAmount | null)[];
+  place?: { x?: string; y?: string; dx?: UiAmount; dy?: UiAmount };
   opacity?: number;
-  text?: string;
-  fontSize?: number;
-  fontWeight?: number;
-  color?: string;
-  mono?: boolean;
-  icon?: string;
-  d?: string;
-  size?: number;
-  label?: string;
-  value?: number;
-  max?: number;
-  showText?: boolean;
-  trackFill?: string;
-  innerRadius?: number;
-  outerRadius?: number;
-  centerTitle?: string;
-  centerSubtitle?: string;
-  activeIndex?: number;
-  slices?: Array<{ label: string; icon?: string; badge?: string }>;
+  hidden?: boolean;
+  turn?: number;
+  // box
+  layout?: "row" | "column" | "grid" | "stack";
+  gap?: UiAmount | UiAmount[];
+  padding?: UiAmount | UiAmount[];
+  justify?: string;
+  align?: string;
+  wrap?: boolean;
   columns?: number;
-  rows?: number;
-  slotSize?: number;
-  cells?: Array<{
-    index: number;
-    label?: string;
-    icon?: string;
-    qty?: number;
-    active?: boolean;
-    rarity?: string;
-  }>;
+  scroll?: "x" | "y";
+  ink?: string;
+  fill?: UiPaint;
+  stroke?: UiStroke;
+  radius?: UiAmount | UiAmount[];
+  shadow?: UiShadow;
+  blur?: number;
+  clip?: boolean;
   children?: UiNode[];
+  // text
+  text?: string;
+  key?: string;
+  style?: string;
+  color?: string;
+  lines?: number;
+  overflow?: "clip" | "ellipsis" | "shrink";
+  outline?: { color: string; width: number };
+  // image
+  asset?: string;
+  shows?: string;
+  fit?: "cover" | "contain" | "stretch" | "slice";
+  slice?: UiAmount | UiAmount[];
+  tint?: string;
+  // vector
+  icon?: string;
+  view?: [number, number];
+  paths?: UiPath[];
+  // control
+  role?: "button" | "toggle" | "slider" | "progress" | "input";
+  disabled?: boolean;
+  states?: Record<string, UiPatch & { parts?: Record<string, UiPatch> }>;
+  focus?: Record<string, string>;
+  on?: boolean;
+  group?: string;
+  range?: [number, number];
+  value?: number;
+  toward?: "right" | "left" | "up" | "down";
+  track?: UiPart;
+  bar?: UiPart;
+  thumb?: UiPart;
+  placeholder?: string;
+  placeholderColor?: string;
+  // instances
+  component?: string;
+  set?: UiPatches;
+  items?: UiPatches[];
+  /** Component an expanded instance was made from. */
+  from?: string;
+  [field: string]: unknown;
+}
+export interface UiPath {
+  d: string;
+  fill?: string;
+  stroke?: { color?: string; width: number; cap?: "butt" | "round" | "square"; join?: "miter" | "round" | "bevel" };
+  evenodd?: boolean;
 }
 
+export type UiBackdrop = UiPaint | { type: "picture"; asset: string };
 export interface UiArtboard {
   id: string;
   name: string;
@@ -64,218 +100,147 @@ export interface UiArtboard {
   y: number;
   width: number;
   height: number;
-  backdrop?: string;
+  also?: [number, number][];
+  safe?: [number, number, number, number];
+  target?: number;
+  focus?: string;
+  backdrop?: UiBackdrop;
   root: UiNode;
 }
-
+export interface UiTextStyle { font?: string; size: number; weight: number; lineHeight?: number; spacing?: number; upper?: boolean }
+export interface UiComponent { id: string; name: string; root: UiNode }
 export interface UiDocument {
+  version: 2;
   projectId: string;
   name: string;
-  gameTag?: string;
-  templateId?: string;
-  themeId: string;
+  gameTag: string;
   revision: number;
-  updatedAt?: number;
-  tokens: Record<string, string | number>;
+  updatedAt: number;
+  colors: Record<string, string>;
+  numbers: Record<string, number>;
+  fonts: Record<string, { file: string }>;
+  textStyles: Record<string, UiTextStyle>;
+  texts: Record<string, Record<string, string>>;
+  components: UiComponent[];
   artboards: UiArtboard[];
 }
 
+/** A change of a document (`operations` in core_daemon/ui_design/operations.py). */
+export interface UiOperation {
+  on: string;
+  op: string;
+  artboardId?: string;
+  componentId?: string;
+  id?: string;
+  name?: string;
+  to?: string;
+  fields?: Record<string, unknown>;
+  value?: unknown;
+  parent?: string;
+  index?: number;
+  node?: UiNode;
+  artboard?: UiArtboard;
+  /** Id of the component a node becomes. */
+  component?: string;
+}
+/** A place of a document that is not in order, as the check names it. */
+export interface UiProblem { path: string; message: string }
+/** Something a player could not read, reach or see (`POST /ui/check`). */
+export interface UiFinding {
+  level: "failed" | "said";
+  kind: string;
+  artboardId: string;
+  /** Ids in the expanded tree. */
+  nodes: string[];
+  message: string;
+  where: { size: [number, number]; locale: string | null }[];
+}
+/** What a file of a document says about itself (`GET /ui/files/{id}/about`). */
+export interface UiFile { id: string; kind: "font" | "picture"; family?: string; weight?: number; embeddable?: boolean; licence?: string; width?: number; height?: number }
 export interface UiProjectCard {
   projectId: string;
   name: string;
   gameTag: string;
-  templateId?: string;
-  themeId: string;
   artboardCount: number;
   totalNodes: number;
   revision: number;
   updatedAt: number;
-  accent: string;
-  bg: string;
+  /** The first colors of its table. */
+  colors: string[];
   active: boolean;
-  studioProjectId?: string;
+  studioProjectId?: string | null;
 }
-
-export interface UiTemplateMeta {
-  id: string;
-  name: string;
-  category: string;
-  themeId: string;
-  desc: string;
-  artboardCount: number;
-}
-
-export interface UiThemeMeta {
-  id: string;
-  name: string;
-  desc: string;
-  tokens: Record<string, string | number>;
-}
-
-export interface UiStatePayload {
-  ok: boolean;
-  document: UiDocument | null;
-  activeProjectId: string;
-  projects: UiProjectCard[];
-  canUndo?: boolean;
-  canRedo?: boolean;
-  undoCount?: number;
-  redoCount?: number;
-  templates: UiTemplateMeta[];
-  themes: UiThemeMeta[];
-  icons: Record<string, string>;
-}
-
-export interface UiProjectMutationPayload {
-  ok: boolean;
+export interface UiExample { id: string; name: string; description: string; thumbUrl: string; tags: string[]; artboardCount: number }
+export interface UiReply {
   document: UiDocument;
-  activeProjectId: string;
-  projects: UiProjectCard[];
-  addedArtboardIds?: string[];
+  projects?: UiProjectCard[];
   canUndo?: boolean;
   canRedo?: boolean;
   undoCount?: number;
-  redoCount?: number;
+  /** What went along with the change, or what a conversion left out. */
+  notes?: string[];
+  applied?: { on: string; op: string; id?: string }[];
+  addedArtboardIds?: string[];
+}
+export type UiState = Omit<UiReply, "document"> & { document: UiDocument | null; examples: UiExample[] };
+
+/** The engines the daemon makes an interface package for. */
+export const ENGINES = { unity: "Unity", godot: "Godot" } as const;
+export type UiEngine = keyof typeof ENGINES;
+export type UiExportFormat = UiEngine | "svg" | "png" | "json";
+export interface UiExport { format: UiExportFormat; filename: string; mime: string; path: string; bytes: number; contentBase64: string; notes: string[] }
+
+export type UiIcons = Record<string, { view: [number, number]; paths: UiPath[] }>;
+
+export type UiFields = FieldSpecs;
+export interface UiFormat {
+  version: number;
+  /** `of` is what an entry of a table has to be. */
+  document: Record<string, FieldSpec & { of?: FieldSpec }>;
+  textStyle: UiFields;
+  artboard: UiFields;
+  component: UiFields;
+  common: UiFields;
+  types: Record<UiType, UiFields>;
+  roles: Record<string, UiFields>;
+  closed: Record<string, string[]>;
+  /** States a role can be shown in. */
+  states: Record<string, string[]>;
+  /** What a state changes on the control, and on a node inside of it. */
+  state: UiFields;
+  part: UiFields;
+  gradient: UiFields;
+  icons: UiIcons;
+  /** File ids of the default font, by weight. */
+  faces: Record<string, string>;
 }
 
-export interface ExportResult {
-  ok: boolean;
-  format: string;
-  filename: string;
-  mime: string;
-  path: string;
-  bytes: number;
-  content: string;
-  files?: Array<{ filename: string; path: string; bytes: number }>;
-  archiveBase64?: string;
-  archivePath?: string;
-  archiveBytes?: number;
-}
-
-export type ExportFormat = "svg" | "ue5" | "unity" | "godot" | "json";
-export type EngineFormat = "ue5" | "unity" | "godot";
-export type QuickNodeType = "frame" | "text" | "progress" | "radial" | "slot_grid" | "path";
-
-export function resolveTok(
-  val: string | number | undefined,
-  tokens: Record<string, string | number>,
-  fallback = "",
-): string {
-  if (val === undefined || val === null) return fallback;
-  if (typeof val === "number") return `${val}px`;
-  if (val.startsWith("$")) {
-    const resolved = tokens[val.slice(1)];
-    if (typeof resolved === "number") return `${resolved}px`;
-    return resolved !== undefined ? String(resolved) : fallback;
-  }
-  return val;
-}
-
-export function padToCss(p: number | [number, number, number, number] | undefined): string | undefined {
-  if (p === undefined) return undefined;
-  if (typeof p === "number") return `${p}px`;
-  if (Array.isArray(p) && p.length === 4) return `${p[0]}px ${p[1]}px ${p[2]}px ${p[3]}px`;
-  return undefined;
-}
-
-export function flexAlign(v?: string): string | undefined {
-  if (v === "start") return "flex-start";
-  if (v === "end") return "flex-end";
-  if (v === "center") return "center";
-  if (v === "stretch") return "stretch";
-  return undefined;
-}
-
-export function flexJustify(v?: string): string | undefined {
-  if (v === "start") return "flex-start";
-  if (v === "end") return "flex-end";
-  if (v === "center") return "center";
-  if (v === "between") return "space-between";
-  return undefined;
-}
-
-export function findNodeInTree(node: UiNode, id: string): UiNode | null {
-  if (node.id === id) return node;
-  for (const ch of node.children ?? []) {
-    const found = findNodeInTree(ch, id);
-    if (found) return found;
-  }
-  return null;
-}
-
-export function countTreeNodes(node: UiNode): number {
-  let total = 1;
-  for (const ch of node.children ?? []) total += countTreeNodes(ch);
-  return total;
-}
-
-export function radialSectorPath(cx: number, cy: number, rIn: number, rOut: number, a0: number, a1: number): string {
-  const x1 = cx + rOut * Math.cos(a0);
-  const y1 = cy + rOut * Math.sin(a0);
-  const x2 = cx + rOut * Math.cos(a1);
-  const y2 = cy + rOut * Math.sin(a1);
-  const x3 = cx + rIn * Math.cos(a1);
-  const y3 = cy + rIn * Math.sin(a1);
-  const x4 = cx + rIn * Math.cos(a0);
-  const y4 = cy + rIn * Math.sin(a0);
-  const large = a1 - a0 > Math.PI ? 1 : 0;
-  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut.toFixed(2)} ${rOut.toFixed(2)} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rIn.toFixed(2)} ${rIn.toFixed(2)} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
-}
-
-/* The values below are the user's game UI (artboard content), not app chrome: they keep their own colours in
-   both themes, like the environment swatches. */
-export function rarityStroke(rarity: string | undefined, fallback: string): string {
-  if (rarity === "legendary") return "#f59e0b";
-  if (rarity === "epic") return "#a855f7";
-  if (rarity === "rare") return "#38bdf8";
-  return fallback;
-}
-
-export const ARTBOARD_BACKDROPS: Record<string, CSSProperties> = {
-  factory: {
-    background:
-      "radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.16), transparent 46%), " +
-      "radial-gradient(circle at 78% 74%, rgba(245, 158, 11, 0.14), transparent 52%), " +
-      "linear-gradient(145deg, #1b222c 0%, #0e131b 52%, #191716 100%)",
-  },
-  dark_scene: {
-    background:
-      "radial-gradient(circle at 50% 30%, rgba(99, 102, 241, 0.15), transparent 55%), linear-gradient(180deg, #121824 0%, #090c12 100%)",
-  },
-  void: { background: "#080a0f" },
-};
-
-export async function svgStringToPngDataUrl(svg: string, width: number, height: number): Promise<string> {
-  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = new Image();
-    img.decoding = "async";
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error("SVG rasterize failed"));
-      img.src = url;
+let loaded: Promise<UiFormat> | undefined;
+/** The format, null until it has arrived, or why it did not. */
+export function useUiFormat(): { format: UiFormat | null; error: string } {
+  const [state, setState] = useState<{ format: UiFormat | null; error: string }>({ format: null, error: "" });
+  useEffect(() => {
+    let live = true;
+    loaded ??= apiJson<UiFormat>("/ui/format").catch((error) => {
+      loaded = undefined;
+      throw error;
     });
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2D canvas unavailable");
-    ctx.drawImage(img, 0, 0, width, height);
-    return canvas.toDataURL("image/png");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+    loaded.then(
+      (format) => live && setState({ format, error: "" }),
+      (error) => live && setState({ format: null, error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return state;
 }
 
-export function downloadExport(exp: ExportResult) {
-  const blob = exp.archiveBase64
-    ? new Blob([Uint8Array.from(atob(exp.archiveBase64), (c) => c.charCodeAt(0))], { type: "application/zip" })
-    : new Blob([exp.content], { type: exp.mime || "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = exp.archiveBase64 ? exp.filename.replace(/\.[^.]+$/, ".zip") : exp.filename;
-  a.click();
-  URL.revokeObjectURL(url);
+/** Fields a node can have by its type and role, as the check has them. */
+export function fieldsOf(format: UiFormat, node: UiNode): UiFields {
+  const fields = { ...format.common, ...format.types[node.type], ...(node.role ? format.roles[node.role] : {}) };
+  for (const name of (node.role && format.closed[node.role]) || []) delete fields[name];
+  return fields;
 }
+
+export const countNodes = (node: UiNode): number => 1 + (node.children ?? []).reduce((sum, child) => sum + countNodes(child), 0);

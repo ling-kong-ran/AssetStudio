@@ -1,0 +1,104 @@
+{
+  "slug": "radial_wheel",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "战术武器 & 建造双轮盘",
+      "description": "6 扇区武器轮盘 + 8 扇区建造轮盘 + 顶部指南针与底部极简 HUD",
+      "tags": [
+        "HUD 交互"
+      ]
+    },
+    "de": {
+      "name": "Taktisches Waffen- & Baurad",
+      "description": "6-Sektoren-Waffenrad + 8-Sektoren-Baurad + Kompass oben und minimalistisches HUD unten",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "en": {
+      "name": "Tactical Weapon & Build Wheels",
+      "description": "6-sector weapon wheel + 8-sector build wheel + top compass and a minimal bottom HUD",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "es": {
+      "name": "Ruedas de armas tácticas y construcción",
+      "description": "Rueda de armas de 6 sectores + rueda de construcción de 8 sectores + brújula superior y HUD inferior minimalista",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "fr": {
+      "name": "Roues tactiques d'armes et de construction",
+      "description": "Roue d'armes à 6 secteurs + roue de construction à 8 secteurs + boussole en haut et HUD minimal en bas",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "it": {
+      "name": "Ruote tattiche armi e costruzione",
+      "description": "Ruota armi a 6 settori + ruota costruzione a 8 settori + bussola in alto e HUD minimale in basso",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "ja": {
+      "name": "タクティカル武器 & 建築デュアルホイール",
+      "description": "6分割武器ホイール + 8分割ビルドホイール + 上部コンパスと下部ミニマルHUD",
+      "tags": [
+        "HUD インタラクション"
+      ]
+    },
+    "ko": {
+      "name": "전술 무기 & 건설 듀얼 휠",
+      "description": "6섹터 무기 휠 + 8섹터 건설 휠 + 상단 나침반 및 하단 미니멀 HUD",
+      "tags": [
+        "HUD 인터랙션"
+      ]
+    },
+    "pl": {
+      "name": "Koła wyboru broni i budowania",
+      "description": "6-sektorowe koło broni + 8-sektorowe koło budowania + górny kompas i minimalistyczny dolny HUD",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "pt-BR": {
+      "name": "Rodas Táticas de Armas e Construção",
+      "description": "Roda de armas de 6 setores + roda de construção de 8 setores + bússola superior e HUD inferior minimalista",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "ru": {
+      "name": "Двойное колесо тактического оружия и строительства",
+      "description": "Колесо оружия (6 секторов) + колесо строительства (8 секторов) + компас сверху и минималистичный HUD снизу",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "tr": {
+      "name": "Taktik Silah ve İnşa Çarkları",
+      "description": "6 bölmeli silah çarkı + 8 bölmeli inşa çarkı + üst pusula ve minimal alt HUD",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "zh-TW": {
+      "name": "戰術武器 & 建造雙輪盤",
+      "description": "6 扇區武器輪盤 + 8 扇區建造輪盤 + 頂部指南針與底部極簡 HUD",
+      "tags": [
+        "HUD 互動"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "HUD 交互"
+    ],
+    "artboardCount": 1
+  }
+}

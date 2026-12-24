@@ -1,0 +1,104 @@
+{
+  "slug": "crafting_station",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "随身制作与配方台",
+      "description": "配方筛选列表 + 材料需求进度 + 数量步进与制作 CTA 按钮",
+      "tags": [
+        "核心界面"
+      ]
+    },
+    "de": {
+      "name": "Mobiles Crafting & Rezepte",
+      "description": "Filterbare Rezeptliste + Materialbedarfs-Fortschritt + Mengenschritte und Herstellen-Schaltfläche",
+      "tags": [
+        "Kernbildschirme"
+      ]
+    },
+    "en": {
+      "name": "Portable Crafting & Recipes",
+      "description": "Filterable recipe list + material requirement progress + quantity stepper and a craft button",
+      "tags": [
+        "Core screens"
+      ]
+    },
+    "es": {
+      "name": "Fabricación portátil y recetas",
+      "description": "Lista filtrable de recetas + progreso de materiales requeridos + selector de cantidad y botón de fabricar",
+      "tags": [
+        "Pantallas principales"
+      ]
+    },
+    "fr": {
+      "name": "Fabrication portable et recettes",
+      "description": "Liste de recettes filtrable + progression des matériaux + sélecteur de quantité et bouton de fabrication",
+      "tags": [
+        "Écrans principaux"
+      ]
+    },
+    "it": {
+      "name": "Creazione portatile e ricette",
+      "description": "Elenco ricette filtrabile + avanzamento materiali richiesti + selettore quantità e pulsante di creazione",
+      "tags": [
+        "Schermate principali"
+      ]
+    },
+    "ja": {
+      "name": "携帯クラフト・レシピ画面",
+      "description": "レシピ絞り込みリスト + 必要素材の進捗 + 数量ステッパーとクラフトボタン",
+      "tags": [
+        "コア画面"
+      ]
+    },
+    "ko": {
+      "name": "휴대용 제작 및 레시피",
+      "description": "레시피 필터 목록 + 필요 재료 진행률 + 수량 조절 및 제작 CTA 버튼",
+      "tags": [
+        "핵심 화면"
+      ]
+    },
+    "pl": {
+      "name": "Przenośne wytwarzanie i receptury",
+      "description": "Filtrowana lista receptur + postęp wymaganych materiałów + licznik ilości i przycisk wytwarzania",
+      "tags": [
+        "Ekrany główne"
+      ]
+    },
+    "pt-BR": {
+      "name": "Criação portátil e receitas",
+      "description": "Lista filtrável de receitas + progresso de materiais necessários + seletor de quantidade e botão de criar",
+      "tags": [
+        "Telas principais"
+      ]
+    },
+    "ru": {
+      "name": "Переносной крафт и рецепты",
+      "description": "Список рецептов с фильтром + прогресс по материалам + счётчик количества и кнопка создания",
+      "tags": [
+        "Основные экраны"
+      ]
+    },
+    "tr": {
+      "name": "Taşınabilir Üretim ve Tarifler",
+      "description": "Filtrelenebilir tarif listesi + malzeme gereksinim ilerlemesi + miktar artırıcı ve üretim CTA düğmesi",
+      "tags": [
+        "Temel ekranlar"
+      ]
+    },
+    "zh-TW": {
+      "name": "隨身製作與配方臺",
+      "description": "配方篩選列表 + 材料需求進度 + 數量步進與製作 CTA 按鈕",
+      "tags": [
+        "核心介面"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "核心界面"
+    ],
+    "artboardCount": 1
+  }
+}

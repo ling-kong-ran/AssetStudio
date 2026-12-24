@@ -1,0 +1,2253 @@
+{
+ "version": 2,
+ "name": "毛玻璃装备与 6×5 背包",
+ "gameTag": "",
+ "colors": {
+  "bg": "#0B111A",
+  "surface": "#111926E0",
+  "surfaceAlt": "#192436EB",
+  "glass": "#0E1622B8",
+  "border": "#94B8E62E",
+  "borderStrong": "#60A5FA73",
+  "accent": "#60A5FA",
+  "accentSoft": "#60A5FA2E",
+  "accentText": "#07111E",
+  "text": "#F1F5F9",
+  "textMuted": "#94A3B8",
+  "danger": "#F87171",
+  "success": "#4ADE80",
+  "warning": "#FBBF24",
+  "info": "#38BDF8"
+ },
+ "numbers": {
+  "radiusSm": 4,
+  "radiusMd": 8,
+  "radiusLg": 12
+ },
+ "fonts": {
+  "mono": {
+   "file": "97b211350005816b.ttf"
+  }
+ },
+ "textStyles": {
+  "text-12-700": {
+   "size": 12,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "text-12-500": {
+   "size": 12,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "mono-11-600": {
+   "font": "mono",
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "text-13-700": {
+   "size": 13,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-11-500": {
+   "font": "mono",
+   "size": 11,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-10_5-600": {
+   "size": 10.5,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-10_5-700": {
+   "font": "mono",
+   "size": 10.5,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "text-10-600": {
+   "size": 10,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "text-10-500": {
+   "size": 10,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-14-800": {
+   "size": 14,
+   "weight": 800,
+   "lineHeight": 1.35
+  },
+  "text-11-600": {
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-11-700": {
+   "font": "mono",
+   "size": 11,
+   "weight": 700,
+   "lineHeight": 1.35
+  }
+ },
+ "texts": {},
+ "components": [
+  {
+   "id": "inv_equip_slots-slot",
+   "name": "护甲装备槽",
+   "root": {
+    "id": "slot",
+    "type": "control",
+    "role": "toggle",
+    "width": 66,
+    "height": 66,
+    "layout": "stack",
+    "fill": "$surfaceAlt",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": 5,
+    "ink": "$text",
+    "states": {
+     "selected": {
+      "fill": "$accentSoft",
+      "stroke": {
+       "color": "$accent",
+       "width": 1.5
+      },
+      "ink": "$accent",
+      "parts": {
+       "label": {
+        "ink": "$accent"
+       }
+      }
+     },
+     "focused": {
+      "stroke": {
+       "color": "$text",
+       "width": 2
+      }
+     }
+    },
+    "children": [
+     {
+      "id": "content",
+      "type": "box",
+      "width": "hug",
+      "height": "hug",
+      "layout": "column",
+      "align": "center",
+      "gap": 3,
+      "place": {
+       "x": "center",
+       "y": "center"
+      },
+      "children": [
+       {
+        "id": "icon",
+        "type": "vector",
+        "width": 22,
+        "height": 22,
+        "icon": "rifle",
+        "hidden": true
+       },
+       {
+        "id": "label",
+        "type": "text",
+        "width": "hug",
+        "height": "hug",
+        "text": "",
+        "style": "text-10_5-600",
+        "color": "$textMuted",
+        "hidden": true
+       }
+      ]
+     },
+     {
+      "id": "quantity",
+      "type": "text",
+      "width": "hug",
+      "height": "hug",
+      "text": "",
+      "style": "mono-10_5-700",
+      "color": "$accent",
+      "hidden": true,
+      "place": {
+       "x": "end",
+       "dx": -4,
+       "dy": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "inv_bag_grid-slot",
+   "name": "6×5 随身背包网格",
+   "root": {
+    "id": "slot",
+    "type": "control",
+    "role": "toggle",
+    "group": "inv_bag_grid",
+    "width": 61,
+    "height": 61,
+    "layout": "stack",
+    "fill": "$surfaceAlt",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": 5,
+    "ink": "$text",
+    "states": {
+     "selected": {
+      "fill": "$accentSoft",
+      "stroke": {
+       "color": "$accent",
+       "width": 1.5
+      },
+      "ink": "$accent",
+      "parts": {
+       "label": {
+        "ink": "$accent"
+       }
+      }
+     },
+     "focused": {
+      "stroke": {
+       "color": "$text",
+       "width": 2
+      }
+     }
+    },
+    "children": [
+     {
+      "id": "content",
+      "type": "box",
+      "width": "hug",
+      "height": "hug",
+      "layout": "column",
+      "align": "center",
+      "gap": 3,
+      "place": {
+       "x": "center",
+       "y": "center"
+      },
+      "children": [
+       {
+        "id": "icon",
+        "type": "vector",
+        "width": 22,
+        "height": 22,
+        "icon": "rifle",
+        "hidden": true
+       },
+       {
+        "id": "label",
+        "type": "text",
+        "width": "hug",
+        "height": "hug",
+        "text": "",
+        "style": "text-10_5-600",
+        "color": "$textMuted",
+        "hidden": true
+       }
+      ]
+     },
+     {
+      "id": "quantity",
+      "type": "text",
+      "width": "hug",
+      "height": "hug",
+      "text": "",
+      "style": "mono-10_5-700",
+      "color": "$accent",
+      "hidden": true,
+      "place": {
+       "x": "end",
+       "dx": -4,
+       "dy": 3
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "artboards": [
+  {
+   "id": "ab_inventory",
+   "name": "01 · 物品栏与毛玻璃装备",
+   "x": 0,
+   "y": 0,
+   "width": 960,
+   "height": 540,
+   "backdrop": {
+    "type": "linear",
+    "angle": 55,
+    "stops": [
+     [
+      0,
+      "#1B222C"
+     ],
+     [
+      0.52,
+      "#0E131B"
+     ],
+     [
+      1,
+      "#191716"
+     ]
+    ]
+   },
+   "root": {
+    "id": "inv_root",
+    "type": "box",
+    "name": "物品栏画板",
+    "width": "fill",
+    "height": "fill",
+    "layout": "column",
+    "gap": 12,
+    "padding": 18,
+    "blur": 14,
+    "fill": "$glass",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": "$radiusLg",
+    "children": [
+     {
+      "id": "inv_topbar",
+      "type": "box",
+      "name": "顶部主导航栏",
+      "width": "fill",
+      "height": 46,
+      "layout": "row",
+      "align": "center",
+      "justify": "between",
+      "padding": [
+       18,
+       0,
+       18,
+       0
+      ],
+      "fill": "$surface",
+      "stroke": {
+       "color": "$border",
+       "width": 1
+      },
+      "radius": "$radiusMd",
+      "children": [
+       {
+        "id": "inv_nav_group",
+        "type": "box",
+        "name": "标签组",
+        "width": "hug",
+        "height": "hug",
+        "layout": "row",
+        "gap": 8,
+        "align": "center",
+        "children": [
+         {
+          "id": "inv_tab_0",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 物品栏",
+          "group": "inv_tabs",
+          "on": true,
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_0_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_0_lbl",
+            "type": "text",
+            "name": "物品栏",
+            "width": "hug",
+            "height": "hug",
+            "text": "物品栏",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "inv_tab_1",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 属性与技能",
+          "group": "inv_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_1_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_1_lbl",
+            "type": "text",
+            "name": "属性与技能",
+            "width": "hug",
+            "height": "hug",
+            "text": "属性与技能",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "inv_tab_2",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 制作",
+          "group": "inv_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_2_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_2_lbl",
+            "type": "text",
+            "name": "制作",
+            "width": "hug",
+            "height": "hug",
+            "text": "制作",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "inv_tab_3",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 蓝图",
+          "group": "inv_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_3_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_3_lbl",
+            "type": "text",
+            "name": "蓝图",
+            "width": "hug",
+            "height": "hug",
+            "text": "蓝图",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "inv_tab_4",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 日志",
+          "group": "inv_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_4_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_4_lbl",
+            "type": "text",
+            "name": "日志",
+            "width": "hug",
+            "height": "hug",
+            "text": "日志",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "inv_tab_5",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 设置",
+          "group": "inv_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "inv_tab_5_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "inv_tab_5_lbl",
+            "type": "text",
+            "name": "设置",
+            "width": "hug",
+            "height": "hug",
+            "text": "设置",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "inv_nav_esc",
+        "type": "text",
+        "name": "退出提示",
+        "width": "hug",
+        "height": "hug",
+        "text": "ESC 关闭",
+        "style": "mono-11-600",
+        "color": "$textMuted"
+       }
+      ]
+     },
+     {
+      "id": "inv_body",
+      "type": "box",
+      "name": "主工作区",
+      "width": "fill",
+      "height": "fill",
+      "layout": "row",
+      "gap": 14,
+      "children": [
+       {
+        "id": "inv_left",
+        "type": "box",
+        "name": "左侧装备与快捷轮盘",
+        "width": 440,
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "padding": 14,
+        "fill": "$surface",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "inv_left_head",
+          "type": "box",
+          "name": "装备标题栏",
+          "width": "fill",
+          "height": "hug",
+          "layout": "row",
+          "align": "center",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_left_title",
+            "type": "text",
+            "name": "装备标题",
+            "width": "hug",
+            "height": "hug",
+            "text": "个人装备 · LOADOUT",
+            "style": "text-13-700",
+            "color": "$text"
+           },
+           {
+            "id": "inv_left_badge",
+            "type": "text",
+            "name": "护甲值",
+            "width": "hug",
+            "height": "hug",
+            "text": "护甲 68 · 抗辐射 42%",
+            "style": "mono-11-500",
+            "color": "$accent"
+           }
+          ]
+         },
+         {
+          "id": "inv_equip_split",
+          "type": "box",
+          "name": "装备槽与快捷轮盘",
+          "width": "fill",
+          "height": "fill",
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_equip_slots",
+            "type": "repeat",
+            "name": "护甲装备槽",
+            "width": "hug",
+            "height": "hug",
+            "component": "inv_equip_slots-slot",
+            "layout": "grid",
+            "columns": 2,
+            "gap": 8,
+            "items": [
+             {
+              "icon": {
+               "icon": "helmet",
+               "hidden": null
+              },
+              "label": {
+               "text": "战术头盔",
+               "hidden": null
+              },
+              "slot": {
+               "on": true
+              }
+             },
+             {
+              "icon": {
+               "icon": "optic",
+               "hidden": null
+              },
+              "label": {
+               "text": "夜视仪",
+               "hidden": null
+              }
+             },
+             {
+              "icon": {
+               "icon": "armor",
+               "hidden": null
+              },
+              "label": {
+               "text": "防弹衣",
+               "hidden": null
+              },
+              "slot": {
+               "on": true
+              }
+             },
+             {
+              "icon": {
+               "icon": "backpack",
+               "hidden": null
+              },
+              "label": {
+               "text": "战术背包",
+               "hidden": null
+              }
+             },
+             {
+              "icon": {
+               "icon": "rifle",
+               "hidden": null
+              },
+              "label": {
+               "text": "主武器",
+               "hidden": null
+              },
+              "slot": {
+               "stroke": {
+                "color": "#A855F7",
+                "width": 1
+               }
+              }
+             },
+             {
+              "icon": {
+               "icon": "pistol",
+               "hidden": null
+              },
+              "label": {
+               "text": "副武器",
+               "hidden": null
+              }
+             }
+            ]
+           },
+           {
+            "id": "inv_quick_wheel",
+            "type": "box",
+            "name": "已装备快捷轮盘",
+            "width": 244,
+            "height": 244,
+            "layout": "stack",
+            "children": [
+             {
+              "id": "inv_quick_wheel-0",
+              "type": "control",
+              "role": "toggle",
+              "name": "步枪",
+              "group": "inv_quick_wheel",
+              "on": true,
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 96.5,
+               "dy": 20.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-0-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-0-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-0-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-0-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-0-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-0-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -96.5,
+                 "dy": -20.5
+                },
+                "id": "inv_quick_wheel-0-fill",
+                "paths": [
+                 {
+                  "d": "M 69.88 27.41 A 108 108 0 0 1 174.12 27.41 L 143.23 83.46 A 44 44 0 0 0 100.77 83.46 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -96.5,
+                 "dy": -20.5
+                },
+                "id": "inv_quick_wheel-0-line",
+                "paths": [
+                 {
+                  "d": "M 69.88 27.41 A 108 108 0 0 1 174.12 27.41 L 143.23 83.46 A 44 44 0 0 0 100.77 83.46 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-0-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-0-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "rifle",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-0-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "步枪",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-0-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "1",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-1",
+              "type": "control",
+              "role": "toggle",
+              "name": "手枪",
+              "group": "inv_quick_wheel",
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 162.318,
+               "dy": 58.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-1-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-1-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-1-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-1-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-1-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-1-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -162.318,
+                 "dy": -58.5
+                },
+                "id": "inv_quick_wheel-1-fill",
+                "paths": [
+                 {
+                  "d": "M 177.86 29.57 A 108 108 0 0 1 229.98 119.84 L 165.99 121.12 A 44 44 0 0 0 144.76 84.34 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -162.318,
+                 "dy": -58.5
+                },
+                "id": "inv_quick_wheel-1-line",
+                "paths": [
+                 {
+                  "d": "M 177.86 29.57 A 108 108 0 0 1 229.98 119.84 L 165.99 121.12 A 44 44 0 0 0 144.76 84.34 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-1-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-1-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "pistol",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-1-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "手枪",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-1-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "2",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-2",
+              "type": "control",
+              "role": "toggle",
+              "name": "近战",
+              "group": "inv_quick_wheel",
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 162.318,
+               "dy": 134.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-2-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-2-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-2-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-2-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-2-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-2-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -162.318,
+                 "dy": -134.5
+                },
+                "id": "inv_quick_wheel-2-fill",
+                "paths": [
+                 {
+                  "d": "M 229.98 124.16 A 108 108 0 0 1 177.86 214.43 L 144.76 159.66 A 44 44 0 0 0 165.99 122.88 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -162.318,
+                 "dy": -134.5
+                },
+                "id": "inv_quick_wheel-2-line",
+                "paths": [
+                 {
+                  "d": "M 229.98 124.16 A 108 108 0 0 1 177.86 214.43 L 144.76 159.66 A 44 44 0 0 0 165.99 122.88 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-2-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-2-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "melee",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-2-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "近战",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-2-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "3",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-3",
+              "type": "control",
+              "role": "toggle",
+              "name": "手雷",
+              "group": "inv_quick_wheel",
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 96.5,
+               "dy": 172.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-3-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-3-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-3-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-3-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-3-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-3-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -96.5,
+                 "dy": -172.5
+                },
+                "id": "inv_quick_wheel-3-fill",
+                "paths": [
+                 {
+                  "d": "M 174.12 216.59 A 108 108 0 0 1 69.88 216.59 L 100.77 160.54 A 44 44 0 0 0 143.23 160.54 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -96.5,
+                 "dy": -172.5
+                },
+                "id": "inv_quick_wheel-3-line",
+                "paths": [
+                 {
+                  "d": "M 174.12 216.59 A 108 108 0 0 1 69.88 216.59 L 100.77 160.54 A 44 44 0 0 0 143.23 160.54 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-3-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-3-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "grenade",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-3-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "手雷",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-3-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "4",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-4",
+              "type": "control",
+              "role": "toggle",
+              "name": "医疗包",
+              "group": "inv_quick_wheel",
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 30.682,
+               "dy": 134.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-4-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-4-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-4-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-4-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-4-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-4-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -30.682,
+                 "dy": -134.5
+                },
+                "id": "inv_quick_wheel-4-fill",
+                "paths": [
+                 {
+                  "d": "M 66.14 214.43 A 108 108 0 0 1 14.02 124.16 L 78.01 122.88 A 44 44 0 0 0 99.24 159.66 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -30.682,
+                 "dy": -134.5
+                },
+                "id": "inv_quick_wheel-4-line",
+                "paths": [
+                 {
+                  "d": "M 66.14 214.43 A 108 108 0 0 1 14.02 124.16 L 78.01 122.88 A 44 44 0 0 0 99.24 159.66 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-4-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-4-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "medkit",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-4-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "医疗包",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-4-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "5",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-5",
+              "type": "control",
+              "role": "toggle",
+              "name": "绷带",
+              "group": "inv_quick_wheel",
+              "width": 51,
+              "height": 51,
+              "place": {
+               "dx": 30.682,
+               "dy": 58.5
+              },
+              "layout": "stack",
+              "states": {
+               "selected": {
+                "parts": {
+                 "inv_quick_wheel-5-fill": {
+                  "ink": "$accentSoft"
+                 },
+                 "inv_quick_wheel-5-line": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-5-icon": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-5-label": {
+                  "ink": "$accent"
+                 },
+                 "inv_quick_wheel-5-badge": {
+                  "ink": "$accent"
+                 }
+                }
+               },
+               "focused": {
+                "parts": {
+                 "inv_quick_wheel-5-line": {
+                  "ink": "$text"
+                 }
+                }
+               }
+              },
+              "children": [
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -30.682,
+                 "dy": -58.5
+                },
+                "id": "inv_quick_wheel-5-fill",
+                "paths": [
+                 {
+                  "d": "M 14.02 119.84 A 108 108 0 0 1 66.14 29.57 L 99.24 84.34 A 44 44 0 0 0 78.01 121.12 Z"
+                 }
+                ],
+                "ink": "$surfaceAlt"
+               },
+               {
+                "type": "vector",
+                "width": 244,
+                "height": 244,
+                "view": [
+                 244,
+                 244
+                ],
+                "place": {
+                 "dx": -30.682,
+                 "dy": -58.5
+                },
+                "id": "inv_quick_wheel-5-line",
+                "paths": [
+                 {
+                  "d": "M 14.02 119.84 A 108 108 0 0 1 66.14 29.57 L 99.24 84.34 A 44 44 0 0 0 78.01 121.12 Z",
+                  "stroke": {
+                   "width": 1
+                  }
+                 }
+                ],
+                "ink": "$borderStrong"
+               },
+               {
+                "id": "inv_quick_wheel-5-words",
+                "type": "box",
+                "width": "hug",
+                "height": "hug",
+                "layout": "column",
+                "align": "center",
+                "gap": 1,
+                "place": {
+                 "x": "center",
+                 "y": "center"
+                },
+                "children": [
+                 {
+                  "id": "inv_quick_wheel-5-icon",
+                  "type": "vector",
+                  "width": 20,
+                  "height": 20,
+                  "icon": "bandage",
+                  "ink": "$text"
+                 },
+                 {
+                  "id": "inv_quick_wheel-5-label",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "绷带",
+                  "style": "text-10-600",
+                  "color": "$textMuted"
+                 },
+                 {
+                  "id": "inv_quick_wheel-5-badge",
+                  "type": "text",
+                  "width": "hug",
+                  "height": "hug",
+                  "text": "6",
+                  "style": "text-10-500",
+                  "color": "$textMuted"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "id": "inv_quick_wheel-centre",
+              "type": "box",
+              "width": 80,
+              "height": 80,
+              "radius": 40,
+              "fill": "$surfaceAlt",
+              "stroke": {
+               "color": "$borderStrong",
+               "width": 1
+              },
+              "place": {
+               "x": "center",
+               "y": "center"
+              },
+              "layout": "column",
+              "align": "center",
+              "justify": "center",
+              "children": [
+               {
+                "id": "inv_quick_wheel-centerTitle",
+                "type": "text",
+                "width": "hug",
+                "height": "hug",
+                "text": "TR15",
+                "style": "text-14-800",
+                "color": "$text"
+               },
+               {
+                "id": "inv_quick_wheel-centerSubtitle",
+                "type": "text",
+                "width": "hug",
+                "height": "hug",
+                "text": "5.56mm · 30发",
+                "style": "text-10-600",
+                "color": "$accent"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "inv_right",
+        "type": "box",
+        "name": "右侧随身物资背包",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 10,
+        "padding": 14,
+        "fill": "$surface",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "inv_right_head",
+          "type": "box",
+          "name": "背包标题与负重",
+          "width": "fill",
+          "height": "hug",
+          "layout": "row",
+          "align": "center",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_bag_title",
+            "type": "text",
+            "name": "随身物资",
+            "width": "hug",
+            "height": "hug",
+            "text": "随身物资 · BACKPACK",
+            "style": "text-13-700",
+            "color": "$text"
+           },
+           {
+            "id": "inv_bag_weight",
+            "type": "text",
+            "name": "负重读数",
+            "width": "hug",
+            "height": "hug",
+            "text": "40.6 / 50.0 kg  [整理]",
+            "style": "mono-11-500",
+            "color": "$warning"
+           }
+          ]
+         },
+         {
+          "id": "inv_bag_grid",
+          "type": "repeat",
+          "name": "6×5 随身背包网格",
+          "width": "hug",
+          "height": "hug",
+          "component": "inv_bag_grid-slot",
+          "layout": "grid",
+          "columns": 6,
+          "gap": 6,
+          "items": [
+           {
+            "icon": {
+             "icon": "rifle",
+             "hidden": null
+            },
+            "label": {
+             "text": "TR15",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×1",
+             "hidden": null
+            },
+            "slot": {
+             "on": true,
+             "stroke": {
+              "color": "#A855F7",
+              "width": 1
+             }
+            }
+           },
+           {
+            "icon": {
+             "icon": "ammo",
+             "hidden": null
+            },
+            "label": {
+             "text": "5.56弹",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×120",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "medkit",
+             "hidden": null
+            },
+            "label": {
+             "text": "急救箱",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×3",
+             "hidden": null
+            },
+            "slot": {
+             "stroke": {
+              "color": "#38BDF8",
+              "width": 1
+             }
+            }
+           },
+           {
+            "icon": {
+             "icon": "bandage",
+             "hidden": null
+            },
+            "label": {
+             "text": "绷带",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×8",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "grenade",
+             "hidden": null
+            },
+            "label": {
+             "text": "破片雷",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×4",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "pickaxe",
+             "hidden": null
+            },
+            "label": {
+             "text": "采矿镐",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×1",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "hammer",
+             "hidden": null
+            },
+            "label": {
+             "text": "建筑锤",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×1",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "lock",
+             "hidden": null
+            },
+            "label": {
+             "text": "密码锁",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×2",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "c4",
+             "hidden": null
+            },
+            "label": {
+             "text": "C4炸药",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×2",
+             "hidden": null
+            },
+            "slot": {
+             "stroke": {
+              "color": "#F59E0B",
+              "width": 1
+             }
+            }
+           },
+           {
+            "icon": {
+             "icon": "blueprint",
+             "hidden": null
+            },
+            "label": {
+             "text": "图纸",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×5",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "droplet",
+             "hidden": null
+            },
+            "label": {
+             "text": "净水",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×6",
+             "hidden": null
+            }
+           },
+           {
+            "icon": {
+             "icon": "bolt",
+             "hidden": null
+            },
+            "label": {
+             "text": "电池",
+             "hidden": null
+            },
+            "quantity": {
+             "text": "×4",
+             "hidden": null
+            }
+           },
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {},
+           {}
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "inv_vitals",
+      "type": "box",
+      "name": "底部五维生存状态条",
+      "width": "fill",
+      "height": 46,
+      "layout": "row",
+      "gap": 14,
+      "align": "center",
+      "padding": [
+       14,
+       8,
+       14,
+       8
+      ],
+      "fill": "$surface",
+      "stroke": {
+       "color": "$border",
+       "width": 1
+      },
+      "radius": "$radiusMd",
+      "children": [
+       {
+        "id": "inv_hp",
+        "type": "box",
+        "name": "生命",
+        "width": "fill",
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "children": [
+         {
+          "id": "inv_hp-words",
+          "type": "box",
+          "layout": "row",
+          "width": "fill",
+          "height": "hug",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_hp-label",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "生命",
+            "style": "text-11-600",
+            "color": "$textMuted"
+           },
+           {
+            "id": "inv_hp-value",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "92/100",
+            "style": "mono-11-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "inv_hp-bar",
+          "type": "control",
+          "role": "progress",
+          "width": "fill",
+          "height": 10,
+          "range": [
+           0,
+           100
+          ],
+          "value": 92,
+          "track": {
+           "fill": "#FFFFFF17",
+           "radius": 5
+          },
+          "bar": {
+           "fill": "$success",
+           "radius": 5
+          }
+         }
+        ]
+       },
+       {
+        "id": "inv_stam",
+        "type": "box",
+        "name": "体力",
+        "width": "fill",
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "children": [
+         {
+          "id": "inv_stam-words",
+          "type": "box",
+          "layout": "row",
+          "width": "fill",
+          "height": "hug",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_stam-label",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "体力",
+            "style": "text-11-600",
+            "color": "$textMuted"
+           },
+           {
+            "id": "inv_stam-value",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "78/100",
+            "style": "mono-11-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "inv_stam-bar",
+          "type": "control",
+          "role": "progress",
+          "width": "fill",
+          "height": 10,
+          "range": [
+           0,
+           100
+          ],
+          "value": 78,
+          "track": {
+           "fill": "#FFFFFF17",
+           "radius": 5
+          },
+          "bar": {
+           "fill": "$accent",
+           "radius": 5
+          }
+         }
+        ]
+       },
+       {
+        "id": "inv_thirst",
+        "type": "box",
+        "name": "口渴",
+        "width": "fill",
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "children": [
+         {
+          "id": "inv_thirst-words",
+          "type": "box",
+          "layout": "row",
+          "width": "fill",
+          "height": "hug",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_thirst-label",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "口渴",
+            "style": "text-11-600",
+            "color": "$textMuted"
+           },
+           {
+            "id": "inv_thirst-value",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "64/100",
+            "style": "mono-11-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "inv_thirst-bar",
+          "type": "control",
+          "role": "progress",
+          "width": "fill",
+          "height": 10,
+          "range": [
+           0,
+           100
+          ],
+          "value": 64,
+          "track": {
+           "fill": "#FFFFFF17",
+           "radius": 5
+          },
+          "bar": {
+           "fill": "$info",
+           "radius": 5
+          }
+         }
+        ]
+       },
+       {
+        "id": "inv_hunger",
+        "type": "box",
+        "name": "饥饿",
+        "width": "fill",
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "children": [
+         {
+          "id": "inv_hunger-words",
+          "type": "box",
+          "layout": "row",
+          "width": "fill",
+          "height": "hug",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_hunger-label",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "饥饿",
+            "style": "text-11-600",
+            "color": "$textMuted"
+           },
+           {
+            "id": "inv_hunger-value",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "55/100",
+            "style": "mono-11-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "inv_hunger-bar",
+          "type": "control",
+          "role": "progress",
+          "width": "fill",
+          "height": 10,
+          "range": [
+           0,
+           100
+          ],
+          "value": 55,
+          "track": {
+           "fill": "#FFFFFF17",
+           "radius": 5
+          },
+          "bar": {
+           "fill": "$warning",
+           "radius": 5
+          }
+         }
+        ]
+       },
+       {
+        "id": "inv_rad",
+        "type": "box",
+        "name": "辐射",
+        "width": "fill",
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "children": [
+         {
+          "id": "inv_rad-words",
+          "type": "box",
+          "layout": "row",
+          "width": "fill",
+          "height": "hug",
+          "justify": "between",
+          "children": [
+           {
+            "id": "inv_rad-label",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "辐射",
+            "style": "text-11-600",
+            "color": "$textMuted"
+           },
+           {
+            "id": "inv_rad-value",
+            "type": "text",
+            "width": "hug",
+            "height": "hug",
+            "text": "18/100",
+            "style": "mono-11-700",
+            "color": "$text"
+           }
+          ]
+         },
+         {
+          "id": "inv_rad-bar",
+          "type": "control",
+          "role": "progress",
+          "width": "fill",
+          "height": 10,
+          "range": [
+           0,
+           100
+          ],
+          "value": 18,
+          "track": {
+           "fill": "#FFFFFF17",
+           "radius": 5
+          },
+          "bar": {
+           "fill": "$danger",
+           "radius": 5
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "target": 30
+  }
+ ]
+}

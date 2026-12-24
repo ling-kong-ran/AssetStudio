@@ -1,0 +1,104 @@
+{
+  "slug": "tech_tree",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "5 列 × 4 层科技蓝图树",
+      "description": "生存 / 武器 / 农业 / 医疗 / 工具 5 分类 4 阶科技解锁矩阵",
+      "tags": [
+        "成长系统"
+      ]
+    },
+    "de": {
+      "name": "5 × 4 Tech-Blaupausenbaum",
+      "description": "Technologie-Freischaltmatrix in 5 Zweigen (Überleben / Waffen / Landwirtschaft / Medizin / Werkzeuge) und 4 Stufen",
+      "tags": [
+        "Fortschrittssystem"
+      ]
+    },
+    "en": {
+      "name": "5 × 4 Tech Blueprint Tree",
+      "description": "Tech unlock matrix in 5 branches (survival, weapons, farming, medical, tools) and 4 tiers",
+      "tags": [
+        "Progression"
+      ]
+    },
+    "es": {
+      "name": "Árbol de planos tecnológicos 5 × 4",
+      "description": "Matriz de desbloqueo tecnológico en 5 ramas (supervivencia, armas, agricultura, medicina, herramientas) y 4 niveles",
+      "tags": [
+        "Progresión"
+      ]
+    },
+    "fr": {
+      "name": "Arbre technologique 5 × 4",
+      "description": "Matrice de déblocage technologique à 5 branches (survie, armes, agriculture, médical, outils) et 4 paliers",
+      "tags": [
+        "Progression"
+      ]
+    },
+    "it": {
+      "name": "Albero tecnologico blueprint 5 × 4",
+      "description": "Matrice di sblocco tecnologico in 5 rami (sopravvivenza, armi, agricoltura, medicina, strumenti) e 4 livelli",
+      "tags": [
+        "Progressione"
+      ]
+    },
+    "ja": {
+      "name": "5列 × 4層 テックブループリントツリー",
+      "description": "サバイバル / 武器 / 農業 / 医療 / ツールの5カテゴリ・4段階テック解放マトリクス",
+      "tags": [
+        "成長システム"
+      ]
+    },
+    "ko": {
+      "name": "5 × 4 테크 블루프린트 트리",
+      "description": "생존 / 무기 / 농업 / 의료 / 도구 5개 분류 4단계 기술 해금 매트릭스",
+      "tags": [
+        "성장 시스템"
+      ]
+    },
+    "pl": {
+      "name": "Drzewo schematów technologicznych 5 × 4",
+      "description": "Matryca odblokowywania technologii: 5 kategorii (przetrwanie / broń / rolnictwo / medycyna / narzędzia) i 4 poziomy",
+      "tags": [
+        "Progresja"
+      ]
+    },
+    "pt-BR": {
+      "name": "Árvore de projetos tecnológicos 5 × 4",
+      "description": "Matriz de desbloqueio tecnológico em 5 ramos (sobrevivência, armas, agricultura, medicina, ferramentas) e 4 níveis",
+      "tags": [
+        "Progressão"
+      ]
+    },
+    "ru": {
+      "name": "Дерево технологий 5 × 4",
+      "description": "Матрица открытия технологий: 5 веток (выживание / оружие / фермерство / медицина / инструменты) и 4 уровня",
+      "tags": [
+        "Прогрессия"
+      ]
+    },
+    "tr": {
+      "name": "5 × 4 Teknoloji Taslak Ağacı",
+      "description": "5 dalda (hayatta kalma, silah, tarım, tıp, aletler) 4 kademeli teknoloji açma matrisi",
+      "tags": [
+        "İlerleme"
+      ]
+    },
+    "zh-TW": {
+      "name": "5 列 × 4 層科技藍圖樹",
+      "description": "生存 / 武器 / 農業 / 醫療 / 工具 5 分類 4 階科技解鎖矩陣",
+      "tags": [
+        "成長系統"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "成长系统"
+    ],
+    "artboardCount": 1
+  }
+}

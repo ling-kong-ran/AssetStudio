@@ -1,0 +1,686 @@
+{
+ "version": 2,
+ "name": "第一人称极简战斗 HUD",
+ "gameTag": "",
+ "colors": {
+  "bg": "#0C1016",
+  "surface": "#121822DB",
+  "surfaceAlt": "#1A2230EB",
+  "glass": "#0F151EBD",
+  "border": "#BACCE429",
+  "borderStrong": "#DAE4F257",
+  "accent": "#E8DFC8",
+  "accentSoft": "#E8DFC829",
+  "accentText": "#11161F",
+  "text": "#ECF1F8",
+  "textMuted": "#8B98AB",
+  "danger": "#E05252",
+  "success": "#58C88A",
+  "warning": "#E6A94C",
+  "info": "#5EB2E8"
+ },
+ "numbers": {
+  "radiusSm": 4,
+  "radiusMd": 8,
+  "radiusLg": 12
+ },
+ "fonts": {
+  "mono": {
+   "file": "97b211350005816b.ttf"
+  }
+ },
+ "textStyles": {
+  "text-11-700": {
+   "size": 11,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "text-11-500": {
+   "size": 11,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "mono-10-500": {
+   "font": "mono",
+   "size": 10,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "mono-12-700": {
+   "font": "mono",
+   "size": 12,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-11-500": {
+   "font": "mono",
+   "size": 11,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-11-600": {
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-11-700": {
+   "font": "mono",
+   "size": 11,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "text-10_5-600": {
+   "size": 10.5,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-10_5-700": {
+   "font": "mono",
+   "size": 10.5,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-22-800": {
+   "font": "mono",
+   "size": 22,
+   "weight": 800,
+   "lineHeight": 1.35
+  },
+  "text-10-500": {
+   "size": 10,
+   "weight": 500,
+   "lineHeight": 1.35
+  }
+ },
+ "texts": {},
+ "components": [
+  {
+   "id": "hud_hotbar-slot",
+   "name": "5 格快捷栏",
+   "root": {
+    "id": "slot",
+    "type": "control",
+    "role": "toggle",
+    "group": "hud_hotbar",
+    "width": 56,
+    "height": 56,
+    "layout": "stack",
+    "fill": "$surfaceAlt",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": 5,
+    "ink": "$text",
+    "states": {
+     "selected": {
+      "fill": "$accentSoft",
+      "stroke": {
+       "color": "$accent",
+       "width": 1.5
+      },
+      "ink": "$accent",
+      "parts": {
+       "label": {
+        "ink": "$accent"
+       }
+      }
+     },
+     "focused": {
+      "stroke": {
+       "color": "$text",
+       "width": 2
+      }
+     }
+    },
+    "children": [
+     {
+      "id": "content",
+      "type": "box",
+      "width": "hug",
+      "height": "hug",
+      "layout": "column",
+      "align": "center",
+      "gap": 3,
+      "place": {
+       "x": "center",
+       "y": "center"
+      },
+      "children": [
+       {
+        "id": "icon",
+        "type": "vector",
+        "width": 22,
+        "height": 22,
+        "icon": "rifle",
+        "hidden": true
+       },
+       {
+        "id": "label",
+        "type": "text",
+        "width": "hug",
+        "height": "hug",
+        "text": "",
+        "style": "text-10_5-600",
+        "color": "$textMuted",
+        "hidden": true
+       }
+      ]
+     },
+     {
+      "id": "quantity",
+      "type": "text",
+      "width": "hug",
+      "height": "hug",
+      "text": "",
+      "style": "mono-10_5-700",
+      "color": "$accent",
+      "hidden": true,
+      "place": {
+       "x": "end",
+       "dx": -4,
+       "dy": 3
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "artboards": [
+  {
+   "id": "ab_combat_hud",
+   "name": "04 · 实机极简战斗 HUD",
+   "x": 0,
+   "y": 0,
+   "width": 960,
+   "height": 540,
+   "backdrop": {
+    "type": "linear",
+    "angle": 55,
+    "stops": [
+     [
+      0,
+      "#1B222C"
+     ],
+     [
+      0.52,
+      "#0E131B"
+     ],
+     [
+      1,
+      "#191716"
+     ]
+    ]
+   },
+   "root": {
+    "id": "hud_root",
+    "type": "box",
+    "name": "战斗 HUD 画板",
+    "width": "fill",
+    "height": "fill",
+    "layout": "column",
+    "justify": "between",
+    "padding": 22,
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": "$radiusLg",
+    "children": [
+     {
+      "id": "hud_top",
+      "type": "box",
+      "name": "顶部指南针与任务",
+      "width": "fill",
+      "height": "hug",
+      "layout": "row",
+      "align": "start",
+      "justify": "between",
+      "children": [
+       {
+        "id": "hud_quest",
+        "type": "box",
+        "name": "任务追踪卡",
+        "width": 220,
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "padding": [
+         12,
+         10,
+         12,
+         10
+        ],
+        "blur": 10,
+        "fill": "$glass",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "hud_q_tag",
+          "type": "text",
+          "name": "任务类型",
+          "width": "hug",
+          "height": "hug",
+          "text": "◆ 主线目标 · 沿海补给",
+          "style": "text-11-700",
+          "color": "$accent"
+         },
+         {
+          "id": "hud_q_desc",
+          "type": "text",
+          "name": "任务说明",
+          "width": "hug",
+          "height": "hug",
+          "text": "前往废弃码头搜寻净水滤芯 (1/3)",
+          "style": "text-11-500",
+          "color": "$text"
+         }
+        ]
+       },
+       {
+        "id": "hud_compass",
+        "type": "box",
+        "name": "方位罗盘",
+        "width": 320,
+        "height": 30,
+        "layout": "row",
+        "align": "center",
+        "justify": "between",
+        "padding": [
+         16,
+         0,
+         16,
+         0
+        ],
+        "blur": 10,
+        "fill": "$glass",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusSm",
+        "children": [
+         {
+          "id": "hud_cw",
+          "type": "text",
+          "name": "W",
+          "width": "hug",
+          "height": "hug",
+          "text": "W · 270",
+          "style": "mono-10-500",
+          "color": "$textMuted"
+         },
+         {
+          "id": "hud_cn",
+          "type": "text",
+          "name": "NW",
+          "width": "hug",
+          "height": "hug",
+          "text": "▼ NW · 312°",
+          "style": "mono-12-700",
+          "color": "$accent"
+         },
+         {
+          "id": "hud_ce",
+          "type": "text",
+          "name": "N",
+          "width": "hug",
+          "height": "hug",
+          "text": "N · 000",
+          "style": "mono-10-500",
+          "color": "$textMuted"
+         }
+        ]
+       },
+       {
+        "id": "hud_env_badge",
+        "type": "box",
+        "name": "环境告警",
+        "width": "hug",
+        "height": "hug",
+        "layout": "row",
+        "gap": 6,
+        "align": "center",
+        "padding": [
+         12,
+         6,
+         12,
+         6
+        ],
+        "blur": 10,
+        "fill": "$glass",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusSm",
+        "children": [
+         {
+          "id": "hud_rad_ico",
+          "type": "vector",
+          "name": "radiation",
+          "width": 14,
+          "height": 14,
+          "ink": "$warning",
+          "icon": "radiation"
+         },
+         {
+          "id": "hud_rad_txt",
+          "type": "text",
+          "name": "辐射值",
+          "width": "hug",
+          "height": "hug",
+          "text": "0.14 mSv/h",
+          "style": "mono-11-500",
+          "color": "$warning"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "hud_center_reticle",
+      "type": "box",
+      "name": "中心准星",
+      "width": "fill",
+      "height": "hug",
+      "layout": "row",
+      "align": "center",
+      "justify": "center",
+      "children": [
+       {
+        "id": "hud_crosshair",
+        "type": "vector",
+        "name": "准星",
+        "width": 28,
+        "height": 28,
+        "opacity": 0.78,
+        "ink": "$accent",
+        "icon": "crosshair"
+       }
+      ]
+     },
+     {
+      "id": "hud_bottom",
+      "type": "box",
+      "name": "底部战斗状态栏",
+      "width": "fill",
+      "height": "hug",
+      "layout": "row",
+      "gap": 16,
+      "align": "end",
+      "justify": "between",
+      "children": [
+       {
+        "id": "hud_vitals",
+        "type": "box",
+        "name": "左下生命体力卡",
+        "width": 230,
+        "height": "hug",
+        "layout": "column",
+        "gap": 8,
+        "padding": 12,
+        "blur": 10,
+        "fill": "$glass",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "hud_hp_bar",
+          "type": "box",
+          "name": "生命值",
+          "width": "fill",
+          "height": "hug",
+          "layout": "column",
+          "gap": 4,
+          "children": [
+           {
+            "id": "hud_hp_bar-words",
+            "type": "box",
+            "layout": "row",
+            "width": "fill",
+            "height": "hug",
+            "justify": "between",
+            "children": [
+             {
+              "id": "hud_hp_bar-label",
+              "type": "text",
+              "width": "hug",
+              "height": "hug",
+              "text": "生命",
+              "style": "text-11-600",
+              "color": "$textMuted"
+             },
+             {
+              "id": "hud_hp_bar-value",
+              "type": "text",
+              "width": "hug",
+              "height": "hug",
+              "text": "100/100",
+              "style": "mono-11-700",
+              "color": "$text"
+             }
+            ]
+           },
+           {
+            "id": "hud_hp_bar-bar",
+            "type": "control",
+            "role": "progress",
+            "width": "fill",
+            "height": 10,
+            "range": [
+             0,
+             100
+            ],
+            "value": 100,
+            "track": {
+             "fill": "#FFFFFF17",
+             "radius": 5
+            },
+            "bar": {
+             "fill": "$success",
+             "radius": 5
+            }
+           }
+          ]
+         },
+         {
+          "id": "hud_st_bar",
+          "type": "box",
+          "name": "体力值",
+          "width": "fill",
+          "height": "hug",
+          "layout": "column",
+          "gap": 4,
+          "children": [
+           {
+            "id": "hud_st_bar-words",
+            "type": "box",
+            "layout": "row",
+            "width": "fill",
+            "height": "hug",
+            "justify": "between",
+            "children": [
+             {
+              "id": "hud_st_bar-label",
+              "type": "text",
+              "width": "hug",
+              "height": "hug",
+              "text": "体力",
+              "style": "text-11-600",
+              "color": "$textMuted"
+             },
+             {
+              "id": "hud_st_bar-value",
+              "type": "text",
+              "width": "hug",
+              "height": "hug",
+              "text": "84/100",
+              "style": "mono-11-700",
+              "color": "$text"
+             }
+            ]
+           },
+           {
+            "id": "hud_st_bar-bar",
+            "type": "control",
+            "role": "progress",
+            "width": "fill",
+            "height": 8,
+            "range": [
+             0,
+             100
+            ],
+            "value": 84,
+            "track": {
+             "fill": "#FFFFFF17",
+             "radius": 4
+            },
+            "bar": {
+             "fill": "$accent",
+             "radius": 4
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "hud_hotbar",
+        "type": "repeat",
+        "name": "5 格快捷栏",
+        "width": "hug",
+        "height": "hug",
+        "component": "hud_hotbar-slot",
+        "layout": "grid",
+        "columns": 5,
+        "gap": 6,
+        "items": [
+         {
+          "icon": {
+           "icon": "rifle",
+           "hidden": null
+          },
+          "label": {
+           "text": "1",
+           "hidden": null
+          },
+          "slot": {
+           "on": true
+          }
+         },
+         {
+          "icon": {
+           "icon": "pistol",
+           "hidden": null
+          },
+          "label": {
+           "text": "2",
+           "hidden": null
+          }
+         },
+         {
+          "icon": {
+           "icon": "melee",
+           "hidden": null
+          },
+          "label": {
+           "text": "3",
+           "hidden": null
+          }
+         },
+         {
+          "icon": {
+           "icon": "medkit",
+           "hidden": null
+          },
+          "label": {
+           "text": "4",
+           "hidden": null
+          },
+          "quantity": {
+           "text": "×3",
+           "hidden": null
+          }
+         },
+         {
+          "icon": {
+           "icon": "grenade",
+           "hidden": null
+          },
+          "label": {
+           "text": "5",
+           "hidden": null
+          },
+          "quantity": {
+           "text": "×4",
+           "hidden": null
+          }
+         }
+        ]
+       },
+       {
+        "id": "hud_ammo_card",
+        "type": "box",
+        "name": "右下弹药与键位",
+        "width": 230,
+        "height": "hug",
+        "layout": "column",
+        "gap": 4,
+        "align": "end",
+        "padding": 12,
+        "blur": 10,
+        "fill": "$glass",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "hud_ammo_num",
+          "type": "text",
+          "name": "弹药",
+          "width": "hug",
+          "height": "hug",
+          "text": "08 / 12",
+          "style": "mono-22-800",
+          "color": "$text"
+         },
+         {
+          "id": "hud_ammo_wpn",
+          "type": "text",
+          "name": "武器模式",
+          "width": "hug",
+          "height": "hug",
+          "text": "TR15 · 全自动 · 5.56mm",
+          "style": "mono-10-500",
+          "color": "$accent"
+         },
+         {
+          "id": "hud_ammo_keys",
+          "type": "text",
+          "name": "快捷键",
+          "width": "hug",
+          "height": "hug",
+          "text": "Tab 轮盘 · B 建造 · C 背包",
+          "style": "text-10-500",
+          "color": "$textMuted"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "target": 30
+  }
+ ]
+}

@@ -1,0 +1,104 @@
+{
+  "slug": "apocalypse_suite",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "《末日生存》全套 4 联画板",
+      "description": "一次在无限画布平铺 4 张 16:9 矢量稿：装备背包 + 武器/建造双轮盘 + 5×4 科技树 + 极简战斗 HUD",
+      "tags": [
+        "完整系统"
+      ]
+    },
+    "de": {
+      "name": "Apokalypse-Survival: Komplettes 4-Artboard-Set",
+      "description": "Ordnet 4 16:9-Vektor-Artboards gleichzeitig auf der unendlichen Zeichenfläche an: Ausrüstung & Rucksack + Waffen-/Baurad + 5×4-Tech-Baum + minimalistisches Kampf-HUD",
+      "tags": [
+        "Komplettsystem"
+      ]
+    },
+    "en": {
+      "name": "Apocalypse Survival: Full 4-Artboard Suite",
+      "description": "Lays out four 16:9 vector artboards on the infinite canvas at once: equipment and backpack + weapon/build wheels + 5×4 tech tree + minimal combat HUD",
+      "tags": [
+        "Full system"
+      ]
+    },
+    "es": {
+      "name": "Supervivencia apocalíptica: conjunto de 4 mesas de trabajo",
+      "description": "Distribuye 4 mesas de trabajo vectoriales 16:9 a la vez en el lienzo infinito: equipo y mochila + ruedas de armas/construcción + árbol tecnológico 5×4 + HUD de combate minimalista",
+      "tags": [
+        "Sistema completo"
+      ]
+    },
+    "fr": {
+      "name": "Survie post-apocalyptique : suite complète de 4 plans de travail",
+      "description": "Dispose simultanément 4 plans de travail vectoriels 16:9 sur le canevas infini : équipement et sac à dos + roues d'armes/construction + arbre technologique 5×4 + HUD de combat minimal",
+      "tags": [
+        "Système complet"
+      ]
+    },
+    "it": {
+      "name": "Sopravvivenza apocalittica: suite completa da 4 tavole",
+      "description": "Dispone in una sola volta 4 tavole vettoriali 16:9 sulla tela infinita: equipaggiamento e zaino + doppia ruota armi/costruzione + albero tecnologico 5×4 + HUD di combattimento minimale",
+      "tags": [
+        "Sistema completo"
+      ]
+    },
+    "ja": {
+      "name": "『終末サバイバル』4連アートボード一式",
+      "description": "無限キャンバスに 16:9 ベクターアートボード4枚を一括配置：装備・インベントリ + 武器/ビルドデュアルホイール + 5×4 テックツリー + ミニマル戦闘HUD",
+      "tags": [
+        "フルシステム"
+      ]
+    },
+    "ko": {
+      "name": "아포칼립스 서바이벌 4면 아트보드 세트",
+      "description": "무한 캔버스에 16:9 벡터 아트보드 4장 일괄 배치: 장비·인벤토리 + 무기/건설 듀얼 휠 + 5×4 테크 트리 + 미니멀 전투 HUD",
+      "tags": [
+        "전체 시스템"
+      ]
+    },
+    "pl": {
+      "name": "Przetrwanie apokalipsy: pełny zestaw 4 obszarów roboczych",
+      "description": "Układa na nieskończonym płótnie cztery wektorowe obszary robocze 16:9 naraz: ekwipunek i plecak + koła broni/budowania + drzewo technologii 5×4 + minimalistyczny HUD bojowy",
+      "tags": [
+        "Pełny system"
+      ]
+    },
+    "pt-BR": {
+      "name": "Sobrevivência Pós-Apocalíptica: conjunto completo de 4 pranchetas",
+      "description": "Organiza quatro pranchetas vetoriais 16:9 de uma vez na tela infinita: equipamento e mochila + rodas de armas/construção + árvore tecnológica 5×4 + HUD de combate minimalista",
+      "tags": [
+        "Sistema completo"
+      ]
+    },
+    "ru": {
+      "name": "«Выживание в апокалипсисе»: комплект из 4 артбордов",
+      "description": "Раскладывает сразу 4 векторных артборда 16:9 на бесконечном холсте: снаряжение и рюкзак + колёса оружия/строительства + дерево технологий 5×4 + минималистичный боевой HUD",
+      "tags": [
+        "Полная система"
+      ]
+    },
+    "tr": {
+      "name": "Kıyamet Hayatta Kalma: 4'lü Tam Çalışma Yüzeyi Seti",
+      "description": "Sonsuz tuvale tek seferde 4 adet 16:9 vektör çalışma yüzeyi dizer: ekipman ve sırt çantası + silah/inşa çarkları + 5×4 teknoloji ağacı + minimal savaş HUD'ı",
+      "tags": [
+        "Tam sistem"
+      ]
+    },
+    "zh-TW": {
+      "name": "《末日生存》全套 4 聯畫板",
+      "description": "一次在無限畫布平鋪 4 張 16:9 向量稿：裝備揹包 + 武器/建造雙輪盤 + 5×4 科技樹 + 極簡戰鬥 HUD",
+      "tags": [
+        "完整系統"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "完整系统"
+    ],
+    "artboardCount": 4
+  }
+}

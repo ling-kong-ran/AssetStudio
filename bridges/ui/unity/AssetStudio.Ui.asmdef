@@ -1,0 +1,6 @@
+{
+    "name": "AssetStudio.Ui",
+    "rootNamespace": "AssetStudio.Ui",
+    "references": [],
+    "autoReferenced": true
+}

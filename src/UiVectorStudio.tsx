@@ -1,81 +1,92 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type MutableRefObject,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import {
-  Code2, Compass, Copy, Crosshair, Download, Edit3, Eye, FolderKanban, Frame, Layers, LayoutTemplate, Maximize2, Moon, Palette,
-  Plus, Shapes, SlidersHorizontal, Sun, Trash2, Type,
+  ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Component, Copy, Crosshair, Download, Edit3, Eye, FolderKanban, FolderOpen, Frame, Group, Languages, Layers, LayoutTemplate, ListChecks, Maximize2,
+  Moon, Palette, PenLine, Plus, Shapes, Sun, Trash2, Ungroup,
 } from "lucide-react";
 import { openContextMenu, type ContextMenuEntry } from "./ContextMenu";
 import { projectDraftKey, reportOpenItemProject } from "./projects";
 import { buildMoveToProjectEntry } from "./projectMenu";
-import { apiJson, post } from "./coreApi";
-import { formatPercent, tc, useT } from "./i18n";
-import { useUiDraft } from "./useUiDraft";
+import { apiBytes, apiJson, errorCode, errorPayload, post } from "./coreApi";
+import { formatPercent, useT } from "./i18n";
+import { useUiDraft, type About, type Refusal } from "./useUiDraft";
 import Rail, { type RailEntry } from "./shell/Rail";
-import { useSections } from "./shell/Plate";
+import { Select, useSections } from "./shell/Plate";
 import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
+import ArtboardContent from "./uivector/ArtboardContent";
+import CanvasOverlay from "./uivector/CanvasOverlay";
+import type { Parts } from "./uivector/UiContent";
+import { keyRenamed, translated } from "./uivector/edits";
+import { foundFrom, isControl, usable } from "./uivector/focus";
+import { loadFonts } from "./uivector/fonts";
+import { kindLabel, kindOf, placeLabel } from "./uivector/labels";
 import {
-  countTreeNodes, findNodeInTree, svgStringToPngDataUrl,
-  type EngineFormat, type ExportFormat, type ExportResult, type QuickNodeType, type UiArtboard, type UiDocument, type UiNode,
-  type UiProjectCard, type UiProjectMutationPayload, type UiStatePayload, type UiTemplateMeta, type UiThemeMeta,
+  countNodes, ENGINES, fieldsOf, useUiFormat, type UiArtboard, type UiDocument, type UiEngine, type UiExample, type UiExport, type UiExportFormat, type UiFile, type UiFinding, type UiOperation,
+  type UiProblem, type UiProjectCard, type UiReply, type UiState,
 } from "./uivector/model";
-import VectorNode, { type VectorNodeEnv } from "./uivector/VectorNode";
+import { backdropCss } from "./uivector/NodeView";
+import { emptyArtboard, holds, type PartKind } from "./uivector/parts";
+import { fileRoute, usePictures } from "./uivector/pictures";
+import { meant, pathTo, type Place, type Subject, type Wording } from "./uivector/places";
+import { findNode, walk } from "./uivector/tree";
+import { hasCopy, useActions } from "./uivector/useActions";
+import { nudged, rectOf, reveal, useCanvasEdit } from "./uivector/useCanvasEdit";
+import { useCanvasView } from "./uivector/useCanvasView";
+import { useSelection } from "./uivector/useSelection";
 import UiStage, { type ArtboardView } from "./uivector/UiStage";
 import UiInspector from "./uivector/UiInspector";
-import { ArtboardsDrawer, ComponentsDrawer, LayersDrawer, ProjectsDrawer, StylesDrawer, TemplatesDrawer } from "./uivector/UiDrawers";
+import { ArtboardsDrawer, ExamplesDrawer, NodeIcon, ProjectsDrawer, type NewProject } from "./uivector/UiDrawers";
+import { ComponentsDrawer } from "./uivector/UiComponents";
+import { FindingsDrawer, type Checked } from "./uivector/UiFindings";
+import { LayersDrawer } from "./uivector/UiLayers";
+import { StylesDrawer, type Attempt } from "./uivector/UiStyles";
+import { TextsDrawer } from "./uivector/UiTexts";
+import type { FieldContext } from "./uivector/UiFields";
+import DeliverDialog from "./uivector/DeliverDialog";
 import { ExportDialog, RenameDialog, type RenameState } from "./uivector/UiDialogs";
 import "./uivector/uivector.css";
 
-export type { UiArtboard, UiDocument, UiNode } from "./uivector/model";
-
 export interface UiVectorControlHandle {
   reload: () => Promise<void>;
-  capture: (artboardId?: string) => Promise<{
-    ok: boolean;
-    artboardId?: string;
-    width?: number;
-    height?: number;
-    dataUrl?: string;
-    error?: string;
-  }>;
 }
 
-type DrawerId = "projects" | "artboards" | "layers" | "components" | "templates" | "styles";
+const DRAWERS = ["projects", "artboards", "layers", "components", "styles", "texts", "findings", "examples"] as const;
+type DrawerId = (typeof DRAWERS)[number];
 const DRAWER_KEY = "asset-studio.uiv.drawer";
 const ENGINE_KEY = "asset-studio.uiv.engine";
+const NEW_PROJECT: NewProject = { name: "", gameTag: "", width: 1920, height: 1080 };
+/** What can be added from the context menus; the drawer has all parts. */
+const MENU_PARTS: PartKind[] = ["box", "text", "button"];
+/** Stands for the artboard itself where something is named by its id on the canvas. */
+const BOARD = "";
+const TABLES = ["colors", "numbers", "textStyles", "fonts", "texts"];
+/** A pause after the last change before everything is checked again. */
+const CHECK_AFTER = 1200;
+
+/** Whether keys belong to the text that is typed there. */
+function isTyping(target: HTMLElement): boolean {
+  if (target.isContentEditable || ["TEXTAREA", "SELECT"].includes(target.tagName)) return true;
+  return target instanceof HTMLInputElement && !["checkbox", "radio", "color", "range", "file", "button"].includes(target.type);
+}
 
 /* ============================================================================
    UI vector workshop · Darkroom (docs/design/darkroom/SPEC.md §3): a design tool in miniature. Rail and drawer for
-   kits, artboards, layers, components, templates and styles; the canvas is the stage with the document header and a
+   kits, artboards, layers, components, examples and styles; the canvas is the stage with the document header and a
    quiet tool strip; the docked inspector edits the selection. Primary action: 交付 (to the chosen engine).
    ============================================================================ */
-export default function UiVectorStudio({
-  onNotice,
-  onError,
-  controlRef,
-}: {
+export default function UiVectorStudio({ onNotice, onError, controlRef }: {
   onNotice?: (msg: string) => void;
   onError?: (msg: string) => void;
   controlRef?: MutableRefObject<UiVectorControlHandle | null>;
 }) {
+  const t = useT();
   const [drawer, setDrawerState] = useState<DrawerId | null>(() => {
     try {
       const saved = localStorage.getItem(DRAWER_KEY);
-      if (saved === "none") return null;
-      return saved === "projects" || saved === "artboards" || saved === "layers" || saved === "components" || saved === "templates" || saved === "styles"
-        ? saved
-        : "layers";
+      return saved === "none" ? null : DRAWERS.find((id) => id === saved) ?? "layers";
     } catch {
       return "layers";
     }
@@ -85,631 +96,186 @@ export default function UiVectorStudio({
     try { localStorage.setItem(DRAWER_KEY, next ?? "none"); } catch { /* private mode */ }
   }, []);
   const layout = useWorkshopLayout({ drawerOpen: !!drawer, closeDrawer: () => setDrawer(null) });
-  const [engine, setEngineState] = useState<EngineFormat>(() => {
+  const [engine, setEngineState] = useState<UiEngine>(() => {
     try {
       const saved = localStorage.getItem(projectDraftKey(ENGINE_KEY));
-      return saved === "unity" || saved === "godot" ? saved : "ue5";
+      return saved && saved in ENGINES ? (saved as UiEngine) : "unity";
     } catch {
-      return "ue5";
+      return "unity";
     }
   });
-  const setEngine = (next: EngineFormat) => {
+  const setEngine = (next: UiEngine) => {
     setEngineState(next);
     try { localStorage.setItem(projectDraftKey(ENGINE_KEY), next); } catch { /* private mode */ }
   };
-  const [creating, setCreating] = useState(false);
 
-  const t = useT();
+  const { format, error: formatError } = useUiFormat();
   const [doc, setDoc] = useState<UiDocument | null>(null);
   const [projects, setProjects] = useState<UiProjectCard[]>([]);
-  const [templates, setTemplates] = useState<UiTemplateMeta[]>([]);
-  const [themes, setThemes] = useState<UiThemeMeta[]>([]);
-  const [icons, setIcons] = useState<Record<string, string>>({});
+  const [examples, setExamples] = useState<UiExample[]>([]);
   const [loading, setLoading] = useState(true);
+  /** It is known which document is open, or that none is. Until then a request could not say where its screens go. */
+  const [read, setRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const [selectedAbId, setSelectedAbId] = useState<string | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const selection = useSelection(doc);
+  const { board: selectedArtboard, setBoardId, placed, places, ids: chosen, subjects, subject, isRoot, inside, state: shownState, setState, item, setItem, subjectFor, select, setSelected, clear: clearSelection, open: openInstance, leave: leaveComponent } = selection;
+  /** What a request to the model may change: an instance or a repeat is the smallest thing the artboard itself has. */
+  const changeable = [...new Set(chosen.map((id) => id.split("/")[0]))].filter((id) => id !== selectedArtboard?.root.id);
+  const [locale, setLocale] = useState<string>();
+  const [sizes, setSizes] = useState<Record<string, [number, number]>>({});
+  const [showsFocus, setShowsFocus] = useState(false);
+  const [picking, setPicking] = useState<{ done: (control: string) => void } | null>(null);
+  const [hovered, setHovered] = useState<{ board: string; id: string } | null>(null);
+  const [refused, setRefused] = useState<Refusal | null>(null);
+  const [checked, setChecked] = useState<Checked | null>(null);
+  const [checking, setChecking] = useState(false);
   const [soloAbId, setSoloAbId] = useState<string | null>(null);
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
-  const [undoCount, setUndoCount] = useState(0);
-  const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false, undoCount: 0 });
   const [darkBoard, setDarkBoard] = useState(false);
 
-  // New-kit form and rename dialog
-  const [newProjName, setNewProjName] = useState("");
-  const [newProjGameTag, setNewProjGameTag] = useState("");
-  const [newProjTemplate, setNewProjTemplate] = useState("apocalypse_suite");
-  const [newProjTheme, setNewProjTheme] = useState("tactical_slate");
+  const [creating, setCreating] = useState(false);
+  /** The document that is about to be deleted for good. */
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [newProject, setNewProject] = useState(NEW_PROJECT);
   const [aiPrompt, setAiPrompt] = useState("");
-
   const [renameDialog, setRenameDialog] = useState<RenameState | null>(null);
+  const [exportModal, setExportModal] = useState<UiExport | null>(null);
+  const [delivering, setDelivering] = useState(false);
+  const [draggingAb, setDraggingAb] = useState<{ id: string; x: number; y: number; startClientX: number; startClientY: number; origX: number; origY: number } | null>(null);
 
-  // Pan, Zoom & Draggable Artboard state
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState(0.55);
-  const [pan, setPan] = useState({ x: 40, y: 36 });
-  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
-  const [panning, setPanning] = useState(false);
-
-  const [draggingAb, setDraggingAb] = useState<{
-    id: string;
-    x: number;
-    y: number;
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
-
-  // Export preview
-  const [exportModal, setExportModal] = useState<ExportResult | null>(null);
-
-  const fitCanvasToDocument = useCallback((targetDoc: UiDocument | null) => {
-    const el = stageRef.current;
-    if (!el || !targetDoc || !targetDoc.artboards.length) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 80 || rect.height < 80) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const ab of targetDoc.artboards) {
-      minX = Math.min(minX, ab.x);
-      minY = Math.min(minY, ab.y - 30);
-      maxX = Math.max(maxX, ab.x + ab.width);
-      maxY = Math.max(maxY, ab.y + ab.height);
-    }
-    const worldW = Math.max(200, maxX - minX);
-    const worldH = Math.max(200, maxY - minY);
-    const pad = 48;
-    const nextZoom = Math.max(
-      0.22,
-      Math.min(1.1, Math.min((rect.width - pad * 2) / worldW, (rect.height - pad * 2) / worldH)),
-    );
-    const offsetX = (rect.width - worldW * nextZoom) / 2 - minX * nextZoom;
-    const offsetY = (rect.height - worldH * nextZoom) / 2 - minY * nextZoom;
-    setZoom(Number(nextZoom.toFixed(3)));
-    setPan({ x: Math.round(offsetX), y: Math.round(offsetY) });
-  }, []);
-
-  const focusArtboard = useCallback((ab: UiArtboard, forSolo = false) => {
-    const el = stageRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width < 80 || rect.height < 80) return;
-    const padX = forSolo ? 36 : 48;
-    const padY = forSolo ? 68 : 56;
-    const maxScale = forSolo ? 1.85 : 1.35;
-    const nextZoom = Math.max(
-      0.35,
-      Math.min(maxScale, Math.min((rect.width - padX * 2) / ab.width, (rect.height - padY * 2) / (ab.height + 34))),
-    );
-    const drawX = forSolo ? 0 : ab.x;
-    const drawY = forSolo ? 0 : ab.y;
-    const offsetX = (rect.width - ab.width * nextZoom) / 2 - drawX * nextZoom;
-    const offsetY = (rect.height - (ab.height + 28) * nextZoom) / 2 - (drawY - 12) * nextZoom - (forSolo ? 12 : 0);
-    setZoom(Number(nextZoom.toFixed(3)));
-    setPan({ x: Math.round(offsetX), y: Math.round(offsetY) });
-  }, []);
-
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
-  const panRef = useRef(pan);
-  panRef.current = pan;
-
-  const zoomAtPoint = useCallback((nextZoomRaw: number, clientX?: number, clientY?: number) => {
-    const el = stageRef.current;
-    const prevZoom = zoomRef.current;
-    const prevPan = panRef.current;
-    const nextZoom = Number(Math.max(0.2, Math.min(2.2, nextZoomRaw)).toFixed(3));
-    if (!el || Math.abs(nextZoom - prevZoom) < 0.0005) {
-      setZoom(nextZoom);
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    const anchorX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
-    const anchorY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
-    const worldX = (anchorX - prevPan.x) / prevZoom;
-    const worldY = (anchorY - prevPan.y) / prevZoom;
-    const nextPanX = Math.round(anchorX - worldX * nextZoom);
-    const nextPanY = Math.round(anchorY - worldY * nextZoom);
-    setZoom(nextZoom);
-    setPan({ x: nextPanX, y: nextPanY });
-  }, []);
-
-  // Native non-passive wheel zoom listener anchored to mouse cursor (Figma-style, never flings artboards off-screen!)
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.09 : 0.92;
-      zoomAtPoint(zoomRef.current * factor, e.clientX, e.clientY);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAtPoint]);
-
-  const syncHist = useCallback((res: { canUndo?: boolean; canRedo?: boolean; undoCount?: number }) => {
-    if (typeof res.canUndo === "boolean") setCanUndo(res.canUndo);
-    if (typeof res.canRedo === "boolean") setCanRedo(res.canRedo);
-    if (typeof res.undoCount === "number") setUndoCount(res.undoCount);
-  }, []);
-
-  const enterSoloArtboard = useCallback(
-    (ab: UiArtboard) => {
-      panDragRef.current = null;
-      setPanning(false);
-      setSelectedAbId(ab.id);
-      setSelectedNodeId(ab.root.id);
-      setSoloAbId(ab.id);
-      focusArtboard(ab, true);
-      requestAnimationFrame(() => focusArtboard(ab, true));
-    },
-    [focusArtboard],
-  );
-
-  const exitSoloArtboard = useCallback(() => {
-    panDragRef.current = null;
-    setPanning(false);
-    setSoloAbId(null);
-    fitCanvasToDocument(doc);
-    requestAnimationFrame(() => fitCanvasToDocument(doc));
-  }, [doc, fitCanvasToDocument]);
+  const { stageRef, zoom, pan, panning, fit, focus, zoomAt, startPan, stopPan, place } = useCanvasView();
 
   const onNoticeRef = useRef(onNotice);
   onNoticeRef.current = onNotice;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const failed = useCallback((message: string) => onErrorRef.current?.(message), []);
   const soloAbIdRef = useRef(soloAbId);
   soloAbIdRef.current = soloAbId;
+  const docRef = useRef(doc);
+  docRef.current = doc;
 
-  const { flush, enqueue, status: saveStatus, version, restore } = useUiDraft<UiProjectMutationPayload>(
-    doc, setDoc, (res) => {
-      if (res.projects) setProjects(res.projects);
-      syncHist(res);
-    }, onError,
-  );
+  useEffect(() => { if (formatError) failed(formatError); }, [formatError, failed]);
+
+  const enterSoloArtboard = (ab: UiArtboard) => {
+    stopPan();
+    if (ab.id !== selectedArtboard?.id) select(ab, [ab.root.id]);
+    setSoloAbId(ab.id);
+    focus(ab, true);
+    requestAnimationFrame(() => focus(ab, true));
+  };
+  const exitSoloArtboard = useCallback(() => {
+    stopPan();
+    setSoloAbId(null);
+    requestAnimationFrame(() => fit(docRef.current));
+  }, [fit, stopPan]);
+
+  /** What a reply says beside the document itself. */
+  const told = useCallback((reply: Omit<UiReply, "document">) => {
+    if (reply.projects) setProjects(reply.projects);
+    if (reply.canUndo !== undefined) setHistory({ canUndo: reply.canUndo, canRedo: !!reply.canRedo, undoCount: reply.undoCount ?? 0 });
+    if (reply.notes?.length) onNoticeRef.current?.(reply.notes.join("\n"));
+  }, []);
+  const refusedRef = useRef<(refusal: Refusal) => void>(() => {});
+  const { flush, enqueue, nextStep, status: saveStatus, version, restore } = useUiDraft(doc, setDoc, told, onError, useCallback((refusal: Refusal) => refusedRef.current(refusal), []));
   const projectId = doc?.projectId;
-  const loadState = useCallback(
-    async (shouldFit = false) => {
-      try {
-        if (!(await flush())) return;
-        const loadingVersion = ++version.current;
-        const res = await apiJson<UiStatePayload>("/ui/state");
-        if (loadingVersion !== version.current) return;
-        const nextDoc = res.document ? restore(res.document) : null;
-        setDoc(nextDoc);
-        setProjects(res.projects ?? []);
-        syncHist(res);
-        setTemplates(res.templates ?? []);
-        setThemes(res.themes ?? []);
-        setIcons(res.icons ?? {});
-        if (nextDoc && nextDoc.artboards.length > 0) {
-          setSelectedAbId((cur) =>
-            cur && nextDoc.artboards.some((a) => a.id === cur)
-              ? cur
-              : nextDoc.artboards[0].id,
-          );
-          setSoloAbId((cur) =>
-            cur && nextDoc.artboards.some((a) => a.id === cur) ? cur : null,
-          );
-        } else {
-          setSelectedAbId(null);
-          setSoloAbId(null);
-        }
-        if (shouldFit && nextDoc && !soloAbIdRef.current) {
-          setTimeout(() => {
-            if (!soloAbIdRef.current) fitCanvasToDocument(nextDoc);
-          }, 40);
-        }
-        return nextDoc;
-      } catch (e) {
-        onErrorRef.current?.(e instanceof Error ? e.message : t("加载 UI 矢量工程失败"));
-        return null;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [fitCanvasToDocument, syncHist, flush, version, restore, t],
-  );
+
+  const stillThere = useCallback((next: UiDocument | null) => setSoloAbId((cur) => (cur && next?.artboards.some((ab) => ab.id === cur) ? cur : null)), []);
+
+  /** Shows a document. What was selected, shown or found in another one means nothing here. */
+  const show = useCallback((next: UiDocument | null) => {
+    if (next?.projectId !== docRef.current?.projectId) {
+      clearSelection();
+      setBoardId(null);
+      setPicking(null);
+      setLocale(undefined);
+      setChecked(null);
+      setSoloAbId(null);
+    }
+    setDoc(next);
+  }, [clearSelection, setBoardId]);
+
+  /** What had the keyboard when the request that runs began, as long as nothing else was pressed since. */
+  const parked = useRef<HTMLElement | null>(null);
+
+  /** Saves what is still open, then runs a request that answers with a document. */
+  const send = useCallback(async (route: string, options: RequestInit): Promise<UiReply | null> => {
+    const at = parked.current = window.document.activeElement as HTMLElement | null;
+    setBusy(true);
+    try {
+      if (!(await flush())) return null;
+      version.current++;
+      const reply = await apiJson<UiReply>(route, options);
+      const next = restore(reply.document);
+      show(next);
+      setRefused(null);
+      told(reply);
+      stillThere(next);
+      return reply;
+    } finally {
+      setBusy(false);
+      // Nothing can have the keyboard while a request runs; it goes back to where it was.
+      requestAnimationFrame(() => {
+        const now = window.document.activeElement;
+        if (at?.isConnected && (now === window.document.body || (now === rootRef.current && parked.current === at))) at.focus({ preventScroll: true });
+      });
+    }
+  }, [flush, restore, show, stillThere, told, version]);
+  const request = useCallback(async (route: string, options: RequestInit, otherwise: string): Promise<UiReply | null> => {
+    try {
+      return await send(route, options);
+    } catch (e) {
+      failed(e instanceof Error ? e.message : otherwise);
+      return null;
+    }
+  }, [failed, send]);
+
+  const loadState = useCallback(async () => {
+    try {
+      if (!(await flush())) return;
+      const loadingVersion = ++version.current;
+      const state = await apiJson<UiState>("/ui/state");
+      if (loadingVersion !== version.current) return;
+      const next = state.document && restore(state.document);
+      show(next);
+      setRead(true);
+      setExamples(state.examples);
+      told(state);
+      stillThere(next);
+      return next;
+    } catch (e) {
+      failed(e instanceof Error ? e.message : t("加载 UI 矢量工程失败"));
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [failed, flush, restore, show, stillThere, told, version, t]);
 
   const initialLoadedRef = useRef(false);
   useEffect(() => {
     if (initialLoadedRef.current) return;
     initialLoadedRef.current = true;
-    void loadState(true);
+    void loadState();
   }, [loadState]);
 
   useEffect(() => {
-    const activeCard = projects.find((p) => p.projectId === doc?.projectId);
-    reportOpenItemProject(activeCard?.studioProjectId ?? null);
-  }, [doc?.projectId, projects]);
+    reportOpenItemProject(projects.find((p) => p.projectId === projectId)?.studioProjectId ?? null);
+  }, [projectId, projects]);
 
   useEffect(() => {
-    const onExternalUi = () => {
-      void loadState(false);
-    };
-    window.addEventListener("studio-ui-changed", onExternalUi);
-    window.addEventListener("studio-project-changed", onExternalUi);
-    window.addEventListener("studio-project-items-changed", onExternalUi);
-    return () => {
-      window.removeEventListener("studio-ui-changed", onExternalUi);
-      window.removeEventListener("studio-project-changed", onExternalUi);
-      window.removeEventListener("studio-project-items-changed", onExternalUi);
-    };
+    const changed = () => void loadState();
+    const events = ["studio-ui-changed", "studio-project-changed", "studio-project-items-changed"];
+    for (const name of events) window.addEventListener(name, changed);
+    return () => { for (const name of events) window.removeEventListener(name, changed); };
   }, [loadState]);
 
-  const lastFittedProjectIdRef = useRef<string | null>(null);
+  // Show all of a document when it is opened, and again when the canvas changes its size, but not on edits.
   useEffect(() => {
-    if (!doc?.projectId || lastFittedProjectIdRef.current === doc.projectId) return;
-    lastFittedProjectIdRef.current = doc.projectId;
-    const timer = setTimeout(() => {
-      if (!soloAbIdRef.current) fitCanvasToDocument(doc);
-    }, 100);
+    const timer = setTimeout(() => { if (!soloAbIdRef.current) fit(docRef.current); }, 60);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.projectId]);
-
-  const mutate = useCallback(
-    async (operations: Array<Record<string, unknown>>, toast?: string) => {
-      if (!toast && operations.length === 1 && enqueue(operations[0])) return doc;
-      setBusy(true);
-      try {
-        if (!(await flush())) return null;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          "/ui/mutate",
-          post({ operations, projectId: doc?.projectId }),
-        );
-        setDoc(res.document);
-        if (res.projects) setProjects(res.projects);
-        syncHist(res);
-        setSelectedAbId((cur) =>
-          cur && res.document.artboards.some((a) => a.id === cur)
-            ? cur
-            : res.document.artboards[0]?.id ?? null,
-        );
-        setSoloAbId((cur) =>
-          cur && res.document.artboards.some((a) => a.id === cur) ? cur : null,
-        );
-        if (toast) onNotice?.(toast);
-        return res.document;
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("UI 节点更新失败"));
-        return null;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [doc?.projectId, enqueue, flush, version, onError, onNotice, syncHist, t],
-  );
-
-  const handleUndo = useCallback(async () => {
-    if ((!canUndo && saveStatus === "saved") || busy) return;
-    setBusy(true);
-    try {
-      if (!(await flush())) return;
-      version.current++;
-      const res = await apiJson<UiProjectMutationPayload>("/ui/undo", post({ projectId }));
-      setDoc(res.document);
-      if (res.projects) setProjects(res.projects);
-      syncHist(res);
-      setSoloAbId((cur) =>
-        cur && res.document.artboards.some((a) => a.id === cur) ? cur : null,
-      );
-      onNotice?.(t("已撤销上一步 UI 修改"));
-    } catch (e) {
-      onError?.(e instanceof Error ? e.message : t("无法撤销"));
-    } finally {
-      setBusy(false);
-    }
-  }, [projectId, busy, canUndo, saveStatus, onError, onNotice, syncHist, t]);
-
-  const handleRedo = useCallback(async () => {
-    if (!canRedo || busy) return;
-    setBusy(true);
-    try {
-      if (!(await flush())) return;
-      version.current++;
-      const res = await apiJson<UiProjectMutationPayload>("/ui/redo", post({ projectId }));
-      setDoc(res.document);
-      if (res.projects) setProjects(res.projects);
-      syncHist(res);
-      setSoloAbId((cur) =>
-        cur && res.document.artboards.some((a) => a.id === cur) ? cur : null,
-      );
-      onNotice?.(t("已重做 UI 修改"));
-    } catch (e) {
-      onError?.(e instanceof Error ? e.message : t("无法重做"));
-    } finally {
-      setBusy(false);
-    }
-  }, [projectId, busy, canRedo, onError, onNotice, syncHist, t]);
-
-  /* ---------- Multi-Game UI Project CRUD ---------- */
-  const createNewProject = useCallback(async () => {
-    const name = newProjName.trim() || t("新游戏 UI 套件");
-    const gameTag = newProjGameTag.trim() || t("未分类游戏");
-    setBusy(true);
-    try {
-      if (!(await flush())) return;
-      version.current++;
-      const res = await apiJson<UiProjectMutationPayload>(
-        "/ui/projects",
-        post({
-          name,
-          gameTag,
-          templateId: newProjTemplate,
-          themeId: newProjTheme,
-        }),
-      );
-      setDoc(res.document);
-      setProjects(res.projects ?? []);
-      setSelectedNodeId(null);
-      setSoloAbId(null);
-      setSelectedAbId(res.document.artboards[0]?.id ?? null);
-      setCreating(false);
-      setNewProjName("");
-      setNewProjGameTag("");
-      setTimeout(() => fitCanvasToDocument(res.document), 40);
-      onNotice?.(t("已新建并收纳 UI 套件「{name}」({tag})", { name: res.document.name, tag: gameTag }));
-    } catch (e) {
-      onError?.(e instanceof Error ? e.message : t("创建界面稿失败"));
-    } finally {
-      setBusy(false);
-    }
-  }, [fitCanvasToDocument, newProjGameTag, newProjName, newProjTemplate, newProjTheme, onError, onNotice, t]);
-
-  const activateProject = useCallback(
-    async (projectId: string) => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          `/ui/projects/${encodeURIComponent(projectId)}/activate`,
-          post({}),
-        );
-        setDoc(restore(res.document));
-        setProjects(res.projects ?? []);
-        syncHist(res);
-        setSelectedNodeId(null);
-        setSoloAbId(null);
-        setSelectedAbId(res.document.artboards[0]?.id ?? null);
-        setTimeout(() => fitCanvasToDocument(res.document), 40);
-        onNotice?.(t("已切换至「{name}」", { name: res.document.name }));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("切换 UI 套件失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [fitCanvasToDocument, onError, onNotice, restore, t],
-  );
-
-  const duplicateProject = useCallback(
-    async (projectId: string) => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          `/ui/projects/${encodeURIComponent(projectId)}/duplicate`,
-          post({}),
-        );
-        setDoc(res.document);
-        setProjects(res.projects ?? []);
-        setSelectedNodeId(null);
-        setSoloAbId(null);
-        setSelectedAbId(res.document.artboards[0]?.id ?? null);
-        onNotice?.(t("已复制 UI 套件：{name}", { name: res.document.name }));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("复制 UI 套件失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onError, onNotice, t],
-  );
-
-  const deleteProject = useCallback(
-    async (projectId: string) => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          `/ui/projects/${encodeURIComponent(projectId)}`,
-          { method: "DELETE" },
-        );
-        setDoc(restore(res.document));
-        setProjects(res.projects ?? []);
-        setSelectedNodeId(null);
-        setSoloAbId(null);
-        setSelectedAbId(res.document.artboards[0]?.id ?? null);
-        setTimeout(() => fitCanvasToDocument(res.document), 40);
-        onNotice?.(t("已删除 UI 套件"));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("删除失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [fitCanvasToDocument, onError, onNotice, restore, t],
-  );
-
-  const commitRenameDialog = useCallback(async () => {
-    if (!renameDialog) return;
-    if (renameDialog.kind === "project") {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          `/ui/projects/${encodeURIComponent(renameDialog.id)}`,
-          {
-            method: "PATCH",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              name: renameDialog.name.trim(),
-              gameTag: renameDialog.gameTag.trim(),
-            }),
-          },
-        );
-        if (doc?.projectId === renameDialog.id) setDoc(res.document);
-        setProjects(res.projects ?? []);
-        onNotice?.(t("已更新界面稿名称与游戏标签"));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("重命名失败"));
-      } finally {
-        setBusy(false);
-        setRenameDialog(null);
-      }
-    } else {
-      await mutate(
-        [{ op: "update_artboard", artboardId: renameDialog.id, name: renameDialog.name.trim() || t("未命名画板") }],
-        t("已重命名画板"),
-      );
-      setRenameDialog(null);
-    }
-  }, [doc?.projectId, mutate, onError, onNotice, renameDialog, t]);
-
-  const insertOrReplaceTemplate = useCallback(
-    async (templateId: string, mode: "append" | "replace") => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          "/ui/template",
-          post({ templateId, themeId: doc?.themeId, mode }),
-        );
-        setDoc(res.document);
-        setProjects(res.projects ?? []);
-        syncHist(res);
-        setSelectedNodeId(null);
-        setSoloAbId(null);
-        const tplName = tc(templates.find((t) => t.id === templateId)?.name) || templateId;
-        if (mode === "append" && res.addedArtboardIds?.length) {
-          const newAb = res.document.artboards.find((a) => a.id === res.addedArtboardIds?.[0]);
-          if (newAb) {
-            setSelectedAbId(newAb.id);
-            setTimeout(() => focusArtboard(newAb), 40);
-          }
-          onNotice?.(t("已向当前界面稿追加画板：{name}", { name: tplName }));
-        } else {
-          setSelectedAbId(res.document.artboards[0]?.id ?? null);
-          setTimeout(() => fitCanvasToDocument(res.document), 40);
-          onNotice?.(t("已整套替换为模板：{name}", { name: tplName }));
-        }
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("模板操作失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [doc?.themeId, fitCanvasToDocument, focusArtboard, onError, onNotice, templates, t],
-  );
-
-  const applyTheme = useCallback(
-    async (themeId: string) => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<UiProjectMutationPayload>(
-          "/ui/theme",
-          post({ themeId }),
-        );
-        setDoc(res.document);
-        setProjects(res.projects ?? []);
-        syncHist(res);
-        onNotice?.(t("已同步全部画板 Design Tokens 主题"));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("主题切换失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [onError, onNotice, t],
-  );
-
-  const runExport = useCallback(
-    async (format: ExportFormat, targetAbId?: string) => {
-      setBusy(true);
-      try {
-        if (!(await flush())) return;
-        version.current++;
-        const res = await apiJson<ExportResult>(
-          "/ui/export",
-          post({ format, projectId: doc?.projectId, artboardId: targetAbId ?? selectedAbId ?? undefined }),
-        );
-        setExportModal(res);
-        onNotice?.(res.files ? t("已打包 {n} 个文件，解压后请保留同一目录", { n: res.files.length }) : t("已导出 {name}", { name: res.filename }));
-      } catch (e) {
-        onError?.(e instanceof Error ? e.message : t("导出失败"));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [doc?.projectId, onError, onNotice, selectedAbId, t],
-  );
-
-  // Expose MCP live reload & screenshot capture handle
-  useEffect(() => {
-    if (!controlRef) return;
-    controlRef.current = {
-      reload: async () => {
-        await loadState(false);
-      },
-      capture: async (artboardId?: string) => {
-        try {
-          if (!(await flush())) throw new Error(t("请先重试保存当前修改"));
-          const targetAbId = artboardId || selectedAbId || doc?.artboards[0]?.id;
-          const res = await apiJson<ExportResult>(
-            "/ui/export",
-            post({ format: "svg", projectId: doc?.projectId, artboardId: targetAbId }),
-          );
-          const ab =
-            doc?.artboards.find((a) => a.id === targetAbId) ?? doc?.artboards[0];
-          const w = ab?.width ?? 960;
-          const h = ab?.height ?? 540;
-          const dataUrl = await svgStringToPngDataUrl(res.content, w, h);
-          return { ok: true, artboardId: targetAbId, width: w, height: h, dataUrl };
-        } catch (e) {
-          return {
-            ok: false,
-            error: e instanceof Error ? e.message : t("UI 截图失败"),
-          };
-        }
-      },
-    };
-    return () => {
-      controlRef.current = null;
-    };
-  }, [controlRef, doc, flush, loadState, selectedAbId, t]);
-
-  const selectedArtboard = useMemo(() => {
-    if (!doc) return null;
-    return doc.artboards.find((a) => a.id === selectedAbId) ?? doc.artboards[0] ?? null;
-  }, [doc, selectedAbId]);
-
-  const selectedNode = useMemo(() =>
-    selectedArtboard && selectedNodeId ? findNodeInTree(selectedArtboard.root, selectedNodeId) : null,
-    [selectedArtboard, selectedNodeId],
-  );
-
-  useEffect(() => {
-    if (selectedNodeId && !selectedNode) setSelectedNodeId(null);
-  }, [selectedNodeId, selectedNode]);
-
-  // Refit when opening or resizing the scene split, without resetting a manual zoom on edits.
-  const docRef = useRef(doc);
-  docRef.current = doc;
+  }, [projectId, fit]);
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -718,193 +284,389 @@ export default function UiVectorStudio({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const solo = docRef.current?.artboards.find((ab) => ab.id === soloAbIdRef.current);
-        if (solo) focusArtboard(solo, true);
-        else fitCanvasToDocument(docRef.current);
+        if (solo) focus(solo, true);
+        else fit(docRef.current);
       });
     });
     resize.observe(stage);
     return () => { resize.disconnect(); cancelAnimationFrame(frame); };
-  }, [fitCanvasToDocument, focusArtboard]);
+  }, [fit, focus, stageRef]);
 
-  const deleteArtboard = useCallback(
-    (ab: UiArtboard) => {
-      if (selectedNodeId && findNodeInTree(ab.root, selectedNodeId)) {
-        setSelectedNodeId(null);
+  // ------------------------------------------------------------------------------------------------ changes
+  const mutate = useCallback(async (operations: UiOperation[], toast?: string) => {
+    const reply = await request("/ui/operations", post({ operations, projectId: docRef.current?.projectId }), t("UI 节点更新失败"));
+    if (reply && toast) onNoticeRef.current?.(toast);
+    return reply;
+  }, [request, t]);
+  /** Shows changes at once and saves them a moment later. */
+  const assign = useCallback((operations: UiOperation[], about?: About) => {
+    if (!operations.length) return;
+    // Why a field was refused stays there while other fields of the same thing are changed.
+    setRefused((one) => (one?.about && one.about.id === about?.id && !one.about.names.some((name) => about.names.includes(name)) ? one : null));
+    enqueue(operations, about);
+  }, [enqueue]);
+  /** For a place that says itself what went wrong. */
+  const attempt: Attempt = useCallback(async (operations) => {
+    // A field that is left hands the keyboard to the next one first; that one gets it back afterwards.
+    await new Promise((done) => setTimeout(done));
+    try {
+      const reply = await send("/ui/operations", post({ operations, projectId: docRef.current?.projectId }));
+      return reply ? null : { problems: [], message: t("还有改动没有保存") };
+    } catch (e) {
+      const problems = errorCode(e) === "UI_FORMAT" ? ((errorPayload(e)?.problems as UiProblem[] | undefined) ?? []) : [];
+      return { problems, message: problems[0]?.message ?? (e instanceof Error ? e.message : t("UI 节点更新失败")) };
+    }
+  }, [send, t]);
+
+  const handleUndo = useCallback(async () => {
+    if ((!history.canUndo && saveStatus === "saved") || busy) return;
+    await request("/ui/undo", post({ projectId }), t("无法撤销"));
+  }, [projectId, busy, history.canUndo, saveStatus, request, t]);
+  const handleRedo = useCallback(async () => {
+    if (!history.canRedo || busy) return;
+    await request("/ui/redo", post({ projectId }), t("无法重做"));
+  }, [projectId, busy, history.canRedo, request, t]);
+
+  const createNewProject = async () => {
+    const made = (await request("/ui/projects", post({ ...newProject, name: newProject.name.trim(), gameTag: newProject.gameTag.trim() }), t("创建界面稿失败")))?.document;
+    if (!made) return;
+    setCreating(false);
+    setNewProject(NEW_PROJECT);
+    onNotice?.(t("已新建界面稿「{name}」", { name: made.name }));
+  };
+  const openExample = async (id: string) => {
+    const made = (await request(`/ui/examples/${encodeURIComponent(id)}/open`, post({}), t("示例操作失败")))?.document;
+    if (made) onNotice?.(t("已新建界面稿「{name}」", { name: made.name }));
+  };
+  const addExample = async (id: string) => {
+    const reply = await request(`/ui/examples/${encodeURIComponent(id)}/add`, post({ projectId }), t("示例操作失败"));
+    const first = reply?.document.artboards.find((ab) => ab.id === reply.addedArtboardIds?.[0]);
+    if (!first) return;
+    setSoloAbId(null);
+    select(first, [first.root.id]);
+    setTimeout(() => focus(first), 40);
+    onNotice?.(t("已向当前界面稿追加 {n} 个画板", { n: reply!.addedArtboardIds!.length }));
+  };
+  const activateProject = async (id: string) => {
+    const opened = (await request(`/ui/projects/${encodeURIComponent(id)}/activate`, post({}), t("切换 UI 套件失败")))?.document;
+    if (opened) onNotice?.(t("已切换至「{name}」", { name: opened.name }));
+  };
+  const duplicateProject = async (id: string) => {
+    const made = (await request(`/ui/projects/${encodeURIComponent(id)}/duplicate`, post({}), t("复制 UI 套件失败")))?.document;
+    if (made) onNotice?.(t("已复制 UI 套件：{name}", { name: made.name }));
+  };
+  const deleteProject = async (id: string) => {
+    setDeleting(null);
+    if (await request(`/ui/projects/${encodeURIComponent(id)}`, { method: "DELETE" }, t("删除失败"))) onNotice?.(t("已删除 UI 套件"));
+  };
+
+  const commitRenameDialog = async () => {
+    if (!renameDialog?.name.trim()) return;
+    if (renameDialog.kind === "artboard") {
+      await mutate([{ on: "artboard", op: "set", artboardId: renameDialog.id, fields: { name: renameDialog.name.trim() } }], t("已重命名画板"));
+    } else {
+      setBusy(true);
+      try {
+        if (!(await flush())) return;
+        version.current++;
+        const reply = await apiJson<UiReply>(`/ui/projects/${encodeURIComponent(renameDialog.id)}`,
+          { ...post({ name: renameDialog.name.trim(), gameTag: renameDialog.gameTag.trim() }), method: "PATCH" });
+        // Renaming a document that is not open does not open it.
+        if (renameDialog.id === projectId) setDoc(reply.document);
+        told(reply);
+        onNotice?.(t("已更新界面稿名称与游戏标签"));
+      } catch (e) {
+        failed(e instanceof Error ? e.message : t("重命名失败"));
+      } finally {
+        setBusy(false);
       }
-      void mutate([{ op: "delete_artboard", artboardId: ab.id }], t("已删除画板「{name}」", { name: ab.name }));
-    },
-    [mutate, selectedNodeId, t],
-  );
+    }
+    setRenameDialog(null);
+  };
 
-  // Keyboard shortcuts: Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Shift+Z / Ctrl+Y (Redo), Esc (Exit Solo), Delete (Remove)
+  const runExport = async (wanted: UiExportFormat, artboardId = selectedArtboard?.id) => {
+    setBusy(true);
+    try {
+      if (!(await flush())) return;
+      const made = await apiJson<UiExport>("/ui/export", post({ format: wanted, projectId, ...(wanted === "json" ? {} : { artboardId }) }));
+      setExportModal(made);
+      onNotice?.(t("已导出 {name}", { name: made.filename }));
+    } catch (e) {
+      failed(e instanceof Error ? e.message : t("导出失败"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** What is delivered is what is saved. */
+  const deliver = async () => {
+    setBusy(true);
+    try {
+      if (await flush()) setDelivering(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Live reload after a change through MCP.
+  useEffect(() => {
+    if (!controlRef) return;
+    controlRef.current = { reload: async () => { await loadState(); } };
+    return () => { controlRef.current = null; };
+  }, [controlRef, loadState]);
+
+  // ------------------------------------------------------------------------------------------------ changing what is selected
+  const writing = (one: Subject, names: string[], operations: UiOperation[]) => assign(operations, { id: one.id, names });
+  const change = (one: Subject, fields: Record<string, unknown>) => writing(one, Object.keys(fields), one.write(fields));
+  const setArtboard = (fields: Record<string, unknown>) => {
+    if (selectedArtboard) assign([{ on: "artboard", op: "set", artboardId: selectedArtboard.id, fields }], { id: BOARD, names: Object.keys(fields) });
+  };
+  const because = ({ problems, message }: Refusal) => problems[0]?.message ?? message;
+  refusedRef.current = (refusal) => {
+    setRefused(refusal);
+    const { operations, about } = refusal, atTable = operations.some(({ on }) => TABLES.includes(on)) && (drawer === "styles" || drawer === "texts");
+    // Where no field can show it, it is said aloud.
+    if (!atTable && (layout.inspStrip || !about || about.id !== (isRoot && about.id === BOARD ? BOARD : subject?.id))) failed(because(refusal));
+  };
+  const reason = refused && because(refused);
+  /** Why something of a place was not taken; what cannot be matched with a field stands at the one that was changed. */
+  const saidOf = (one: Subject): Record<string, string> => {
+    const found = refused ? one.said(refused.problems) : {}, about = refused?.about;
+    return !reason || Object.keys(found).length || about?.id !== one.id ? found : { [about.names[0]]: reason };
+  };
+  const boardSaid = useMemo((): Record<string, string> => {
+    const front = `artboards.${selectedArtboard?.id}.`;
+    const found = (refused?.problems ?? []).filter(({ path }) => path.startsWith(front) && !findNode(selectedArtboard!.root, path.slice(front.length).split(/[.[]/)[0]));
+    if (!reason || found.length || refused?.about?.id !== BOARD) return Object.fromEntries(found.map(({ path, message }) => [path.slice(front.length), message]));
+    return { [refused.about.names[0]]: reason };
+  }, [reason, refused, selectedArtboard]);
+  const tableSaid = useMemo((): Record<string, string> => {
+    const found = (refused?.problems ?? []).filter(({ path }) => TABLES.includes(path.split(".")[0]));
+    // An entry can also be refused because of what uses it.
+    if (found.length || !reason) return Object.fromEntries(found.map(({ path, message }) => [path, message]));
+    return Object.fromEntries(refused!.operations.filter(({ on }) => TABLES.includes(on)).map(({ on, name }) => [`${on}.${name}`, reason]));
+  }, [reason, refused]);
+
+  const notice = (message: string) => onNoticeRef.current?.(message);
+  /** The row or button that was used may be gone with what it stood for; the next key still belongs to the workshop. */
+  const holdFocus = () => {
+    const at = window.document.activeElement;
+    // What is inert while a change is saved loses the keyboard a moment later.
+    if (at === window.document.body || (at?.closest("[inert]") && rootRef.current?.contains(at))) rootRef.current?.focus({ preventScroll: true });
+  };
+  const keepFocus = () => requestAnimationFrame(holdFocus);
+  /** Whether the last click or focus was in the workshop. */
+  const used = useRef(false);
+  useEffect(() => { if (used.current) holdFocus(); });
+  useEffect(() => {
+    const away = () => { used.current = false; };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("focusin", away, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("focusin", away, true);
+    };
+  }, []);
+  const deleteArtboard = (ab: UiArtboard) => {
+    if (ab.id === selectedArtboard?.id) clearSelection();
+    void mutate([{ on: "artboard", op: "remove", artboardId: ab.id }], t("已删除画板「{name}」", { name: ab.name })).then(keepFocus);
+  };
+  const duplicateArtboard = (ab: UiArtboard) => void mutate([{ on: "artboard", op: "duplicate", artboardId: ab.id }], t("已复制画板「{name}」", { name: ab.name }));
+  const actions = useActions({ document: doc, selection, stageRef, mutate, onWrite: writing, notice, onGone: keepFocus, onRemoveBoard: deleteArtboard, onDuplicateBoard: duplicateArtboard });
+
+  /** An instance of a component on the artboards, the selected one first. */
+  const instanceOf = (component: string): { ab: UiArtboard; id: string } | null => {
+    for (const ab of doc ? [...(selectedArtboard ? [selectedArtboard] : []), ...doc.artboards] : []) {
+      for (const place of placed(ab).values()) if ((place.kind === "use" || place.kind === "item") && place.component!.id === component) return { ab, id: place.id };
+    }
+    return null;
+  };
+  const goTo = (ab: UiArtboard) => { if (ab.id !== selectedArtboard?.id) focus(ab, !!soloAbId); };
+  const openComponent = (component: string, inner?: string) => {
+    const found = instanceOf(component);
+    if (!found) return notice(t("组件「{name}」还没有用在画板上", { name: doc!.components.find((one) => one.id === component)!.name }));
+    openInstance(found.ab, found.id, inner && `${found.id}/${inner}`);
+    goTo(found.ab);
+  };
+  const usesOf = (component: string) =>
+    (doc?.artboards ?? []).reduce((sum, ab) => sum + [...placed(ab).values()].filter((place) => (place.kind === "use" || place.kind === "item") && place.component!.id === component).length, 0);
+
+  /** An empty artboard for the same screen as the selected one: its sizes, edges, ground and color of letters. */
+  const addArtboard = async (at?: [number, number]) => {
+    if (!doc) return;
+    const artboard = emptyArtboard(doc, t("画板 {index}", { index: String(doc.artboards.length + 1) }), selectedArtboard ?? NEW_PROJECT, at);
+    if (!(await mutate([{ on: "artboard", op: "add", artboard }], t("已新建空白画板")))) return;
+    setSoloAbId(null);
+    select(artboard, [artboard.root.id]);
+    setTimeout(() => focus(artboard), 40);
+  };
+
+  // ------------------------------------------------------------------------------------------------ texts and languages
+  const language = locale && doc?.texts[locale] ? locale : undefined;
+  const renameKey = (from: string, to: string) => {
+    if (!doc || !subject) return;
+    // The key of another text means that its translations are the ones of this text too.
+    const shared = Object.values(doc.texts).some((table) => to in table);
+    assign(shared ? subject.write({ key: to }) : keyRenamed(doc, from, to), { id: subject.id, names: ["key"] });
+  };
+  const openWording = ({ home, id }: Wording) => {
+    if (home.kind === "component") return openComponent(home.id, id === home.root.id ? undefined : id);
+    const ab = doc!.artboards.find((one) => one.id === home.id)!;
+    // The root of an instance has the id of the instance.
+    select(ab, [placed(ab).has(id) ? id : id.slice(0, id.lastIndexOf("/"))]);
+    goTo(ab);
+  };
+
+  // ------------------------------------------------------------------------------------------------ findings
+  const sizeOf = (ab: UiArtboard): [number, number] => ab.also?.find((size) => size.join() === sizes[ab.id]?.join()) ?? [ab.width, ab.height];
+  const checkRun = useRef(0);
+  const runCheck = useCallback(async () => {
+    const { projectId, revision = 0 } = docRef.current ?? {}, run = ++checkRun.current;
+    if (!projectId) return;
+    setChecking(true);
+    const done = (next: Checked) => {
+      if (run !== checkRun.current) return;
+      setChecking(false);
+      if (docRef.current?.projectId === projectId) setChecked(next);
+    };
+    try {
+      done({ findings: (await apiJson<{ findings: UiFinding[] }>("/ui/check", post({ projectId }))).findings, revision });
+    } catch (e) {
+      done({ findings: [], revision, error: e instanceof Error ? e.message : t("检查没有完成") });
+    }
+  }, [t]);
+  const revision = doc?.revision;
+  useEffect(() => {
+    if (drawer !== "findings" || !projectId || saveStatus !== "saved") return;
+    const timer = setTimeout(() => void runCheck(), checkRun.current ? CHECK_AFTER : 0);
+    return () => clearTimeout(timer);
+  }, [drawer, projectId, revision, runCheck, saveStatus]);
+  const showFinding = (finding: UiFinding, where = finding.where[0]) => {
+    const ab = doc?.artboards.find((one) => one.id === finding.artboardId);
+    if (!ab) return;
+    select(ab, [finding.nodes.find((id) => placed(ab).has(id)) ?? ab.root.id]);
+    setSizes((cur) => ({ ...cur, [ab.id]: where.size }));
+    setLocale(where.locale ?? undefined);
+    goTo(ab);
+  };
+  /** Those of an artboard in the size and language it is shown in. */
+  const findingsOn = (ab: UiArtboard) => (checked?.findings ?? []).filter((one) => one.artboardId === ab.id
+    && one.where.some((where) => where.size.join() === sizeOf(ab).join() && (where.locale ?? undefined) === language));
+
+  // The handler is that of the last render, so that it knows what is selected.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  /** Shortcuts pressed while the change before them was being saved; they follow it. */
+  const early = useRef<KeyboardEvent[]>([]);
+  const [turn, setTurn] = useState(0);
+  /** Something in the workshop is held with the pointer. */
+  const held = useRef(false);
+  keys.current = (e) => {
+    const at = e.target as HTMLElement | null;
+    if (!at || !rootRef.current?.contains(at) || e.isComposing) return;
+    const taken = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === "Escape" && (exportModal || delivering || renameDialog || deleting)) {
+      taken();
+      if (exportModal) setExportModal(null);
+      else if (delivering) setDelivering(false);
+      else if (renameDialog) setRenameDialog(null);
+      else setDeleting(null);
+      return;
+    }
+    if (exportModal || delivering || renameDialog) return;
+    const key = e.key.toLowerCase();
+    if (busy) {
+      if (isTyping(at) || !(e.ctrlKey || e.metaKey ? "zydgkxv".includes(key) : ["delete", "backspace", "escape"].includes(key) || key.startsWith("arrow"))) return;
+      taken();
+      // Keys meant for a field that had the keyboard, or that was clicked meanwhile, are not shortcuts.
+      if (!e.repeat && parked.current && rootRef.current.contains(parked.current) && !isTyping(parked.current)) early.current.push(e);
+      return;
+    }
+    if (e.key === "Enter") nextStep();
+    const run = (work: () => unknown) => {
+      taken();
+      nextStep();
+      void work();
+    };
+    if (e.ctrlKey || e.metaKey) {
+      // A number is taken over at once, so undo in its field is that of the document.
+      if ((key === "z" || key === "y") && (!isTyping(at) || (at as HTMLInputElement).inputMode === "decimal")) {
+        if (isTyping(at)) rootRef.current.focus({ preventScroll: true });
+        return run(key === "y" || e.shiftKey ? handleRedo : handleUndo);
+      }
+      if (isTyping(at)) return;
+      if (key === "d") run(actions.duplicate);
+      else if (key === "g") run(e.shiftKey ? actions.ungroup : actions.group);
+      else if (key === "k" && e.altKey) run(actions.makeComponent);
+      else if (key === "c" && !window.getSelection()?.toString()) run(actions.copy);
+      else if (key === "x") run(actions.cut);
+      else if (key === "v") run(actions.paste);
+      return;
+    }
+    if (isTyping(at)) return;
+    if (e.key === "Escape") {
+      const above = subjects[0]?.place.parent;
+      if (picking) run(() => setPicking(null));
+      else if (shownState) run(() => setState(null));
+      else if (inside && chosen[0] === inside) run(leaveComponent);
+      else if (above) run(() => select(selectedArtboard!, [above.id]));
+      else if (soloAbId) run(exitSoloArtboard);
+      else if (layout.inspForced) run(layout.collapseInspector);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && subjects.length) run(actions.remove);
+    else if (e.key.startsWith("Arrow") && doc && !at.closest(".uiv-insp,[role=radiogroup],[role=menu],[role=listbox]")) {
+      const next = nudged(doc, subjects, e.key, e.shiftKey);
+      if (!next) return;
+      taken();
+      if (!e.repeat) nextStep();
+      if (next.assign) assign(next.assign);
+      else if (next.items) actions.arrange(subjectFor(selectedArtboard!, next.items.list)!, next.items.order, next.items.open);
+      else if (next.operations) void mutate(next.operations);
+    }
+  };
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target || !rootRef.current?.contains(target) || e.defaultPrevented || e.isComposing) return;
-      if (e.key === "Escape" && (exportModal || renameDialog || layout.inspForced)) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (exportModal) setExportModal(null);
-        else if (renameDialog) setRenameDialog(null);
-        else layout.collapseInspector();
-        return;
-      }
-      if (exportModal || renameDialog || busy) return;
-      const inInput = Boolean(
-        target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.tagName === "SELECT" ||
-            target.isContentEditable),
-      );
-
-      if ((e.ctrlKey || e.metaKey) && !inInput) {
-        const k = e.key.toLowerCase();
-        if (k === "z") {
-          e.preventDefault();
-          e.stopPropagation();
-          if (e.shiftKey) void handleRedo();
-          else void handleUndo();
-          return;
-        }
-        if (k === "y") {
-          e.preventDefault();
-          e.stopPropagation();
-          void handleRedo();
-          return;
-        }
-      }
-
-      if (e.key === "Escape" && !inInput) {
-        if (soloAbId) {
-          exitSoloArtboard();
-          return;
-        }
-      }
-
-      if ((e.key !== "Delete" && e.key !== "Backspace") || inInput) return;
-      if (!doc || !selectedNodeId || !selectedNode) return;
+      if (e.defaultPrevented) return;
+      if (!held.current) return keys.current(e);
+      // The keys belong to what is dragged: Escape takes it back, the others do nothing.
+      if (e.key === "Escape" || isTyping(e.target as HTMLElement)) return;
+      e.preventDefault();
       e.stopPropagation();
-      const owningAb = doc.artboards.find((a) => a.root.id === selectedNodeId);
-      if (owningAb) {
-        e.preventDefault();
-        deleteArtboard(owningAb);
-      } else {
-        e.preventDefault();
-        const delId = selectedNodeId;
-        setSelectedNodeId(null);
-        void mutate([{ op: "delete_node", nodeId: delId }], t("已删除选中节点"));
-      }
     };
+    // Of the window itself: what loses the keyboard inside of it is still held.
+    const letGo = (e: Event) => { if (e.type !== "blur" || e.target === window) held.current = false; };
+    const ends = ["pointerup", "pointercancel", "blur"];
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [busy, exportModal, renameDialog, layout, selectedNode, deleteArtboard, doc, exitSoloArtboard, handleRedo, handleUndo, mutate, selectedNodeId, soloAbId, t]);
+    for (const name of ends) window.addEventListener(name, letGo, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      for (const name of ends) window.removeEventListener(name, letGo, true);
+    };
+  }, []);
+  useEffect(() => {
+    const next = busy ? undefined : early.current.shift();
+    if (!next) return;
+    keys.current(next);
+    if (early.current.length) setTurn((n) => n + 1);
+  }, [busy, turn]);
 
-  // Quick Add Element Helper
-  const quickAddNode = useCallback(
-    (
-      nodeType: QuickNodeType,
-      explicitParentId?: string,
-    ) => {
-      const parentId =
-        explicitParentId ||
-        (selectedNode && selectedNode.type === "frame"
-          ? selectedNode.id
-          : selectedArtboard?.root.id);
-      if (!parentId) return;
-      let node: Record<string, unknown>;
-      if (nodeType === "text") {
-        node = { type: "text", name: t("新文本"), text: t("战术提示文本"), fontSize: 13, fontWeight: 600, color: "$text" };
-      } else if (nodeType === "progress") {
-        node = { type: "progress", name: t("护盾条"), label: t("护盾"), value: 75, max: 100, fill: "$info", height: 10, showText: true, width: 180 };
-      } else if (nodeType === "radial") {
-        node = {
-          type: "radial",
-          name: t("快捷轮盘"),
-          size: 220,
-          innerRadius: 42,
-          outerRadius: 98,
-          centerTitle: t("轮盘"),
-          centerSubtitle: t("6 扇区"),
-          activeIndex: 0,
-          slices: [
-            { label: t("武器"), icon: "rifle" },
-            { label: t("手雷"), icon: "grenade" },
-            { label: t("医疗"), icon: "medkit" },
-            { label: t("工具"), icon: "hammer" },
-            { label: t("蓝图"), icon: "blueprint" },
-            { label: t("护盾"), icon: "shield" },
-          ],
-        };
-      } else if (nodeType === "slot_grid") {
-        node = {
-          type: "slot_grid",
-          name: t("快捷槽网格"),
-          columns: 4,
-          rows: 1,
-          slotSize: 54,
-          gap: 6,
-          cells: [
-            { index: 0, label: t("步枪"), icon: "rifle", active: true },
-            { index: 1, label: t("医疗"), icon: "medkit", qty: 2 },
-          ],
-        };
-      } else if (nodeType === "path") {
-        node = { type: "path", name: t("矢量图标"), icon: "shield", size: 24, fill: "$accent" };
-      } else {
-        node = {
-          type: "frame",
-          name: t("毛玻璃卡片"),
-          layout: "vertical",
-          padding: 12,
-          gap: 6,
-          fill: "$surface",
-          stroke: "$border",
-          strokeWidth: 1,
-          radius: "$radiusMd",
-          children: [{ type: "text", name: t("标题"), text: t("新面板容器"), fontSize: 12, fontWeight: 700, color: "$accent" }],
-        };
-      }
-      void mutate([{ op: "add_node", parentId, node }], t("已添加 {name}", { name: String(node.name) }));
-    },
-    [mutate, selectedArtboard?.root.id, selectedNode, t],
-  );
-
-  /* ---------- Artboard Dragging on Infinite Canvas ---------- */
+  // ------------------------------------------------------------------------------------------------ canvas
   const startDragArtboard = (e: ReactPointerEvent, ab: UiArtboard) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    setSelectedAbId(ab.id);
-    setSelectedNodeId(ab.root.id);
-    setDraggingAb({
-      id: ab.id,
-      x: ab.x,
-      y: ab.y,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      origX: ab.x,
-      origY: ab.y,
-    });
+    select(ab, [ab.root.id]);
+    setDraggingAb({ id: ab.id, x: ab.x, y: ab.y, startClientX: e.clientX, startClientY: e.clientY, origX: ab.x, origY: ab.y });
   };
-
   useEffect(() => {
     if (!draggingAb) return;
-    let latestX = draggingAb.x;
-    let latestY = draggingAb.y;
+    const { id, origX, origY, startClientX, startClientY } = draggingAb;
+    let [x, y] = [origX, origY];
     const onMove = (e: PointerEvent) => {
-      const dx = (e.clientX - draggingAb.startClientX) / zoom;
-      const dy = (e.clientY - draggingAb.startClientY) / zoom;
-      latestX = Math.round(draggingAb.origX + dx);
-      latestY = Math.round(draggingAb.origY + dy);
-      setDraggingAb((cur) => (cur ? { ...cur, x: latestX, y: latestY } : null));
+      x = Math.round(origX + (e.clientX - startClientX) / zoom);
+      y = Math.round(origY + (e.clientY - startClientY) / zoom);
+      setDraggingAb((cur) => (cur ? { ...cur, x, y } : null));
     };
     const onUp = () => {
-      const moved = Math.abs(latestX - draggingAb.origX) > 2 || Math.abs(latestY - draggingAb.origY) > 2;
-      const abId = draggingAb.id;
       setDraggingAb(null);
-      if (moved) {
-        void mutate([{ op: "update_artboard", artboardId: abId, x: latestX, y: latestY }]);
-      }
+      if (Math.abs(x - origX) > 2 || Math.abs(y - origY) > 2) void mutate([{ on: "artboard", op: "set", artboardId: id, fields: { x, y } }]);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -912,224 +674,249 @@ export default function UiVectorStudio({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [draggingAb?.id, draggingAb?.startClientX, draggingAb?.startClientY, draggingAb?.origX, draggingAb?.origY, mutate, zoom]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draggingAb?.id, mutate, zoom]);
 
-  /* ---------- Native Right-Click Context Menus ---------- */
+  const edit = useCanvasEdit({
+    document: doc, zoom, stageRef, board: selectedArtboard?.id ?? null, selected: chosen, opened: inside, placesOf: placed, subjectOf: subjectFor, onSelect: select, onAssign: assign,
+    onOperations: (operations) => void mutate(operations), onItems: actions.arrange,
+  });
+  const hitOf = (e: { target: EventTarget }) => (e.target as HTMLElement).closest<HTMLElement>("[data-node]")?.dataset.node;
+  /** What the pointer means on an artboard; with Ctrl what lies right under it. */
+  const meantAt = (ab: UiArtboard, hit: string, deepest: boolean, deeper = false) => {
+    const here = ab.id === selectedArtboard?.id;
+    return deepest ? placed(ab).get(hit)! : meant(placed(ab), hit, here ? (chosen[0] ?? null) : null, here ? inside : null, deeper);
+  };
+  const controlAt = (ab: UiArtboard, hit?: string) => (ab.id === selectedArtboard?.id ? pathTo(placed(ab).get(hit ?? "")).reverse().find(isControl) : undefined);
+  const clickFrame = (e: ReactMouseEvent, ab: UiArtboard) => {
+    if (edit.dragged.current) return void (edit.dragged.current = false);
+    const hit = hitOf(e);
+    if (picking) {
+      const control = controlAt(ab, hit);
+      if (!control) return;
+      setPicking(null);
+      return picking.done(control.id);
+    }
+    if (!hit) return select(ab, [ab.root.id]);
+    const { id } = meantAt(ab, hit, e.ctrlKey || e.metaKey), some = chosen.filter((one) => one !== ab.root.id);
+    if (!e.shiftKey || ab.id !== selectedArtboard?.id || id === ab.root.id) return select(ab, [id]);
+    select(ab, some.includes(id) ? some.filter((one) => one !== id) : [...some, id]);
+  };
+  /** Goes one deeper; a text can be typed at once. */
+  const doubleFrame = (e: ReactMouseEvent, ab: UiArtboard) => {
+    const hit = hitOf(e);
+    if (picking || !hit) return;
+    const place = meantAt(ab, hit, false, true);
+    if (place.id === ab.root.id) return soloAbId ? undefined : enterSoloArtboard(ab);
+    select(ab, [place.id]);
+    if (place.node.type !== "text") return;
+    if (layout.inspStrip) layout.expandInspector();
+    // The words that are seen: the original, or those of the language that is shown.
+    const field = language ? `[data-language="${language}"]` : "[data-field='text.text']";
+    setTimeout(() => rootRef.current?.querySelector<HTMLTextAreaElement>(`.uiv-insp ${field} :is(textarea,input)`)?.select(), 60);
+  };
+  const hoverFrame = (e: ReactPointerEvent | null, ab: UiArtboard) => {
+    const hit = e && !e.buttons ? hitOf(e) : undefined, id = !hit ? undefined : picking ? controlAt(ab, hit)?.id : meantAt(ab, hit, !!e && (e.ctrlKey || e.metaKey)).id;
+    setHovered((cur) => (!id || (!picking && id === ab.root.id) ? null : cur?.board === ab.id && cur.id === id ? cur : { board: ab.id, id }));
+  };
+
+  const partEntries = (from: () => Subject): ContextMenuEntry[] => MENU_PARTS.map((kind) => (
+    { label: t("添加{name}", { name: kindLabel(kind) }), icon: <NodeIcon type={kind} className="i sm" />, onClick: () => void actions.latest.current.addPart(kind, from()) }));
+
   const openArtboardMenu = (e: ReactMouseEvent, ab: UiArtboard) => {
-    setSelectedAbId(ab.id);
-    setSelectedNodeId(ab.root.id);
+    select(ab, [ab.root.id]);
     openContextMenu(e, [
       { type: "header", label: t("画板 · {name}", { name: ab.name }) },
       soloAbId === ab.id
         ? { label: t("退出单画板，返回全览"), icon: <Maximize2 size={13} />, shortcut: "Esc", onClick: exitSoloArtboard }
         : { label: t("单独查看此画板"), icon: <Eye size={13} />, onClick: () => enterSoloArtboard(ab) },
-      { label: t("居中聚焦此画板"), icon: <Crosshair size={13} />, onClick: () => focusArtboard(ab) },
+      { label: t("居中聚焦此画板"), icon: <Crosshair size={13} />, onClick: () => focus(ab) },
       { label: t("重命名画板"), icon: <Edit3 size={13} />, onClick: () => setRenameDialog({ kind: "artboard", id: ab.id, name: ab.name }) },
-      { label: t("复制画板"), icon: <Copy size={13} />, onClick: () => void mutate([{ op: "duplicate_artboard", artboardId: ab.id }], t("已复制画板「{name}」", { name: ab.name })) },
+      { label: t("复制画板"), icon: <Copy size={13} />, onClick: () => duplicateArtboard(ab) },
       { type: "divider" },
-      { label: t("添加毛玻璃面板"), icon: <Frame size={13} />, onClick: () => quickAddNode("frame", ab.root.id) },
-      { label: t("添加矢量文本"), icon: <Type size={13} />, onClick: () => quickAddNode("text", ab.root.id) },
-      { label: t("添加 6 扇区轮盘"), icon: <Compass size={13} />, onClick: () => quickAddNode("radial", ab.root.id) },
+      ...partEntries(() => subjectFor(ab, ab.root.id)!),
       { type: "divider" },
       { label: t("导出此画板 SVG"), icon: <Download size={13} />, onClick: () => void runExport("svg", ab.id) },
-      { label: t("导出 UE5 UMG 脚本"), icon: <Code2 size={13} />, onClick: () => void runExport("ue5", ab.id) },
-      { label: t("导出 Unity UXML"), icon: <Code2 size={13} />, onClick: () => void runExport("unity", ab.id) },
+      { label: t("导出此画板 PNG"), icon: <Download size={13} />, onClick: () => void runExport("png", ab.id) },
       { type: "divider" },
       { label: t("删除画板"), icon: <Trash2 size={13} />, shortcut: "Del", danger: true, onClick: () => deleteArtboard(ab) },
     ]);
   };
-
-  const openNodeMenu = (e: ReactMouseEvent, node: UiNode, ab: UiArtboard) => {
-    if (node.id === ab.root.id) {
-      openArtboardMenu(e, ab);
-      return;
-    }
-    setSelectedAbId(ab.id);
-    setSelectedNodeId(node.id);
-    const items: ContextMenuEntry[] = [
-      { type: "header", label: `${node.type.toUpperCase()} · ${node.name || node.id}` },
-      { label: t("复制节点"), icon: <Copy size={13} />, onClick: () => void mutate([{ op: "duplicate_node", nodeId: node.id }], t("已复制节点")) },
-      ...(node.type === "frame"
-        ? ([
-            { type: "divider" },
-            { label: t("向内添加文本"), icon: <Type size={13} />, onClick: () => quickAddNode("text", node.id) },
-            { label: t("向内添加面板"), icon: <Frame size={13} />, onClick: () => quickAddNode("frame", node.id) },
-            { label: t("向内添加进度条"), icon: <SlidersHorizontal size={13} />, onClick: () => quickAddNode("progress", node.id) },
-          ] as ContextMenuEntry[])
-        : []),
+  const openNodeMenu = (e: ReactMouseEvent, ab: UiArtboard, id: string) => {
+    if (id === ab.root.id) return openArtboardMenu(e, ab);
+    const already = ab.id === selectedArtboard?.id && chosen.includes(id);
+    if (!already) select(ab, [id]);
+    const run = (what: keyof typeof actions.latest.current, ...given: never[]) => () => {
+      nextStep();
+      void (actions.latest.current[what] as (...values: never[]) => unknown)(...given);
+    };
+    const one = subjectFor(ab, id)!, { place } = one, own = !!one.own && one.own !== one.home.root.id, isItem = place.kind === "item", many = already && chosen.length > 1, alone = own && !many;
+    openContextMenu(e, [
+      { type: "header", label: many ? t("{n} 个节点", { n: chosen.length }) : placeLabel(place) },
+      ...(place.component && place.kind !== "repeat" && !many ? [{ label: t("编辑组件"), icon: <PenLine size={13} />, onClick: () => openInstance(ab, id) }] : []),
+      ...(place.component && alone ? [{ label: t("拆开"), icon: <Ungroup size={13} />, onClick: run("detach") }] : []),
+      ...(own && (many || place.kind === "node") ? [
+        { label: t("做成组件"), icon: <Component size={13} />, shortcut: "Ctrl+Alt+K", onClick: run("makeComponent") },
+        { label: t("编组"), icon: <Group size={13} />, shortcut: "Ctrl+G", onClick: run("group") },
+      ] : []),
+      ...(alone && place.kind === "node" && place.node.type === "box" && place.node.children?.length ? [{ label: t("拆开编组"), icon: <Ungroup size={13} />, shortcut: "Ctrl+Shift+G", onClick: run("ungroup") }] : []),
       { type: "divider" },
-      {
-        label: t("删除此节点"),
-        icon: <Trash2 size={13} />,
-        shortcut: "Del",
-        danger: true,
-        onClick: () => {
-          setSelectedNodeId(null);
-          void mutate([{ op: "delete_node", nodeId: node.id }], t("已删除节点"));
-        },
-      },
-      { label: t("删除所属画板「{name}」", { name: ab.name }), icon: <Trash2 size={13} />, danger: true, onClick: () => deleteArtboard(ab) },
-    ];
-    openContextMenu(e, items);
+      ...(own || isItem ? [{ label: t("复制节点"), icon: <Copy size={13} />, shortcut: "Ctrl+D", onClick: run("duplicate") }] : []),
+      ...(own ? [{ label: t("拷贝"), icon: <Copy size={13} />, shortcut: "Ctrl+C", onClick: run("copy") }] : []),
+      ...(hasCopy() ? [{ label: t("粘贴"), icon: <ClipboardPaste size={13} />, shortcut: "Ctrl+V", onClick: run("paste") }] : []),
+      ...(alone ? [
+        { label: t("移到同级的最前面"), icon: <ArrowUpToLine size={13} />, onClick: run("toEnd", false as never) },
+        { label: t("移到同级的最后面"), icon: <ArrowDownToLine size={13} />, onClick: run("toEnd", true as never) },
+      ] : []),
+      ...(alone && place.kind === "node" && holds(place.node) ? [{ type: "divider" as const }, ...partEntries(() => subjectFor(ab, id)!)] : []),
+      ...(own || isItem ? [{ type: "divider" as const }, { label: t("删除节点"), icon: <Trash2 size={13} />, shortcut: "Del", danger: true, onClick: run("remove") }] : []),
+    ]);
   };
-
   const openCanvasMenu = (e: ReactMouseEvent) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    const wx = rect ? Math.round((e.clientX - rect.left - pan.x) / zoom) : 0;
-    const wy = rect ? Math.round((e.clientY - rect.top - pan.y) / zoom) : 0;
+    const at = place(e.clientX, e.clientY);
     openContextMenu(e, [
       { type: "header", label: t("无限矢量画布") },
-      {
-        label: t("在此处新建 16:9 空白画板"),
-        icon: <Plus size={13} />,
-        onClick: () =>
-          void mutate(
-            [{ op: "create_artboard", name: t("画板 {index}", { index: String((doc?.artboards.length ?? 0) + 1) }), x: wx, y: wy, width: 960, height: 540 }],
-            t("已在光标处新建 16:9 画板"),
-          ),
-      },
-      { label: t("缩放适配全部画板"), icon: <Maximize2 size={13} />, onClick: () => fitCanvasToDocument(doc) },
+      { label: t("在此处新建空白画板"), icon: <Plus size={13} />, disabled: !doc, onClick: () => void addArtboard(at) },
+      { label: t("缩放适配全部画板"), icon: <Maximize2 size={13} />, onClick: () => fit(doc) },
       { label: darkBoard ? t("切换浅灰矢量画布") : t("切换深黑矢量画布"), icon: darkBoard ? <Sun size={13} /> : <Moon size={13} />, onClick: () => setDarkBoard((v) => !v) },
     ]);
   };
-
   const openProjectMenu = (e: ReactMouseEvent, proj: UiProjectCard) => {
     const moveEntry = buildMoveToProjectEntry("ui_doc", [proj.projectId], proj.studioProjectId, {
       onMoved: (projName, count) => {
-        void loadState(false);
+        void loadState();
         onNotice?.(t("已将 {n} 项移动到「{project}」", { n: count, project: projName }));
       },
       onError,
     });
     openContextMenu(e, [
-      { type: "header", label: `${proj.gameTag} · ${proj.name}` },
+      { type: "header", label: [proj.gameTag, proj.name].filter(Boolean).join(" · ") },
       { label: t("切换到此界面稿"), icon: <FolderKanban size={13} />, disabled: proj.active, onClick: () => void activateProject(proj.projectId) },
       { label: t("重命名 / 修改游戏标签"), icon: <Edit3 size={13} />, onClick: () => setRenameDialog({ kind: "project", id: proj.projectId, name: proj.name, gameTag: proj.gameTag }) },
       { label: t("复制为新游戏套件"), icon: <Copy size={13} />, onClick: () => void duplicateProject(proj.projectId) },
       ...(moveEntry ? [{ type: "divider" as const }, moveEntry] : []),
       { type: "divider" },
-      { label: t("删除此界面稿"), icon: <Trash2 size={13} />, danger: true, disabled: projects.length <= 1, onClick: () => void deleteProject(proj.projectId) },
+      { label: t("删除此界面稿"), icon: <Trash2 size={13} />, danger: true, disabled: projects.length <= 1, onClick: () => setDeleting(proj.projectId) },
     ]);
   };
-
-  // Canvas Panning
   const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button === 2) return;
-    const target = e.target as HTMLElement;
-    if (
-      target.closest(".uiv-ab-frame") ||
-      target.closest(".uiv-node") ||
-      target.closest(".uiv-ab-head")
-    ) {
-      if (e.button !== 1) return;
-    }
-    e.preventDefault();
-    panDragRef.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
-    setPanning(true);
+    // The middle button pans from anywhere.
+    if (e.button !== 1 && (e.target as HTMLElement).closest(".uiv-ab-frame, .uiv-ab-head")) return;
+    startPan(e);
   };
 
+  // Pictures and fonts of the document, and the pictures of the examples while they are shown.
+  const pictureIds = useMemo(() => {
+    if (!doc) return [];
+    const nodes = [...doc.artboards, ...doc.components].flatMap((one) => walk(one.root));
+    const changes = nodes.flatMap((node) => [node.set ?? {}, ...(node.items ?? [])].flatMap((one) => Object.values(one)));
+    const backs = doc.artboards.flatMap((ab) => (typeof ab.backdrop === "object" && ab.backdrop.type === "picture" ? [ab.backdrop.asset] : []));
+    return [...new Set([...[...nodes, ...changes].flatMap((one) => (typeof one.asset === "string" ? [one.asset] : [])), ...backs])];
+  }, [doc]);
+  const pictures = usePictures([...pictureIds.map(fileRoute), ...(drawer === "examples" ? examples.map((one) => one.thumbUrl) : [])], failed);
+  const picture = useCallback((id: string): string | undefined => pictures[fileRoute(id)], [pictures]);
+  const fontKey = Object.values(doc?.fonts ?? {}).map((font) => font.file).join(" ");
+  // Texts that shrink measure themselves, so the canvas is drawn anew when their letters have arrived.
+  const [lettered, setLettered] = useState("");
   useEffect(() => {
-    if (!panning) return;
-    const onMove = (e: PointerEvent) => {
-      const d = panDragRef.current;
-      if (!d) return;
-      setPan({ x: d.origX + (e.clientX - d.startX), y: d.origY + (e.clientY - d.startY) });
-    };
-    const onUp = () => {
-      panDragRef.current = null;
-      setPanning(false);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-  }, [panning]);
+    if (!format) return;
+    loadFonts(format.faces, fontKey ? fontKey.split(" ") : [], (file) => apiBytes(fileRoute(file)))
+      .catch((e) => failed(t("字体没有载入，画布上的文字用系统字体显示：{reason}", { reason: e instanceof Error ? e.message : String(e) })))
+      .finally(() => setLettered(`fonts ${fontKey}`));
+  }, [format, fontKey, failed, t]);
 
-  /* ---------- layout and derived values ---------- */
-  const sections = useSections("uivector", { keys: true });
-  const isSelectedRoot = Boolean(selectedArtboard && selectedNode && selectedNode.id === selectedArtboard.root.id);
-  const toggleDrawer = (id: DrawerId) => setDrawer(drawer === id ? null : id);
-  const insertTarget = selectedNode && selectedNode.type === "frame"
-    ? (isSelectedRoot ? selectedArtboard?.name : selectedNode.name || selectedNode.id) ?? ""
-    : selectedArtboard?.name ?? t("未选画板");
-  const addBlankArtboard = async () => {
-    const nextDoc = await mutate(
-      [{ op: "create_artboard", name: t("画板 {index}", { index: String((doc?.artboards.length ?? 0) + 1) }), width: 960, height: 540 }],
-      t("已新建 16:9 空白画板"),
-    );
-    const newest = nextDoc?.artboards[nextDoc.artboards.length - 1];
-    if (newest) {
-      setSoloAbId(null);
-      setSelectedAbId(newest.id);
-      setSelectedNodeId(newest.root.id);
-      setTimeout(() => focusArtboard(newest), 40);
+  const addFile = async (file: File): Promise<UiFile | null> => {
+    try {
+      return await apiJson<UiFile>("/ui/files", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await file.arrayBuffer() });
+    } catch (e) {
+      failed(e instanceof Error ? e.message : t("文件没有添加成功"));
+      return null;
     }
   };
-  const pickArtboard = (ab: UiArtboard) => {
-    setSelectedAbId(ab.id);
-    setSelectedNodeId(ab.root.id);
-    if (soloAbId) {
-      setSoloAbId(ab.id);
-      focusArtboard(ab, true);
-    } else {
-      focusArtboard(ab, false);
-    }
+  const addPicture = async (file: File): Promise<string | null> => {
+    const kept = await addFile(file);
+    if (kept && kept.kind !== "picture") failed(t("这是字体，请到「样式」里添加"));
+    return kept?.kind === "picture" ? kept.id : null;
   };
-  const soloStep = (dir: 1 | -1) => {
-    if (!doc || !doc.artboards.length) return;
-    const idx = doc.artboards.findIndex((a) => a.id === soloAbId);
-    const next = doc.artboards[(idx + dir + doc.artboards.length) % doc.artboards.length];
-    if (next) enterSoloArtboard(next);
-  };
+  // Links are written as they are named beside the thing that has them.
+  const local = subject?.local ?? ((id: string) => id);
+  const controls = places ? usable(places) : [], called = controls.map(placeLabel);
+  /** Those with the same words are told apart by their id. */
+  const controlName = (place: Place) => (called.indexOf(placeLabel(place)) === called.lastIndexOf(placeLabel(place)) ? placeLabel(place) : `${placeLabel(place)} (${place.id})`);
+  const fields: FieldContext | null = doc && format && places ? {
+    document: doc, format, picture, pictures: pictureIds, onPicture: addPicture,
+    controls: controls.flatMap((place) => { const value = place.id === subject?.id ? null : local(place.id); return value === null ? [] : [{ value, label: controlName(place) }]; }),
+    leads: () => {
+      const rect = (id: string) => rectOf(stageRef.current, selectedArtboard!.id, id);
+      const rects = new Map(controls.flatMap((place) => { const at = rect(place.id); return at ? [[place.id, at] as const] : []; }));
+      return Object.fromEntries(Object.entries(foundFrom(rects, subject?.id ?? "")).flatMap(([way, to]) => (to && to !== subject!.id ? [[way, controlName(places.get(to)!)]] : [])));
+    },
+    measured: (side) => (subject ? rectOf(stageRef.current, selectedArtboard!.id, subject.id)?.[side as "width" | "height"] : undefined),
+    onPick: (done) => setPicking({
+      done: (control) => {
+        const to = local(control);
+        if (to === null) notice(t("组件里面的控件只能走到同一个组件里。要走出去，选中实例再设"));
+        else done(to);
+      },
+    }),
+  } : null;
+  const parts: Parts | null = doc && format && places && selectedArtboard ? { document: doc, format, places, subject: (id) => subjectFor(selectedArtboard, id), change, said: saidOf } : null;
 
-  const env = (ab: UiArtboard): VectorNodeEnv => ({
-    ab,
-    tokens: doc?.tokens ?? {},
-    icons,
-    selectedNodeId,
-    onSelect: (owner, node) => {
-      setSelectedAbId(owner.id);
-      setSelectedNodeId(node.id);
-    },
-    onMenu: openNodeMenu,
-    onPickSlice: (owner, node, idx) => {
-      setSelectedAbId(owner.id);
-      setSelectedNodeId(node.id);
-      void mutate([{ op: "update_node", nodeId: node.id, patch: { activeIndex: idx } }]);
-    },
-  });
-  const views: ArtboardView[] = !doc
+  const handles = (ab: UiArtboard) => {
+    if (ab.id !== selectedArtboard?.id || !subject || isRoot || shownState || picking || !format) return null;
+    const { place } = subject.node, stacked = subject.place.parent?.node.layout === "stack";
+    return fieldsOf(format, subject.node).width ? { x: stacked && place?.x === "end" ? -1 as const : 1 as const, y: stacked && place?.y === "end" ? -1 as const : 1 as const } : null;
+  };
+  // Only a new state may draw the artboard again, not every render.
+  const stateKey = shownState && `${shownState.control} ${shownState.state}`;
+  const states = useMemo(() => (stateKey ? { [stateKey.split(" ")[0]]: [stateKey.split(" ")[1]] } : undefined), [stateKey]);
+  /** What is worked on: the item that is unfolded, else what was selected last. */
+  const lead = subject && item !== null ? `${subject.id}/${item}` : chosen.at(-1);
+  const views: ArtboardView[] = !doc || !format || !lettered
     ? []
-    : (soloAbId ? doc.artboards.filter((a) => a.id === soloAbId) : doc.artboards).map((ab) => {
-        const isSolo = soloAbId === ab.id;
+    : (soloAbId ? doc.artboards.filter((ab) => ab.id === soloAbId) : doc.artboards).map((ab) => {
+        const solo = soloAbId === ab.id, here = selectedArtboard?.id === ab.id;
+        const [x, y] = solo ? [0, 0] : draggingAb?.id === ab.id ? [draggingAb.x, draggingAb.y] : [ab.x, ab.y];
         return {
-          ab,
-          x: isSolo ? 0 : draggingAb?.id === ab.id ? draggingAb.x : ab.x,
-          y: isSolo ? 0 : draggingAb?.id === ab.id ? draggingAb.y : ab.y,
-          selected: selectedAbId === ab.id,
-          solo: isSolo,
-          content: <VectorNode node={ab.root} env={env(ab)} />,
+          ab, x, y, solo, selected: here, size: sizeOf(ab), backdrop: backdropCss({ document: doc, picture }, ab),
+          content: <ArtboardContent key={lettered} document={doc} artboard={ab} icons={format.icons} picture={picture} locale={language} states={here ? states : undefined} />,
+          overlay: (
+            <CanvasOverlay board={ab.id} places={placed(ab)} zoom={zoom} stageRef={stageRef} selected={here ? chosen : []} hovered={hovered?.board === ab.id ? hovered.id : here && item !== null ? lead! : null} opened={here ? inside : null}
+              handles={handles(ab)} gesture={here ? edit.gesture : null} focus={showsFocus ? { start: ab.focus } : null} picking={here && !!picking} safe={here && isRoot ? ab.safe : undefined}
+              findings={drawer === "findings" ? findingsOn(ab) : []} onHandle={(e, dx, dy) => edit.onHandle(e, ab, subject!.id, dx, dy)} onFinding={(_, node) => select(ab, [node])} />
+          ),
         };
       });
-  const soloIndex = soloAbId && doc ? doc.artboards.findIndex((a) => a.id === soloAbId) : -1;
-  const totalNodes = doc ? doc.artboards.reduce((sum, ab) => sum + countTreeNodes(ab.root), 0) : 0;
 
-  useEffect(() => {
-    const onUiChanged = () => void loadState(false);
-    window.addEventListener("studio-ui-changed", onUiChanged);
-    return () => window.removeEventListener("studio-ui-changed", onUiChanged);
-  }, [loadState]);
+  // What is selected in a list that scrolls comes into view, also after the list became another one.
+  useEffect(() => { if (selectedArtboard) reveal(stageRef.current, selectedArtboard.id, lead); }, [doc, lead, selectedArtboard, stageRef]);
+
+  /* ---------- layout and derived values ---------- */
+  const sections = useSections("uivector", { keys: true, focus: true, change: true });
+  const toggleDrawer = (id: DrawerId) => setDrawer(drawer === id ? null : id);
+  const into = actions.target();
+  const insertTarget = !selectedArtboard ? t("未选画板") : into && into.id !== selectedArtboard.root.id ? placeLabel(into.place) : selectedArtboard.name;
+  const pickArtboard = (ab: UiArtboard) => {
+    select(ab, [ab.root.id]);
+    if (soloAbId) setSoloAbId(ab.id);
+    focus(ab, !!soloAbId);
+  };
+  const soloStep = (dir: 1 | -1) => {
+    if (!doc?.artboards.length) return;
+    const at = doc.artboards.findIndex((ab) => ab.id === soloAbId);
+    enterSoloArtboard(doc.artboards[(at + dir + doc.artboards.length) % doc.artboards.length]);
+  };
+  const soloIndex = soloAbId && doc ? doc.artboards.findIndex((ab) => ab.id === soloAbId) : -1;
+  const totalNodes = doc ? doc.artboards.reduce((sum, ab) => sum + countNodes(ab.root), 0) : 0;
 
   const showFinishedRun = async (run: WorkflowRunDetail) => {
-    const next = await loadState(false);
+    const next = await loadState();
     // Made in another document than the one that is open: leave the person where they are.
-    const made = next && next.projectId === run.digest?.projectId ? next.artboards.find((a) => a.id === run.digest?.artboardId) : undefined;
-    if (made && made.id !== selectedAbId) {
-      setSelectedAbId(made.id);
-      setSelectedNodeId(made.root.id);
-      setTimeout(() => focusArtboard(made), 50);
+    const made = next && next.projectId === run.digest?.projectId ? next.artboards.find((ab) => ab.id === run.digest?.artboardId) : undefined;
+    if (made && made.id !== selectedArtboard?.id) {
+      select(made, [made.root.id]);
+      setTimeout(() => focus(made), 50);
     }
     onNotice?.(runNotice(run, t("UI 设计已更新")));
   };
@@ -1138,9 +925,11 @@ export default function UiVectorStudio({
     { id: "projects", icon: <FolderKanban className="i" />, label: t("界面稿"), tip: t("管理或切换多份界面稿"), active: drawer === "projects", drawer: true, onClick: () => toggleDrawer("projects") },
     { id: "artboards", icon: <Frame className="i" />, label: t("画板"), tip: t("当前套件的全部画板"), active: drawer === "artboards", drawer: true, separated: true, onClick: () => toggleDrawer("artboards") },
     { id: "layers", icon: <Layers className="i" />, label: t("图层"), tip: t("选中画板的图层树"), active: drawer === "layers", drawer: true, onClick: () => toggleDrawer("layers") },
-    { id: "components", icon: <Shapes className="i" />, label: t("组件"), tip: t("基础矢量组件（插入当前容器）"), active: drawer === "components", drawer: true, onClick: () => toggleDrawer("components") },
-    { id: "templates", icon: <LayoutTemplate className="i" />, label: t("模板"), tip: t("现成页面模板（默认追加，不覆盖）"), active: drawer === "templates", drawer: true, onClick: () => toggleDrawer("templates") },
-    { id: "styles", icon: <Palette className="i" />, label: t("样式"), tip: t("全局设计系统（同步所有画板）"), active: drawer === "styles", drawer: true, onClick: () => toggleDrawer("styles") },
+    { id: "components", icon: <Shapes className="i" />, label: t("组件"), tip: t("这份界面稿的组件和基础部件"), active: drawer === "components", drawer: true, onClick: () => toggleDrawer("components") },
+    { id: "styles", icon: <Palette className="i" />, label: t("样式"), tip: t("界面稿的颜色、数值、文字样式和字体"), active: drawer === "styles", drawer: true, onClick: () => toggleDrawer("styles") },
+    { id: "texts", icon: <Languages className="i" />, label: t("文字"), tip: t("全部文字和各种语言的译文"), active: drawer === "texts", drawer: true, onClick: () => toggleDrawer("texts") },
+    { id: "findings", icon: <ListChecks className="i" />, label: t("检查"), tip: t("在每种屏幕尺寸和语言下，找出看不清、点不到和走不到的地方"), active: drawer === "findings", drawer: true, onClick: () => toggleDrawer("findings") },
+    { id: "examples", icon: <LayoutTemplate className="i" />, label: t("示例"), tip: t("做好的界面，可以打开或追加到当前界面稿"), active: drawer === "examples", drawer: true, separated: true, onClick: () => toggleDrawer("examples") },
   ];
 
   const columns = [`${layout.railW}px`, drawer ? "var(--drawer-w)" : null, "minmax(0, 1fr)", layout.inspStrip ? "44px" : "var(--insp-w)"].filter(Boolean);
@@ -1161,7 +950,15 @@ export default function UiVectorStudio({
 
   return (
     <div className="dr uiv-root" ref={rootRef} tabIndex={-1}
+      onFocusCapture={() => {
+        used.current = true;
+        nextStep();
+      }}
       onPointerDownCapture={(e) => {
+        used.current = true;
+        held.current = e.button === 0;
+        parked.current = null;
+        nextStep();
         if (!(e.target as Element).closest("input,button,select,textarea,[contenteditable=true]")) {
           rootRef.current?.focus({ preventScroll: true });
         }
@@ -1197,19 +994,14 @@ export default function UiVectorStudio({
                 busy={busy}
                 creating={creating}
                 onCreating={setCreating}
-                form={{ name: newProjName, gameTag: newProjGameTag, template: newProjTemplate, theme: newProjTheme }}
-                onForm={(p) => {
-                  if (p.name !== undefined) setNewProjName(p.name);
-                  if (p.gameTag !== undefined) setNewProjGameTag(p.gameTag);
-                  if (p.template !== undefined) setNewProjTemplate(p.template);
-                  if (p.theme !== undefined) setNewProjTheme(p.theme);
-                }}
-                templates={templates}
-                themes={themes}
+                form={newProject}
+                onForm={(patch) => setNewProject((cur) => ({ ...cur, ...patch }))}
                 onCreate={() => void createNewProject()}
                 onActivate={(id) => void activateProject(id)}
                 onRename={(p) => setRenameDialog({ kind: "project", id: p.projectId, name: p.name, gameTag: p.gameTag })}
                 onDuplicate={(id) => void duplicateProject(id)}
+                deleting={deleting}
+                onDeleting={setDeleting}
                 onDelete={(id) => void deleteProject(id)}
                 onMenu={openProjectMenu}
                 onClose={() => setDrawer(null)}
@@ -1223,15 +1015,10 @@ export default function UiVectorStudio({
                 busy={busy}
                 onPick={pickArtboard}
                 onSolo={(ab) => (soloAbId === ab.id ? exitSoloArtboard() : enterSoloArtboard(ab))}
-                onDuplicate={(ab) => void mutate([{ op: "duplicate_artboard", artboardId: ab.id }], t("已复制「{name}」", { name: ab.name }))}
+                onDuplicate={duplicateArtboard}
                 onDelete={deleteArtboard}
                 onMenu={openArtboardMenu}
-                onAdd={() =>
-                  void mutate(
-                    [{ op: "create_artboard", name: t("画板 {index}", { index: String((doc?.artboards.length ?? 0) + 1) }), width: 960, height: 540 }],
-                    t("已新增空白画板"),
-                  )
-                }
+                onAdd={() => void addArtboard()}
                 onClose={() => setDrawer(null)}
               />
             )}
@@ -1239,14 +1026,14 @@ export default function UiVectorStudio({
               <LayersDrawer
                 artboards={doc?.artboards ?? []}
                 artboard={selectedArtboard}
-                selectedNodeId={selectedNodeId}
-                collapsed={collapsedNodes}
-                onToggle={(id) => setCollapsedNodes((prev) => ({ ...prev, [id]: !prev[id] }))}
-                onSelect={(ab, node) => {
-                  setSelectedAbId(ab.id);
-                  setSelectedNodeId(node.id);
-                }}
-                onMenu={openNodeMenu}
+                places={places ?? new Map()}
+                selected={chosen}
+                opened={inside}
+                onSelect={(id, more) => selectedArtboard && select(selectedArtboard, !more ? [id] : chosen.includes(id) ? chosen.filter((one) => one !== id) : [...chosen.filter((one) => one !== selectedArtboard.root.id), id])}
+                onDrop={actions.drop}
+                onRename={(id, name) => change(subjectFor(selectedArtboard!, id)!, { name: name.trim() || null })}
+                onHide={(id, hidden) => change(subjectFor(selectedArtboard!, id)!, { hidden: hidden || null })}
+                onMenu={(e, id) => openNodeMenu(e, selectedArtboard!, id)}
                 onArtboard={(id) => {
                   const ab = doc?.artboards.find((a) => a.id === id);
                   if (ab) pickArtboard(ab);
@@ -1255,27 +1042,31 @@ export default function UiVectorStudio({
               />
             )}
             {drawer === "components" && (
-              <ComponentsDrawer busy={busy} target={insertTarget} onAdd={(type) => quickAddNode(type)} onClose={() => setDrawer(null)} />
+              <ComponentsDrawer document={doc} icons={format?.icons ?? {}} picture={picture} sample={(id) => { const found = instanceOf(id); return found ? placed(found.ab).get(found.id)!.node : undefined; }} uses={usesOf} opened={inside ? places?.get(inside)?.component?.id : undefined} busy={busy || !into} target={insertTarget}
+                onAdd={(kind) => void actions.addPart(kind)} onUse={(id) => void actions.placeComponent(id)} onOpen={openComponent} onRename={(id, name) => assign([{ on: "component", op: "set", componentId: id, fields: { name } }])}
+                onDuplicate={(id) => void mutate([{ on: "component", op: "duplicate", componentId: id }])} onRemove={async (id) => {
+                  const wrong = await attempt([{ on: "component", op: "remove", componentId: id }]);
+                  return !wrong ? null : wrong.problems.length ? t("还有 {n} 处在用，先换掉再删除", { n: wrong.problems.length }) : wrong.message;
+                }} onClose={() => setDrawer(null)} />
             )}
-            {drawer === "templates" && (
-              <TemplatesDrawer
-                templates={templates}
-                busy={busy}
-                onAppend={(id) => void insertOrReplaceTemplate(id, "append")}
-                onReplace={(id) => void insertOrReplaceTemplate(id, "replace")}
-                onClose={() => setDrawer(null)}
-              />
+            {drawer === "texts" && doc && (
+              <TextsDrawer document={doc} locale={language} refused={tableSaid} onLocale={setLocale} onAssign={assign}
+                onAdd={async (name) => {
+                  const wrong = await attempt([{ on: "texts", op: "set", name, value: {} }]);
+                  if (!wrong) setLocale(name);
+                  return wrong?.message ?? null;
+                }}
+                onRemove={(name) => void mutate([{ on: "texts", op: "remove", name }], t("已删除 {name}，可以撤销", { name }))} onSelect={openWording} onClose={() => setDrawer(null)} />
             )}
-            {drawer === "styles" && (
-              <StylesDrawer
-                themes={themes}
-                themeId={doc?.themeId}
-                tokens={doc?.tokens ?? {}}
-                busy={busy}
-                onTheme={(id) => void applyTheme(id)}
-                onToken={(k, v) => void mutate([{ op: "set_tokens", tokens: { [k]: v } }])}
-                onClose={() => setDrawer(null)}
-              />
+            {drawer === "findings" && (
+              <FindingsDrawer checked={checked} running={checking} stale={!!checked && checked.revision !== doc?.revision} artboards={doc?.artboards ?? []} onRun={() => void flush().then((ok) => { if (ok) void runCheck(); })}
+                onOpen={showFinding} onClose={() => setDrawer(null)} />
+            )}
+            {drawer === "examples" && (
+              <ExamplesDrawer examples={examples} pictures={pictures} busy={busy} canAdd={!!doc} onOpen={(id) => void openExample(id)} onAdd={(id) => void addExample(id)} onClose={() => setDrawer(null)} />
+            )}
+            {drawer === "styles" && fields && (
+              <StylesDrawer fields={fields} refused={tableSaid} onSet={(table, name, value) => assign([{ on: table, op: "set", name, value }])} attempt={attempt} onFont={addFile} failed={failed} onClose={() => setDrawer(null)} />
             )}
           </section>
         )}
@@ -1283,19 +1074,20 @@ export default function UiVectorStudio({
         <WorkflowLayer domain="ui" onFinished={(run) => void showFinishedRun(run)}>
         <UiStage
           title={doc?.name ?? t("UI 矢量工坊")}
-          meta={doc ? <>{doc.gameTag || t("游戏")} · {t("{n} 画板", { n: doc.artboards.length })} · <span className="num">Rev {doc.revision}</span></> : null}
+          meta={doc ? <>{doc.gameTag && `${doc.gameTag} · `}{t("{n} 画板", { n: doc.artboards.length })} · <span className="num">Rev {doc.revision}</span></> : null}
           save={save}
-          canUndo={canUndo || saveStatus !== "saved"}
-          canRedo={canRedo}
-          undoTitle={canUndo ? t("撤销上一步 ({shortcut} · 剩余 {n} 步)", { shortcut: "Ctrl+Z", n: undoCount }) : t("撤销 ({shortcut})", { shortcut: "Ctrl+Z" })}
+          canUndo={history.canUndo || saveStatus !== "saved"}
+          canRedo={history.canRedo}
+          undoTitle={history.canUndo ? t("撤销上一步 ({shortcut} · 剩余 {n} 步)", { shortcut: "Ctrl+Z", n: history.undoCount }) : t("撤销 ({shortcut})", { shortcut: "Ctrl+Z" })}
           onUndo={() => void handleUndo()}
           onRedo={() => void handleRedo()}
-          onRefresh={() => void loadState(false)}
-          onExport={(format) => void runExport(format)}
+          onRefresh={() => void loadState()}
+          onExport={(wanted) => void runExport(wanted)}
           onOpenProjects={() => setDrawer("projects")}
           busy={busy}
-          onAddArtboard={() => void addBlankArtboard()}
-          onInsert={(type) => quickAddNode(type)}
+          onAddArtboard={() => void addArtboard()}
+          onInsert={(kind) => void actions.addPart(kind)}
+          canInsert={!!into}
           insertTarget={insertTarget}
           solo={soloAbId && doc ? { index: Math.max(1, soloIndex + 1), count: doc.artboards.length } : null}
           onSoloPrev={() => soloStep(-1)}
@@ -1304,18 +1096,27 @@ export default function UiVectorStudio({
           onSoloEnter={() => selectedArtboard && enterSoloArtboard(selectedArtboard)}
           canSolo={!!selectedArtboard}
           zoom={zoom}
-          onZoom={(next) => zoomAtPoint(next)}
+          onZoom={(next) => zoomAt(next)}
           onFit={() => {
-            if (soloAbId && selectedArtboard) focusArtboard(selectedArtboard, true);
-            else fitCanvasToDocument(doc);
+            if (soloAbId && selectedArtboard) focus(selectedArtboard, true);
+            else fit(doc);
           }}
           darkBoard={darkBoard}
           onDarkBoard={() => setDarkBoard((v) => !v)}
           stageRef={stageRef}
           panning={panning}
-          loading={loading}
+          loading={loading || (!format && !formatError)}
+          empty={!doc && (
+            <>
+              <div className="t">{t("还没有界面稿")}</div>
+              <div className="uiv-row-actions">
+                <button type="button" className="btn btn-secondary has-icon" onClick={() => { setCreating(true); setDrawer("projects"); }}><Plus className="i" />{t("新建")}</button>
+                <button type="button" className="btn btn-quiet has-icon" onClick={() => setDrawer("examples")}><FolderOpen className="i" />{t("查看示例")}</button>
+              </div>
+            </>
+          )}
           onStagePointerDown={handleStagePointerDown}
-          onStageClick={() => setSelectedNodeId(null)}
+          onStageClick={() => { if (!edit.dragged.current) clearSelection(); }}
           onStageDoubleClick={() => {
             if (soloAbId) exitSoloArtboard();
           }}
@@ -1325,12 +1126,33 @@ export default function UiVectorStudio({
           onArtboardLabelDown={startDragArtboard}
           onArtboardLabelDouble={(ab) => setRenameDialog({ kind: "artboard", id: ab.id, name: ab.name })}
           onArtboardMenu={openArtboardMenu}
-          onArtboardDouble={(ab) => {
-            if (!soloAbId) enterSoloArtboard(ab);
+          onFramePointer={(e, ab) => { if (!picking) edit.onPointerDown(e, ab); }}
+          onFrameHover={hoverFrame}
+          onFrameClick={clickFrame}
+          onFrameDouble={doubleFrame}
+          onFrameMenu={(e, ab) => {
+            const hit = hitOf(e);
+            openNodeMenu(e, ab, hit ? pathTo(placed(ab).get(hit)).find((place) => ab.id === selectedArtboard?.id && chosen.includes(place.id) && place.id !== ab.root.id)?.id ?? meantAt(ab, hit, e.ctrlKey || e.metaKey).id : ab.root.id);
           }}
+          view={doc && selectedArtboard && (
+            <>
+              {Object.keys(doc.texts).length > 0 && (
+                <Select className="uiv-view" label={t("画布显示的语言")} value={language ?? ""} onChange={(next) => setLocale(next || undefined)}
+                  options={[{ value: "", label: t("原文") }, ...Object.keys(doc.texts).map((name) => ({ value: name, label: name }))]} />
+              )}
+              {!!selectedArtboard.also?.length && (
+                <Select className="uiv-view" label={t("画布显示的屏幕尺寸")} value={sizeOf(selectedArtboard).join("×")} onChange={(next) => setSizes((cur) => ({ ...cur, [selectedArtboard.id]: next.split("×").map(Number) as [number, number] }))}
+                  options={[[selectedArtboard.width, selectedArtboard.height], ...selectedArtboard.also].map((size) => ({ value: size.join("×"), label: size.join("×") }))} />
+              )}
+            </>
+          )}
+          showsFocus={showsFocus}
+          onFocusView={() => setShowsFocus((on) => !on)}
+          hint={picking ? t("点画布上的一个控件，按 {key} 取消", { key: "Esc" })
+            : edit.gesture && edit.gesture.kind !== "size" && subjects.every((one) => one.own) && t("按住 {key} 拖进别的面板，按 {esc} 取消", { key: "Ctrl", esc: "Esc" })}
           onArtboardSolo={(ab) => (soloAbId === ab.id ? exitSoloArtboard() : enterSoloArtboard(ab))}
-          onArtboardFocus={(ab) => focusArtboard(ab)}
-          onArtboardDuplicate={(ab) => void mutate([{ op: "duplicate_artboard", artboardId: ab.id }], t("已复制「{name}」", { name: ab.name }))}
+          onArtboardFocus={(ab) => focus(ab)}
+          onArtboardDuplicate={duplicateArtboard}
           onArtboardDelete={deleteArtboard}
         />
 
@@ -1338,17 +1160,17 @@ export default function UiVectorStudio({
           className="uiv-composer"
           workshop="ui"
           ariaLabel={t("UI 矢量 AI 指令栏")}
-          placeholder={t("描述新建画板/界面，或说明要修改当前画板哪里（如换配色、调布局）…")}
-          placeholderNew={t("描述要全新设计的游戏 UI 画板或套件（不覆盖当前画板）…")}
+          placeholder={t("说明这个画板要改什么，选中图层就只改那一部分…")}
+          placeholderNew={t("说明需要哪些界面、玩家在上面做什么、看起来是什么感觉，也可以附上参考图…")}
           prompt={aiPrompt}
           onPrompt={setAiPrompt}
-          disabled={busy}
+          disabled={busy || !(doc || read)}
           context={{ projectId: doc?.projectId }}
           editContext={{
+            projectId: doc?.projectId,
             artboardId: selectedArtboard?.id,
             artboardName: selectedArtboard?.name,
-            nodeId: selectedNodeId,
-            nodeName: selectedNode && !isSelectedRoot ? selectedNode.name || selectedNode.id : undefined,
+            nodeIds: changeable,
           }}
           activeTarget={
             selectedArtboard
@@ -1356,8 +1178,11 @@ export default function UiVectorStudio({
               : null
           }
           tags={
-            selectedNode && !isSelectedRoot
-              ? [{ key: "node", label: selectedNode.name || selectedNode.id, onClear: () => setSelectedNodeId(null), clearLabel: t("取消节点选择") }]
+            changeable.length > 0
+              ? [{
+                  key: "node", label: changeable.length > 1 ? t("{n} 个节点", { n: changeable.length }) : placeLabel(places!.get(changeable[0])!), title: t("只修改选中的部分"),
+                  onClear: () => select(selectedArtboard!, [selectedArtboard!.root.id]), clearLabel: t("取消节点选择"),
+                }]
               : []
           }
           menuGroups={[
@@ -1365,18 +1190,18 @@ export default function UiVectorStudio({
               ? [{
                   label: t("快捷修改当前界面"),
                   items: [
-                    { label: t("切换暗金科幻配色"), text: t("把当前界面的 Design Tokens 与配色统一调整为暗黑鎏金科幻风格，提高主信息对比度") },
-                    { label: t("优化排版与间距层次"), text: t("优化当前画板的 Auto-Layout 间距、对齐与字号层级，让信息主次更清晰") },
-                    { label: t("补齐状态与交互细节"), text: t("为当前画板补齐按钮高亮、冷却遮罩和数值标签等交互细节") },
+                    { label: t("理顺间距和字号"), text: t("统一当前画板的间距、对齐和字号层级，让主要信息先被看到，内容不变") },
+                    { label: t("补齐控件状态"), text: t("给当前画板的控件补齐悬停、按下、获得焦点和不可用时的样子，排列不变") },
+                    { label: t("适应不同屏幕"), text: t("让当前画板在更窄和更宽的屏幕上也能完整显示，外观不变") },
                   ],
                 }]
               : []),
             {
               label: t("新建界面示例"),
               items: [
-                { label: t("科幻战术 HUD"), text: t("新增一块 1920x1080 科幻战术 HUD 画板，含血条护盾、右上角小地图和底部 4 槽技能栏") },
-                { label: t("RPG 背包属性面板"), text: t("新增一块 RPG 装备背包与角色属性面板，左侧装备槽与数值、右侧物品网格与详情卡片") },
-                { label: t("胜利结算弹窗"), text: t("设计一张竞技场胜利结算弹窗，含战绩评分、掉落奖励图标与再来一局按钮") },
+                { label: t("设置界面"), text: t("新增一张 1920×1080 的设置界面：上方分类，下面每行是名称加开关、滑块或选项，底部是返回和恢复默认") },
+                { label: t("对话框"), text: t("新增一张对话界面：说话人的名字和头像、一段文字、两到四个可以选择的回答") },
+                { label: t("物品清单"), text: t("新增一张物品清单：可以滚动的列表，每项有图标、名称和数量，右边显示选中项的详情") },
               ],
             },
           ]}
@@ -1394,38 +1219,49 @@ export default function UiVectorStudio({
           onCollapse={layout.collapseInspector}
           doc={doc}
           artboard={selectedArtboard}
-          node={selectedNode}
-          isRoot={isSelectedRoot}
-          icons={icons}
+          subject={subject}
+          selected={chosen}
+          isRoot={isRoot}
           busy={busy}
-          onArtboard={(patch) => selectedArtboard && void mutate([{ op: "update_artboard", artboardId: selectedArtboard.id, ...patch }])}
-          onNode={(patch) => selectedNode && void mutate([{ op: "update_node", nodeId: selectedNode.id, patch }])}
-          onRenameProject={() => doc && setRenameDialog({ kind: "project", id: doc.projectId, name: doc.name, gameTag: doc.gameTag || t("默认游戏") })}
-          onDuplicate={() => {
-            if (!selectedNode) return;
-            if (isSelectedRoot && selectedArtboard) void mutate([{ op: "duplicate_artboard", artboardId: selectedArtboard.id }], t("已复制「{name}」", { name: selectedArtboard.name }));
-            else void mutate([{ op: "duplicate_node", nodeId: selectedNode.id }], t("已复制节点"));
+          fields={fields}
+          parts={parts}
+          opened={inside ? { component: places!.get(inside)!.component!, uses: usesOf(places!.get(inside)!.component!.id) } : null}
+          state={shownState}
+          onState={setState}
+          item={item}
+          onItem={setItem}
+          onItems={actions.arrange}
+          locale={language}
+          translate={{
+            onText: (one, name, text) => assign(translated(doc!, { id: one.id, key: one.node.key, put: one.write }, name, text), { id: one.id, names: ["key"] }),
+            onRename: renameKey,
+            onLanguages: () => setDrawer("texts"),
           }}
-          onDelete={() => {
-            if (!selectedNode) return;
-            if (isSelectedRoot && selectedArtboard) {
-              deleteArtboard(selectedArtboard);
-            } else {
-              const delId = selectedNode.id;
-              setSelectedNodeId(null);
-              void mutate([{ op: "delete_node", nodeId: delId }], t("已删除节点"));
-            }
-          }}
+          findings={subject && selectedArtboard && checked && checked.revision === doc?.revision ? findingsOn(selectedArtboard).filter((one) => one.nodes[0] === subject.id) : []}
+          showsFocus={showsFocus}
+          onFocusView={() => setShowsFocus((on) => !on)}
+          onChange={change}
+          boardSaid={boardSaid}
+          onArtboard={setArtboard}
+          onSelect={(id) => select(selectedArtboard!, [id])}
+          onOpenComponent={(id) => openInstance(selectedArtboard!, id)}
+          onLeaveComponent={leaveComponent}
+          onMake={() => void actions.makeComponent()}
+          onDetach={() => void actions.detach()}
+          onGroup={() => void actions.group()}
+          onRenameProject={() => doc && setRenameDialog({ kind: "project", id: doc.projectId, name: doc.name, gameTag: doc.gameTag })}
+          onDuplicate={actions.duplicate}
+          onDelete={actions.remove}
           engine={engine}
           onEngine={setEngine}
-          onDeliver={() => void runExport(engine)}
+          onDeliver={() => void deliver()}
         />
 
         <StatusSlot slot="selection">
-          {selectedNode && selectedArtboard && (
+          {subject && selectedArtboard && (
             <span className="uiv-status">
-              {t("已选 {name}", { name: isSelectedRoot ? selectedArtboard.name : selectedNode.name || selectedNode.id })}
-              {" · "}{isSelectedRoot ? <span className="num">{selectedArtboard.width}×{selectedArtboard.height}</span> : selectedNode.type}
+              {t("已选 {name}", { name: isRoot ? selectedArtboard.name : placeLabel(subject.place) })}
+              {" · "}{isRoot ? <span className="num">{selectedArtboard.width}×{selectedArtboard.height}</span> : kindLabel(kindOf(subject.node))}
             </span>
           )}
         </StatusSlot>
@@ -1447,6 +1283,7 @@ export default function UiVectorStudio({
         />
       )}
       {exportModal && <ExportDialog result={exportModal} onClose={() => setExportModal(null)} onError={onError} />}
+      {delivering && doc && selectedArtboard && <DeliverDialog doc={doc} artboard={selectedArtboard} engine={engine} onClose={() => setDelivering(false)} />}
     </div>
   );
 }

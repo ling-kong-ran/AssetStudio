@@ -1,0 +1,1201 @@
+{
+ "version": 2,
+ "name": "随身制作与配方台",
+ "gameTag": "",
+ "colors": {
+  "bg": "#0B111A",
+  "surface": "#111926E0",
+  "surfaceAlt": "#192436EB",
+  "glass": "#0E1622B8",
+  "border": "#94B8E62E",
+  "borderStrong": "#60A5FA73",
+  "accent": "#60A5FA",
+  "accentSoft": "#60A5FA2E",
+  "accentText": "#07111E",
+  "text": "#F1F5F9",
+  "textMuted": "#94A3B8",
+  "danger": "#F87171",
+  "success": "#4ADE80",
+  "warning": "#FBBF24",
+  "info": "#38BDF8"
+ },
+ "numbers": {
+  "radiusSm": 4,
+  "radiusMd": 8,
+  "radiusLg": 12
+ },
+ "fonts": {
+  "mono": {
+   "file": "97b211350005816b.ttf"
+  }
+ },
+ "textStyles": {
+  "text-12-500": {
+   "size": 12,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-12-700": {
+   "size": 12,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-11-600": {
+   "font": "mono",
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "text-11-600": {
+   "size": 11,
+   "weight": 600,
+   "lineHeight": 1.35
+  },
+  "mono-10-500": {
+   "font": "mono",
+   "size": 10,
+   "weight": 500,
+   "lineHeight": 1.35
+  },
+  "text-18-700": {
+   "size": 18,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "mono-13-700": {
+   "font": "mono",
+   "size": 13,
+   "weight": 700,
+   "lineHeight": 1.35
+  },
+  "text-13-700": {
+   "size": 13,
+   "weight": 700,
+   "lineHeight": 1.35
+  }
+ },
+ "texts": {},
+ "components": [],
+ "artboards": [
+  {
+   "id": "ab_crafting",
+   "name": "05 · 随身制作台",
+   "x": 0,
+   "y": 0,
+   "width": 960,
+   "height": 540,
+   "backdrop": {
+    "type": "linear",
+    "angle": 55,
+    "stops": [
+     [
+      0,
+      "#1B222C"
+     ],
+     [
+      0.52,
+      "#0E131B"
+     ],
+     [
+      1,
+      "#191716"
+     ]
+    ]
+   },
+   "root": {
+    "id": "cr_root",
+    "type": "box",
+    "name": "制作台画板",
+    "width": "fill",
+    "height": "fill",
+    "layout": "column",
+    "gap": 12,
+    "padding": 18,
+    "blur": 14,
+    "fill": "$glass",
+    "stroke": {
+     "color": "$border",
+     "width": 1
+    },
+    "radius": "$radiusLg",
+    "children": [
+     {
+      "id": "cr_topbar",
+      "type": "box",
+      "name": "顶部主导航栏",
+      "width": "fill",
+      "height": 46,
+      "layout": "row",
+      "align": "center",
+      "justify": "between",
+      "padding": [
+       18,
+       0,
+       18,
+       0
+      ],
+      "fill": "$surface",
+      "stroke": {
+       "color": "$border",
+       "width": 1
+      },
+      "radius": "$radiusMd",
+      "children": [
+       {
+        "id": "cr_nav_group",
+        "type": "box",
+        "name": "标签组",
+        "width": "hug",
+        "height": "hug",
+        "layout": "row",
+        "gap": 8,
+        "align": "center",
+        "children": [
+         {
+          "id": "cr_tab_0",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 物品栏",
+          "group": "cr_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_0_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_0_lbl",
+            "type": "text",
+            "name": "物品栏",
+            "width": "hug",
+            "height": "hug",
+            "text": "物品栏",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "cr_tab_1",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 属性与技能",
+          "group": "cr_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_1_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_1_lbl",
+            "type": "text",
+            "name": "属性与技能",
+            "width": "hug",
+            "height": "hug",
+            "text": "属性与技能",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "cr_tab_2",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 制作",
+          "group": "cr_tabs",
+          "on": true,
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_2_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_2_lbl",
+            "type": "text",
+            "name": "制作",
+            "width": "hug",
+            "height": "hug",
+            "text": "制作",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "cr_tab_3",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 蓝图",
+          "group": "cr_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_3_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_3_lbl",
+            "type": "text",
+            "name": "蓝图",
+            "width": "hug",
+            "height": "hug",
+            "text": "蓝图",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "cr_tab_4",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 日志",
+          "group": "cr_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_4_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_4_lbl",
+            "type": "text",
+            "name": "日志",
+            "width": "hug",
+            "height": "hug",
+            "text": "日志",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         },
+         {
+          "id": "cr_tab_5",
+          "type": "control",
+          "role": "toggle",
+          "name": "Tab · 设置",
+          "group": "cr_tabs",
+          "width": "hug",
+          "height": 30,
+          "layout": "row",
+          "align": "center",
+          "justify": "center",
+          "padding": [
+           16,
+           6,
+           16,
+           6
+          ],
+          "radius": "$radiusSm",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accent",
+            "stroke": null,
+            "parts": {
+             "cr_tab_5_lbl": {
+              "ink": "$accentText"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_tab_5_lbl",
+            "type": "text",
+            "name": "设置",
+            "width": "hug",
+            "height": "hug",
+            "text": "设置",
+            "style": "text-12-500",
+            "color": "$textMuted"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "cr_nav_esc",
+        "type": "text",
+        "name": "退出提示",
+        "width": "hug",
+        "height": "hug",
+        "text": "ESC 关闭",
+        "style": "mono-11-600",
+        "color": "$textMuted"
+       }
+      ]
+     },
+     {
+      "id": "cr_body",
+      "type": "box",
+      "name": "三栏制作区",
+      "width": "fill",
+      "height": "fill",
+      "layout": "row",
+      "gap": 14,
+      "children": [
+       {
+        "id": "cr_list",
+        "type": "box",
+        "name": "配方列表",
+        "width": 290,
+        "height": "fill",
+        "layout": "column",
+        "gap": 8,
+        "padding": 14,
+        "fill": "$surface",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "cr_list_t",
+          "type": "text",
+          "name": "分类",
+          "width": "hug",
+          "height": "hug",
+          "text": "全部 | 工具 | 装备 | 医疗",
+          "style": "text-11-600",
+          "color": "$accent"
+         },
+         {
+          "id": "cr_rec_0",
+          "type": "control",
+          "role": "toggle",
+          "name": "配方 · 采矿镐",
+          "group": "recipes",
+          "width": "fill",
+          "height": 54,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           8,
+           12,
+           8
+          ],
+          "radius": "$radiusSm",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accentSoft",
+            "stroke": {
+             "color": "$accent",
+             "width": 1.5
+            },
+            "parts": {
+             "cr_rec_0_ico": {
+              "ink": "$accent"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_rec_0_ico",
+            "type": "vector",
+            "name": "pickaxe",
+            "width": 20,
+            "height": 20,
+            "ink": "$textMuted",
+            "icon": "pickaxe"
+           },
+           {
+            "id": "cr_rec_0_txt",
+            "type": "box",
+            "name": "配方文本",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 2,
+            "children": [
+             {
+              "id": "cr_rec_0_n",
+              "type": "text",
+              "name": "采矿镐",
+              "width": "hug",
+              "height": "hug",
+              "text": "采矿镐",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_rec_0_c",
+              "type": "text",
+              "name": "铁锭×4 · 木柄×2",
+              "width": "hug",
+              "height": "hug",
+              "text": "铁锭×4 · 木柄×2",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_rec_1",
+          "type": "control",
+          "role": "toggle",
+          "name": "配方 · 建筑锤",
+          "group": "recipes",
+          "width": "fill",
+          "height": 54,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           8,
+           12,
+           8
+          ],
+          "radius": "$radiusSm",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accentSoft",
+            "stroke": {
+             "color": "$accent",
+             "width": 1.5
+            },
+            "parts": {
+             "cr_rec_1_ico": {
+              "ink": "$accent"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_rec_1_ico",
+            "type": "vector",
+            "name": "hammer",
+            "width": 20,
+            "height": 20,
+            "ink": "$textMuted",
+            "icon": "hammer"
+           },
+           {
+            "id": "cr_rec_1_txt",
+            "type": "box",
+            "name": "配方文本",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 2,
+            "children": [
+             {
+              "id": "cr_rec_1_n",
+              "type": "text",
+              "name": "建筑锤",
+              "width": "hug",
+              "height": "hug",
+              "text": "建筑锤",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_rec_1_c",
+              "type": "text",
+              "name": "铁锭×2 · 木材×3",
+              "width": "hug",
+              "height": "hug",
+              "text": "铁锭×2 · 木材×3",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_rec_2",
+          "type": "control",
+          "role": "toggle",
+          "name": "配方 · 密码锁",
+          "group": "recipes",
+          "width": "fill",
+          "height": 54,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           8,
+           12,
+           8
+          ],
+          "radius": "$radiusSm",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accentSoft",
+            "stroke": {
+             "color": "$accent",
+             "width": 1.5
+            },
+            "parts": {
+             "cr_rec_2_ico": {
+              "ink": "$accent"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_rec_2_ico",
+            "type": "vector",
+            "name": "lock",
+            "width": 20,
+            "height": 20,
+            "ink": "$textMuted",
+            "icon": "lock"
+           },
+           {
+            "id": "cr_rec_2_txt",
+            "type": "box",
+            "name": "配方文本",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 2,
+            "children": [
+             {
+              "id": "cr_rec_2_n",
+              "type": "text",
+              "name": "密码锁",
+              "width": "hug",
+              "height": "hug",
+              "text": "密码锁",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_rec_2_c",
+              "type": "text",
+              "name": "精钢×3 · 电路×1",
+              "width": "hug",
+              "height": "hug",
+              "text": "精钢×3 · 电路×1",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_rec_3",
+          "type": "control",
+          "role": "toggle",
+          "name": "配方 · C4 炸药",
+          "group": "recipes",
+          "width": "fill",
+          "height": 54,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           8,
+           12,
+           8
+          ],
+          "radius": "$radiusSm",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accentSoft",
+            "stroke": {
+             "color": "$accent",
+             "width": 1.5
+            },
+            "parts": {
+             "cr_rec_3_ico": {
+              "ink": "$accent"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_rec_3_ico",
+            "type": "vector",
+            "name": "c4",
+            "width": 20,
+            "height": 20,
+            "ink": "$textMuted",
+            "icon": "c4"
+           },
+           {
+            "id": "cr_rec_3_txt",
+            "type": "box",
+            "name": "配方文本",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 2,
+            "children": [
+             {
+              "id": "cr_rec_3_n",
+              "type": "text",
+              "name": "C4 炸药",
+              "width": "hug",
+              "height": "hug",
+              "text": "C4 炸药",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_rec_3_c",
+              "type": "text",
+              "name": "火药×8 · 芯片×2",
+              "width": "hug",
+              "height": "hug",
+              "text": "火药×8 · 芯片×2",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_rec_4",
+          "type": "control",
+          "role": "toggle",
+          "name": "配方 · 止血绷带",
+          "group": "recipes",
+          "on": true,
+          "width": "fill",
+          "height": 54,
+          "layout": "row",
+          "gap": 10,
+          "align": "center",
+          "padding": [
+           12,
+           8,
+           12,
+           8
+          ],
+          "radius": "$radiusSm",
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "states": {
+           "selected": {
+            "fill": "$accentSoft",
+            "stroke": {
+             "color": "$accent",
+             "width": 1.5
+            },
+            "parts": {
+             "cr_rec_4_ico": {
+              "ink": "$accent"
+             }
+            }
+           },
+           "focused": {
+            "stroke": {
+             "color": "$text",
+             "width": 2
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "cr_rec_4_ico",
+            "type": "vector",
+            "name": "bandage",
+            "width": 20,
+            "height": 20,
+            "ink": "$textMuted",
+            "icon": "bandage"
+           },
+           {
+            "id": "cr_rec_4_txt",
+            "type": "box",
+            "name": "配方文本",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 2,
+            "children": [
+             {
+              "id": "cr_rec_4_n",
+              "type": "text",
+              "name": "止血绷带",
+              "width": "hug",
+              "height": "hug",
+              "text": "止血绷带",
+              "style": "text-12-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_rec_4_c",
+              "type": "text",
+              "name": "布料×2 · 酒精×1",
+              "width": "hug",
+              "height": "hug",
+              "text": "布料×2 · 酒精×1",
+              "style": "mono-10-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "cr_detail",
+        "type": "box",
+        "name": "当前配方详情",
+        "width": "fill",
+        "height": "fill",
+        "layout": "column",
+        "gap": 12,
+        "justify": "between",
+        "padding": 18,
+        "fill": "$surface",
+        "stroke": {
+         "color": "$border",
+         "width": 1
+        },
+        "radius": "$radiusMd",
+        "children": [
+         {
+          "id": "cr_det_head",
+          "type": "box",
+          "name": "物品主标题",
+          "width": "fill",
+          "height": "hug",
+          "layout": "row",
+          "gap": 14,
+          "align": "center",
+          "children": [
+           {
+            "id": "cr_det_ico",
+            "type": "vector",
+            "name": "bandage",
+            "width": 44,
+            "height": 44,
+            "ink": "$accent",
+            "icon": "bandage"
+           },
+           {
+            "id": "cr_det_meta",
+            "type": "box",
+            "name": "说明",
+            "width": "hug",
+            "height": "hug",
+            "layout": "column",
+            "gap": 4,
+            "children": [
+             {
+              "id": "cr_det_name",
+              "type": "text",
+              "name": "止血绷带",
+              "width": "hug",
+              "height": "hug",
+              "text": "无菌止血绷带",
+              "style": "text-18-700",
+              "color": "$text"
+             },
+             {
+              "id": "cr_det_sub",
+              "type": "text",
+              "name": "效果",
+              "width": "hug",
+              "height": "hug",
+              "text": "立即止血并在 6 秒内恢复 35 点生命值",
+              "style": "text-12-500",
+              "color": "$textMuted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_mat_box",
+          "type": "box",
+          "name": "材料需求",
+          "width": "fill",
+          "height": "hug",
+          "layout": "column",
+          "gap": 8,
+          "padding": 12,
+          "fill": "$surfaceAlt",
+          "stroke": {
+           "color": "$border",
+           "width": 1
+          },
+          "radius": "$radiusSm",
+          "children": [
+           {
+            "id": "cr_m1",
+            "type": "box",
+            "name": "布料",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 4,
+            "children": [
+             {
+              "id": "cr_m1-words",
+              "type": "box",
+              "layout": "row",
+              "width": "fill",
+              "height": "hug",
+              "justify": "between",
+              "children": [
+               {
+                "id": "cr_m1-label",
+                "type": "text",
+                "width": "hug",
+                "height": "hug",
+                "text": "洁净布料 (拥有 14 / 需 2)",
+                "style": "text-11-600",
+                "color": "$textMuted"
+               }
+              ]
+             },
+             {
+              "id": "cr_m1-bar",
+              "type": "control",
+              "role": "progress",
+              "width": "fill",
+              "height": 8,
+              "range": [
+               0,
+               100
+              ],
+              "value": 100,
+              "track": {
+               "fill": "#FFFFFF17",
+               "radius": 4
+              },
+              "bar": {
+               "fill": "$success",
+               "radius": 4
+              }
+             }
+            ]
+           },
+           {
+            "id": "cr_m2",
+            "type": "box",
+            "name": "酒精",
+            "width": "fill",
+            "height": "hug",
+            "layout": "column",
+            "gap": 4,
+            "children": [
+             {
+              "id": "cr_m2-words",
+              "type": "box",
+              "layout": "row",
+              "width": "fill",
+              "height": "hug",
+              "justify": "between",
+              "children": [
+               {
+                "id": "cr_m2-label",
+                "type": "text",
+                "width": "hug",
+                "height": "hug",
+                "text": "医用酒精 (拥有 6 / 需 1)",
+                "style": "text-11-600",
+                "color": "$textMuted"
+               }
+              ]
+             },
+             {
+              "id": "cr_m2-bar",
+              "type": "control",
+              "role": "progress",
+              "width": "fill",
+              "height": 8,
+              "range": [
+               0,
+               100
+              ],
+              "value": 100,
+              "track": {
+               "fill": "#FFFFFF17",
+               "radius": 4
+              },
+              "bar": {
+               "fill": "$success",
+               "radius": 4
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "cr_cta_row",
+          "type": "box",
+          "name": "制作操作栏",
+          "width": "fill",
+          "height": "hug",
+          "layout": "row",
+          "gap": 12,
+          "align": "center",
+          "justify": "between",
+          "children": [
+           {
+            "id": "cr_qty",
+            "type": "text",
+            "name": "数量",
+            "width": "hug",
+            "height": "hug",
+            "text": "[ - ]   × 3   [ + ]   最大",
+            "style": "mono-13-700",
+            "color": "$text"
+           },
+           {
+            "id": "cr_btn",
+            "type": "control",
+            "role": "button",
+            "name": "制作按钮",
+            "width": 148,
+            "height": 38,
+            "layout": "row",
+            "align": "center",
+            "justify": "center",
+            "radius": "$radiusSm",
+            "fill": "$accent",
+            "states": {
+             "focused": {
+              "stroke": {
+               "color": "$text",
+               "width": 2
+              }
+             }
+            },
+            "children": [
+             {
+              "id": "cr_btn_lbl",
+              "type": "text",
+              "name": "立即制作",
+              "width": "hug",
+              "height": "hug",
+              "text": "立即制作 (2.0s)",
+              "style": "text-13-700",
+              "color": "$accentText"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "target": 30
+  }
+ ]
+}

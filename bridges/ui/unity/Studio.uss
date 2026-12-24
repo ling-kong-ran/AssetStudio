@@ -1,0 +1,135 @@
+/* What the elements of an interface need before its own styles: controls without the look of Unity's theme, and the parts of
+   the elements of AssetStudio.Ui. */
+
+.studio-box {
+    flex-shrink: 0;
+}
+
+.studio-control {
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    min-width: 0;
+    min-height: 0;
+    flex-shrink: 0;
+    flex-direction: column;
+    background-color: rgba(0, 0, 0, 0);
+    background-image: none;
+    overflow: visible;
+    opacity: 1;
+    -unity-text-align: upper-left;
+}
+
+.studio-text {
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+    -unity-text-align: upper-left;
+    white-space: pre;
+}
+
+/* Drawn over the whole of what it lies in, without a say in its size. */
+.studio-part {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.studio-text__face {
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+    -unity-text-outline-width: 0;
+    text-shadow: 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.studio-room {
+    flex-shrink: 0;
+    visibility: hidden;
+}
+
+/* Something that is smaller than the room it scrolls in can still be as large as that. */
+.studio-scroll > .unity-scroll-view__content-and-vertical-scroll-container > .unity-scroll-view__content-viewport > .unity-scroll-view__content-container--vertical {
+    min-height: 100%;
+}
+
+.studio-scroll > .unity-scroll-view__content-and-vertical-scroll-container > .unity-scroll-view__content-viewport > .unity-scroll-view__content-container--horizontal {
+    min-width: 100%;
+}
+
+.studio-control > .unity-toggle__input {
+    display: none;
+}
+
+.studio-control > .unity-base-slider__input,
+.studio-control > .unity-text-field__input {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.studio-control > .unity-text-field__input {
+    -unity-text-align: middle-left;
+}
+
+.studio-control > .unity-text-field__input > .unity-text-element {
+    margin: 0;
+    padding: 0;
+}
+
+.studio-control .unity-base-slider__drag-container {
+    flex-grow: 1;
+    margin: 0;
+    padding: 0;
+}
+
+.studio-control .unity-base-slider__tracker,
+.studio-control .unity-base-slider__fill,
+.studio-control .unity-base-slider__dragger,
+.studio-control .unity-base-slider__dragger-border {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    min-width: 0;
+    min-height: 0;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.studio-control .unity-base-slider__dragger-border {
+    display: none;
+}
+
+.studio-progress > .unity-progress-bar__container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 4000px;
+    height: 1px;
+    min-height: 0;
+    visibility: hidden;
+}
+
+.studio-progress__room,
+.studio-progress__track,
+.studio-progress__bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}

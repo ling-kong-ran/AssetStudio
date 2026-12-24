@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Download, X } from "lucide-react";
 import { formatNumber, useT } from "../i18n";
 import { Prop } from "../shell/Plate";
-import { downloadExport, type ExportResult } from "./model";
+import type { UiExport } from "./model";
 
 export type RenameState =
   | { kind: "project"; id: string; name: string; gameTag: string }
@@ -50,7 +50,7 @@ export function RenameDialog({
         </div>
         <div className="d-foot">
           <button type="button" className="btn btn-quiet" onClick={onCancel}>{t("取消")}</button>
-          <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={onCommit}>
+          <button type="button" className="btn btn-primary has-icon" disabled={busy || !state.name.trim()} onClick={onCommit}>
             <Check className="i" />{t("保存")}
           </button>
         </div>
@@ -59,13 +59,17 @@ export function RenameDialog({
   );
 }
 
-/** Code preview of an export or delivery, with copy and download. */
-export function ExportDialog({ result, onClose, onError }: { result: ExportResult; onClose: () => void; onError?: (msg: string) => void }) {
+/** An exported file: a picture as such, a text to read and copy, and the download. */
+export function ExportDialog({ result, onClose, onError }: { result: UiExport; onClose: () => void; onError?: (msg: string) => void }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   // Take focus so Esc and Tab stay in the dialog (the workshop closes it on Esc).
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []);
+  const data = useMemo(() => Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0)), [result]);
+  const url = useMemo(() => URL.createObjectURL(new Blob([data], { type: result.mime })), [data, result.mime]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const text = result.format === "png" ? null : new TextDecoder().decode(data);
   return (
     <div className="modal-layer uiv-modal" onClick={onClose}>
       <div className="scrim" />
@@ -75,42 +79,33 @@ export function ExportDialog({ result, onClose, onError }: { result: ExportResul
             <div className="uiv-export-title">
               <span id="uiv-export-title" className="d-title trunc" title={result.filename}>{result.filename}</span>
               <span className="tag">{result.format.toUpperCase()}</span>
-              <span className="num dim">{formatNumber((result.archiveBytes ?? result.bytes) / 1024, { style: "unit", unit: "kilobyte", minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+              <span className="num dim">{formatNumber(result.bytes / 1024, { style: "unit", unit: "kilobyte", minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
             </div>
-            <div className="d-sub">
-              {result.files && (
-                <>
-                  {result.format === "unity"
-                    ? t("{n} 个文件 · UXML、USS 和图标。", { n: result.files.length })
-                    : t("{n} 个文件 · Godot 场景和图标。", { n: result.files.length })}{" "}
-                  {t("请整包解压到工程内同一目录，按钮事件由游戏逻辑绑定。")}{" "}
-                </>
-              )}
-              {t("已保存到 {path}", { path: result.archivePath ?? result.path })}
-            </div>
+            <div className="d-sub">{t("已保存到 {path}", { path: result.path })}</div>
+            {result.notes.map((note) => <div key={note} className="d-sub">{note}</div>)}
           </div>
           <button type="button" className="ibtn" aria-label={t("关闭导出预览")} onClick={onClose}><X className="i" /></button>
         </div>
-        <pre className="uiv-export-pre">{result.content}</pre>
+        {text === null ? <div className="uiv-export-picture"><img alt={result.filename} src={url} /></div> : <pre className="uiv-export-pre">{text}</pre>}
         <div className="d-foot">
-          <button
-            type="button"
-            className="btn btn-secondary has-icon"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(result.content);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1600);
-              } catch {
-                onError?.(t("无法写入剪贴板，请选择并复制下方代码"));
-              }
-            }}
-          >
-            {copied ? <Check className="i" /> : <Copy className="i" />}{copied ? t("已复制") : t("复制代码")}
-          </button>
-          <button type="button" className="btn btn-primary has-icon" onClick={() => downloadExport(result)}>
-            <Download className="i" />{result.archiveBase64 ? t("下载 ZIP") : t("下载文件")}
-          </button>
+          {text !== null && (
+            <button
+              type="button"
+              className="btn btn-secondary has-icon"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(text);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1600);
+                } catch {
+                  onError?.(t("无法写入剪贴板，请选择并复制下方代码"));
+                }
+              }}
+            >
+              {copied ? <Check className="i" /> : <Copy className="i" />}{copied ? t("已复制") : t("复制代码")}
+            </button>
+          )}
+          <a className="btn btn-primary has-icon" href={url} download={result.filename}><Download className="i" />{t("下载文件")}</a>
         </div>
       </div>
     </div>

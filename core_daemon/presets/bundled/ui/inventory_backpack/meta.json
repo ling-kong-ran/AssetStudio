@@ -1,0 +1,104 @@
+{
+  "slug": "inventory_backpack",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "毛玻璃装备与 6×5 背包",
+      "description": "6 标签导航 + 左侧装备槽 + 快捷轮盘 + 6×5 负重网格 + 底部五维状态条",
+      "tags": [
+        "核心界面"
+      ]
+    },
+    "de": {
+      "name": "Milchglas-Ausrüstung & 6×5-Rucksack",
+      "description": "6-Tab-Navigation + Ausrüstungsplätze links + Schnellrad + 6×5-Inventarraster + fünf Statusleisten unten",
+      "tags": [
+        "Kernbildschirme"
+      ]
+    },
+    "en": {
+      "name": "Frosted-Glass Equipment & 6×5 Backpack",
+      "description": "6-tab navigation + equipment slots on the left + quick wheel + 6×5 inventory grid + five stat bars at the bottom",
+      "tags": [
+        "Core screens"
+      ]
+    },
+    "es": {
+      "name": "Equipo de vidrio esmerilado y mochila 6×5",
+      "description": "Navegación de 6 pestañas + ranuras de equipo a la izquierda + rueda rápida + cuadrícula de inventario 6×5 + cinco barras de estado inferiores",
+      "tags": [
+        "Pantallas principales"
+      ]
+    },
+    "fr": {
+      "name": "Équipement verre dépoli et sac à dos 6×5",
+      "description": "Navigation à 6 onglets + emplacements d'équipement à gauche + roue rapide + grille d'inventaire 6×5 + cinq barres d'état en bas",
+      "tags": [
+        "Écrans principaux"
+      ]
+    },
+    "it": {
+      "name": "Equipaggiamento vetro satinato e zaino 6×5",
+      "description": "Navigazione a 6 schede + slot equipaggiamento a sinistra + ruota rapida + griglia inventario 6×5 + cinque barre di stato in basso",
+      "tags": [
+        "Schermate principali"
+      ]
+    },
+    "ja": {
+      "name": "すりガラス調の装備・6×5 インベントリ",
+      "description": "6タブナビゲーション + 左側装備スロット + クイックホイール + 6×5インベントリグリッド + 下部5ステータスバー",
+      "tags": [
+        "コア画面"
+      ]
+    },
+    "ko": {
+      "name": "반투명 유리 장비 및 6×5 인벤토리",
+      "description": "6탭 내비게이션 + 좌측 장비 슬롯 + 퀵 휠 + 6×5 인벤토리 그리드 + 하단 5종 스탯 바",
+      "tags": [
+        "핵심 화면"
+      ]
+    },
+    "pl": {
+      "name": "Matowe szkło: ekwipunek i plecak 6×5",
+      "description": "Nawigacja z 6 kartami + sloty ekwipunku po lewej + koło szybkiego wyboru + siatka ekwipunku 6×5 + pięć pasków statystyk na dole",
+      "tags": [
+        "Ekrany główne"
+      ]
+    },
+    "pt-BR": {
+      "name": "Equipamento em vidro fosco e mochila 6×5",
+      "description": "Navegação de 6 abas + espaços de equipamento à esquerda + roda rápida + grade de inventário 6×5 + cinco barras de atributos na parte inferior",
+      "tags": [
+        "Telas principais"
+      ]
+    },
+    "ru": {
+      "name": "Экипировка в стиле матового стекла и рюкзак 6×5",
+      "description": "Навигация на 6 вкладок + слоты снаряжения слева + колесо быстрого доступа + сетка инвентаря 6×5 + пять шкал состояния снизу",
+      "tags": [
+        "Основные экраны"
+      ]
+    },
+    "tr": {
+      "name": "Buzlu Cam Ekipman ve 6×5 Sırt Çantası",
+      "description": "6 sekmeli gezinme + sol ekipman yuvaları + hızlı çark + 6×5 envanter ızgarası + alt beşli durum çubuğu",
+      "tags": [
+        "Temel ekranlar"
+      ]
+    },
+    "zh-TW": {
+      "name": "毛玻璃裝備與 6×5 揹包",
+      "description": "6 標籤導航 + 左側裝備槽 + 快捷輪盤 + 6×5 負重網格 + 底部五維狀態條",
+      "tags": [
+        "核心介面"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "核心界面"
+    ],
+    "artboardCount": 1
+  }
+}

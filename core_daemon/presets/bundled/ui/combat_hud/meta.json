@@ -1,0 +1,104 @@
+{
+  "slug": "combat_hud",
+  "family": "ui",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "第一人称极简战斗 HUD",
+      "description": "顶部罗盘 + 任务卡 + 辐射告警 + 准星 + 5 格快捷栏 + 弹药与键位",
+      "tags": [
+        "HUD 交互"
+      ]
+    },
+    "de": {
+      "name": "Minimalistisches Ego-Kampf-HUD",
+      "description": "Kompass oben + Questkarte + Strahlungswarnung + Fadenkreuz + 5-Slot-Schnellleiste + Munition und Tastenhinweise",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "en": {
+      "name": "Minimal First-Person Combat HUD",
+      "description": "Top compass + quest card + radiation warning + crosshair + 5-slot hotbar + ammo and key hints",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "es": {
+      "name": "HUD de combate minimalista en primera persona",
+      "description": "Brújula superior + tarjeta de misión + alerta de radiación + retícula + barra rápida de 5 espacios + munición e indicaciones de teclas",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "fr": {
+      "name": "HUD de combat minimal à la première personne",
+      "description": "Boussole en haut + fiche de quête + alerte de radiation + réticule + barre rapide 5 emplacements + munitions et touches",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "it": {
+      "name": "HUD di combattimento essenziale in prima persona",
+      "description": "Bussola superiore + scheda missione + avviso radiazioni + mirino + barra rapida a 5 slot + munizioni e comandi",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "ja": {
+      "name": "一人称ミニマル戦闘HUD",
+      "description": "上部コンパス + クエストカード + 放射線警告 + クロスヘア + 5 スロットホットバー + 弾薬・キー表示",
+      "tags": [
+        "HUD インタラクション"
+      ]
+    },
+    "ko": {
+      "name": "1인칭 미니멀 전투 HUD",
+      "description": "상단 나침반 + 퀘스트 카드 + 방사능 경고 + 조준선 + 5칸 단축 바 + 탄약 및 키 안내",
+      "tags": [
+        "HUD 인터랙션"
+      ]
+    },
+    "pl": {
+      "name": "Minimalistyczny bojowy HUD pierwszoosobowy",
+      "description": "Górny kompas + karta zadania + ostrzeżenie o promieniowaniu + celownik + 5-slotowy pasek skrótów + amunicja i podpowiedzi klawiszy",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "pt-BR": {
+      "name": "HUD de combate minimalista em primeira pessoa",
+      "description": "Bússola superior + cartão de missão + alerta de radiação + mira + barra rápida de 5 espaços + munição e teclas",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "ru": {
+      "name": "Минималистичный боевой HUD от первого лица",
+      "description": "Верхний компас + карточка задания + предупреждение о радиации + прицел + панель быстрого доступа на 5 слотов + боеприпасы и подсказки клавиш",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "tr": {
+      "name": "Minimalist Birinci Şahıs Savaş HUD'u",
+      "description": "Üst pusula + görev kartı + radyasyon uyarısı + nişangah + 5 yuvalı hızlı çubuk + cephane ve tuş ipuçları",
+      "tags": [
+        "HUD"
+      ]
+    },
+    "zh-TW": {
+      "name": "第一人稱極簡戰鬥 HUD",
+      "description": "頂部羅盤 + 任務卡 + 輻射告警 + 準星 + 5 格快捷欄 + 彈藥與鍵位",
+      "tags": [
+        "HUD 互動"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "HUD 交互"
+    ],
+    "artboardCount": 1
+  }
+}

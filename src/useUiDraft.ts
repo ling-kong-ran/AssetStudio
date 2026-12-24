@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { apiJson, post } from "./coreApi";
+import { apiJson, errorCode, errorPayload, post } from "./coreApi";
 import { t } from "./i18n";
-import type { UiDocument, UiNode } from "./UiVectorStudio";
+import { assign, assigned, isAssignment } from "./uivector/edits";
+import type { UiDocument, UiOperation, UiProblem, UiReply } from "./uivector/model";
 
-type Operation = Record<string, unknown>;
-type Reply = { document: UiDocument };
+/** Changes that only assign a value are shown at once and saved a moment later. What was assigned together is saved or
+ * refused together; what belongs to one gesture, by `step`, is undone together. */
+type Assignment = UiOperation & { step: string; together: number; about?: About };
+/** The thing and the fields a person changed, so that a refusal can be shown there. */
+export interface About { id: string; names: string[] }
+export interface Refusal { operations: UiOperation[]; problems: UiProblem[]; message: string; about?: About }
+const session = Math.random().toString(36).slice(2);
 
 // Keep rapid tab switches from reading stale data while the previous editor unmounts.
 let previousSave: Promise<boolean> = Promise.resolve(true);
 // The UI workbench unmounts when the user opens another studio. Retain only
 // unacknowledged field assignments, isolated by project, for this tab's lifetime.
-const failedEdits = new Map<string, Operation[]>();
+const failedEdits = new Map<string, Assignment[]>();
 
 function warnBeforeClose(event: BeforeUnloadEvent) {
   event.preventDefault();
@@ -21,70 +27,54 @@ function clearFailure(projectId: string) {
   if (!failedEdits.size) window.removeEventListener("beforeunload", warnBeforeClose);
 }
 
-function findNode(node: UiNode, id: unknown): UiNode | null {
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const match = findNode(child, id);
-    if (match) return match;
-  }
-  return null;
-}
-
-function assignField(next: UiDocument, op: Operation) {
-  if (op.op === "set_tokens") {
-    Object.assign(next.tokens, op.tokens);
-  } else if (op.op === "update_node") {
-    for (const ab of next.artboards) {
-      const node = findNode(ab.root, op.nodeId);
-      if (node) {
-        Object.assign(node, op.patch);
-        return true;
-      }
-    }
-    return false;
-  } else if (op.op === "update_artboard") {
-    const ab = next.artboards.find((item) => item.id === op.artboardId);
-    if (ab) {
-      const { op: _, artboardId: __, ...fields } = op;
-      Object.assign(ab, fields);
-      if ("width" in fields) ab.root.width = ab.width;
-      if ("height" in fields) ab.root.height = ab.height;
-    } else return false;
-  }
-  return true;
-}
-
 // The server may have committed a write whose acknowledgement was lost.
 // Return its original object when all assignments are already reflected.
-function replay(server: UiDocument, edits: Operation[]) {
+function replay(server: UiDocument, edits: Assignment[]) {
   const next = structuredClone(server);
   let allPresent = true;
-  for (const op of edits) if (!assignField(next, op)) allPresent = false;
+  for (const op of edits) if (!assign(next, op)) allPresent = false;
   return allPresent && JSON.stringify(next) === JSON.stringify(server) ? server : next;
 }
 
-function coalesce(queue: Operation[], op: Operation) {
-  const last = queue.at(-1);
-  if (last?.op === op.op && last?.nodeId === op.nodeId && last?.artboardId === op.artboardId && last) {
-    if (op.op === "update_node") Object.assign(last.patch as object, op.patch);
-    else if (op.op === "set_tokens") Object.assign(last.tokens as object, op.tokens);
-    else Object.assign(last, op);
-  } else queue.push(op);
+const target = (op: Assignment) => JSON.stringify([op.step, op.on, op.artboardId, op.componentId, op.id, op.name]);
+function coalesce(queue: Assignment[], op: Assignment) {
+  const earlier = queue.find((one) => target(one) === target(op));
+  if (!earlier) return void queue.push({ ...op });
+  if (earlier.about && op.about?.id === earlier.about.id) earlier.about = { ...op.about, names: [...new Set([...earlier.about.names, ...op.about.names])] };
+  if (op.fields) earlier.fields = { ...earlier.fields, ...op.fields };
+  else earlier.value = op.on === "texts" ? { ...(earlier.value as object), ...(op.value as object) } : op.value;
 }
 
-export function useUiDraft<R extends Reply>(
+/** Neighbours that have the same value there. */
+function runs(queue: Assignment[], by: "step" | "together"): Assignment[][] {
+  const out: Assignment[][] = [];
+  for (const op of queue) {
+    if (out.at(-1)?.[0][by] === op[by]) out.at(-1)!.push(op);
+    else out.push([op]);
+  }
+  return out;
+}
+const plain = ({ step: _step, together: _together, about: _about, ...op }: Assignment): UiOperation => op;
+
+export function useUiDraft(
   doc: UiDocument | null, setDoc: Dispatch<SetStateAction<UiDocument | null>>,
-  onSaved: (response: R) => void, onError?: (message: string) => void,
+  onSaved: (reply: UiReply) => void, onError?: (message: string) => void,
+  /** The format does not take these changes; they are gone. */
+  onRefused?: (refusal: Refusal) => void,
 ) {
   const [status, setStatus] = useState<"saved" | "pending" | "saving" | "error">("saved");
-  const pending = useRef<Operation[]>([]);
+  const pending = useRef<Assignment[]>([]);
   const timer = useRef<number | undefined>(undefined);
   const inFlight = useRef<Promise<boolean> | null>(null);
   const project = useRef<string | undefined>(undefined);
   const needsRetry = useRef(false);
   const version = useRef(0);
-  const callbacks = useRef({ onSaved, onError });
-  callbacks.current = { onSaved, onError };
+  const callbacks = useRef({ onSaved, onError, onRefused });
+  callbacks.current = { onSaved, onError, onRefused };
+  const gesture = useRef(0);
+  const together = useRef(0);
+  /** What is changed from now on is a step of its own. */
+  const nextStep = useCallback(() => { gesture.current++; }, []);
 
   const restore = useCallback((server: UiDocument) => {
     const edits = failedEdits.get(server.projectId);
@@ -107,22 +97,38 @@ export function useUiDraft<R extends Reply>(
     const projectId = project.current;
     if (!projectId || !pending.current.length) return previousSave.then(() => true);
     if (!retry && needsRetry.current) return Promise.resolve(false);
+    const state = () => apiJson<UiReply>(`/ui/state?projectId=${encodeURIComponent(projectId)}`);
+    /** Saves changes of one step. What the format refuses can never be saved: it is given up and said, the rest is kept. */
+    const save = async (operations: Assignment[]): Promise<UiReply> => {
+      try {
+        return await apiJson<UiReply>("/ui/operations", post({ projectId, operations: operations.map(plain), step: operations[0].step }));
+      } catch (error) {
+        if (errorCode(error) !== "UI_FORMAT") throw error;
+        const parts = runs(operations, "together");
+        if (parts.length === 1) callbacks.current.onRefused?.({ operations: operations.map(plain), problems: (errorPayload(error)?.problems as UiProblem[] | undefined) ?? [], message: (error as Error).message, about: operations[0].about });
+        for (const part of parts.length > 1 ? parts : []) await save(part);
+        return state();
+      }
+    };
     const run = async () => {
       setStatus("saving");
       while (pending.current.length) {
-        const operations = pending.current;
+        let operations = pending.current;
         pending.current = [];
         try {
-          const current = failedEdits.has(projectId) ? await apiJson<R>("/ui/state") : null;
-          const reply = current?.document.projectId === projectId &&
-            replay(current.document, operations) === current.document
-            ? current : await apiJson<R>("/ui/mutate", post({ projectId, operations }));
+          const current = failedEdits.has(projectId) ? await state() : null;
+          let reply = current && replay(current.document, operations) === current.document ? current : null;
+          for (const step of reply ? [] : runs(operations, "step")) {
+            reply = await save(step);
+            operations = operations.slice(step.length);
+          }
           needsRetry.current = false;
           clearFailure(projectId);
           // A response only acknowledges its own batch. Never overwrite newer keystrokes.
           if (!pending.current.length) {
-            setDoc((cur) => cur?.projectId === projectId ? reply.document : cur);
-            callbacks.current.onSaved(reply);
+            const saved = reply!;
+            setDoc((cur) => cur?.projectId === projectId ? saved.document : cur);
+            callbacks.current.onSaved(saved);
           }
         } catch (error) {
           clearTimeout(timer.current);
@@ -143,22 +149,18 @@ export function useUiDraft<R extends Reply>(
     return inFlight.current;
   }, [setDoc]);
 
-  const enqueue = useCallback((op: Operation) => {
-    if (!doc || !["update_node", "update_artboard", "set_tokens"].includes(String(op.op))) return false;
+  const enqueue = useCallback((operations: UiOperation[], about?: About) => {
+    if (!doc) return;
+    if (!operations.every(isAssignment)) throw new Error("Only assignments can be shown before they are saved");
     project.current = doc.projectId;
     version.current++;
-    setDoc((cur) => {
-      if (cur?.projectId !== doc.projectId) return cur;
-      const next = structuredClone(cur);
-      assignField(next, op);
-      return next;
-    });
-    coalesce(pending.current, op);
+    together.current++;
+    setDoc((cur) => (cur?.projectId === doc.projectId ? assigned(cur, operations) : cur));
+    for (const op of operations) coalesce(pending.current, { ...op, step: `${session}:${gesture.current}`, together: together.current, about });
     needsRetry.current = false;
     setStatus("pending");
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), 220);
-    return true;
   }, [doc?.projectId, flush, setDoc]);
 
   useEffect(() => {
@@ -174,5 +176,5 @@ export function useUiDraft<R extends Reply>(
       save();
     };
   }, [flush]);
-  return { status, flush, enqueue, version, restore };
+  return { status, flush, enqueue, nextStep, version, restore };
 }

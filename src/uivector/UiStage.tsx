@@ -1,13 +1,15 @@
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import {
-  ChevronDown, ChevronLeft, ChevronRight, Copy, Crosshair, Download, Eye, EyeOff, Maximize2, Moon, Plus, Redo2, RefreshCw, Sun,
+  ChevronDown, ChevronLeft, ChevronRight, Copy, Crosshair, Download, Eye, EyeOff, Gamepad2, Maximize2, Moon, Plus, Redo2, RefreshCw, Shapes, Sun,
   Trash2, Undo2, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { formatPercent, useT } from "../i18n";
 import { MenuButton } from "../shell/Menu";
 import { WorkflowSlot } from "../workflow/WorkflowLayer";
 import { NodeIcon } from "./UiDrawers";
-import { ARTBOARD_BACKDROPS, type QuickNodeType, type UiArtboard } from "./model";
+import { kindLabel } from "./labels";
+import type { UiArtboard } from "./model";
+import { PARTS, type PartKind } from "./parts";
 
 export interface ArtboardView {
   ab: UiArtboard;
@@ -15,7 +17,13 @@ export interface ArtboardView {
   y: number;
   selected: boolean;
   solo: boolean;
+  /** Size of the screen it is shown on now. */
+  size: [number, number];
+  /** What lies behind it; without one the interface is shown over a checkerboard. */
+  backdrop?: CSSProperties;
   content: ReactNode;
+  /** Selection, guides and marks, over the artboard and past its edges. */
+  overlay: ReactNode;
 }
 
 /**
@@ -38,6 +46,7 @@ export default function UiStage({
   busy,
   onAddArtboard,
   onInsert,
+  canInsert,
   insertTarget,
   solo,
   onSoloPrev,
@@ -53,6 +62,7 @@ export default function UiStage({
   stageRef,
   panning,
   loading,
+  empty,
   onStagePointerDown,
   onStageClick,
   onStageDoubleClick,
@@ -62,7 +72,15 @@ export default function UiStage({
   onArtboardLabelDown,
   onArtboardLabelDouble,
   onArtboardMenu,
-  onArtboardDouble,
+  onFramePointer,
+  onFrameHover,
+  onFrameClick,
+  onFrameDouble,
+  onFrameMenu,
+  view,
+  showsFocus,
+  onFocusView,
+  hint,
   onArtboardSolo,
   onArtboardFocus,
   onArtboardDuplicate,
@@ -77,11 +95,12 @@ export default function UiStage({
   onUndo: () => void;
   onRedo: () => void;
   onRefresh: () => void;
-  onExport: (format: "svg" | "json") => void;
+  onExport: (format: "svg" | "png" | "json") => void;
   onOpenProjects: () => void;
   busy: boolean;
   onAddArtboard: () => void;
-  onInsert: (type: QuickNodeType) => void;
+  onInsert: (kind: PartKind) => void;
+  canInsert: boolean;
   insertTarget: string;
   solo: { index: number; count: number } | null;
   onSoloPrev: () => void;
@@ -97,6 +116,8 @@ export default function UiStage({
   stageRef: RefObject<HTMLDivElement | null>;
   panning: boolean;
   loading: boolean;
+  /** Stands in the canvas while there is no document. */
+  empty?: ReactNode;
   onStagePointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onStageClick: () => void;
   onStageDoubleClick: () => void;
@@ -106,21 +127,24 @@ export default function UiStage({
   onArtboardLabelDown: (e: ReactPointerEvent, ab: UiArtboard) => void;
   onArtboardLabelDouble: (ab: UiArtboard) => void;
   onArtboardMenu: (e: ReactMouseEvent, ab: UiArtboard) => void;
-  onArtboardDouble: (ab: UiArtboard) => void;
+  onFramePointer: (e: ReactPointerEvent, ab: UiArtboard) => void;
+  /** The pointer is over something of an artboard, or null over nothing. */
+  onFrameHover: (e: ReactPointerEvent | null, ab: UiArtboard) => void;
+  onFrameClick: (e: ReactMouseEvent, ab: UiArtboard) => void;
+  onFrameDouble: (e: ReactMouseEvent, ab: UiArtboard) => void;
+  onFrameMenu: (e: ReactMouseEvent, ab: UiArtboard) => void;
+  /** Language and screen size the artboards are shown in. */
+  view: ReactNode;
+  showsFocus: boolean;
+  onFocusView: () => void;
+  /** What the person is asked to do on the canvas now. */
+  hint?: ReactNode;
   onArtboardSolo: (ab: UiArtboard) => void;
   onArtboardFocus: (ab: UiArtboard) => void;
   onArtboardDuplicate: (ab: UiArtboard) => void;
   onArtboardDelete: (ab: UiArtboard) => void;
 }) {
   const t = useT();
-  const inserts: Array<{ type: QuickNodeType; label: string }> = [
-    { type: "frame", label: t("添加毛玻璃面板") },
-    { type: "text", label: t("添加矢量文本") },
-    { type: "progress", label: t("添加状态进度条") },
-    { type: "radial", label: t("添加 6 扇区轮盘") },
-    { type: "slot_grid", label: t("添加装备网格") },
-    { type: "path", label: t("添加游戏图标") },
-  ];
   return (
     <section className="plate stage-plate uiv-stage-plate" aria-label={t("UI 矢量画布")}>
       <div className="stage-head">
@@ -148,8 +172,9 @@ export default function UiStage({
           label={t("导出")}
           title={t("导出当前画板的文件")}
           entries={[
-            { label: "SVG", meta: t("标准矢量"), onSelect: () => onExport("svg") },
-            { label: "JSON", meta: t("矢量 AST"), onSelect: () => onExport("json") },
+            { label: "SVG", meta: t("当前画板"), onSelect: () => onExport("svg") },
+            { label: "PNG", meta: t("当前画板"), onSelect: () => onExport("png") },
+            { label: "JSON", meta: t("整份文档"), onSelect: () => onExport("json") },
           ]}
         >
           <Download className="i" />{t("导出")}<ChevronDown className="i sm" />
@@ -157,19 +182,29 @@ export default function UiStage({
       </div>
       <WorkflowSlot name="stepper" />
       <div className="stage-head sub uiv-tools" role="toolbar" aria-label={t("画布工具")}>
-        <button type="button" className="ibtn" disabled={busy} title={t("空白画板")} aria-label={t("空白画板")} onClick={onAddArtboard}>
+        <button type="button" className="ibtn" disabled={busy || !!empty} title={t("空白画板")} aria-label={t("空白画板")} onClick={onAddArtboard}>
           <Plus className="i" />
         </button>
         <span className="sep-v" />
         <div className="btn-group uiv-inserts" role="group" aria-label={t("插入到「{name}」", { name: insertTarget })}>
-          {inserts.map((it) => (
-            <button key={it.type} type="button" className="ibtn" disabled={busy} title={it.label} aria-label={it.label} onClick={() => onInsert(it.type)}>
-              <NodeIcon type={it.type} />
-            </button>
-          ))}
+          {PARTS.map((kind) => {
+            const label = t("添加{name}", { name: kindLabel(kind) });
+            return (
+              <button key={kind} type="button" className="ibtn" disabled={busy || !canInsert} title={label} aria-label={label} onClick={() => onInsert(kind)}>
+                <NodeIcon type={kind} />
+              </button>
+            );
+          })}
         </div>
-        <span className="sep-v" />
+        <span className="uiv-insert"><MenuButton align="start" className="btn btn-quiet has-icon" label={t("插入到「{name}」", { name: insertTarget })}
+          entries={PARTS.map((kind) => ({ label: kindLabel(kind), icon: <NodeIcon type={kind} className="i sm" />, disabled: busy || !canInsert, onSelect: () => onInsert(kind) }))}>
+          <Shapes className="i" />{t("插入")}<ChevronDown className="i sm" />
+        </MenuButton></span>
         <span className="spacer" />
+        {view}
+        <button type="button" className={"ibtn" + (showsFocus ? " is-on" : "")} aria-pressed={showsFocus} disabled={!canSolo} title={t("显示键盘和手柄的焦点走向")} aria-label={t("显示键盘和手柄的焦点走向")} onClick={onFocusView}>
+          <Gamepad2 className="i" />
+        </button>
         {solo ? (
           <div className="btn-group uiv-pager" role="group" aria-label={t("单画板查看")}>
             <button type="button" className="ibtn" title={t("上一张画板")} aria-label={t("上一张画板")} disabled={solo.count <= 1} onClick={onSoloPrev}>
@@ -220,11 +255,11 @@ export default function UiStage({
             <span className="spinner is-spinning" aria-hidden="true" />
             <div className="b">{t("正在加载 UI 矢量场景图...")}</div>
           </div>
-        ) : (
+        ) : empty ? <div className="empty uiv-loading">{empty}</div> : (
           <div className="uiv-world" style={{ transform: worldTransform, ["--z" as string]: zoom }}>
-            {artboards.map(({ ab, x, y, selected, solo: isSolo, content }) => (
+            {artboards.map(({ ab, x, y, selected, solo: isSolo, size, backdrop, content, overlay }) => (
               <div key={ab.id} className={"uiv-ab" + (selected ? " is-selected" : "")} style={{ left: x, top: y }}>
-                <div className="uiv-ab-head">
+                <div className="uiv-ab-head" onClick={(e) => e.stopPropagation()}>
                   <div
                     className="uiv-ab-label"
                     title={t("拖动可移动画板位置 · 双击重命名 · 右键更多操作")}
@@ -236,9 +271,9 @@ export default function UiStage({
                     onContextMenu={(e) => onArtboardMenu(e, ab)}
                   >
                     <span className="trunc uiv-ab-title" title={ab.name}>{ab.name}</span>
-                    <span className="num dim">{ab.width} × {ab.height}</span>
+                    <span className="num dim">{size[0]} × {size[1]}</span>
                   </div>
-                  <div className="uiv-ab-ops" onClick={(e) => e.stopPropagation()}>
+                  <div className="uiv-ab-ops">
                     <button type="button" className={"stage-btn" + (isSolo ? " is-on" : "")} aria-pressed={isSolo}
                       title={isSolo ? t("退出单画板，返回全览 ({shortcut})", { shortcut: "Esc" }) : t("单独查看此画板")}
                       aria-label={isSolo ? t("退出单画板，返回全览") : t("单独查看此画板")} onClick={() => onArtboardSolo(ab)}>
@@ -256,20 +291,29 @@ export default function UiStage({
                   </div>
                 </div>
                 <div
-                  className={"uiv-ab-frame" + (selected ? " is-selected" : "")}
-                  style={{ width: ab.width, height: ab.height, ...(ARTBOARD_BACKDROPS[ab.backdrop || "dark_scene"] ?? ARTBOARD_BACKDROPS.dark_scene) }}
+                  className={"uiv-ab-frame" + (selected ? " is-selected" : "") + (backdrop ? "" : " is-clear")} data-artboard={ab.id}
+                  style={{ width: size[0], height: size[1], ...backdrop }}
+                  onPointerDown={(e) => onFramePointer(e, ab)}
+                  onPointerMove={(e) => onFrameHover(e, ab)}
+                  onPointerLeave={() => onFrameHover(null, ab)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onFrameClick(e, ab);
+                  }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    onArtboardDouble(ab);
+                    onFrameDouble(e, ab);
                   }}
-                  onContextMenu={(e) => onArtboardMenu(e, ab)}
+                  onContextMenu={(e) => onFrameMenu(e, ab)}
                 >
                   {content}
                 </div>
+                {overlay}
               </div>
             ))}
           </div>
         )}
+        {hint && <div className="uiv-hint" role="status">{hint}</div>}
         {/* A review over the canvas must not pan, zoom or deselect what is under it. */}
         <div style={{ display: "contents" }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
