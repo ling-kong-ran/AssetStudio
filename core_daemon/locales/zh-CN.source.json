@@ -3627,6 +3627,12 @@
       "core_daemon/production.py"
     ]
   },
+  "上次修改场景中断": {
+    "text": "上次修改场景中断",
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
   "上次出图中断": {
     "text": "上次出图中断",
     "files": [
@@ -16455,6 +16461,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "请模型规划这处修改的请求上次发出后没有收到结果，可能已经计费。重新规划会再次计费。": {
+    "text": "请模型规划这处修改的请求上次发出后没有收到结果，可能已经计费。重新规划会再次计费。",
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
   "请求不符合接口约定：{problems}": {
     "text": "请求不符合接口约定：{problems}",
     "params": [
@@ -17849,6 +17861,12 @@
     "text": "重新编排并保存场景",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "重新规划": {
+    "text": "重新规划",
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "重新评估当前变体": {

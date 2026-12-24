@@ -3752,8 +3752,6 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
 
     try:
         return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     except PlannerValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
     except PlannerUnavailableError as exc:

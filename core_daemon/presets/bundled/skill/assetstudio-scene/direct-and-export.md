@@ -20,7 +20,7 @@
   scene(action="capture_viewport", frame=24, params={"target": "scene", "maxWidth": 960})
   ```
   Open `data.path` and verify actor placement, VFX timing, and camera framing.
-- For AI-assisted single-frame layout tweaks: `scene(action="ai_frame_edit", scene_id="<sid>", frame=24, item_id="<id>", instruction="pull camera slightly back and lift rim light")`.
+- For AI-assisted single-frame layout tweaks: `scene(action="ai_frame_edit", scene_id="<sid>", frame=24, item_id="<id>", instruction="pull camera slightly back and lift rim light")`. When a sound in the plan fails, `error.details.patches` holds the whole plan: send it with `apply_patches` (the same `scene_id`, `params.patches`). `ai_frame_edit` again would pay for another plan.
 - Work open user review notes pinned to timeline frames:
   ```json
   frame_notes(action="list", status="open", scope="scene")

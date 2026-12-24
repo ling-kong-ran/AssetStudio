@@ -318,9 +318,12 @@ def apply_scene_frame_patches(
                 description=snd["description"],
                 name=snd["name"],
             )["audio"]
-        except Problem as exc:
-            if exc.code != "SFX_NO_SOURCE":
-                raise
+        except Exception as exc:
+            if not isinstance(exc, Problem) or exc.code != "SFX_NO_SOURCE":
+                # A model may have been paid to plan these: sent again as `patches`, nothing is planned once more.
+                problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}"[:400])
+                problem.extra = {**problem.extra, "patches": normalized_patches}
+                raise problem from exc.__cause__ if problem is exc else exc
             created = None
         if created is not None and (created.get("gate") or {}).get("pass"):
             result["audioToAdd"].append({

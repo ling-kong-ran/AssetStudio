@@ -117,6 +117,46 @@ def test_a_scene_edit_is_not_planned_while_its_sounds_could_not_be_made(tmp_path
         assert res.status_code == 503 and says in res.json()["detail"]
 
 
+@pytest.mark.parametrize("cause", [Problem(503, "the judge gave no answer", code="SFX_JUDGE_FAILED"), OSError("disk full")])
+def test_a_planned_scene_edit_comes_back_when_its_sound_fails(tmp_path, monkeypatch, cause):
+    """Sent again with the plan, the edit is not paid for twice."""
+    planned = []
+    monkeypatch.delenv(sfx_judge.MODE_ENV, raising=False)
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: planned.append(1) or [
+        {"targetId": "hero", "field": "speed", "op": "set", "value": 2},
+        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 3}}])
+    synthesize = sfx_engine.synthesize
+    broken = lambda *a, **k: (_ for _ in ()).throw(cause)  # noqa: E731
+    scene = {"instruction": "faster, and a blade passes", "frame": 3, "durationFrames": 60, "actors": [{"id": "hero", "assetId": "m", "role": "prop"}]}
+    store = Store(tmp_path)
+
+    def right(edit):
+        return edit["actorPatches"] == [{"id": "hero", "speed": 2.0}] and [row["name"] for row in edit["audioToAdd"]] == ["Whoosh"]
+
+    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        monkeypatch.setattr(sfx_engine, "synthesize", broken)
+        refused = client.post("/production/scene/ai-frame-edit", json=scene)
+        assert refused.status_code == (503 if isinstance(cause, Problem) else 500) and str(cause) in refused.json()["detail"]
+        assert refused.json().get("code") == getattr(cause, "code", None)
+        again = client.post("/production/scene/ai-frame-edit", json={**scene, "patches": refused.json()["patches"]})
+        assert again.json()["patches"] == refused.json()["patches"]  # it failed once more
+        monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
+        done = client.post("/production/scene/ai-frame-edit", json={**scene, "patches": again.json()["patches"]})
+        assert done.status_code == 200 and right(done.json()) and len(planned) == 1
+
+    server = create_compact_mcp(store)
+
+    def call(action, params):
+        answer = asyncio.run(server.call_tool("scene", {"action": action, "params": params}))
+        return answer[1] if isinstance(answer, tuple) else json.loads(answer[0].text)
+
+    monkeypatch.setattr(sfx_engine, "synthesize", broken)
+    refused = call("ai_frame_edit", scene)
+    monkeypatch.setattr(sfx_engine, "synthesize", synthesize)
+    done = call("apply_patches", {**scene, "patches": refused["error"]["details"]["patches"]})
+    assert right(done["data"]) and len(planned) == 2
+
+
 def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
     store = Store(tmp_path)
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:

@@ -47,7 +47,7 @@ import {
 import type { CaptureViewport, DirectorCameraPreset, StageQuality } from "../Viewport";
 import { isShowcase } from "../stageEnvironments";
 import { sceneAudioEngine } from "../audioEngine";
-import { apiJson, errorCode, post, type PublishTarget } from "../coreApi";
+import { apiJson, errorCode, errorPayload, post, type PublishTarget } from "../coreApi";
 import { presetAsAsset, isPresetId, type PresetAsset } from "../vfxPresets";
 import { useVfxPresets } from "../useVfxPresets";
 import { presetDescription, presetErrorText, presetName } from "../presets";
@@ -1180,26 +1180,33 @@ export function useDirector(input: DirectorInput) {
     [studio, t],
   );
 
+  // An edit that a model planned and whose sound then failed: the same request again uses that plan and pays for no other.
+  const plannedEditRef = useRef<{ request: string; patches: unknown } | null>(null);
   const executeAiFrameEdit = useCallback(
     async (targetFrame: number, instruction: string, alsoRecordNote: boolean, screenshotDataUrl?: string) => {
       const trimmed = instruction.trim();
       if (!trimmed) return null;
-      const res = await apiJson<AiFrameEditResponse>(
-        "/production/scene/ai-frame-edit",
-        post({
-          frame: targetFrame,
-          instruction: trimmed,
-          environment,
-          actors: studio.actors,
-          items: studio.items,
-          audioClips: studio.audioClips,
-          selectedItemId: studio.selectedId,
-          selectedActorId,
-          selectedAudioId,
-          durationFrames: LAST_FRAME + 1,
-          bindingModes,
-        }),
-      );
+      const request = {
+        frame: targetFrame,
+        instruction: trimmed,
+        environment,
+        actors: studio.actors,
+        items: studio.items,
+        audioClips: studio.audioClips,
+        selectedItemId: studio.selectedId,
+        selectedActorId,
+        selectedAudioId,
+        durationFrames: LAST_FRAME + 1,
+        bindingModes,
+      };
+      const same = JSON.stringify(request);
+      const patches = plannedEditRef.current?.request === same ? plannedEditRef.current.patches : undefined;
+      const res = await apiJson<AiFrameEditResponse>("/production/scene/ai-frame-edit", post({ ...request, patches })).catch((err) => {
+        const planned = errorPayload(err)?.patches;
+        if (planned) plannedEditRef.current = { request: same, patches: planned };
+        throw err;
+      });
+      plannedEditRef.current = null;
       const count = applyAiFrameEditResult(res, targetFrame);
       if (!count) throw new Error(t("未找到可应用的修改，请重新选择对象。"));
       if (alsoRecordNote) await onAddFrameNote(targetFrame, trimmed, screenshotDataUrl);

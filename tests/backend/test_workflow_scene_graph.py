@@ -709,3 +709,123 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
     assert list(manifest["leftOut"]) == ["effects", "sounds"]
     final, _, _ = run("abort")
     assert final["status"] == "cancelled" and "manifestPath" not in ((final.get("output") or {}).get("digest") or {})
+
+
+@pytest.fixture
+def stopping(library, monkeypatch):
+    """A run without its pictures, driven one stop at a time: `until(run_id, *states)` waits, `answer(run_id, ...)` answers the open question."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(steps, "_render_keyframes", lambda ctx, scene, frames, *_: {frame: b"png" for frame in frames})
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(library[0])
+
+    def until(run_id, *states):
+        deadline = time.monotonic() + 120
+        while (run := runtime.records.run(run_id))["status"] not in states:
+            assert time.monotonic() < deadline and run["status"] in ("queued", "running"), run
+            time.sleep(.04)
+        return run
+
+    def answer(run_id, node_id, **decision):
+        until(run_id, "waiting_human")
+        (question,) = runtime.records.pending_interrupts(run_id)
+        assert question["node_id"] == node_id
+        runtime.resume(run_id, {"interruptId": question["interrupt_id"], **decision}, "in_app")
+        return question["payload"]
+
+    try:
+        yield SimpleNamespace(runtime=runtime, until=until, answer=answer)
+    finally:
+        runtime.close()
+
+
+def test_a_person_decides_whether_a_plan_whose_answer_was_lost_is_asked_for_again(library, stopping, monkeypatch):
+    from core_daemon import planner
+    from core_daemon.workflow.records import Records
+
+    store, model, audio = library
+    asked, dead, dies = [], [], {1, 2, 4}
+    clear = Records.once_clear
+    monkeypatch.setattr(Records, "once_clear", lambda self, run_id, key: None if dead else clear(self, run_id, key))
+
+    def plan(instruction, *_, **__):
+        asked.append(instruction)
+        if len(asked) in dies:
+            dead.append(1)  # the app ends here, and clears nothing any more
+            raise RuntimeError("the end")
+        return [{"targetId": "marker", "field": "speed" if instruction == "faster" else "startFrame", "op": "set", "value": 2}]
+
+    monkeypatch.setattr(planner, "plan_scene_edit", plan)
+    runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
+
+    def restart(run_id):
+        until(run_id, "failed")
+        dead.clear()
+        runtime.recover(run_id)
+
+    notes = {"frame_000": {"note": "faster"}, "frame_020": {"note": "later"}}
+    run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
+    answer(run_id, "review", action="revise", itemDecisions=notes)
+    # An answer allows one more request, not every later one, and not that of another note.
+    for before in (["faster"], ["faster"] * 2, ["faster"] * 3 + ["later"]):
+        restart(run_id)
+        until(run_id, "waiting_human")
+        assert asked == before
+        question = answer(run_id, "edit_frames", action="approve")
+        assert question["personOnly"] and "计费" in question["summary"]
+    until(run_id, "waiting_human")
+    assert asked == ["faster"] * 3 + ["later"] * 2 and runtime.records.pending_interrupts(run_id)[0]["node_id"] == "review"
+    (scene,) = scenes.list_scenes(store)
+    (actor,) = scenes.get_scene(store, scene["id"])["scene"]["actors"]
+    assert (actor["speed"], actor["startFrame"]) == (2, 2)
+
+    # The same note after going back to the review asks too, and a person may stop there.
+    dies.add(len(asked) + 1)
+    answer(run_id, "review", action="revise", note="slower")
+    until(run_id, "failed")
+    dead.clear()
+    runtime.rollback(run_id, node_id="review")
+    answer(run_id, "review", action="revise", note="slower")
+    answer(run_id, "edit_frames", action="abort")
+    until(run_id, "cancelled")
+    assert asked[5:] == ["slower"]
+
+
+@pytest.mark.parametrize("answers, status, left", [
+    (["abort", "filled"], "completed", []),  # stopped to add the sound, and taken up again
+    (["filled", "abort"], "cancelled", None),  # the stop counts, whatever is there by now
+    (["filled", "approve"], "completed", []),
+])
+def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch, answers, status, left):
+    from core_daemon import planner
+
+    store, model, audio = library
+    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [
+        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30, "description": "a blade"}}])
+    runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
+    run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
+    answer(run_id, "review", action="revise", note="a blade passes")
+    answer(run_id, "review", action="approve")
+    until(run_id, "waiting_human")
+    for said in answers:
+        if said == "filled":  # in the director
+            (row,) = scenes.list_scenes(store)
+            scene = scenes.get_scene(store, row["id"], reveal=True)["scene"]
+            clip = {"id": "whoosh", "audioId": audio["id"], "name": "Whoosh", "startFrame": 30, "url": audio["url"], "category": "sfx"}
+            scenes.save_scene(store, name=row["name"], scene_id=row["id"],
+                              scene={**{key: scene[key] for key in scene if key != "audioCues"}, "audioClips": [*scene["audioClips"], clip]})
+        else:
+            assert "F030 Whoosh" in answer(run_id, "export", action=said)["summary"]
+            if said == answers[0]:
+                until(run_id, "cancelled")
+    if answers[0] == "abort":
+        runtime.recover(run_id)
+    run = until(run_id, "completed", "failed", "cancelled")
+    assert run["status"] == status, run["error"]
+    if left is None:
+        assert not [path for path in (store.root / "exports/scenes").iterdir() if path.is_dir()]
+    else:
+        manifest = json.loads(Path(run["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8"))
+        assert list(manifest["leftOut"]) == left and len(manifest["audioClips"]) == 2
