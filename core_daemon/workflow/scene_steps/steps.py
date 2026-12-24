@@ -450,12 +450,13 @@ def sample(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
     whole = copy.deepcopy(state.get("scene") or {})
+    opened: list[str] = []
     if "effects" in scene_director.without(whole, state["target"]):
         scene = {**whole, "items": []}  # the pictures show what the package will hold
     else:
         # Nobody can put this right by changing the scene, so it is no finding of the check: the step stops, and running
         # it again asks for the effects again.
-        scenes.open_effects(whole.get("items") or [])
+        opened = scenes.open_effects(whole.get("items") or [])
         scene = whole
     out_dir = ctx.new_dir()
     frame_numbers = choose_sample_frames(scene, state.get("sampleFrames"))
@@ -506,7 +507,7 @@ def sample(state: State) -> dict[str, Any]:
     frame_checks = {
         "passed": len(issues) == 0,
         "issues": issues,
-        "warnings": warnings,
+        "warnings": [*opened, *warnings],
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {
@@ -849,6 +850,35 @@ def _apply_edit_patches(scene: dict[str, Any], result: dict[str, Any]) -> None:
         scene.setdefault("audioCues", []).extend(copy.deepcopy(cues))
 
 
+def _ask_edit(ctx: Any, request: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """The edit that a note asks for, or why it was refused. `request` names it: a rollback resets the rework count, so it
+    carries the whole payload too, and another instruction or scene is another edit."""
+    done = ctx.records.once_get(ctx.run_id, f"scene-edit:{request}")
+    if done:
+        return done["value"]
+
+    def plan(ask: Any) -> Any:
+        key = f"scene-plan:{request}"
+
+        def guarded() -> Any:
+            try:
+                return ask()
+            except Exception:
+                ctx.records.once_clear(ctx.run_id, key)  # there is no answer to keep, so it may be asked for again
+                raise
+
+        return ctx.once(key, guarded)
+
+    try:
+        answer = {"edited": scene_director.ai_edit_scene_frame(ctx.store, payload, once=plan)}
+    except Problem as exc:
+        if exc.status != 422:
+            raise
+        answer = {"error": str(exc)}
+    ctx.records.once_done(ctx.run_id, f"scene-edit:{request}", answer)
+    return answer
+
+
 def edit_frames(state: State) -> dict[str, Any]:
     """Apply pending frame/scene edits via `scene_director.ai_edit_scene_frame` and save the scene."""
     ctx: Any = gates.context()
@@ -883,28 +913,8 @@ def edit_frames(state: State) -> dict[str, Any]:
             if edit.get(key):
                 payload[key] = edit[key]
 
-        def ask(payload: dict[str, Any] = payload) -> dict[str, Any]:
-            try:
-                return {"edited": scene_director.ai_edit_scene_frame(ctx.store, payload)}
-            except Problem as exc:
-                if exc.status != 422:
-                    raise
-                return {"error": str(exc)}
-
-        # Remember the answer so a restart does not ask again. A rollback resets the rework count, so the key also
-        # carries the whole request: another instruction or scene is another edit.
         digest = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
-        key = f"scene-edit:{state.get('reworkCount') or 0}:{index}:{frame_id}:{digest}"
-
-        def guarded(ask: Any = ask, key: str = key) -> dict[str, Any]:
-            try:
-                return ask()
-            except Exception:
-                # A failed edit changed nothing and may run again.
-                ctx.records.once_clear(ctx.run_id, key)
-                raise
-
-        answer = ctx.once(key, guarded)
+        answer = _ask_edit(ctx, f"{state.get('reworkCount') or 0}:{index}:{frame_id}:{digest}", payload)
         edited = answer.get("edited")
         if edited is None:
             reason = answer["error"]

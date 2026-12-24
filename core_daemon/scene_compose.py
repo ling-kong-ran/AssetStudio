@@ -17,6 +17,10 @@ from .store import Problem, Store, inspect_glb_meta
 
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
 COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target", "leaveOut"})
+# Nothing here works on these. They go into the scene as they were sent, as when it is saved.
+_AS_SENT = ("defaultName", "audioCues", "customAssets", "selectedId", "bindingModes", "audioLinks")
+# Of a row: for the request alone, or written with the design by whoever opens or stores it.
+_NOT_SENT = frozenset({"prompt", "originPreset", "unavailable", "vfxProtected", scenes.WITHHELD})
 
 
 def _text(value, field: str) -> str:
@@ -57,7 +61,8 @@ def _rows(params, key, ids, ref, prefix, length, single=None):
 
 
 def _base(row, default_name):
-    return {"id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
+    return {**{key: value for key, value in row.items() if value is not None and key not in _NOT_SENT},
+            "id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
             "startFrame": row["startFrame"]}
 
 
@@ -464,7 +469,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     rows = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
     own = rows[:len(params.get("items", []))]  # without those `vfxIds` names
     if target:
-        scene_director.check_complete({"items": rows}, target, params.get("leaveOut"))
+        scene_director.check_complete({"items": rows, "audioClips": audio, "audioCues": params.get("audioCues")}, target, params.get("leaveOut"))
     kept: dict[str, Any] = {}
     with _handing_back(own, kept):
         items, notes = _effects(store, rows, actors, fps, target, lambda: keep(own) if keep else None)
@@ -489,8 +494,8 @@ def _saved(store, params, title, actors, radii, items, effect_notes, audio, look
         distance = max(2.8, extent[0] * 1.9, extent[1] * 3.1) + extent[2]
         camera.update(position=[x, y + distance * .25, z + distance], target=[x, y, z])
     scene = {
-        "name": title, "actors": actors, "items": items, "audioClips": audio,
-        "selectedId": items[0]["id"] if items else None, "customAssets": [], **look,
+        "selectedId": items[0]["id"] if items else None, "customAssets": [], **{key: params[key] for key in _AS_SENT if key in params},
+        "name": title, "actors": actors, "items": items, "audioClips": audio, **look,
     }
     try:
         encoded = json.dumps(scene, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

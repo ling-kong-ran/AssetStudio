@@ -38,8 +38,7 @@ ACTOR_FIELDS = _ROW_FIELDS | {
 # Clips planned by auto-foley go into a scene as they are, with where they came from.
 AUDIO_FIELDS = frozenset({
     "id", "audioId", "name", "url", "startFrame", "durationSec", "volume", "muted", "category", "prompt", "waveform",
-    "linkedTargetId", "linkedTargetName", "reason", "timing", "engine", "soundClass", "material", "weight", "warnings",
-    "filled", "unfilledReason",
+    "linkedTargetId", "linkedTargetName", "reason", "timing", "engine", "soundClass", "material", "weight", "filled", "unfilledReason",
 })
 _ROWS = {"items": ITEM_FIELDS, "actors": ACTOR_FIELDS, "audioClips": AUDIO_FIELDS}
 
@@ -216,23 +215,33 @@ def _unprotect_scene_for_load(scene: dict) -> dict:
     return scene
 
 
-def open_effects(items: list[dict]) -> None:
-    """Gives every effect of a scene its design, for what cannot do without one. An effect that could not be opened earlier
-    is asked for again: the account may be signed in by now. When some cannot be opened, the error of the preset store
-    names them."""
+def open_effects(items: list[dict]) -> list[str]:
+    """Gives every effect of a scene its design, for what cannot do without one. An effect that could not be opened earlier,
+    or was placed as a preview, is asked for again: the account may have it by now. When some cannot be opened, the error
+    names them. Returns what a person has to know about the designs that were put in."""
     from . import vfx_library
 
     closed: list[tuple[str, Problem]] = []
+    replaced: list[str] = []
     for index, item in enumerate(items):
         name = str(item.get("name") or item.get("id"))
         try:
-            if item.get("previewOnly") and item.get("vfx") is not None:
-                raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
-            # Without an origin there is nothing to fetch, and a design that was withheld from an agent may differ from
-            # the preset's: the check of the effect says what is missing.
-            if item.get("vfx") is not None or not item.get("originPreset") or item.get(WITHHELD):
+            if item.get("previewOnly") or item.get("previewWatermarked"):
+                if not item.get("originPreset"):
+                    raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
+                shown = item.get("vfx")
+                vfx_library.fill(item)
+                if shown is not None and shown != item["vfx"]:
+                    replaced.append(name)
+            elif item.get("vfx") is not None:
                 continue
-            if _is_sealed(item):
+            elif item.get(WITHHELD):
+                # It may differ from the design of the preset, so that one cannot stand in for it.
+                raise Problem(422, tr("付费特效的方案不会交给 Agent，这份场景数据里没有它。请用读出它的那个场景的 scene_id 保存和导出，或者在应用里打开原来的场景导出"),
+                              code="VFX_WITHHELD")
+            elif not item.get("originPreset"):
+                continue  # nothing to fetch; the check of the effect says what is missing
+            elif _is_sealed(item):
                 _unseal(item, index)
             else:
                 vfx_library.fill(item)
@@ -240,9 +249,30 @@ def open_effects(items: list[dict]) -> None:
             closed.append((name, exc))
     if closed:
         raise vfx_library.closed(closed)
+    return [tr("这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。", names="、".join(replaced))] if replaced else []
 
 
 WITHHELD = "vfxWithheld"
+# The design of an effect with everything that says where it came from.
+_DESIGN_FIELDS = ("vfx", "vfxProtected", "originPreset", "previewOnly", "previewWatermarked")
+
+
+def put_back_withheld(scene: dict, saved: dict) -> dict:
+    """`scene` as an agent sends it, with the designs it was not shown (`vfxWithheld`) from `saved`, the scene it read them
+    in: an effect keeps its id. One that is not in there keeps its mark, and `open_effects` refuses it."""
+    items = scene.get("items")
+    if not isinstance(items, list) or not isinstance(saved.get("items"), list):
+        return scene
+    known = {row.get("id"): row for row in saved["items"] if isinstance(row, dict) and (row.get("vfx") is not None or _is_sealed(row))}
+
+    def whole(item):
+        found = known.get(item.get("id")) if isinstance(item, dict) and item.get(WITHHELD) and item.get("vfx") is None else None
+        if found is None:
+            return item
+        return {**{key: value for key, value in item.items() if key not in (WITHHELD, *_DESIGN_FIELDS)},
+                **{key: found[key] for key in _DESIGN_FIELDS if key in found}}
+
+    return {**scene, "items": [whole(item) for item in items]}
 
 
 def called_from_mcp() -> bool:
@@ -353,13 +383,17 @@ def list_scenes(store: Store, *, project: str | None = None) -> list[dict]:
     return projects.filter_items(store, "scene", [_summary_row(r) for r in rows], project=project)
 
 
+def _row(store: Store, scene_id: str):
+    with closing(store.connect()) as db:
+        _ensure_schema(db)
+        return db.execute("SELECT * FROM unified_scenes WHERE id = ?", (scene_id,)).fetchone()
+
+
 def get_scene(store: Store, scene_id: str, *, reveal: bool = False) -> dict:
     """A saved scene. The interface (and daemon code whose result never goes to an agent: `reveal=True`) gets the
     designs of paid presets unsealed with the live grants; every MCP caller, app-started or external, gets the scene
     with those designs withheld (`vfxWithheld`), and nothing is decrypted for it."""
-    with closing(store.connect()) as db:
-        _ensure_schema(db)
-        row = db.execute("SELECT * FROM unified_scenes WHERE id = ?", (scene_id,)).fetchone()
+    row = _row(store, scene_id)
     if row is None:
         raise Problem(404, tr("找不到指定的已保存场景"))
     out = _summary_row(row)
@@ -388,6 +422,9 @@ def save_scene(
         raise Problem(422, tr("场景数据必须为对象"))
     check_scene_fields(scene)
     check_scene_rows(scene)
+    ident = (scene_id or "").strip() or f"scene-{uuid.uuid4().hex[:10]}"
+    if existing := _row(store, ident):
+        scene = put_back_withheld(scene, json.loads(existing["scene_json"]))
     encoded = stored_scene_json(scene)
     if len(encoded.encode("utf-8")) > MAX_SCENE_JSON_BYTES:
         raise Problem(413, tr("场景数据超过 16 MiB 上限"))
@@ -395,12 +432,7 @@ def save_scene(
     items = scene.get("items") if isinstance(scene.get("items"), list) else []
     audio = scene.get("audioClips") if isinstance(scene.get("audioClips"), list) else []
     now = time.time()
-    ident = (scene_id or "").strip() or f"scene-{uuid.uuid4().hex[:10]}"
     with closing(store.connect()) as db:
-        _ensure_schema(db)
-        existing = db.execute(
-            "SELECT created_at FROM unified_scenes WHERE id = ?", (ident,)
-        ).fetchone()
         created_at = existing["created_at"] if existing else now
         db.execute(
             """

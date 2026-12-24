@@ -556,7 +556,8 @@ def test_a_change_that_no_source_can_follow_is_refused_and_the_question_stays_op
         for change, code in ({"material": "snow"}, "SFX_NO_SOURCE"), ({"variations": 99}, "WORKFLOW_BAD_INPUT"):
             with pytest.raises(Problem) as err:
                 runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": action, "formValues": change}, "in_app")
-            assert err.value.code == code and runtime.records.run(run_id)["status"] == "waiting_human"
+            assert err.value.code == code
+            assert [item["interrupt_id"] for item in runtime.records.pending_interrupts(run_id)] == [question["interrupt_id"]]
         runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": action, "formValues": {"material": material}}, "in_app")
         seen.add(question["interrupt_id"])
 

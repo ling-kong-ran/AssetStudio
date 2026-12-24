@@ -12,9 +12,9 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from . import planner, scenes, scene_runtime, sfx_classes, sfx_engine
+from . import planner, scenes, scene_runtime, sfx_classes, sfx_engine, sfx_judge
 from .i18n import tr
 from .store import Problem, Store, inspect_glb_bytes_meta
 
@@ -343,8 +343,9 @@ def apply_scene_frame_patches(
     return {**result, "summary": tr("；", _="list separator").join(log)}
 
 
-def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
-    """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results."""
+def ai_edit_scene_frame(store: Store, payload: dict[str, Any], *, once: Callable[[Callable[[], Any]], Any] = lambda ask: ask()) -> dict[str, Any]:
+    """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results. `once`
+    runs the call of the model: a workflow keeps the answer, so that what fails after it is not paid for again."""
     scenes.check_scene_fields(payload, extra=EDIT_FIELDS)
     duration = _require_duration_frames(payload)
     end = duration - 1
@@ -371,14 +372,18 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         for k in ("selectedItemId", "selectedActorId", "selectedAudioId")
         if payload.get(k)
     }
-    patches = planner.plan_scene_edit(
+    # The answer may add a sound. Without a source it stays an empty marker; a wrong list of sources or a judge that cannot
+    # listen would lose the whole edit, so that is found before the model is paid.
+    sfx_engine.enabled_sources()
+    sfx_judge.available(store)
+    patches = once(lambda: planner.plan_scene_edit(
         instruction,
         scene_summary,
         frame,
         selection_ids,
         issues=issue_list or None,
         store=store,
-    )
+    ))
     return apply_scene_frame_patches(payload, frame, patches, store=store)
 
 
@@ -444,12 +449,10 @@ def _camera(payload: dict) -> dict:
     return camera
 
 
-def _animation_name(path: Path, index: int) -> str:
+def _animation_name(glb: bytes, index: int) -> str:
     # Imported assets are validated by Store. Read just the GLB JSON chunk, not the mesh data.
-    with path.open("rb") as source:
-        source.seek(12)
-        length, _ = struct.unpack("<I4s", source.read(8))
-        animations = json.loads(source.read(length)).get("animations", [])
+    length, _ = struct.unpack_from("<I4s", glb, 12)
+    animations = json.loads(glb[20:20 + length]).get("animations", [])
     if not animations and index == 0:
         return ""
     if not 0 <= index < len(animations):
@@ -568,101 +571,39 @@ def check_complete(scene: dict[str, Any], target: str, allowed: Any) -> dict[str
     return found
 
 
-def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
-    from .presets import paid_export
-    from .publish import bridge_scripts
-    from .vfx import item as vfx_item, native
+def _check_actor(store: Store, actor: dict[str, Any]) -> None:
+    """Fills in what the timeline needs to know about an actor's model."""
+    glb = store.read_asset_bytes(actor["assetId"], purpose="internal")
+    actor["clipIndex"] = int(actor.get("clipIndex", 0))
+    actor["speed"] = _check_range(float(actor.get("speed", 1)), 0.01, 100, tr("播放速度"))
+    for key in ("x", "y", "z", "rotation", "scale"):
+        actor[key] = _check_range(float(actor.get(key, 1 if key == "scale" else 0)), -1e6, 1e6, key)
+    if not inspect_glb_bytes_meta(glb)["mesh_count"]:
+        raise Problem(
+            422,
+            tr("「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。", id=actor["id"]),
+            code="CHARACTER_BINDING_REQUIRED",
+            extra={"actorId": actor["id"], "assetId": actor["assetId"]},
+        )
+    actor["clipName"] = _animation_name(glb, actor["clipIndex"])
 
-    fps = int(_check_range(int(payload.get("fps", 30)), 1, 240, tr("帧率")))
-    length = int(_check_range(int(payload.get("durationFrames", 180)), 1, 1000000, tr("场景帧数")))
-    actors = _rows(payload.get("actors", []), "actor", length)
-    items = _rows(payload.get("items", []), "vfx", length)
-    audio = _rows(payload.get("audioClips", []), "audio", length)
-    omitted = check_complete({"items": items, "audioClips": audio, "audioCues": payload.get("audioCues")}, target, payload.get("leaveOut"))
-    items = [] if "effects" in omitted else items
-    audio = [row for row in audio if row.get("filled") is not False]
-    scenes.open_effects(items)
-    bake_items = [scenes.bake_item(item) for item in items]
 
-    actor_asset_ids = [str(a.get("assetId") or "").strip() for a in actors if str(a.get("assetId") or "").strip()]
-    raw_expected = payload.get("expectedCredits")
-    expected_credits = int(raw_expected) if raw_expected is not None else None
-    export_auth = paid_export.authorize_export(
-        store,
-        target=f"scene_{target}",
-        asset_ids=actor_asset_ids,
-        vfx_items=bake_items,
-        expected_credits=expected_credits,
-    )
-    licence = export_auth.licence
-    licence_until = export_auth.licence_until
-    account_code = export_auth.account_code
-    licence_fields = export_auth.manifest_fields()
-    licence_line = export_auth.report_line()
-    warnings = without_text(omitted, target)
-    # Unity only imports what lies in Assets, and one project may hold several scenes.
-    files_at = f"Assets/AssetStudioScenes/{name}/" if target == "unity" else ""
-    for folder in ("models", "audio"):
-        (root / files_at / folder).mkdir(parents=True)
-    models = []
-    for index, actor in enumerate(actors, 1):
-        asset_id = str(actor.get("assetId") or "")
-        if not asset_id:
-            warnings.append(tr("已略过未指定模型的占位角色「{id}」。", id=actor['id']))
-            continue
-        raw_bytes = store.read_asset_bytes(asset_id, purpose="internal")
-        actor["bundlePath"] = f"{files_at}models/actor_{index}.glb"
-        actor["clipIndex"] = int(actor.get("clipIndex", 0))
-        actor["speed"] = _check_range(float(actor.get("speed", 1)), 0.01, 100, tr("播放速度"))
-        for key in ("x", "y", "z", "rotation", "scale"):
-            actor[key] = _check_range(float(actor.get(key, 1 if key == "scale" else 0)), -1e6, 1e6, key)
-        output = root / actor["bundlePath"]
-        meta = inspect_glb_bytes_meta(raw_bytes)
-        if meta["mesh_count"]:
-            output.write_bytes(export_auth.stamp_glb_bytes(raw_bytes, asset_id=asset_id))
-        else:
-            raise Problem(
-                422,
-                tr("「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。", id=actor["id"]),
-                code="CHARACTER_BINDING_REQUIRED",
-                extra={"actorId": actor["id"], "assetId": asset_id},
-            )
-        actor["clipName"] = _animation_name(output, actor["clipIndex"])
-        if target == "unreal" and actor["clipName"]:
-            _only_clip(output, actor["clipIndex"])
-            actor["clipIndex"] = 0
-        models.append(actor)
+def _check_audio(store: Store, cue: dict[str, Any]) -> Path:
+    cue["audioId"] = str(cue.get("audioId") or "")
+    if not cue["audioId"]:
+        raise Problem(422, tr("{field} 必须是非空字符串。", field=f"audioClips[{cue['id']}].audioId"))
+    wav = sfx_engine.get_audio_file(store, cue["audioId"])
+    with wav.open("rb") as f:
+        header = f.read(12)
+    if header[:4] != b"RIFF" or header[8:12] != b"WAVE" or wav.stat().st_size <= 44:
+        raise Problem(422, tr("音频「{id}」不是可用的 WAV 文件。", id=cue['id']))
+    return wav
 
-    for index, cue in enumerate(audio, 1):
-        cid = str(cue.get("audioId") or "")
-        if not cid:
-            raise Problem(422, tr("{field} 必须是非空字符串。", field=f"audioClips[{cue['id']}].audioId"))
-        wav = sfx_engine.get_audio_file(store, cid)
-        with wav.open("rb") as f:
-            header = f.read(12)
-        if header[:4] != b"RIFF" or header[8:12] != b"WAVE" or wav.stat().st_size <= 44:
-            raise Problem(422, tr("音频「{id}」不是可用的 WAV 文件。", id=cue['id']))
-        cue["audioId"] = cid
-        cue["bundlePath"] = f"{files_at}audio/cue_{index}.wav"
-        shutil.copyfile(wav, root / cue["bundlePath"])
 
-    if items:
-        placed = {a["id"] for a in models}
-        for item, portable in zip(items, bake_items, strict=True):
-            effect = vfx_item.source(portable, item["id"])
-            check_binding(item, placed)
-            loose = check_point_bindings(item, effect["graph"], placed)
-            if loose:
-                warnings.append(loose_points(effect["name"], loose))
-            packed = export_auth.apply_export_bytes(native.package(
-                effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
-            with zipfile.ZipFile(io.BytesIO(packed)) as files:
-                files.extractall(root)
-                item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))
-    if not models and not items and not audio:
-        raise Problem(422, tr("场景没有可导出的模型、特效或音频。请先添加素材。"))
+def _combat_sync(models: list[dict[str, Any]], items: list[dict[str, Any]], fps: int) -> dict[str, Any]:
+    """Structured combat hit-frame sync manifest (zero heuristic inference; explicit events only)."""
+    from .vfx import item as vfx_item
 
-    # Structured combat hit-frame sync manifest (zero heuristic inference; explicit events only)
     actor_events: list[dict[str, Any]] = []
     for actor in models:
         for ev in actor.get("events") or []:
@@ -694,17 +635,94 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         max_sync_err = max(max_sync_err, abs(actual - wanted))
         vfx_triggers.append({"vfxId": item["id"], "actorId": event["actorId"], "eventName": event["eventName"], "marker": marker,
                              "eventFrame": wanted, "effectFrame": actual, "frameDelta": actual - wanted})
-    for item in items:
-        item.pop("vfx")  # the effect's own folder holds its design
-    combat_sync = {
+    return {
         "actorEvents": actor_events,
         "vfxTriggers": vfx_triggers,
         "maxSyncErrorFrames": max_sync_err,
         "alignedWithinOneFrame": max_sync_err <= 1,
     }
 
+
+def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
+    from .presets import paid_export
+    from .publish import bridge_scripts
+    from .vfx import design, gas, item as vfx_item, native
+
+    # An authorized export counts for the month and may cost credits, so whatever can be wrong is found before it.
+    fps = int(_check_range(int(payload.get("fps", 30)), 1, 240, tr("帧率")))
+    length = int(_check_range(int(payload.get("durationFrames", 180)), 1, 1000000, tr("场景帧数")))
+    actors = _rows(payload.get("actors", []), "actor", length)
+    items = _rows(payload.get("items", []), "vfx", length)
+    audio = _rows(payload.get("audioClips", []), "audio", length)
+    omitted = check_complete({"items": items, "audioClips": audio, "audioCues": payload.get("audioCues")}, target, payload.get("leaveOut"))
+    items = [] if "effects" in omitted else items
+    audio = [row for row in audio if row.get("filled") is not False]
+    raw_expected = payload.get("expectedCredits")
+    expected_credits = int(raw_expected) if raw_expected is not None else None
     camera = _camera(payload)
     environment = _environment(payload)
+    warnings = without_text(omitted, target)
+    models = []
+    for actor in actors:
+        actor["assetId"] = str(actor.get("assetId") or "").strip()
+        if not actor["assetId"]:
+            warnings.append(tr("已略过未指定模型的占位角色「{id}」。", id=actor['id']))
+            continue
+        _check_actor(store, actor)
+        models.append(actor)
+    waves = [_check_audio(store, cue) for cue in audio]
+    if not models and not items and not audio:
+        raise Problem(422, tr("场景没有可导出的模型、特效或音频。请先添加素材。"))
+    warnings += scenes.open_effects(items)
+    bake_items = [scenes.bake_item(item) for item in items]
+    placed, effects = {a["id"] for a in models}, []
+    for item, portable in zip(items, bake_items, strict=True):
+        effect = vfx_item.source(portable, item["id"])
+        check_binding(item, placed)
+        loose = check_point_bindings(item, effect["graph"], placed)
+        if loose:
+            warnings.append(loose_points(effect["name"], loose))
+        effects.append(effect)
+    combat_sync = _combat_sync(models, items, fps)
+    for gas_name in dict.fromkeys(gas_name for effect in effects for gas_name in design.to_simulate(effect["graph"])):
+        gas.png(gas_name)  # simulated now, so that a computer that cannot do it says so in time
+
+    export_auth = paid_export.authorize_export(
+        store,
+        target=f"scene_{target}",
+        asset_ids=[a["assetId"] for a in models],
+        vfx_items=bake_items,
+        expected_credits=expected_credits,
+    )
+    licence = export_auth.licence
+    licence_until = export_auth.licence_until
+    account_code = export_auth.account_code
+    licence_fields = export_auth.manifest_fields()
+    licence_line = export_auth.report_line()
+    # Unity only imports what lies in Assets, and one project may hold several scenes.
+    files_at = f"Assets/AssetStudioScenes/{name}/" if target == "unity" else ""
+    for folder in ("models", "audio"):
+        (root / files_at / folder).mkdir(parents=True)
+    for index, actor in enumerate(actors, 1):
+        if not actor["assetId"]:
+            continue
+        actor["bundlePath"] = f"{files_at}models/actor_{index}.glb"
+        output = root / actor["bundlePath"]
+        output.write_bytes(export_auth.stamp_glb_bytes(store.read_asset_bytes(actor["assetId"], purpose="internal"), asset_id=actor["assetId"]))
+        if target == "unreal" and actor["clipName"]:
+            _only_clip(output, actor["clipIndex"])
+            actor["clipIndex"] = 0
+    for index, (cue, wav) in enumerate(zip(audio, waves, strict=True), 1):
+        cue["bundlePath"] = f"{files_at}audio/cue_{index}.wav"
+        shutil.copyfile(wav, root / cue["bundlePath"])
+    for item, effect in zip(items, effects, strict=True):
+        packed = export_auth.apply_export_bytes(native.package(
+            effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
+        with zipfile.ZipFile(io.BytesIO(packed)) as files:
+            files.extractall(root)
+            item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))
+        item.pop("vfx")  # the effect's own folder holds its design
+
     if camera["preset"] == "orbit":
         warnings.append(tr("已保存环绕机位的初始视角，未导出自动环绕轨迹。"))
     manifest = {
@@ -800,7 +818,7 @@ def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         # The bundle goes to disk, never back to the caller: the designs are unsealed for it (paid ones are gated by
         # paid_export.authorize_export in the export routes).
         saved = scenes.get_scene(store, str(scene_id), reveal=True)
-        payload = {**saved["scene"], "name": saved["name"], **payload}
+        payload = scenes.put_back_withheld({**saved["scene"], "name": saved["name"], **payload}, saved["scene"])
     target = export_target(payload)
     title = str(payload.get("name") or "").strip()
     if not title:

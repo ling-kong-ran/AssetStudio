@@ -178,7 +178,7 @@ def fill(scene_item: dict[str, Any]) -> None:
             scene_item[key] = preset[key]
     if not preset_store.is_paid_tier(preset.get("tier")):
         scene_item.pop("originPreset")
-    for key in ("unavailable", "previewOnly"):
+    for key in ("unavailable", "previewOnly", "previewWatermarked", "vfxProtected"):
         scene_item.pop(key, None)
 
 

@@ -537,9 +537,9 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
     )
     real = scene_director.ai_edit_scene_frame
 
-    def counted(store_, payload):
+    def counted(store_, payload, **options):
         calls.append(payload["frame"])
-        return real(store_, payload)
+        return real(store_, payload, **options)
 
     monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
 
@@ -689,7 +689,7 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
         runtime.close()
 
     # No source can make the sound an edit asks for, so it stays an empty marker.
-    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "none")
+    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
     monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [
         {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30, "description": "a blade"}}])
 

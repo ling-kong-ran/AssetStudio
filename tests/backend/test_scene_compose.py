@@ -55,6 +55,11 @@ def test_compose_offline_fresh_editable_scene(library):
     with pytest.raises(Problem) as refused:   # compose always makes a new scene: an id to write to is refused, not dropped
         compose_scene(store, {"sceneId": result["sceneId"]}, asset_id=model["id"])
     assert refused.value.code == "UNKNOWN_FIELD" and refused.value.extra["fields"] == ["sceneId"]
+    clip = {"audioId": audio["id"], "warnings": ["quiet"]}
+    for ask in (lambda: compose_scene(store, {"audioClips": [clip]}), lambda: scenes.save_scene(store, name="Clips", scene={"audioClips": [clip]})):
+        with pytest.raises(Problem) as refused:
+            ask()
+        assert refused.value.code == "UNKNOWN_FIELD" and refused.value.extra["fields"] == ["warnings"]
     new = compose_scene(store, {}, asset_id=model["id"], audio_id=audio["id"])
     assert new["sceneId"] != result["sceneId"] and scenes.get_scene(store, result["sceneId"])["scene"] == scene
 
@@ -263,7 +268,7 @@ def test_after_signing_in_the_saved_scene_is_exported_with_the_effect(opened, li
     assert effect["color"] == synthetic("shield")["color"] and effect["category"] == synthetic("shield")["category"] and "originPreset" not in effect
 
 
-def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_the_effect(opened, monkeypatch):
+def test_a_sealed_effect_is_opened_from_the_scene(opened, monkeypatch):
     """The scene's own copy of a paid design may have been changed: it is never replaced by the design of the shop."""
     from core_daemon.presets import store as presets
 
@@ -284,9 +289,159 @@ def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_the_effec
     online.append(True)
     scenes.open_effects([item])
     assert item["vfx"] == own and not opened.asked and not {"unavailable", "vfxProtected"} & item.keys()
+
+
+@pytest.fixture
+def authorized(monkeypatch):
+    """The effects of every export that was authorized, which is when a paid one counts and may cost credits."""
+    from core_daemon.presets import paid_export
+
+    seen, free = [], paid_export.authorize_export(None, target="scene")
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, vfx_items=(), **k: (seen.append(vfx_items), free)[1])
+    return seen
+
+
+def _packed_graph(done):
+    (effect,) = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))["vfxItems"]
+    return json.loads((Path(done["bundleDir"], effect["scene"]).parent / "source.json").read_text(encoding="utf-8"))["graph"]
+
+
+def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(opened, library, authorized):
+    from core_daemon.presets import paid_export
+
+    look = synthetic("lightning")
+    rain = {"id": "rain", "name": "Rain", "assetId": "rain", "originPreset": "vfx.rain", "previewOnly": True,
+            **{key: look[key] for key in ("category", "color")}, "vfx": look["graph"]}
+    scene = {"name": "Yard", "target": "godot", "items": [rain]}
+    opened.signed_in = False
     with pytest.raises(Problem) as stopped:
-        scenes.open_effects([{**item, "previewOnly": True}])
-    assert stopped.value.status == 402 and stopped.value.code == "NOT_ENTITLED" and "Rain" in str(stopped.value)
+        scene_director.export_scene_bundle(library[0], scene)
+    assert stopped.value.code == "AUTH_REQUIRED" and "Rain" in str(stopped.value) and not authorized
+    opened.signed_in = True
+    done = scene_director.export_scene_bundle(library[0], scene)
+    assert _packed_graph(done) == synthetic("shield")["graph"]  # the design of the store, not the preview in the scene
+    assert any("Rain" in text for text in done["warnings"])  # which looks different here, and that is said
+    same = scene_director.export_scene_bundle(library[0], {**scene, "items": [{**rain, "vfx": synthetic("shield")["graph"]}]})
+    assert not any("Rain" in text for text in same["warnings"])
+    # What the export dialog asks beforehand is about that design too.
+    authorized.clear()
+    paid_export.preflight_export(library[0], items=[rain])
+    assert authorized == [[{"id": "rain", "assetId": "rain", "originPreset": "vfx.rain"}]]
+    # A preview that nobody can fetch the design of stays a preview.
+    with pytest.raises(Problem) as stopped:
+        scene_director.export_scene_bundle(library[0], {**scene, "items": [{key: rain[key] for key in rain if key != "originPreset"}]})
+    assert (stopped.value.status, stopped.value.code) == (402, "NOT_ENTITLED") and "Rain" in str(stopped.value) and len(authorized) == 1
+
+
+def test_an_agent_changes_a_scene_without_losing_the_design_it_was_not_shown(opened, library, authorized, monkeypatch):
+    from core_daemon.mcp_compact import MCP_CLIENT_INFO
+    from core_daemon.presets import store as presets
+
+    monkeypatch.setattr(presets, "seal_derivative", lambda origins, plain, ident: (ident.encode() + plain[::-1], {origins[0]: "1"}))
+    monkeypatch.setattr(presets, "open_derivative", lambda origins, versions, blob, ident: blob.removeprefix(ident.encode())[::-1])
+    store, model, _ = library
+    look, own = synthetic("lightning"), synthetic("lightning")["graph"]
+    own["layers"][0]["name"] = "changed by the user"
+    rain = {"id": "rain", "name": "Rain", "assetId": "rain", "originPreset": "vfx.rain", **{key: look[key] for key in ("category", "color")}, "vfx": own}
+    saved = scenes.save_scene(store, name="Yard", scene={"actors": [{"id": "a", "assetId": model["id"], "role": "prop"}], "items": [rain]})["id"]
+    server = create_compact_mcp(store)
+
+    def call(action, **kwargs):
+        response = asyncio.run(server.call_tool("scene", {"action": action, **kwargs}))
+        return response[1] if isinstance(response, tuple) else json.loads(response[0].text)
+
+    def design(ident):
+        return scenes.get_scene(store, ident, reveal=True)["scene"]["items"][0].get("vfx")
+
+    token = MCP_CLIENT_INFO.set({"mcp": True})
+    try:
+        scene = call("get_saved", scene_id=saved)["data"]["scene"]["scene"]
+        assert scene["items"][0]["vfxWithheld"] is True and "changed by the user" not in json.dumps(scene)
+        scene["items"][0]["x"] = scene["actors"][0]["x"] = 2
+        assert call("save", scene_id=saved, name="Yard", params={"scene": scene})["ok"]
+        assert design(saved) == own and scenes.get_scene(store, saved)["scene"]["items"][0]["x"] == 2
+        # Neither the mark of a paid design nor the design can be lost by leaving a field out.
+        (item,) = scene["items"]
+        bare = {**scene, "items": [{key: item[key] for key in item if key != "originPreset"}]}
+        assert call("save", scene_id=saved, name="Yard", params={"scene": bare})["ok"]
+        assert design(saved) == own and scenes.get_scene(store, saved)["scene"]["items"][0]["originPreset"] == "vfx.rain"
+        for params in ({}, {"items": scene["items"]}):
+            done = call("export_bundle", scene_id=saved, params={**params, "target": "godot"})
+            assert done["ok"], done
+            assert _packed_graph(done["data"]) == own
+        # Elsewhere the design is not known: refused before the export counts, with what to do.
+        authorized.clear()
+        other = call("save", name="Copy", params={"scene": scene})["data"]["scene"]["id"]
+        for request in ({"scene_id": other, "params": {"target": "godot"}}, {"name": "Yard", "params": {**scene, "target": "godot"}}):
+            refused = call("export_bundle", **request)
+            assert refused["error"]["details"]["code"] == "VFX_WITHHELD" and "Rain" in refused["error"]["message"]
+            assert "scene_id" in refused["error"]["message"] and not authorized
+    finally:
+        MCP_CLIENT_INFO.reset(token)
+
+
+def test_what_is_wrong_with_a_scene_is_found_before_its_export_is_authorized(library, authorized, monkeypatch, tmp_path):
+    from test_vfx_gas import STEAM
+
+    from core_daemon import motion_library
+    from core_daemon.vfx import gas
+
+    monkeypatch.setattr(gas, "_folder", [])
+    gas.attach(tmp_path)
+    monkeypatch.setattr(gas, "simulate", lambda run: (_ for _ in ()).throw(Problem(503, "no adapter", code="VFX_GAS_NO_CARD")))
+    store, model, audio = library
+    walk = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]["id"]
+    look = synthetic("shield")
+    steam = _drawn_design("ring", gas=STEAM)["graph"]
+    steam["layers"] = steam["layers"][-1:]
+    del steam["textures"]
+    hero = {"id": "hero", "assetId": model["id"], "events": [{"name": "hit", "frame": 3}]}
+    glow = {"id": "glow", "assetId": "glow", "name": "Glow", **{key: look[key] for key in ("category", "color")}, "vfx": look["graph"]}
+    sound = {"id": "tone", "audioId": audio["id"]}
+    scene = {"name": "Yard", "target": "godot", "actors": [hero], "items": [glow], "audioClips": [sound]}
+    trigger = {"actorId": "hero", "eventName": "hit"}
+    for wrong, says in (
+        ({"actors": [{**hero, "assetId": walk}]}, "hero"), ({"actors": [{**hero, "clipIndex": 7}]}, "7"), ({"actors": [{**hero, "speed": 0}]}, ""),
+        ({"items": [{**glow, "socketBinding": {"actorId": "nobody", "boneName": "Root", "mode": "follow"}}]}, "glow"),
+        ({"items": [{**glow, "pointBindings": [bound("unheard")]}]}, "unheard"), ({"items": [{**glow, "vfx": {"version": 1}}]}, ""),
+        ({"items": [{**glow, "quality": "ultra"}]}, "low"), ({"items": [{**glow, "triggerEvent": {**trigger, "eventName": "jump"}}]}, "jump"),
+        ({"items": [{**glow, "triggerEvent": {**trigger, "marker": "unheard"}}]}, "unheard"), ({"items": [{**glow, "vfx": steam}]}, "no adapter"),
+        ({"audioClips": [{"id": "tone", "audioId": "missing"}]}, ""), ({"camera": {"preset": "drone"}}, "drone"), ({"environment": "dusk"}, "dusk"),
+        ({"actors": [{"id": "stand-in"}], "items": [], "audioClips": []}, ""),
+    ):
+        with pytest.raises(Problem) as refused:
+            scene_director.export_scene_bundle(store, {**scene, **wrong})
+        assert says in str(refused.value) and not authorized, wrong
+    assert scene_director.export_scene_bundle(store, scene)["counts"] == {"models": 1, "vfx": 1, "audio": 1} and len(authorized) == 1
+
+
+def test_a_composed_scene_keeps_what_was_sent_with_it(library):
+    store, model, audio = library
+    late = {"id": "c1", "name": "Late", "soundClass": "swing", "startFrame": 40, "reason": "", "unfilledReason": "no_source"}
+    look = synthetic("shield")
+    asset = {"id": "mine", "name": "Mine", "description": "", **{key: look[key] for key in ("category", "color")}, "vfx": look["graph"]}
+    whole = {"audioCues": [late], "customAssets": [asset], "selectedId": "glow", "bindingModes": {"glow": "follow"}, "audioLinks": {"tone": "hero"}}
+    steps = {"surface": "stone", "footstepWeight": "heavy", "sound": {"soundClass": "footstep", "material": "stone", "weight": "heavy"}}
+    params = {**whole, "actors": [{"id": "hero", "assetId": model["id"], **steps}],
+              "items": [{**asset, "id": "ring", "assetId": "mine"}, {**asset, "id": "glow", "assetId": "mine", "tags": ["blue"], "anchor": "ground"}],
+              "audioClips": [{"id": "tone", "audioId": audio["id"], "linkedTargetId": "hero", "soundClass": "swing"}]}
+    with pytest.raises(Problem) as refused:
+        compose_scene(store, {**params, "target": "godot"})
+    assert refused.value.code == "SCENE_INCOMPLETE" and "F040 Late" in str(refused.value) and not scenes.list_scenes(store)
+    for asked in ({}, {"target": "godot", "leaveOut": ["sounds"]}):
+        made = compose_scene(store, {**params, **asked})
+        scene = scenes.get_scene(store, made["sceneId"])["scene"]
+        assert {key: scene[key] for key in whole} == whole
+        assert {key: scene["actors"][0][key] for key in steps} == steps
+        assert scene["items"][1]["tags"] == ["blue"] and scene["items"][1]["anchor"] == "ground"
+        assert scene["audioClips"][0]["linkedTargetId"] == "hero" and scene["audioClips"][0]["url"] == audio["url"]
+    manifest = json.loads(Path(made["manifestPath"]).read_text(encoding="utf-8"))
+    assert [row["name"] for row in manifest["leftOut"]["sounds"]] == ["Late"] and any("Late" in text for text in made["warnings"])
+    assert manifest["audioLinks"] == whole["audioLinks"] and manifest["bindingModes"] == whole["bindingModes"]
+    # The scene that was saved asks again.
+    with pytest.raises(Problem) as refused:
+        scene_director.export_scene_bundle(store, {"sceneId": made["sceneId"], "target": "godot"})
+    assert refused.value.code == "SCENE_INCOMPLETE"
 
 
 def test_an_effect_that_has_to_meet_an_event_is_not_placed_by_guess(opened, library):
