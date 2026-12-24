@@ -14,6 +14,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from typing import Iterator, Sequence
 
+from . import turn_work
 from .i18n import tr
 
 
@@ -34,7 +35,7 @@ _PROVIDER_SEEN: dict[str, float] = {}
 # The same for the app window's command receiver (src/useCommandReceiver.ts, every 0.5 s while idle).
 _WORKSPACE_SEEN: dict[str, float] = {}
 # Commands only the desktop app's provider worker may claim.
-PROVIDER_COMMANDS = ("provider.automate", "provider.browser", "provider.login")
+PROVIDER_COMMANDS = ("provider.browser",)
 _PROVIDER_COMMANDS_SQL = "(" + ",".join(f"'{name}'" for name in PROVIDER_COMMANDS) + ")"
 PROVIDER_SEEN_WINDOW_S = 10.0
 
@@ -665,6 +666,8 @@ class Store:
                     db.execute("UPDATE assets SET motion_category=? WHERE id=?", (mot_cat, ident))
             if was_new:
                 projects.record_item_in_tx(db, "asset", ident, target_project)
+            else:
+                turn_work.note_in_tx(db, "asset", ident)  # the same file again is still what the turn brought in
             db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
             self._register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json)
             db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
@@ -753,6 +756,8 @@ class Store:
                         db.execute("UPDATE assets SET motion_category=? WHERE id=?", (mot_cat, ident))
                 if was_new:
                     projects.record_item_in_tx(db, "asset", ident, target_project)
+                else:
+                    turn_work.note_in_tx(db, "asset", ident)  # the same file again is still what the turn brought in
                 db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
                 self._register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json)
                 db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
@@ -1092,7 +1097,7 @@ class Store:
         except (TypeError, ValueError):
             raise Problem(422, tr("命令不是合法 JSON"))
         # A design carries its drawn textures.
-        limit_mib = {"vfx.create": 16, "vfx.texture": 4, "item.add": 16, "item.update": 16, "provider.automate": 2}.get(command["type"], 1)
+        limit_mib = {"vfx.create": 16, "vfx.texture": 4, "item.add": 16, "item.update": 16}.get(command["type"], 1)
         if len(plain_body.encode()) > limit_mib * 1024 * 1024:
             raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=limit_mib))
         stored_cmd, sealed_hash = self._seal_command_for_storage(command)
@@ -1131,16 +1136,11 @@ class Store:
                 from . import scenes
 
                 cmd = scenes._unprotect_scene_for_load({"items": [cmd]})["items"][0]
-            if consumer == "provider" and isinstance(cmd, dict):
-                for key in ("imagePath", "filePath"):
-                    val = cmd.get(key)
-                    if isinstance(val, str) and val.strip():
-                        cmd[key] = str(self.resolve(val))
             return {"id": old["id"], "command": cmd, "lease": lease}
 
     def provider_worker(self) -> dict:
-        """Is the desktop app's provider worker connected? It stops polling while it runs a web
-        generation, so a provider job it holds a live lease on also counts."""
+        """Is the desktop app's provider worker connected? It stops polling while it carries out a
+        command, so a command it holds a live lease on also counts."""
         return self._worker(_PROVIDER_SEEN, provider=True)
 
     def workspace_window(self) -> dict:
@@ -1159,12 +1159,25 @@ class Store:
                 "lastSeenS": round(now - seen, 1) if seen else None}
 
     def withdraw(self, ident: str, reason: str) -> bool:
-        """Fail a command nobody has claimed yet, so a worker that connects later never runs it (a web
-        generation spends the user's credits). False when it was already claimed or finished."""
+        """Fail a command nobody has claimed yet, so a worker that connects later never runs it (a click on
+        a website may spend the user's credits). False when it was already claimed or finished."""
         body = canonical({"ok": False, "code": "WITHDRAWN", "error": reason})
         with self.write() as db:
             return db.execute("UPDATE jobs SET status='failed',result=? WHERE id=? AND status='queued'",
                               (body, ident)).rowcount == 1
+
+    def drop_finished(self, ident: str) -> None:
+        """Forget a finished command whose result was read. Replies with a picture are large."""
+        with self.write() as db:
+            db.execute("DELETE FROM jobs WHERE id=? AND status IN ('succeeded','failed')", (ident,))
+
+    def drop_provider_commands(self) -> int:
+        """Forget every command for the provider worker, whatever became of it; how many nobody had claimed yet."""
+        with self.write() as db:
+            queued = db.execute(f"SELECT COUNT(*) FROM jobs WHERE status='queued' AND json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL}")
+            count = queued.fetchone()[0]
+            db.execute(f"DELETE FROM jobs WHERE json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL}")
+        return count
 
     def renew(self, ident, client, lease):
         with self.write() as db:

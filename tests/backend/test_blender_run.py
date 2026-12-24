@@ -18,7 +18,7 @@ from blender_env import install_stand_in
 from fastapi.testclient import TestClient
 from glb_fixture import sample_glb
 
-from core_daemon import blender
+from core_daemon import blender, planner
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import _looks_like_gpu_crash, create_compact_mcp
 from core_daemon.store import Problem, ProductionError, Store
@@ -160,12 +160,12 @@ def test_a_result_after_much_output_is_not_cut_off(stand_in, job):
 def test_a_script_that_prints_in_a_loop_does_not_fill_the_memory(stand_in, start, monkeypatch):
     monkeypatch.setattr(blender, "KEPT_OUTPUT_BYTES", 10_000)
     seen = []
-    kept = blender._End.add
-    monkeypatch.setattr(blender._End, "add", lambda self, line: (kept(self, line), seen.append(len(self)))[0])
+    add = planner._End.add
+    monkeypatch.setattr(planner._End, "add", lambda self, piece: (add(self, piece), seen.append(sum(map(len, self.pieces))))[0])
     output = start("import sys\nfor n in range(20_000):\n    print('材质', n)\n    print('材质', n, file=sys.stderr)\n"
                    "print('ASTUDIO_RESULT {\"n\": 1}')")
     assert blender.result(output) == {"n": 1} and "材质 19999\n" in output
-    assert len(seen) > 40_000 and max(seen) <= 20_000
+    assert len(seen) > 20_000 and max(seen) <= 20_000
 
 
 def test_a_file_the_script_did_not_write_is_an_error_with_what_blender_said(stand_in, start, job, caplog):
@@ -353,9 +353,8 @@ def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params,
     params = json.loads(json.dumps(params).replace('"ID"', json.dumps(ident)))
     top = {key: params.pop(key) for key in ("asset_id", "operation") if key in params}
 
-    def slow(*_args, on_stdout_line, **_kwargs):
-        on_stdout_line("part 7 of 9\n")
-        return -15, b"", b"", True
+    def slow(*_args, **_kwargs):
+        return -15, b"part 7 of 9\n", b"", True
 
     monkeypatch.setattr(blender.planner, "run_subprocess_bounded", slow)
     answer = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": action, "params": params, **top}))

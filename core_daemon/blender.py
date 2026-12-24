@@ -24,8 +24,7 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 300)
 RESULT_PREFIX = "ASTUDIO_RESULT "
-# Per stream, and up to twice as much between two cuts.
-KEPT_OUTPUT_BYTES = planner.MAX_SUBPROCESS_OUTPUT_BYTES
+KEPT_OUTPUT_BYTES = planner.MAX_SUBPROCESS_OUTPUT_BYTES  # of each stream, its end: the result comes last
 # Windows refuses a command line above 32767 characters, and a part with many materials has a longer recipe.
 MAX_ARGS_CHARS = 16_000
 _ARGS_FILE_SCRIPT = Path(__file__).resolve().parent / "scripts" / "blender_args_file.py"
@@ -111,18 +110,6 @@ def environment(base: Mapping[str, str] | None = None, *, scratch: Path | None =
     return env
 
 
-class _End(bytearray):
-    """The end of a stream. The result comes last, and a script that prints in a loop must not fill the memory."""
-
-    def add(self, line: str) -> None:
-        self.extend(line.encode("utf-8"))
-        if len(self) > 2 * KEPT_OUTPUT_BYTES:
-            del self[:-KEPT_OUTPUT_BYTES]
-
-    def text(self) -> str:
-        return self.decode("utf-8", errors="replace")
-
-
 def run(
     script: Path,
     args: Sequence[str | Path],
@@ -145,7 +132,6 @@ def run(
         raise BlenderError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script.name))
     program = executable(store)
     argv = [str(arg) for arg in args]
-    out, err = _End(), _End()
     # Windows can keep a file of the scene open for a moment after Blender is done; that must not hide the result.
     with tempfile.TemporaryDirectory(dir=Path(cwd).absolute(), prefix="as-b-", ignore_cleanup_errors=True) as folder:
         scratch = Path(folder)
@@ -156,15 +142,15 @@ def run(
         command = [str(program), "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
                    "--python", str(script), "--", *argv]
         try:
-            # The runner keeps the beginning of the output, `_End` its end.
-            code, _, _, timed_out = planner.run_subprocess_bounded(
+            code, out, err, timed_out = planner.run_subprocess_bounded(
                 command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch), cancel_event=cancel_event,
-                max_output_bytes=0, on_stdout_line=out.add, on_stderr_line=err.add,
+                max_output_bytes=KEPT_OUTPUT_BYTES,
             )
         except OSError as exc:
             raise NotInstalled(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc
     # Blender's closing line says only that the script failed, and stands after the exception that says why.
-    output, errors = out.text(), re.sub(r"(?m)^Error: script failed, file: .*$", "", err.text()).rstrip()
+    output, errors = (stream.decode("utf-8", errors="replace") for stream in (out, err))
+    errors = re.sub(r"(?m)^Error: script failed, file: .*$", "", errors).rstrip()
     missing = [path.name for path in writes if not path.is_file() or path.stat().st_size == 0]
     if code == 0 and not timed_out and not missing:
         return output

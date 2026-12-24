@@ -184,7 +184,7 @@ def test_full_production_pipeline(preset_login):
 
         # 8. MCP server creation check
         domain_tools = {"studio_info", "assets", "model_3d", "motion", "character_assembly", "vfx", "sfx",
-                        "ui", "scene", "frame_notes", "provider_browser"}
+                        "ui", "scene", "frame_notes"}
         assert domain_tools.issubset({t.name for t in asyncio.run(create_compact_mcp(store).list_tools())})
         print("ALL E2E BACKEND CHECKS PASSED!")
 

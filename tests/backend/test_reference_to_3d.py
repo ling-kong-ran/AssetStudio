@@ -213,8 +213,8 @@ def test_store_sees_the_desktop_worker_only_while_it_polls(tmp_path: Path, monke
     assert st.provider_worker()["online"] is True
     clock.now += 1
     assert st.provider_worker()["online"] is False
-    # while it runs a web generation it stops polling but holds a live lease
-    st.submit("c1", {"type": "provider.automate", "provider": "tripo", "prompt": "x"})
+    # while it carries out a command it stops polling but holds a live lease
+    st.submit("c1", {"type": "provider.browser", "provider": "tripo", "action": "look"})
     assert st.claim("desk", consumer="provider")["id"] == "c1"
     clock.now += store_mod.PROVIDER_SEEN_WINDOW_S + 1
     worker = st.provider_worker()
