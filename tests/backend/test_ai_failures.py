@@ -12,7 +12,8 @@ import pytest
 
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
-from ai_stand_ins import BRIEF_S, PROGRAMS, Cut, Work, WAIT_S, clock, needs_programs, only_this_computer, place, png, programs  # noqa: F401
+from ai_stand_ins import BRIEF_S, PROGRAMS, Cut, Work, WAIT_S, clock, needs_programs, in_turn, only_this_computer, place, png, programs  # noqa: F401
+from core_daemon import agent_model_jobs
 from workflow_fixture import wait_for
 
 KEY = "sk-test-key"
@@ -61,7 +62,7 @@ OUTCOMES = {
     "a session on a website":        (FAILED, FAILED, "good", "good", "good", FAILED, f"{FAILED} x7"),
     "a session that builds a model": (FAILED, FAILED, *("502 AGENT_NO_MODEL",) * 3, FAILED, f"{FAILED} x7"),
     "a 3D question":                 (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x7"),
-    "a question to a program":       (FAILED, FAILED, SILENT, "PlannerValidationError", "PlannerValidationError", FAILED, FAILED),
+    "a question to a program":       (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x3"),
     "a picture of Codex":            (*("503 CODEX_VFX_IMAGE",) * 6, "503 CODEX_VFX_IMAGE x7"),
     "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
@@ -196,6 +197,24 @@ def test_a_step_starts_a_program_again_only_when_it_has_changed_nothing(asking, 
     assert told(Work(builds).result(), len(place.of("program"))) == "good x3"
     hiccups(CALLED_US[cli], model)
     assert told(Work(builds).result(), len(place.of("program"))) == FAILED
+
+
+@needs_programs
+def test_a_plan_that_cannot_be_read_goes_back(asking, place):
+    """Nobody can tell which of the two numbers was meant; the program can."""
+    ask = asking("claude")("a question to a program")[1]
+    place.answer = in_turn('{"fps": 30, "poses": 2, "fps": 24}', '{"fps": 24, "poses": 2}')
+    assert ask() == {"fps": 24, "poses": 2}
+    assert len(place.of("program")) == 2 and "fps" in place.of("program")[1].stdin.split("was refused:")[1]
+
+
+@needs_programs
+def test_a_budget_nobody_can_read_is_told_in_the_language_of_the_person(asking, store, place):
+    asking("claude")
+    place.answer = lambda call: "I cannot help with that."
+    with pytest.raises(engines.Problem) as failed:
+        agent_model_jobs.estimate_modeling_budget(store, prompt="a crate")
+    assert str(failed.value).startswith("无法取得智能体预算估算：AI 连续 3 次给出无法使用的答案，已停止。")
 
 
 def test_the_pauses_before_a_program_or_a_provider_is_asked_again():

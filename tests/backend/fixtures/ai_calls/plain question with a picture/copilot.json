@@ -2,9 +2,10 @@
  "command": [
   "-p",
   [
-   "Use view_file to inspect the picture ./study.png.",
    "Make a crate.",
-   "It is \"old\" & made of 100% oak."
+   "It is \"old\" & made of 100% oak.",
+   "",
+   "These files belong to the request. They are in the current folder <folder>, or attached: study.png"
   ],
   "--deny-tool",
   "shell",
@@ -40,5 +41,5 @@
  "files": {
   "study.png": "<picture 64x64>"
  },
- "limit": 60.0
+ "limit": 60
 }

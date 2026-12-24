@@ -189,7 +189,7 @@ def test_a_plain_question(store, here, place, cli):
 @every
 def test_a_plain_question_with_a_picture_a_form_and_a_model(store, here, place, cli):
     place.text = '{"parts": []}'
-    engines.program_question(store, "Use view_file to inspect the picture ./study.png.\n" + BRIEF, cli=cli, model="gemini-4-neon-low", picture=PICTURE, schema=SCHEMA)
+    engines.program_question(store, BRIEF, cli=cli, model="gemini-4-neon-low", picture=PICTURE, schema=SCHEMA)
     here(f"plain question with a picture/{cli}")
 
 
@@ -260,7 +260,7 @@ chats = pytest.mark.parametrize("protocol", CHATS)
 def test_a_question_to_a_channel(store, place, asked, protocol, shown):
     engines.channel(store, "own", place.at("own", CHATS[protocol]), protocol=protocol)
     place.text = '{"parts": []}'
-    engines.question(store, "Use view_file to inspect the supplied ./study.png in the current directory.\n" + BRIEF, picture=PICTURE if shown else None)
+    engines.question(store, BRIEF, picture=PICTURE if shown else None)
     asked(f"question to a channel/{protocol}{shown}")
 
 
@@ -398,7 +398,7 @@ def test_the_model_and_the_time_each_question_of_the_app_gets(store, place, here
     place.text = "I cannot."  # what comes back decides nothing here
 
     def first_call():
-        with contextlib.suppress(engines.Problem, planner.PlannerValidationError):
+        with contextlib.suppress(engines.Problem):
             ASKS[who](store=store, tmp_path=tmp_path, monkeypatch=monkeypatch)
         calls = place.of("program", "chat")
         if not calls:

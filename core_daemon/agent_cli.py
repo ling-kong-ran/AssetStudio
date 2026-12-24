@@ -1,13 +1,12 @@
 """The old names of what starts an agent program. The code is in `ai/`; what is left here goes with its last caller."""
 from __future__ import annotations
 
-import shutil
 import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_files, planner, projects
-from .ai import Outside, agent
+from . import agent_files, projects
+from .ai import Outside, agent, answer
 from .ai.agent import reset_session, session_folders
 from .ai.commands import UNTRUSTED_CONTENT_NOTICE
 from .ai.events import extract_output_text
@@ -15,6 +14,7 @@ from .ai.programs import (
     active_cli_label, get_cli_settings, is_local_mcp_reachable, list_cli_capabilities, require_cli_allowed, resolve_cli,
     save_cli_settings, turn_timeout, website_cli,
 )
+from .ai.work import here
 from .i18n import tr
 from .store import Problem, Store
 
@@ -29,24 +29,19 @@ def invoke_json(
     cli: str | None = None,
     output_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One question to the agent program, without tools. `model` is meant for Antigravity."""
+    """`answer.ask` for a question to the agent program whose caller checks the answer: outside a run `timeout` covers the answers that
+    are sent back too. `model` is meant for Antigravity."""
+    ctx = here(store)
     try:
-        name, _ = resolve_cli(store, cli)
+        name, _ = resolve_cli(store, cli or ctx.program)
     except Problem as exc:
         raise Problem(503, str(exc), code=exc.code) from exc  # the program is missing, not something in the request
-    if name == "claude":
-        prompt_text = prompt_text.replace("Use view_file to inspect", "Use the Read tool to inspect")
-    folder = agent_files.make_scratch_dir(store, "assetstudio_cli_plan_")
+    asked = answer.Program(ctx, {"study.png": study_png} if study_png is not None else {}, timeout, program=name,
+                           models={"antigravity": model} if model else None)
     try:
-        if study_png is not None:
-            (folder / "study.png").write_bytes(study_png)
-        said = agent.run_session(Outside(store), prompt_text, folder, scope=None, seconds=timeout, program=name,
-                                 models={"antigravity": model} if model else None, schema=output_schema)
+        return answer.settle(ctx, asked, prompt_text, dict, output_schema)[0]
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
-    if not said.text:
-        raise Problem(502, tr("规划服务未返回有效结果"), code="AGENT_SILENT")
-    return planner._strip_fences_and_parse_json(said.text)
+        asked.close()
 
 
 def run_mcp_turn(

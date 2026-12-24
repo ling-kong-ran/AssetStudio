@@ -72,6 +72,8 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {
+        "answer": ("agent_cli",),
+        "work": ("agent_cli",),
         "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
         "commands": ("agent_cli", "provider_login"),
         "events": ("agent_cli", "component_parallel_assembly", "component_steps"),

@@ -267,7 +267,7 @@ def plan_motion(
         f"User request: {clean_prompt}\n"
         "Return strict JSON only."
     )
-    raw = _invoke_agy_json(instruction, timeout=min(timeout, 25.0), store=store)
+    raw = _invoke_agy_json(instruction, timeout=timeout, store=store)
     return validate_motion_plan(
         raw,
         allowed_joints=allowed_joints,

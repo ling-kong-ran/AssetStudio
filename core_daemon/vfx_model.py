@@ -38,8 +38,6 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
     and `model` the one Antigravity takes."""
     ctx = here(store)
     if config:
-        if study_png:  # part of the request here, it lies in no folder
-            instruction = instruction.replace("Use view_file to inspect the supplied ./study.png in the current directory.", "Inspect the attached image.")
         asked = answer.Channel(ctx, config, [("", study_png)] if study_png else [], timeout, room=max_tokens)
     else:
         model = model or (plan_model() if study_png is None else None)

@@ -822,7 +822,7 @@ def estimate_modeling_budget(
     image_base64: str | None = None,
     asset_id: str | None = None,
     cli: str | None = None,
-    timeout_s: float = 18.0,
+    timeout_s: float = 120.0,
 ) -> dict[str, Any]:
     """Ask the user's selected local Agent CLI to dynamically evaluate a fitting low-poly triangle budget."""
     clean_prompt = str(prompt or "").strip()

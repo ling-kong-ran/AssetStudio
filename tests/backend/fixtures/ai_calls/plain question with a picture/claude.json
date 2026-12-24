@@ -22,9 +22,10 @@
   "Read(/<folder>/**)"
  ],
  "input": [
-  "Use the Read tool to inspect the picture ./study.png.",
   "Make a crate.",
-  "It is \"old\" & made of 100% oak."
+  "It is \"old\" & made of 100% oak.",
+  "",
+  "These files belong to the request. They are in the current folder <folder>, or attached: study.png"
  ],
  "environment": {
   "NO_PROXY": "127.0.0.1,localhost",
@@ -50,5 +51,5 @@
  "files": {
   "study.png": "<picture 64x64>"
  },
- "limit": 60.0
+ "limit": 60
 }
