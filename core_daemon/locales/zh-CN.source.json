@@ -3315,6 +3315,15 @@
       "core_daemon/blender.py"
     ]
   },
+  "{what}：Blender 意外退出，再启动一次": {
+    "text": "{what}：Blender 意外退出，再启动一次",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
   "{what}：没有成功，{why}": {
     "text": "{what}：没有成功，{why}",
     "params": [

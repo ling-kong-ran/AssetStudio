@@ -2772,6 +2772,7 @@
   "素材 {id} 的信息不完整，缺少 {names}": "The information for asset {id} is incomplete: {names} missing",
   "{what}失败：{reason}": "{what} failed: {reason}",
   "{what}超时，请降低复杂度后重试": "{what} timed out. Reduce the complexity and try again.",
+  "{what}：Blender 意外退出，再启动一次": "{what}: Blender exited unexpectedly, starting it once more",
   "没有生成文件 {name}": "the file {name} was not created",
   "Blender 脚本没有返回可用的结果": "The Blender script returned no usable result",
   "Blender 意外退出（{code}）": "Blender exited unexpectedly ({code})",

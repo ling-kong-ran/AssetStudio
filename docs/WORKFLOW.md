@@ -86,6 +86,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 耗时的调用用 `ctx.kept` 记下结果。做完的直接取结果；失败或做到一半进程没了就没有结果，运行继续时自动再做一次。`ctx.once` 只给能查出上次做成没有的步骤用。让图像模型画图用 `media.image`，由谁来画用 `workflow/pictures.py`。
 - 停止不是失败，也不是结果：它是 `Cancelled`，属于 `BaseException`，步骤里的 `except Exception` 接不到它，被停下的步骤不留结果，继续时重做。出错或停止时都要做的收尾写在 `finally` 或 `except BaseException` 里。
 - 用 `run_program.run` 或 `blender.run` 启动的程序随运行一起停：已经停止就不启动，正在运行就结束它，然后抛 `Cancelled`，步骤不用传停止信号。只有停下后还要先处理程序输出的调用方才传自己的 `cancel_event`。步骤自己开的线程要用 `copy_context().run` 启动，否则里面的程序不属于这个运行。
+- Blender 崩溃时，`blender.run` 自动再启动一次，并写进运行日志；超时、脚本报错和停止不重试。脚本直接修改的文件要列在 `changes` 里，没做成时恢复原样。
 - 运行停止后还有事在别处接着进行时（例如网站上已经开始的生成），步骤用 `raise Cancelled(说明)` 停下，说明记在运行的 `error` 里，界面写在“已停止”旁边。
 - 后端重启时，没跑完的运行标为 `interrupted`，进度保留。确认方式是 `auto` 的随后自己接着跑，其他方式的等用户点「接着做」。用户停下的和失败的运行不会自己接着跑。
 

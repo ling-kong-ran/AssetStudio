@@ -5,19 +5,22 @@ Callers import the module and call `blender.run(...)`, so a test replaces one fu
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
+import shutil
 import signal
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from . import run_program
 from .editors import discover_editor
 from .i18n import tr
 from .store import ProductionError
+from .workflow import procs
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +65,10 @@ class TimedOut(BlenderError):
     """Ended at the caller's time limit."""
 
     status = 504
+
+
+class Crashed(BlenderError):
+    """Ended in a way its script did not choose (`_crashed`), and so did the second start."""
 
 
 def executable(store: Any = None) -> Path:
@@ -112,23 +119,66 @@ def run(
     cwd: Path,
     what: str,
     writes: Sequence[Path] = (),
+    changes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
 ) -> str:
     """Run a script file in a background Blender and return what it printed; anything but success is a BlenderError.
 
     `what` names the action in the user's words and starts the message of a run that failed. `writes` are the files the
-    script has to leave: an operator that gives up leaves none and still ends without an error. Blender's temporary
-    files go into a scratch folder inside `cwd`, which is removed afterwards. In a workflow a stop of the run ends
-    Blender: `workflow.types.Cancelled`.
+    script has to leave: an operator that gives up leaves none and still ends without an error. What lies there before is
+    removed, it would be taken for the result. `changes` are the files the script changes in place: when it does not
+    succeed they are as before. Blender's temporary files go into a scratch folder inside `cwd`, which is removed afterwards.
+
+    A Blender that crashed is started once more, with the whole `timeout`; only what is not in `writes` or `changes` can still
+    lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
     """
     script = Path(script).absolute()
     if not script.is_file():
         raise BlenderError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script.name))
     program = executable(store)
-    argv = [str(arg) for arg in args]
+
+    def start() -> str:
+        with _as_before_unless_done(changes, Path(cwd)):
+            return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=timeout)
+
+    try:
+        return start()
+    except Crashed:
+        logger.warning("Starting Blender once more (%s)", what)
+        procs.log(tr("{what}：Blender 意外退出，再启动一次", what=what))
+    return start()
+
+
+@contextlib.contextmanager
+def _as_before_unless_done(files: Sequence[Path], folder: Path) -> Iterator[None]:
+    if not files:
+        yield
+        return
+    with tempfile.TemporaryDirectory(dir=folder.absolute(), prefix="as-c-", ignore_cleanup_errors=True) as kept:
+        copies = [(file, Path(kept) / str(at)) for at, file in enumerate(files)]
+        for file, copy in copies:
+            if file.is_file():
+                shutil.copy2(file, copy)
+        try:
+            yield
+        except BaseException:
+            for file, copy in copies:
+                if copy.is_file():
+                    shutil.copy2(copy, file)
+                else:
+                    file.unlink(missing_ok=True)
+            raise
+
+
+def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str, writes: Sequence[Path], timeout: float) -> str:
+    try:
+        for path in writes:
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise BlenderError(tr("{what}失败：{reason}", what=what, reason=exc)) from exc
     # Windows can keep a file of the scene open for a moment after Blender is done; that must not hide the result.
-    with tempfile.TemporaryDirectory(dir=Path(cwd).absolute(), prefix="as-b-", ignore_cleanup_errors=True) as folder:
+    with tempfile.TemporaryDirectory(dir=cwd.absolute(), prefix="as-b-", ignore_cleanup_errors=True) as folder:
         scratch = Path(folder)
         if sum(map(len, argv)) > MAX_ARGS_CHARS:
             args_file = scratch / "args.json"
@@ -138,8 +188,7 @@ def run(
                    "--python", str(script), "--", *argv]
         try:
             code, out, err, timed_out = run_program.run(
-                command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch),
-                max_output_bytes=KEPT_OUTPUT_BYTES,
+                command, cwd=cwd, timeout=timeout, env=environment(scratch=scratch), max_output_bytes=KEPT_OUTPUT_BYTES,
             )
         except OSError as exc:
             raise NotInstalled(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc
@@ -155,15 +204,16 @@ def run(
         error = TimedOut(message, f"{message}\n{log}".strip())
     else:
         reported = _reported(output) or {}
+        kind = BlenderError
         if isinstance(reported.get("error"), str):
             reason, log = reported["error"], ""
         elif code:
             reason = _failure(code, errors)
+            kind = Crashed if _crashed(code) else BlenderError
         else:
             said = _last_line(errors)
             reason = tr("没有生成文件 {name}", name=", ".join(missing)) + (f" ({said})" if said else "")
-        error = BlenderError(tr("{what}失败：{reason}", what=what, reason=reason), f"{reason}\n{log}".strip(),
-                             code=reported.get("code"))
+        error = kind(tr("{what}失败：{reason}", what=what, reason=reason), f"{reason}\n{log}".strip(), code=reported.get("code"))
     logger.warning("Blender failed (%s, exit %s): %s", what, code, error.detail)
     raise error
 
@@ -205,6 +255,17 @@ def _reported(output: str) -> dict[str, Any] | None:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def _crashed(code: int, *, windows: bool = os.name == "nt") -> bool:
+    """Whether Blender ended in a way its script did not choose, when the script has reported no error.
+
+    A script ends with 0, with 1 after an exception (`--python-exit-code`), or with a small number it gives to `sys.exit`. A crash
+    ends by a signal on Linux and macOS: a negative number here, and 128 and the signal when a shell script starts Blender. On
+    Windows it ends with a status such as 0xC0000005, or with the number of the signal (11) from Blender's own handler. That cannot
+    be told from a number a script gave, and none of our scripts gives any but 0 and 1.
+    """
+    return code not in (0, 1) if windows else code < 0 or code > 128
 
 
 def _failure(code: int, errors: str) -> str:

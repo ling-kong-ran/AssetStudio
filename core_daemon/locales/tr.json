@@ -2799,6 +2799,7 @@
   "素材 {id} 的信息不完整，缺少 {names}": "{id} varlığının bilgileri eksik: {names} yok",
   "{what}失败：{reason}": "{what} başarısız oldu: {reason}",
   "{what}超时，请降低复杂度后重试": "{what} zaman aşımına uğradı. Karmaşıklığı azaltıp tekrar deneyin.",
+  "{what}：Blender 意外退出，再启动一次": "{what}: Blender beklenmedik şekilde kapandı, bir kez daha başlatılıyor",
   "没有生成文件 {name}": "{name} dosyası oluşturulmadı",
   "Blender 脚本没有返回可用的结果": "Blender betiği kullanılabilir bir sonuç döndürmedi",
   "Blender 意外退出（{code}）": "Blender beklenmedik şekilde kapandı ({code})",

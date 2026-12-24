@@ -3385,6 +3385,7 @@ def create_compact_mcp(
                                         cwd=tmp_dir,
                                         what=f"Blender session ({tag})",
                                         writes=[meta_p],
+                                        changes=[blend_p],
                                         timeout=max(10.0, float(timeout_s)),
                                     )
 

@@ -2884,6 +2884,7 @@
   "素材 {id} 的信息不完整，缺少 {names}": "As informações do recurso {id} estão incompletas; falta: {names}",
   "{what}失败：{reason}": "Falha em {what}: {reason}",
   "{what}超时，请降低复杂度后重试": "{what} atingiu o tempo limite. Reduza a complexidade e tente novamente.",
+  "{what}：Blender 意外退出，再启动一次": "{what}: o Blender foi encerrado inesperadamente e será iniciado mais uma vez",
   "没有生成文件 {name}": "o arquivo {name} não foi gerado",
   "Blender 脚本没有返回可用的结果": "O script do Blender não retornou um resultado utilizável",
   "Blender 意外退出（{code}）": "O Blender foi encerrado inesperadamente ({code})",
