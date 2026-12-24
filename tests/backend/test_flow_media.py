@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import errno
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -543,6 +545,33 @@ for event in {events!r}:
             assert failed.value.code in ("CODEX_VFX_IMAGE", "MEDIA_REFERENCE")
         assert codex.submitted(workflow, "sign") and codex.lost(workflow, "sign") is not usable
     assert len(runs.read_text()) == 1, "Codex draws again only after a person agreed"
+
+
+def test_a_full_disk_does_not_make_the_picture_of_codex_look_lost(workflow, tmp_path, monkeypatch):
+    from core_daemon.flow_media import codex, references
+
+    folder = tmp_path / "home" / "generated_images" / "0199a213-81c0-7800-8aa1-bbab2a035a53"
+    folder.mkdir(parents=True)
+    shutil.copyfile(FIXTURE, folder / "drawn.png")
+    journal = tmp_path / "session.jsonl"
+    journal.write_text("\n".join(json.dumps(event) for event in (
+        {"type": "thread.started", "thread_id": folder.name},
+        {"type": "item.completed", "item": {"id": "i", "type": "image_generation"}}, {"type": "turn.completed"})), encoding="utf-8")
+    workflow.records.once_done(workflow.run_id, codex.RECEIPT + "sign", {"start": 0, "journal": str(journal)})
+    workflow.new_dir = lambda: tmp_path
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: ["/unused"])
+    archive = references.archive_once
+
+    def full(path, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(references, "archive_once", full)
+    assert not codex.lost(workflow, "sign"), "the person would be asked to pay for it again"
+    with pytest.raises(OSError, match="No space left"):
+        codex.picture(workflow, "a crack", (), "sign")
+    monkeypatch.setattr(references, "archive_once", archive)
+    assert codex.picture(workflow, "a crack", (), "sign").is_file()
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):

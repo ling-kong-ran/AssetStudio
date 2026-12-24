@@ -29,7 +29,8 @@ def png(shade: int) -> bytes:
 @pytest.fixture
 def studio(tmp_path, monkeypatch):
     """`studio.channel`: the image channel of the settings; None leaves the pictures to Codex. `studio.answer`: what the
-    person says, `studio.asked`: what they were asked, `studio.paid`: who was asked for a picture."""
+    person says, or a function that does something first, `studio.asked`: what they were asked, `studio.paid`: who was asked
+    for a picture."""
 
     class Studio:
         channel, cli, answer = None, "codex", "approve"
@@ -47,7 +48,7 @@ def studio(tmp_path, monkeypatch):
         it.asked.append(question)
         if it.answer == "abort":
             raise gates.Aborted()
-        return {"action": it.answer}
+        return {"action": it.answer() if callable(it.answer) else it.answer}
 
     def generate(**_):
         it.paid.append("channel")
@@ -87,10 +88,27 @@ def test_a_picture_codex_still_has_is_not_paid_for_again_without_asking(studio, 
             studio.draw(ctx)
         assert "Codex" in studio.asked[0]["summary"] and "My images" in studio.asked[0]["summary"]
         assert studio.asked[0]["summary"].startswith("1 pictures.") and not studio.paid
-        studio.channel = None  # what the question says: back to Codex, and the picture that is there is taken
+        studio.channel = None  # switched back before the retry: nothing to ask, the picture that is there is taken
         drawn = studio.draw(ctx)
         assert drawn["channel"] == "codex_image" and not studio.paid and len(studio.asked) == 1
         assert Image.open(drawn["path"]).getpixel((0, 0))[0] == 100
+
+
+def test_the_open_request_goes_on_once_the_person_has_switched_back(studio, tmp_path):
+    def back():
+        if len(studio.asked) == 2:  # the first time it was clicked before the channel was changed
+            studio.channel = None
+        return "retain"
+
+    with run_context(Store(tmp_path / "studio"), receipts=True) as ctx:
+        codex_was_asked(ctx, tmp_path / "codex", png(100))
+        studio.channel, studio.answer = "My images", back
+        drawn = studio.draw(ctx)
+        assert drawn["channel"] == "codex_image" and not studio.paid and len(studio.asked) == 2
+        assert Image.open(drawn["path"]).getpixel((0, 0))[0] == 100
+        for question in studio.asked:
+            assert [o["action"] for o in question["options"]] == ["approve", "retain", "abort"]
+            assert "停止" not in question["summary"], "a stop gives the piece of a batch up"
 
 
 def test_drawing_again_is_done_by_the_channel_that_is_set_up_now(studio, tmp_path):
@@ -112,3 +130,4 @@ def test_a_codex_session_without_a_picture_is_lost_and_not_waited_for(studio, tm
         with pytest.raises(gates.Aborted):
             studio.draw(ctx)
         assert "Codex" not in studio.asked[0]["summary"], "nothing can be collected there"
+        assert [o["action"] for o in studio.asked[0]["options"]] == ["approve", "abort"]

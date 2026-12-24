@@ -432,6 +432,33 @@ def test_a_drawing_that_fails_stops_the_run_and_the_retry_pays_for_that_one_only
     assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 
+def test_the_first_step_run_again_draws_another_concept_and_the_retry_does_not(flow, tmp_path, monkeypatch):
+    import image_channel as fake
+
+    shots = []
+    for shade in (40, 80):
+        shots.append(tmp_path / f"{shade}.png")
+        Image.new("RGB", (300, 200), (shade, 0, 0)).save(shots[-1])
+    asked, given, broken = fake.channel(monkeypatch, shots), [], [True]
+
+    def intake(state):
+        update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
+        given.append(Image.open(update["conceptPath"]).getpixel((0, 0))[0])
+        if broken:
+            broken.clear()
+            raise Problem(500, "ended before the step was recorded")
+        return {"inputKind": "concept", "conceptPath": update["conceptPath"], "planRound": 0}
+
+    runtime, rid = flow(intake=intake)
+    assert _wait(runtime, rid, _settled)["status"] == "failed"
+    runtime.recover(rid)
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert given == [40, 40] and len(asked) == 1
+    runtime.rollback(rid, node_id="intake")
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert given == [40, 40, 80] and len(asked) == 2
+
+
 def test_nobody_to_draw_stops_the_run_before_the_first_sheet(flow, monkeypatch):
     from core_daemon import agent_cli, ai_keys
 

@@ -17,7 +17,7 @@ from pathlib import Path
 from .. import agent_cli
 from ..i18n import tr
 from ..store import Problem
-from .references import GENERATED, clean_image
+from .references import GENERATED, clean_image, pixels
 
 
 RECEIPT = "codex-media:"  # before the task: noted when the request is sent
@@ -42,7 +42,7 @@ def lost(ctx, task: str) -> bool:
     if not recorded:
         return False
     try:
-        _made(ctx, recorded)
+        pixels(_made(ctx, recorded))  # only looked at: keeping it can fail for reasons that lose nothing, such as a full disk
     except Problem:
         return True
     return False
@@ -107,7 +107,7 @@ def _thread(events) -> str:
 
 
 def _made(ctx, recorded: dict) -> Path:
-    """The picture of a session that ended, cleaned. Only the one picture that this very session made counts."""
+    """The picture of a session that ended. Only the one picture that this very session made counts."""
     journal = Path(recorded["journal"])
     if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
         raise _error(tr("未收到生成完成事件"))
@@ -131,7 +131,7 @@ def _made(ctx, recorded: dict) -> Path:
     if len(files) != 1:
         ctx.log(tr("本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材", n=len(files)))
         raise _error(tr("未找到唯一的原始图像"))
-    return clean_image(ctx.store, files[0], **GENERATED)
+    return files[0]
 
 
 def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
@@ -218,7 +218,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                 forget(ctx, task)  # the next try may ask again
             if proc.returncode:
                 raise _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度"))
-        source = _made(ctx, recorded)
+        source = clean_image(ctx.store, _made(ctx, recorded), **GENERATED)
         saved = ctx.new_dir() / "material.png"
         shutil.copyfile(source, saved)
         return saved

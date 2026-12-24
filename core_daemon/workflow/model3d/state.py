@@ -137,6 +137,7 @@ class Model3DState(TypedDict, total=False):
     buildFromByPart: dict[str, str]
     buildFrom: str                   # first node of a rebuild: "shape", "mat" or "maps"
     reviewRound: int
+    personRound: int                 # the last review round in which a person asked for a change
     assembly: dict[str, Any]         # {"glbPath", "assetId", "owners", "triangles"}
     interfaces: dict[str, Any]
     renders: dict[str, str]

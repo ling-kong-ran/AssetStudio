@@ -881,6 +881,12 @@ def _highpoly_schema(
     return {"type": "object", "required": required, "properties": props}
 
 
+def _best_assembly(state: dict[str, Any]) -> dict[str, Any]:
+    """The best scoring assembly since a person last asked for a change; an earlier one is without that change."""
+    best = state.get("bestAssembly") or {}
+    return best if int(best.get("round") or 0) >= int(state.get("personRound") or 0) else {}
+
+
 def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     renders = state.get("renders") or {}
     parts = part_list(state)
@@ -980,7 +986,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     verdict = _checked_verdict(state, verdict)
     round_no = int(state.get("reviewRound") or 0)
     result: dict[str, Any] = {"verdict": verdict}
-    best = state.get("bestAssembly") or {}
+    best = _best_assembly(state)
     built=state.get("built") or {}
     if collective:
         result["built"]=assembly_review.apply(state,verdict)
@@ -1130,11 +1136,13 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
                     for c in chosen}
         starts = {c: "mat" if ((rows.get(c) and all(i["from"] == "mat" for i in rows[c])) or (not rows.get(c) and patched_keys))
                   and c not in (verdict.get("missing") or []) else "shape" for c in chosen}
+        round_no = int(state.get("reviewRound") or 0) + 1
         return {**({"components": moves} if moves else {}),
                 **({"modulePlan": module_plan_update} if module_plan_update is not None else {}),
+                **({} if decision.get("sourceChannel") == "autopilot" else {"personRound": round_no}),
                 "rebuild": chosen, "buildFeedback": feedback, "buildFromByPart": starts,
                 "buildFrom": "shape" if "shape" in starts.values() else "mat",
-                "reviewRound": int(state.get("reviewRound") or 0) + 1,
+                "reviewRound": round_no,
                 "history": [{"node": "highpoly", "decision": "revise" if chosen else ("reposition" if moves else "approve"),
                              "rebuild": chosen, "moved": sorted(moves or {}),
                              **({"palettePatched": patched_keys} if patched_keys else {}),
@@ -1144,7 +1152,7 @@ def apply_highpoly(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
     ctx = _ctx()
     # A person accepts the model in front of them. Only the judge, out of reworks, goes back to the best one, and not to one
     # without a part that a person has accepted since.
-    best = (state.get("bestAssembly") or {}) if decision.get("sourceChannel") == "autopilot" else {}
+    best = _best_assembly(state) if decision.get("sourceChannel") == "autopilot" else {}
     if any(part.get("accepted") and part["glbPath"] != ((best.get("built") or {}).get(cid) or {}).get("glbPath")
            for cid, part in (state.get("built") or {}).items() if part):
         best = {}

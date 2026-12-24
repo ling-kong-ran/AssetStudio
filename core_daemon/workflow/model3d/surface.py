@@ -969,17 +969,18 @@ def judge_partcheck(state: dict[str, Any]) -> ResumeDecision:
     return {"action": "revise", "note": _feedback(checks["faults"], targets[:1]), "formValues": {"goto": targets[0]}}
 
 
-def _remaining_doubt(ctx: Any, state: dict[str, Any], texts: list[str], node: str) -> None:
+def _remaining_doubt(ctx: Any, state: dict[str, Any], best: dict[str, Any], texts: list[str], node: str) -> None:
+    label, issues = part_label(state), "；".join(texts)[:300]
     ctx.doubt(
         {
             "componentId": component_id(state),
             "tried": attempt_of(state),
             "nodeId": node,
-            "what": tr(
+            "what": tr("{label} 仍有问题：{issues}。这是你接受的一版。", label=label, issues=issues) if best.get("accepted") else tr(
                 "{label} 返工 {n} 次后仍有问题：{issues}。保留了得分最高的一版，请过目。",
-                label=part_label(state),
+                label=label,
                 n=attempt_of(state) - 1,
-                issues="；".join(texts)[:300],
+                issues=issues,
             ),
         }
     )
@@ -1019,8 +1020,11 @@ def apply_partcheck(state: dict[str, Any], decision: ResumeDecision) -> dict[str
         note = decision.get("note") or _feedback(checks.get("faults") or [], [goto])
         return {**update, **prepare_rework(state, goto, note, "checks")}
     validate_partcheck(decision, state)
+    best = update.get("best") or state.get("best") or {}
+    if best.get("accepted"):
+        checks = best["checks"]  # of the version that is used, and not of a rework after it
     if not checks.get("ok"):
-        _remaining_doubt(ctx, state, checks.get("issues") or [], "partcheck")
+        _remaining_doubt(ctx, state, best, checks.get("issues") or [], "partcheck")
     return update
 
 
@@ -1272,7 +1276,7 @@ def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[st
             }
         )
     if not review.get("accept"):
-        _remaining_doubt(ctx, state, [r["text"] for r in _review_faults(review)], "partreview")
+        _remaining_doubt(ctx, state, best, [r["text"] for r in _review_faults(review)], "partreview")
     return {"best": {**best, "assetId": _import_asset(ctx, state, final)}, "review": {**review, "next": None}}
 
 

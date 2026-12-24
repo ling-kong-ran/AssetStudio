@@ -52,12 +52,12 @@ class NotificationChannel(Protocol):
 
 
 def failed_parts(records: Any, run_id: str) -> list[dict[str, str]]:
-    """The runs that a failed run is waiting for and that failed themselves, each with its reason. The error of the run
-    itself only names them. One that failed for parts of its own is replaced by those."""
-    latest = {(child["graph"], child["child_key"]): child for child in records.children(run_id)}  # oldest first
+    """The parts that made a run fail, each with its reason. The error of the run itself only names them. One that failed
+    for parts of its own is replaced by those."""
     found: list[dict[str, str]] = []
-    for child in latest.values():
-        if child["status"] == "failed":
+    for part in ((records.run(run_id) or {}).get("output") or {}).get("failedParts") or []:
+        child = records.run(part)
+        if child and child["status"] == "failed":
             found += failed_parts(records, child["run_id"]) or [
                 {"title": str(child["title"] or child["child_key"]), "error": str(child.get("error") or "")}]
     return found

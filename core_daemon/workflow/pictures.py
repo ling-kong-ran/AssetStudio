@@ -26,30 +26,35 @@ def not_configured(text: str) -> Problem:
 def settled(ctx: Any, tasks: Sequence[str], nobody: Problem, cut_off: Callable[[int], str], cli: str | None = None) -> str:
     """Who draws `tasks`: the channel chosen now. Stops with `nobody` when there is none. A request that was cut off, or that
     the channel asked before still has, may have been billed, so the person is asked before those pictures are asked for once
-    more. One question covers all of them; `cut_off` words it for their number."""
-    drawer = media.image_route(ctx.store, cli=cli)
+    more. One question covers all of them; `cut_off` words it for their number. It comes again while another channel than the
+    chosen one has the request and the person wants to go on with it."""
     tasks = [task for task in tasks if media.made(ctx, task) is None]
-    if not tasks:
-        return drawer
-    if drawer == NOBODY:
-        raise nobody
-    before = (ctx.records.once_get(ctx.run_id, _CHANNEL) or {}).get("value") or drawer
-    lost = [task for task in tasks if media.lost(ctx, before, task)]
-    kept = [task for task in tasks if before != drawer and task not in lost and media.asked(ctx, before, task)]
-    for number in itertools.count() if lost or kept else ():
+    for number in itertools.count():
+        drawer = media.image_route(ctx.store, cli=cli)  # again after each answer: the person may have switched back
+        if not tasks:
+            return drawer
+        if drawer == NOBODY:
+            raise nobody
+        before = (ctx.records.once_get(ctx.run_id, _CHANNEL) or {}).get("value") or drawer
+        lost = [task for task in tasks if media.lost(ctx, before, task)]
+        kept = [task for task in tasks if before != drawer and task not in lost and media.asked(ctx, before, task)]
+        if not lost and not kept:
+            break
         text = cut_off(len(lost) + len(kept))
+        options = [{"action": "approve", "label": tr("重新画"), "style": "primary"},
+                   {"action": "abort", "label": tr("停止"), "style": "danger"}]
         if kept:
-            text += "\n" + tr("上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请先停止，在「AI 渠道」换回 {before} 再重试。",
-                       before=_name(ctx, before), now=_name(ctx, drawer))
-        gates.ask_person({
+            text += "\n" + tr("上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。",
+                              before=_name(ctx, before), now=_name(ctx, drawer))
+            options.insert(1, {"action": "retain", "label": tr("已换回，接着取"), "style": "secondary"})
+        answer = gates.ask_person({
             "kind": "form_confirm", "title": tr("上次出图中断"), "personOnly": True, "items": [], "assetId": None,
-            "summary": text,
-            "options": [{"action": "approve", "label": tr("重新画"), "style": "primary"},
-                        {"action": "abort", "label": tr("停止"), "style": "danger"}],
+            "summary": text, "options": options,
         })
         used = f"redraw:{gates.task_id()}:{number}"
-        if ctx.marked(used):
-            continue  # LangGraph gives this step its earlier answers again, and that one was about another request
+        # LangGraph gives this step its earlier answers again, and one that was used was about another request.
+        if answer["action"] == "retain" or ctx.marked(used):
+            continue
         ctx.mark(used)
         for task in (*lost, *kept):
             media.forget(ctx, before, task)

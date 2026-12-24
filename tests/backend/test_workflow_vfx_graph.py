@@ -928,6 +928,43 @@ def test_a_batch_that_stopped_for_a_missing_channel_goes_on_from_there(runtime, 
     assert len(world.questions) == 2 and len(world.drawn) == 2, "the first design was not paid for again"
 
 
+def test_a_batch_collects_the_picture_of_the_first_channel_after_switching_back(runtime, world, monkeypatch):
+    """Flow has not answered yet, and another channel was chosen since. Nothing is given up, and nothing is paid for twice."""
+    from core_daemon import ai_keys
+    from core_daemon.flow_media import provider
+
+    world.graph, routes, sent = textured(), ["google_flow"], []
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"name": "Mine"})
+    monkeypatch.setattr(provider, "submitted", lambda ctx, kind, task: (ctx.run_id, task, "google_flow") in sent)
+
+    def image(ctx, prompt, refs, task, *, channel):
+        sent.append((ctx.run_id, task, channel))
+        if len(sent) == 1:
+            raise Problem(504, "no answer yet")
+        return world.image(ctx, prompt, refs, task, channel=channel)
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
+    assert wait(runtime, run_id)["status"] == "failed"
+    routes[0] = "image_channel"
+    runtime.recover(run_id)
+    seen, end = set(), time.monotonic() + 40
+    while len(seen) < 2 and time.monotonic() < end:
+        for item in runtime.records.pending_interrupts(run_id):
+            assert item["payload"]["title"] == "上次出图中断" and item["interrupt_id"] not in seen and len(sent) == 1
+            seen.add(item["interrupt_id"])
+            if len(seen) == 2:  # the first click came before the channel was changed: the question comes again
+                routes[0] = "google_flow"
+            runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "retain"}, "in_app")
+        time.sleep(0.03)
+    run, questions = drive(runtime, run_id)
+    assert run["status"] == "completed" and "上次出图中断" not in [q["title"] for q in questions], run["error"]
+    assert [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True] * 3
+    assert sent[1] == sent[0] and len(sent) == 4 and {channel for *_, channel in sent} == {"google_flow"}
+    assert len(world.questions) == 3, "no piece was designed again"
+
+
 def test_a_piece_that_a_person_gives_up_ends_the_batch_with_what_is_finished(runtime, world):
     run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
     run, _ = drive(runtime, run_id, lambda request: {"action": "abort"})

@@ -402,6 +402,17 @@ def test_the_best_assembly_is_not_restored_without_a_part_accepted_since(tmp_pat
     assert ("assembly" in update, "built" in update) == (not accepted, not accepted)
 
 
+def test_an_assembly_from_before_a_change_a_person_asked_for_is_no_longer_the_best(tmp_path, store, monkeypatch):
+    best = {"score": 9, "round": 0, "assembly": {"glbPath": "before.glb"}, "verdict": verdict(9), "renders": {}}
+    state = {**review_state(tmp_path), "verdict": verdict(4, [issue("skirt", "shape", "floats")]), "bestAssembly": best, "reviewRound": 1}
+    install_cli(monkeypatch, [write_result({**GOOD, "score": 3})])
+    with run_context(store):
+        assert assemble.apply_highpoly(state, {"action": "approve", "sourceChannel": "autopilot"})["assembly"] == best["assembly"]
+        state["personRound"] = 1
+        assert "assembly" not in assemble.apply_highpoly(state, {"action": "approve", "sourceChannel": "autopilot"})
+        assert assemble.highpoly(state)["bestAssembly"]["round"] == 1, "whatever it scores"
+
+
 def test_accepted_model_passes_and_review_lists_renders(tmp_path):
     state = {**review_state(tmp_path), "verdict": verdict(8)}
     assert assemble.apply_highpoly(state, {"action": "approve"})["passed"] is True

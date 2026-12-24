@@ -2659,6 +2659,16 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "{label} 仍有问题：{issues}。这是你接受的一版。": {
+    "text": "{label} 仍有问题：{issues}。这是你接受的一版。",
+    "params": [
+      "issues",
+      "label"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
   "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。": {
     "text": "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。",
     "params": [
@@ -2754,6 +2764,17 @@
   },
   "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
     "text": "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
+    "params": [
+      "label",
+      "provider",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。": {
+    "text": "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。",
     "params": [
       "label",
       "provider",
@@ -3633,8 +3654,8 @@
       "core_daemon/workflow/pictures.py"
     ]
   },
-  "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请先停止，在「AI 渠道」换回 {before} 再重试。": {
-    "text": "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请先停止，在「AI 渠道」换回 {before} 再重试。",
+  "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。": {
+    "text": "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。",
     "params": [
       "before",
       "now"
@@ -7953,6 +7974,12 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "已换回，接着取": {
+    "text": "已换回，接着取",
+    "files": [
+      "core_daemon/workflow/pictures.py"
     ]
   },
   "已排队，等待启动 {cli_name} 命令行…": {

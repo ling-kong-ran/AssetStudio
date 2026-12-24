@@ -629,6 +629,28 @@ def test_the_change_a_person_asked_for_is_never_replaced_by_the_old_part(store, 
         assert plan.wait_parts({**edit, "reviewRound": 1})["built"] == {} and ctx.doubts, "a rework by the review has to be better"
 
 
+@pytest.mark.parametrize("kind", ["edit", "concept"])
+@pytest.mark.parametrize("asked_by", ["in_app", "autopilot"])
+def test_a_change_asked_for_at_the_review_of_the_model_is_never_replaced_either(store, monkeypatch, kind, asked_by):
+    from core_daemon.workflow.model3d import assemble
+
+    made = {"glbPath": "thick.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
+    monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: {"ok": True, "conflicts": []})
+    state = {"assetType": "rigid_assembly", "inputKind": kind, "built": {"wall": GOOD}, "order": ["wall"], "reviewRound": 1,
+             "components": {"wall": {"id": "wall"}}, "verdict": {"score": 8, "accept": True, "issues": [], "missing": []}}
+    state.update(assemble.apply_highpoly(state, {
+        "action": "revise", "selectedParts": ["wall"], "note": "make it twice as thick", "sourceChannel": asked_by}))
+    by_person = asked_by == "in_app"
+    assert [(s["required"], s["input"]["request"]) for s in plan.part_children(state)] == [(by_person, "make it twice as thick")]
+    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
+    with run_context(store) as ctx:
+        assert plan.wait_parts(state)["built"] == ({"wall": made} if by_person else {}) and bool(ctx.doubts) is not by_person
+    # The rework that the review itself asks for afterwards gives way again.
+    state["rebuild"] = []
+    state.update(assemble.apply_highpoly(state, {"action": "revise", "selectedParts": ["wall"], "note": "", "sourceChannel": "autopilot"}))
+    assert [s["required"] for s in plan.part_children(state)] == [False]
+
+
 @pytest.mark.parametrize("conflict", [False, True])
 def test_a_version_a_person_accepted_is_used_whatever_the_checks_say(store, monkeypatch, conflict):
     from core_daemon.workflow.model3d import assemble

@@ -97,6 +97,7 @@ def _make_run(
     parent_run_id: str | None = None,
     title: str = "Ice Fortress",
     error: str | None = None,
+    output: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return records.create_run(
         run_id=run_id,
@@ -107,7 +108,7 @@ def _make_run(
         parent_run_id=parent_run_id,
         root_run_id=parent_run_id or run_id,
         policy={"mode": mode, "stops": {}, "maxRework": 2, "spendCap": {}},
-        error=error,
+        error=error, output=output,
     )
 
 
@@ -525,17 +526,19 @@ def test_a_failed_run_tells_which_parts_failed_and_why(tmp_path: Path) -> None:
     desk = RecordingChannel("desktop_os")
     bus = HITLChannelBus(records, [desk], now=FakeClock(6000.0), delay_s=lambda: 10.0)
     try:
-        run = _make_run(records, "r", mode="auto", error="parts are missing")
+        run = _make_run(records, "r", mode="auto", error="parts are missing",
+                        output={"failedParts": ["tower-2", "wall", "unit"]})
 
-        def part(run_id, key, status, error=None, parent="r"):
+        def part(run_id, key, status, error=None, parent="r", **cols):
             records.create_run(run_id=run_id, workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", graph="build",
                                child_key=key, title=key.title(), status=status, parent_run_id=parent, root_run_id="r",
-                               policy={}, error=error)
+                               policy={}, error=error, **cols)
 
         part("tower-1", "tower", "failed", "an earlier try")
         part("tower-2", "tower", "failed", "Blender crashed")
-        part("wall", "wall", "completed")
-        part("unit", "unit", "failed", "a part of it failed")
+        part("wall", "wall", "completed")  # by a retry since
+        part("roof", "roof", "failed", "a rework that nothing depended on")
+        part("unit", "unit", "failed", "a part of it failed", output={"failedParts": ["hatch"]})
         part("hatch", "hatch", "failed", "no picture", parent="unit")
         assert failed_parts(records, "r") == [
             {"title": "Tower", "error": "Blender crashed"}, {"title": "Hatch", "error": "no picture"}]

@@ -535,7 +535,10 @@ def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str, spent: bool
     provider = provider_login.LABELS[state["backend"]]
     ctx.records.once_done(ctx.run_id, key, [why, spent])  # the node runs again for the answer and must reach this question then
     told = {"label": part_label(state), "why": why, "provider": provider}
-    if spent:
+    if spent and ctx.store.job(state["task"]["jobId"])["status"] != "failed":
+        summary = tr("{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」："
+                     "先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。", **told)
+    elif spent:
         summary = tr("{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。"
                      "请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。", **told)
     else:
@@ -616,7 +619,9 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
     nobody = pictures.not_configured(tr(
         "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
         provider=provider_login.LABELS[state["backend"]], label=part_label(state)))
-    drawn, task = sheets.ask_picture(ctx, state, f"single:{component_id(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}",
+    # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
+    name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
+    drawn, task = sheets.ask_picture(ctx, state, name,
                                      component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody)
     try:
         with Image.open(drawn) as image:

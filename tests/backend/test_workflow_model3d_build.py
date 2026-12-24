@@ -637,6 +637,21 @@ def test_a_change_reaches_the_picture_and_the_website_and_is_drawn_once(harness,
         assert state["request"] in text and "the muzzle is closed" in text
 
 
+def test_the_same_fault_found_twice_gets_a_new_picture_each_time(harness, monkeypatch, tmp_path):
+    painter = Painter(monkeypatch, *(png((shade, 0, 0)) for shade in (50, 100, 150)))
+    state, ctx = {**provider_state(tmp_path), "singlePath": None}, harness.ctx("picture")
+    for attempt in (1, 2, 3):
+        for _ in ("the attempt", "its retry"):
+            with harness.node("picture", ctx):
+                drawn = build.picture(state)
+            assert len(painter.prompts) == attempt
+        state.update(drawn, shape=good_shape(tmp_path), checks=failing(tmp_path, fault("names", "shape"))["checks"])
+        with harness.node("partcheck"):
+            decision = surface.judge_partcheck({**state, "attempt": 1})
+            state.update(surface.apply_partcheck(state, {**decision, "sourceChannel": "autopilot"}))
+        assert state["feedback"] == "- names is wrong" and state["attempt"] == attempt + 1 and state["singlePath"] is None
+
+
 def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it(harness, monkeypatch, tmp_path):
     from core_daemon import agent_cli, ai_keys
 
@@ -892,7 +907,7 @@ def test_a_failed_task_is_put_to_the_person_who_hears_whether_credits_may_be_gon
         update = build.collect(state)
     (question,) = asked
     assert question["personOnly"] and answer["error"] in question["summary"]
-    assert ("可能已经扣了 Tripo 的积分" in question["summary"]) is charged
+    assert ("可能已经扣了 Tripo 的积分，重试会重新生成，再扣一次" in question["summary"]) is charged
     assert update["backend"] in ("blender", "meshy") and update["task"] is None
     assert answer["error"] in harness.records.doubts(ctx.root_run_id)[0]["what"]
     assert harness.records.spent(ctx.root_run_id) == {} and len(jobs(harness)) == 1
@@ -925,6 +940,7 @@ def test_a_model_that_arrives_while_the_question_stands_is_used(harness, tmp_pat
     with harness.node("collect", restart(harness, ctx)):
         assert Path(build.collect(state)["shape"]["glbPath"]).is_file()
     assert len(asked) == 1 and "断开" in asked[0]["summary"] and len(jobs(harness)) == 1
+    assert "先取这次的结果" in asked[0]["summary"] and "重试会重新生成" not in asked[0]["summary"]
 
 
 def test_a_task_that_stays_lost_after_the_answer_is_given_up(harness, tmp_path, monkeypatch, fast_polls):
@@ -951,6 +967,7 @@ def test_after_done_the_task_the_desktop_still_runs_is_waited_for(runtime_flow, 
     wait_for(lambda: h.records.run(run_id)["status"] == "waiting_human")
     (pending,) = h.runtime.detail(run_id)["interrupts"]
     assert ("断开" if over == "lease" else "超时") in pending["summary"]
+    assert "先取这次的结果" in pending["summary"] and "重试会重新生成" not in pending["summary"]
     h.store.renew(claim["id"], "desktop", claim["lease"])
     monkeypatch.setattr(build, "TOTAL_WAIT_S", 1800.0)
     h.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "approve"}, "in_app")
@@ -1599,10 +1616,17 @@ def test_the_version_a_person_accepted_is_delivered_and_not_a_higher_scoring_one
     better = {"glbPath": str(box_glb(tmp_path / "better.glb")), "attempts": 1, "checks": {"ok": True, "score": 9.0},
               "review": {"accept": True, "score": 9.0}}
     state = failing(tmp_path, fault("names", "mat"), score=3.0, attempt=2, best=better)
-    with harness.node("partcheck"):
+    said = lambda ctx: [d["what"] for d in harness.records.doubts(ctx.root_run_id)]
+    with harness.node("partcheck") as ctx:
         kept = surface.apply_partcheck(state, {"action": "approve", "sourceChannel": "autopilot"})
         assert kept["best"]["attempts"] == 1, "nobody chose: the best one it is"
+        assert "得分最高" in said(ctx)[-1]
         state.update(surface.apply_partcheck(state, {"action": "approve", "sourceChannel": "in_app"}))
+        assert "names is wrong" in said(ctx)[-1] and "你接受的一版" in said(ctx)[-1] and "得分最高" not in said(ctx)[-1]
+        # A rework after it that is worse says nothing about the version that is used.
+        worse = failing(tmp_path, fault("uv", "mat"), score=1.0, attempt=3, best=state["best"])
+        assert surface.apply_partcheck(worse, {"action": "approve", "sourceChannel": "autopilot"})["best"]["attempts"] == 2
+        assert "names is wrong" in said(ctx)[-1] and "uv is wrong" not in said(ctx)[-1]
     assert state["best"]["attempts"] == 2
     state["review"] = {"accept": False, "score": 2.0, "checklist": [], "issues": [], "corrections": []}
     with harness.node("partreview"):

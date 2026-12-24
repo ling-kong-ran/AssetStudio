@@ -165,7 +165,8 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
     raw_prompt = str(state.get("prompt") or "").strip()
     if not raw_prompt:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
-    task, asked = "concept", f"concept-file:{gates.task_id()}"
+    # Of this execution: running the step again is how the person gets another concept.
+    task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
     nobody = media.image_route(ctx.store, cli=state.get("cli")) == pictures.NOBODY and media.made(ctx, task) is None
     # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
     if not ctx.marked(asked) and (ctx.unattended() or not nobody):
@@ -1512,8 +1513,10 @@ def _build_priority(spec: ChildSpec) -> tuple[bool, int, int]:
 
 
 def _asked_for(state: State) -> bool:
-    """Whether these builds are the changes that the person started the run for, and not a rework by the review."""
-    return state.get("inputKind") == "edit" and not state.get("reviewRound")
+    """Whether these builds are changes that a person wants, at the start of an edit or at the review of the whole model,
+    and not a rework by the review itself."""
+    review_round = state.get("reviewRound")
+    return state.get("personRound") == review_round if review_round else state.get("inputKind") == "edit"
 
 
 def part_children(state: State) -> list[ChildSpec]:
