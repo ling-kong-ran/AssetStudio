@@ -192,6 +192,15 @@ def test_a_failed_retopology_keeps_the_source_and_never_repeats_a_target(ctx, tm
         assert decision["formValues"]["passed"] is False
 
 
+def test_a_retopology_that_ended_in_a_crash_tells_nothing_about_the_model(ctx, tmp_path, blender):
+    state = {"assetType": "rigid_assembly", "repaired": {"path": str(box(tmp_path / "dense.glb", subdiv=14))}, "budget": budget(1600)}
+    crash = fails(Crashed("access violation"))
+    blender.run = lambda *args: (shutil.copyfile if len(blender.calls) == 1 else crash)(*args)
+    with pytest.raises(Problem, match="access violation"):
+        ds.retopo(state)
+    assert len(blender.calls) > 1 and ctx.doubts == []
+
+
 def test_a_retopology_that_changes_the_silhouette_is_rejected(ctx, tmp_path, blender):
     corners = np.array([[0, 0, 0.5], [0.433, 0, -0.25], [-0.433, 0, -0.25], [0, 0.8, 0]], dtype=np.float32)
     faces = np.array([[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]], dtype=np.uint32)

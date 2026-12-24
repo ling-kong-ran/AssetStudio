@@ -1842,9 +1842,18 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 break
             if isinstance(exc, blender.NotInstalled):
                 break
+            if isinstance(exc, blender.Crashed):
+                attempts[-1]["crashed"] = True
             cur_quads = min(150000, max(deliver._QUAD_RETOPO_MIN_FACES, int(round(cur_quads * bump))))
 
     if chosen_glb is None:
+        errs = "；".join(
+            tr("第{attempt}次（目标 {targetFaces} 面）：{error}",
+               attempt=a.get("attempt"), targetFaces=a.get("targetFaces"), error=a.get("error"))
+            for a in attempts
+        )
+        if attempts[-1].get("crashed"):  # whether this target would have done is not known
+            raise Problem(500, tr("四边面重拓扑失败：{errs}", errs=errs))
         # A failed remesh cannot replace an analytic game model with the
         # archive mesh. Preserve the low mesh's independent UV and bake lineage.
         previous = state.get("low") or {}
@@ -1861,11 +1870,6 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                     "low": {**previous, "reworkRejected": True, "attempts": attempts, "qaRound": qa_round},
                     "history": [{"node": "retopo", "reworkRejected": True, "method": "analytic"}],
                 }
-        errs = "；".join(
-            tr("第{attempt}次（目标 {targetFaces} 面）：{error}",
-               attempt=a.get("attempt"), targetFaces=a.get("targetFaces"), error=a.get("error"))
-            for a in attempts
-        )
         if not any("silhouetteIoUPct" in a or a.get("timedOut") or a.get("solverFailed") for a in attempts):
             raise Problem(500, tr("四边面重拓扑失败：{errs}", errs=errs))
         ctx.doubt({"nodeId": "retopo", "tool": "shape", "what": tr("低模候选未达标，已保留原模型：{errs}", errs=errs)})
