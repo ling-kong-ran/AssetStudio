@@ -213,18 +213,6 @@ def save_cli_settings(
 # ------------------------------------------------------------------------------------------------ which there are, and which may run
 
 
-def codex_command(fail):
-    cli = shutil.which("codex.exe") or shutil.which("codex")
-    if not cli:
-        raise fail(tr("未安装 Codex CLI"))
-    if Path(cli).suffix.lower() in (".cmd", ".bat", ".ps1"):
-        module = Path(cli).parent / "node_modules/@openai/codex/bin/codex.js"
-        if not module.is_file():
-            raise fail(tr("未找到 Codex CLI 入口"))
-        return [shutil.which("node") or "node", str(module)]
-    return [cli]
-
-
 def _which_cli(name: str) -> str | None:
     return shutil.which(name)
 

@@ -587,7 +587,8 @@ def codex_session(workflow, tmp_path, monkeypatch):
     (home / "generated_images" / thread).mkdir(parents=True)
     runs.write_text("")
     monkeypatch.setenv("CODEX_HOME", str(home))
-    monkeypatch.setattr(codex.programs, "codex_command", lambda error: [sys.executable, str(script)])
+    monkeypatch.setattr(codex.programs, "_which_cli", {"codex": str(script)}.get)
+    monkeypatch.setattr(codex.commands, "wrap_executable", lambda program, args: [sys.executable, program, *args])
 
     def set_up(events, picture=None, ending="sys.exit(0)"):
         events = [{"type": "thread.started", "thread_id": thread}, *events]

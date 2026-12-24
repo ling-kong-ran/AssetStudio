@@ -664,11 +664,10 @@ def run_studio_agent(
         cli_caps = agent_cli.list_cli_capabilities(store)
         if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
             instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx, lines_before)
-            eff_timeout = max(60.0, float(agent_cli.get_cli_settings(store)["timeoutMinutes"]) * 60.0)
             res = agent_cli.run_mcp_turn(
                 store,
                 instruction,
-                timeout=eff_timeout,
+                timeout=agent_cli.turn_timeout(store),
                 scope="all",
                 session_id=session_id,
                 turn_id=turn_id,

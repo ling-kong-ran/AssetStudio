@@ -10956,12 +10956,6 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "未安装 Codex CLI": {
-    "text": "未安装 Codex CLI",
-    "files": [
-      "core_daemon/ai/programs.py"
-    ]
-  },
   "未完成引擎内验证。": {
     "text": "未完成引擎内验证。",
     "files": [
@@ -10981,12 +10975,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "未找到 Codex CLI 入口": {
-    "text": "未找到 Codex CLI 入口",
-    "files": [
-      "core_daemon/ai/programs.py"
     ]
   },
   "未找到全部预期的独立部件节点。": {
@@ -15848,12 +15836,6 @@
     "text": "规划拆件",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "规划服务未返回有效结果": {
-    "text": "规划服务未返回有效结果",
-    "files": [
-      "core_daemon/agent_cli.py"
     ]
   },
   "规划结果 JSON 解析失败，请重试": {

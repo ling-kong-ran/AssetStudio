@@ -1949,7 +1949,7 @@ def run_component_parallel_job(
     cli_name, _ = resolve_cli(store, cli or (raw.get("agent") or {}).get("cli"))
     cli_cfg = get_cli_settings(store)
     eff_conc = int(concurrency or raw.get("parallelConcurrency") or cli_cfg["componentParallelConcurrency"])
-    default_t = float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (cli_cfg["timeoutMinutes"] * 60))
+    default_t = agent_cli.turn_timeout(store)
     eff_comp_t = float(component_timeout_s if component_timeout_s is not None else default_t)
     eff_asm_t = float(assembly_timeout_s if assembly_timeout_s is not None else min(default_t, 900.0))
 

@@ -89,11 +89,11 @@ def _made(ctx: Any, output: str, home: Path, start: float) -> Path:
 
 
 def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: float = SECONDS) -> bytes:
+    _, codex = programs.resolve_cli(ctx.store, "codex")
     # Deliberately start with no thread, working files or project instructions.
     with tempfile.TemporaryDirectory(prefix="studio-material-", ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
-        command = [
-            *programs.codex_command(_error),
+        args = [
             "exec",
             "--ephemeral",
             "--skip-git-repo-check",
@@ -110,7 +110,7 @@ def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: flo
         ]
         for i, path in enumerate(references):
             shutil.copyfile(path, folder / f"{i:02}.png")
-            command.extend(["-i", str(folder / f"{i:02}.png")])
+            args.extend(["-i", str(folder / f"{i:02}.png")])
         text = (
             "Use your native image_generation tool exactly once to create the requested original game "
             "artwork. No other tools are allowed. Do not use commands, scripts or edits. "
@@ -129,7 +129,7 @@ def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: flo
         ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
         with work.ends_with_the_app(ctx):
             ended, out, err, late = run_program.run(
-                [*command, "--", "-"], cwd=folder, env=env, stdin_bytes=text.encode("utf-8"), timeout=seconds,
+                commands.wrap_executable(codex, [*args, "--", "-"]), cwd=folder, env=env, stdin_bytes=text.encode("utf-8"), timeout=seconds,
                 max_output_bytes=OUTPUT_BYTES, cancel_event=ctx.cancel)
     ctx.check_cancelled()
     if late:

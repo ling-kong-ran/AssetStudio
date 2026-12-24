@@ -343,10 +343,6 @@ def _keys_file(store: Store | None) -> Path:
     return root / "ai_keys.json"
 
 
-def _default_capability_modes() -> dict[str, str]:
-    return {cap: "byok" for cap in VALID_CAPABILITIES}
-
-
 def _read_raw(store: Store | None) -> dict[str, Any]:
     path = _keys_file(store)
     if not path.is_file():
