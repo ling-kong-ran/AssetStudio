@@ -215,8 +215,8 @@ def test_a_part_drawn_from_a_smaller_close_up_says_so(store, monkeypatch, tmp_pa
 # ------------------------------------------------------------------------------------- an agent in a workshop asks for a picture
 @pytest.fixture
 def workshop(store, monkeypatch, tmp_path):
-    """`workshop(turn, *prompts)`: an agent that asks for these pictures in one turn. Returns the answers to the agent and the
-    error the person reads, if the turn failed."""
+    """`workshop(turn, *prompts)`: an agent that asks for these pictures in one turn. A prompt in a tuple is for the texture
+    of an effect. Returns the answers to the agent and the error the person reads, if the turn failed."""
     server = create_compact_mcp(store)
 
     def run(turn, *prompts):
@@ -226,7 +226,9 @@ def workshop(store, monkeypatch, tmp_path):
             token = MCP_CLIENT_INFO.set({"scope": "vfx", "turnId": turn["id"], "isRemote": False})
             try:
                 for prompt in prompts:
-                    answer = asyncio.run(server.call_tool("studio_media", {"kind": "image", "prompt": prompt}))
+                    answer = asyncio.run(
+                        server.call_tool("vfx", {"action": "generate_texture", "prompt": prompt[0]}) if isinstance(prompt, tuple)
+                        else server.call_tool("studio_media", {"kind": "image", "prompt": prompt}))
                     answers.append(json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text))
             finally:
                 MCP_CLIENT_INFO.reset(token)
@@ -294,6 +296,124 @@ def test_when_it_is_unknown_whether_a_picture_was_made_only_a_new_message_draws_
     assert "可能已经画出并计费" in failed and "发一条新消息" in failed and sizes == ["2048x2048"], "this turn does not pay twice"
     (answer,), failed = workshop.run(workshop.turn(), "a crate")
     assert answer["ok"] and failed is None and sizes == ["2048x2048", "1024x1024"]
+
+
+@pytest.fixture
+def painter(monkeypatch):
+    """The picture tool of another MCP server. Notes what it is asked for; `fails`: it draws and then answers with an error."""
+    seen = SimpleNamespace(prompts=[], fails=True)
+
+    async def tool(endpoint, key, action, *, prompt, size, **_):
+        seen.prompts.append(prompt)
+        if seen.fails:
+            ai_keys._extract_mcp_image_b64(SimpleNamespace(isError=True, content=[SimpleNamespace(
+                type="text", text="cut off after drawing")]))
+        return "draw", picture(2048, 2048)
+
+    monkeypatch.setattr(ai_keys, "_mcp_image_session_call", tool)
+    return seen
+
+
+def refused(answer):
+    said = answer["error"]["message"]
+    return "cut off after drawing" in said and "可能已经画出并计费" in said and said.count("发一条新消息") == 1
+
+
+@pytest.mark.parametrize("asks", [
+    ("a crate", "a wooden crate"), ("a crate", ("a crack",)), (("a crack",), "a crate"), (("a crack",), ("a long crack",))])
+def test_after_a_picture_that_may_have_been_drawn_the_turn_draws_no_other_in_any_words_or_tool(store, painter, workshop, asks):
+    channel(store, "mcp_image")
+    turn = workshop.turn()
+    answers, _ = workshop.run(turn, *asks)
+    assert len(painter.prompts) == 1 and all(refused(answer) for answer in answers), answers
+    painter.fails = False
+    agent_cli._LIVE_TURNS[turn["id"]]["retryCount"] = 1
+    answers, _ = workshop.run(turn, *asks, "something else")
+    assert len(painter.prompts) == 1 and all(refused(answer) for answer in answers), "going on with the turn is no new message"
+    answers, failed = workshop.run(workshop.turn(), *asks)
+    assert failed is None and all(answer["ok"] for answer in answers) and len(painter.prompts) == 3, "a new message is"
+
+
+def test_a_change_of_channel_does_not_open_the_turn_again(store, painter, workshop, monkeypatch):
+    from core_daemon.flow_media import codex, config
+    from core_daemon.workflow.records import Records
+
+    drawn = []
+    monkeypatch.setattr(codex, "picture", lambda ctx, prompt, refs, task: drawn.append(prompt))
+    channel(store, "mcp_image")
+    turn = workshop.turn()
+    workshop.run(turn, "a crate")
+    Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_, **__: ("codex", "codex"))
+    assert media.image_route(store, cli="codex") == "codex_image"
+    answers, _ = workshop.run(turn, "a crate", "a wooden crate")
+    assert not drawn and len(painter.prompts) == 1 and all(refused(answer) for answer in answers), answers
+
+
+def test_a_picture_cut_off_with_the_app_is_not_ordered_again_in_other_words(store, painter, workshop, monkeypatch):
+    channel(store, "mcp_image")
+    turn = workshop.turn()
+
+    class Killed(BaseException):
+        pass
+
+    async def tool(*_, **__):
+        painter.prompts.append("cut off")
+        raise Killed
+
+    with monkeypatch.context() as dying, pytest.raises(Killed):
+        dying.setattr(ai_keys, "_mcp_image_session_call", tool)
+        media.workshop(store, {"scope": "vfx", "turnId": turn["id"]}, "image", "a crate")
+    agent_cli._LIVE_TURNS[turn["id"]]["retryCount"] = 1
+    painter.fails = False
+    answers, _ = workshop.run(turn, "a wooden crate", ("a crack",))
+    assert painter.prompts == ["cut off"] and all("可能已经画出并计费" in answer["error"]["message"] for answer in answers), answers
+
+
+def test_a_connection_that_ends_without_a_reason_is_told_in_words(store, painter, workshop, monkeypatch):
+    async def tool(*_, **__):
+        raise TimeoutError
+
+    monkeypatch.setattr(ai_keys, "_mcp_image_session_call", tool)
+    channel(store, "mcp_image")
+    answers, _ = workshop.run(workshop.turn(), "a crate", "a wooden crate")
+    assert all(answer["error"]["message"].startswith("任务已中断\n图片可能") for answer in answers), answers
+
+
+def test_a_picture_that_was_certainly_not_drawn_leaves_the_turn_open(store, provider, workshop):
+    """And one that was drawn does as well: a turn may ask for many."""
+    provider.refuses = ("2048x2048",)
+    channel(store)
+    turn = workshop.turn()
+    answers, _ = workshop.run(turn, "a crate", "a wooden crate", ("a crack",))
+    assert len(provider.sizes) == 3 and not any("计费" in answer["error"]["message"] for answer in answers)
+    provider.refuses = ()
+    answers, failed = workshop.run(turn, ("a crack",), "a wooden crate", ("a long crack",), "a barrel", "a crate")
+    assert failed is None and all(answer["ok"] for answer in answers) and len(provider.sizes) == 8
+
+
+@pytest.mark.parametrize("submitted", [True, False])
+def test_with_google_flow_the_turn_stays_open_only_if_nothing_was_submitted(store, monkeypatch, workshop, submitted):
+    from core_daemon.flow_media import config, provider as flow
+    from core_daemon.workflow.records import Records
+
+    Records(store).put_setting(config.KEY, config.Preferences().model_dump())
+    Records(store).put_setting(config.KEY + ".connected", True)
+    asked = []
+
+    def execute(receipt):
+        asked.append(receipt.req.prompt)
+        if submitted:
+            receipt.set(intent=1)
+        raise flow.FlowError("outcome_unknown" if submitted else "layout_unknown")
+
+    monkeypatch.setattr(flow.Receipt, "execute", execute)
+    for first in ("a crate", ("a crack",)):
+        turn = workshop.turn()
+        asked.clear()
+        answers, _ = workshop.run(turn, first, "a wooden crate", ("a long crack",))
+        assert len(asked) == (1 if submitted else 3), answers
+        assert all(("可能已经画出并计费" in answer["error"]["message"]) == submitted for answer in answers[1:]), answers
 
 
 def test_a_picture_of_the_asked_size_is_no_reason_for_a_warning(store, provider):

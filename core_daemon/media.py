@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 from contextvars import ContextVar
+import functools
 import hashlib
 import io
 import json
@@ -58,13 +59,70 @@ def once(ctx, key, action):
         try:
             return action()
         except Exception as exc:
-            if getattr(exc, "media_not_submitted", False) or getattr(exc, "code", None) == "MEDIA_SOURCE":
+            if _made_nothing(exc):
                 ctx.records.once_clear(ctx.run_id, key)
             raise
 
     return ctx.once(key, guarded)
 
 
+def _undecided(reason):
+    # A connection that timed out may give no reason.
+    return (str(reason) or tr("任务已中断")) + "\n" + tr("图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。")
+
+
+def _made_nothing(exc):
+    """Whether a failed request certainly made and cost nothing. Flow says so itself (`submitted`)."""
+    return (getattr(exc, "media_not_submitted", False) or getattr(exc, "submitted", None) is False
+            or getattr(exc, "code", None) == "MEDIA_SOURCE")
+
+
+def _requests(caller, kind):
+    """(lock, name of the records) of what one agent's turn asks for. A `request` that is `pending` there while nobody
+    holds the lock has an unknown outcome. The turn gets no other picture then, in whatever words and from whatever
+    channel: `said` tells the person, who alone decides about paying again."""
+    from . import projects
+    slot = hashlib.sha256(json.dumps(
+        [projects.current_project(), caller.get("turnId"), caller.get("scope"), kind]).encode()).hexdigest()
+    return _locks[int(slot[:2], 16) % len(_locks)], "media-turn-" + slot
+
+
+def _noted(records, run):
+    return (records.once_get(run, "request") or {}).get("value") or {}
+
+
+def _in_its_turn(draw):
+    """The same for the other tools of an agent that draw, such as a texture for an effect. A request with a `task` is left
+    alone: it has a receipt, and its owner asks the person."""
+    @functools.wraps(draw)
+    def guarded(store, prompt, refs=(), *, task=None, **options):
+        from .mcp_compact import MCP_CLIENT_INFO
+        from .workflow.records import Records
+        caller = MCP_CLIENT_INFO.get()
+        if task or caller.get("isRemote") or not caller.get("turnId"):
+            return draw(store, prompt, refs, task=task, **options)
+        records = Records(store)
+        lock, run = _requests(caller, "image")
+        with lock:
+            saved = _noted(records, run)
+        if saved.get("pending"):
+            raise Problem(409, saved["said"], code="MEDIA_REQUEST_CHANGED")
+        try:
+            return draw(store, prompt, refs, **options)
+        except Exception as exc:
+            if _made_nothing(exc):
+                raise
+            said = _undecided(exc)
+            with lock:
+                if not _noted(records, run).get("pending"):
+                    records.once_done(run, "request", {"pending": True, "said": said, "refs": None})
+            raise Problem(getattr(exc, "status", 502), said, code=getattr(exc, "code", None),
+                          extra=getattr(exc, "extra", None)) from exc
+
+    return guarded
+
+
+@_in_its_turn
 def configured_image(store, prompt, refs=(), *, task=None, expected=None):
     """One picture from the configured channel, for drawings, drafts and texture layers.
 
@@ -252,20 +310,19 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     ref_ids = [p.name for p in refs]
     identity = [project, tid, scope, kind, prompt.strip(), seconds if kind == "video" else None, ref_ids]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    slot = hashlib.sha256(json.dumps([project, tid, scope, kind]).encode()).hexdigest()
+    lock, run = _requests(caller, kind)
     attempt = int(turn.get("retryCount") or 0)
     # An interrupted CLI can paraphrase its tool arguments on restart. Serialize
     # the handoff per local turn, even if the new text hashes to another key.
-    with _locks[int(slot[:2], 16) % len(_locks)]:
+    with lock:
         ctx = _Turn(store, tid, key)
         ctx.check_cancelled()
         requested = ctx.run_id
         previous = ctx.records.once_get(requested, "output")
         if previous:
             return previous["value"]
-        run = "media-turn-" + slot
-        saved = (ctx.records.once_get(run, "request") or {}).get("value") or {}
-        if saved and saved.get("key") != key and attempt > saved["attempt"] and saved.get("output"):
+        saved = _noted(ctx.records, run)
+        if saved.get("output") and saved["key"] != key and attempt > saved["attempt"]:
             if saved.get("refs") != ref_ids:
                 raise Problem(409, tr("任务已中断"), code="MEDIA_REQUEST_CHANGED")
             return saved["output"]
@@ -273,16 +330,17 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
         if saved.get("pending"):
             if (saved["refs"] != ref_ids or saved["route"] != route
                     or (saved["key"] != key and attempt <= saved["attempt"])):
-                raise Problem(409, tr("任务已中断"), code="MEDIA_REQUEST_CHANGED")
+                raise Problem(409, saved["said"], code="MEDIA_REQUEST_CHANGED")
             key, prompt, seconds = saved["key"], saved["prompt"], saved["seconds"]
             ctx = _Turn(store, tid, key)
         # Retain the exact request only until a result is recorded. No browser
         # credentials or arbitrary local paths are stored in this checkpoint.
-        if route == "google_flow":
-            ctx.records.once_done(run, "request", {
-                "key": key, "attempt": attempt, "pending": True, "route": route,
-                "prompt": prompt, "seconds": seconds, "refs": ref_ids,
-            })
+        request = {
+            "key": key, "attempt": attempt, "pending": True, "route": route,
+            "prompt": prompt, "seconds": seconds, "refs": ref_ids,
+            "said": saved.get("said") or (_undecided(tr("任务已中断")) if kind == "image" else tr("任务已中断")),
+        }
+        ctx.records.once_done(run, "request", request)
         token = active_turn.set(ctx)
         try:
             if kind == "video":
@@ -290,11 +348,17 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
             else:
                 result = image(ctx, prompt, refs, key, channel=route)
         except Exception as exc:
-            if route == "google_flow" or not lost(ctx, route, key):
+            nothing = _made_nothing(exc) if route == "google_flow" else not asked(ctx, route, key)
+            if nothing:
+                ctx.records.once_done(run, "request", None)
                 raise
-            raise Problem(getattr(exc, "status", 502), str(exc) + "\n" + tr(
-                "图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。"),
-                code=getattr(exc, "code", None), extra=getattr(exc, "extra", None)) from exc
+            if kind == "image" and getattr(exc, "code", None) != "MEDIA_PENDING":  # that one has no reason of its own
+                request["said"] = _undecided(exc)
+                ctx.records.once_done(run, "request", request)
+            if not lost(ctx, route, key):
+                raise  # the same request finds the picture
+            raise Problem(getattr(exc, "status", 502), request["said"], code=getattr(exc, "code", None),
+                          extra=getattr(exc, "extra", None)) from exc
         finally:
             active_turn.reset(token)
         details = result["media"]
@@ -303,10 +367,10 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
         output = {"kind": kind, "path": result["path"], "model": details.get("model"),
                   "provider": details.get("provider"), "credits": details.get("credits"),
                   **({"warning": result["warning"]} if result.get("warning") else {})}
-        if route == "google_flow":
-            ctx.records.once_done(run, "request", {"key": key, "attempt": attempt, "output": output, "refs": ref_ids})
-            if requested != ctx.run_id:
-                ctx.records.once_done(requested, "output", output)
+        ctx.records.once_done(run, "request", {"key": key, "attempt": attempt, "output": output, "refs": ref_ids}
+                              if route == "google_flow" else None)
+        if requested != ctx.run_id:
+            ctx.records.once_done(requested, "output", output)
         ctx.records.once_done(ctx.run_id, "output", output)
         return output
 
