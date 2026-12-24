@@ -10915,6 +10915,7 @@
   "服务重启导致本次执行中断，已保留上下文，可点击重试继续": {
     "text": "服务重启导致本次执行中断，已保留上下文，可点击重试继续",
     "files": [
+      "core_daemon/ai/work.py",
       "core_daemon/live_turns.py"
     ]
   },

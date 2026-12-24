@@ -6,6 +6,6 @@ from .channels import list_ai_providers as list_channels
 from .chat import Message, Tool, converse
 from .pictures import draw, film
 from .programs import list_cli_capabilities as list_programs
-from .work import Outside, who
+from .work import Outside, close, who
 
-__all__ = ["Message", "Outside", "Repair", "Tool", "ask", "converse", "draw", "film", "list_channels", "list_programs", "run_agent", "who"]
+__all__ = ["Message", "Outside", "Repair", "Tool", "ask", "close", "converse", "draw", "film", "list_channels", "list_programs", "run_agent", "who"]

@@ -13,7 +13,7 @@ from typing import Any, Literal, Mapping, Sequence
 from .. import agent_files, live_turns, mcp_scopes, run_program
 from ..i18n import tr
 from ..store import Problem, Store
-from . import commands, events, net, programs
+from . import commands, events, net, programs, work
 from .work import Helper
 
 
@@ -106,11 +106,12 @@ def run_session(
     def start(left: float) -> tuple[str, str, str, list[dict[str, Any]]]:
         """What it printed and complained of, and its last word and tools read from that."""
         try:
-            code, out, err, late = run_program.run(
-                command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=left,
-                env=programs.build_isolated_env(extra=command.env, cli_name=name), max_output_bytes=run_program.MAX_OUTPUT_BYTES,
-                stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
-                on_stdout_line=feed.stdout, on_stderr_line=feed.stderr)
+            with work.ends_with_the_app(ctx):
+                code, out, err, late = run_program.run(
+                    command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=left,
+                    env=programs.build_isolated_env(extra=command.env, cli_name=name), max_output_bytes=run_program.MAX_OUTPUT_BYTES,
+                    stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
+                    on_stdout_line=feed.stdout, on_stderr_line=feed.stderr)
         except FileNotFoundError as exc:
             raise Problem(503, tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=label), code="NO_AGENT_CLI") from exc
         except OSError as exc:

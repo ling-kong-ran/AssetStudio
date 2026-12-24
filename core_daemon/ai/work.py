@@ -1,13 +1,15 @@
 """For whom the package works, and who does it: what stands in for a run where there is none, and the helper that answered."""
 from __future__ import annotations
 
+import contextlib
+import threading
 import time
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Callable, Literal, Mapping
+from typing import Any, Callable, Iterator, Literal, Mapping
 
-from .. import agent_files, mcp_scopes, projects
+from .. import agent_files, mcp_scopes, projects, turn_work
 from ..i18n import tr
 from ..store import Problem
 
@@ -43,6 +45,35 @@ class _Stop:
         return True
 
 
+_open: dict[str, threading.Event] = {}  # per library: set when the app closes, for the work that is under way then
+
+
+def _owner(store: Any) -> str:
+    """Under what the programs of no run are kept in the table of `workflow.procs`, in the place of a run."""
+    return f"outside of runs: {store.root}"
+
+
+def close(store: Any) -> None:
+    """The app closes. The work outside of runs is given up, and its programs end now; a run does that for its own."""
+    from ..workflow import procs
+
+    if closed := _open.pop(str(store.root), None):
+        closed.set()
+    procs.kill_run({_owner(store)})
+
+
+@contextlib.contextmanager
+def ends_with_the_app(ctx: Any) -> Iterator[None]:
+    """A program that is started in here is ended by `close`, or at the next start when the app ended without a word."""
+    from ..workflow import procs
+
+    if ctx.run_id or ctx.store is None:  # a step has said whose it is, and without a library there is no app
+        yield
+        return
+    with procs.bind(ctx.records, _owner(ctx.store), lambda: ""):
+        yield
+
+
 class Outside:
     """The `ctx` of work that belongs to no run: a request, a tool call, a script. It has what the package uses of a `RunContext`.
 
@@ -56,7 +87,8 @@ class Outside:
                  say: Callable[[dict[str, Any]], None] | None = None, program: str | None = None):
         self.store = store
         self.program = None if program == "auto" else program or None
-        self.cancel = _Stop(stopped)
+        self._closed = _open.setdefault(str(store.root), threading.Event()) if store is not None else threading.Event()
+        self.cancel = _Stop(lambda: self._closed.is_set() or stopped())
         self.project_id = projects.current_project()
         self._say = say
 
@@ -67,6 +99,8 @@ class Outside:
         return Records(self.store)
 
     def check_cancelled(self) -> None:
+        if self._closed.is_set():
+            raise Problem(503, tr("服务重启导致本次执行中断，已保留上下文，可点击重试继续"), code="APP_CLOSED")
         if self.cancel.is_set():
             raise Problem(409, tr("任务已取消"), code="TURN_CANCELLED")
 
@@ -101,14 +135,19 @@ class Outside:
 
 
 def here(store: Any) -> Any:
-    """The step of a run that is at work on `store`, or work outside of any run: for the old names, which are given no `ctx`."""
+    """The step of a run that is at work on `store`, or work outside of any run: for the old names, which are given no `ctx`.
+    What a tool of a session does is given up when the person stops the session. A job it started goes on when the session has ended."""
+    from .. import live_turns
     from ..workflow import gates
 
     try:
         ctx = gates.context()
+        if store is None or ctx.store.root == store.root:
+            return ctx
     except RuntimeError:
-        return Outside(store)
-    return ctx if store is None or ctx.store.root == store.root else Outside(store)
+        pass
+    turn = turn_work.CURRENT.get()
+    return Outside(store, stopped=lambda: (live_turns.get(turn) or {}).get("status") == "cancelled") if turn else Outside(store)
 
 
 # ------------------------------------------------------------------------------------------------ who does it

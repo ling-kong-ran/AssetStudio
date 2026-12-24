@@ -15,11 +15,12 @@ from fastapi.testclient import TestClient
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import BRIEF_S, PROGRAMS, WAIT_S, Work, codex_draws, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import live_turns
+from core_daemon import live_turns, turn_work
 from core_daemon.ai.programs import resolve_mcp_connection
 from core_daemon.api import create_app
 from core_daemon.store import read_token
-from core_daemon.workflow import registry
+from core_daemon.workflow import procs, registry
+from core_daemon.workflow.records import Records
 from workflow_fixture import wait_for
 
 pytestmark = needs_programs
@@ -243,6 +244,76 @@ def test_a_picture_ends_with_the_session_that_ordered_it(store, ready, place, pa
     finally:
         held.release()
         assert getattr(order.result(), "code", None) == "TURN_CANCELLED"
+
+
+@pytest.mark.parametrize("who", ["the channel", "Claude"])
+def test_what_a_tool_asks_ends_with_the_session_that_called_it(store, ready, place, who):
+    """A job that a session has started goes on once the session itself is done, but not when the person stopped it."""
+    if who == "Claude":
+        engines.no_channel(store, "own")
+    place.text, held = '{"parts": []}', place.hold()
+    turns = {text: live_turns.create(text, store=store, scope="vfx", cli="codex")[0]["id"] for text in ("the first", "the second")}
+
+    def asked(text):
+        with turn_work.use(turns[text]):
+            return engines.question(store, text)
+
+    asking = Work(*(lambda text=text: asked(text) for text in turns))
+    held.wait(2)
+    live_turns.finish(turns["the second"], status="completed")
+    live_turns.cancel(turns["the first"])
+    try:
+        ended([call for call in held.calls if "the first" in call])
+        untouched([call for call in held.calls if "the second" in call])
+    finally:
+        held.release()
+        place.go_on.set()
+    assert getattr(asking.result(0), "code", None) == "TURN_CANCELLED" and good([asking.result(1)]) == [{"parts": []}]
+
+
+# ------------------------------------------------------------------------------------------------ the app closes
+
+
+OUTSIDE_OF_RUNS = {
+    "a session in a workshop": lambda store, tmp_path: engines.workshop_session(store, "the first", cli="claude"),
+    "a question to a program": lambda store, tmp_path: engines.program_question(store, "the first", cli="codex"),
+    "a picture of Codex": lambda store, tmp_path: engines.ordered_picture(
+        store, live_turns.create("a turn", store=store, scope="vfx", cli="codex")[0]["id"], "the first"),
+}
+
+
+@pytest.fixture
+def busy(store, ready, place, tmp_path):
+    """Starts work outside of runs, whose program then stays."""
+    engines.no_channel(store, "painter")
+    engines.programs_allowed(store, "codex")
+
+    def start(what):
+        work = Work(lambda: OUTSIDE_OF_RUNS[what](store, tmp_path))
+        wait_for(lambda: len(place.of("child", "stay")) == 2, WAIT_S)
+        return work
+
+    return start
+
+
+@pytest.mark.parametrize("what", OUTSIDE_OF_RUNS)
+def test_closing_the_app_ends_what_belongs_to_no_run(store, busy, place, what):
+    with TestClient(create_app(store, read_token(store.root)), base_url="http://127.0.0.1:4178"):
+        work = busy(what)
+        untouched(place.of("child", "stay"))
+    ended(place.of("child", "stay"))
+    assert getattr(work.result(), "code", None) == "APP_CLOSED" and "服务重启" in str(work.result())
+    assert len(place.of("program")) == 1 and Records(store).procs() == []
+
+
+@pytest.mark.parametrize("what", OUTSIDE_OF_RUNS)
+def test_a_program_that_outlived_the_app_is_ended_at_the_next_start(store, busy, place, what, monkeypatch):
+    """When the app was ended from outside."""
+    work = busy(what)
+    monkeypatch.setattr(procs, "_live", {})  # the app that starts next knows of none
+    procs.kill_leftovers(Records(store))
+    ended(place.of("child", "stay"))
+    assert isinstance(work.result(), engines.Problem)
 
 
 # ------------------------------------------------------------------------------------------------ whoever does not answer

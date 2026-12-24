@@ -364,8 +364,10 @@ def create_app(
             finally:
                 if not cloud_mode:
                     from .workflow import api as workflow_api
+                    from .ai import close as close_ai
                     from .ai.flow import config as flow_config
                     flow_config.close(store)
+                    await asyncio.to_thread(close_ai, store)
                     await asyncio.to_thread(workflow_api.stop, store)
                 if remote_mcp is not None:
                     await remote_mcp.stop()

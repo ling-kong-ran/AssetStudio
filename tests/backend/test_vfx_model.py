@@ -9,7 +9,7 @@ from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 from ai_stand_ins import in_place_of_the_network
 from core_daemon import concept_guide, model_critic, vfx_model
 from core_daemon.ai import net
-from core_daemon.store import Problem
+from core_daemon.store import Problem, Store
 
 KEY = "sk-secret-0123456789"
 CHANNEL = {"id": "own", "name": "Own", "baseUrl": "https://llm.example.invalid", "model": "talker", "apiKey": KEY}
@@ -62,10 +62,10 @@ def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, proto
         ask(protocol)
 
 
-def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, monkeypatch):  # noqa: F811
+def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(vfx_model, "active", lambda store: {**CHANNEL, "protocol": "openai"})
     provider(400, REFUSED)
     review = model_critic.review(None, *critic_model)
     assert review["available"] is False and "does not support image input" in review["reason"]
-    found, vision = concept_guide._vision_check(object(), Image.new("RGB", (64, 64), "white"))
+    found, vision = concept_guide._vision_check(Store(tmp_path / "library"), Image.new("RGB", (64, 64), "white"))
     assert found == [] and vision["reason"] == "request_failed" and "does not support image input" in vision["error"]

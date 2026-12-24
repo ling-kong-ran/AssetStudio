@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import commands, events, net, programs
+from . import commands, events, net, programs, work
 from .. import run_program
 from ..i18n import tr
 from ..store import Problem
@@ -127,9 +127,10 @@ def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: flo
         }
         start = time.time()
         ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
-        ended, out, err, late = run_program.run(
-            [*command, "--", "-"], cwd=folder, env=env, stdin_bytes=text.encode("utf-8"), timeout=seconds,
-            max_output_bytes=OUTPUT_BYTES, cancel_event=ctx.cancel)
+        with work.ends_with_the_app(ctx):
+            ended, out, err, late = run_program.run(
+                [*command, "--", "-"], cwd=folder, env=env, stdin_bytes=text.encode("utf-8"), timeout=seconds,
+                max_output_bytes=OUTPUT_BYTES, cancel_event=ctx.cancel)
     ctx.check_cancelled()
     if late:
         slow = _error(tr("生图超时，未切换其他渠道"))
