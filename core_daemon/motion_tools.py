@@ -309,16 +309,17 @@ def render_motion_audit(
             "frameHeight": 400,
         }
         meta_path = frames_dir / "audit_meta.json"
-        draw = functools.partial(blender.run_source, _BLENDER_AUDIT_SCRIPT, cwd=tmp, what=tr("动作审片"), writes=[meta_path], store=store)
+        draw = functools.partial(blender.run_source, _BLENDER_AUDIT_SCRIPT, cwd=tmp, what=tr("动作审片"), writes=[meta_path], reads=[glb_path],
+                                 store=store)
         warnings: list[str] = []
         # Workbench needs a working graphics driver, which remote and virtual machines lack; the processor draws the same.
         try:
-            draw({**cfg, "engine": "BLENDER_WORKBENCH"}, timeout=180)
+            draw({**cfg, "engine": "BLENDER_WORKBENCH"})
         except blender.TimedOut:
             raise
         except blender.BlenderError as exc:
             warnings.append(tr("这台电脑的显卡画不了审片图，改用处理器画，会慢一些") + f" ({exc.user_message})")
-            draw({**cfg, "engine": "CYCLES"}, timeout=900)
+            draw({**cfg, "engine": "CYCLES"}, limit="wait.blender_bake")
 
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         sheet_frames: list[int] = meta.get("sheetFrames", [])

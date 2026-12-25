@@ -29,6 +29,7 @@ SOURCE_LOCALE = "zh-CN"
 CONTEXT_SEPARATOR = "|"
 LOCALE_HEADER = b"x-studio-locale"
 LOCALE_DIR = Path(__file__).with_name("locales")
+CONTENT_DIR = Path(__file__).resolve().parents[1] / "src" / "locales" / "content"  # of the app, and the same place in the installed one
 
 _current: contextvars.ContextVar[str] = contextvars.ContextVar("assetstudio_locale", default=SOURCE_LOCALE)
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -179,6 +180,19 @@ def retranslate(text: str) -> str:
         if isinstance(entry, str) and entry:
             return entry
     return text
+
+
+def tc(text: str) -> str:
+    """The display text of built-in content (docs/I18N.md, 15), for a message that names some. Everything else sends it as it is."""
+    for locale in _chain(current_locale()):
+        if text in (found := _content(locale)):
+            return found[text]
+    return text
+
+
+@lru_cache(maxsize=None)
+def _content(locale: str) -> dict[str, str]:
+    return json.loads((CONTENT_DIR / f"{locale}.json").read_text(encoding="utf-8"))
 
 
 class LocaleMiddleware:

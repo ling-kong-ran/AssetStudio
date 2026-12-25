@@ -3845,6 +3845,17 @@
       "core_daemon/package_script.py"
     ]
   },
+  "{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试": {
+    "text": "{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试",
+    "params": [
+      "limit",
+      "minutes",
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
   "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试": {
     "text": "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试",
     "params": [
@@ -10190,6 +10201,16 @@
       "core_daemon/workflow/open_work.py"
     ]
   },
+  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "minutes"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "托管编辑器清单文件格式无效": {
     "text": "托管编辑器清单文件格式无效",
     "files": [
@@ -13575,12 +13596,6 @@
     "text": "模型未达标，未送交编辑器验证",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入": {
-    "text": "模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入",
-    "files": [
-      "core_daemon/model_import.py"
     ]
   },
   "模型正在对照画面检查自己的动作": {
@@ -17185,10 +17200,11 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付": {
-    "text": "编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付",
+  "编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长",
     "params": [
-      "timeout"
+      "limit",
+      "minutes"
     ],
     "files": [
       "core_daemon/engine_place.py"

@@ -226,7 +226,7 @@ def _run(store, folder, scene):
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
     blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result],
-                timeout=blender.time_for(*(p for p in folder.iterdir() if p.is_file()), base=360), store=store)
+                reads=[p for p in folder.iterdir() if p.is_file()], store=store)
     return result
 
 

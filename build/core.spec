@@ -42,6 +42,9 @@ datas = [
     # Translations of the daemon's messages (i18n.LOCALE_DIR); the generated source list is for translators only.
     *[(str(f), "core_daemon/locales") for f in sorted((root / "core_daemon" / "locales").glob("*.json"))
       if not f.name.endswith(".source.json")],
+    # Of the names in the messages that name built-in content (i18n.CONTENT_DIR).
+    *[(str(f), "src/locales/content") for f in sorted((root / "src" / "locales" / "content").glob("*.json"))
+      if not f.name.endswith(".source.json")],
     (str(root / "THIRD_PARTY_NOTICES.md"), "."),
     (str(root / "docs" / "LICENCE_TERMS.md"), "docs"),
 ]

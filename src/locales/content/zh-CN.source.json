@@ -394,11 +394,6 @@
       "src/library.ts"
     ]
   },
-  "打光出检查图": {
-    "sources": [
-      "core_daemon/data/const.json limits.name"
-    ]
-  },
   "打回重做": {
     "sources": [
       "core_daemon/mcp_review.DEFAULT_OPTIONS"
@@ -447,6 +442,11 @@
   "最长等待时间": {
     "sources": [
       "core_daemon/data/const.json groups.name"
+    ]
+  },
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": {
@@ -555,7 +555,7 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "没有显卡的电脑全靠处理器烘焙，时间最长": {
+  "没有显卡的电脑全靠处理器计算，时间最长": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -563,6 +563,16 @@
   "法线凹凸强度": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "游戏引擎的一个步骤": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "烘焙贴图，或没有显卡时出图": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "环境特效": {
@@ -576,11 +586,6 @@
     ]
   },
   "生图渠道画一张图": {
-    "sources": [
-      "core_daemon/data/const.json limits.name"
-    ]
-  },
-  "生成贴图": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -635,9 +640,19 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
+  "等打开着的 Unity 导入": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "粗糙度微调": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "胸腔 (Chest)": {
@@ -678,11 +693,6 @@
   "表面风化置换强度": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
-    ]
-  },
-  "要从几个方向各渲染一张": {
-    "sources": [
-      "core_daemon/data/const.json limits.why"
     ]
   },
   "要解好几次网格，再烘焙六张贴图，比其他步骤久得多": {

@@ -118,8 +118,6 @@
   "Blender 的一个步骤": "One Blender step",
   "重新布线": "Retopology",
   "展开 UV": "UV unwrap",
-  "生成贴图": "Making textures",
-  "打光出检查图": "Lit check renders",
   "模型回答一次": "One model answer",
   "生图渠道画一张图": "One picture from an image channel",
   "Agent 程序画一张图": "One picture from an Agent program",
@@ -139,8 +137,6 @@
   "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些": "A stuck Blender does not quit by itself; when time is up it is stopped with an error. Larger files automatically get more time",
   "要解好几次网格，再烘焙六张贴图，比其他步骤久得多": "It solves the mesh several times and then bakes six textures, so it takes much longer than other steps",
   "面数多的模型要算很久，卡住时同样不会自己退出": "High-poly models take a long time, and here too a stuck run does not quit by itself",
-  "没有显卡的电脑全靠处理器烘焙，时间最长": "Without a graphics card the processor does all the baking, which takes the longest",
-  "要从几个方向各渲染一张": "One picture is rendered from each of several directions",
   "模型要先思考再回答；连接断了却没有报错时，靠这个时间停下来": "The model thinks before it answers; if the connection drops without an error, this is what stops the wait",
   "复杂的图服务商自己说要两分钟左右，超过这个时间一般不会再有结果": "Providers themselves say a complex picture takes about two minutes; past this time a result usually never comes",
   "程序要先启动、再画，比直接请求渠道慢": "The program has to start before it draws, so it is slower than asking a channel directly",
@@ -156,5 +152,11 @@
   "不能用的图重新画": "Redrawing an unusable picture",
   "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Each time costs time and image quota; if several in a row are unusable, the request itself usually has to change",
   "步骤遇到临时故障自动再做": "Repeating a step after a passing fault",
-  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "A busy service, a broken connection or a crashed browser is usually fine a few seconds later; if not, the step stops and waits for you to retry"
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "A busy service, a broken connection or a crashed browser is usually fine a few seconds later; if not, the step stops and waits for you to retry",
+  "烘焙贴图，或没有显卡时出图": "Baking textures, or rendering without a graphics card",
+  "没有显卡的电脑全靠处理器计算，时间最长": "Without a graphics card the processor does all the work, which takes the longest",
+  "游戏引擎的一个步骤": "One game engine step",
+  "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "A stuck editor does not quit by itself. A project imports all its assets the first time it is opened, which takes much longer. Larger files automatically get more time",
+  "等打开着的 Unity 导入": "Import by an open Unity editor",
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity does not answer while it has compile errors or is in Play mode. Larger files automatically get more time"
 }

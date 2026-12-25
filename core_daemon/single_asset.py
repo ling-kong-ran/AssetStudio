@@ -1056,16 +1056,14 @@ def _deliver(store, root, state, p):
             if isinstance(mp_data.get("materialPlan"), dict) and mp_data["materialPlan"]:
                 authored_mats = mp_data["materialPlan"]
     if authored_mats:
-        delivery_tex_max = int(budget_policy["texMax"])
         baked_delivery = _mat_proc.bake_glb_materials_for_delivery(
             store.asset_path(row["sourceAsset"]),
             root / f"v{index}" / "delivery_materials.glb",
             budget={
                 "texelDensity": budget_policy["texelDensity"],
-                "texMax": delivery_tex_max,
+                "texMax": int(budget_policy["texMax"]),
             },
             materials=authored_mats,
-            timeout=900.0 if delivery_tex_max >= 4096 else 360.0,
             store=store,
         )
 

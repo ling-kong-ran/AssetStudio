@@ -2513,7 +2513,6 @@ def create_compact_mcp(
                             cwd=tmp_dir,
                             what="Blender build",
                             writes=[out_glb, out_meta],
-                            timeout=240.0,
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8"))
                         if controls is not None:
@@ -3404,7 +3403,7 @@ def create_compact_mcp(
                                     studio_lighting = None
                                     session_warnings.append(f"auto_studio_lighting failed: {type(exc).__name__}: {exc}")
 
-                            def _invoke_runner(payload: dict[str, Any], tag: str, timeout_s: float = 120.0) -> dict[str, Any]:
+                            def _invoke_runner(payload: dict[str, Any], tag: str) -> dict[str, Any]:
                                 req_p = tmp_dir / f"req_{tag}.json"
                                 meta_p = tmp_dir / f"meta_{tag}.json"
 
@@ -3417,7 +3416,7 @@ def create_compact_mcp(
                                         what=f"Blender session ({tag})",
                                         writes=[meta_p],
                                         changes=[blend_p],
-                                        timeout=max(10.0, float(timeout_s)),
+                                        reads=[file for file in (blend_p, resolved_base_glb) if file],
                                     )
 
                                 if _SAFE_RENDER["on"]:
@@ -3485,12 +3484,11 @@ def create_compact_mcp(
                                 base_meta = _invoke_runner(
                                     {"op": "capture", "shots": shots_f, "shots_dir": str(tmp_dir / "fit_before"), "samples": samples_f, "studio_lighting": studio_lighting},
                                     "fit_before",
-                                    timeout_s=180.0,
                                 )
                                 before_caps = _persist_captures(base_meta.get("captures") or {}, cap_dir, f"{ts_tag}_fitbefore")
                                 before_fid = _fidelity_for(_extract_std_map(before_caps), ref_diff_img, quads_arg, cap_dir / f"fidelity_{sid}_{ts_tag}_before.png")
                                 vin_npz, vout_npz = tmp_dir / "fit_in.npz", tmp_dir / "fit_out.npz"
-                                ev_meta = _invoke_runner({"op": "export_diff_geo", "out_mesh_npz": str(vin_npz), "protect_rigid": _as_bool(p.get("protect_rigid"), True)}, "fit_export", timeout_s=90.0)
+                                ev_meta = _invoke_runner({"op": "export_diff_geo", "out_mesh_npz": str(vin_npz), "protect_rigid": _as_bool(p.get("protect_rigid"), True)}, "fit_export")
                                 ev_info = ev_meta.get("diffGeoExport") or {}
                                 if not ev_info.get("ok"):
                                     raise Problem(500, f"export_diff_geo failed: {ev_info.get('error')}")
@@ -3513,7 +3511,6 @@ def create_compact_mcp(
                                     mode=fit_mode,
                                     auto_orient=_as_bool(p.get("auto_orient"), False),
                                     front_elevation_deg=float((cam_angles or {}).get("frontElevationDeg") or 0.0),
-                                    time_budget_s=_as_float(p.get("time_budget_s"), 120.0, "time_budget_s", lo=5.0, hi=900.0),
                                 )
                                 if not fit_rep.get("ok"):
                                     raise Problem(500, f"silhouette fit failed: {fit_rep.get('error')}")
@@ -3522,7 +3519,6 @@ def create_compact_mcp(
                                         {"op": "apply_diff_geo", "verts_npz": str(vout_npz), "slices": ev_info.get("slices") or [], "studio_lighting": studio_lighting,
                                          "shots": shots_f, "shots_dir": str(tmp_dir / "fit_after"), "samples": samples_f},
                                         "fit_apply",
-                                        timeout_s=240.0,
                                     )
                                     after_caps = _persist_captures(av_meta.get("captures") or {}, cap_dir, f"{ts_tag}_fitafter")
                                     after_fid = _fidelity_for(_extract_std_map(after_caps), ref_diff_img, quads_arg, cap_dir / f"fidelity_{sid}_{ts_tag}_after.png")
@@ -3571,15 +3567,6 @@ def create_compact_mcp(
                                 if not resolved_base_glb:
                                     raise Problem(422, "reference_to_3d requires params.base_glb_path or base_asset_id: the generated model "
                                                        "(Tripo / Meshy GLB) to align to the sheet and score")
-                                budget_r = _as_float(p.get("total_timeout_s"), 900.0, "total_timeout_s", lo=120.0)
-                                deadline_r = time.monotonic() + budget_r
-
-                                def _left(cap_s: float, label: str) -> float:
-                                    rem = deadline_r - time.monotonic()
-                                    if rem < 15.0:
-                                        raise Problem(504, f"reference_to_3d exceeded total_timeout_s={budget_r:.0f}s before {label}")
-                                    return min(cap_s, rem)
-
                                 rw_r = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
                                 rh_r = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_r = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
@@ -3624,7 +3611,6 @@ def create_compact_mcp(
                                      "shots_dir": str(tmp_dir / "r2d_base"), "samples": samples_r, "preview_glb_path": str(preview_b),
                                      **({"iso_camera_spec": iso_spec_b} if iso_spec_b else {})},
                                     "r2d_base",
-                                    timeout_s=_left(480.0, "base import"),
                                 )
                                 iso_fit_b = m_base.get("isoCameraFit") if isinstance(m_base.get("isoCameraFit"), dict) else None
                                 _save_iso_camera(iso_fit_b)
@@ -3694,15 +3680,6 @@ def create_compact_mcp(
                                 rw_pipe = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
                                 rh_pipe = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_pipe = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s"), 360.0, "total_timeout_s", lo=60.0)
-                                deadline_ts = time.monotonic() + total_budget
-
-                                def _stage_timeout(cap_s: float, stage_label: str) -> float:
-                                    rem = deadline_ts - time.monotonic()
-                                    if rem < 12.0:
-                                        raise Problem(504, f"auto_pipeline exceeded total_timeout_s={total_budget:.0f}s before {stage_label}")
-                                    return min(cap_s, rem)
-
                                 pipe_out: dict[str, Any] = {
                                     "sessionId": sid,
                                     "op": "auto_pipeline",
@@ -3783,7 +3760,6 @@ def create_compact_mcp(
                                             "shots_dir": str(tmp_dir / "s1_autofit"),
                                         },
                                         "pipe_s1_autofit",
-                                        timeout_s=_stage_timeout(240.0, "Stage 1 auto_fit"),
                                     )
                                     af_res = s1_meta.get("autoFit") or {}
                                     if af_res.get("ok") is False:
@@ -3803,7 +3779,6 @@ def create_compact_mcp(
                                             "shots_dir": str(tmp_dir / "s1_init_shots"),
                                         },
                                         "pipe_s1_init",
-                                        timeout_s=_stage_timeout(180.0, "Stage 1 init"),
                                     )
                                     pipe_out["stage1AutoFit"] = {"skipped": True, "reason": "No transform_groups or param_space provided"}
                                 elif not blend_p.is_file():
@@ -3821,7 +3796,6 @@ def create_compact_mcp(
                                                 "shots_dir": str(tmp_dir / "s1_snap_iso"),
                                             },
                                             "pipe_s1_snap_iso",
-                                            timeout_s=_stage_timeout(120.0, "Stage 1 snap/iso"),
                                         )
                                     pipe_out["stage1AutoFit"] = {"skipped": True, "reason": "No transform_groups or param_space provided"}
 
@@ -3855,7 +3829,6 @@ def create_compact_mcp(
                                         "samples": samples_pipe,
                                     },
                                     "pipe_s2_gate",
-                                    timeout_s=_stage_timeout(120.0, "Stage 2 geometry gate"),
                                 )
                                 s2_caps = _persist_captures(s2_meta.get("captures") or {}, cap_dir, f"{ts_tag}_s2geom")
                                 s2_audit = _run_cv_audit_bundle(
@@ -4009,7 +3982,6 @@ def create_compact_mcp(
                                                 "samples": 10,
                                             },
                                             "pipe_s3a_tone_probe",
-                                            timeout_s=_stage_timeout(120.0, "Stage 3A tone probe"),
                                         )
                                         caps_3a = m_3a.get("captures") or {}
                                         probe_keys = ("top", "side", "front", "iso") if iso_w_pipe > 1e-3 else ("top", "side", "front")
@@ -4074,7 +4046,6 @@ def create_compact_mcp(
                                             "samples": samples_pipe,
                                         },
                                         "pipe_s3b_final",
-                                        timeout_s=_stage_timeout(150.0, "Stage 3B final projection"),
                                     )
                                     _record_session_views("project_ref_textures", _proj_views_from_spec(spec_3b))
                                     final_caps = _persist_captures(m_3b.get("captures") or {}, cap_dir, f"{ts_tag}_s3final")
@@ -4108,7 +4079,6 @@ def create_compact_mcp(
                                             "samples": samples_pipe,
                                         },
                                         "pipe_s3_native_tone",
-                                        timeout_s=_stage_timeout(150.0, "Stage 3 native PBR tone calibration"),
                                     )
                                     final_caps = _persist_captures(m_3n.get("captures") or {}, cap_dir, f"{ts_tag}_s3native")
                                     final_audit = _run_cv_audit_bundle(
@@ -4154,7 +4124,6 @@ def create_compact_mcp(
                                             "render_height": rh_pipe,
                                         },
                                         "pipe_s3c_bake",
-                                        timeout_s=_stage_timeout(240.0, "Stage 3C bake_export"),
                                     )
                                     if not out_glb_pipe.is_file():
                                         raise Problem(500, "Stage 3C bake_export completed without producing an exported GLB")
@@ -4220,14 +4189,6 @@ def create_compact_mcp(
                                 rw_loop = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
                                 rh_loop = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_loop = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s"), 600.0, "total_timeout_s", lo=90.0)
-                                deadline_ts = time.monotonic() + total_budget
-
-                                def _loop_timeout(cap_s: float, label: str) -> float:
-                                    rem = deadline_ts - time.monotonic()
-                                    if rem < 15.0:
-                                        raise Problem(504, f"auto_refine_loop exceeded total_timeout_s={total_budget:.0f}s before {label}")
-                                    return min(cap_s, rem)
 
                                 def _fid_of(aud: dict[str, Any]) -> dict[str, Any]:
                                     f_rep = aud.get("fidelity") if isinstance(aud.get("fidelity"), dict) else {}
@@ -4312,7 +4273,6 @@ def create_compact_mcp(
                                                 "samples": samples_loop,
                                             },
                                             "loop_r0_autofit",
-                                            timeout_s=_loop_timeout(240.0, "Round 0 auto_fit"),
                                         )
                                     else:
                                         m0 = _invoke_runner(
@@ -4329,7 +4289,6 @@ def create_compact_mcp(
                                                 "samples": samples_loop,
                                             },
                                             "loop_r0_init",
-                                            timeout_s=_loop_timeout(180.0, "Round 0 init"),
                                         )
                                 else:
                                     # Existing session: fit ISO camera once & capture baseline!
@@ -4343,7 +4302,6 @@ def create_compact_mcp(
                                             "samples": samples_loop,
                                         },
                                         "loop_r0_existing",
-                                        timeout_s=_loop_timeout(120.0, "Round 0 capture"),
                                     )
 
                                 if isinstance(m0.get("isoCameraFit"), dict) and m0["isoCameraFit"].get("ok"):
@@ -4422,8 +4380,6 @@ def create_compact_mcp(
                                 for r_idx in range(1, max_rounds + 1):
                                     if _reached(best_audit):
                                         break
-                                    if (deadline_ts - time.monotonic()) < 35.0:
-                                        break
                                     round_progressed = False
 
                                     # Pass A: GPU Differentiable 4-View 3D Lattice Geometry (Round 1 when silhouette/rulers need work!)
@@ -4437,7 +4393,6 @@ def create_compact_mcp(
                                             eg_meta = _invoke_runner(
                                                 {"op": "export_diff_geo", "out_mesh_npz": str(mesh_npz), "protect_rigid": True},
                                                 f"loop_r{r_idx}_expgeo",
-                                                timeout_s=_loop_timeout(60.0, f"R{r_idx} export_diff_geo"),
                                             )
                                             eg_info = eg_meta.get("diffGeoExport") or {}
                                             if eg_info.get("ok") and mesh_npz.is_file():
@@ -4455,7 +4410,7 @@ def create_compact_mcp(
                                                         "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp"), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
                                                     },
                                                     f"r{r_idx}_geo",
-                                                    folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_geometry")),
+                                                    folder=tmp_dir, timeout=180.0,
                                                 )
                                                 if g_opt.get("ok") and verts_out_npz.is_file():
                                                     ag_meta = _invoke_runner(
@@ -4470,7 +4425,6 @@ def create_compact_mcp(
                                                             "samples": samples_loop,
                                                         },
                                                         f"loop_r{r_idx}_appgeo",
-                                                        timeout_s=_loop_timeout(150.0, f"R{r_idx} apply_diff_geo"),
                                                     )
                                                     if isinstance(ag_meta.get("isoCameraFit"), dict) and ag_meta["isoCameraFit"].get("ok"):
                                                         cand_cam = dict(cam_angles or {})
@@ -4497,13 +4451,12 @@ def create_compact_mcp(
                                                     loop_warnings.append(f"r{r_idx}_gpu_geometry: {g_err}")
 
                                     # Pass A2: per-vertex orthographic silhouette fit (core_daemon.silhouette_fit, NumPy on CPU)
-                                    if enable_vertex_fit and not vfit_blocked and not _reached(best_audit) and (deadline_ts - time.monotonic()) >= 60.0:
+                                    if enable_vertex_fit and not vfit_blocked and not _reached(best_audit):
                                         vin_npz = tmp_dir / f"r{r_idx}_vfit_in.npz"
                                         vout_npz = tmp_dir / f"r{r_idx}_vfit_out.npz"
                                         ev_meta = _invoke_runner(
                                             {"op": "export_diff_geo", "out_mesh_npz": str(vin_npz), "protect_rigid": True},
                                             f"loop_r{r_idx}_vfit_exp",
-                                            timeout_s=_loop_timeout(60.0, f"R{r_idx} vertex-fit export"),
                                         )
                                         ev_info = ev_meta.get("diffGeoExport") or {}
                                         if ev_info.get("silhouetteModifiers"):
@@ -4521,7 +4474,6 @@ def create_compact_mcp(
                                                 max_disp_ratio=vfit_max_disp,
                                                 front_elevation_deg=float((cam_angles or {}).get("frontElevationDeg") or 0.0),
                                                 auto_orient=False,
-                                                time_budget_s=max(15.0, min(150.0, deadline_ts - time.monotonic() - 50.0)),
                                             )
                                             if vf.get("ok") and vout_npz.is_file() and float(vf.get("meanIoUAfter", 0.0)) > float(vf.get("meanIoUBefore", 0.0)) + 0.2:
                                                 av_meta = _invoke_runner(
@@ -4535,7 +4487,6 @@ def create_compact_mcp(
                                                         "samples": samples_loop,
                                                     },
                                                     f"loop_r{r_idx}_vfit_apply",
-                                                    timeout_s=_loop_timeout(150.0, f"R{r_idx} vertex-fit apply"),
                                                 )
                                                 v_caps = _persist_captures(av_meta.get("captures") or {}, cap_dir, f"{ts_tag}_r{r_idx}vfit")
                                                 v_audit = _run_cv_audit_bundle(_extract_std_map(v_caps), ref_img_str, cap_dir, f"{ts_tag}_r{r_idx}vfit", quads_arg, run_critic=True, runner_meta=av_meta)
@@ -4561,7 +4512,7 @@ def create_compact_mcp(
                                         break
 
                                     # Pass B: GPU Differentiable 4-View Cycles-in-the-Loop Inverse-PBR (`Albedo + Normal + Roughness + Metallic`)
-                                    if enable_gpu_pbr and (deadline_ts - time.monotonic()) >= 35.0:
+                                    if enable_gpu_pbr:
                                         gbuf_npz = tmp_dir / f"r{r_idx}_gbuf.npz"
                                         init_alb_p = tmp_dir / f"r{r_idx}_init_alb.png"
                                         init_nrm_p = tmp_dir / f"r{r_idx}_init_nrm.png"
@@ -4577,7 +4528,6 @@ def create_compact_mcp(
                                                 "samples": 10,
                                             },
                                             f"loop_r{r_idx}_expgbuf",
-                                            timeout_s=_loop_timeout(150.0, f"R{r_idx} export_gbuf_4view"),
                                         )
                                         gb_info = gb_meta.get("gbufExport") or {}
                                         if gb_info.get("ok") and gbuf_npz.is_file():
@@ -4604,7 +4554,7 @@ def create_compact_mcp(
                                                     "residual_mode": (r_idx > 1),
                                                 },
                                                 f"r{r_idx}_pbr",
-                                                folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_inverse_pbr")),
+                                                folder=tmp_dir, timeout=180.0,
                                             )
                                             if pbr_opt.get("ok") and isinstance(pbr_opt.get("maps"), dict):
                                                 ap_meta = _invoke_runner(
@@ -4621,7 +4571,6 @@ def create_compact_mcp(
                                                         "samples": samples_loop,
                                                     },
                                                     f"loop_r{r_idx}_apppbr",
-                                                    timeout_s=_loop_timeout(150.0, f"R{r_idx} apply_opt_pbr"),
                                                 )
                                                 p_caps = _persist_captures(ap_meta.get("captures") or {}, cap_dir, f"{ts_tag}_r{r_idx}pbr")
                                                 p_audit = _run_cv_audit_bundle(_extract_std_map(p_caps), ref_img_str, cap_dir, f"{ts_tag}_r{r_idx}pbr", quads_arg, run_critic=True, runner_meta=ap_meta)
@@ -4687,7 +4636,6 @@ def create_compact_mcp(
                                             "render_height": rh_loop,
                                         },
                                         "loop_bake_export",
-                                        timeout_s=_loop_timeout(240.0, "loop bake_export"),
                                     )
                                     if not out_glb_l.is_file():
                                         raise Problem(500, "auto_refine_loop bake_export completed without producing an exported GLB")
@@ -5111,9 +5059,6 @@ def create_compact_mcp(
                             meta = _invoke_runner(
                                 req_payload,
                                 op,
-                                # importing + aligning a base GLB or fitting the iso camera adds dozens of renders,
-                                # which on the Cycles CPU fallback alone can pass two minutes
-                                timeout_s=240.0 if (op in ("bake_export", "auto_fit") or base_glb_spec_std or iso_camera_spec) else 120.0,
                             )
                             if op == "auto_fit" and isinstance(meta.get("autoFit"), dict) and meta["autoFit"].get("ok") is False:
                                 raise Problem(422, f"auto_fit failed: {meta['autoFit'].get('error') or 'unknown error'}")
@@ -5306,7 +5251,7 @@ def create_compact_mcp(
                             cwd=tmp_dir,
                             what="Assembly",
                             writes=[out_glb, out_meta],
-                            timeout=blender.time_for(*(row["glb_path"] for row in resolved_comps), base=240),
+                            reads=[row["glb_path"] for row in resolved_comps],
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8"))
                         rec = _import_asset(
@@ -5401,7 +5346,7 @@ def create_compact_mcp(
                     _make_stage_tempdir,
                     _prepare_refine_payload,
                     _quad_suffix,
-                    _refine_timeout,
+                    _refine_limit,
                 )
                 aid = _require_str(asset_id, "asset_id")
                 op_raw = _require_str(operation, "operation")
@@ -5422,7 +5367,8 @@ def create_compact_mcp(
                             cwd=tmp_dir,
                             what="Refining",
                             writes=[out_path],
-                            timeout=_refine_timeout(payload, source_path),
+                            limit=_refine_limit(payload),
+                            reads=[source_path],
                         )
                         revision = {"kind": "refine", "parentId": aid, "params": payload, **_bake_revision_metadata(stdout)}
                         out_name = name or (

@@ -4,7 +4,7 @@ type Row = { id: string; name: string; value: number; standard: number; unit: st
 
 const rows = (): { id: string; name: string; limits: Row[] }[] => [
   { id: "wait", name: "最长等待时间", limits: [
-    { id: "wait.blender", name: "Blender 的一个步骤", value: 5, standard: 5, unit: "分钟", why: "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些", whole: false, fixed: false },
+    { id: "wait.blender", name: "Blender 的一个步骤", value: 10, standard: 10, unit: "分钟", why: "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些", whole: false, fixed: false },
     { id: "wait.answer", name: "模型回答一次", value: 7, standard: 7, unit: "分钟", why: "模型要先思考再回答；连接断了却没有报错时，靠这个时间停下来", whole: false, fixed: false }] },
   { id: "again", name: "自动重来", limits: [
     { id: "again.answer", name: "不合格的回答退回修改", value: 2, standard: 2, unit: "次", why: "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对", whole: true, fixed: false }] },
@@ -50,8 +50,8 @@ test("改一项：离开输入框就保存，可以恢复默认，由格式决�
   await blender.press("Enter");
   await expect(pane.getByText("改过 1 项")).toBeVisible();
   await expect(blender).toHaveValue("12.5");
-  await pane.getByRole("button", { name: "恢复默认（5 分钟）" }).click();
-  await expect(blender).toHaveValue("5");
+  await pane.getByRole("button", { name: "恢复默认（10 分钟）" }).click();
+  await expect(blender).toHaveValue("10");
   await expect(pane.getByText("全部是默认值")).toBeVisible();
   expect(sent).toEqual([{ id: "wait.blender", value: 12.5 }, { id: "wait.blender", value: null }]);
   await expect(pane.getByText("16384 像素")).toBeVisible();

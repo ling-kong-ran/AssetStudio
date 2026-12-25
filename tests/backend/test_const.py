@@ -36,7 +36,7 @@ def test_every_limit_says_how_much_of_what_and_why(name):
 
 def test_every_limit_is_used_and_every_name_that_is_used_exists():
     used = {name for path in (ROOT / "core_daemon").rglob("*.py")
-            for name in re.findall(r"""\bconst\(["']([\w.]+)["']\)""", path.read_text(encoding="utf-8"))}
+            for name in re.findall(rf"""["']((?:{"|".join(const.GROUPS)})\.\w+)["']""", path.read_text(encoding="utf-8"))}
     assert used == set(const.ENTRIES)
 
 
@@ -52,15 +52,15 @@ def test_what_is_given_by_a_format_agrees_with_it():
 
 def test_a_change_counts_from_the_next_use_and_can_be_taken_back(limits):
     store, client = limits
-    assert const.const("wait.blender") == 300 and const.const("disk.gas") == 2 << 30
+    assert const.const("wait.blender") == 600 and const.const("disk.gas") == 2 << 30
     changed = client.put("/production/limits/wait.blender", json={"value": 12.5})
-    assert (row(changed, "wait.blender")["value"], row(changed, "wait.blender")["standard"]) == (12.5, 5)
+    assert (row(changed, "wait.blender")["value"], row(changed, "wait.blender")["standard"]) == (12.5, 10)
     assert const.const("wait.blender") == 750 and const.const("disk.gas") == 2 << 30
     assert json.loads((store.root / "limits.json").read_text(encoding="utf-8")) == {"wait.blender": 12.5}
     with TestClient(create_app(Store(store.root), TOKEN), headers={"Authorization": f"Bearer {TOKEN}"}) as again:  # the app was started anew
         assert row(again.get("/production/limits"), "wait.blender")["value"] == 12.5 and const.const("wait.blender") == 750
-    assert row(client.put("/production/limits/wait.blender", json={"value": None}), "wait.blender")["value"] == 5
-    assert const.const("wait.blender") == 300
+    assert row(client.put("/production/limits/wait.blender", json={"value": None}), "wait.blender")["value"] == 10
+    assert const.const("wait.blender") == 600
 
 
 @pytest.mark.parametrize("name, value, status", [
@@ -77,7 +77,7 @@ def test_a_file_that_cannot_be_read_is_told_and_the_next_change_repairs_it(limit
     file = store.root / "limits.json"
     file.write_text('{"wait.blender": "long"}', encoding="utf-8")
     answer = client.get("/production/limits")
-    assert "limits.json" in answer.json()["unreadable"] and row(answer, "wait.blender")["value"] == 5
-    assert const.const("wait.blender") == 300 and any("limits.json" in one["path"] for one in damaged_files.listed(store))
+    assert "limits.json" in answer.json()["unreadable"] and row(answer, "wait.blender")["value"] == 10
+    assert const.const("wait.blender") == 600 and any("limits.json" in one["path"] for one in damaged_files.listed(store))
     answer = client.put("/production/limits/disk.gas", json={"value": 3})
     assert answer.json()["unreadable"] is None and const.const("disk.gas") == 3 << 30

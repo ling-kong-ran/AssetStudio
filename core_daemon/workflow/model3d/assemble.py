@@ -16,7 +16,6 @@ import numpy as np
 from PIL import Image
 
 from ... import component_assembly, component_parallel_assembly, quality_render, solid_surfaces
-from ...const import const
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
@@ -640,8 +639,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                     opts["studioKey"] = hint
         failed = None
         try:
-            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=const("wait.blender_lights"),
-                                           store=ctx.store)
+            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), store=ctx.store)
         except blender.BlenderError as exc:
             failed = exc
         # The review judges finish and light from this picture. A plain one in its place would be judged as if it were lit.
