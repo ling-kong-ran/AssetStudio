@@ -1,4 +1,5 @@
 /** Synchronized Web Audio timeline playback and instant SFX audition engine. */
+import { apiBytes } from "./coreApi";
 import type { SceneAudioClip } from "./types";
 
 class SceneAudioEngine {
@@ -7,6 +8,9 @@ class SceneAudioEngine {
   private loading = new Map<string, Promise<AudioBuffer | null>>();
   private activeSources = new Set<AudioBufferSourceNode>();
   private auditionSource: AudioBufferSourceNode | null = null;
+  // What was asked for last. A sound that arrives after something else was asked for stays silent.
+  private plays = 0;
+  private auditions = 0;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -30,14 +34,8 @@ class SceneAudioEngine {
     if (!ctx) return null;
     const promise = (async () => {
       try {
-        const headers: Record<string, string> = {};
-        if (url.startsWith("/__studio/api/")) {
-          headers["X-Studio-Client"] = "workspace";
-        }
-        const res = await fetch(url, { headers });
-        if (!res.ok) throw new Error(`Audio request failed (${res.status})`);
-        const raw = await res.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(raw.slice(0));
+        // Asked for like everything else of the daemon: the installed app has no server behind its page.
+        const decoded = await ctx.decodeAudioData(await apiBytes(url.replace(/^\/__studio\/api(?=\/)/, "")));
         this.bufferCache.set(url, decoded);
         return decoded;
       } finally {
@@ -49,6 +47,7 @@ class SceneAudioEngine {
   }
 
   stopTimeline(): void {
+    this.plays++;
     for (const src of this.activeSources) {
       try {
         src.stop();
@@ -60,9 +59,10 @@ class SceneAudioEngine {
     this.activeSources.clear();
   }
 
-  async audition(url: string, volume = 0.85): Promise<void> {
+  async audition(url: string, volume = 1): Promise<void> {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const mine = ++this.auditions;
     if (ctx.state === "suspended") {
       await ctx.resume();
     }
@@ -76,7 +76,7 @@ class SceneAudioEngine {
       this.auditionSource = null;
     }
     const buf = await this.loadBuffer(url);
-    if (!buf) return;
+    if (!buf || mine !== this.auditions) return;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const gain = ctx.createGain();
@@ -90,8 +90,10 @@ class SceneAudioEngine {
     src.start(0);
   }
 
-  scheduleFromFrame(frame: number, fps: number, clips: SceneAudioClip[], onError?: (err: Error) => void): void {
+  /** What goes wrong with a sound is said with its clip. */
+  scheduleFromFrame(frame: number, fps: number, clips: SceneAudioClip[], onError?: (err: Error, clip?: SceneAudioClip) => void): void {
     this.stopTimeline();
+    const mine = this.plays;
     const ctx = this.ensureContext();
     if (!ctx || !clips.length) return;
     if (ctx.state === "suspended") {
@@ -107,7 +109,7 @@ class SceneAudioEngine {
       if (endSec <= playheadSec) continue;
 
       void this.loadBuffer(clip.url).then((buf) => {
-        if (!buf || !this.ctx) return;
+        if (!buf || !this.ctx || mine !== this.plays) return;
         const elapsedSinceAnchor = Math.max(0, this.ctx.currentTime - anchorTime);
         const nowPlayhead = playheadSec + elapsedSinceAnchor;
         const src = this.ctx.createBufferSource();
@@ -132,7 +134,7 @@ class SceneAudioEngine {
           }
         }
       }).catch((err) => {
-        onError?.(err instanceof Error ? err : new Error(String(err)));
+        if (mine === this.plays) onError?.(err instanceof Error ? err : new Error(String(err)), clip);
       });
     }
   }

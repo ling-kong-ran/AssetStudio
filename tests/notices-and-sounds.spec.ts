@@ -94,10 +94,14 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
     }),
   );
 
+  // A sound that is put into the scene is heard once: ten samples of silence.
+  const silence = Buffer.concat([Buffer.from("RIFF\x38\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0data\x14\0\0\0", "latin1"), Buffer.alloc(20)]);
+  await page.route("**/__studio/api/production/sfx/sfx_sword_1/audio", (r) => r.fulfill({ body: silence, contentType: "audio/wav" }));
+
   const clip = { url: "/x.wav", volume: 0.9, muted: false, category: "sfx" as const, waveform: [0.4, 0.8] };
   await start(page, draftAfter([
     { type: "audio.add", audio: { ...clip, audioId: "a1", name: "石板脚步", startFrame: 12, durationSec: 1.5 } },
-    { type: "audio.add", audio: { ...clip, audioId: "a1", name: "极短脚步", startFrame: 140, durationSec: 0.15 } },
+    { type: "audio.add", audio: { ...clip, audioId: "sfx_broken", name: "极短脚步", startFrame: 140, durationSec: 0.15 } },
     { type: "audioCue.merge", cues: [
       { startFrame: 18, name: "金属招架撞击", request: "刀刃撞上铁盾" }, { startFrame: 42, name: "骑士·脚步 #2", request: "靴子踩石板" },
       { startFrame: 102, name: "地牢氛围循环", request: "滴水的地牢" }, { startFrame: 171, name: "末帧挥剑收招", request: "剑收回鞘里" },
@@ -105,6 +109,9 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   ]));
   await page.locator("button", { hasText: "导演台" }).first().click();
   await page.waitForSelector(".dr.sd .timeline");
+
+  // Only the clip whose sound is gone from the library says so.
+  await expect(page.locator(".dr.sd .clip.sfx.is-gone")).toHaveText("石板脚步");
 
   // Filled clips and unfilled cues pack without overlapping.
   const boxes = await page.locator(".dr.sd .tl-lane .clip.sfx").evaluateAll((els) =>
@@ -156,6 +163,16 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   await page.locator('.dr.sd .stage-head button[aria-label*="撤销"], .dr.sd .stage-head button[title*="撤销"]').first().click();
   await expect(page.locator(".dr.sd .clip.sfx.is-cue")).toHaveCount(4);
   await expect(page.locator(".dr.sd .clip.sfx:not(.is-cue)")).toHaveCount(2);
+
+  // However far the volume of a clip is pulled, one step takes it back.
+  await page.locator(".dr.sd .clip.sfx:not(.is-cue)", { hasText: "石板脚步" }).click();
+  const volume = page.locator(".dr.sd .insp").getByRole("slider", { name: /^音量/ });
+  await expect(volume).toHaveValue("0.9");
+  for (let i = 0; i < 4; i++) await volume.press("ArrowLeft");
+  await expect(volume).toHaveValue("0.7");
+  await page.waitForTimeout(500);
+  await page.locator('.dr.sd .stage-head button[aria-label*="撤销"], .dr.sd .stage-head button[title*="撤销"]').first().click();
+  await expect(volume).toHaveValue("0.9");
 });
 
 test("读不出的音效单独列出并能删除，其余音效照常显示", async ({ page }, info) => {

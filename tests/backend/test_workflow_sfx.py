@@ -118,7 +118,7 @@ def test_bad_input_is_refused_before_anything_starts(store, model):
     for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "soundClass": "impact"}), (False, {**good, "context": {"assetId": "a"}}),
                       (False, {**good, "takes": 9}), (False, {**good, "seed": -1}), (False, {**good, "category": "sfx"}),
                       (False, {**good, "design": PLATE}), (False, {**good, "design": PLATE, "name": "n", "category": "music"}),
-                      (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}),
+                      (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}), (False, {**good, "name": "n" * 49}),
                       (False, {**good, "attachments": [{"path": "gone.wav", "name": "gone.wav", "kind": "audio"}]}),
                       (True, good), (True, {**good, "context": {"assetId": ""}}), (True, {**good, "context": {"assetId": "a", "material": "wood"}})):
         with pytest.raises(Problem) as err:

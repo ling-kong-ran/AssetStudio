@@ -12,11 +12,11 @@ const MONO = "11px 'IBM Plex Mono', ui-monospace, monospace";
 
 export interface StageMark { t: number; label: string }
 
-function useElementSize<T extends HTMLElement>(fallback: { w: number; h: number }) {
-  const ref = useRef<T | null>(null);
+/** How large an element is, from when it is there. */
+export function useElementSize<T extends HTMLElement>(fallback: { w: number; h: number }) {
+  const [el, ref] = useState<T | null>(null);
   const [size, setSize] = useState(fallback);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const update = () => {
       const { width, height } = el.getBoundingClientRect();
@@ -26,7 +26,7 @@ function useElementSize<T extends HTMLElement>(fallback: { w: number; h: number 
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [el]);
   return [ref, size] as const;
 }
 
@@ -44,9 +44,9 @@ function prepare(canvas: HTMLCanvasElement, w: number, h: number) {
   return ctx;
 }
 
-/** Steps of a time ruler: a labelled line about every hundred pixels. */
-export function timeStep(seconds: number, width: number): number {
-  const wide = (seconds * 100) / Math.max(100, width);
+/** Steps of a time ruler: labelled lines that are at least `apart` pixels from each other. */
+export function timeStep(seconds: number, width: number, apart = 100): number {
+  const wide = (seconds * apart) / Math.max(100, width);
   return [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].find((step) => step >= wide) ?? 20;
 }
 

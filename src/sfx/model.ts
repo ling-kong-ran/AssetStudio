@@ -111,12 +111,15 @@ export function at(curve: Curve, u: number): number {
   return from + ((to - from) * (u - a)) / (b - a);
 }
 
-/** A name that is not taken: "wind", "wind 2", ... */
-export function freeName(name: string, taken: string[]): string {
-  if (!taken.includes(name)) return name;
-  let n = 2;
-  while (taken.includes(`${name} ${n}`)) n++;
-  return `${name} ${n}`;
+/** Characters of the name of a sound that is made here, whose takes get a number behind it, and of an entry of the library. */
+export const MADE_NAME = 48, ENTRY_NAME = 64;
+/** The first `most` characters, none of them torn in two as `slice` would tear an emoji. */
+export const shorten = (words: string, most: number) => Array.from(words).slice(0, most).join("");
+/** A name of at most `most` characters that is not taken: "wind", "wind 2", ... */
+export function freeName(name: string, taken: string[], most: number): string {
+  let free = shorten(name, most);
+  for (let n = 2; taken.includes(free); n++) free = `${shorten(name, most - `${n}`.length - 1)} ${n}`;
+  return free;
 }
 
 export type LayerTone = "motion" | "sfx" | "vfx" | "note";
