@@ -846,6 +846,12 @@ def _paginate(items: list[Any], limit: int | None = None, offset: int | None = N
     }
 
 
+def _left_out(listed: dict[str, Any]) -> dict[str, Any]:
+    """Says of a list of finished assets (presets/library.py `listing`) that entries are missing from it, if any are."""
+    count = listed["skipped"]
+    return {"skipped": count, "skippedReason": "Their catalogue entries are incomplete, so they are not listed."} if count else {}
+
+
 def _score_4view_against_ref(
     tiles_map: dict[str, str],
     ref_sheet_path: str | None,
@@ -1418,6 +1424,8 @@ def create_compact_mcp(
                 "AUTH_REQUIRED": "Sign in to an AssetStudio account and retry.",
                 "ONLINE_REQUIRED": "Paid content requires an active internet connection; reconnect and retry.",
                 "NOT_ENTITLED": "A paid item takes an active Commercial subscription and a one-time unlock with credits; check Plans & Credits.",
+                "CHARGED_PER_USE": "This paid item is charged for each use, which is not possible yet, so no account can open or export it. Do not retry; tell the user.",
+                "PRESET_WITHDRAWN": "This item is no longer offered and this account cannot open it. Signing in, a subscription or credits do not change that; tell the user.",
                 "OFFLINE_NOT_CACHED": "Connect to the internet to download this free preset.",
                 "LICENCE_EXPIRED": "Reconnect and sync the account licence in Settings.",
             }.get(exc.code or "", None if exc.code else "Verify asset IDs and required parameters.")
@@ -1566,8 +1574,8 @@ def create_compact_mcp(
             "- ui: format says how a document is written, create_project and edit make a screen, draw and measure show what it looks like and what is wrong, export writes it.\n"
             "- scene: compose builds a scene without the app window; deal_sounds places the sounds that its actors and effects ask for; the other actions work in the open window; export_bundle writes one project "
             "or bundle for Godot, Unity or Unreal.\n\n"
-            "Presets come from the account's catalogue. One that is refused with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED or "
-            "OFFLINE_NOT_CACHED stays closed: tell the user and do not try again.\n"
+            "Presets come from the account's catalogue. One that is refused with AUTH_REQUIRED, NOT_ENTITLED, CHARGED_PER_USE, PRESET_WITHDRAWN, "
+            "ONLINE_REQUIRED or OFFLINE_NOT_CACHED stays closed: tell the user and do not try again.\n"
         )
 
     def _read_skill_recorded(skill_name: str, chapter: str | None = None, *, job_hint: str | None = None, source_tool: str = "resource") -> tuple[str, str, str, str]:
@@ -2171,7 +2179,8 @@ def create_compact_mcp(
                 return _ok("model_3d", action, result, next_hint=guide if result["stage"] != "completed" else
                            "Engine readiness scores describe static bundle checks only. Run an actual import and verify pivots, materials and LODs in each target engine before claiming engine verification.")
             if action == "list_presets":
-                presets = library.rows("model")
+                listed = library.listing("model")
+                presets = listed["presets"]
                 if p.get("group"):
                     from .model_library import MODEL_GROUPS
                     if p["group"] not in MODEL_GROUPS:
@@ -2183,7 +2192,7 @@ def create_compact_mcp(
                          "tagLabels": (x.get("tagLabels") or [])[:5]}
                         for x in presets
                     ]
-                return _ok("model_3d", action, _paginate(presets, limit, offset))
+                return _ok("model_3d", action, {**_paginate(presets, limit, offset), **_left_out(listed)})
             if action == "component_views":
                 from .component_sheets import component_views, GUIDE
                 from . import agent_model_jobs as _amj
@@ -5452,12 +5461,14 @@ def create_compact_mcp(
         async def _run():
             p = dict(params or {})
             if action == "list_presets":
-                presets = library.rows("motion")
+                listed = library.listing("motion")
+                presets = listed["presets"]
                 if category:
                     if category not in MOTION_CATEGORIES:
                         raise Problem(422, f"category must be one of {', '.join(MOTION_CATEGORIES)}", code="UNKNOWN_CATEGORY")
                     presets = [x for x in presets if x["motionCategory"] == category]
-                return _ok("motion", action, _paginate([_summarize_motion_preset(x, detail) for x in presets], limit, offset))
+                return _ok("motion", action, {**_paginate([_summarize_motion_preset(x, detail) for x in presets], limit, offset),
+                                              **_left_out(listed)})
             if action == "generate_preset":
                 from . import motion_library
                 pid = _require_str(preset_id, "preset_id")
@@ -6035,7 +6046,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
         Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
-        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
+        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (spends credits, takes a subscription), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
         Skill: assetstudio-vfx."""
         from .vfx import api as effects
         from .vfx import design as designing
@@ -6054,16 +6065,16 @@ def create_compact_mcp(
                 # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, or what
                 # is missing: plan the subscription, credits the unlock, login), state (ready, download, locked, offline, or
                 # login when nobody is signed in) and price.
-                all_rows = await asyncio.to_thread(library.rows, "vfx")
+                listed = await asyncio.to_thread(library.listing, "vfx")
                 keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "access",
                         "state")
-                rows = [{k: r[k] for k in keys} for r in all_rows]
+                rows = [{k: r[k] for k in keys} for r in listed["presets"]]
                 if category:
                     rows = [r for r in rows if r["category"] == category]
                 if prompt:
                     q = prompt.strip().lower()
                     rows = [r for r in rows if q in r["name"].lower() or q in r["id"].lower() or any(q in t.lower() for t in r["tags"])]
-                return _ok("vfx", action, _paginate(rows, limit, offset))
+                return _ok("vfx", action, {**_paginate(rows, limit, offset), **_left_out(listed)})
             if action == "contract":
                 from .vfx.schema import contract
                 return _ok("vfx", action, {"contract": contract()})

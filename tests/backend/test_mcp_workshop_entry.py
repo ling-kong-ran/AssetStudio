@@ -296,7 +296,7 @@ def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch
     row = {"id": "workflow.glow", "domain": "vfx", "starts": "prompt", "steps": "vfx.standard", "version": 3, "name": "Glow",
            "description": "Glowing effects", "fits": "ok", "tier": "paid", "price": 30, "access": "granted", "state": "ready"}
     locked = {**row, "id": "workflow.smoke", "access": "plan", "state": "locked"}
-    by_use = {**row, "id": "workflow.rain", "access": "per_use", "state": "locked"}
+    by_use = {**row, "id": "workflow.rain", "access": "per_use", "state": "login", "fits": "client_outdated"}  # signing in or updating would not help
     late = {**row, "id": "workflow.ice", "fits": "client_outdated"}
     byclick = {**row, "id": "workflow.click", "starts": "action"}
     monkeypatch.setattr(library, "listing", lambda family, refresh=False: {"presets": [row, locked, by_use, late, byclick], "skipped": 0})

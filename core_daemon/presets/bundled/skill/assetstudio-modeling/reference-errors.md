@@ -19,6 +19,12 @@ This cloud preset or feature requires a signed-in AssetStudio account. Stop retr
 ## NOT_ENTITLED
 The current account does not have access to this paid cloud preset or paid VFX drop. A paid item takes an active Commercial subscription, a connection, and a one-time unlock with credits, which is possible only while subscribed. An unlock stays on the account: after a lapse it works again with the next subscription, without paying again. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
 
+## CHARGED_PER_USE
+This paid item is charged for each time it is used, and that is not possible yet. Until it is, no account can unlock, open or export it, with or without a subscription. Do not retry. Tell the user that it cannot be used yet.
+
+## PRESET_WITHDRAWN
+This item is no longer offered and this account cannot open it. Signing in, a subscription or credits do not change that. Do not retry. Tell the user which item is missing. What to use in its place is their choice, not yours.
+
 ## ONLINE_REQUIRED
 Paid cloud presets and assets derived from them require an active online connection to verify entitlement and obtain a short-lived in-memory grant. They never work offline, even if encrypted cache exists locally. Do not retry in a loop. Tell the user paid content requires network access and continue once the connection is back.
 

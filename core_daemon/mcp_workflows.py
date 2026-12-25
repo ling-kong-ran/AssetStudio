@@ -160,11 +160,11 @@ def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[st
     if row["fits"] != "ok":
         gaps.append({"needs": "update", "detail": "This workflow needs a newer AssetStudio." if row["fits"] == "client_outdated"
                      else "This workflow has not been updated for this version of AssetStudio yet."})
-    if row["access"] == "per_use":
-        gaps.append({"needs": "access", "detail": "A paid workflow is charged for by use, and nothing can charge for a use yet."})
-    elif row["access"] != "granted" or row["state"] not in ("ready", "download", "downloading"):
+    if row["access"] != "granted" or row["state"] not in ("ready", "download", "downloading"):
         gaps.append({"needs": "access", "detail": f"This account cannot use the paid workflow now ({row['state']}); the person "
                                                   "signs in, unlocks or renews it in the app."})
+    if row["access"] == "per_use":  # whatever else is missing, dealing with it would not help
+        gaps = [{"needs": "access", "detail": "This paid workflow is charged for each use, which is not possible yet, so nobody can run it."}]
     return {"id": row["id"], "name": row["name"], "summary": row["description"], "version": row["version"], "default": False,
             "takesTarget": False,
             "paid": {key: row[key] for key in PAID_FIELDS}, "ready": not gaps, "missing": gaps,
