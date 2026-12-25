@@ -55,7 +55,6 @@ export default function HistoryDrawer({
             placeholder={t("输入分支名（如：冰霜变体 / 爆发加速版）")}
             value={branchName}
             onChange={(e) => setBranchName(e.target.value)}
-            maxLength={60}
           />
           <button type="submit" className="primary" disabled={!branchName.trim()}>
             <GitBranch size={14} /> {t("创建分支")}

@@ -9,11 +9,11 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
   const run = wf.run!;
   const failed = run.status === "failed";
   const cancelled = run.status === "cancelled";
-  const title = failed ? t("没有做完，出了问题") : cancelled ? t("已停止，进度都在") : t("上次运行中断了，进度都在");
+  const title = run.stopping ? t("正在停止…") : failed ? t("没有做完，出了问题") : cancelled ? t("已停止，进度都在") : t("上次运行中断了，进度都在");
   const stuck = run.children.filter((c) => run.status === "interrupted" ? c.status === "interrupted" : c.status !== "completed");
   const shown = stuck.slice(0, 4);
   return (
-    <GateBar tone={failed ? "bad" : undefined} mark={failed ? <CircleAlert className="i bad" /> : undefined} title={title}
+    <GateBar tone={failed ? "bad" : undefined} mark={run.stopping ? <span className="spinner sm is-spinning" aria-hidden="true" /> : failed ? <CircleAlert className="i bad" /> : undefined} title={title}
       sub={<>
         {run.error ? <span className="wf-raw-msg wf-list-line">{run.error}</span> : null}
         {shown.length > 0

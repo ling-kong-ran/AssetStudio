@@ -1,4 +1,6 @@
-"""Static check of the Blender Python an agent writes, run before Blender sees it.
+"""Static checks of Python that is not ours: what an agent writes for Blender, and the scripts of a workflow package.
+
+**What an agent writes** is checked before Blender sees it.
 
 The modelling tools execute agent-written Python inside Blender with the user's privileges. This check
 parses the program with `ast` and rejects what a modelling script has no use for: imports outside a short
@@ -8,11 +10,15 @@ operators and the numpy functions that write files.
 
 It stops mistakes and plain attempts. It is NOT a security boundary: Python is too dynamic for a static
 check to be complete (see docs/AGENT_SCRIPT_CHECK.md for the bypasses considered and what each check does).
+
+**A script of a workflow package** (`read_source`) is written by us and signed with the package. It may do much more, and the check is
+made when the package is read: which modules it imports, whether it runs texts as programs, whether it has the function that is called.
 """
 from __future__ import annotations
 
 import ast
 import re
+from dataclasses import dataclass
 
 from .store import Problem
 
@@ -236,3 +242,54 @@ def check_blender_script(code: str) -> None:
         f"The script was not run: {shown}{more}. {ALLOWED_RULE}",
         code=CODE,
     )
+
+
+# ---------------------------------------------------------------- the scripts of workflow packages
+
+# Part of Python and harmless. What is in no list here is refused.
+FREE = frozenset("""
+__future__ abc array base64 binascii bisect bz2 calendar cmath codecs collections colorsys contextlib copy csv dataclasses datetime
+decimal difflib enum errno fractions functools gc glob graphlib gzip hashlib heapq html inspect io itertools json keyword logging lzma
+math numbers operator pathlib platform pprint queue random re reprlib secrets shutil stat statistics string struct sys tarfile tempfile
+textwrap threading time timeit tomllib traceback types typing unicodedata uuid warnings wave weakref xml zipfile zlib zoneinfo
+""".split())
+# Beside Python itself, by where the script runs.
+ALSO = {"python": frozenset({"numpy", "scipy", "PIL", "cv2", "soundfile"}),
+        "blender": frozenset({"numpy", "bpy", "bmesh", "mathutils", "bpy_extras"})}
+# Reach the network, start programs or load native code. A package names them in `modules`, and the page tells the person.
+GUARDED = frozenset("""
+asyncio ctypes concurrent ftplib http imaplib mmap multiprocessing os poplib pty selectors signal smtplib socket socketserver ssl
+subprocess urllib webbrowser xmlrpc
+""".split())
+EVALUATES = frozenset({"eval", "exec", "compile", "__import__"})
+ARGUMENTS = ("values", "files", "out")
+
+
+@dataclass(frozen=True)
+class Source:
+    """What the text of a script says of itself."""
+
+    imports: tuple[tuple[int, str], ...]  # line, first part of the module
+    evaluates: tuple[tuple[int, str], ...]
+    runs: bool  # has `def run(values, files, out)`
+
+
+def read_source(text: str) -> Source:
+    """Raises ValueError when it is no Python."""
+    try:
+        tree = ast.parse(text, feature_version=(3, 11))
+    except SyntaxError as exc:
+        raise ValueError(f"line {exc.lineno}: {exc.msg}") from None
+    except (RecursionError, MemoryError):
+        raise ValueError("nested too deeply") from None
+    imports, evaluates = [], []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports += [(node.lineno, name.name.split(".")[0]) for name in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            imports.append((node.lineno, "." * node.level + (node.module or "").split(".")[0]))
+        elif isinstance(node, ast.Name) and node.id in EVALUATES:
+            evaluates.append((node.lineno, node.id))
+    runs = any(isinstance(node, ast.FunctionDef) and node.name == "run" and tuple(a.arg for a in node.args.args) == ARGUMENTS
+               and not (node.args.posonlyargs or node.args.kwonlyargs or node.args.vararg or node.args.kwarg) for node in tree.body)
+    return Source(tuple(dict.fromkeys(imports)), tuple(evaluates), runs)

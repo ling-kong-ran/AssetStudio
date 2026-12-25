@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleDashed, LayoutGrid, Square } from "lucide-react";
+import { ChevronDown, ChevronUp, LayoutGrid } from "lucide-react";
 import { useT } from "../i18n";
+import PartActions, { PartMark, partState, StopButton, usePartSays } from "./PartActions";
 import { clock } from "./ui";
 import type { WorkflowController } from "./useWorkflow";
 import type { WorkflowEvent, WorkflowNode, WorkflowRunDetail } from "./types";
@@ -44,7 +45,7 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { if (open && body.current) body.current.scrollTop = body.current.scrollHeight; }, [open, lines.length]);
   const elapsed = Math.max(0, (running ? now : run.updatedAt) - run.createdAt);
-  const lane = (s: string) => s === "completed" ? "is-done" : s === "failed" ? "is-fail" : s === "waiting_human" ? "is-hold" : s === "queued" ? "is-wait" : "is-run";
+  const says = usePartSays();
   return (
     <div className="wf-feed" aria-label={t("运行进度")}>
       <div className="wf-feed-head">
@@ -54,7 +55,7 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
         <span className="num dim" data-clock>{clock(elapsed)}</span>
         <span className="trunc wf-last" role="status" aria-live="polite">{open ? "" : last}</span>
         {onShowProgress && <button type="button" className="ibtn" aria-label={t("看生成进度")} title={t("看生成进度")} onClick={onShowProgress}><LayoutGrid className="i" /></button>}
-        {running && <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy} onClick={() => void wf.cancel()}><Square className="i xs" />{t("停止")}</button>}
+        <StopButton wf={wf} />
         <button type="button" className="ibtn" aria-expanded={open} aria-label={open ? t("收起日志") : t("展开日志")} title={open ? t("收起日志") : t("展开日志")} onClick={() => setOpen((v) => !v)}>
           {open ? <ChevronDown className="i" /> : <ChevronUp className="i" />}
         </button>
@@ -64,12 +65,11 @@ export default function LiveFeed({ wf, onShowProgress }: { wf: WorkflowControlle
           <div className="wf-lanes">
             {run.children.length === 0 && <div className="wf-lane" style={{ display: "block" }}>{label || t("准备中")}</div>}
             {run.children.map((c) => (
-              <div key={c.id} className={"wf-lane " + lane(c.status)}>
-                {c.status === "completed" ? <CircleCheck className="i st" /> : c.status === "failed" ? <CircleAlert className="i st" />
-                  : c.status === "queued" ? <CircleDashed className="i st" /> : <span className="spinner sm is-spinning" aria-hidden="true" />}
-                <span className="wf-lname trunc">{c.title}</span>
-                <span className="wf-lmsg trunc">{c.error ?? c.currentLabel ?? ""}</span>
-                <span className="num" /><span />
+              <div key={c.id} className={"wf-lane is-" + partState(c)}>
+                <PartMark part={c} />
+                <span className="wf-lname trunc" title={c.title}>{c.title}</span>
+                <span className="wf-lmsg trunc" title={says(c)}>{says(c)}</span>
+                <PartActions wf={wf} part={c} />
               </div>
             ))}
           </div>

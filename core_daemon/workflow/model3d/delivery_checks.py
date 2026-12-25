@@ -135,7 +135,7 @@ def mounts(ctx, paths, manifest):
     for level, path in enumerate(paths):
         ctx.check_cancelled()
         with mesh_clearance.inspection():
-            result = component_parallel_assembly.check_assembly_interfaces(path, manifest, owners, authoring=True)
+            result = component_parallel_assembly.check_assembly_interfaces(path, manifest, owners)
         errors = [r["mismatch"] for r in result.get("sendBacks") or []]
         if not result["ok"] and not errors:
             errors = ["Incomplete interface or motion check"]
@@ -210,4 +210,4 @@ def collision(ctx, model, colliders):
 
 
 def joints(ctx, model, specs):
-    return measured(ctx, "joints", [model], specs, lambda: stage_quality.check_joints(model, specs, authoring=True))
+    return measured(ctx, "joints", [model], specs, lambda: stage_quality.check_joints(model, specs))

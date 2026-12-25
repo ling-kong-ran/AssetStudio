@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
+from .. import uploads
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem, Store
@@ -48,8 +49,8 @@ def create_router(store: Store) -> APIRouter:
     @router.post("/pictures")
     async def add_picture(request: Request):
         """The body is the picture itself."""
-        pictures.fits(int(request.headers.get("content-length") or 0))  # before all of it is read; `keep` counts what came
-        return await run_in_threadpool(pictures.keep, store, await request.body())
+        async with uploads.staged(request, store) as path:
+            return await run_in_threadpool(lambda: pictures.keep(store, path.read_bytes()))
 
     @router.get("/pictures/{name}")
     def picture(name: str):

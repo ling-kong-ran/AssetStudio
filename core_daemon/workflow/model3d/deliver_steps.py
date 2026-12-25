@@ -43,9 +43,10 @@ from ... import (
     material_process,
     publish as publish_mod,
     stage_quality,
+    storage,
 )
 from ...i18n import tr
-from ...motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
+from ...motion_edit import _get_buffer_bytes, _load_glb, _read_accessor, _save_glb
 from ...store import Problem, ProductionError, file_digest
 from . import fbx_artifact
 from .plan import asset_type_of
@@ -596,7 +597,7 @@ def _filter_glb_nodes(src_path: Path, dst_path: Path, drop_names: set[str]) -> l
     gltf["scenes"][scene_idx]["nodes"] = [node_remap[r] for r in roots if r in node_remap]
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
-    dst_path.write_bytes(_dump_glb(out))
+    _save_glb(out, dst_path)
     return sorted(dropped_names)
 
 
@@ -741,7 +742,7 @@ def _run_blender_high_to_low_bake(
         cwd=work_dir,
         what=tr("高低模烘焙"),
         writes=[out_glb, meta_path],
-        timeout=timeout,
+        timeout=blender.time_for(high_path, low_path, base=timeout),
         store=store,
     )
     report = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -938,7 +939,7 @@ def _run_export_roundtrip_probe(
             cwd=scratch,
             what=tr("导出往返"),
             writes=[out_json],
-            timeout=timeout,
+            timeout=blender.time_for(glb_path, base=timeout),
             store=store,
         )
         data = json.loads(out_json.read_text(encoding="utf-8"))
@@ -1420,11 +1421,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
             parent_id = None
 
     def _do_import() -> dict[str, Any]:
-        from ...store import MAX_GLB_BYTES
         from .plan import asset_type_of
-        # A hand-edited assembly is no longer analytic, but it is still our own local build.
-        assembly = state.get("assembly") or {}
-        internal = bool(version or assembly.get("procedural") or assembly.get("local"))
         asset_type = asset_type_of(state)
         rec = store.import_path(
             master_copy,
@@ -1440,7 +1437,6 @@ def arc(state: Model3DState) -> dict[str, Any]:
             name=asset_name,
             category=_store_category(state),
             tags=["master", "v1", *(["character"] if asset_type == "organic_character" else [])],
-            **({"_authoring":True} if internal and master_copy.stat().st_size > MAX_GLB_BYTES else {}),
         )
         return {
             "assetId": rec["id"],
@@ -1699,7 +1695,7 @@ def _plan_retopo_params(
                     preserve_sharp = False
             adjustments.append(f"clean_flow_for_{'_'.join(sorted(checks))}")
 
-    target_quads = min(150000, max(deliver._QUAD_RETOPO_MIN_FACES, int(round(target_tris / 2.0))))
+    target_quads = max(deliver._QUAD_RETOPO_MIN_FACES, int(round(target_tris / 2.0)))
     return target_quads, preserve_sharp, optimize_topology, adjustments
 
 
@@ -1776,7 +1772,7 @@ def retopo(state: Model3DState) -> dict[str, Any]:
 
     # Each quad becomes two triangles in the delivered GLB. Do not
     # keep raising a failed target beyond the hard triangle budget.
-    ceiling = max(deliver._QUAD_RETOPO_MIN_FACES, min(150000, int(budget["maxTriangles"]) // 2))
+    ceiling = max(deliver._QUAD_RETOPO_MIN_FACES, int(budget["maxTriangles"]) // 2)
     tried_targets = set()
     for attempt in range(1, max_retries + 1):
         ctx.check_cancelled()
@@ -1800,7 +1796,7 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 cwd=out_dir,
                 what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                 writes=[cand_glb],
-                timeout=240.0,
+                timeout=blender.time_for(src_path, base=240),
                 store=ctx.store,
             )
             _verify_mesh_pair(reference, cand_glb)
@@ -1823,7 +1819,7 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 continue
             if cand_stats["quadRatio"] < budget["quadRatioMin"] or min(ious.values()) < min_iou:
                 attempts.append({**attempt_report, "error": tr("候选低模的四边面比例或多视角轮廓未达标")})
-                cur_quads = min(150000, int(round(cur_quads * bump)))
+                cur_quads = int(round(cur_quads * bump))
                 continue
             chosen_glb = cand_glb
             used_quads = cur_quads
@@ -1843,7 +1839,7 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 break
             if isinstance(exc, blender.Crashed):
                 attempts[-1]["crashed"] = True
-            cur_quads = min(150000, max(deliver._QUAD_RETOPO_MIN_FACES, int(round(cur_quads * bump))))
+            cur_quads = max(deliver._QUAD_RETOPO_MIN_FACES, int(round(cur_quads * bump)))
 
     if chosen_glb is None:
         errs = "；".join(
@@ -2332,20 +2328,6 @@ def qa(state: Model3DState) -> dict[str, Any]:
         return result
 
 
-def _internal_joint_mesh(state, path):
-    """Use the bounded authoring geometry reader only for internal assets.
-
-    Older rejected retries kept the original high model as a diagnostic
-    preview. Verify it against the archived recipe before joint inspection.
-    Imported assets still use the public sampling limit.
-    """
-    low = state.get("low") or {}
-    if low.get("method") == "analytic":
-        return True
-    master = state.get("master") or {}
-    return bool(low.get("rejected") and master.get("recipePath") and master_source.load_recipe(master, path))
-
-
 def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dict[str, Any]:
     """Run `rig_linter.diagnose_asset` handoff validation for explicit `organic_character` assets."""
     from ... import rig_linter
@@ -2630,9 +2612,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     # 7. Joints (only when joints are declared on this asset)
     if raw_joints:
         with check("joints"):
-            internal = _internal_joint_mesh(state, glb_path)
-            j_rep = (delivery_checks.joints(ctx,glb_path,raw_joints) if internal
-                     else stage_quality.check_joints(glb_path,raw_joints))
+            j_rep = delivery_checks.joints(ctx,glb_path,raw_joints)
             checks_summary["joints"] = {"status": "passed" if j_rep["passed"] else "failed", "report": j_rep}
             if not j_rep["passed"]:
                 for row in (j_rep.get("metrics") or {}).get("joints") or []:
@@ -2968,12 +2948,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
         valid_names = joints_mod.part_names(staged_lods[0])
         filtered_joints = {k: v for k, v in raw_joints.items() if k in valid_names}
         if filtered_joints:
-            declared = joints_mod.declare(filtered_joints, valid_names)
-            if _internal_joint_mesh(state, staged_lods[0]):
-                joint_report=delivery_checks.joints(ctx,staged_lods[0],filtered_joints)
-                j_block=joint_report["metrics"]["rawBlock"]
-            else:
-                j_block = joints_mod.check(staged_lods[0], declared)
+            j_block = delivery_checks.joints(ctx,staged_lods[0],filtered_joints)["metrics"]["rawBlock"]
             checked_joint_records = list(j_block.get("joints") or [])
             shipped_joints = joints_mod.package(checked_joint_records)
             joints_dst = model_dir / "joints.json"
@@ -3095,11 +3070,6 @@ def pack(state: Model3DState) -> dict[str, Any]:
     spec = delivery_spec(state)
 
     def _import_delivered() -> dict[str, Any]:
-        from ...store import MAX_GLB_BYTES
-        # The relaxed limit is confined to verified, local analytic builds.
-        trusted=((state.get("low") or {}).get("method")=="analytic"
-                 and (state.get("baked") or {}).get("sha256")==lod0_sha
-                 and staged_lods[0].stat().st_size>MAX_GLB_BYTES)
         rec = ctx.store.import_path(
             staged_lods[0],
             source="local",
@@ -3115,10 +3085,9 @@ def pack(state: Model3DState) -> dict[str, Any]:
                 "engines": engines,
                 "dir": str(out_dir),
             },
-            name=f"{safe_base}.glb",
+            name=f"{str(state.get('name') or 'Asset').strip().removesuffix('.glb') or 'Asset'}.glb",
             category=_store_category(state),
             tags=["deliver", *engines, *(["character"] if str(state.get("assetType") or "") == "organic_character" else [])],
-            **({"_authoring":True} if trusted else {}),
         )
         return {"assetId": rec["id"], "sha256": rec["sha256"]}
 
@@ -3238,11 +3207,8 @@ def _infer_engine_from_project(project_path: Path) -> str | None:
     return None
 
 
-MAX_PROJECT_COPY_BYTES = 2 * 1024**3
-
-
-def _project_copy_bytes(user_project: Path, limit: int = MAX_PROJECT_COPY_BYTES) -> int:
-    """Bytes the throw-away copy would take; stops counting once past `limit`."""
+def _project_copy_bytes(user_project: Path) -> int:
+    """Bytes the throw-away copy would take."""
     root = user_project.parent if user_project.is_file() else user_project
     total = 0
     for folder, dirs, files in os.walk(root):
@@ -3252,8 +3218,6 @@ def _project_copy_bytes(user_project: Path, limit: int = MAX_PROJECT_COPY_BYTES)
                 total += (Path(folder) / name).lstat().st_size
             except OSError:
                 continue
-            if total > limit:
-                return total
     return total
 
 
@@ -3370,8 +3334,11 @@ def engine(state: Model3DState) -> dict[str, Any]:
     if not asset_id:
         return undone(tr("缺少已打包的 LOD0 资产"))
 
-    if _project_copy_bytes(user_project) > MAX_PROJECT_COPY_BYTES:
-        return undone(tr("目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查", size=MAX_PROJECT_COPY_BYTES // 1024**3))
+    try:
+        # Twice its size: the editor writes its own form of everything it imports next to the copy.
+        storage.need_room(ctx.store.stage, 2 * _project_copy_bytes(user_project))
+    except Problem as exc:
+        return undone(tr("没有在工程的副本里验证导入，请在引擎中手动导入检查：{reason}", reason=str(exc)))
 
     out_dir = ctx.new_dir()
     results: dict[str, dict[str, Any]] = {

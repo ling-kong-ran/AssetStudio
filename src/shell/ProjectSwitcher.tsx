@@ -192,7 +192,6 @@ export default function ProjectSwitcher({
                 type="text"
                 className="input fill"
                 data-testid="project-inline-input"
-                maxLength={100}
                 disabled={submitting}
                 value={newName}
                 placeholder={t("输入项目名称，按 Enter 创建")}

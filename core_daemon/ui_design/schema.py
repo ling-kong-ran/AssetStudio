@@ -15,7 +15,7 @@ from .tree import children_of, cycle, expand, walk
 
 VERSION = 2
 DATA = Path(__file__).with_name("data")
-LARGEST = 8192
+LARGEST = 8192  # px; the widest screens have 7680
 COLOR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CODE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -60,8 +60,9 @@ def corners(help, **k):
     return ref("corners", "amount | [top left, top right, bottom right, bottom left]", help, min=0, max=LARGEST, unit="px", **k)
 
 
-def string(most, help, **k):
-    return ref("string", f"text up to {most} characters, may be empty", help, most=most, **k)
+def string(help, **k):
+    """`long`: may run over several lines, so a form gives it room."""
+    return ref("string", "text, may be empty", help, **k)
 
 
 def table(said, of, help, names=ID, **k):
@@ -85,7 +86,7 @@ PLACE = dict(
 )
 COMMON = dict(
     id=ref("id", "letters, digits, _ or -", "unique in its artboard or component"),
-    name=string(80, "what people call it in the list of layers", optional=True),
+    name=string("what people call it in the list of layers", optional=True),
     code=ref("code", "identifier", "name under which the game's code finds it", optional=True),
     width=size("fill takes the free space of the parent, hug is as large as the content"),
     height=size("the same from top to bottom"),
@@ -125,7 +126,7 @@ TRACK = group(dict(size=amount(0, 1000, "how thick; the whole inside of the cont
 TOWARD = choice(("right", "left", "up", "down"), "direction in which the value grows, right when left out", optional=True)
 RANGE = vector(-1e6, 1e6, 2, "[value at the beginning, value at the end]", rising=True)
 VALUE = number(-1e6, 1e6, "the one shown here")
-WORDS = string(4000, "as in the language the document is written in; \\n begins a new line")
+WORDS = string("as in the language the document is written in; \\n begins a new line", long=True)
 TEXT_KEY = ref("key", "name in `texts`", "left out the text is the same in every language", optional=True)
 STYLE = ref("style", "name in `textStyles`", "")
 
@@ -144,7 +145,7 @@ TYPES = dict(
     ),
     image=dict(
         asset=ref("picture", "id of a picture of the document", "never invent one: leave it out while there is no picture", optional=True),
-        shows=string(300, "what is to be seen on it. Needed while there is no picture", optional=True),
+        shows=string("what is to be seen on it. Needed while there is no picture", optional=True),
         fit=choice(("cover", "contain", "stretch", "slice"), "slice keeps the edges of the picture as they are and stretches what lies between, for frames"),
         slice=sides(4096, "only slice: how much of the picture belongs to each edge, in pixels of the picture", optional=True),
         tint=tone("multiplied with the picture", optional=True),
@@ -196,7 +197,7 @@ ROLES = dict(
                 bar=group(PART, "the part of the track up to the value", optional=True),
                 thumb=group(dict(width=amount(1, 1000, ""), height=amount(1, 1000, ""), **PART, shadow=PAINT["shadow"]), "what is dragged. It stays inside the control")),
     progress=dict(range=RANGE, value=VALUE, toward=TOWARD, track=TRACK, bar=group(PART, "the part of the track up to the value")),
-    input=dict(style=STYLE, placeholder=string(400, "shown while it is empty", optional=True), key=TEXT_KEY,
+    input=dict(style=STYLE, placeholder=string("shown while it is empty", optional=True, long=True), key=TEXT_KEY,
                placeholderColor=tone("the ink when left out", optional=True), most=integer(1, 10000, "characters a person may type", optional=True)),
 )
 STATES = dict(
@@ -219,10 +220,10 @@ TEXT_STYLE = dict(
     upper=flag("capital letters", optional=True),
 )
 ARTBOARD = dict(
-    id=COMMON["id"], name=string(80, ""),
+    id=COMMON["id"], name=string(""),
     x=number(-1e6, 1e6, "place on the canvas, not in the game", "px"), y=number(-1e6, 1e6, "", "px"),
     width=number(16, LARGEST, "", "px"), height=number(16, LARGEST, "", "px"),
-    also=ref("sizes", "list of 1..12 [width, height]", "other shapes of the screen on which it has to work as well, in the same px. A game scales the whole to the real screen, so a larger or smaller screen of the same proportions is no other one", optional=True),
+    also=ref("sizes", "list of 1 or more [width, height]", "other shapes of the screen on which it has to work as well, in the same px. A game scales the whole to the real screen, so a larger or smaller screen of the same proportions is no other one", optional=True),
     safe=vector(0, 4000, 4, "[left, top, right, bottom]: edges a screen may hide. Nothing is moved, controls and texts there are reported", "px", optional=True),
     target=number(1, 1000, "shortest side at which a person can hit a control on this screen, in its own px: about 24 on a 1920 wide screen with a mouse, "
                   "9 mm of the glass for a finger", "px", optional=True),
@@ -230,11 +231,11 @@ ARTBOARD = dict(
     backdrop=ref("backdrop", 'color | gradient | {type: "picture", asset}', "what lies behind the interface in pictures of it. It is not part of the interface", optional=True),
     root=ref("root", "a box", "the box that holds the screen, its width and height are fill"),
 )
-COMPONENT = dict(id=COMMON["id"], name=string(80, ""), root=ref("root", "a node", "any type, with a width and height of its own and without `place` and `share`"))
+COMPONENT = dict(id=COMMON["id"], name=string(""), root=ref("root", "a node", "any type, with a width and height of its own and without `place` and `share`"))
 DOCUMENT = dict(
     version=ref("version", str(VERSION), ""),
-    name=string(120, "of the project"),
-    gameTag=string(80, "name of the game", optional=True),
+    name=string("of the project"),
+    gameTag=string("name of the game", optional=True),
     colors=table('{name: "#RRGGBB" or "#RRGGBBAA"}', ref("hex", "", ""), 'used as "$name"', optional=True),
     numbers=table("{name: number}", number(-LARGEST, LARGEST, ""), 'spacing, radii, sizes; used as "$name"', optional=True),
     fonts=table("{name: {file}}", group(dict(file=ref("face", "id of a font file of the document", "")), ""), "only files a person added: never invent one", optional=True),
@@ -350,8 +351,8 @@ def _limits(value, spec, path, ctx):
 
 
 def _sizes(value, spec, path, ctx):
-    if not isinstance(value, list) or not 1 <= len(value) <= 12:
-        fail(path, "需要 1 到 12 个 [宽, 高]")
+    if not isinstance(value, list) or not value:
+        fail(path, "需要至少一个 [宽, 高]")
     for i, item in enumerate(value):
         check(item, vector(16, LARGEST, 2, ""), f"{path}[{i}]", ctx)
 
@@ -371,8 +372,8 @@ def _file(ends, words):
 
 
 def _string(value, spec, path, ctx):
-    if not isinstance(value, str) or len(value) > spec["most"]:
-        fail(path, f"需要文字，最多 {spec['most']} 个字符")
+    if not isinstance(value, str):
+        fail(path, "需要文字")
     if any("\ud800" <= letter <= "\udfff" for letter in value):
         fail(path, "里面有半个字符，可能是一个表情被截断了")
 
@@ -595,7 +596,7 @@ def _root(value, spec, path, ctx):
 
 def _several_of(what):
     def one(value, spec, path, ctx):
-        if not isinstance(value, list) or len(value) > 500 or any(not isinstance(item, dict) for item in value):
+        if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
             fail(path, f"需要 {what} 的列表")
         if what == "artboard" and not value:
             fail(path, tr("至少要有一个画板"))

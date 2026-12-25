@@ -9,11 +9,11 @@ A change is saved as a new version of the model; the one before stays. Keep ever
 | `operation` | `params` | What it does |
 |---|---|---|
 | `normalize` | `height` | Scales the model to that height in metres and puts it on the ground. |
-| `decimate` | `targetTriangles` or `ratio`, `preserveUv`, `sharpAngle` | Removes triangles. `bakeMaps` puts the lost relief into textures of `bakeResolution`. |
+| `decimate` | `targetTriangles` or `ratio`, `preserveUv`, `sharpAngle` | Removes triangles. `bakeMaps` puts the lost relief into textures of `bakeResolution` (512 to 4096). |
 | `quad_retopo` | `targetFaces`, `symmetry`, `preserveSharp`, `faceRetopo`, `transferWeights`, `bakeMaps`, `bakeResolution` | New even quads over the same shape. `transferWeights` keeps the skinning, `faceRetopo` gives a human face its loops. |
 | `smooth` | `mode`, `levels`, `sharpAngle` | `mode` `geometry` moves the surface `levels` times, `shading` only the light on it. |
 | `shade_smooth` | `sharpAngle` | Shades smooth; edges above `sharpAngle` degrees stay hard. |
-| `subdivide` | `levels` | Divides every face, once or twice. |
+| `subdivide` | `levels` | Divides every face, `levels` times. The first time six triangles come from each, every further time four times as many. |
 | `merge_vertices` | `distance` | Joins vertices closer than that many metres. |
 | `recalc_normals` | none | Turns faces that point inwards. |
 | `smart_uv` | `angle`, `margin`, `sharpAngle`, `seamsFromSharp`, `averageScale` | Unwraps again. The textures of the model no longer fit afterwards. |

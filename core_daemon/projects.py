@@ -149,11 +149,11 @@ def _normalize_settings(raw: Any, existing: dict[str, str] | None = None) -> dic
             raw = {}
     if isinstance(raw, dict):
         if "brief" in raw and raw["brief"] is not None:
-            base["brief"] = str(raw["brief"]).strip()[:2000]
+            base["brief"] = str(raw["brief"]).strip()
         if "targetEngine" in raw and raw["targetEngine"] is not None:
-            base["targetEngine"] = str(raw["targetEngine"]).strip()[:64]
+            base["targetEngine"] = str(raw["targetEngine"]).strip()
         if "platform" in raw and raw["platform"] is not None:
-            base["platform"] = str(raw["platform"]).strip()[:64]
+            base["platform"] = str(raw["platform"]).strip()
     return base
 
 
@@ -545,7 +545,7 @@ def create_project(
     settings: dict[str, Any] | None = None,
     activate: bool = False,
 ) -> dict[str, Any]:
-    clean = (name or "").strip()[:100]
+    clean = (name or "").strip()
     if not clean:
         raise Problem(422, tr("项目名称不能为空"))
     norm_settings = _normalize_settings(settings)
@@ -576,7 +576,7 @@ def update_project(
             raise Problem(404, tr("找不到指定的项目"))
         new_name = row["name"]
         if name is not None:
-            cleaned = str(name).strip()[:100]
+            cleaned = str(name).strip()
             if not cleaned:
                 raise Problem(422, tr("项目名称不能为空"))
             new_name = cleaned

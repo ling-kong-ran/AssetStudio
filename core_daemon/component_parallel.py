@@ -206,7 +206,7 @@ def _append_timeline(
             "finishedAt": round(finished_at, 3) if finished_at is not None else None,
             "durationSec": round(finished_at - started_at, 2) if finished_at is not None else None,
             "ok": ok,
-            "note": str(note)[:240] if note else None,
+            "note": str(note) if note else None,
         })
         row["timeline"] = tl[-40:]
         save_parallel_state(job_dir, run_state)

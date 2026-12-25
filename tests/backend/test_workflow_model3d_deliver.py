@@ -761,14 +761,14 @@ def test_without_a_project_or_a_good_model_no_import_was_asked_for(ctx, engine_r
     pytest.param("unity", None, {"projectPath": "gone"}, "工程路径不存在", id="no-such-project"),
     pytest.param("unity", None, {"package": {}}, "缺少已打包的 LOD0 资产", id="no-package"),
     pytest.param("godot", None, {}, "godot editor not found", id="no-editor"),
-    pytest.param("unity", None, {"limit": -1}, "请在引擎中手动导入检查", id="project-too-large-to-copy"),
+    pytest.param("unity", None, {"free": -1}, "磁盘空间不足", id="no-room-for-the-copy"),
 ])
 def test_an_import_check_that_was_configured_and_not_done_is_an_open_doubt(ctx, engine_run, tmp_path, monkeypatch, engine, targets, state, told):
     state = dict(state)
     if state.get("projectPath"):
         state["projectPath"] = str(tmp_path / state["projectPath"])
-    if state.pop("limit", None):
-        monkeypatch.setattr(ds, "MAX_PROJECT_COPY_BYTES", -1)
+    if free := state.pop("free", None):
+        monkeypatch.setattr(ds.storage.shutil, "disk_usage", lambda folder: SimpleNamespace(free=free))
     without(monkeypatch, "godot")
     result = engine_run(engine, never, targets, **state)
     assert result["verified"] is False and told in result["reason"]
@@ -819,7 +819,7 @@ def test_an_imported_model_goes_through_every_delivery_step(tmp_path, monkeypatc
                  "name": "Crate", "budget": budget()}
         run_id = runtime.start("model_3d.standard", state, policy={"mode": "auto"})["run_id"]
         run = finish(runtime, run_id, timeout=120)
-        final = runtime._graph({"workflow_id": "model_3d.standard", "graph": "main"}).get_state(runtime._config(run_id)).values
+        final = runtime._graph(runtime.records.run(run_id)).get_state(runtime._config(run_id)).values
         assert runtime.records.doubts(run_id) == []
     finally:
         runtime.close()

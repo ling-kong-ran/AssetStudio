@@ -91,7 +91,7 @@ def upgraded(store: Store, old: dict[str, Any]) -> Upgraded:
     """Sizes and places come from the models themselves. What cannot be read is left out, counted and said."""
     out, lost = Upgraded(blank()), Counter()
     scene, notes = out.scene, out.notes
-    scene["name"] = str(old.get("name") or "").strip()[:80] or tr("未命名场景")
+    scene["name"] = str(old.get("name") or "").strip() or tr("未命名场景")
     scene["fps"] = round(min(240, max(1, _finite(old.get("fps"), FPS))))
     scene["frames"] = round(min(LONGEST, max(1, _finite(old.get("durationFrames"), FRAMES))))
     taken: set[str] = set()

@@ -28,7 +28,7 @@ import {
 import { openContextMenu } from "./ContextMenu";
 import type { CommandResult, ItemPatch, WorkspaceCommand } from "./commandBus";
 import { tcName, useT } from "./i18n";
-import { FPS, LAST_FRAME } from "./sceneLimits";
+import { FPS } from "./sceneLimits";
 import type { SceneItem } from "./types";
 import type { FrameNote } from "./useFrameNotes";
 import { layerSpan, markerFrame, phaseStart, previewLength, type VfxGraph, type VfxLayer } from "./vfx";
@@ -69,27 +69,21 @@ interface Props {
   notesOpen: boolean;
   onToggleNotes: () => void;
   onSelectNote: (note: FrameNote) => void;
+  lastFrame: number;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, Math.round(value)));
-const clampFrame = (value: number) => clamp(value, 0, LAST_FRAME);
-const at = (frame: number) => (frame / LAST_FRAME) * 100 + "%";
 const F3 = (frame: number) => String(frame).padStart(3, "0");
 
-function clientXToFrame(clientX: number, rect: DOMRect): number {
-  if (rect.width <= 0) return 0;
-  return clampFrame(((clientX - rect.left) / rect.width) * LAST_FRAME);
-}
-
 /** Follows the pointer from a press to its release; `move` gets the way in frames. */
-function track(e: ReactPointerEvent, lane: Element | null | undefined, move: (frames: number) => void, end: (moved: boolean) => void) {
+function track(e: ReactPointerEvent, last: number, lane: Element | null | undefined, move: (frames: number) => void, end: (moved: boolean) => void) {
   const width = lane?.getBoundingClientRect().width || 1;
   const from = e.clientX;
   let moved = false;
   const onMove = (ev: PointerEvent) => {
     if (!moved && Math.abs(ev.clientX - from) <= 4) return;
     moved = true;
-    move(Math.round(((ev.clientX - from) / width) * LAST_FRAME));
+    move(Math.round(((ev.clientX - from) / width) * last));
   };
   const onUp = () => {
     window.removeEventListener("pointermove", onMove);
@@ -105,9 +99,15 @@ function track(e: ReactPointerEvent, lane: Element | null | undefined, move: (fr
 export default function Timeline({
   items, selectedId, activeLayerId, soloLayerId, frame, playing, loop, seek, togglePlay, toggleLoop, select, toggleVisible,
   onDispatchCommand, onSelectLayer, onSoloLayer, onSetLayer, onArrangeCompare, onStackCenter, onBeginEdit, onUpdatePreview,
-  onCommitEdit, onNotify, notes, notesOpen, onToggleNotes, onSelectNote,
+  onCommitEdit, onNotify, notes, notesOpen, onToggleNotes, onSelectNote, lastFrame,
 }: Props) {
   const t = useT();
+  // While an effect is dragged the scale stays, or its bar would run away from the pointer.
+  const [held, setHeld] = useState<number | null>(null);
+  const last = held ?? lastFrame;
+  const clampFrame = (value: number) => clamp(value, 0, last);
+  const at = (value: number) => Math.min(1, value / last) * 100 + "%";
+  const clientXToFrame = (clientX: number, rect: DOMRect) => (rect.width <= 0 ? 0 : clampFrame(((clientX - rect.left) / rect.width) * last));
   // The layers of the selected effect are open; any row can be opened and closed by hand.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
@@ -151,14 +151,18 @@ export default function Timeline({
     e.stopPropagation();
     let start = item.startFrame;
     let begun = false;
-    track(e, e.currentTarget.parentElement, (frames) => {
-      if (!begun) onBeginEdit(item.id);
+    track(e, last, e.currentTarget.parentElement, (frames) => {
+      if (!begun) {
+        onBeginEdit(item.id);
+        setHeld(last);
+      }
       begun = true;
       start = clampFrame(item.startFrame + frames);
       setSliding({ id: item.id, start });
       onUpdatePreview(item.id, { startFrame: start });
     }, (moved) => {
       setSliding(null);
+      setHeld(null);
       if (!moved) return;
       onCommitEdit();
       onNotify(t("已调整起始帧至 F{frame}", { frame: F3(start) }));
@@ -176,9 +180,9 @@ export default function Timeline({
     // First frame of the layer in its phase; it has to lie inside the phase.
     const begin = layerSpan(graph.design, layer).start - phaseStart(graph.design, layer.phase);
     let next = { start: layer.start, length: layer.length };
-    track(e, e.currentTarget.closest(".sub-track-area"), (frames) => {
+    track(e, last, e.currentTarget.closest(".sub-track-area"), (frames) => {
       next = resize
-        ? { start: layer.start, length: clamp(layer.length + frames, 1, 600) }
+        ? { start: layer.start, length: clamp(layer.length + frames, 1, Infinity) }
         : { start: layer.start + clamp(begin + frames, 0, phase.frames - 1) - begin, length: layer.length };
       setTiming({ itemId: item.id, layerId: layer.id, ...next });
     }, () => {
@@ -281,7 +285,7 @@ export default function Timeline({
           <button
             title={t("跳到结尾")}
             aria-label={t("跳到结尾")}
-            onClick={() => seek(LAST_FRAME)}
+            onClick={() => seek(last)}
           >
             <ChevronLast />
           </button>
@@ -372,24 +376,24 @@ export default function Timeline({
                   onClick: () => seek(0),
                 },
                 {
-                  label: t("跳到结尾 (F{frame})", { frame: String(LAST_FRAME) }),
+                  label: t("跳到结尾 (F{frame})", { frame: String(last) }),
                   icon: <ChevronLast size={13} />,
-                  onClick: () => seek(LAST_FRAME),
+                  onClick: () => seek(last),
                 },
               ]);
             }}
           >
             <div className="ruler-ticks" aria-hidden="true" />
             <div className="ruler-labels">
-              {["0s", "1s", "2s", "3s", "4s", "5s"].map((second) => (
-                <span key={second}>{second}</span>
+              {[0, 1, 2, 3, 4, 5].map((part) => (
+                <span key={part}>{(part * (last + 1)) / 6 / FPS}s</span>
               ))}
             </div>
             <input
               type="range"
               aria-label={t("时间游标")}
               min="0"
-              max={LAST_FRAME}
+              max={last}
               value={frame}
               onChange={(e) => seek(Number(e.target.value))}
             />
@@ -437,7 +441,7 @@ export default function Timeline({
           const name = tcName(item.name);
           const start = sliding?.id === item.id ? sliding.start : item.startFrame;
           const length = graph ? previewLength(graph.design) : 0;
-          const end = Math.min(LAST_FRAME, start + length);
+          const end = Math.min(last, start + length);
           return (
             <Fragment key={item.id}>
               <div
@@ -547,16 +551,13 @@ export default function Timeline({
                       </span>
                     )}
                     {start > 0 && <span className="clip-start-tag">F{F3(start)}</span>}
-                    {start + length > LAST_FRAME + 1 && (
-                      <span className="clip-start-tag" title={t("这个特效比时间轴长，这里只到第 {frame} 帧；重播可以看完整", { frame: String(LAST_FRAME) })}>→</span>
-                    )}
                   </button>
                   {sliding?.id === item.id && (
                     <div className="drag-frame-pill" style={{ left: at(start) }}>{t("起始 F{frame}", { frame: F3(start) })}</div>
                   )}
                   {graph && Object.keys(graph.design.markers).map((id) => {
                     const when = start + markerFrame(graph.design, id);
-                    return when > LAST_FRAME ? null : (
+                    return (
                       <button key={id} type="button" className="clip-marker" style={{ left: at(when) }}
                         title={t("触发点 {name} · F{frame}", { name: id, frame: F3(when) })} aria-label={t("跳到触发点 {name}", { name: id })}
                         onClick={() => seek(when)}><span aria-hidden="true" /></button>
@@ -636,8 +637,7 @@ export default function Timeline({
                     >
                       {Array.from({ length: phase.repeats }, (_, lap) => {
                         const from = item.startFrame + span.start + lap * phase.frames;
-                        if (from > LAST_FRAME) return null;
-                        const width = at(Math.min(LAST_FRAME, from + span.length) - from);
+                        const width = at(Math.min(last, from + span.length) - from);
                         if (lap) return <div key={lap} className="sub-clip is-repeat" aria-hidden="true" style={{ left: at(from), width, color: item.color }} />;
                         return (
                           <div key={lap} className={"sub-clip" + (moved ? " is-sliding" : "") + (layer.locked ? " is-locked" : "")}

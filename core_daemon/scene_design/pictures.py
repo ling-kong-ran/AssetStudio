@@ -11,10 +11,10 @@ from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image
 
 from ..i18n import tr
-from ..image_limits import MAX_FILE_BYTES, MAX_PIXELS
+from ..image_limits import MAX_TEXTURE_SIDE
+from ..references import open_picture, too_many_pixels
 from ..store import Problem, Store
 from .color import linear as from_srgb
 
@@ -28,34 +28,28 @@ def folder(store: Store) -> Path:
     return store.root / "scene_pictures"
 
 
-def fits(size: int) -> None:
-    if size > MAX_FILE_BYTES:
-        raise Problem(413, tr("图片太大：最多 {n} MB", n=MAX_FILE_BYTES >> 20), code="SCENE_PICTURE")
-
-
 def _unreadable() -> Problem:
-    return Problem(422, tr("只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片，每张最多 {n} 百万像素", n=MAX_PIXELS // 1_000_000), code="SCENE_PICTURE")
+    return Problem(422, tr("只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片"), code="SCENE_PICTURE")
 
 
 def _read(data: bytes) -> tuple[np.ndarray, str]:
     """Pixels [row, column, rgb] as they are stored, and the ending of the kind of file."""
     if data[:2] == b"#?":
         size = re.search(rb"\n-Y (\d+) \+X (\d+)\n", data[:4096])
-        pixels = cv2.imdecode(np.frombuffer(data, "u1"), cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR) if size and int(size[1]) * int(size[2]) <= MAX_PIXELS else None
+        if size and int(size[1]) * int(size[2]) > MAX_TEXTURE_SIDE ** 2:
+            raise too_many_pixels()
+        pixels = cv2.imdecode(np.frombuffer(data, "u1"), cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR) if size else None
         if pixels is None or not np.isfinite(pixels).all():
             raise _unreadable()
         return pixels[..., ::-1], RADIANCE
     try:
-        with Image.open(io.BytesIO(data), formats=tuple(ENDS)) as picture:
-            if picture.width * picture.height > MAX_PIXELS:
-                raise _unreadable()
+        with open_picture(io.BytesIO(data), list(ENDS)) as picture:
             return np.asarray(picture.convert("RGB")), ENDS[picture.format]
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+    except (OSError, SyntaxError, ValueError) as exc:
         raise _unreadable() from exc
 
 
 def keep(store: Store, data: bytes) -> dict[str, Any]:
-    fits(len(data))
     pixels, end = _read(data)
     name = hashlib.sha256(data).hexdigest()[:16] + end
     place = folder(store) / name

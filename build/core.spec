@@ -45,6 +45,11 @@ datas = [
     (str(root / "THIRD_PARTY_NOTICES.md"), "."),
     (str(root / "docs" / "LICENCE_TERMS.md"), "docs"),
 ]
+# What a script of a workflow package may import. It comes with the package, so the analysis never sees one.
+sys.path.insert(0, str(root))
+from core_daemon.script_check import ALSO, FREE, GUARDED
+script_modules = [name for top in sorted(FREE | GUARDED | ALSO["python"]) if importlib.util.find_spec(top) for name in (
+    collect_submodules(top, filter=lambda one: ".tests" not in one, on_error="ignore") or [top])]
 datas += collect_data_files("mediapipe", includes=["modules/**", "tasks/**"], excludes=["**/testdata/**", "**/*test*"])
 datas += collect_data_files("_soundfile_data", includes=["COPYING"])
 datas += collect_data_files("playwright")
@@ -55,7 +60,7 @@ a = Analysis(
     [str(root / "build" / "core_entry.py")],
     pathex=[str(root)], datas=datas, binaries=collect_dynamic_libs("fcl") + collect_dynamic_libs("_soundfile_data") + collect_dynamic_libs("embreex") + embree_libs,
     # The compiled modules of embreex load embreex.rtcore themselves, which the analysis cannot see.
-    hiddenimports=collect_submodules("core_daemon") + collect_submodules("embreex") + collect_submodules("uvicorn") + collect_submodules("langgraph") + collect_submodules("playwright") + ["_soundfile_data", "greenlet"] + (["win32crypt"] if sys.platform == "win32" else []),
+    hiddenimports=collect_submodules("core_daemon") + collect_submodules("embreex") + collect_submodules("uvicorn") + collect_submodules("langgraph") + collect_submodules("playwright") + ["_soundfile_data", "greenlet"] + script_modules + (["win32crypt"] if sys.platform == "win32" else []),
     excludes=["jax", "jaxlib", "tensorflow", "torch", "pytest", "IPython", "tkinter"],
     hooksconfig={"matplotlib": {"backends": ["Agg"]}},
 )

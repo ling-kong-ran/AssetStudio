@@ -104,7 +104,7 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
             cwd=store.stage if store is not None else out_glb.parent,
             what=tr("转换 {ext} 模型", ext=ext.upper()),
             writes=[out_glb],
-            timeout=180,
+            timeout=blender.time_for(src_path, base=180),
             store=store,
         )
     except blender.NotInstalled as exc:

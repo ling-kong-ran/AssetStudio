@@ -78,7 +78,7 @@ class Mini:
         return asked["payload"]
 
     def state(self, run_id: str) -> dict:
-        return self.rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(self.rt._config(run_id)).values
+        return self.rt._graph(self.rt.records.run(run_id)).get_state(self.rt._config(run_id)).values
 
     def finished_context(self) -> RunCtx:
         self.define(NodeSpec("only", "Only", "s"))

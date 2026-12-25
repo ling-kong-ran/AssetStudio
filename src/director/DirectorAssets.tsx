@@ -276,7 +276,7 @@ export default function DirectorAssets() {
               e.preventDefault();
               void d.askSound(words, frame, true).then((asked) => asked && setWords(""));
             }}>
-              <textarea className="input textarea" rows={2} maxLength={500} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？写下来，做好后放到 F{frame}", { frame: fNum(frame) })} onChange={(e) => setWords(e.target.value)} />
+              <textarea className="input textarea" rows={2} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？写下来，做好后放到 F{frame}", { frame: fNum(frame) })} onChange={(e) => setWords(e.target.value)} />
               <button type="submit" className="btn btn-secondary has-icon" disabled={!words.trim()}>
                 <Sparkles className="i" aria-hidden />
                 {t("做这个声音")}

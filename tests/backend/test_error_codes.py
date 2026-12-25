@@ -58,6 +58,7 @@ def test_review_options_state_what_each_of_them_decides():
                {"label": "Keep the handle", "kind": "option"}]
     labels, kinds = ["Reject everything", "Approve unconditionally", "Keep the handle"], ["approve", "reject", "option"]
     assert review_options(options) == (labels, kinds)
-    record = McpActivityLog().create_review(title="Check", description="", images=[], options=options)
+    record = McpActivityLog().create_review(title="Check " * 40, description="Look closely. " * 80, images=[], options=options)
+    assert (record["title"], record["description"]) == ("Check " * 40, "Look closely. " * 80)
     assert (record["options"], record["optionKinds"]) == (labels, kinds)
-    assert len(review_options([{"label": f"o{i}", "kind": "option"} for i in range(8)])[0]) == 5
+    assert review_options([{"label": f"o{i}", "kind": "option"} for i in range(8)])[0] == [f"o{i}" for i in range(8)]

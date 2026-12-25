@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import binascii
 from dataclasses import dataclass
+import filecmp
 from io import BytesIO
 import json
 import math
@@ -23,16 +24,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from .. import joints
+from .. import glb_file, joints
 from ..i18n import tr
+from ..image_limits import MAX_TEXTURE_SIDE
 from ..store import Problem
 
-GLB_MAGIC = b"glTF"
-GLB_VERSION = 2
-CHUNK_JSON = b"JSON"
-CHUNK_BIN = b"BIN\x00"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-MAX_LAYER_DIM = 8192
 
 _VALID_TOOLS = ("part", "texture", "joint", "shape", "bend")
 # Tools that rewrite mesh data; they run after the node and texture ops, each on the previous result.
@@ -51,89 +48,64 @@ _MIRROR_X = np.diag([-1.0, 1.0, 1.0, 1.0])
 @dataclass
 class _GlbDoc:
     gltf: dict[str, Any]
-    bin_data: bytes
+    bin_data: bytes | bytearray
     has_bin: bool
     extra_chunks: list[tuple[bytes, bytes]]
 
+    def append(self, payload: bytes) -> int:
+        """Add to the binary chunk, on 4 bytes, and return where it starts."""
+        if not isinstance(self.bin_data, bytearray):
+            self.bin_data = bytearray(self.bin_data)
+        padding = -len(self.bin_data) % 4
+        offset = len(self.bin_data) + padding
+        added = b"".join((bytes(padding), payload, bytes(-len(payload) % 4)))
+        try:
+            self.bin_data += added
+        except BufferError:  # an array still looks at the old data, and goes on doing so
+            self.bin_data = self.bin_data + added
+        self.has_bin = True
+        self.gltf["buffers"][0]["byteLength"] = len(self.bin_data)
+        return offset
+
 
 def _pad4(data: bytes | bytearray, pad_byte: bytes) -> bytes:
-    rem = len(data) % 4
-    if rem == 0:
-        return bytes(data)
-    return bytes(data) + pad_byte * (4 - rem)
+    return bytes(data) + pad_byte * (-len(data) % 4)
+
+
+def _read(source: Path | bytes) -> _GlbDoc:
+    try:
+        gltf, data, extra = glb_file.read(source)
+    except ValueError as exc:
+        raise Problem(422, tr("需要有效的 glTF 2.0 二进制 GLB"), code="INVALID_GLB") from exc
+    if not isinstance(gltf.get("asset"), dict) or gltf["asset"].get("version") != "2.0":
+        raise Problem(422, tr("缺少 glTF 2.0 资产头"), code="INVALID_GLB")
+    return _GlbDoc(gltf=gltf, bin_data=data or bytearray(), has_bin=data is not None, extra_chunks=extra)
 
 
 def read_glb_bytes(raw: bytes) -> _GlbDoc:
-    """Parse a GLB 2.0 binary payload without altering JSON or BIN contents."""
-    if len(raw) < 20:
-        raise Problem(422, tr("GLB 文件过短或已损坏"), code="INVALID_GLB")
-    magic, version, total_len = struct.unpack_from("<4sII", raw, 0)
-    if magic != GLB_MAGIC or version != GLB_VERSION or total_len < 20 or total_len > len(raw):
-        raise Problem(422, tr("需要有效的 glTF 2.0 二进制 GLB"), code="INVALID_GLB")
-
-    json_len, json_type = struct.unpack_from("<I4s", raw, 12)
-    if json_type != CHUNK_JSON or json_len % 4 != 0 or 20 + json_len > total_len:
-        raise Problem(422, tr("GLB 的 JSON 区段无效"), code="INVALID_GLB")
-    try:
-        gltf = json.loads(raw[20 : 20 + json_len].decode("utf-8"))
-    except (UnicodeError, ValueError) as exc:
-        raise Problem(422, tr("GLB 元数据无法解析"), code="INVALID_GLB") from exc
-    if not isinstance(gltf, dict) or not isinstance(gltf.get("asset"), dict) or gltf["asset"].get("version") != "2.0":
-        raise Problem(422, tr("缺少 glTF 2.0 资产头"), code="INVALID_GLB")
-
-    offset = 20 + json_len
-    bin_data = b""
-    has_bin = False
-    extra_chunks: list[tuple[bytes, bytes]] = []
-    while offset < total_len:
-        if offset + 8 > total_len:
-            raise Problem(422, tr("GLB 数据区段不完整"), code="INVALID_GLB")
-        chunk_len, chunk_type = struct.unpack_from("<I4s", raw, offset)
-        offset += 8
-        if chunk_len % 4 != 0 or offset + chunk_len > total_len:
-            raise Problem(422, tr("GLB 数据区段越界"), code="INVALID_GLB")
-        payload = raw[offset : offset + chunk_len]
-        offset += chunk_len
-        if chunk_type == CHUNK_BIN and not has_bin:
-            bin_data = payload
-            has_bin = True
-        else:
-            extra_chunks.append((chunk_type, payload))
-
-    return _GlbDoc(gltf=gltf, bin_data=bin_data, has_bin=has_bin, extra_chunks=extra_chunks)
+    return _read(raw)
 
 
 def read_glb(path: Path) -> _GlbDoc:
     try:
-        raw = Path(path).read_bytes()
+        return _read(Path(path))
     except OSError as exc:
         raise Problem(422, tr("无法读取模型文件：{path}", path=str(path)), code="INVALID_GLB") from exc
-    return read_glb_bytes(raw)
+
+
+def _contents(doc: _GlbDoc):
+    return doc.gltf, doc.bin_data if doc.has_bin or doc.bin_data else None, doc.extra_chunks
 
 
 def write_glb_bytes(doc: _GlbDoc) -> bytes:
-    """Serialize a GLB 2.0 document with 4-byte aligned JSON (spaces) and BIN (zeros)."""
-    json_raw = json.dumps(doc.gltf, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-    json_padded = _pad4(json_raw, b" ")
-    chunks: list[tuple[bytes, bytes]] = [(CHUNK_JSON, json_padded)]
-    if doc.has_bin or len(doc.bin_data) > 0:
-        chunks.append((CHUNK_BIN, _pad4(doc.bin_data, b"\x00")))
-    for chunk_type, payload in doc.extra_chunks:
-        chunks.append((chunk_type, _pad4(payload, b"\x00")))
-
-    total_len = 12 + sum(8 + len(payload) for _, payload in chunks)
-    out = bytearray(total_len)
-    struct.pack_into("<4sII", out, 0, GLB_MAGIC, GLB_VERSION, total_len)
-    pos = 12
-    for chunk_type, payload in chunks:
-        struct.pack_into("<I4s", out, pos, len(payload), chunk_type)
-        pos += 8
-        out[pos : pos + len(payload)] = payload
-        pos += len(payload)
-    return bytes(out)
+    return glb_file.dump(*_contents(doc))
 
 
-write_glb = write_glb_bytes
+def write_glb(doc: _GlbDoc, path: Path) -> Path:
+    try:
+        return glb_file.write(path, *_contents(doc))
+    except glb_file.TooLarge as exc:
+        raise Problem(413, str(exc), code="MODEL_TOO_LARGE") from exc
 
 
 def _decode_data_uri_bytes(uri: str) -> bytes:
@@ -168,7 +140,7 @@ def _rebuild_buffer(
     buffer_views: list[dict[str, Any]],
     buffer_index: int,
     replacements: dict[int, bytes],
-) -> bytes:
+) -> bytearray:
     """Rebuild one buffer after replacing image bufferViews, keeping every other view byte-identical."""
     kept: list[tuple[int, int, int]] = []
     items: list[tuple[int, int, bytes, list[tuple[int, int, int]]]] = []
@@ -218,7 +190,7 @@ def _rebuild_buffer(
     final_pad = (-len(new_buf)) % 4
     if final_pad:
         new_buf.extend(b"\x00" * final_pad)
-    return bytes(new_buf)
+    return new_buf
 
 
 def _apply_buffer_replacements(doc: _GlbDoc, replacements: dict[int, bytes]) -> None:
@@ -1062,11 +1034,7 @@ def _ensure_material_base_image(doc: _GlbDoc, mat_idx: int, fallback_size: tuple
         buffers = gltf.setdefault("buffers", [])
         if not buffers:
             buffers.append({"byteLength": 0})
-        padded = bytearray(_pad4(doc.bin_data, b"\x00"))
-        offset = len(padded)
-        padded.extend(png_bytes)
-        doc.bin_data = _pad4(padded, b"\x00")
-        buffers[0]["byteLength"] = len(doc.bin_data)
+        offset = doc.append(png_bytes)
         bv_idx = len(views)
         views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(png_bytes)})
         images.append({"mimeType": "image/png", "bufferView": bv_idx})
@@ -1250,12 +1218,7 @@ def apply_to_glb(src: Path, ops: list[dict], out_dir: Path) -> dict:
             ]
             if other_refs and doc.has_bin:
                 views = gltf.setdefault("bufferViews", [])
-                buffers = gltf.setdefault("buffers", [])
-                padded = bytearray(_pad4(doc.bin_data, b"\x00"))
-                new_off = len(padded)
-                padded.extend(new_png)
-                doc.bin_data = _pad4(padded, b"\x00")
-                buffers[0]["byteLength"] = len(doc.bin_data)
+                new_off = doc.append(new_png)
                 new_bv_idx = len(views)
                 views.append({"buffer": 0, "byteOffset": new_off, "byteLength": len(new_png)})
                 img_desc["bufferView"] = new_bv_idx
@@ -1273,7 +1236,7 @@ def apply_to_glb(src: Path, ops: list[dict], out_dir: Path) -> dict:
             )
 
     _apply_buffer_replacements(doc, bv_replacements)
-    edited_path.write_bytes(write_glb_bytes(doc))
+    write_glb(doc, edited_path)
     _apply_geometry_ops(edited_path, [op for op in cleaned if op["enabled"] and op["tool"] in _GEOMETRY_TOOLS],
                         applied, reconfirm, notes)
     return {
@@ -1307,7 +1270,7 @@ def _apply_geometry_ops(edited: Path, ops: list[dict[str, Any]], applied: list[s
 
 
 def save_layer(store: Any, run_or_asset: str, data_url: str) -> str:
-    """Validate and save a PNG data URL (max 8192x8192) under `store.root / 'workflow_edits'`."""
+    """Validate and save a PNG data URL under `store.root / 'workflow_edits'`."""
     if not isinstance(run_or_asset, str) or not run_or_asset.strip():
         raise Problem(422, tr("缺少运行或资产标识"), code="INVALID_LAYER_OWNER")
     safe_owner = re.sub(r"[^A-Za-z0-9_.-]+", "_", run_or_asset.strip()).strip("._")
@@ -1337,10 +1300,10 @@ def save_layer(store: Any, run_or_asset: str, data_url: str) -> str:
     width, height = struct.unpack_from(">II", raw, 16)
     if width <= 0 or height <= 0:
         raise Problem(422, tr("贴图图层尺寸无效"), code="INVALID_LAYER_FORMAT")
-    if width > MAX_LAYER_DIM or height > MAX_LAYER_DIM or width * height > MAX_LAYER_DIM * MAX_LAYER_DIM:
+    if max(width, height) > MAX_TEXTURE_SIDE:
         raise Problem(
             422,
-            tr("贴图图层尺寸超过上限（最大 {max_dim}×{max_dim}）", max_dim=MAX_LAYER_DIM),
+            tr("贴图图层尺寸超过上限（最大 {max_dim}×{max_dim}）", max_dim=MAX_TEXTURE_SIDE),
             code="LAYER_TOO_LARGE",
         )
 
@@ -1402,35 +1365,33 @@ def apply_to_asset(store: Any, asset_id: str, ops: list[dict]) -> dict:
     old_asset = store.asset(asset_id)
     existing_joints = store.joints(asset_id)
 
-    with store.open_asset_path(asset_id, purpose="internal") as src_glb:
-        orig_bytes = src_glb.read_bytes()
-        doc = read_glb_bytes(orig_bytes)
-        node_names, material_names = _collect_targets(doc.gltf)
-        cleaned = clean_ops(ops, node_names=node_names, materials=material_names)
-        with tempfile.TemporaryDirectory(dir=store.stage) as tmp_dir:
+    with tempfile.TemporaryDirectory(dir=store.stage) as tmp_dir:
+        with store.open_asset_path(asset_id, purpose="internal") as src_glb:
+            node_names, material_names = _collect_targets(read_glb(src_glb).gltf)
+            cleaned = clean_ops(ops, node_names=node_names, materials=material_names)
             glb_result = apply_to_glb(src_glb, cleaned, Path(tmp_dir))
-            edited_bytes = Path(glb_result["path"]).read_bytes()
+            edited = Path(glb_result["path"])
+            unchanged = filecmp.cmp(src_glb, edited, shallow=False)
 
-    joint_ops = [op for op in cleaned if op["enabled"] and op["tool"] == "joint" and op["status"] == "ok"]
-    # Store assets are content-addressed by GLB SHA-256; give joint-only edits a distinct GLB payload
-    # so the new version gets its own asset id and never mutates the parent asset's stored joints.
-    if joint_ops and edited_bytes == orig_bytes:
-        joint_doc = read_glb_bytes(edited_bytes)
-        asset_block = joint_doc.gltf.setdefault("asset", {"version": "2.0"})
-        extras = asset_block.setdefault("extras", {})
-        if isinstance(extras, dict):
-            extras["assetStudioJointEdits"] = {op["target"]["part"]: dict(op["params"]) for op in joint_ops}
-            edited_bytes = write_glb_bytes(joint_doc)
+        joint_ops = [op for op in cleaned if op["enabled"] and op["tool"] == "joint" and op["status"] == "ok"]
+        # Store assets are content-addressed by GLB SHA-256; give joint-only edits a distinct GLB payload
+        # so the new version gets its own asset id and never mutates the parent asset's stored joints.
+        if joint_ops and unchanged:
+            joint_doc = read_glb(edited)
+            extras = joint_doc.gltf["asset"].setdefault("extras", {})
+            if isinstance(extras, dict):
+                extras["assetStudioJointEdits"] = {op["target"]["part"]: dict(op["params"]) for op in joint_ops}
+                write_glb(joint_doc, edited)
 
-    new_asset = store.import_bytes(
-        edited_bytes,
-        old_asset["name"],
-        source="edit",
-        parent_id=asset_id,
-        operation={"kind": "edit", "edits": cleaned},
-        category=old_asset.get("category") or None,
-        tags=old_asset.get("tags"),
-    )
+        new_asset = store.import_path(
+            edited,
+            source="edit",
+            parent_id=asset_id,
+            operation={"kind": "edit", "edits": cleaned},
+            name=old_asset["name"],
+            category=old_asset.get("category") or None,
+            tags=old_asset.get("tags"),
+        )
     new_asset_id = new_asset["id"]
     # The ops are baked into the new version and kept in its revision's operation; they are not pending on it.
 

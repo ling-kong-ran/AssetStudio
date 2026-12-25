@@ -58,6 +58,7 @@ def validate(data):
             raise ValueError("volume requires positive transmission")
         _vector(v[1:], [(.000001, 1.e6)] * 2, "volume distances")
     layers = data.get("layers", [])
+    # Each is evaluated for every texel; the model is told, and gets a list with more back at once.
     if not isinstance(layers, list) or len(layers) > 12:
         raise ValueError("layers must be a list of at most 12 periodic fields")
     for i, row in enumerate(layers):

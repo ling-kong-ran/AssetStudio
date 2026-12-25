@@ -35,6 +35,11 @@ _REASON_CHARS = 500
 _LOG_CHARS = 1000
 
 
+def time_for(*files: Path, base: float = TIMEOUT_SECONDS) -> float:
+    """A time limit for work that grows with the size of these files; `base` is enough for small ones."""
+    return base + 3 * sum(Path(file).stat().st_size for file in files) / 2**20
+
+
 class BlenderError(ProductionError):
     """`user_message` names the action and the reason, `detail` is the reason followed by the end of Blender's log.
 
@@ -122,6 +127,7 @@ def run(
     changes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
+    private: bool = False,
 ) -> str:
     """Run a script file in a background Blender and return what it printed; anything but success is a BlenderError.
 
@@ -129,6 +135,8 @@ def run(
     script has to leave: an operator that gives up leaves none and still ends without an error. What lies there before is
     removed, it would be taken for the result. `changes` are the files the script changes in place: when it does not
     succeed they are as before. Blender's temporary files go into a scratch folder inside `cwd`, which is removed afterwards.
+
+    `private`: what the script prints is nobody's business. It is not returned, and stands neither in the error nor in the log.
 
     A Blender that crashed is started once more, with the whole `timeout`; only what is not in `writes` or `changes` can still
     lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
@@ -140,7 +148,7 @@ def run(
 
     def start() -> str:
         with _as_before_unless_done(changes, Path(cwd)):
-            return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=timeout)
+            return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=timeout, private=private)
 
     try:
         return start()
@@ -171,7 +179,7 @@ def _as_before_unless_done(files: Sequence[Path], folder: Path) -> Iterator[None
             raise
 
 
-def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str, writes: Sequence[Path], timeout: float) -> str:
+def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str, writes: Sequence[Path], timeout: float, private: bool) -> str:
     try:
         for path in writes:
             path.unlink(missing_ok=True)
@@ -188,7 +196,7 @@ def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str
                    "--python", str(script), "--", *argv]
         try:
             code, out, err, timed_out = run_program.run(
-                command, cwd=cwd, timeout=timeout, env=environment(scratch=scratch), max_output_bytes=KEPT_OUTPUT_BYTES,
+                command, cwd=cwd, timeout=timeout, env=environment(scratch=scratch), max_output_bytes=0 if private else KEPT_OUTPUT_BYTES,
             )
         except OSError as exc:
             raise NotInstalled(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc

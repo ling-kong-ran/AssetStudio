@@ -14,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from .i18n import tr
-from .store import PROVIDER_COMMANDS, Store
+from .store import PROVIDER_COMMANDS, Problem, Store
 
 router = APIRouter(prefix="/storage", tags=["storage"])
 
@@ -209,6 +209,17 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
             })
 
     return tasks
+
+
+def disk_full(folder: Path, size: int) -> Problem:
+    return Problem(507, tr("磁盘空间不足：需要约 {required_mb} MB，可用 {available_mb} MB", required_mb=max(1, size >> 20),
+                           available_mb=shutil.disk_usage(folder).free >> 20), code="DISK_FULL")
+
+
+def need_room(folder: Path, size: int) -> None:
+    """Refuses work that writes `size` bytes below `folder` when the disk has not so many left."""
+    if size > shutil.disk_usage(folder).free:
+        raise disk_full(folder, size)
 
 
 def storage_info(store: Store, app: Any = None) -> dict[str, Any]:

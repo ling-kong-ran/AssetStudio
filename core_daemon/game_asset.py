@@ -339,8 +339,9 @@ def build_game_asset(
             budget = policy["maxTriangles"]
     else:
         policy = {"platform": platform, "category": None, "maxTriangles": budget}
-    if type(budget) is not int or not 1 <= budget <= 2000000:
-        raise Problem(422, tr("budget 需要 1 至 2000000 的整数"))
+    if type(budget) is not int or budget < 1:
+        raise Problem(422, tr("budget 需要是正整数"))
+    # A grid of this many cells along each axis is held in memory.
     if type(resolution) is not int or not 32 <= resolution <= 192:
         raise Problem(422, tr("resolution 需为 32 到 192 的整数"))
     from contextlib import ExitStack

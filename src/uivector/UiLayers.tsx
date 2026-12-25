@@ -101,7 +101,7 @@ export function LayersDrawer({ artboards, artboard, places, selected, opened, on
                     </button>
                   ) : <span className="uiv-disc" aria-hidden="true" />}
                   {naming === id ? (
-                    <input className="uiv-naming" autoFocus aria-label={t("名称")} defaultValue={node.name ?? ""} placeholder={label} maxLength={80} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+                    <input className="uiv-naming" autoFocus aria-label={t("名称")} defaultValue={node.name ?? ""} placeholder={label} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
                       onBlur={(e) => { setNaming(null); if (e.target.value !== (node.name ?? "")) onRename(id, e.target.value); }}
                       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.stopPropagation(); e.currentTarget.value = node.name ?? ""; e.currentTarget.blur(); } }} />
                   ) : (

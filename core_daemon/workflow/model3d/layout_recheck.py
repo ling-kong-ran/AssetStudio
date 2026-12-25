@@ -107,13 +107,13 @@ def recover(state, update, geo, ref, ctx):
     folder = ctx.new_dir()
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         path = Path(scratch) / "original.glb"
-        component_assembly.assemble_components(items, path, authoring=True)
+        component_assembly.assemble_components(items, path)
         after = _acceptable(before, original, rf.Triangles.load(path), pose, ref)
         if not after:
             return None
         ctx.check_cancelled()
         checked = component_parallel_assembly.check_assembly_interfaces(
-            path, assemble.interface_manifest(variant), owners, authoring=True
+            path, assemble.interface_manifest(variant), owners
         )
         previous = report.get("worldTransform") or {"scale": 1., "origin": [0., 0., 0.]}
         xyz = trial.triangles.reshape(-1, 3)

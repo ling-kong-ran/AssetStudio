@@ -10,7 +10,6 @@ from collections import deque
 from dataclasses import dataclass, field
 import hashlib
 import json
-import logging
 import math
 from pathlib import Path
 import secrets
@@ -24,9 +23,8 @@ from .. import mesh_clearance, stage_quality
 from ..i18n import tr
 from ..store import Problem
 from . import edits
-from .edits import _GlbDoc, read_glb, write_glb_bytes
+from .edits import _GlbDoc, read_glb, write_glb
 
-logger = logging.getLogger(__name__)
 
 _VALID_SCULPT_MODES = ("inflate", "deflate", "smooth", "thicken", "thin")
 _VALID_MODES = (*_VALID_SCULPT_MODES, "edge")
@@ -199,17 +197,11 @@ def _append_buffer_view(doc: _GlbDoc, payload: bytes, *, target: int | None = No
     views = doc.gltf.setdefault("bufferViews", [])
     if not buffers:
         buffers.append({"byteLength": 0})
-        doc.has_bin = True
-        doc.bin_data = b""
+        doc.bin_data = bytearray()
 
     buf0 = buffers[0]
     if buf0.get("uri") is None:
-        padded = bytearray(edits._pad4(doc.bin_data, b"\x00"))
-        offset = len(padded)
-        padded.extend(payload)
-        doc.bin_data = edits._pad4(padded, b"\x00")
-        doc.has_bin = True
-        buf0["byteLength"] = len(doc.bin_data)
+        offset = doc.append(payload)
     else:
         old_bytes = edits._buffer_bytes(doc, 0)
         padded = bytearray(edits._pad4(old_bytes, b"\x00"))
@@ -1816,12 +1808,7 @@ def _count_self_intersections(pts: np.ndarray, faces: np.ndarray) -> int:
         bvh=mesh_clearance._bvh(pts, faces),
     )
     still = np.hstack([np.eye(3, dtype=np.float64), np.zeros((3, 1), dtype=np.float64)])
-    try:
-        ci, cj, _ = mesh_clearance.crossings(surf, surf, still, tol)
-    except ValueError as exc:
-        logger.warning("mesh_clearance.crossings saturated on self-intersection check: %s", exc)
-        return 1
-
+    ci, cj, _ = mesh_clearance.crossings(surf, surf, still, tol)
     if len(ci) == 0:
         return 0
     uniq = ci < cj
@@ -2276,7 +2263,7 @@ def apply_shape(
     notes.extend(guard_notes)
 
     target_dir.mkdir(parents=True, exist_ok=True)
-    edited_path.write_bytes(write_glb_bytes(doc))
+    write_glb(doc, edited_path)
     return {
         "path": str(edited_path),
         "applied": applied,

@@ -182,8 +182,8 @@ def validate_boxes(boxes, views):
     if not isinstance(boxes, dict) or not boxes or not set(boxes).issubset(views or ()):
         raise ValueError("redraw_boxes 只能指定 redraw_views 选中的生成图视角")
     for regions in boxes.values():
-        if not isinstance(regions, list) or not 1 <= len(regions) <= 8:
-            raise ValueError("每个待修订视角需 1 至 8 个框")
+        if not isinstance(regions, list) or not regions:
+            raise ValueError("每个待修订视角至少需要 1 个框")
         for rect in regions:
             if (
                 not isinstance(rect, list) or len(rect) != 4
@@ -373,8 +373,6 @@ def _check_spec(spec):
         spec.get("description", ""), str
     ):
         raise Problem(422, tr("组件 label 和 description 需要文本"))
-    if len(spec.get("label", "")) > 128 or len(spec.get("description", "")) > 3000:
-        raise Problem(422, tr("组件名称或描述过长"))
     if spec.get("method", "auto") not in (
         "auto",
         "component_loft",
@@ -402,8 +400,8 @@ def _check_spec(spec):
             raise Problem(422, str(exc)) from exc
     if "correction" in spec:
         note = spec["correction"]
-        if not isinstance(note, str) or not note.strip() or len(note) > 1000:
-            raise Problem(422, tr("correction 需描述保留项与需改正的细节，最多 1000 字"))
+        if not isinstance(note, str) or not note.strip():
+            raise Problem(422, tr("correction 需描述保留项与需改正的细节"))
     if type(spec.get("isolate_first", False)) is not bool:
         raise Problem(422, tr("isolate_first 需使用布尔值"))
     if "sheet_path" in spec:
@@ -425,25 +423,24 @@ def _check_spec(spec):
     if "view_notes" in spec:
         notes = spec["view_notes"]
         if not isinstance(notes, dict) or any(
-            k not in VIEWS or not isinstance(v, str) or not v.strip() or len(v) > 240
+            k not in VIEWS or not isinstance(v, str) or not v.strip()
             for k, v in notes.items()
         ):
-            raise Problem(422, tr("view_notes 仅支持 iso、top、front、right，逐格描述不超过 240 字"))
+            raise Problem(422, tr("view_notes 仅支持 iso、top、front、right，每格填一段描述"))
     if "details" in spec:
         details = spec["details"]
         if (
             not isinstance(details, list)
-            or not 1 <= len(details) <= 24
-            or not all(
-                isinstance(d, str) and d.strip() and len(d) <= 160 for d in details
-            )
+            or not details
+            or not all(isinstance(d, str) and d.strip() for d in details)
             or len({d.strip() for d in details}) != len(details)
         ):
             raise Problem(
-                422, tr("details 需列出 1 到 24 项互不重复的关键细节，每项最多 160 字")
+                422, tr("details 需列出互不重复的关键细节，至少一项")
             )
     if "radial_counts" in spec:
         counts = spec["radial_counts"]
+        # `radial_repeat` counts them in the picture and cannot tell more of them apart.
         if not isinstance(counts, dict) or any(
             k not in ORTHO_LABELS or type(n) is not int or not 3 <= n <= 24
             for k, n in counts.items()
@@ -513,11 +510,11 @@ def detail_findings(notes, details):
         or not isinstance(notes, list)
         or len(notes) != len(details)
         or not all(
-            isinstance(note, str) and note.strip() and len(note) <= 600
+            isinstance(note, str) and note.strip()
             for note in notes
         )
     ):
-        raise Problem(422, tr("请按 details 顺序逐项描述核对结果，每项最多 600 字"))
+        raise Problem(422, tr("请按 details 顺序逐项描述核对结果"))
     return [note.strip() for note in notes]
 
 
@@ -540,7 +537,7 @@ def verify_review(item, review):
         not isinstance(views, dict)
         or set(views) != set(VIEWS)
         or not all(
-            isinstance(v, str) and v.strip() and len(v) <= 600 for v in views.values()
+            isinstance(v, str) and v.strip() for v in views.values()
         )
     ):
         raise Problem(
@@ -1418,15 +1415,15 @@ def _queue_done(future, folder, data):
 
 def _plan(parent, specs, inventory, reason):
     """Keep the declared scope independent of the current generation queue."""
-    if reason is not None and (not isinstance(reason, str) or not reason.strip() or len(reason) > 800):
+    if reason is not None and (not isinstance(reason, str) or not reason.strip()):
         raise Problem(422, tr("replan_reason 请简要说明重新划分组件的原图依据"))
     if inventory is not None and (
-        not isinstance(inventory, dict) or not 1 <= len(inventory) <= 32
+        not isinstance(inventory, dict) or not inventory
         or any(not isinstance(k, str) or not _ID.fullmatch(k)
-               or not isinstance(note, str) or not note.strip() or len(note) > 400
+               or not isinstance(note, str) or not note.strip()
                for k, note in inventory.items())
     ):
-        raise Problem(422, tr("inventory 应为组件 id 到原图观察记录的映射，最多 32 件，每件 400 字"))
+        raise Problem(422, tr("inventory 应为组件 id 到原图观察记录的映射，至少一件"))
     current = {s["id"]: s for s in specs}
     prior = parent or {}
     original = prior.get("planRequirements", {s["id"]: s for s in prior.get("specs", [])})
@@ -1465,8 +1462,8 @@ def _plan(parent, specs, inventory, reason):
             changes.append({"id": key, "field": "radial_counts", "expected": counts})
         else:
             baseline["radial_counts"] = dict(new_counts)
-    if len(scope) > 32 or len({k.casefold() for k in scope}) != len(scope):
-        raise Problem(422, tr("请核对原图清单，组件 id 忽略大小写后须唯一且不超过 32 件"))
+    if len({k.casefold() for k in scope}) != len(scope):
+        raise Problem(422, tr("请核对原图清单，组件 id 忽略大小写后须唯一"))
     history = list(prior.get("replans", []))
     if reason:
         history.append({"parentId": prior.get("id"), "reason": reason.strip(),
@@ -1522,8 +1519,8 @@ def component_views(
         raise Problem(422, tr("target_length 需要 0.001 到 10000 米"))
     if components is None:
         components = []
-    if not isinstance(components, list) or len(components) > 32:
-        raise Problem(422, tr("components 最多 32 项"))
+    if not isinstance(components, list):
+        raise Problem(422, tr("components 需要组件列表"))
     if remove is None:
         remove = []
     if not isinstance(remove, list) or not all(isinstance(k, str) for k in remove):
@@ -1606,8 +1603,8 @@ def component_views(
                 method=previous[key].get("method", "auto"),
             )
             row["warnings"] = [w for w in row["warnings"] if "center_y_up" not in w]
-    if len({k.casefold() for k in previous}) != len(previous) or len(previous) > 32:
-        raise Problem(422, tr("组件 id 忽略大小写后也必须唯一，且不超过 32 项"))
+    if len({k.casefold() for k in previous}) != len(previous):
+        raise Problem(422, tr("组件 id 忽略大小写后也必须唯一"))
     specs = sorted(previous.values(), key=lambda x: ("mirror_of" in x or "instance_of" in x))
     for spec in specs:
         alias_target = spec.get("mirror_of") or spec.get("instance_of")

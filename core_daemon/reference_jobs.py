@@ -19,7 +19,7 @@ from PIL import Image, ImageOps
 
 from . import shared_files
 from .i18n import current_locale, tr, use_locale
-from .image_limits import MAX_PIXELS, MAX_SIDE
+from .references import open_picture
 from .store import Problem, Store
 from .workflow.types import Cancelled
 
@@ -102,13 +102,9 @@ def _load_image(src: Path) -> Image.Image:
 
     src = local_file(src, image=True)
     try:
-        with Image.open(src, formats=("PNG", "JPEG", "WEBP")) as source:
-            if source.width * source.height > MAX_PIXELS:
-                raise Problem(413, tr("参考图过大：最多 {side} × {side} 像素", side=MAX_SIDE))
-            if min(source.size) < 16:
-                raise Problem(422, tr("参考图太小：至少需要 {min_size} 像素", min_size=16))
+        with open_picture(src, ["PNG", "JPEG", "WEBP"]) as source:
             im = ImageOps.exif_transpose(source)
-    except (OSError, Image.DecompressionBombError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         raise Problem(422, tr("无法读取参考图（支持 PNG / JPG / WebP）")) from exc
     return im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
 
@@ -185,7 +181,7 @@ def start_concept(store: Store, *, source_path: Path, name: str | None = None, t
     src = jd / "concept_source.png"
     image.save(src)
     job = {
-        "id": job_id, "name": name.strip()[:60] or tr("概念模型 {time}", time=time.strftime('%m-%d %H:%M')),
+        "id": job_id, "name": name.strip() or tr("概念模型 {time}", time=time.strftime('%m-%d %H:%M')),
         "stage": "preparing", "createdAt": time.time(), "referencePath": str(src), "sourcePath": str(src),
         "params": {"targetLength": target_length, "budget": budget, "materialPlan": material_plan},
     }

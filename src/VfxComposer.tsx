@@ -151,7 +151,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
           <strong>{failure ? t("修改没有生效") : t("补齐后才会生效")}</strong>
           <ul>
             {failure && <li>{failure}</li>}
-            {problems.slice(0, 6).map((p) => <li key={p.path + p.message}><b>{problemPlace(p.path, graph.layers)}</b> {p.message}</li>)}
+            {problems.map((p) => <li key={p.path + p.message}><b>{problemPlace(p.path, graph.layers)}</b> {p.message}</li>)}
           </ul>
           <button type="button" className="btn btn-secondary" onClick={reset}>{t("放弃这次修改")}</button>
         </div>
@@ -220,8 +220,8 @@ function LayerRow({ layer, index, graph, format, context, edit, open, solo, onTo
         <FormProvider value={{ ...context, phase: layer.phase, layerId: layer.id, disabled: locked }}>
           <div className="vfx-layer-body">
             <div className="vfx-layer-acts">
-              <TextInput label={t("图层名称")} most={60} value={layer.name} onChange={(name) => change({ ...layer, name })} />
-              <button type="button" className="ibtn" disabled={graph.layers.length >= format.maxLayers} aria-label={t("复制图层")} title={t("复制图层")}
+              <TextInput label={t("图层名称")} value={layer.name} onChange={(name) => change({ ...layer, name })} />
+              <button type="button" className="ibtn" aria-label={t("复制图层")} title={t("复制图层")}
                 onClick={() => {
                   const id = freeId(graph.layers.map((l) => l.id), layer.id);
                   edit((g) => ({ ...g, layers: g.layers.flatMap((l) => (l.id === layer.id ? [l, { ...structuredClone(l), id, locked: false }] : [l])) }));
@@ -311,7 +311,7 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
               }} />
             <div className="vfx-acts">
               <button type="button" className="btn btn-quiet" onClick={() => onSeek(phaseStart(design, phase.id))}>{t("看这一段")}</button>
-              <button type="button" className="btn btn-quiet" disabled={design.phases.length >= 8}
+              <button type="button" className="btn btn-quiet"
                 onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.flatMap((p) => (p.id === phase.id ? [p, { ...p, id: freeId(g.design.phases.map((x) => x.id), p.id) }] : [p])) }))}>{t("在后面加一段")}</button>
               <button type="button" className="btn btn-quiet" disabled={used || design.phases.length < 2} title={used ? t("还有图层、触发点或外部点在这一段里") : undefined}
                 onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.filter((p) => p.id !== phase.id) }))}>{t("删除")}</button>
@@ -348,7 +348,7 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
         setName("");
       }}>
         <span className="input fill"><input value={name} aria-label={t("新触发点的名称")} placeholder={t("英文名称，如 impact")} maxLength={24} onChange={(e) => setName(e.target.value)} /></span>
-        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(name) || taken || markers.length >= 12}><Plus className="i" />{t("加在第 {frame} 帧", { frame: String(phaseStart(design, spot.phase) + spot.frame) })}</button>
+        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(name) || taken}><Plus className="i" />{t("加在第 {frame} 帧", { frame: String(phaseStart(design, spot.phase) + spot.frame) })}</button>
       </form>
 
       <h4 className="vfx-sub">{t("外部点")}<LockButton name="points" design={design} edit={edit} /></h4>
@@ -381,7 +381,7 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
         setPlace("");
       }}>
         <span className="input fill"><input value={place} aria-label={t("新外部点的名称")} placeholder={t("英文名称，如 {example}", { example: "end_a" })} maxLength={24} onChange={(e) => setPlace(e.target.value)} /></span>
-        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(place) || points.some(([k]) => k === place) || points.length >= format.maxPoints}><Plus className="i" />{t("加一个外部点")}</button>
+        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(place) || points.some(([k]) => k === place)}><Plus className="i" />{t("加一个外部点")}</button>
       </form>
     </>
   );
@@ -447,7 +447,7 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
             <img src={texture.url} alt={prompt || name} />
             <div>
               <strong>{name}</strong>
-              <TextInput label={t("{name} 画的是什么", { name })} most={400} value={prompt} placeholder={t("描述画面内容")}
+              <TextInput label={t("{name} 画的是什么", { name })} value={prompt} placeholder={t("描述画面内容")}
                 onChange={(next) => edit((g) => ({ ...g, textures: { ...g.textures, [name]: { ...texture, prompt: next } } }))} />
               <div className="vfx-acts">
                 <button type="button" className="btn btn-quiet has-icon" disabled={!!busy || !prompt.trim()} onClick={() => void make(name, () => drawTexture(prompt.trim()))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
@@ -464,11 +464,11 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
         );
       })}
       <div className="vfx-new">
-        <span className="input fill"><input value={words} maxLength={400} aria-label={t("新贴图的内容")} placeholder={t("描述新贴图的内容")} onChange={(e) => setWords(e.target.value)} /></span>
+        <span className="input fill"><input value={words} aria-label={t("新贴图的内容")} placeholder={t("描述新贴图的内容")} onChange={(e) => setWords(e.target.value)} /></span>
       </div>
       <div className="vfx-acts">
-        <button type="button" className="btn btn-secondary has-icon" disabled={!!busy || !words.trim() || rows.length >= 12} onClick={() => void make(fresh(), () => drawTexture(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
-        {rows.length < 12 && upload(fresh(), words, t("导入图片"))}
+        <button type="button" className="btn btn-secondary has-icon" disabled={!!busy || !words.trim()} onClick={() => void make(fresh(), () => drawTexture(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
+        {upload(fresh(), words, t("导入图片"))}
       </div>
       {error && <p className="vfx-error" role="alert">{error}</p>}
     </>

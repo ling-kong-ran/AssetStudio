@@ -8,6 +8,7 @@ turns it into state and names the next step, and `route` only reads that name.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import operator
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
@@ -79,12 +80,17 @@ def open_sources(state: SoundState) -> dict[str, Any]:
     store, folder = ctx.store, ctx.new_dir()
     out: dict[str, Any] = {"sources": {}, "facts": {}, "heard": {}, "drawn": [], "notices": []}
 
-    def take(name: str, source: library.Source, shows: str) -> None:
-        samples = library.opened(store, source)
+    def take(name: str, source: library.Source, shows: str, called: str) -> None:
+        whole = library.opened(store, source)
+        samples = whole[:round(library.HEARD * RATE)]
+        if len(samples) < len(whole):
+            shows += f"; its picture and its measurements are those of the first {library.HEARD:g} s"
+            out["notices"].append(tr("「{name}」有 {whole} 秒，都可以用；模型看到的画面和测量只到前 {n} 秒，后面要用哪一段请在要求里写明",
+                                     name=called, whole=round(len(whole) / RATE), n=round(library.HEARD)))
         path = folder / f"{name}.png"
         path.write_bytes(look.picture(samples, onsets=measure.onsets(samples)))
         out["sources"][name] = source
-        out["facts"][name] = {"seconds": round(len(samples) / RATE, 2), "loop": False, "shows": shows}
+        out["facts"][name] = {"seconds": round(len(whole) / RATE, 2), "loop": False, "shows": shows}
         out["heard"][name] = measure.facts(samples)
         out["drawn"].append({"label": f"RECORDING {name}", "path": str(path)})
 
@@ -92,23 +98,21 @@ def open_sources(state: SoundState) -> dict[str, Any]:
         made = make.to_change(store, state["assetId"])
         for name, source in made["clips"].items():
             if "presetId" not in source:
-                take(name, source, "the recording the current design is made of")
+                take(name, source, "the recording the current design is made of", name)
         entry, _ = _take(made["design"], make.checked(made["design"], made["clips"], store), made["seed"], made["take"], folder)
         out.update(design=made["design"], given=entry, seed=made["seed"], request=made["prompt"],
                    sound={"name": made["title"], "category": made["category"]})
     for i, row in enumerate(state.get("recordings") or [], 1):
         ctx.check_cancelled()
         try:
-            source, cut = library.keep(store, Path(row["path"]))
+            source = library.keep(store, Path(row["path"]))
         except Problem as exc:
             if row["kind"] != "video" or exc.status != 422:
                 raise
             out["notices"].append(tr("没能读出视频「{name}」里的声音，只按画面参考：{reason}", name=row["name"], reason=str(exc)))
             continue
-        if cut:
-            out["notices"].append(tr("「{name}」只用了前 {n} 秒", name=row["name"], n=round(library.LONGEST)))
-        name = next(name for name in (f"recording{n}" for n in range(i, 99)) if name not in out["sources"])
-        take(name, source, f"the sound of the attached {row['kind']} {row['name']}")
+        name = next(name for name in (f"recording{n}" for n in itertools.count(i)) if name not in out["sources"])
+        take(name, source, f"the sound of the attached {row['kind']} {row['name']}", row["name"])
     for said in out["notices"]:
         ctx.log(said)
     return out

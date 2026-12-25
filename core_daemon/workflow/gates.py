@@ -23,6 +23,7 @@ import contextvars
 import time
 from typing import Any, Callable, Iterator, get_type_hints
 
+import numpy as np
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import get_runtime
@@ -87,11 +88,22 @@ def task_id() -> str:
     return get_runtime().execution_info.task_id
 
 
+def _numbers(value: Any) -> Any:
+    """The same data with the numbers of numpy as those of Python. What has been measured often holds some, and a checkpoint takes none."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if type(value) is dict:
+        return {_numbers(key): _numbers(part) for key, part in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(map(_numbers, value))
+    return value
+
+
 def checked(update: Any, state: type, node: str) -> dict[str, Any]:
     unknown = sorted(set(update or {}) - set(get_type_hints(state)))
     if unknown:
         raise TypeError(f"step {node!r} returned {', '.join(unknown)}, which {state.__name__} does not declare")
-    return dict(update or {})
+    return _numbers(dict(update or {}))
 
 
 def _asked(ctx: Any, kind: str) -> tuple[str, bool]:
@@ -104,7 +116,7 @@ def _stamp(ctx: Any, request: dict[str, Any], origin: str) -> InterruptRequest:
     request["runId"] = ctx.run_id
     request["domain"] = ctx.domain
     request["data"] = {**(request.get("data") or {}), "origin": origin}
-    return request  # type: ignore[return-value]
+    return _numbers(request)
 
 
 def _answer(ctx: Any, request: InterruptRequest, asked: str | None = None) -> ResumeDecision:
@@ -192,11 +204,11 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
             tried = get_runtime().execution_info.node_attempt
             if _passes(exc) and tried <= len(PAUSES):
                 pause = PAUSES[tried - 1]
-                ctx.log(tr("{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）", reason=str(exc)[:300],
+                ctx.log(tr("{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）", reason=str(exc),
                            seconds=round(pause), n=tried + 1, all=len(PAUSES) + 1))
                 _wait(ctx, pause)
             else:
-                ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
+                ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__}, spec.id)
             raise
         ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
         return update
@@ -215,7 +227,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         except GraphBubbleUp:
             raise
         except Exception as exc:
-            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__, "gate": True}, spec.id)
+            ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__, "gate": True}, spec.id)
             raise
 
     def decide(ctx: Any, state: State) -> Any:

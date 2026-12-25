@@ -1,13 +1,16 @@
 import argparse
 import logging
+import multiprocessing
 import os
+import sys
 from pathlib import Path
 
-from .remote_mcp import is_loopback_host
-from .store import Store, default_root, read_token
+# Everything else of the app is imported where it is needed: a script of a workflow package would wait seconds for it, every time.
 
 
 def _warn_if_non_loopback(host: str, port: int) -> None:
+    from .remote_mcp import is_loopback_host
+
     if not is_loopback_host(host):
         logging.getLogger("core_daemon").warning(
             "AssetStudio main HTTP API is bound to non-loopback address %s:%d; the entire API is reachable on that address.",
@@ -17,12 +20,14 @@ def _warn_if_non_loopback(host: str, port: int) -> None:
 
 
 def main():
+    multiprocessing.freeze_support()  # in the installed app a script that spreads its work starts this program again
     parser = argparse.ArgumentParser(description="AssetStudio local asset service")
-    parser.add_argument("mode", choices=["serve", "mcp", "check-sqlite"])
+    parser.add_argument("mode", choices=["serve", "mcp", "check-sqlite", "script"])
     parser.add_argument("--host", type=str, default=os.getenv("ASSET_STUDIO_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("ASSET_STUDIO_CORE_PORT") or 4178))
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--sqlite-file", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--job", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "--transport",
         choices=["stdio", "streamable-http"],
@@ -43,6 +48,14 @@ def main():
         if len(rows) != 1 or rows[0][0] != "ok":
             parser.exit(1, f"SQLite integrity check failed: {rows}\n")
         return
+    if args.mode == "script":
+        from .scripts.run_package_script import carry_out
+        if args.job is None:
+            parser.exit(2, "Missing --job\n")
+        carry_out(args.job)
+        sys.stdout.flush()
+        os._exit(0)  # a thread that the script left behind must not keep the process alive
+    from .store import Store, default_root, read_token
     if args.data_dir is None:
         try:
             args.data_dir = default_root()

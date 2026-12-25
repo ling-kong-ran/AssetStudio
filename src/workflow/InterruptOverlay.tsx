@@ -22,8 +22,10 @@ const backendChoices = (item: InterruptItem): BackendChoice[] => {
 const currentBackend = (item: InterruptItem) => str(item.editableFields?.backend) ?? str(item.meta?.backend);
 const reviewPriority = (item: InterruptItem) => item.status === "error" ? 0 : item.status === "warning" ? 1 : 2;
 
-export default function InterruptOverlay({ request: raw, more, busy, error, onSend, onCollapse }: {
+export default function InterruptOverlay({ request: raw, given, more, busy, error, onSend, onCollapse }: {
   request: InterruptRequest;
+  /** The answer that could not be used, when that is why the question is open again: it is there to be corrected. */
+  given?: Omit<ResumeDecision, "interruptId"> | null;
   more: number;
   busy: boolean;
   error?: string;
@@ -41,9 +43,13 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
-  const [items, setItems] = useState<Record<string, ItemState>>({});
-  const [values, setValues] = useState<Record<string, unknown>>({});
-  const [note, setNote] = useState("");
+  const [items, setItems] = useState<Record<string, ItemState>>(() => Object.fromEntries(
+    Object.entries(given?.itemDecisions ?? {}).map(([id, d]) => {
+      const it = raw.items.find((one) => one.id === id);
+      return [id, { ok: d.accept, note: d.note ?? "", backend: d.backend ?? (it && currentBackend(it)) }];
+    })));
+  const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...given?.formValues }));
+  const [note, setNote] = useState(given?.note ?? "");
   const [zoom, setZoom] = useState<InterruptItem | "reference" | null>(null);
   const root = useRef<HTMLElement>(null);
   const fields = useMemo(() => (Array.isArray(request.data?.fields) ? (request.data!.fields as FormField[]) : []), [request.data]);
@@ -52,8 +58,7 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
   const referenceLabel = str(request.data?.referenceLabel) ?? t("参考图");
 
-  useEffect(() => { setAlternate(false); setZoom(null); setItems({}); setValues({}); setNote(""); }, [request.interruptId]);
-  useEffect(() => { root.current?.focus(); }, [request.interruptId]);
+  useEffect(() => { root.current?.focus(); }, []);
   useEffect(() => {
     if (zoom) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape" && root.current?.contains(document.activeElement)) { e.stopPropagation(); onCollapse(); } };

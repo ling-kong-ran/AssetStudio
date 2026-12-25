@@ -647,8 +647,8 @@ def _quad_mesh(result, sources, rim, *, weld=None):
 
 def _triangle_quads(verts, tris, names):
     """Split a closed oriented boundary into quads without duplicating edge vertices."""
-    if len(tris) * 3 > sm.MAX_FACES or not len(tris):
-        raise ValueError("cut exceeds safe geometry limits")
+    if not len(tris):
+        raise ValueError("cut leaves no geometry")
     # Make serialization independent of the process-wide manifold ID counter.
     order = np.lexsort(verts.T)
     verts = verts[order]
@@ -743,8 +743,6 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
             raise ValueError("a cutter cannot include cuts or copies")
         (solid,) = sm._expand(cutter, size, 0, level, high)
         inputs.append((solid.points, solid.faces, solid.finishes))
-    if sum(len(f) for p, f, n in inputs) > 12000:
-        raise ValueError("cut input exceeds safe complexity")
     solids = []
     sources = {}
     counter = m.Manifold.reserve_ids(len(inputs))
@@ -792,9 +790,10 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
         body.status() != m.Error.NoError
         or body.is_empty()
         or body.volume() < solids[0].volume() * 1.0e-6
-        or body.num_tri() > sm.MAX_FACES // 3
     ):
-        raise ValueError("cut removes the body or produces excessive detail")
+        raise ValueError("cut removes the body")
+    if body.num_tri() > sm.MAX_FACES // 3:
+        raise ValueError(f"the cut solid has more than {sm.MAX_FACES} faces, the safety limit. Use fewer or simpler cutters")
     weld = max(max(size) * 1.0e-5, 1.0e-6) if construction_version >= 5 and cutters else None
     points, faces, names, charts = _quad_mesh(body, sources, opt.get("rim", finish), weld=weld)
     return points + centre, faces, names, charts

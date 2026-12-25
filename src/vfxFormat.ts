@@ -22,9 +22,7 @@ export type VfxFields = Record<string, VfxField>;
 export type VfxFormat = {
   version: number;
   fps: number;
-  maxLayers: number;
   maxFrames: number;
-  maxPoints: number;
   eases: string[];
   design: VfxFields;
   phase: VfxFields;

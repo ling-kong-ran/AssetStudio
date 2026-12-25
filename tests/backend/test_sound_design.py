@@ -381,8 +381,7 @@ def test_a_recording_goes_on_as_a_layer_and_survives_the_entry_it_came_from(stor
     assert abs(highest(sound.audio, 0, 0.2) - 700) < 8
 
 
-def test_any_part_of_a_long_recording_can_be_used_and_the_design_stays_whole(store, monkeypatch):
-    monkeypatch.setattr(clips, "LONGEST", 0.2)  # of a recording that a request brings along
+def test_any_part_of_a_recording_can_be_used_and_the_design_stays_whole(store):
     old = imported(store)
     late = one({"type": "clip", "clip": "current", "from": 0.4, "to": 0.5}, seconds=0.1)
     new, = make.save(store, late, {"current": {"audioId": old["id"]}}, name="late", category="voice")

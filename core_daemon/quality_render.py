@@ -7,15 +7,13 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .delivery_audit import _geometry, _instances, _mapping
-from .draft_views import _SIZE, _colors, _pixels, _Primitive, _texture
+from .draft_views import _SIZE, Pictures, _colors, _pixels, _Primitive
 from .motion_edit import _load_glb, _read_accessor
 
 SIZE = 320
 PAD = 16
 # _pixels returns flat indices in the draft renderer's larger framebuffer.
 assert SIZE <= _SIZE
-_MAX_TRIANGLES = 200_000
-_MAX_RASTER_SAMPLES = 16_000_000
 
 
 def _unit(a):
@@ -38,28 +36,20 @@ def _camera(view, top_orientation, flip_top):
     return [u, v, d], np.array([su, sv, sd])
 
 
-def load_scene(path, *, owners=None, authoring=False, geometry_only=False, texture_side=None, materials=None):
+def load_scene(path, *, owners=None, geometry_only=False, texture_side=None, materials=None):
     """Use the same selected instances and topology as the delivery audit."""
     doc = _load_glb(path)
     g = doc.gltf
-    images = {}
+    images, textured = Pictures(doc, texture_side), []
     scene = []
     shading_slots = set()
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
     total_area = material_area = 0.0
-    triangles = vertex_count = 0
-    # The authoring path is reserved for internally constructed meshes. The
-    # public rasterizer and imported files retain their separate sampling cap.
-    limits = (2_000_000, 6_000_000, 8192) if authoring else (_MAX_TRIANGLES, 1_000_000, 2048)
     for _, node, world, _ in _instances(g):
         for raw in g["meshes"][node["mesh"]]["primitives"]:
             if raw.get("mode", 4) not in (4, 5, 6):
                 continue
             points, faces = _geometry(doc, raw, world)
-            triangles += len(faces)
-            vertex_count += len(points)
-            if triangles > limits[0] or vertex_count > limits[1] or len(scene) >= limits[2]:
-                raise ValueError("静态渲染超过网格采样上限")
             a, b, c = points[faces].transpose(1, 0, 2)
             area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
             faces = faces[area > 0]
@@ -83,7 +73,7 @@ def load_scene(path, *, owners=None, authoring=False, geometry_only=False, textu
             if authored and all(0 <= x <= 1 for x in values):
                 material_area += float(area.sum())
             total_area += float(area.sum())
-            color = uv = image = normals = None
+            color = uv = normals = None
             sampler = {}
             if not geometry_only and "COLOR_0" in attr:
                 color = _read_accessor(doc, attr["COLOR_0"]).astype(np.float32)
@@ -96,11 +86,8 @@ def load_scene(path, *, owners=None, authoring=False, geometry_only=False, textu
                 if source is None:
                     ext = tex["extensions"]
                     source = (ext.get("EXT_texture_webp") or ext["EXT_texture_avif"])["source"]
-                if source not in images:
-                    images[source] = _texture(doc, source, max_side=texture_side)
-                    if sum(i.nbytes for i in images.values()) > 256 * 1024**2:
-                        raise ValueError("静态渲染超过贴图采样上限")
-                image = images[source]
+                images.add(source)
+                textured.append((len(scene), source))
                 sampler = g["samplers"][tex["sampler"]] if "sampler" in tex else {}
                 uv, _, scale, offset, rotation = _mapping(doc, raw, len(points), faces, info, {})
                 c, s = np.cos(rotation), np.sin(rotation)
@@ -111,7 +98,7 @@ def load_scene(path, *, owners=None, authoring=False, geometry_only=False, textu
                 factor,
                 color,
                 uv,
-                image,
+                None,
                 sampler,
                 mat.get("alphaMode", "OPAQUE"),
                 mat.get("alphaCutoff", 0.5),
@@ -123,6 +110,8 @@ def load_scene(path, *, owners=None, authoring=False, geometry_only=False, textu
                 owners.append(node.get("name") or g["meshes"][node["mesh"]].get("name"))
     if not scene or not np.isfinite(total_area) or total_area <= 0:
         raise ValueError("缺少可渲染的三角面")
+    for index, source in textured:
+        scene[index][0].image = images[source]
     return scene, low, high, material_area / total_area, len(shading_slots)
 
 
@@ -172,13 +161,9 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
     colors = np.zeros((size**2, 4), dtype=np.uint8)
     normals = np.zeros((size**2, 3), dtype=np.float32)
     owners = np.zeros(size**2, dtype=np.int32) if owner_ids is not None else None
-    work = 0
     for index, (prim, vertex_normals) in enumerate(scene):
         coords = (prim.points - center)[:, axes] * sign * scale
         screen = coords[:, :2] + (size - 1) / 2
-        work += np.prod(np.ptp(screen[prim.indices], axis=1) + 1, axis=1).sum()
-        if work > _MAX_RASTER_SAMPLES:
-            raise ValueError("静态渲染超出三角面覆盖上限")
         for pixels, tri, weights in _pixels(screen, prim.indices):
             pixels = (pixels // _SIZE) * size + pixels % _SIZE
             z = np.einsum("ij,ij->i", weights, coords[:, 2][tri])
@@ -220,35 +205,7 @@ def render(scene, low, high, view, top_orientation, flip_top, *, size=SIZE, chec
                  None if owners is None else owners.reshape(size, size))
 
 
-def _inspection_size(rotated, low, high, requested):
-    """Largest square diagnostic view within the existing raster work limit."""
-    span = max((high - low)[:2])
-    if span <= 0 or not 64 <= requested <= _SIZE:
-        return requested  # render() owns validation
-    scale = (1 - 2 * PAD / SIZE) / span
-    # Each projected triangle costs (width * size + 1) * (height * size + 1).
-    area = perimeter = 0.0
-    count = 0
-    for prim, _ in rotated:
-        extents = np.ptp(prim.points[prim.indices, :2], axis=1) * scale
-        area += float((extents[:, 0] * extents[:, 1]).sum())
-        perimeter += float(extents.sum())
-        count += len(extents)
-    def fits(size):
-        return (area * size + perimeter) * size + count < _MAX_RASTER_SAMPLES - 1e-5
-    if fits(requested):
-        return requested
-    lo, hi = 64, requested
-    while hi - lo > 1:
-        mid = (hi + lo) // 2
-        if fits(mid):
-            lo = mid
-        else:
-            hi = mid
-    return lo
-
-
-def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False, fit_budget=False):
+def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False):
     """Render the exported mesh from a novel camera. This is inspection only."""
     a, e = np.radians([azimuth, elevation])
     right = np.array([np.cos(a), 0.0, -np.sin(a)])
@@ -261,8 +218,6 @@ def orbit_frame(scene, azimuth, elevation, *, size=576, check_overlap=False, fit
         used = points[np.unique(prim.indices)]
         low, high = np.minimum(low, used.min(0)), np.maximum(high, used.max(0))
         rotated.append((replace(prim, points=points), normals @ camera if normals is not None else None))
-    if fit_budget:
-        size = _inspection_size(rotated, low, high, size)
     return render(rotated, low, high, "front", "y_horiz", (False, False), size=size, check_overlap=check_overlap)
 
 

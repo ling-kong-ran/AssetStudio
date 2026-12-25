@@ -3,32 +3,30 @@
 from __future__ import annotations
 
 import hashlib
-import io
+import itertools
 import json
 import math
 import os
 import re
+import shutil
 import tempfile
 import time
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy as np
 
 from ..i18n import tr
+from ..storage import need_room
 from ..store import Problem, Store
 from . import files
-from .files import RATE
 
 CATEGORIES = ("sfx", "ambient", "voice")
 FORMATS = ("wav", "ogg")
 TOLD = 200  # entries a model is told of
-SHORTEST, LONGEST = 0.001, 300.0  # seconds of a sound that is imported
-MOST_BYTES = 88 * 1024 * 1024  # of a file that is imported: LONGEST at 48 kHz, 24 bits and two channels
-AT_ONCE = 64  # entries in one export
-NAME = 64  # characters; a clip of a scene takes 80
+SHORTEST = 0.001  # seconds of a sound that is imported
 IDENT = re.compile(r"[0-9a-f]{12,32}")
 BARS, BANDS = 96, 32  # of the small pictures
 
@@ -74,19 +72,28 @@ def _ensure_schema(db) -> None:
 
 
 # ------------------------------------------------------------------------------------------------------- small pictures
-def _waveform(audio: np.ndarray) -> list[float]:
-    peaks = [float(part.max()) if len(part) else 0.0 for part in np.array_split(np.abs(audio).mean(axis=1), BARS)]
+def _waveform(wav: files.Wav) -> tuple[list[float], int]:
+    """The loudest place of every part, and the frame with the loudest sample of both sides together."""
+    peaks, loudest, at = [], 0.0, 0
+    edges = [wav.frames * i // BARS for i in range(BARS + 1)]
+    for first, last in zip(edges, edges[1:]):
+        peak = 0.0
+        for i, block in enumerate(wav.blocks(first, last)):
+            peak = max(peak, float(np.abs(block).mean(axis=1).max()))
+            mono = np.abs(block.mean(axis=1))
+            if mono.max() > loudest:
+                loudest, at = float(mono.max()), first + i * files.BLOCK + int(np.argmax(mono))
+        peaks.append(peak)
     top = max(peaks) or 1.0
-    return [round(peak / top, 3) for peak in peaks]
+    return [round(peak / top, 3) for peak in peaks], at
 
 
-def _spectrum(audio: np.ndarray, rate: int) -> list[float]:
-    mono = audio.mean(axis=1)
-    if len(mono) < 64:
+def _spectrum(wav: files.Wav, loudest: int) -> list[float]:
+    if wav.frames < 64:
         return [0.0] * BANDS
-    around = min(len(mono), 65536)  # samples around the loudest one
-    start = max(0, min(len(mono) - around, int(np.argmax(np.abs(mono))) - around // 4))
-    part = mono[start:start + around]
+    around, rate = min(wav.frames, 65536), wav.rate  # samples around the loudest one
+    start = max(0, min(wav.frames - around, loudest - around // 4))
+    part = wav.read(start, start + around).mean(axis=1)
     strength = np.abs(np.fft.rfft(part * np.hanning(len(part))))
     pitch = np.fft.rfftfreq(len(part), 1.0 / rate)
     edges = np.geomspace(40.0, min(18000.0, rate * 0.48), BANDS + 1)
@@ -192,8 +199,6 @@ def _named(name: str) -> str:
     clean = name.strip()
     if not clean:
         raise Problem(422, tr("名称不能为空"))
-    if len(clean) > NAME:
-        raise Problem(422, tr("名称最多 {most} 个字符", most=NAME))
     return clean
 
 
@@ -221,43 +226,37 @@ def delete(store: Store, ident: str) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------------------------------------- new entries
-def _write_once(target: Path, data: bytes) -> None:
-    """The name says what is in the file, so one that is there is the same."""
-    if target.is_file():
-        return
-    fd, name = tempfile.mkstemp(dir=target.parent)
-    staging = Path(name)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        try:
-            os.link(staging, target)
-        except FileExistsError:
-            pass  # written by another request at the same moment
-    finally:
-        staging.unlink(missing_ok=True)
-
-
-def _add(store: Store, wav: bytes, audio: np.ndarray, rate: int, *, name: str, prompt: str, category: str, source: str, seed: int = 0,
+def _add(store: Store, wav: files.Wav, *, name: str, prompt: str, category: str, source: str, seed: int = 0,
          loop: bool = False, tags: tuple[str, ...] = (), warnings: list[str] | None = None, made: dict[str, Any] | None = None, group: str = "") -> dict[str, Any]:
-    """The same file under the same name again is the same entry; what was designed belongs to one `group` and never moves to another."""
+    """Takes over a WAV that lies on the disk of the library. The same file under the same name again is the same entry; what was
+    designed belongs to one `group` and never moves to another."""
     from .. import projects
 
     if category not in CATEGORIES:
         raise Problem(422, tr("音效分类只能是 {allowed}", allowed=", ".join(CATEGORIES)))
-    digest = hashlib.sha256(wav)
+    clean = _named(name)
+    waveform, loudest = _waveform(wav)
+    if not any(waveform) and source == "imported":
+        raise Problem(422, tr("「{name}」里没有声音", name=clean), code="SFX_UNREADABLE")
+    with wav.path.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256")
     digest.update(json.dumps([source, prompt, group, name], ensure_ascii=False).encode())
     if made is not None:
         digest.update(json.dumps(made["design"], sort_keys=True).encode())
     ident = digest.hexdigest()[:16]
-    _write_once(_folder(store) / f"{ident}.wav", wav)
     values = {
-        "id": ident, "name": _named(name), "prompt": prompt, "category": category, "archetype": "", "duration_sec": round(len(audio) / rate, 4),
-        "sample_rate": rate, "size": len(wav), "waveform_json": json.dumps(_waveform(audio)), "source": source, "created_at": time.time(),
-        "spectrum_json": json.dumps(_spectrum(audio, rate)), "seed": seed, "loop_flag": int(loop), "tags_json": json.dumps(tags),
+        "id": ident, "name": clean, "prompt": prompt, "category": category, "archetype": "", "duration_sec": round(wav.frames / wav.rate, 4),
+        "sample_rate": wav.rate, "size": wav.path.stat().st_size, "waveform_json": json.dumps(waveform), "source": source, "created_at": time.time(),
+        "spectrum_json": json.dumps(_spectrum(wav, loudest)), "seed": seed, "loop_flag": int(loop), "tags_json": json.dumps(tags),
         "render_json": json.dumps({"warnings": warnings or []}, ensure_ascii=False),
         "design_json": "" if made is None else json.dumps(made, ensure_ascii=False), "group_id": group,
     }
+    target = _folder(store) / f"{ident}.wav"
+    if not target.is_file():  # its name says what is in it, so one that is there is the same
+        try:
+            os.link(wav.path, target)
+        except FileExistsError:
+            pass  # written by another request at the same moment
     with store.write() as db:
         _ensure_schema(db)
         db.execute(f"INSERT OR REPLACE INTO sfx_audio ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
@@ -265,52 +264,40 @@ def _add(store: Store, wav: bytes, audio: np.ndarray, rate: int, *, name: str, p
     return get(store, ident)
 
 
-def add_designed(store: Store, *, wav: bytes, audio: np.ndarray, name: str, prompt: str, category: str, made: dict[str, Any], group: str,
+def add_designed(store: Store, *, wav: bytes, name: str, prompt: str, category: str, made: dict[str, Any], group: str,
                  warnings: list[str]) -> dict[str, Any]:
     """A take of a design (make.save). `made` is the design with everything it takes to render it again."""
-    return _add(store, wav, audio, RATE, name=name, prompt=prompt, category=category, source="design", seed=made["seed"], loop=made["design"]["loop"],
-                warnings=warnings, made=made, group=group)
+    with tempfile.TemporaryDirectory(prefix="new_", dir=_folder(store)) as temp:
+        file = Path(temp) / "take.wav"
+        file.write_bytes(wav)
+        return _add(store, files.Wav(file), name=name, prompt=prompt, category=category, source="design", seed=made["seed"], loop=made["design"]["loop"],
+                    warnings=warnings, made=made, group=group)
 
 
-def _heard(data: bytes) -> tuple[np.ndarray, int, bytes]:
-    """The samples of a file, their rate, and the file as a WAV that engines and browsers play: a usual one stays as it is."""
-    try:
-        return *files.read_wav(data), data
-    except ValueError:
-        pass  # another format, or a kind of WAV that only a decoder knows
-    with tempfile.TemporaryDirectory(prefix="sound_") as temp:
-        file = Path(temp) / "sound"
-        file.write_bytes(data)
-        audio, rate = files.read(file)
-    return audio, rate, files.encode_wav(audio, rate)
-
-
-def add_file(store: Store, *, data: bytes, name: str, category: str) -> dict[str, Any]:
-    """A recording or a finished sound in any format that `files.read` knows."""
+def add_file(store: Store, *, data: bytes | Path, name: str, category: str) -> dict[str, Any]:
+    """A recording or a finished sound in any format that a decoder on this computer reads, of any length: it is read in pieces. A usual WAV
+    stays as it is, anything else becomes one, which engines and browsers play."""
     clean = _named(name)
-    if len(data) > MOST_BYTES:
-        raise Problem(422, tr("音效文件超过 {most} MiB", most=MOST_BYTES >> 20))
-    try:
-        audio, rate, wav = _heard(data)
-    except (ValueError, OSError) as exc:
-        raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=clean, reason=exc), code="SFX_UNREADABLE") from exc
-    if len(audio) < SHORTEST * rate or not np.any(audio):
-        raise Problem(422, tr("「{name}」里没有声音", name=clean), code="SFX_UNREADABLE")
-    if len(audio) > LONGEST * rate:
-        raise Problem(422, tr("「{name}」长 {seconds} 秒，最多 {most} 秒", name=clean, seconds=round(len(audio) / rate), most=round(LONGEST)))
-    return _add(store, wav, audio, rate, name=clean, prompt="", category=category, source="imported", tags=("imported",))
+    with tempfile.TemporaryDirectory(prefix="new_", dir=_folder(store)) as temp:
+        given, made = Path(temp) / "sound", Path(temp) / "made.wav"
+        need_room(given.parent, len(data) if isinstance(data, bytes) else data.stat().st_size)
+        if isinstance(data, bytes):
+            given.write_bytes(data)
+        else:
+            shutil.copyfile(data, given)
+        try:
+            wav = files.opened(given, made)
+        except (ValueError, OSError) as exc:
+            raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=clean, reason=exc), code="SFX_UNREADABLE") from exc
+        if wav.frames < SHORTEST * wav.rate:
+            raise Problem(422, tr("「{name}」里没有声音", name=clean), code="SFX_UNREADABLE")
+        return _add(store, wav, name=clean, prompt="", category=category, source="imported", tags=("imported",))
 
 
 # --------------------------------------------------------------------------------------------------------------- outwards
-def encoded(store: Store, ident: str, kind: str) -> bytes:
-    """An entry as a file, `kind` one of FORMATS."""
-    found = path(store, ident)
-    if kind == "wav":
-        return found.read_bytes()
-    if kind != "ogg":
-        raise Problem(422, tr("声音文件的格式只能是 {allowed}", allowed=", ".join(FORMATS)))
+def as_ogg(store: Store, ident: str) -> bytes:
     try:
-        data = files.encode_ogg(*files.read_wav(found))
+        data = files.encode_ogg(files.Wav(path(store, ident)))
     except RuntimeError as exc:
         raise Problem(500, tr("OGG 编码失败：{reason}", reason=exc), code="SFX_NO_OGG") from exc
     if data is None:
@@ -318,22 +305,26 @@ def encoded(store: Store, ident: str, kind: str) -> bytes:
     return data
 
 
-def packed(store: Store, idents: list[str], kind: str) -> bytes:
-    """Entries as a zip of files named after them, with a manifest that says which of them loops."""
+def packed(store: Store, idents: list[str], kind: str, out: BinaryIO) -> None:
+    """Entries as a zip of files named after them, `kind` one of FORMATS, with a manifest that says which of them loops."""
     from ..presets import licence_mark
 
-    if not 1 <= len(idents) <= AT_ONCE:
-        raise Problem(422, tr("一次导出 1 到 {most} 个音效", most=AT_ONCE))
+    if kind not in FORMATS:
+        raise Problem(422, tr("声音文件的格式只能是 {allowed}", allowed=", ".join(FORMATS)))
+    if not idents:
+        raise Problem(422, tr("请选择要导出的音效"))
     taken: set[str] = set()
-    rows, out = [], io.BytesIO()
+    rows = []
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zipped:
         for ident in dict.fromkeys(idents):
             entry = get(store, ident)
-            stem = "_".join(re.findall(r"\w+", entry["name"])) or ident
-            name = next(one for one in (stem, *(f"{stem}_{n}" for n in range(2, AT_ONCE + 2))) if one.lower() not in taken)
+            stem = "_".join(re.findall(r"\w+", entry["name"]))[:64] or ident  # the manifest has the whole name
+            name = next(one for one in itertools.chain((stem,), (f"{stem}_{n}" for n in itertools.count(2))) if one.lower() not in taken)
             taken.add(name.lower())
-            zipped.writestr(f"{name}.{kind}", encoded(store, ident, kind))
+            if kind == "wav":
+                zipped.write(path(store, ident), f"{name}.wav")
+            else:
+                zipped.writestr(f"{name}.{kind}", as_ogg(store, ident))
             rows.append({"file": f"{name}.{kind}", "id": ident, "name": entry["name"], "durationSec": entry["durationSec"], "loop": entry["loop"]})
         mark = licence_mark.manifest_fields()
         zipped.writestr("manifest.json", json.dumps({"schemaVersion": 1, "target": "sfx", **mark, "sounds": rows}, ensure_ascii=False, indent=2))
-    return out.getvalue()

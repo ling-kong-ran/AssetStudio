@@ -35,14 +35,14 @@ from . import damaged_files, editors
 from .editor_versions import compare_versions, normalize_version, parse_version, pick_newest, series_of
 from .editors import EDITOR_ORDER, EDITOR_SPECS, EditorKind
 from .i18n import current_locale, tr, use_locale
+from .storage import need_room
 from .store import Problem
 from .workflow.types import Cancelled
 
 LATEST_TTL_SECONDS = 12 * 3600
 HTTP_TIMEOUT_SECONDS = 8
 FAILURE_BACKOFF_SECONDS = 60
-MAX_METADATA_BYTES = 8 * 1024 * 1024
-MAX_EXTRACT_BYTES = 8 * 1024 ** 3
+MAX_METADATA_BYTES = 8 * 1024 * 1024  # of a page of another site that lists its versions
 DOWNLOAD_CHUNK = 256 * 1024
 USER_AGENT = "AssetStudio-EditorUpdates/1.0"
 
@@ -616,10 +616,8 @@ def extract_zip(archive: Path, dest: Path, progress: Callable[[float], None], ca
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as zf:
         infos = zf.infolist()
-        total = sum(i.file_size for i in infos)
-        if total > MAX_EXTRACT_BYTES:
-            raise Problem(422, tr("压缩包解压后体积异常，已中止"))
-        done = 0
+        total, done = sum(i.file_size for i in infos), 0
+        need_room(dest, total)
         for info in infos:
             if cancel.is_set():
                 raise Cancelled()
@@ -641,8 +639,6 @@ def extract_zip(archive: Path, dest: Path, progress: Callable[[float], None], ca
                         break
                     dst.write(chunk)
                     done += len(chunk)
-                    if done > MAX_EXTRACT_BYTES:
-                        raise Problem(422, tr("压缩包解压后体积异常，已中止"))
             if mode:
                 os.chmod(target, (mode & 0o777) | 0o600)
             progress(done / total if total else 1.0)
@@ -651,7 +647,6 @@ def extract_zip(archive: Path, dest: Path, progress: Callable[[float], None], ca
 def extract_tar(archive: Path, dest: Path, progress: Callable[[float], None], cancel: threading.Event) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     size = max(archive.stat().st_size, 1)
-    total = 0
     with open(archive, "rb") as raw, tarfile.open(fileobj=raw, mode="r:*") as tf:
         for member in tf:
             if cancel.is_set():
@@ -661,9 +656,7 @@ def extract_tar(archive: Path, dest: Path, progress: Callable[[float], None], ca
                 _check_link(dest, target, member.linkname, from_root=member.islnk())
             elif not (member.isfile() or member.isdir()):
                 raise Problem(422, tr("压缩包包含不支持的文件类型：{name}", name=member.name))
-            total += max(member.size, 0)
-            if total > MAX_EXTRACT_BYTES:
-                raise Problem(422, tr("压缩包解压后体积异常，已中止"))
+            need_room(dest, member.size)
             tf.extract(member, dest, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
             progress(min(raw.tell() / size, 1.0))
 
@@ -738,7 +731,7 @@ def download_file(url: str, dest: Path, progress: Callable[[int, int], None], ca
                 mode = "ab"
             else:
                 offset, total, mode = 0, length, "wb"
-            _check_disk(dest.parent, total)
+            need_room(dest.parent, total * 4)
             done = offset
             try:
                 with open(part, mode) as fh:
@@ -758,14 +751,6 @@ def download_file(url: str, dest: Path, progress: Callable[[int, int], None], ca
         os.replace(part, dest)
         return dest
     raise FetchError(tr("下载失败"))
-
-
-def _check_disk(directory: Path, archive_bytes: int) -> None:
-    if not archive_bytes:
-        return
-    free = shutil.disk_usage(directory).free
-    if free < archive_bytes * 4:
-        raise Problem(507, tr("磁盘空间不足：需要约 {required_mb} MB，可用 {available_mb} MB", required_mb=archive_bytes * 4 // 2 ** 20, available_mb=free // 2 ** 20))
 
 
 def _content_root(staging: Path, kind: EditorKind) -> Path:

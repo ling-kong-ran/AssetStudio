@@ -298,7 +298,8 @@ def test_concave_prism_caps_are_closed_and_leave_notch_open(reverse, bevel):
         ["loft", "top", 0, 0, 0, 10, 10, 10, {"rings": [[10, 40], [10, 60]]}],
         ["tube", "top", 0, 0, 0, 10, 10, 10, {"hole": 100}],
         ["cylinder", "bolt", 0, 0, 0, 10, 10, 10, {"n": 1e6}],
-        ["box", "case", 0, 0, 0, 10, 20, 30, {"array": [48, 30, 0, 0], "radial": ["y", 48]}],
+        ["loft", "case", 0, 0, 0, 10, 20, 30, {"n": 96, "rings": [[100 * y / 23, 100] for y in range(24)],
+                                               "array": [48, 30, 0, 0], "radial": ["y", 48]}],
         ["box", "case", 0, 0, 0, 10, 20, 30, {"file": "a.py"}],
     ],
 )

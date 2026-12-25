@@ -502,3 +502,50 @@ def test_the_flow_chart_leads_through_parts_of_parts(tree):
     leads = {node["id"]: {*node["nextNodes"], *node["returnsTo"]} for node in _definition_shape(registry.get(ID))["nodes"]}
     assert leads == {"first": {"open"}, "open": {"make"}, "make": {"trim"}, "trim": {"join"}, "join": {"sum"},
                      "sum": {"open", "last"}, "last": set()}
+
+
+# ------------------------------------------------------------------ a part that is a run of another workflow
+
+@pytest.fixture
+def mixed(tree):
+    """`mixed(asks)` starts a run with one part that belongs to another workflow. That one has a question of its own after its work."""
+    other, own = "tree.other", "tree.mixed"
+
+    def start(asks: str) -> str:
+        registry.register(WorkflowDefinition(
+            id=other, domain="other", label="Other", stages=(StageSpec("s", "S"),), every_stops=frozenset({"ready"}), version=3, graphs={
+                "whole": GraphSpec("whole", State, "ready", [tree.step("ready", lambda s, n: {"made": n}, review=lambda s: {
+                    "kind": "form_confirm", "title": "Ready", "summary": ""})], output=lambda s: {"made": s["made"]})}, main="whole"))
+
+        def ask(state: State) -> dict:
+            (result,) = gates.wait_children([ChildSpec(key="p", title="p", workflow=other, graph="whole", required=True, input={}, asks=asks)])
+            return {"parts": result["output"]}
+
+        registry.register(WorkflowDefinition(
+            id=own, domain="tree", label="Mixed", stages=(StageSpec("s", "S"),), every_stops=frozenset({"last"}), graphs={"main": GraphSpec("main", State, "part", [
+                NodeSpec("part", "Part", "s", fn=ask, next="last"),
+                tree.step("last", review=lambda s: {"kind": "form_confirm", "title": "Last", "summary": ""})])}, digest=lambda s: {"passed": True}))
+        return tree.rt.start(own, {}, policy={"mode": "every"})["run_id"]
+
+    yield start
+    registry.unregister(own)
+    registry.unregister(other)
+
+
+def _open_questions(rt, run_id):  # noqa: F811
+    return [(record["run_id"] == run_id, record["payload"]["title"]) for record in rt.records.pending_interrupts(run_id)]
+
+
+def test_a_part_of_another_workflow_runs_as_that_one_and_its_questions_follow_the_setting(mixed, rt):  # noqa: F811
+    run_id = mixed("same")
+    wait_for(lambda: _open_questions(rt, run_id) == [(False, "Ready")])
+    (part,) = rt.records.children(run_id)
+    assert (part["workflow_id"], part["workflow_version"], part["domain"], part["graph"]) == ("tree.other", 3, "other", "whole")
+    rt.set_policy(run_id, {"mode": "auto"})  # the questions that are open are answered as well, whichever workflow asks them
+    assert finish(rt, run_id)["status"] == "completed"
+
+
+def test_a_part_that_never_asks_goes_on_while_the_rest_still_asks(mixed, rt):  # noqa: F811
+    run_id = mixed("never")
+    wait_for(lambda: _open_questions(rt, run_id) == [(True, "Last")])
+    assert [part["status"] for part in rt.records.children(run_id)] == ["completed"]

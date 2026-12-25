@@ -81,7 +81,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("不支持的引擎 {target}，可用 {names}", target=", ".join(map(str, engines)) if isinstance(engines, list) else str(engines),
                        names="、".join(native.TARGETS)))
     data: dict[str, Any] = {
-        "prompt": prompt, "category": category, "color": color, "name": name.strip()[:60] if name else None,
+        "prompt": prompt, "category": category, "color": color, "name": name.strip() if name else None,
         "change": change.strip(), "engines": list(dict.fromkeys(engines)), **references,
     }
     graph = raw.get("graph")

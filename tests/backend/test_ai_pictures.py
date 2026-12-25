@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import threading
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
@@ -119,6 +121,21 @@ def test_a_refused_picture_of_google_flow_is_drawn_anew_as_well(runs, store, mon
     made = draw()
     assert flow_.submitted == 2 and made.by.id == "google_flow" and made.details["provider"] == "google_flow"
     assert draw() == made and flow_.submitted == 2
+
+
+def test_a_reference_is_handed_to_google_flow_and_no_copy_of_it_stays(runs, store, monkeypatch, tmp_path):
+    """It may be a picture of a workflow package, which lies on the disk only as long as its step runs."""
+    (tmp_path / "drawn.png").write_bytes(png(1024))
+    (tmp_path / "given.png").write_bytes(png(48, 200))
+    flow_draws(monkeypatch, store, tmp_path / "drawn.png")
+    seen, prepare = [], flow.editor.prepare
+    monkeypatch.setattr(flow.editor, "prepare", lambda page, req, log: (seen.extend((path, path.read_bytes()) for path in req.references), prepare(page, req, log))[1])
+    engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate", references=[tmp_path / "given.png"]))
+    ((path, data),) = seen
+    given = Image.open(tmp_path / "given.png").convert("RGBA").tobytes()
+    assert Image.open(io.BytesIO(data)).convert("RGBA").tobytes() == given and not path.exists()
+    assert not [one for one in store.root.rglob("*.png") if Image.open(one).size == (48, 48)]
+
 
 
 @pytest.mark.parametrize("where, tries", [("a run", 7), ("elsewhere", 3)])

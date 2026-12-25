@@ -83,8 +83,7 @@ def crop_part(concept: Path, box: list[float], folder: Path) -> Path:
 
 
 def _details(component: dict[str, Any]) -> list[str]:
-    seen = list(dict.fromkeys(d.strip()[:160] for d in component.get("details") or [] if d.strip()))
-    return seen[:24]
+    return list(dict.fromkeys(d.strip() for d in component.get("details") or [] if d.strip()))
 
 
 def _summary(check: dict[str, Any]) -> dict[str, Any]:
@@ -122,7 +121,7 @@ def ask_picture(
 
 def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:
     x, y, z = size_of(comp)
-    text = (f"{str(comp.get('label') or comp['id'])[:120]} - {description[:2900]}. Details: {'; '.join(_details(comp))}. "
+    text = (f"{comp.get('label') or comp['id']} - {description}. Details: {'; '.join(_details(comp))}. "
             f"Dimensions in metres (width, height, depth): {[x, y, z]}. Width to height of the outline: top view {x / z:.2f}, "
             f"front view {x / y:.2f}, right view {z / y:.2f}. Never write these numbers in the picture.")
     if cropped:
@@ -280,7 +279,7 @@ Answer with ONE JSON object, no other text. Example:
 def _status(raw: Any, what: str) -> dict[str, str]:
     if not isinstance(raw, dict) or raw.get("status") not in STATUSES:
         raise ValueError(f'"{what}" must be {{"status": "yes"|"no"|"unsure", "note": "..."}}')
-    return {"status": raw["status"], "note": str(raw.get("note") or "")[:300]}
+    return {"status": raw["status"], "note": str(raw.get("note") or "")}
 
 
 def check_blueprint(details: list[str]):

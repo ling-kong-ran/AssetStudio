@@ -79,6 +79,7 @@ def run_session(
     turn: str | None = None,
     done: threading.Event | None = None,
     log: Path | None = None,
+    quiet: bool = False,
 ) -> Said:
     """Start an agent program in `folder` and wait for its last word. Nothing is held while it works: any number run side by side.
 
@@ -100,6 +101,8 @@ def run_session(
     `turn`: the record a person follows (`live_turns`); it gets everything as it comes, `ctx` whole messages and tools.
     `done`: set when the work is accepted, so that a program which then does not exit is ended.
     `log`: a file that gets everything the program prints, as it comes.
+    `quiet`: `turn` and `ctx` get only which tools it uses, not what it says and thinks. For an instruction with content that must not
+        be stored, which it may repeat.
 
     A program that breaks off or says that it has failed is AGENT_FAILED, with its reason. One that is stopped raises what
     `ctx.check_cancelled` does, and everything it started ends with it. One that ends without a word is no error here: what is
@@ -135,7 +138,7 @@ def run_session(
         read_dirs=() if scope is None else agent_files.read_dirs(store),
         # One picture or video may take longer than the limit a program has of its own for a tool.
         tool_seconds=max(1, int(seconds)) if turn and mcp_scopes.makes_media(scope) else None)
-    feed = _Feed(ctx, turn, log, tools=scope != "website", words=scope is not None)
+    feed = _Feed(ctx, turn, log, tools=scope != "website", words=scope is not None, quiet=quiet)
     env = programs.build_isolated_env(extra=command.env, cli_name=name)
 
     def once(left: float) -> Ended:
@@ -158,8 +161,9 @@ def run_session(
         with work.ends_with_the_app(ctx), procs.session(folder, ctx.cancel):  # its tools end with it as well
             ended = net.patiently(ctx, label, seconds, once) if patient else once(seconds)
     finally:
-        if command.secret is not None:
-            command.secret.unlink(missing_ok=True)
+        for ours in (command.secret, command.told):
+            if ours is not None:
+                ours.unlink(missing_ok=True)
     text, tools, _error = events.extract_output_text(ended.printed)
     if question and answer.is_file() and not answer.is_symlink() and 0 < answer.stat().st_size <= run_program.MAX_OUTPUT_BYTES:
         text = answer.read_text(encoding="utf-8-sig", errors="replace")
@@ -184,10 +188,10 @@ def _documents(folder: Path) -> str:
 
 class _Feed:
     """Passes on what a program says while it works. Both streams are read by a thread of their own. `words`: whether what it says is
-    for the reader of the run; without tools it is the answer to a question, and that is for whoever asked."""
+    for the reader of the run; without tools it is the answer to a question, and that is for whoever asked. `quiet`: only its tools are."""
 
-    def __init__(self, ctx: Any, turn: str | None, log: Path | None, *, tools: bool, words: bool):
-        self.ctx, self.turn, self.log, self.tools, self.words = ctx, turn, log, tools, words
+    def __init__(self, ctx: Any, turn: str | None, log: Path | None, *, tools: bool, words: bool, quiet: bool = False):
+        self.ctx, self.turn, self.log, self.tools, self.words, self.quiet = ctx, turn, log, tools, words, quiet
         self._pieces: list[dict[str, Any]] = []
         self._told = ""
         self._writing = threading.Lock()
@@ -217,6 +221,8 @@ class _Feed:
         if self.turn and (name := events.extract_session_id(line)):
             live_turns.set_resume_id(self.turn, name)
         for item in events.parse_stream_line(line):
+            if self.quiet and item.get("kind") != "tool":
+                continue
             self._record(item)
             if not self.words and item.get("kind") in ("message", "log"):  # a program that prints no events says it line by line
                 continue
@@ -240,7 +246,7 @@ class _Feed:
     def stderr(self, line: str) -> None:
         self._keep(line)
         text = live_turns.ANSI.sub("", line).strip()
-        if not self.turn or not text:
+        if not self.turn or not text or self.quiet:
             return
         low = text.lower()
         item = {"kind": "error" if any(k in low for k in ("error", "exception", "traceback", "failed")) else "status", "text": text[:320]}
@@ -284,6 +290,8 @@ def run_agent(
     session: str | None = None,
     turn: str | None = None,
     minutes: float | None = None,
+    documents: bool = False,
+    quiet: bool = False,
 ) -> Reply:
     """Have the agent program do something with our tools.
 
@@ -298,6 +306,8 @@ def run_agent(
     `turn`: the record a person follows (`live_turns`). On a retry a new session starts in the same folder and is told
         what the earlier one did.
     `minutes`: default the limit in the settings. Running into it is always AGENT_TIMEOUT.
+    `documents`: the JSON files in `folder` belong to the request. `quiet`: the records get which tools it uses and not what it says. Both
+        as in `run_session`.
     A picture or video the agent ordered for its workshop and did not get is MEDIA_INCOMPLETE. No text and no tool call is
     AGENT_SILENT; no text after tool calls is a result.
     """
@@ -326,7 +336,7 @@ def run_agent(
         said = run_session(
             ctx, instruction, folder, scope=scope, native_skills=native_skills, program=program, turn=turn,
             seconds=programs.turn_timeout(store) if minutes is None else minutes * 60, patient=bool(ctx.run_id),
-            resume=talk["resumeId"] if talk and not again else None)
+            resume=talk["resumeId"] if talk and not again else None, documents=documents, quiet=quiet)
     finally:
         if own and ctx.run_id is None:
             shutil.rmtree(folder, ignore_errors=True)
@@ -352,10 +362,15 @@ def _media_outcomes(happened: list[dict[str, Any]]) -> dict[str, dict[str, Any]]
             and isinstance(e.get("ok"), bool)}
 
 
+def own_files(folder: Path) -> list[Path]:
+    """What lies in the folder of a session beside the files we put there to start the program."""
+    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", commands.INSTRUCTION)
+    return sorted(path for path in folder.iterdir() if not path.name.startswith(".") and path.name not in ours)
+
+
 def _what_was_done(folder: Path, turn: dict[str, Any]) -> str:
     """For the session of a retry, whichever program it is: what the one before it left and got done."""
-    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", "instruction.txt")
-    kept = sorted(p.name for p in folder.iterdir() if not p.name.startswith(".") and p.name not in ours)[:16]
+    kept = [path.name for path in own_files(folder)][:16]
     lines = [
         "[Fresh MCP retry session: reuse prior finished files/work and complete remaining steps via mounted `assetstudio` MCP tools.]",
         f"- Preserved work_dir: {folder}" + (f" (files: {', '.join(kept)})" if kept else ""),

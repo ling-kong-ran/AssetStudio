@@ -59,7 +59,6 @@ class VideoMocapResult:
     foot_contacts: dict[str, np.ndarray] | None = None
     screen_support: list[tuple[float, float, float, float] | None] | None = None
     camera_mode: Literal["world", "fixed_camera", "hip_relative"] = "hip_relative"
-    limited: bool = False
     extra_meta: dict[str, Any] = field(default_factory=dict)
 
 
@@ -74,9 +73,7 @@ class VideoMocapBackend(Protocol):
         self,
         video_path: Path,
         *,
-        max_seconds: float,
         max_fps: float,
-        max_frames: int,
         max_dim: int,
         foot_lock: bool,
     ) -> VideoMocapResult:
@@ -181,7 +178,6 @@ def smpl_to_canonical_frames(
     foot_contacts: dict[str, np.ndarray] | None = None,
     confidence: list[float] | np.ndarray | None = None,
     engine: str = "gvhmr",
-    limited: bool = False,
 ) -> VideoMocapResult:
     """Deterministically convert SMPL-22/SMPL-X trajectories to canonical JOINT_ORDER frames."""
     if rot_format not in ("axis_angle", "quat_xyzw", "quat_wxyz"):
@@ -294,7 +290,6 @@ def smpl_to_canonical_frames(
         foot_contacts=parsed_contacts or None,
         screen_support=None,
         camera_mode="world" if world_roots is not None else "hip_relative",
-        limited=limited,
     )
 
 
@@ -320,9 +315,7 @@ class MediaPipePoseBackend:
         self,
         video_path: Path,
         *,
-        max_seconds: float,
         max_fps: float,
-        max_frames: int,
         max_dim: int,
         foot_lock: bool,
     ) -> VideoMocapResult:
@@ -344,14 +337,12 @@ class MediaPipePoseBackend:
         src_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
         src_fps = 30.0 if (not math.isfinite(src_fps) or src_fps <= 0.1) else min(src_fps, 240.0)
         target_fps = min(src_fps, max_fps)
-        max_src = math.ceil(src_fps * max_seconds)
 
         pose = None
         confidence: list[float] = []
         support: list[tuple[float, float, float, float] | None] = []
         first_stamp = 0.0
         last_sample = 0
-        limited = False
         raw_times: list[float] = []
         raw_frames: list[dict[str, np.ndarray | None] | None] = []
         try:
@@ -364,7 +355,7 @@ class MediaPipePoseBackend:
                 min_tracking_confidence=0.5,
             )
             src_i = 0
-            while src_i < max_src and len(raw_frames) < max_frames:
+            while True:
                 procs.check_stop()
                 ok, frame = cap.read()
                 if not ok or frame is None:
@@ -378,9 +369,6 @@ class MediaPipePoseBackend:
                         t = stamp - first_stamp
                         if not math.isfinite(t) or t <= raw_times[-1] + 1e-4:
                             t = raw_times[-1] + (src_i - last_sample) / src_fps
-                    if t >= max_seconds:
-                        limited = True
-                        break
                     last_sample = src_i
                     h, w = frame.shape[:2]
                     if max(h, w) > max_dim:
@@ -426,8 +414,6 @@ class MediaPipePoseBackend:
                     confidence.append(certainty)
                     support.append(motion_quality.screen_support(res) if solved and foot_lock else None)
                 src_i += 1
-            else:
-                limited = True
         finally:
             cap.release()
             if pose is not None:
@@ -443,8 +429,23 @@ class MediaPipePoseBackend:
             foot_contacts=None,
             screen_support=support,
             camera_mode="fixed_camera" if foot_lock else "hip_relative",
-            limited=limited,
         )
+
+
+def _video_seconds(path: Path) -> float:
+    """Counted over the frames: a recording made in a browser does not say how long it is."""
+    import cv2
+
+    cap = cv2.VideoCapture(os.fspath(path))
+    try:
+        fps, frames, last = float(cap.get(cv2.CAP_PROP_FPS) or 0.0), 0, 0.0
+        while cap.grab():
+            frames, last = frames + 1, float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0) / 1000
+    finally:
+        cap.release()
+    if not frames:
+        raise ValueError(tr("无法打开或解码视频文件：{video_path}", video_path=path))
+    return max(last, frames / fps if math.isfinite(fps) and 0.1 < fps <= 240 else 0.0)
 
 
 class GVHMRBackend:
@@ -506,18 +507,17 @@ class GVHMRBackend:
         self,
         video_path: Path,
         *,
-        max_seconds: float,
         max_fps: float,
-        max_frames: int,
         max_dim: int,
         foot_lock: bool,
     ) -> VideoMocapResult:
-        _ = (max_frames, max_dim, foot_lock)
+        _ = (max_dim, foot_lock)
         cmd, reason = self._resolve_command()
         if cmd is None:
             raise NotSetUp(reason, backend=self.id)
 
-        timeout_s = float(os.environ.get("ASSET_STUDIO_GVHMR_TIMEOUT") or "300")
+        seconds = math.ceil(_video_seconds(video_path))
+        timeout_s = float(os.environ.get("ASSET_STUDIO_GVHMR_TIMEOUT") or max(300, 10 * seconds))
         with tempfile.TemporaryDirectory(prefix="as_gvhmr_") as tmp_str:
             tmp = Path(tmp_str)
             out_path = tmp / "gvhmr_output.npz"
@@ -528,7 +528,7 @@ class GVHMRBackend:
                 "--output",
                 str(out_path),
                 "--max-seconds",
-                str(float(max_seconds)),
+                str(float(seconds)),
                 "--max-fps",
                 str(float(max_fps)),
             ]
@@ -660,7 +660,6 @@ class GVHMRBackend:
                 foot_contacts=contacts or None,
                 screen_support=None,
                 camera_mode="world" if roots is not None else "hip_relative",
-                limited=False,
             )
 
         raise MocapBackendError(

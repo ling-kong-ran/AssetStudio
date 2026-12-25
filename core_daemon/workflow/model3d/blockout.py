@@ -21,7 +21,7 @@ from scipy import optimize
 from ... import blueprint_vision
 from ...component_assembly import placement_rotation
 from ...i18n import tr
-from ...motion_edit import _dump_glb, _GLBDocument
+from ...motion_edit import _GLBDocument, _save_glb
 from ...multiview_glb import _GLB
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
@@ -510,7 +510,7 @@ def boxes_glb(placements: list[dict[str, Any]], path: Path, colors: list[tuple[i
     gltf["materials"] = writer.materials
     gltf["buffers"] = [{"byteLength": len(writer.data)}]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_dump_glb(_GLBDocument(gltf, writer.data, True, [])))
+    _save_glb(_GLBDocument(gltf, writer.data, True, []), path)
     return path
 
 
@@ -597,7 +597,7 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
     update = {}
     if (state.get("modulePlan") and state.get("order") and state.get("targetLength")
             and state.get("inputKind") == "concept" and not any((state.get("built") or {}).values())
-            and 2 <= len(placements) <= 128 and sum(bool(p.get("imageBox")) for p in placements) >= 2):
+            and len(placements) >= 2 and sum(bool(p.get("imageBox")) for p in placements) >= 2):
         from . import layout_fit
 
         check = getattr(ctx, "check_cancelled", lambda: None)

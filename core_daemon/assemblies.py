@@ -53,7 +53,7 @@ def list_assemblies(store: Store, *, project: str | None = None) -> list[dict[st
     with closing(store.connect()) as db:
         _ensure_schema(db)
         rows = db.execute(
-            "SELECT * FROM character_assemblies ORDER BY updated_at DESC LIMIT 200"
+            "SELECT * FROM character_assemblies ORDER BY updated_at DESC"
         ).fetchall()
     return projects.filter_items(store, "assembly", [_row_to_dict(r) for r in rows], project=project)
 
@@ -78,7 +78,7 @@ def save_assembly(
     assembly_id: str | None = None,
     baked_asset_id: str | None = None,
 ) -> dict[str, Any]:
-    cleaned_name = name.strip()[:120]
+    cleaned_name = name.strip()
     if not cleaned_name:
         raise Problem(422, tr("角色动作集的名称不能为空"))
     store.asset(rig_asset_id)  # validate rig exists

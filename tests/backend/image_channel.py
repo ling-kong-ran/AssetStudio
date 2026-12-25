@@ -15,7 +15,7 @@ def channel(monkeypatch, answers, protocol="openai", warning=None):
         "model": "m", "baseUrl": "", "apiKey": "k"})
     asked, answers = [], iter(answers)
 
-    def from_channel(ctx, channel, prompt, references, task):
+    def from_channel(ctx, channel, prompt, references, task, look):
         asked.append((task, prompt))
         answer = next(answers)
         if isinstance(answer, BaseException):
@@ -32,7 +32,7 @@ def painter(monkeypatch, draw):
     was sent: the references as PNG files."""
     from core_daemon.ai import image_channels
 
-    def request(ctx, protocol, address, key, model, prompt, *, size, references=(), seconds=0):
+    def request(ctx, protocol, address, key, model, prompt, *, size, references=(), clear=False, seconds=0):
         return image_channels.Drawn(draw(prompt, references), model)
 
     monkeypatch.setattr(image_channels, "request", request)

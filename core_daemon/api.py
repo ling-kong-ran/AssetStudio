@@ -31,7 +31,7 @@ from .remote_mcp import (
     is_loopback_ip,
     update_remote_config,
 )
-from .store import MAX_GLB_BYTES, Problem, Store
+from .store import Problem, Store
 from .request_body import RequestBody
 
 
@@ -50,16 +50,16 @@ class Completion(CommandLease):
 
 
 class PublishRequest(RequestBody):
-    projectPath: str | None = Field(default=None, max_length=1024)
+    projectPath: str | None = None
     openEngine: bool = False
     # Another version of this model in the same project, whose place it takes.
     replaces: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class AssetMetaUpdate(RequestBody):
-    name: str | None = Field(default=None, min_length=1, max_length=160)
+    name: str | None = Field(default=None, min_length=1)
     category: str | None = Field(default=None, max_length=40)
-    tags: list[str] | None = Field(default=None, max_length=24)
+    tags: list[str] | None = None
 
 
 class JointsUpdate(RequestBody):
@@ -67,7 +67,7 @@ class JointsUpdate(RequestBody):
 
 
 class AssetBatchDelete(RequestBody):
-    ids: list[str] = Field(min_length=1, max_length=200)
+    ids: list[str] = Field(min_length=1)
 
 
 class McpRemoteConfigUpdate(RequestBody):
@@ -78,8 +78,8 @@ class McpRemoteConfigUpdate(RequestBody):
 
 class McpReviewResponse(RequestBody):
     decision: Literal["approve", "reject", "option"] = "approve"
-    selectedOption: str | None = Field(default=None, max_length=120)
-    note: str = Field(default="", max_length=500)
+    selectedOption: str | None = None
+    note: str = ""
 
 
 class ConceptDraftApproveRequest(RequestBody):
@@ -87,11 +87,11 @@ class ConceptDraftApproveRequest(RequestBody):
     quality: Literal["quick", "balanced", "premium"] = "balanced"
     engine: Literal["all", "unity", "godot", "unreal"] = "all"
     articulated: bool = False
-    usage: str | None = Field(default=None, max_length=500)
+    usage: str | None = None
 
 
 class ConceptDraftDeclineRequest(RequestBody):
-    note: str = Field(min_length=1, max_length=1000)
+    note: str = Field(min_length=1)
 
 
 class ProjectSettings(RequestBody):
@@ -121,7 +121,7 @@ class AssetThumbnail(RequestBody):
 
 
 class ConceptDraftAnotherRequest(RequestBody):
-    notes: str | None = Field(default=None, max_length=1000)
+    notes: str | None = None
 
 
 _LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
@@ -173,7 +173,7 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                 query_project = (qs.get("project") or [""])[0].strip()
                 query_run = (qs.get("run") or [""])[0].strip().lower()
                 query_run_key = (qs.get("runKey") or [""])[0].strip()
-                query_workdir = (qs.get("workdir") or [""])[0].strip()[:1024]
+                query_workdir = (qs.get("workdir") or [""])[0].strip()
             req_scope = (headers.get("x-assetstudio-scope", "").strip().lower() or query_scope or "all")
             req_turn = (headers.get("x-assetstudio-turn", "").strip() or query_turn or "")[:64]
             req_project = (headers.get("x-studio-project", "").strip() or query_project or "")[:64]
@@ -768,8 +768,8 @@ def create_app(
 
     @app.get("/assets", dependencies=auth)
     def assets(category: str | None = Query(default=None, max_length=40),
-               tag: str | None = Query(default=None, max_length=40),
-               q: str | None = Query(default=None, max_length=120),
+               tag: str | None = Query(default=None),
+               q: str | None = Query(default=None),
                project: str | None = Query(default=None, max_length=64)):
         return {"assets": store.list_assets(category=category, tag=tag, query=q, project=project)}
 
@@ -788,31 +788,28 @@ def create_app(
         return store.delete_asset(ident)
 
     @app.post("/assets", dependencies=auth)
-    async def upload(request: Request, name: str = Query(min_length=1, max_length=160),
+    async def upload(request: Request, name: str = Query(min_length=1),
                      source: str = "local",
                      parentId: str | None = Query(default=None,max_length=128),
                      category: str | None = Query(default=None,max_length=40),
                      task: str = Query(default="",max_length=120)):
         """`task`: the task on a model website the file was downloaded for (`website_task.Task.id`). A file from such a site
         without a task is one the person downloaded."""
-        from . import provider_login, website_task
+        from . import glb_file, provider_login, uploads, website_task
         from .model_import import CONVERTIBLE_MODEL_EXTS, convert_model_to_glb, is_glb_magic
 
         provider_login.check_source(source)
         maker = task or (website_task.by_hand(source) if source in provider_login.SITES else "")
 
         ext = Path(name).suffix.lower()
-        count = 0
+        said = int(request.headers.get("content-length") or 0)
+        if ext == ".glb" and said > glb_file.MAX_BYTES:
+            raise Problem(413, glb_file.too_large(said))
         with tempfile.NamedTemporaryFile(dir=store.stage, suffix=ext or ".glb", delete=False) as temp:
             path = Path(temp.name)
         converted_path: Path | None = None
         try:
-            with path.open("wb") as target:
-                async for block in request.stream():
-                    count += len(block)
-                    if count > MAX_GLB_BYTES:
-                        raise Problem(413, tr("模型超过 128 MiB"))
-                    target.write(block)
+            await uploads.receive(request, path)
             op = None
             ingest_path = path
             ingest_name = name
@@ -959,7 +956,7 @@ def create_app(
 
     @app.get("/assets/{ident}/deliveries/{target}", dependencies=auth)
     def delivered_versions(ident: str, target: Literal["blender", "godot", "unity", "unreal"],
-                           projectPath: str | None = Query(default=None, max_length=1024)):
+                           projectPath: str | None = Query(default=None)):
         from .publish import deliveries
 
         return deliveries(store, ident, target, projectPath)

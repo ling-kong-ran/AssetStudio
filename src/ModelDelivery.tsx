@@ -33,7 +33,7 @@ export function readGameSpec(raw: unknown): GameSpec | null {
   if (!raw || typeof raw !== "object") return null;
   const { category, platform, maxTriangles, lodLevels } = raw as Partial<GameSpec>;
   if (!category || !budgetCategories.includes(category) || (platform !== "pc" && platform !== "mobile")
-      || !Number.isInteger(maxTriangles) || !maxTriangles || maxTriangles < 500 || maxTriangles > 250000) return null;
+      || !Number.isInteger(maxTriangles) || !maxTriangles || maxTriangles < 500) return null;
   const validLevels = Array.isArray(lodLevels) && lodLevels[0] === 1
     && lodLevels.every(r => Number.isFinite(r) && r > 0 && r <= 1);
   return { category, platform, maxTriangles, lodLevels: validLevels ? lodLevels : undefined };

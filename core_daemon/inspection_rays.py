@@ -1,4 +1,4 @@
-"""Bounded inspection views of complete procedural assemblies.
+"""Inspection views of complete assemblies.
 
 One acceleration structure per export. No decimation, view-dependent
 subsampling of triangles, or reduction of the requested image dimensions.
@@ -26,11 +26,11 @@ class Projection:
 
 
 class Inspector:
-    def __init__(self, path: Path, *, authoring=False, texture_side=None):
+    def __init__(self, path: Path, *, texture_side=None):
         names = []
         self.materials = []
         self.parts, lo, hi = load_scene(
-            path, owners=names, authoring=authoring, texture_side=texture_side, materials=self.materials
+            path, owners=names, texture_side=texture_side, materials=self.materials
         )[:3]
         self.names = tuple(names)
         self.anchor = (lo + hi) * 0.5
@@ -53,7 +53,7 @@ class Inspector:
             lo, hi = np.minimum(lo, view.min(0)), np.maximum(hi, view.max(0))
         return Projection(basis, basis @ ((lo + hi) * 0.5), float(np.max((hi - lo)[:2])))
 
-    def frame(self, azimuth, elevation, *, size, fit_budget=False):
+    def frame(self, azimuth, elevation, *, size):
         return self.project(self.orbit(azimuth, elevation), size=size)
 
     def project(self, camera: Projection, *, size=512, surface=None):
@@ -67,13 +67,13 @@ class Inspector:
         depth = np.zeros(size**2, np.float32)
         normal = np.zeros((size**2, 3), np.float32)
         owner = np.zeros(size**2, np.int32)
-        # Skip transparent texels without unbounded work on stacked cut-outs.
+        # Look on through transparent texels, behind as many cut-outs as there are.
         for start in range(0, size**2, 65536):
             pix = np.arange(start, min(size**2, start + 65536))
             y, x = np.divmod(pix, size)
             xy = (np.column_stack((x, y)) - (size - 1) * 0.5) / scale
             origin = xy @ basis[:, :2].T + centre + z0 * basis[:, 2]
-            for layer in range(16):
+            while True:
                 hit = self._tree.hit(origin, np.broadcast_to(-basis[:, 2], origin.shape))
                 ids = hit["primID"]
                 found = np.flatnonzero(ids >= 0)
@@ -115,8 +115,6 @@ class Inspector:
                     break
                 retry = np.concatenate(skip)
                 pix, origin = pix[retry], origin[retry]
-            else:
-                raise ValueError("inspection exceeds transparency depth limit")
         return Frame(
             rgba.reshape(size, size, 4),
             depth.reshape(size, size),

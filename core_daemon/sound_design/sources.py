@@ -259,17 +259,22 @@ def _read(x: np.ndarray, at: np.ndarray, speed: np.ndarray) -> np.ndarray:
 
 def played(source: dict, span: Span) -> tuple[np.ndarray, float]:
     whole = span.clips[source["clip"]]
-    x = whole[int(source["from"] * RATE):int(math.ceil(source["to"] * RATE))]
-    if source.get("reverse"):
-        x = x[::-1]
+    first, last = int(source["from"] * RATE), min(len(whole), int(math.ceil(source["to"] * RATE)))
     speed = (span.curve(source["speed"], octaves=True) if source.get("speed") is not None else np.ones(span.count)) * 2 ** (span.pitch / 12)
     # A layer that never stops is played on past its end and faded into its beginning.
     extra = min(int(CROSSED * RATE), span.count // 3) if span.closed else 0
     speed = np.concatenate([speed, speed[:extra]])
     at = np.concatenate([[0.0], np.cumsum(speed)[:-1]])
-    if source.get("repeat"):
-        cross = max(1, min(int(CROSSED * RATE), len(x) // 4))
-        turn = len(x) - cross
+    cross = max(1, min(int(CROSSED * RATE), (last - first) // 4))
+    turn = last - first - cross
+    again = source.get("repeat") and at[-1] >= turn
+    # Of a long recording only what is played, and a second more: the filters of `_read` hear less than that ahead.
+    if not again and (played_ := math.ceil(at[-1]) + RATE) < last - first:
+        first, last = (last - played_, last) if source.get("reverse") else (first, first + played_)
+    x = whole[first:last]
+    if source.get("reverse"):
+        x = x[::-1]
+    if again:
         round_ = np.concatenate([finish.crossed(x[turn:], x[:cross]), x[cross:turn]])
         x = np.concatenate([x[:turn], round_, round_[:8]])
         at = np.where(at < turn, at, turn + (at - turn) % turn)

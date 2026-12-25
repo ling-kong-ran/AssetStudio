@@ -5,9 +5,10 @@ import { offersOf, paidBlock, useWorkflowChoice, useWorkflows, type WorkflowOffe
 import { usePlan, type WorkflowFlow } from "./flow";
 import GetWorkflow from "./GetWorkflow";
 import { OutputStrip } from "./NodeOutputs";
+import { StepActions, StopButton } from "./PartActions";
 import type { WorkflowDomain, WorkflowNode } from "./types";
 import { clock, ModePicker } from "./ui";
-import { isActiveStatus } from "./useWorkflow";
+import { isActiveStatus, type WorkflowController } from "./useWorkflow";
 import { StepFacts, WorkflowChart, whoOf } from "./WorkflowChart";
 import { startsLabel } from "./workshops";
 
@@ -15,8 +16,9 @@ import { startsLabel } from "./workshops";
  * The flow chart over a stage, the same in every workshop: the followed run with how far each step is, or, with nothing
  * running, a workflow as it would run. The workshop's other workflows are a click away in both.
  */
-export default function WorkflowGraph({ domain, live, next, viewing, onView, onClose }: {
+export default function WorkflowGraph({ domain, wf, live, next, viewing, onView, onClose }: {
   domain: WorkflowDomain;
+  wf: WorkflowController;
   /** The followed run. */
   live: WorkflowFlow | null;
   /** The workflow the workshop starts next. */
@@ -73,10 +75,11 @@ export default function WorkflowGraph({ domain, live, next, viewing, onView, onC
           {paidError && <div className="wf-ov-sub" role="alert">{t("账号里的工作流没有读到：{message}", { message: paidError })}</div>}
         </div>
         {offer && !flow?.run && !block && <UseIt offer={offer} />}
+        {flow?.run && <StopButton wf={wf} />}
         {flow && <ModePicker label={t("审批方式")} width={132} value={flow.policy.mode} onChange={(v) => void flow.setMode(v as "auto")} />}
         <button type="button" className="ibtn" aria-label={t("关闭流程图")} title={t("关闭流程图")} onClick={onClose}><X className="i" /></button>
       </header>
-      {flow ? <Steps key={flow.run?.id ?? shown} flow={flow} error={flow.run ? "" : plan.error} />
+      {flow ? <Steps key={flow.run?.id ?? shown} wf={wf} flow={flow} error={flow.run ? "" : plan.error} />
         : <div className="wf-ov-body">
           {block && offer.paid ? <GetWorkflow paid={offer.paid} hint={block.hint} />
             : problem ? <p className="wf-raw-msg" role="alert">{problem}</p>
@@ -96,7 +99,7 @@ function UseIt({ offer }: { offer: WorkflowOffer }) {
     : <button type="button" className="btn btn-secondary" onClick={() => choose(offer.id)}>{t("用这个工作流")}</button>;
 }
 
-function Steps({ flow, error }: { flow: WorkflowFlow; error: string }) {
+function Steps({ wf, flow, error }: { wf: WorkflowController; flow: WorkflowFlow; error: string }) {
   const t = useT();
   const { run, definition, nodes } = flow;
   const unmet = run?.passed === false ? run.digest?.unmetNode : undefined;
@@ -141,6 +144,7 @@ function Steps({ flow, error }: { flow: WorkflowFlow; error: string }) {
               <span className="wf-who"><who.Icon className="i xs" />{who.label}{pick.progress?.total ? ` · ${pick.progress.done}/${pick.progress.total}` : ""}</span>
             </div>
             <p>{statusText(pick)}{pick.seconds != null && pick.status === "done" ? " · " + clock(pick.seconds) : ""}{pick.times > 1 ? " · " + t("跑过 {n} 次", { n: pick.times }) : ""}</p>
+            {run && <StepActions key={pick.id} wf={wf} node={pick} />}
           </div>
           <StepFacts saves={pick.saves} redo={pick.redo} uses={definition?.nodes.find((n) => n.id === pick.id)?.skills}
             onSkill={() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "agent_skills" } }))} />

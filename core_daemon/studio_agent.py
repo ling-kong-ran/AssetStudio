@@ -36,7 +36,8 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
                     "type": "string",
                     "enum": ["all", "models", "motions", "store", "sounds"],
                     "description": "要查询的范围",
-                }
+                },
+                "search": {"type": "string", "description": "可选：只列出名称、来源、类别或标签里有这些字的本地资产"},
             },
             "required": ["scope"],
         },
@@ -228,7 +229,7 @@ def _system_prompt(store: Store, context: dict[str, Any]) -> str:
     from . import projects
 
     vfx_brief = context.get("vfxCatalogBrief") or []
-    vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
+    vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief) if isinstance(vfx_brief, list) else ""
     # Presets this account can use right now (the cloud catalogue; logged out none).
     motion_brief = [f"{p['id']}({p['name']})" for p in library.rows("motion") if p["access"] == "granted"]
     model_brief = [f"{m['id']}({m['name']})" for m in library.rows("model") if m["access"] == "granted"]
@@ -267,10 +268,10 @@ def _exec_tool(
                 return {"ok": False, "error": f"invalid scope {scope!r}; allowed: all, store, motions, models, sounds"}
             out: dict[str, Any] = {}
             if scope in ("all", "store"):
-                out["storeAssets"] = [
-                    {"id": a["id"], "name": a["name"], "category": a.get("category")}
-                    for a in store.list_assets()[:50]
-                ]
+                found = store.list_assets(query=str(args.get("search") or ""))
+                out["storeAssets"] = [{"id": a["id"], "name": a["name"], "category": a.get("category")} for a in found[:_LISTED_ASSETS]]
+                if len(found) > _LISTED_ASSETS:
+                    out["storeAssetsNotListed"] = f"{len(found) - _LISTED_ASSETS} older ones; find them with `search`"
             if scope in ("all", "motions"):
                 out["motionPresets"] = [
                     {"id": m["id"], "name": m["name"], "duration": m["duration"]}
@@ -510,12 +511,12 @@ def _build_local_cli_assistant_prompt(
     if att_lines:
         ctx_lines.extend(att_lines)
     recent = [
-        f"{'User' if m.get('role') == 'user' else 'Assistant'}: {str(m.get('content') or '')[:300]}"
-        for m in history[-6:]
+        f"{'User' if m.get('role') == 'user' else 'Assistant'}: {str(m.get('content') or '')}"
+        for m in history
         if isinstance(m, dict) and str(m.get("content") or "").strip()
     ]
     if recent:
-        ctx_lines.append("Recent turns:\n" + "\n".join(recent))
+        ctx_lines.append("The conversation so far:\n" + "\n".join(recent))
     if earlier:
         ctx_lines.append("\n".join(earlier))
     ctx_lines.append(f"User request: {message or 'Inspect and process the attached file(s).'}")
@@ -525,6 +526,8 @@ def _build_local_cli_assistant_prompt(
 
 # A photo as PNG is too large for some providers; above this it is sent as JPEG.
 _PNG_BYTES = 1_500_000
+_SHOWN_PICTURES = 12  # with those of earlier messages: a provider is paid for every one again in every message
+_LISTED_ASSETS = 200  # in one answer to the model, which can search for the others
 
 
 def _picture(store: Store, path: Any) -> bytes:
@@ -564,17 +567,17 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      ) -> tuple[list[str], list[bytes], list[str], list[str]]:
     """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
-    newest first, as many as one message may have. Not those another model has answered to (`shownTo`): this one may take
+    newest first, up to `_SHOWN_PICTURES`. Not those another model has answered to (`shownTo`): this one may take
     no pictures and refuse everything said after them."""
     seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
-    room = agent_files.MAX_ATTACHMENTS - len(seen)
+    room = max(0, _SHOWN_PICTURES - len(seen))
     lines: list[str] = []
     pictures: list[bytes] = []
     many: list[str] = []
     gone: list[str] = []
     others: list[str] = []
     unanswered: list[str] = []
-    for item in reversed(history[-10:]):
+    for item in reversed(history):
         for name, _kind, path in agent_files.attachment_files(store, item.get("attachments"), gone):
             if path in seen:
                 continue
@@ -600,7 +603,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      "Pictures of earlier messages, shown to you after any above and in this order:")
     notes = []
     if many:
-        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_files.MAX_ATTACHMENTS, names=", ".join(many)))
+        notes.append(tr("之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加", n=_SHOWN_PICTURES, names=", ".join(many)))
     if gone:
         notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
     if others:
@@ -692,6 +695,8 @@ def run_studio_agent(
             exc = Problem(exc.status, f"{exc}\n" + tr(
                 "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。",
                 names=", ".join(unanswered)), code=exc.code)
+        elif exc.code == "LLM_REQUEST_REFUSED" and said:
+            exc = Problem(exc.status, f"{exc}\n" + tr("整段对话每次都会发给模型。如果是内容太长它收不下，请清空对话后重新发送。"), code=exc.code)
         if exc.code == "TURN_CANCELLED" or not any(log["ok"] for log in tool_logs):
             raise exc
         # What the tools made reaches the workspace only with an answer.
@@ -790,7 +795,7 @@ def start_studio_agent_turn(
     retry_spec = {
         "kind": "global_assistant",
         "message": clean_msg,
-        "history": (history or [])[-10:],
+        "history": history or [],
         "context": context or {},
         "providerId": provider_id,
         "sessionId": session_id,

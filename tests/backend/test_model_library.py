@@ -76,25 +76,23 @@ def test_catalogue_metadata_and_schemas(preset_login):
         for spec in schema:
             assert spec["type"] in ("number", "integer")
             assert spec["label"]
-            assert spec["min"] <= spec["default"] <= spec["max"]
+            assert spec["min"] <= spec["default"] <= spec.get("max", spec["default"])
             assert spec["step"] > 0
 
     with pytest.raises(Problem):
         library.get("model.nonexistent_preset")
 
 
-def test_variant_parameters_are_clamped():
+def test_variant_parameters_are_taken_as_given_or_refused():
     resolve = model_library.resolve_pbr_variant_params
-    given = {"scale": 99.0, "heightScale": 0.1, "widthScale": 5.0, "hueShift": -1.5, "saturation": 4.0,
-             "brightness": 0.05, "roughnessDelta": 2.0, "metallicDelta": -2.0, "normalStrength": 10.0,
-             "displaceStrength": 0.5, "targetTris": 500}
-    assert resolve(given) == {
-        "scale": 2.5, "heightScale": 0.5, "widthScale": 2.0, "hueShift": -0.5, "saturation": 2.0,
-        "brightness": 0.3, "roughnessDelta": 0.5, "metallicDelta": -0.5, "normalStrength": 2.5,
-        "displaceStrength": 0.08, "targetTris": 3000}
-    # Zero keeps the original triangle count; anything else stays within the allowed range.
-    assert resolve({"targetTris": 0})["targetTris"] == 0
-    assert resolve({"targetTris": 999999})["targetTris"] == 40000
+    for key, wrong, least, most in (("scale", 99.0, "0.4", "2.5"), ("heightScale", 0.1, "0.5", "2"), ("hueShift", -1.5, "-0.5", "0.5"),
+                                    ("normalStrength", 10.0, "0", "2.5"), ("displaceStrength", 0.5, "0", "0.08"), ("targetTris", -1, "0", "")):
+        with pytest.raises(Problem) as refused:
+            resolve({key: wrong})
+        assert refused.value.code == "INVALID_VARIANT_PARAM" and all(part in str(refused.value) for part in (key, least, most, f"{wrong:g}"))
+    assert resolve({"scale": 2.5, "displaceStrength": 0.08}) == {**resolve(), "scale": 2.5, "displaceStrength": 0.08}
+    # Zero keeps the original triangle count, and any other number is meant as it is.
+    assert [resolve({"targetTris": n})["targetTris"] for n in (0, 500, 999_999)] == [0, 500, 999_999]
     assert model_library.is_default_variant_params(resolve())
 
 

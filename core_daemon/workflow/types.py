@@ -116,6 +116,8 @@ class ChildSpec(TypedDict, total=False):
     title: str
     input: dict[str, Any]
     required: bool
+    workflow: str  # another workflow that `graph` belongs to; left out: the one of the run
+    asks: Literal["same", "never"]  # "never": this run and all below it go on without a person, whatever is set for the whole run
 
 
 class ChildResult(TypedDict, total=False):
@@ -200,11 +202,11 @@ class NodeSpec:
     # Every node id `route` may return (needed to draw and compile the graph). END is written "__end__".
     routes: tuple[str, ...] = ()
     next: str | None = None
-    # What another order of the steps has to keep: the state keys an earlier step must have written for this one to
-    # work, and the ones this step writes for later ones. Keys of the run's input are not listed.
+    # The state keys an earlier step must have written for this one to work, and the ones this step writes for later ones.
+    # Keys of the run's input are not listed. Only the tests read these three; the steps of a package say it differently.
     reads: tuple[str, ...] = ()
     writes: tuple[str, ...] = ()
-    # The step asks a model with instructions a paid workflow may add to or replace (packs.for_current_node).
+    # The step asks a model with instructions of ours.
     guided: bool = False
     # The skills this step hands to its model (presets/bundled/skill): "skill" installs the whole skill for an agent session,
     # "skill/chapter" and "skill/chapter#section" put that text into the step's instructions.
@@ -248,7 +250,7 @@ class GraphSpec:
 class WorkflowDefinition:
     """One workflow of a workshop. Every workshop uses this same base and may have several."""
 
-    # Stable name, such as "model_3d.standard": runs, saved settings and paid workflows refer to it.
+    # Stable name, such as "model_3d.standard": runs and saved settings refer to it.
     id: str
     # The workshop it belongs to.
     domain: str
@@ -277,9 +279,8 @@ class WorkflowDefinition:
     inactive_graphs: Callable[[State], frozenset[str]] | None = None
     # One line that tells it apart from the workshop's other workflows.
     summary: str = ""
-    # Raise it when saved runs, inputs or paid workflows made for the previous version no longer fit (steps renamed or
-    # removed, state or input changed). An unfinished run of another version is then not continued, and a paid
-    # workflow that takes its steps from another version is refused.
+    # Raise it when saved runs or inputs made for the previous version no longer fit (steps renamed or removed, state or
+    # input changed). An unfinished run of another version is then not continued.
     version: int = 1
     # The first version whose stored input `prepare` still takes: runs from before it cannot be started again.
     input_since: int = 1
@@ -293,6 +294,9 @@ class WorkflowDefinition:
     # start, each entry a group of which any one will do.
     options: Mapping[str, str] = field(default_factory=dict)
     needs: tuple[tuple[str, ...], ...] = ()
+    # The package it was built from, when it does not come with the app: plain data that a run keeps, and that is all
+    # `registry.of_run` needs to build this definition again (package/paid.py says what is in it).
+    package: Mapping[str, Any] | None = None
 
     def takes_input_of(self, version: int) -> bool:
         """Whether a run made with that version can be started again from its input."""

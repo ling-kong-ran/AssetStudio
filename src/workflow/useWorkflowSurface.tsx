@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { useT } from "../i18n";
 import { useWorkflowChoice } from "./definitions";
 import DoubtList from "./DoubtList";
@@ -36,6 +37,8 @@ export interface SurfaceOptions {
   onFinished?: (run: WorkflowRunDetail) => void;
   onDoubt?: (d: Doubt) => void;
   onClearSelection?: () => void;
+  /** Puts a note back into the workshop's prompt box: the answer it was part of could not be used. */
+  onNote?: (note: string) => void;
   /** Hand touch-up of the model in a run (from the review bar or from a doubt). */
   onTouchUp?: (target: { /** Absent when the run never assembled parts: the library model itself is edited. */ runId?: string; assetId: string; tool?: "part" | "texture" | "joint"; part?: string }) => void;
 }
@@ -56,7 +59,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // Only the options a workshop set replace the defaults: WorkflowLayer passes `onAsset: undefined` when the workshop
   // gave none, and a plain spread would let that undefined wipe out the no-op and crash the page on a finished run.
   const given = Object.fromEntries(Object.entries(opts).filter(([, value]) => value !== undefined)) as Partial<SurfaceOptions>;
-  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain, starts: opts.starts };
+  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, onNote: () => {}, ...given, domain: opts.domain, starts: opts.starts };
   const t = useT();
   const wf = useWorkflow(o.domain);
   const { run } = wf;
@@ -118,13 +121,21 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   }, [run]);
 
 
-  const send = (decision: Omit<ResumeDecision, "interruptId">) => {
-    if (first) void wf.resume({ ...decision, interruptId: first.interruptId });
+  // What was answered, until the run has gone on with it: the same question comes back when the answer cannot be used.
+  const answered = useRef<{ request: InterruptRequest; decision: Omit<ResumeDecision, "interruptId"> } | null>(null);
+  const again = first?.problem && answered.current && answered.current.request.interruptId !== first.interruptId
+    && answered.current.request.runId === first.runId && answered.current.request.nodeId === first.nodeId ? answered.current.decision : null;
+  const send = async (decision: Omit<ResumeDecision, "interruptId">) => {
+    if (!first) return false;
+    answered.current = { request: first, decision };
+    return wf.resume({ ...decision, interruptId: first.interruptId });
   };
-  const clearAfter = (decision: Omit<ResumeDecision, "interruptId">) => {
-    send(decision);
-    if (decision.action === "revise") optsRef.current.onClearSelection();
+  const clearAfter = async (decision: Omit<ResumeDecision, "interruptId">) => {
+    if (await send(decision) && decision.action === "revise") optsRef.current.onClearSelection();
   };
+  useEffect(() => {
+    if (first?.kind === "viewport_review" && again?.note && !optsRef.current.note.trim()) optsRef.current.onNote(again.note);
+  }, [first?.interruptId]);
 
   // Records of a run are applied by rebuilding from its assembly step; a run that started from a finished model has none.
   const touchRun = run?.history.some((h) => h.nodeId === "join") ? run.id : undefined;
@@ -141,21 +152,21 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
 
   const live = runFlow(wf);
   if (graph) {
-    overlay = <WorkflowGraph domain={o.domain} live={live} next={next?.id ?? null} viewing={viewing} onView={setViewing} onClose={() => setGraph(false)} />;
+    overlay = <WorkflowGraph domain={o.domain} wf={wf} live={live} next={next?.id ?? null} viewing={viewing} onView={setViewing} onClose={() => setGraph(false)} />;
   }
   if (run) {
     if (!graph && showsOverlay && collapsed !== first.interruptId) {
-      overlay = <InterruptOverlay key={first.interruptId} request={first} more={more} busy={wf.busy} error={wf.error} onSend={send} onCollapse={() => setCollapsed(first.interruptId)} />;
+      overlay = <InterruptOverlay key={first.interruptId} request={first} given={again} more={more} busy={wf.busy} error={wf.error} onSend={(d) => void send(d)} onCollapse={() => setCollapsed(first.interruptId)} />;
     } else if (!graph && !first && making && collapsed !== progressKey) {
       overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
     }
     if (first) {
       topState = "gate";
       if (first.kind === "viewport_review") {
-        bar = <StageApprovalBar request={first} more={more} parts={o.parts} snips={o.snips} note={o.note} busy={wf.busy} onSend={clearAfter} onClear={o.onClearSelection}
+        bar = <StageApprovalBar request={first} more={more} parts={o.parts} snips={o.snips} note={o.note} busy={wf.busy} onSend={(d) => void clearAfter(d)} onClear={o.onClearSelection}
           onTouchUp={o.onTouchUp && touchRun && first.assetId ? () => o.onTouchUp!({ runId: touchRun, assetId: first.assetId! }) : undefined} />;
       } else if (first.kind === "manual_action") {
-        bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={send} />;
+        bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={(d) => void send(d)} />;
       } else if (collapsed === first.interruptId && !graph) {
         bar = (
           <GateBar title={first.title} sub={t("流程停在这里，没有时间限制。")}>
@@ -186,8 +197,16 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   }
 
   const going = run && (isActiveStatus(run.status) || run.status === "failed");
-  const top = run && (going || bar || extra.length > 0) ? (
+  // What was asked for and refused. A question over the stage shows it itself.
+  const refused = wf.error && !(showsOverlay && !graph && collapsed !== first.interruptId) ? (
+    <div className="banner error" role="alert">
+      <div className="fill"><div className="b">{wf.error}</div></div>
+      <button type="button" className="ibtn" aria-label={t("关闭提示")} title={t("关闭提示")} onClick={wf.clearError}><X className="i sm" /></button>
+    </div>
+  ) : null;
+  const top = refused || (run && (going || bar || extra.length > 0)) ? (
     <div className="wf-top">
+      {refused}
       {going && !graph ? <LiveFeed wf={wf} onShowProgress={making && !first && collapsed === progressKey ? () => setCollapsed(null) : undefined} /> : null}
       {bar}
       {extra}
@@ -206,7 +225,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     interceptSubmit: () => {
       if (first?.kind !== "viewport_review" || !first.options.some((x) => x.action === "revise")) return false;
       if (!o.note.trim() || o.parts.length === 0) return false;
-      clearAfter({ action: "revise", note: o.note.trim(), selectedParts: o.parts, viewportSnips: o.snips });
+      void clearAfter({ action: "revise", note: o.note.trim(), selectedParts: o.parts, viewportSnips: o.snips });
       return true;
     },
   };

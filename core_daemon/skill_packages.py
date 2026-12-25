@@ -1,7 +1,6 @@
 """Signed skill packages: Ed25519 signing/verification, semver compatibility, roll-out bucketing, and tool-call checks."""
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
@@ -9,14 +8,13 @@ import re
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from . import signed
+from .signed import PackageError, canonical_json
 
 PACKAGE_PURPOSE = "skill_package"
 SIGNING_DOMAIN = b"assetstudio-skill-pkg-v1\n"
-MAX_SKILL_FILE_LINES = 150
-MAX_PACKAGE_FILES = 64
-MAX_PACKAGE_BYTES = 1024 * 1024  # 1 MiB total text across one skill package
+# All texts of one package together. The cloud holds an upload and every answer with a package in memory.
+MAX_PACKAGE_BYTES = 1024 * 1024
 
 SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.md$")
@@ -30,15 +28,6 @@ TOOL_CALL_RE = re.compile(
 
 _CACHED_APP_VERSION: str | None = None
 _CACHED_VALID_ACTIONS: dict[str, frozenset[str]] | None = None
-
-
-class PackageError(ValueError):
-    """Structured skill package verification error with a stable machine code."""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 def app_version() -> str:
@@ -98,10 +87,6 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def canonical_json(obj: dict[str, Any]) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
 def build_manifest(
     *,
     skill: str,
@@ -120,8 +105,8 @@ def build_manifest(
     parse_semver(max_app_version)
     if parse_semver(min_app_version) > parse_semver(max_app_version):
         raise PackageError("INVALID_VERSION_RANGE", "minAppVersion cannot exceed maxAppVersion")
-    if not isinstance(files, dict) or not files or len(files) > MAX_PACKAGE_FILES:
-        raise PackageError("INVALID_FILES", "Skill package must include between 1 and 64 markdown files")
+    if not isinstance(files, dict) or not files:
+        raise PackageError("INVALID_FILES", "Skill package must include markdown files")
     if "SKILL.md" not in files:
         raise PackageError("MISSING_SKILL_MD", "Skill package must include SKILL.md")
     total_bytes = 0
@@ -135,8 +120,6 @@ def build_manifest(
         total_bytes += len(raw_bytes)
         if total_bytes > MAX_PACKAGE_BYTES:
             raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
-        if len(content.splitlines()) > MAX_SKILL_FILE_LINES:
-            raise PackageError("FILE_TOO_LONG", f"{fname} exceeds {MAX_SKILL_FILE_LINES} lines")
         hashes[fname] = hashlib.sha256(raw_bytes).hexdigest()
     return {
         "purpose": PACKAGE_PURPOSE,
@@ -147,20 +130,12 @@ def build_manifest(
         "maxAppVersion": max_app_version,
         "files": hashes,
         "publishedAt": int(published_at),
-        "notes": str(notes or "").strip()[:400],
+        "notes": str(notes or "").strip(),
     }
 
 
 def sign_manifest(manifest: dict[str, Any], *, kid: str, private_key_bytes: bytes) -> dict[str, Any]:
-    body = canonical_json(manifest)
-    sig = Ed25519PrivateKey.from_private_bytes(private_key_bytes).sign(SIGNING_DOMAIN + body.encode("utf-8"))
-    return {
-        "v": 1,
-        "purpose": PACKAGE_PURPOSE,
-        "kid": kid,
-        "payload": body,
-        "sig": base64.b64encode(sig).decode("ascii"),
-    }
+    return signed.sign(manifest, purpose=PACKAGE_PURPOSE, domain=SIGNING_DOMAIN, kid=kid, private_key=private_key_bytes)
 
 
 def live_mcp_actions() -> dict[str, frozenset[str]]:
@@ -210,27 +185,7 @@ def verify_signed_package(
 
     Returns the parsed manifest dict on success, or raises `PackageError`.
     """
-    if not isinstance(envelope, dict):
-        raise PackageError("INVALID_FORMAT", "Package envelope must be an object")
-    if envelope.get("v") != 1 or envelope.get("purpose") != PACKAGE_PURPOSE:
-        raise PackageError("WRONG_PURPOSE", "Package purpose is not skill_package")
-    payload = envelope.get("payload")
-    sig_b64 = envelope.get("sig")
-    kid = str(envelope.get("kid") or "")
-    if not isinstance(payload, str) or not isinstance(sig_b64, str) or not kid:
-        raise PackageError("INVALID_FORMAT", "Missing kid, payload, or signature")
-    pub_bytes = public_keys.get(kid)
-    if pub_bytes is None:
-        raise PackageError("UNKNOWN_KEY", f"Signing key {kid!r} is not pinned")
-    try:
-        sig = base64.b64decode(sig_b64.encode("ascii"), validate=True)
-        Ed25519PublicKey.from_public_bytes(pub_bytes).verify(sig, SIGNING_DOMAIN + payload.encode("utf-8"))
-        manifest = json.loads(payload)
-    except (InvalidSignature, ValueError, TypeError) as exc:
-        raise PackageError("BAD_SIGNATURE", "Skill package signature verification failed") from exc
-
-    if not isinstance(manifest, dict) or manifest.get("purpose") != PACKAGE_PURPOSE or manifest.get("v") != 1:
-        raise PackageError("INVALID_MANIFEST", "Invalid skill package manifest")
+    manifest = signed.verified(envelope, public_keys, purpose=PACKAGE_PURPOSE, domain=SIGNING_DOMAIN)
     skill = str(manifest.get("skill") or "")
     version = manifest.get("version")
     if not SKILL_NAME_RE.fullmatch(skill) or type(version) is not int or version < 2:
@@ -262,8 +217,6 @@ def verify_signed_package(
         total_bytes += len(raw)
         if total_bytes > MAX_PACKAGE_BYTES:
             raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
-        if len(content.splitlines()) > MAX_SKILL_FILE_LINES:
-            raise PackageError("FILE_TOO_LONG", f"{fname} exceeds {MAX_SKILL_FILE_LINES} lines")
         actual_hash = hashlib.sha256(raw).hexdigest()
         if actual_hash != expected_hash:
             raise PackageError("TAMPERED_FILE", f"Hash mismatch for {fname}")
@@ -272,7 +225,7 @@ def verify_signed_package(
     if bad_calls:
         raise PackageError(
             "UNKNOWN_TOOL_CALL",
-            "Skill references unsupported tool call(s): " + ", ".join(bad_calls[:5]),
+            "Skill references unsupported tool call(s): " + ", ".join(bad_calls),
         )
 
     return manifest

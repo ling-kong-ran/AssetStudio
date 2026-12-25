@@ -12,26 +12,22 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from .delivery_audit import _INPUT_ERRORS, _geometry, _get, _image, _instances
-from .motion_edit import (
-    _dump_glb,
-    _get_buffer_bytes,
-    _GLBDocument,
-    _load_glb,
-    _read_accessor,
-)
+from .glb_file import Spool
+from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor
 from .multiview_glb import _GLB
-from .store import MAX_AUTHORING_BYTES, MAX_GLB_BYTES, Problem, inspect_glb_meta
+from .store import Problem, inspect_glb_meta
 
 
 class _AssemblyBuffer(_GLB):
-    """Share byte-identical glTF arrays across occurrences, including UVs.
+    """Share byte-identical glTF arrays across occurrences, including UVs. The data grows in a file, not in memory.
 
     Keep the accessor itself private to its primitive. Operations such as a
     local UV edit can then replace its bufferView without affecting a sibling.
     """
 
-    def __init__(self):
+    def __init__(self, spool: Spool):
         super().__init__()
+        self.data = spool
         self._blocks = {}
 
     def view(self, data, **extra):
@@ -109,7 +105,7 @@ def _palette_key(doc):
     return digest.digest()
 
 
-def _share_surface_library(doc, result, writer, resources, *, authoring=False):
+def _share_surface_library(doc, result, writer, resources):
     """Unify matching *subsets* of a shared procedural palette across modules.
 
     Compare the actual image bytes and the complete bindings after remapping.
@@ -140,8 +136,6 @@ def _share_surface_library(doc, result, writer, resources, *, authoring=False):
         rows = result.setdefault(table, [])
         index = len(rows)
         if data is not None:
-            if len(writer.data) + len(data) > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
-                raise ValueError("装配后的 GLB 超过文件大小上限")
             row["bufferView"] = writer.view(data)
         if table == "materials":
             name = re.sub(r"[^A-Za-z0-9_]", "_", row["name"])
@@ -226,8 +220,6 @@ def _copy_resources(doc, result, writer):
             "image/avif",
         ):
             raise ValueError("组件贴图格式无效")
-        if len(writer.data) + len(raw) > MAX_GLB_BYTES:
-            raise ValueError("装配后的 GLB 超过文件大小上限")
         image["bufferView"] = writer.view(raw)
 
     for index, texture in enumerate(src.get("textures", [])):
@@ -304,7 +296,7 @@ def _restore_tangents(points, faces, attrs, linear, uv_key):
                 broken[idx] = False
 
 
-def _surfaces(doc, material_offset, remaining, selected=None):
+def _surfaces(doc, material_offset, selected=None):
     """Collect referenced vertices only. The active scene can instance the same mesh."""
     surfaces = []
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
@@ -328,8 +320,6 @@ def _surfaces(doc, material_offset, remaining, selected=None):
                 raise ValueError("组件需要无压缩、无变形目标的静态三角形网格")
             points, faces = _geometry(doc, prim, world)
             triangles += len(faces)
-            if triangles > remaining:
-                raise ValueError("装配后超过本地验收的 200 万三角面上限")
             used, indices = np.unique(faces, return_inverse=True)
             attrs = {}
             for key, index in prim["attributes"].items():
@@ -513,7 +503,7 @@ def bind_assembly_joints(gltf: dict, specs: dict | None):
     roots[:] = [idx for idx in roots if idx not in children]
 
 
-def _assemble(items, output, joint_specs=None, *, authoring=False):
+def _assemble(items, output, spool, joint_specs=None):
     if not isinstance(items, list) or not items:
         raise ValueError("请提供非空的组件列表")
     nodes, meshes, components, warnings = [], [], [], []
@@ -563,7 +553,7 @@ def _assemble(items, output, joint_specs=None, *, authoring=False):
             raise ValueError("sourceNodes 需要互不重复的节点名")
         sources.setdefault((source, tuple(selected)), []).append((i, center, size, pivot, mirror, rot_y))
 
-    writer = _AssemblyBuffer()
+    writer = _AssemblyBuffer(spool)
     gltf = {
         "asset": {"version": "2.0", "generator": "AssetStudio Component Assembly"},
         "scene": 0,
@@ -573,7 +563,6 @@ def _assemble(items, output, joint_specs=None, *, authoring=False):
         "bufferViews": writer.views,
         "accessors": writer.accessors,
     }
-    remaining = 2_000_000
     palettes, resources = {}, {}
     for (source, selected), placements in sources.items():
         inspect_glb_meta(source)
@@ -585,14 +574,13 @@ def _assemble(items, output, joint_specs=None, *, authoring=False):
         if palette in palettes:
             offset = palettes[palette]
         else:
-            offset = _share_surface_library(doc, gltf, writer, resources, authoring=authoring)
+            offset = _share_surface_library(doc, gltf, writer, resources)
             if offset is None:
                 offset = _copy_resources(doc, gltf, writer)
             if palette is not None:
                 palettes[palette] = offset
-        surfaces, low, high, instances, triangles = _surfaces(doc, offset, remaining // len(placements), selected)
+        surfaces, low, high, instances, triangles = _surfaces(doc, offset, selected)
         count = len(instances)
-        remaining -= triangles * len(placements)
         for i, center, size, pivot, mirror, rot_y in placements:
             scale = size / (high - low)
             if mirror:
@@ -636,8 +624,8 @@ def _assemble(items, output, joint_specs=None, *, authoring=False):
             )
             if count > 1 and not items[i].get("preserveNodes"):
                 warnings.append(f"{ident} 的 {count} 个源网格节点已合并为一个独立组件。")
-            if len(writer.data) > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
-                raise ValueError("装配后的 GLB 超过文件大小上限")
+        # The next source is read into memory before this name is given to it.
+        del doc, surfaces, instances
     exported = set()
     for component, group in zip(components, pieces, strict=True):
         component["nodes"] = []
@@ -651,20 +639,21 @@ def _assemble(items, output, joint_specs=None, *, authoring=False):
             component["nodes"].append({"name": name, "sourceName": source_name, "pivotYUp": joint.tolist()})
     bind_assembly_joints(gltf, joint_specs)
     gltf["buffers"] = [{"byteLength": len(writer.data)}]
-    json.dumps(gltf, allow_nan=False)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output.parent) as folder:
-        temporary = Path(folder) / "assembly.glb"
-        temporary.write_bytes(_dump_glb(_GLBDocument(gltf, writer.data, True, [])))
-        inspect_glb_meta(temporary, authoring=authoring)
-        temporary.replace(output)
+    spool.finish(gltf)
     return {"components": components, "warnings": warnings}
 
 
-def assemble_components(items: list[dict], output: Path, *, joint_specs: dict | None = None, authoring=False) -> dict:
+def assemble_components(items: list[dict], output: Path, *, joint_specs: dict | None = None) -> dict:
     """Fit each group together, optionally retaining separate source mesh pivots."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with np.errstate(over="raise", divide="raise", invalid="raise"):
-            return _assemble(items, Path(output), joint_specs, authoring=authoring)
+        with TemporaryDirectory(dir=output.parent) as folder, np.errstate(over="raise", divide="raise", invalid="raise"):
+            temporary = Path(folder) / "assembly.glb"
+            with Spool(temporary) as spool:
+                report = _assemble(items, output, spool, joint_specs)
+            inspect_glb_meta(temporary)
+            temporary.replace(output)
+            return report
     except _INPUT_ERRORS as exc:
         raise Problem(422, f"无法装配组件：{exc}") from exc

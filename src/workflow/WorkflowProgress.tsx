@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { CircleAlert, CircleCheck, Minimize2 } from "lucide-react";
+import { Minimize2 } from "lucide-react";
 import { useT } from "../i18n";
 import { clock, runFileUrl, useDaemonImage } from "./ui";
 import { eventLine } from "./LiveFeed";
+import PartActions, { PartMark, partState, usePartSays } from "./PartActions";
 import type { WorkflowController } from "./useWorkflow";
 import type { WorkflowChild, WorkflowRunDetail } from "./types";
 
@@ -37,27 +38,19 @@ function Picture({ runId, src, alt }: { runId: string; src: string; alt: string 
   return url ? <img className="wf-made" src={url} alt={alt} /> : null;
 }
 
-const stateOf = (s: WorkflowChild["status"]) =>
-  s === "completed" ? "done" : s === "failed" || s === "cancelled" ? "fail" : s === "waiting_human" ? "hold" : s === "queued" ? "wait" : "run";
-
-function PartCard({ run, c }: { run: WorkflowRunDetail; c: WorkflowChild }) {
-  const t = useT();
-  const st = stateOf(c.status);
-  const say = st === "done" ? t("完成") : st === "fail" ? (c.error ?? t("没成功")) : st === "hold" ? t("等你确认") : st === "wait" ? t("排队中") : (c.currentLabel ?? t("进行中"));
+function PartCard({ wf, run, c }: { wf: WorkflowController; run: WorkflowRunDetail; c: WorkflowChild }) {
+  const say = usePartSays()(c);
   return (
-    <li className={"wf-card wf-pcard is-" + st} aria-label={`${c.title} · ${say}`}>
+    <li className={"wf-card wf-pcard is-" + partState(c)} aria-label={`${c.title} · ${say}`}>
       <div className={"wf-sheet wf-gen" + (c.preview ? " has-made" : "")}>
         {c.hint && <HintPicture runId={run.id} hint={c.hint} />}
         {c.preview && <Picture runId={run.id} src={c.preview} alt={c.title} />}
         <span className="wf-gen-say">
-          {st === "run" && <span className="spinner sm is-spinning" aria-hidden="true" />}
-          {st === "done" && <CircleCheck className="i" aria-hidden="true" />}
-          {st === "fail" && <CircleAlert className="i" aria-hidden="true" />}
-          {st === "hold" && <i className="wf-tally" aria-hidden="true" />}
-          <span className="trunc">{say}</span>
+          <PartMark part={c} />
+          <span className="trunc" title={say}>{say}</span>
         </span>
       </div>
-      <div className="wf-card-head"><span className="wf-card-name" title={c.title}>{c.title}</span></div>
+      <div className="wf-card-head"><span className="wf-card-name" title={c.title}>{c.title}</span><PartActions wf={wf} part={c} /></div>
     </li>
   );
 }
@@ -113,7 +106,7 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
       {(parts.length > 0 || run.inputPicture) && (
         <div className="wf-ov-body">
           {parts.length > 0 ? (
-            <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} run={run} c={c} />)}</ul>
+            <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} wf={wf} run={run} c={c} />)}</ul>
           ) : (
             <div className="wf-scan">
               <div className="wf-sheet wf-gen is-run">

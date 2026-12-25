@@ -359,7 +359,6 @@ export default function ModelInspector({
                         type="number"
                         className="mono"
                         min={500}
-                        max={250000}
                         step={1}
                         aria-label={t("三角面预算")}
                         disabled={versions.showingParent}
@@ -367,14 +366,14 @@ export default function ModelInspector({
                         onChange={(e) => {
                           setEditingLimit(e.target.value);
                           const n = e.target.valueAsNumber;
-                          if (Number.isInteger(n) && n >= 500 && n <= 250000) {
+                          if (Number.isInteger(n) && n >= 500) {
                             delivery.onChangeMaxTriangles?.(n);
                           }
                         }}
                         onBlur={(e) => {
                           const n = e.target.valueAsNumber;
                           if (editingLimit !== null && Number.isFinite(n) && n > 0 && n !== max) {
-                            delivery.onChangeMaxTriangles?.(Math.max(500, Math.min(250000, Math.round(n))));
+                            delivery.onChangeMaxTriangles?.(Math.max(500, Math.round(n)));
                           }
                           setEditingLimit(null);
                         }}

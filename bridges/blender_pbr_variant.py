@@ -15,7 +15,7 @@ Supported parameters:
   - metallicDelta    (-0.5 .. 0.5, default 0.0)   Additive metallic offset (clamped [0, 1])
   - normalStrength   (0.0 .. 2.5, default 1.0)    Normal map bump intensity
   - displaceStrength (0.0 .. 0.08, default 0.0)   Procedural 3D noise micro-displacement (meters)
-  - targetTris       (0 or 3000..40000, default 0) Optional UV-preserving LOD target tri count
+  - targetTris       (0 or more, default 0)       UV-preserving LOD target tri count, 0 keeps the original
 
 Usage:
   blender --background --factory-startup --python bridges/blender_pbr_variant.py -- <config.json>
@@ -57,8 +57,6 @@ def _run_blender_variant(config_path: str) -> None:
     normal_strength = _clamp(params.get("normalStrength", 1.0), 0.0, 2.5)
     displace_strength = _clamp(params.get("displaceStrength", 0.0), 0.0, 0.08)
     target_tris = int(params.get("targetTris", 0) or 0)
-    if target_tris > 0:
-        target_tris = max(3000, min(40000, target_tris))
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source_path))
@@ -157,7 +155,7 @@ def _run_blender_variant(config_path: str) -> None:
     # 3. Optional UV-preserving LOD decimation
     cur_tris = _total_tris(mesh_objs)
     if target_tris > 0 and cur_tris > target_tris:
-        ratio = max(0.04, min(0.99, target_tris / float(cur_tris)))
+        ratio = target_tris / float(cur_tris)
         for obj in mesh_objs:
             if _total_tris([obj]) < 200:
                 continue

@@ -1,11 +1,21 @@
-"""How large a picture file on this computer may be, for everything that reads one.
+"""How large a picture may be, for everything that reads one: a reference, a texture, a component sheet."""
 
-The app archives generated pictures at the size they were drawn (references.GENERATED). Whatever it archives
-must be accepted again as a reference, a texture or a component sheet, so writer and readers share these numbers.
-Pictures that arrive inside a request keep their own, smaller limit.
-"""
+from io import BytesIO
 
-MAX_SIDE = 8192
-MAX_PIXELS = MAX_SIDE * MAX_SIDE
-# The archive holds PNG files. This is the largest one with MAX_PIXELS, of noise that does not compress.
-MAX_FILE_BYTES = 4 * MAX_PIXELS + 1024 * 1024
+from PIL import Image
+
+from .i18n import tr
+
+# Direct3D, Vulkan and WebGL hold no larger texture on a desktop graphics card, so no engine and no viewer can show one.
+MAX_TEXTURE_SIDE = 16384
+# Pillow takes twice this many pixels for a decompression bomb and refuses the picture before it decodes anything.
+Image.MAX_IMAGE_PIXELS = MAX_TEXTURE_SIDE ** 2 // 2
+
+
+def open_texture(data, formats=None) -> Image.Image:
+    """A picture inside a model, not decoded yet."""
+    picture = Image.open(BytesIO(data), formats=formats)
+    if max(picture.size) > MAX_TEXTURE_SIDE:
+        raise ValueError(tr("模型里有一张 {width}×{height} 的贴图，显卡和游戏引擎最多支持边长 {limit} 像素，请先缩小这张贴图。",
+                            width=picture.width, height=picture.height, limit=MAX_TEXTURE_SIDE))
+    return picture

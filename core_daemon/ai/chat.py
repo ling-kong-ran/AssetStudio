@@ -268,7 +268,7 @@ def _protocol(channel: Mapping[str, Any], system: str = "", tools: Sequence[Tool
 def _answer(ctx: Any, channel: Mapping[str, Any], protocol: _Protocol, said: list[Any], *, timeout: float, connect: float | None = None) -> _Said:
     reply = net.send(ctx, "POST", channel["baseUrl"].rstrip("/") + protocol.path, key=channel.get("apiKey") or "", headers=protocol.headers,
                      body={**protocol.fixed, protocol.listed: said}, timeout=timeout, connect=connect)
-    unusable = tr("LLM 接口返回 HTTP {code}：{body}", code=reply.status, body=reply.said[:260])
+    unusable = tr("LLM 接口返回 HTTP {code}：{body}", code=reply.status, body=reply.said)
     if reply.status in (400, 404, 413, 415, 422):  # the request itself was not taken, as by a model that sees no pictures
         raise Problem(503, unusable, code="LLM_REQUEST_REFUSED")
     if not reply.ok:

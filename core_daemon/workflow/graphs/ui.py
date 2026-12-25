@@ -92,7 +92,7 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         prompt = "" if optional and not str(raw.get("prompt") or "").strip() else planner.validate_prompt(raw.get("prompt"))
     except planner.PlannerValidationError as exc:
         raise _fail(exc.user_message) from exc
-    return {"prompt": prompt, "name": name.strip()[:60] if name else None, "pictures": pictures, "referencesPath": inputs.overview(store, pictures),
+    return {"prompt": prompt, "name": name.strip() if name else None, "pictures": pictures, "referencesPath": inputs.overview(store, pictures),
             **({"document": document} if document is not None else {}), **_context(store, raw.get("context"), edit)}
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -18,8 +19,9 @@ from typing import Any, Sequence
 
 from PIL import Image
 
+from ... import agent_files
 from ...i18n import tr
-from ...references import clean_image
+from ...references import cleaned
 from ...store import Passing, Problem, Store
 from ...workflow.records import Records
 from .. import net
@@ -364,8 +366,11 @@ def image(ctx: Any, prompt: str, *, size: str, task: str, references: Sequence[P
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
         model, resolution = "nano-banana-3", "max"
-    given = tuple(clean_image(ctx.store, Path(path)) for path in references)
-    return generate(ctx, editor.MediaRequest("image", prompt, model, aspect, resolution, references=given), task)
+    with tempfile.TemporaryDirectory(prefix="flow_", dir=agent_files.scratch_root(ctx.store), ignore_cleanup_errors=True) as folder:
+        given = [Path(folder, f"{number}.png") for number in range(1, len(references) + 1)]
+        for there, path in zip(given, references):
+            there.write_bytes(cleaned(Path(path)))
+        return generate(ctx, editor.MediaRequest("image", prompt, model, aspect, resolution, references=tuple(given)), task)
 
 
 def video(ctx: Any, prompt: str, *, seconds: int, task: str) -> MediaResult:

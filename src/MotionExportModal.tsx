@@ -58,7 +58,7 @@ export default function MotionExportModal({
     setLastFailed(false);
     onError("");
     try {
-      const baseName = cleanTitle(selectedMotion?.name || "MotionExport").slice(0, 40);
+      const baseName = cleanTitle(selectedMotion?.name || "MotionExport");
       const res = await apiJson<{ ok: boolean; downloadUrl: string; filename: string; sizeBytes: number; clipCount: number }>(
         "/production/motion/export",
         jsonPost({

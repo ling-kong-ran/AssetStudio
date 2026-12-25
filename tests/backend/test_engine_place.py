@@ -42,7 +42,7 @@ class Game:
         mark.write_text("{}", encoding="utf-8")
         engine_projects.approve(self.store, self.project)
         monkeypatch.setattr(engine_place, "editor_path", lambda kind, store=None: kind)
-        monkeypatch.setattr(engine_place.run_in_unreal, "__kwdefaults__", {"run": self.run})
+        monkeypatch.setattr(engine_place.run_in_unreal, "__kwdefaults__", {**engine_place.run_in_unreal.__kwdefaults__, "run": self.run})
 
     def run(self, args, *, env=None, timeout=0):
         """What bridges/unreal/import_files.py does in the editor."""

@@ -177,6 +177,91 @@ def test_values_that_would_lead_to_another_step_are_refused_and_nothing_has_chan
     assert fx.node_counts(counter)["collect"] == 2
 
 
+# ---------------------------------------------------------------- what the page offers
+
+
+def offered(rt, run_id):
+    """What the detail of a run says can be done with it and with its parts, by the last piece of the id."""
+    shown = rt.detail(run_id)
+    return {"": ([node["id"] for node in shown["nodes"] if node["canRedo"]], shown["recoverable"], shown["stopping"])} | {
+        part["componentId"] or part["id"].rpartition(":")[2]:
+            ([step["id"] for step in part["steps"] if step["canRedo"]], part["recoverable"], part["stopping"])
+        for part in shown["children"]}
+
+
+def refused(call):
+    try:
+        call()
+    except Problem as exc:
+        return exc.status in (404, 409)
+    return False
+
+
+def test_what_is_offered_for_a_part_follows_what_the_run_can_do(rt, counter):  # noqa: F811
+    """A part at work, one that failed, one that is done; then the run at work behind them; then all of it done."""
+    part, later, broken = threading.Event(), threading.Event(), [True]
+
+    def draw(run_id):
+        if run_id.endswith(":a"):
+            assert part.wait(30)
+        elif broken:
+            raise RuntimeError("no luck")
+
+    fx.hooks.update(draw=draw, collect=lambda run_id: later.wait(30))
+    run_id = rt.start("demo.standard", {})["run_id"]
+
+    def stands(key, status):
+        part = rt.records.run(f"{run_id}:part:{key}")
+        return part is not None and part["status"] == status
+
+    wait_for(lambda: stands("b", "failed") and stands("a", "running"))
+    assert offered(rt, run_id) == {"": (["plan"], False, False), "a": ([], False, False), "b": (["draw"], True, False)}
+    states = {part["id"][-1]: [step["status"] for step in part["steps"]] for part in rt.detail(run_id)["children"]}
+    assert states == {"a": ["running", "pending", "pending"], "b": ["failed", "pending", "pending"]}
+    broken.clear()
+    rt.recover(f"{run_id}:part:b")
+    wait_for(lambda: stands("b", "completed"))
+    assert offered(rt, run_id)["b"] == (["draw", "check", "fin"], False, False)
+
+    part.set()
+    wait_for(lambda: fx.node_counts(counter).get("collect") == 1)
+    assert offered(rt, run_id) == {"": ([], False, False), "a": ([], False, False), "b": ([], False, False)}
+    assert all(refused(lambda: rt.rollback(f"{run_id}:part:{key}", node_id="check")) for key in "ab")
+    later.set()
+    finish(rt, run_id)
+    done = offered(rt, run_id)
+    assert done["a"] == done["b"] == (["draw", "check", "fin"], False, False)
+    assert done[""][0] == ["plan", "assemble", "collect", "grind", "deliver"]
+    rt.rollback(f"{run_id}:part:a", node_id="check")
+    finish(rt, run_id)
+    assert fx.counts(counter)[(f"{run_id}:part:a", "check")] == 2 and fx.counts(counter)[(f"{run_id}:part:b", "check")] == 1
+
+
+def test_a_stopped_run_is_stopping_until_its_step_has_ended_and_says_when(rt, counter):  # noqa: F811
+    entered, ends = threading.Event(), threading.Event()
+
+    def deaf(_run_id):
+        entered.set()
+        ends.wait(30)
+
+    fx.hooks["collect"] = deaf
+    run_id = rt.start("demo.standard", {})["run_id"]
+    assert entered.wait(30)
+    rt.cancel(run_id)
+    shown = rt.detail(run_id)
+    assert (shown["status"], shown["stopping"], shown["recoverable"]) == ("cancelled", True, True)
+    assert offered(rt, run_id)[""][0] == [] and refused(lambda: rt.rollback(run_id, node_id="plan"))
+    ends.set()
+    # The page reads the run again when an event comes: the last one has to come when the run is at rest.
+    wait_for(lambda: [e["payload"] for e in rt.records.events(run_id, after=shown["lastSeq"])][-1:] == [{"status": "cancelled"}])
+    assert not rt._active
+    after = rt.detail(run_id)
+    assert not after["stopping"] and "plan" in offered(rt, run_id)[""][0]
+    fx.hooks.clear()
+    rt.recover(run_id)
+    finish(rt, run_id)
+
+
 # ---------------------------------------------------------------- the start of the app
 
 

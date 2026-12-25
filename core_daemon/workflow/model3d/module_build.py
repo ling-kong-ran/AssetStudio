@@ -812,12 +812,12 @@ def _previews(state, drafts, out):
         raise ValueError(f"missing member: {missing}")
     combined = out / "module.glb"
     visible = _prototype_items(components, items)
-    component_assembly.assemble_components(visible, combined, authoring=True)
+    component_assembly.assemble_components(visible, combined)
     cam = state["camera"]
     az, el = float(cam.get("azimuthDeg", 35)), float(cam.get("elevationDeg", 26))
     from ...inspection_rays import Inspector
 
-    inspector = Inspector(combined, authoring=True)
+    inspector = Inspector(combined)
     hero = out / "prototype.png"
     frame = inspector.frame(az, el, size=640)
     Image.fromarray(frame.rgba).save(hero)
@@ -1037,11 +1037,11 @@ def dry_run_module_contacts(
                 from ...quality_render import load_scene
 
                 probe_glb = Path(tmp) / "dry_run.glb"
-                component_assembly.assemble_components(items, probe_glb, authoring=True)
+                component_assembly.assemble_components(items, probe_glb)
                 scene_owners: list[str] = []
-                scene = load_scene(probe_glb, owners=scene_owners, authoring=True, geometry_only=True)[0]
+                scene = load_scene(probe_glb, owners=scene_owners, geometry_only=True)[0]
                 with mesh_clearance.inspection():
-                    clearance = mesh_clearance.measure(scene, scene_owners, high_poly=True)
+                    clearance = mesh_clearance.measure(scene, scene_owners)
 
             pair_dist_by_comp: dict[tuple[str, str], float] = {}
             for row in clearance.get("pairs") or []:

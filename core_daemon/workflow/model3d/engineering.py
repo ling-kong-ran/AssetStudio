@@ -1,8 +1,8 @@
 """Pair a native editable Blender project with a lossless exchange archive.
 
-The normal asset-store limit still applies to all user/imported GLBs. Only
-locally generated, validated geometry and PNG resources enter the streaming
-writer. Never load a multi-gigabyte exchange file into the viewer or RAM.
+Only locally generated, validated geometry and PNG resources enter the
+streaming writer. Never load a multi-gigabyte exchange file into the viewer
+or RAM.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ... import blender, component_assembly, solid_surfaces
+from ... import blender, component_assembly, glb_file, solid_surfaces
 from ...i18n import tr
 from ...store import file_digest
 from . import assemble, master_source, material_source, module_lods
@@ -72,8 +72,8 @@ def _exchange(directory, assets, out, check, joint_specs=None):
     meta = material_source._json(gltf)
     meta += b" " * _pad(len(meta))
     total = 28 + len(meta) + length
-    if total >= 2**32:
-        raise ValueError("high resolution GLB exceeds the 32-bit container size")
+    if total > glb_file.MAX_BYTES:
+        raise glb_file.TooLarge(glb_file.too_large(total))
     with out.open("xb") as target:
         target.write(struct.pack("<4sIII4s", b"glTF", 2, total, len(meta), b"JSON"))
         target.write(meta)
@@ -225,7 +225,8 @@ def _run(store, folder, scene):
     path = folder / "project.json"
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
-    blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result], timeout=360, store=store)
+    blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result],
+                timeout=blender.time_for(*(p for p in folder.iterdir() if p.is_file()), base=360), store=store)
     return result
 
 

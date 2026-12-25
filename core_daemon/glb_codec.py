@@ -59,7 +59,11 @@ def _read_glb_json(raw: bytes) -> dict[str, Any]:
 
 def inspect_glb_compression(raw: bytes) -> dict[str, Any]:
     """Inspect a GLB header/JSON chunk for Draco/Meshopt compression extensions."""
-    gltf = _read_glb_json(raw)
+    return compression(_read_glb_json(raw))
+
+
+def compression(gltf: dict[str, Any]) -> dict[str, Any]:
+    """The Draco/Meshopt extensions a scene description uses."""
     required: set[str] = set()
     used: set[str] = set()
 
@@ -279,7 +283,7 @@ def _decompress_via_blender(raw: bytes, *, extensions: list[str], store: Any = N
                 cwd=src_path.parent,
                 what=tr("解压压缩的 GLB"),
                 writes=[out_path],
-                timeout=120,
+                timeout=blender.time_for(src_path, base=120),
                 store=store,
             )
             out_bytes = out_path.read_bytes()

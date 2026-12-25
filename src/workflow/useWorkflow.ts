@@ -1,6 +1,6 @@
 import { STUDIO_RUN_EVENT } from "./start";
 import { useDefinition } from "./definitions";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf } from "../useProduction";
 import { workflowApi, presenceIsOurs, type StartInput } from "./api";
 import { onWorkflowOpenRequest } from "./open";
@@ -113,9 +113,10 @@ export interface WorkflowController {
   resume: (decision: ResumeDecision) => Promise<boolean>;
   setMode: (mode: Exclude<PolicyMode, "custom">) => Promise<void>;
   setNodeStop: (nodeId: string, stop: boolean) => Promise<void>;
-  recover: () => Promise<void>;
-  rollback: (nodeId: string) => Promise<void>;
-  cancel: () => Promise<void>;
+  /** Go on, go back to a step, stop: the whole run, or with `part` one part of it. The other parts keep what they have. */
+  recover: (part?: string) => Promise<void>;
+  rollback: (nodeId: string, part?: string) => Promise<void>;
+  cancel: (part?: string) => Promise<void>;
   dismiss: () => void;
   follow: (runId: string) => void;
 }
@@ -351,17 +352,14 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
     await putPolicy({ ...current.policy, mode: "custom", stops }, stops);
   }, [putPolicy]);
 
-  const simple = useCallback((call: (id: string) => Promise<WorkflowRunDetail>) => async () => {
+  // The answer about a part is not the run on the page: `adopt` reads that one again.
+  const change = useCallback(async (part: string | undefined, call: (id: string) => Promise<WorkflowRunDetail>) => {
     const current = runRef.current;
-    if (current) adopt(await attempt(() => call(current.id)));
+    if (current) adopt(await attempt(() => call(part ?? current.id)));
   }, [attempt, adopt]);
-
-  const recover = useMemo(() => simple(workflowApi.recover), [simple]);
-  const cancel = useMemo(() => simple(workflowApi.cancel), [simple]);
-  const rollback = useCallback(async (nodeId: string) => {
-    const current = runRef.current;
-    if (current) adopt(await attempt(() => workflowApi.rollback(current.id, { nodeId })));
-  }, [attempt, adopt]);
+  const recover = useCallback((part?: string) => change(part, workflowApi.recover), [change]);
+  const cancel = useCallback((part?: string) => change(part, workflowApi.cancel), [change]);
+  const rollback = useCallback((nodeId: string, part?: string) => change(part, (id) => workflowApi.rollback(id, { nodeId })), [change]);
 
   const dismiss = useCallback(() => {
     const current = runRef.current;

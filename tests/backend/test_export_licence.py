@@ -125,16 +125,10 @@ def test_the_client_shows_plans_when_the_cloud_says_so(tmp_path, monkeypatch):
     """Whether plans and credits are shown is the operator's switch, whatever plans are listed."""
     store = Store(tmp_path / "data")
     assert commercial.get_commercial_status(store)["subscriptionOpen"] is False  # nothing heard from the cloud yet
-    assert commercial.paid_offered(store) is False
     for sent, shown in (({}, False), ({"subscriptionOpen": True}, True), ({"subscriptionOpen": False}, False)):
         monkeypatch.setattr(cloud_client, "call", lambda *a, **k: {"plans": [{"id": "commercial", "commercial": True}], **sent})
         assert cloud_client._plans_from_cloud(store) is None
         assert commercial.get_commercial_status(store)["subscriptionOpen"] is shown, sent
-        assert commercial.paid_offered(store) is shown, sent
-    # Closed again, an account that has a subscription keeps what it opens.
-    view = commercial.entitlement_view(store)
-    monkeypatch.setattr(commercial, "entitlement_view", lambda _store: {**view, "commercial": True})
-    assert commercial.paid_offered(store) is True
 
 
 def test_without_an_answer_of_the_cloud_there_are_no_plans_no_packs_and_no_figures(tmp_path, monkeypatch):

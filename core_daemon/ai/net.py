@@ -61,8 +61,9 @@ class Reply:
 
     @property
     def said(self) -> str:
-        """The text, for an error. It does not contain the key."""
-        return without_key(self.data.decode("utf-8", errors="replace"), self.key)
+        """The text, for an error. It does not contain the key. A web page that came instead of an answer is not shown whole."""
+        text = without_key(self.data.decode("utf-8", errors="replace"), self.key)
+        return text if len(text) <= 2000 else text[:2000] + "…"
 
     @property
     def passes(self) -> bool:

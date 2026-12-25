@@ -207,7 +207,7 @@ def commit(store: Store, given: MotionDocumentModel, *, name: str | None = None,
     # The document first: a version whose keys cannot be told from its motion any more must not come to be.
     motion_doc.save_doc(store, doc.model_copy(update={"assetId": "glb-" + hashlib.sha256(data).hexdigest()}))
     record = store.import_bytes(
-        data, f"{production.sanitize_name(name, stem, max_len=60) if name else stem}.glb", source=source, parent_id=asset_id, category=meta.get("category"),
+        data, f"{production.sanitize_name(name, stem) if name else stem}.glb", source=source, parent_id=asset_id, category=meta.get("category"),
         tags=meta.get("tags") or None, skeleton_standard=meta.get("skeletonStandard"), motion_category=meta.get("motionCategory"),
         operation={"kind": motion_doc.BAKED[0], "parentId": asset_id, "baseAssetId": base, "clipIndex": doc.clipIndex, "keys": len(keys),
                    "replaceSource": given.replaceSource, **({"loop": True} if clip.loop else motion_doc.inherited_loop(store, asset_id))})

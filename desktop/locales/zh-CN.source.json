@@ -194,13 +194,6 @@
       "desktop/library.cjs"
     ]
   },
-  "文件超过 128 MiB": {
-    "text": "文件超过 128 MiB",
-    "files": [
-      "desktop/providerDownloads.cjs",
-      "desktop/service.cjs"
-    ]
-  },
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": {
     "text": "新位置不能位于当前资产库内部，也不能包含当前资产库。",
     "files": [

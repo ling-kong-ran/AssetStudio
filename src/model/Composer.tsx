@@ -299,7 +299,7 @@ export default function Composer(p: ComposerProps) {
               </button>
             </span>
           ))}
-          {p.snips.length > 0 && p.snips.length < 4 && (
+          {p.snips.length > 0 && (
             <button type="button" className="chip outline" title={t("旋转到另一个角度（如背面）后再追加一张标注特写")} onClick={p.onSnip}>
               <Plus className="i sm" />{t("再截一张")}
             </button>
