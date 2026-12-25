@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import dataclasses
 import hashlib
 import io
 import json
@@ -193,11 +194,12 @@ def test_what_this_app_cannot_carry_out_is_not_mentioned_and_naming_it_says_why(
 def test_a_kind_without_a_run_keeps_a_package_off_the_list_and_no_switch_does(shelf, monkeypatch):
     shelf.on_sale()
     assert len(library.listing("workflow")["presets"]) == 1
-    monkeypatch.setattr(paid, "PRODUCT", fx.PRODUCT)
+    kinds = {name: dataclasses.replace(kind, run=None) if name == "ask" else kind for name, kind in shelf.product.kinds.items()}
+    monkeypatch.setattr(paid, "PRODUCT", dataclasses.replace(shelf.product, kinds=kinds))
     assert library.listing("workflow") == {"presets": [], "skipped": 0}
     with pytest.raises(Problem) as refused:
         registry.get(GUIDE)
-    assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN" and refused.value.extra["lacking"]
+    assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN" and refused.value.extra["lacking"] == ["kind ask"]
 
 
 def test_a_version_older_than_one_that_was_offered_here_is_refused(shelf):

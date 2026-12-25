@@ -237,7 +237,7 @@ def test_timeout_ends_blender_and_its_children(stand_in, start, job, caplog):
     with pytest.raises(blender.TimedOut) as caught, caplog.at_level(logging.WARNING):
         start(source, timeout=3)
     assert time.monotonic() - began < 20 and caught.value.status == 504
-    assert caught.value.user_message == "烘焙贴图超时，请降低复杂度后重试"
+    assert caught.value.user_message == "烘焙贴图超时：0.05 分钟内没有做完，请降低复杂度后重试"
     assert caught.value.detail.startswith(caught.value.user_message)
     assert "材质 7 of 9" in caught.value.detail and "材质 7 of 9" in caplog.text
     assert _ends(int((job / "pid").read_text()))
@@ -461,13 +461,13 @@ def test_a_step_shows_the_reason_without_the_log(stand_in, job):
     assert [f["text"] for f in faults] == ["建外形失败：no model", error, long]
 
 
-@pytest.mark.parametrize("action, params, what", [
-    ("blender_build", {"name": "Crate", "category": "scene_prop", "script": "import bpy"}, "Blender build"),
-    ("blender_session", {"op": "init", "session_id": "crate", "script": "import bpy"}, "Blender session (init)"),
-    ("assemble_components", {"name": "Two", "category": "scene_prop", "components": [{"asset_id": "ID"}, {"asset_id": "ID"}]}, "Assembly"),
-    ("refine", {"asset_id": "ID", "operation": "decimate", "targetTriangles": 200}, "Refining"),
+@pytest.mark.parametrize("action, params, what, minutes", [
+    ("blender_build", {"name": "Crate", "category": "scene_prop", "script": "import bpy"}, "Blender build", 4),
+    ("blender_session", {"op": "init", "session_id": "crate", "script": "import bpy"}, "Blender session (init)", 2),
+    ("assemble_components", {"name": "Two", "category": "scene_prop", "components": [{"asset_id": "ID"}, {"asset_id": "ID"}]}, "Assembly", 4),
+    ("refine", {"asset_id": "ID", "operation": "decimate", "targetTriangles": 200}, "Refining", 5),
 ])
-def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params, what):
+def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params, what, minutes):
     store = Store(tmp_path / "library")
     model = tmp_path / "box.glb"
     model.write_bytes(sample_glb())
@@ -482,7 +482,7 @@ def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params,
     answer = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": action, "params": params, **top}))
     answer = json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)
     assert answer["ok"] is False
-    assert answer["error"]["message"] == f"{what} timed out. Reduce the complexity and try again.\npart 7 of 9"
+    assert answer["error"]["message"] == f"{what} timed out: it did not finish within {minutes} min. Reduce the complexity and try again.\npart 7 of 9"
 
 
 @pytest.mark.parametrize("site", ["decompress", "mocap", "variant", "audit", "diagnose", "repair", "materials", "project", "round_trip"])

@@ -89,6 +89,11 @@ def harvest() -> None:
     budgets = json.loads((ROOT / "core_daemon" / "data" / "game_budgets.json").read_text(encoding="utf-8"))
     fields("data/game_budgets.json categories", budgets.get("categories", {}), "label")
 
+    # Limits of the app (Settings > Limits)
+    from core_daemon import const
+    fields("data/const.json groups", const.GROUPS, "name")
+    fields("data/const.json limits", const.ENTRIES, "name", "unit", "why")
+
 
 def main() -> int:
     harvest()

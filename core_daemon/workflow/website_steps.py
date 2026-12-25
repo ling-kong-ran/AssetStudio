@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable, TypeVar
 
 from .. import agent_cli, agent_skills, provider_login, website_task
+from ..const import const
 from ..i18n import current_locale, tr
 from ..store import PROVIDER_SEEN_WINDOW_S, Problem
 from ..website_task import Filed, Outcome, Task
@@ -140,7 +141,7 @@ def _session(ctx: Any, task: Task) -> Outcome:
             skill = agent_skills.files_in_effect(ctx.store, SKILL)["SKILL.md"].decode("utf-8")
             said = agent_step.run_cli(
                 INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
-                work_dir, cli=None, scope="website", timeout=website_task.SESSION_S, done=session.finished)
+                work_dir, cli=None, scope="website", timeout=const("wait.website"), done=session.finished)
             if said.strip():
                 last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split()))
     except Cancelled:

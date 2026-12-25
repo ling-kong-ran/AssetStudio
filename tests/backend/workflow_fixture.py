@@ -343,7 +343,11 @@ def rt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counter: Path) -> Iterat
 
 
 def finish(runtime: Any, run_id: str, status: str = "completed", timeout: float = 30.0) -> dict:
-    wait_for(lambda: runtime.records.run(run_id)["status"] == status, timeout)
+    try:
+        wait_for(lambda: runtime.records.run(run_id)["status"] == status, timeout)
+    except AssertionError:
+        run = runtime.records.run(run_id)
+        raise AssertionError(f"not {status} after {timeout:g} s: {run['status']} at {run['current_node']}, {run['error']}") from None
     return runtime.records.run(run_id)
 
 

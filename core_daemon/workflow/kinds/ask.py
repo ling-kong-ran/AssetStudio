@@ -1,6 +1,7 @@
 """One question to a model without tools. The answer has the form the package declares."""
 
 import json
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -59,10 +60,10 @@ def _text(path: Path) -> str:
 def _drawn(name: str, path: Path) -> tuple[bytes, str]:
     """A sound for somebody who cannot hear it: a picture, and what it is in numbers."""
     try:
-        samples, rate = sounds.read(path)
+        with tempfile.TemporaryDirectory(prefix="sound_") as room:
+            samples = sounds.Samples(sounds.opened(path, Path(room) / "sound.wav"))[:]
     except (OSError, ValueError) as exc:
         raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=path.name, reason=str(exc)), code="SOUND_RECORDING") from exc
-    samples = sounds.resample(samples, rate)
     return look.picture(samples, onsets=measure.onsets(samples)), (
         f"{name} is a sound. The picture {name}.png draws it: its wave, below it how loud every pitch is over time, and a mark where something "
         f"begins. In numbers: {json.dumps(measure.facts(samples))}")

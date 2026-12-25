@@ -5415,5 +5415,13 @@
   "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Elige desde qué paso empezar. Las demás partes se conservan y los pasos posteriores que usan esta se vuelven a ejecutar.",
   "逐个重做": "Rehacer una por una",
   "重做「{name}」": "Rehacer «{name}»",
-  "重试「{name}」": "Reintentar «{name}»"
+  "重试「{name}」": "Reintentar «{name}»",
+  "运行限制": "Límites",
+  "全部是默认值": "Todo por defecto",
+  "恢复默认（{value}）": "Restablecer ({value})",
+  "改过 {n} 项": {
+    "one": "{n} cambiado",
+    "many": "{n} cambiados",
+    "other": "{n} cambiados"
+  }
 }

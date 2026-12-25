@@ -1000,6 +1000,8 @@ def create_app(
         preset_store.attach(store)
         gas.attach(store.root)
         app.include_router(skill_store.create_local_router(), dependencies=auth)
+        from . import const_api
+        app.include_router(const_api.create_router(store), dependencies=auth)
         from .workflow import api as workflow_api
         app.include_router(workflow_api.create_router(store), dependencies=auth)
         app.include_router(workflow_api.create_asset_router(store), dependencies=auth)

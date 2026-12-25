@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from core_daemon import media
+from core_daemon import const, media
 from core_daemon.ai import agent_pictures, channels, commands, net, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store
@@ -169,7 +169,7 @@ def test_a_stopped_run_ends_the_program_and_a_slow_one_ends_by_itself(store, pro
     with pytest.raises(Problem) as err:
         agent_pictures.picture(run, Helper("program", "antigravity", "Antigravity"), "a crate")
     assert err.value.code == "STOPPED" and time.monotonic() - began < 30
-    monkeypatch.setattr(agent_pictures, "SECONDS", 1.0)
+    monkeypatch.setitem(const.ENTRIES["wait.agent_picture"], "value", 1 / 60)
     with pytest.raises(Problem, match="没有画完") as err:
         media.configured_image(store, "a crate")
     assert err.value.status == 504

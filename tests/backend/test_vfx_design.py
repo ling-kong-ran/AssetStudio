@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import designing, planner
+from core_daemon import const, designing, planner
 from core_daemon.store import Problem
 from core_daemon.vfx import design, gas, measure, schema
 
@@ -109,7 +109,7 @@ def test_a_model_that_never_gets_it_right_is_an_error_after_a_fixed_number_of_ca
     model = Model(broken)
     with pytest.raises(planner.PlannerValidationError) as caught:
         design.plan(None, "x", invoke=model)
-    assert len(model.questions) == 1 + designing.CORRECTIONS and "layers[0].kind" in caught.value.user_message
+    assert len(model.questions) == 1 + const.const("again.answer") and "layers[0].kind" in caught.value.user_message
 
 
 def test_a_design_that_does_not_compile_goes_back():

@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from ... import component_assembly, component_parallel_assembly, quality_render, solid_surfaces
+from ...const import const
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
@@ -27,7 +28,6 @@ logger = logging.getLogger(__name__)
 SCORE_GATE = 6.0
 DEFAULT_MAX_REWORK = 2
 # Of a whole high-poly model. Without a graphics card Cycles needs minutes for it.
-LIT_TIMEOUT = 600.0
 FROM_VALUES = ("shape", "mat", "placement")
 # Six inspection angles (azimuth, elevation) of the assembled model.
 ANGLES = {
@@ -640,7 +640,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                     opts["studioKey"] = hint
         failed = None
         try:
-            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=LIT_TIMEOUT,
+            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=const("wait.blender_lights"),
                                            store=ctx.store)
         except blender.BlenderError as exc:
             failed = exc
