@@ -44,10 +44,26 @@ def kept_pictures(store: Any, rows: Any) -> list[dict[str, Any]]:
     try:
         for row in rows:
             path, seconds = kept_file(store, row["path"]), row["seconds"]
-            kept.append({"path": str(path), "seconds": None if seconds is None else float(seconds)})
+            film = {"film": str(kept_file(store, row["film"]))} if "film" in row else {}
+            kept.append({"path": str(path), "seconds": None if seconds is None else float(seconds), **film})
     except (KeyError, TypeError, ValueError) as exc:
         raise Problem(422, tr("有附件已经不在了，请重新添加"), code="WORKFLOW_BAD_INPUT") from exc
     return kept
+
+
+def drop_films(store: Any, run: dict[str, Any]) -> None:
+    """The videos that only this run was started with, for `WorkflowDefinition.on_delete`."""
+    from .records import Records
+
+    def named(one: dict[str, Any]) -> set[str]:
+        return {row["film"] for row in (one.get("input") or {}).get("pictures") or [] if row.get("film")}
+
+    if films := named(run):
+        for other in Records(store).runs(limit=1_000_000, parents_only=False):
+            if other["run_id"] != run["run_id"]:
+                films -= named(other)
+        for film in films:
+            Path(film).unlink(missing_ok=True)
 
 
 def overview(store: Any, pictures: list[dict[str, Any]]) -> str | None:

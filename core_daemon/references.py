@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 import tempfile
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from PIL import Image, ImageOps
 
 from .i18n import tr
 from .image_limits import MAX_TEXTURE_SIDE
+from .storage import need_room
 from .store import Problem
 
 
@@ -183,8 +186,29 @@ def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Ima
             for at, frame in enumerate(read()) if at in wanted]
 
 
-def workshop_pictures(store, attachments) -> list[dict]:
-    """Uploaded pictures and videos as pictures with the second they show, None for a still."""
+def _kept_film(store, path: Path) -> Path:
+    """An uploaded video in the inputs archive, as it is."""
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while block := file.read(1 << 20):
+            digest.update(block)
+    folder = store.root / "workflow_inputs" / "films"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / (digest.hexdigest() + path.suffix.lower())
+    if not target.is_file():
+        need_room(folder, path.stat().st_size)
+        staging = folder / f"{target.name}.{uuid.uuid4().hex}"
+        try:
+            shutil.copyfile(path, staging)
+            staging.replace(target)
+        finally:
+            staging.unlink(missing_ok=True)
+    return target
+
+
+def workshop_pictures(store, attachments, *, keep_videos: bool = False) -> list[dict]:
+    """Uploaded pictures and videos as pictures with the second they show, None for a still. With `keep_videos` a moment of a
+    video also names the video it is from, which is kept with the inputs."""
     paths = _uploaded(store, attachments)
     films = {path for path in paths if is_video(path)}
     count = max(VIDEO_FRAMES_LEAST, VIDEO_FRAMES // max(1, len(films)))
@@ -201,5 +225,6 @@ def workshop_pictures(store, attachments) -> list[dict]:
             continue
         with ThreadPoolExecutor(8) as pool:
             files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
-        result += [{"path": str(file), "seconds": seconds} for file, (seconds, _) in zip(files, moments)]
+        film = {"film": str(_kept_film(store, path))} if keep_videos else {}
+        result += [{"path": str(file), "seconds": seconds, **film} for file, (seconds, _) in zip(files, moments)]
     return result
