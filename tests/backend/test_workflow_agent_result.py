@@ -131,6 +131,15 @@ def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_
     assert (step / "output.glb").read_bytes() == store.asset_path(first).read_bytes()
 
 
+def test_a_chosen_model_that_was_not_built_here_is_an_error_and_not_the_last_build(store, step, tmp_path):
+    agent_files.hand_to_workflow(store, asset(store, tmp_path), script=b"first")
+    foreign = asset(store, tmp_path, 2.0)
+    for named in (foreign, "the second one"):
+        (step / "output.json").write_text(json.dumps({"assetId": named}))
+        with pytest.raises(Problem, match="none of the models built here"):
+            build_session.last_build(store, step)
+
+
 def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
     nodes = "assetstudio-modeling/workflow-nodes#"
     every = (nodes + "shape", "assetstudio-part-sheets/workflow-nodes#split", nodes + "mat", "assetstudio-motion")

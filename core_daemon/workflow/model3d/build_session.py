@@ -71,7 +71,8 @@ def last_build(store: Any, folder: Path) -> dict[str, str]:
             if not isinstance(chosen, dict) or not chosen.get("assetId"):
                 raise ValueError("output.json must contain a non-empty assetId")
             if versioned:
-                agent_files.restore_workflow_build(store, folder, str(chosen["assetId"]))
+                if not agent_files.restore_workflow_build(store, folder, str(chosen["assetId"])):
+                    raise ValueError(f"{chosen['assetId']} is none of the models built here")
             else:
                 shutil.copyfile(store.asset_path(str(chosen["assetId"])), glb)
         except (OSError, KeyError, TypeError, ValueError, Problem) as exc:
