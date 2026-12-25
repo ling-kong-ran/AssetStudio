@@ -16,7 +16,7 @@ from ... import agent_files, agent_skills
 from ...ai import agent, answer, programs
 from ...i18n import tr
 from ...store import Problem
-from .. import gates, packs
+from .. import gates
 
 NOTES_FILE = "notes.md"
 
@@ -34,7 +34,7 @@ def _models(ctx: Any) -> dict[str, str] | None:
 
 def _guidance(ctx: Any) -> str:
     """What the step declares that whoever works on it has to know."""
-    return packs.for_current_node(agent_skills.workflow_guidance(ctx.store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id))
+    return agent_skills.workflow_guidance(ctx.store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id)
 
 
 def run_cli(

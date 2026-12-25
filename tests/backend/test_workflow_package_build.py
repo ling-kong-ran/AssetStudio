@@ -426,6 +426,32 @@ def test_a_picture_of_the_person_is_kept_and_one_from_elsewhere_refused(guide, t
         one.start(stand="glb-that-is-not-there")
 
 
+def test_starting_again_keeps_what_was_filled_in_and_takes_what_is_new(guide):
+    from PIL import Image
+
+    one = guide()
+    uploads = one.rt.store.exports / "agent_attachments"
+    uploads.mkdir(parents=True, exist_ok=True)
+    for name, size in (("a.png", 8), ("b.png", 16)):
+        Image.new("RGB", (size, size), "#336699").save(uploads / name)
+
+    def again(**anew):
+        one.run = one.rt.start_again(one.run, input=anew)["run_id"]
+        one.settled()
+        (kept,) = one.kinds.ran("plan")[-1]["files"]["reference"]
+        return one.rt.records.run(one.run)["input"]["input"], Image.open(kept["path"]).size
+
+    one.start(references=[{"type": "picture", "path": str(uploads / "a.png")}])
+    first = one.rt.records.run(one.run)["input"]["input"]
+    (uploads / "a.png").unlink()
+    assert again() == (first, (8, 8))
+    given, size = again(request="Another one", references=[{"type": "picture", "path": str(uploads / "b.png")}])
+    assert given["request"] == "Another one" and size == (16, 16) and given["binding"] == first["binding"]
+    with pytest.raises(Problem) as refused:
+        again(colour="red")
+    assert refused.value.code == "WORKFLOW_FORM" and set(refused.value.extra["fields"]) == {"colour"}
+
+
 # ---------------------------------------------------------------- files of the package on the disk
 
 def test_files_of_the_package_lie_open_only_while_the_step_runs(guide):
@@ -458,3 +484,15 @@ def test_another_computer_is_told_before_the_start(guide, monkeypatch):
     with pytest.raises(Problem) as refused:
         one.start()
     assert refused.value.code == "WORKFLOW_PLATFORM"
+
+
+def test_a_run_is_still_to_be_seen_when_its_steps_cannot_be_carried_out_any_more(guide):
+    one = guide()
+    front, older = public(one.package), dataclasses.replace(one.kinds.product, kinds={
+        name: dataclasses.replace(kind, run=None, question=None) for name, kind in one.kinds.product.kinds.items()})
+    build.usable(front, one.kinds.product)
+    with pytest.raises(Problem) as refused:
+        build.definition(front, id=ID, label="Guide", version=1, opened=one.open, product=older)
+    assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN"
+    seen = build.definition(front, id=ID, label="Guide", version=1, opened=one.open, product=older, shown=True)
+    assert [node.id for node in seen.graphs["main"].nodes] == [node.id for node in registry.get(ID).graphs["main"].nodes]

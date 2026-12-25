@@ -15,7 +15,7 @@ from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import packs
+from core_daemon.workflow.package import paid
 
 TOKEN = "preset-tiers-token-0123456789abcdef"
 META = {"group": "g", "storeCategory": "scene_prop", "credit": "c", "dimensions": [1, 1, 1]}
@@ -102,7 +102,7 @@ def test_the_files_of_an_earlier_version_neither_stop_the_app_nor_open_anything(
 
 def test_a_paid_workflow_is_charged_for_by_use_and_opens_for_nobody(cloud: Cloud, monkeypatch) -> None:
     """Also when the cloud's list or the unlocks of the licence say that this account has it."""
-    assert [name for name, kind in library.FAMILIES.items() if kind.per_use] == [packs.FAMILY]
+    assert [name for name, kind in library.FAMILIES.items() if kind.per_use] == [paid.FAMILY]
     assert not library.charged_per_use("workflow", "free") and not library.charged_per_use("model", "paid")
     held = item("smoke", "paid", 30, family="workflow", access="per_use")
     cloud.items = [held]
@@ -119,16 +119,24 @@ def test_a_paid_workflow_is_charged_for_by_use_and_opens_for_nobody(cloud: Cloud
     assert preset_store._licensed({}, item("chair", "free")) is True
 
 
-def test_a_paid_workflow_is_not_mentioned_while_nobody_can_get_it(cloud: Cloud, monkeypatch) -> None:
-    """Neither listed nor counted as missing, signed in or not."""
-    monkeypatch.setattr(packs, "enabled", lambda: True)
-    monkeypatch.setattr(library.FAMILIES["workflow"].load(), "own_fields", lambda entry: {})
+def test_what_this_app_cannot_use_as_it_is_is_not_mentioned(cloud: Cloud, monkeypatch) -> None:
+    """Neither listed nor counted as missing, signed in or not. Naming it says why."""
+    def own_fields(entry):
+        if entry["slug"] == "smoke":
+            raise preset_store.NotOffered(409, "needs an update", code="NEEDS_UPDATE")
+        return {}
+
+    monkeypatch.setattr(library.FAMILIES["workflow"].load(), "own_fields", own_fields)
     smoke = item("smoke", "paid", 30, family="workflow", access="per_use")
     cloud.items = [smoke, {**smoke, "id": "workflow.broken", "meta": None}, item("plain", "free", family="workflow")]
     for token in ("t", None):
         monkeypatch.setattr(preset_store, "_token", lambda token=token: token)
         found = library.listing("workflow", refresh=True)
-        assert [row["id"] for row in found["presets"]] == ["plain"] and found["skipped"] == 0
+        assert [row["id"] for row in found["presets"]] == ["plain"] and found["skipped"] == 1  # the broken one
+    monkeypatch.setattr(preset_store, "_token", lambda: "t")
+    with pytest.raises(Problem, match="needs an update"):
+        library.get("workflow.smoke")
+    cloud.items = [item("smoke", "paid", 30), item("plain", "free")]
     assert [row["id"] for row in library.listing("model", refresh=True)["presets"]] == ["smoke", "plain"]  # any other kind is
 
 
@@ -166,7 +174,7 @@ def test_an_effect_the_catalogue_never_listed_is_an_error_and_not_free(cloud: Cl
     """Also one that an earlier version saw with a tier that is gone, and that was taken off sale since."""
     session = preset_store._token_hash("t")
     was = {"etag": "e", "fetchedAt": 1, "items": [item("old", "plan", family="vfx")]}
-    preset_store._write("catalog.json", {"session": session, "families": {"vfx": was}})
+    preset_store.write_json("catalog.json", {"session": session, "families": {"vfx": was}})
     cloud.items = [item("dust", "free", family="vfx")]
     preset_store.catalog("vfx", refresh=True)
     for ident in ("vfx.old", "vfx.typo"):

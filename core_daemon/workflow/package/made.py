@@ -18,6 +18,7 @@ from PIL import Image
 from ... import agent_files, references
 from ...i18n import tr
 from ...store import Problem
+from .. import inputs
 from ..files import ENDINGS
 from . import types as t
 from .types import Type
@@ -112,17 +113,19 @@ def _is_picture(path: Path) -> bool:
 
 # ---------------------------------------------------------------- what the person hands in
 
-def taken_in(store: Any, value: Any, kind: Type) -> Any:
+def taken_in(store: Any, value: Any, kind: Type, *, kept: bool = False) -> Any:
     """A file that was filled in is kept with the inputs of the workflows, because the one in the upload folder goes; an
-    asset has to be in the library."""
+    asset has to be in the library. `kept`: the value of an earlier run, whose files are there already."""
     if value is None:
         return None
     if kind.kind == "array" and kind.items:
-        return [taken_in(store, one, kind.items) for one in value]
+        return [taken_in(store, one, kind.items, kept=kept) for one in value]
     if kind.format == "model-asset":
         store.asset(value)
     if kind.format not in t.FILES:
         return value
+    if kept:
+        return {**value, "path": str(inputs.kept_file(store, value["path"]))}
     (_, _, path), = agent_files.attachment_files(store, [value])
     if value["type"] == "picture":
         return {**value, "path": str(references.clean_image(store, path))}

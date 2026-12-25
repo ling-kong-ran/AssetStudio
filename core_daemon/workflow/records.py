@@ -23,6 +23,8 @@ _RUN_JSON_COLS: dict[str, str] = {
     "policy": "policy_json",
     "input": "input_json",
     "output": "output_json",
+    # The package the run began with, which it keeps (`WorkflowDefinition.package`). NULL for a workflow of the app.
+    "package": "package_json",
 }
 _RUN_SCALAR_COLS: frozenset[str] = frozenset({
     "run_id",
@@ -74,6 +76,7 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
       policy_json TEXT,
       input_json TEXT,
       output_json TEXT,
+      package_json TEXT,
       error TEXT,
       locale TEXT,
       final_asset_id TEXT,
@@ -221,7 +224,10 @@ _REQUIRED_SCHEMA_OBJECTS: frozenset[str] = frozenset({
 
 def _name_workflows(db: sqlite3.Connection) -> None:
     """Give the runs and approval defaults of an older database the workflow they belong to."""
-    if "workflow_id" not in {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}:
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}
+    if "package_json" not in columns:
+        db.execute("ALTER TABLE workflow_runs ADD COLUMN package_json TEXT")
+    if "workflow_id" not in columns:
         db.execute("ALTER TABLE workflow_runs ADD COLUMN workflow_id TEXT NOT NULL DEFAULT ''")
         db.execute("ALTER TABLE workflow_runs ADD COLUMN workflow_version INTEGER NOT NULL DEFAULT 1")
     # Also rows an older version of the app added since: it does not fill the column.
@@ -249,6 +255,7 @@ def _decode_run(row: sqlite3.Row) -> dict[str, Any]:
     data["policy"] = _decode_json(data.pop("policy_json"))
     data["input"] = _decode_json(data.pop("input_json"))
     data["output"] = _decode_json(data.pop("output_json"))
+    data["package"] = _decode_json(data.pop("package_json"))
     return data
 
 
@@ -320,7 +327,7 @@ class Records:
                         ).fetchall()
                     }
                     columns = {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}
-                    if _REQUIRED_SCHEMA_OBJECTS.issubset(existing) and "workflow_id" in columns and not db.execute(
+                    if _REQUIRED_SCHEMA_OBJECTS.issubset(existing) and {"workflow_id", "package_json"} <= columns and not db.execute(
                         "SELECT 1 FROM workflow_runs WHERE workflow_id = '' LIMIT 1"
                     ).fetchone():
                         return

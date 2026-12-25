@@ -12,7 +12,6 @@ version. `build/core.spec` packs that folder instead. The git working tree is ne
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import shutil
@@ -28,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core_daemon import agent_skills, skill_packages  # noqa: E402
+from core_daemon import agent_skills, signed, skill_packages  # noqa: E402
 
 DEFAULT_CONFIG = REPO_ROOT / "core_daemon" / "data" / "cloud_public_key.json"
 DEFAULT_OUT = REPO_ROOT / ".cache" / "published-presets" / agent_skills.FAMILY
@@ -52,22 +51,7 @@ def _http_get_json(url: str, *, retries: int = 3, timeout: float = 15.0) -> dict
 
 
 def _decode_pinned_skill_keys(cfg: dict[str, Any]) -> dict[str, bytes]:
-    raw_keys = cfg.get("skillKeys")
-    if not isinstance(raw_keys, list):
-        return {}
-    out: dict[str, bytes] = {}
-    for item in raw_keys:
-        if not isinstance(item, dict):
-            continue
-        kid = str(item.get("kid") or "").strip()
-        pub_b64 = str(item.get("publicKey") or "").strip()
-        if not kid or not pub_b64:
-            continue
-        raw = base64.b64decode(pub_b64, validate=True)
-        if len(raw) != 32:
-            raise ValueError(f"Invalid Ed25519 key length for {kid}")
-        out[kid] = raw
-    return out
+    return signed.public_keys(cfg["skillKeys"]) if cfg.get("skillKeys") else {}
 
 
 def sync_published_skills(

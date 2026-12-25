@@ -1423,8 +1423,10 @@ def create_compact_mcp(
             recovery = {
                 "AUTH_REQUIRED": "Sign in to an AssetStudio account and retry.",
                 "ONLINE_REQUIRED": "Paid content requires an active internet connection; reconnect and retry.",
-                "NOT_ENTITLED": "A paid item takes an active Commercial subscription and a one-time unlock with credits; check Plans & Credits.",
-                "CHARGED_PER_USE": "This paid item is charged for each use, which is not possible yet, so no account can open or export it. Do not retry; tell the user.",
+                "NOT_ENTITLED": "A paid item takes an active Commercial subscription and a one-time unlock with credits, a paid workflow the subscription and its price for each run; check Plans & Credits.",
+                "EXPECTED_CREDITS": "Tell the person the price in details.cost and, once they agree, pass it as expected_credits.",
+                "PRICE_CHANGED": "Nothing was paid. Tell the person the new price in details.cost and, once they agree, pass it as expected_credits.",
+                "CHARGED_PER_USE": "This is a paid workflow. Its price is paid for each run, which the user starts at its workshop; it is never opened or exported.",
                 "PRESET_WITHDRAWN": "This item is no longer offered and this account cannot open it. Signing in, a subscription or credits do not change that; tell the user.",
                 "OFFLINE_NOT_CACHED": "Connect to the internet to download this free preset.",
                 "LICENCE_EXPIRED": "Reconnect and sync the account licence in Settings.",
@@ -6852,15 +6854,17 @@ def create_compact_mcp(
         detail: bool = False,
         wait_seconds: float = 0.0,
         limit: int = 30,
+        expected_credits: int | None = None,
     ) -> dict[str, Any]:
         """Use AssetStudio's workshops through their input boxes and follow the runs.
         list: the environment checks, each workshop with ready/missing, what its input box accepts and the workflows it
         can start (with their options), paid ones included.
         run: submit a request to one workshop's input box (prompt, optional local file paths as attachments, and image,
         workflow, options and, to change something that exists, target); returns a runId. Runs go on in parallel.
+        A workflow with `paid` costs its price once for a run: ask the person, then pass the price as expected_credits.
         runs: every run of the open project, newest first, optionally of one workshop, including runs started in the app.
         status: one run by run_id; detail=true adds its stages and steps, parts, review questions, intermediate files
-        per step, doubts, spend and the live feed. Waits up to wait_seconds (max 30) while the run is running.
+        per step, doubts, spend and the live feed; of a paid run only its state. Waits up to wait_seconds (max 30) while the run is running.
         cancel: stop a run. A run that stops for a review waits for the person in the AssetStudio app."""
         async def _run():
             if action == "list":
@@ -6870,7 +6874,7 @@ def create_compact_mcp(
                     paid = await asyncio.to_thread(mcp_workflows.paid)
                 except Problem as exc:
                     paid, listed["paidWorkflowsError"] = [], str(exc)
-                listed["workshops"] = mcp_workflows.listing(checks, paid)
+                listed["workshops"] = mcp_workflows.listing(checks, paid, await asyncio.to_thread(mcp_workflows.account, store))
                 return _ok("workflow", action, listed)
             if action == "runs":
                 return _ok("workflow", action, {"runs": await asyncio.to_thread(mcp_workflows.runs, store, workshop, limit)})
@@ -6880,7 +6884,7 @@ def create_compact_mcp(
                                 "Call workflow(action='list') for the workshops.")
                 try:
                     started = await asyncio.to_thread(mcp_workflows.run, store, workshop, prompt, attachments, image,
-                                                    options, target, workflow=workflow)
+                                                    options, target, workflow=workflow, expected_credits=expected_credits)
                 except mcp_workflows.NotReady as exc:
                     return _err("workflow", action, "NOT_READY", str(exc),
                                 "The person sets this up in AssetStudio's settings; workflow(action='list') shows it.")

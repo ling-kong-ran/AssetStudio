@@ -17,10 +17,10 @@ This decision belongs to the user, who makes it in the desktop app. For a concep
 This cloud preset or feature requires a signed-in AssetStudio account. Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
 
 ## NOT_ENTITLED
-The current account does not have access to this paid cloud preset or paid VFX drop. A paid item takes an active Commercial subscription, a connection, and a one-time unlock with credits, which is possible only while subscribed. An unlock stays on the account: after a lapse it works again with the next subscription, without paying again. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
+The current account does not have access to this paid cloud preset or paid VFX drop. A paid item takes an active Commercial subscription, a connection, and a one-time unlock with credits, which is possible only while subscribed. A paid workflow is not unlocked: it takes the subscription, and its price for each run. An unlock stays on the account: after a lapse it works again with the next subscription, without paying again. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
 
 ## CHARGED_PER_USE
-This paid item is charged for each time it is used, and that is not possible yet. Until it is, no account can unlock, open or export it, with or without a subscription. Do not retry. Tell the user that it cannot be used yet.
+This is a paid workflow. Its price is paid for each run, so there is nothing to unlock, open or export. Do not retry. Tell the user that it is started at its workshop, where its price is shown.
 
 ## PRESET_WITHDRAWN
 This item is no longer offered and this account cannot open it. Signing in, a subscription or credits do not change that. Do not retry. Tell the user which item is missing. What to use in its place is their choice, not yours.

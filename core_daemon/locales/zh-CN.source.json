@@ -4342,6 +4342,15 @@
       "core_daemon/motion_design/measure.py"
     ]
   },
+  "一张截图最大 {limit} MB": {
+    "text": "一张截图最大 {limit} MB",
+    "params": [
+      "limit"
+    ],
+    "files": [
+      "core_daemon/workflow/api.py"
+    ]
+  },
   "一次只能发送一个声音的变体，这里有 {count} 个声音。请分开发送": {
     "text": "一次只能发送一个声音的变体，这里有 {count} 个声音。请分开发送",
     "params": [
@@ -4443,6 +4452,21 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "下载到的工作流和我们签名的不一致，不能使用。点数已经退回": {
+    "text": "下载到的工作流和我们签名的不一致，不能使用。点数已经退回",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "下载到的工作流和我们签名的不一致，不能使用。点数还没有退回（{reason}），结束或删除这次制作时会退回": {
+    "text": "下载到的工作流和我们签名的不一致，不能使用。点数还没有退回（{reason}），结束或删除这次制作时会退回",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "下载失败": {
@@ -5449,15 +5473,6 @@
       "core_daemon/presets/store.py"
     ]
   },
-  "付费工作流的内容无效：{message}": {
-    "text": "付费工作流的内容无效：{message}",
-    "params": [
-      "message"
-    ],
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
   "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": {
     "text": "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作",
     "params": [
@@ -5496,6 +5511,12 @@
     "text": "仰视",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "价格已变更，请刷新后重新选择": {
+    "text": "价格已变更，请刷新后重新选择",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "任务参数无效": {
@@ -8536,6 +8557,12 @@
       "core_daemon/ai/agent_pictures.py"
     ]
   },
+  "它比这里见过的版本旧": {
+    "text": "它比这里见过的版本旧",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "它没有可见的网格": {
     "text": "它没有可见的网格",
     "files": [
@@ -8915,6 +8942,16 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "工作流 {id} 没有通过核对，不能使用：{reason}": {
+    "text": "工作流 {id} 没有通过核对，不能使用：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "工作流已经更新，不再有步骤“{node}”，请回退到更早的步骤": {
@@ -9617,6 +9654,12 @@
       "core_daemon/workflow/kinds/tool.py"
     ]
   },
+  "应用自带的工作流公钥读不出来，请重新安装应用": {
+    "text": "应用自带的工作流公钥读不出来，请重新安装应用",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "应用还执行不了这个工作流用到的步骤：{names}": {
     "text": "应用还执行不了这个工作流用到的步骤：{names}",
     "params": [
@@ -9701,6 +9744,15 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "开始之前还要设置好：{what}": {
+    "text": "开始之前还要设置好：{what}",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "开始时的焦点 {node} 现在不能使用": {
@@ -10106,6 +10158,15 @@
     "text": "成品表面检查未通过",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "我们的服务器现在没有给出结果（{reason}），会自动再试": {
+    "text": "我们的服务器现在没有给出结果（{reason}），会自动再试",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "截图与检查": {
@@ -12492,16 +12553,6 @@
       "core_daemon/references.py"
     ]
   },
-  "最多附带 {n} 张截图": {
-    "text": "最多附带 {n} 张截图",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/api.py"
-    ]
-  },
   "最大返工次数必须为 0 到 5 的整数": {
     "text": "最大返工次数必须为 0 到 5 的整数",
     "files": [
@@ -13129,6 +13180,12 @@
     "text": "本地重建需要提供包含 metallic 和 roughness（0 到 1）的材质方案 material_plan",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载": {
+    "text": "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
@@ -14915,6 +14972,16 @@
       "core_daemon/website_task.py"
     ]
   },
+  "点数不足：需要 {cost} 点，当前余额 {credits} 点": {
+    "text": "点数不足：需要 {cost} 点，当前余额 {credits} 点",
+    "params": [
+      "cost",
+      "credits"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "烘焙报告中的网格与交付网格不一致": {
     "text": "烘焙报告中的网格与交付网格不一致",
     "files": [
@@ -16178,12 +16245,6 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "章节内容不能超过 64 KB": {
-    "text": "章节内容不能超过 64 KB",
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
   "章节名无效": {
     "text": "章节名无效",
     "files": [
@@ -16423,6 +16484,18 @@
     "plural": true,
     "files": [
       "core_daemon/ai/answer.py"
+    ]
+  },
+  "签名不对": {
+    "text": "签名不对",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "签名是另一个工作流或另一个版本的": {
+    "text": "签名是另一个工作流或另一个版本的",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "简化丢失了材质图元": {
@@ -17000,15 +17073,6 @@
   },
   "经验内容最多只能写三句话": {
     "text": "经验内容最多只能写三句话",
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
-  "经验内容超过 {max} 字上限": {
-    "text": "经验内容超过 {max} 字上限",
-    "params": [
-      "max"
-    ],
     "files": [
       "core_daemon/skill_store.py"
     ]
@@ -18623,7 +18687,8 @@
   "请先登录账号": {
     "text": "请先登录账号",
     "files": [
-      "core_daemon/cloud_client.py"
+      "core_daemon/cloud_client.py",
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "请先确认建模视图": {
@@ -19688,6 +19753,15 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做": {
+    "text": "这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做",
+    "params": [
+      "minutes"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
     "text": "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本",
     "params": [
@@ -19781,10 +19855,25 @@
       "core_daemon/workflow/package/build.py"
     ]
   },
+  "这个工作流有新版本，请刷新后重新开始": {
+    "text": "这个工作流有新版本，请刷新后重新开始",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这个工作流正在按新版应用更新，稍后再来": {
     "text": "这个工作流正在按新版应用更新，稍后再来",
     "files": [
       "core_daemon/workflow/package/build.py"
+    ]
+  },
+  "这个工作流每次 {price} 点。请在 expectedCredits 里写上你同意的点数": {
+    "text": "这个工作流每次 {price} 点。请在 expectedCredits 里写上你同意的点数",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这个工作流的步骤不读取返工说明，只能原样重做": {
@@ -19793,22 +19882,11 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "这个工作流还没有适配当前版本的客户端，暂时不能用": {
-    "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
-  "这个工作流需要新版客户端，请先更新 AssetStudio": {
-    "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
   "这个工作流需要更新版本的应用，请先更新": {
     "text": "这个工作流需要更新版本的应用，请先更新",
     "files": [
-      "core_daemon/workflow/package/build.py"
+      "core_daemon/workflow/package/build.py",
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这个工坊没有默认工作流：{domain}": {
@@ -19872,6 +19950,12 @@
       "core_daemon/publish.py"
     ]
   },
+  "这个版本的应用没有核对付费工作流的公钥，用不了付费工作流": {
+    "text": "这个版本的应用没有核对付费工作流的公钥，用不了付费工作流",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}": {
     "text": "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}",
     "params": [
@@ -19913,8 +19997,7 @@
   "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次": {
     "text": "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次",
     "files": [
-      "core_daemon/workflow/packs.py",
-      "core_daemon/workflow/runtime.py"
+      "core_daemon/workflow/registry.py"
     ]
   },
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": {
@@ -20081,10 +20164,40 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "这次制作 {price} 点，重试、返工和接着做都不再扣点": {
+    "text": "这次制作 {price} 点，重试、返工和接着做都不再扣点",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "这次制作已经结束，点数已经退回": {
+    "text": "这次制作已经结束，点数已经退回",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这次制作正在进行或已经结束，不能重试": {
     "text": "这次制作正在进行或已经结束，不能重试",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "这次制作没有花点数": {
+    "text": "这次制作没有花点数",
+    "files": [
+      "core_daemon/workflow/package/api.py"
+    ]
+  },
+  "这次制作的点数还没有退回，所以没有删除。{reason}": {
+    "text": "这次制作的点数还没有退回，所以没有删除。{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这次制作的记录已经删除，请重新发送指令": {
@@ -20208,6 +20321,18 @@
       "core_daemon/remote_mcp.py"
     ]
   },
+  "连不上我们的服务器，这一步先用手里的钥匙": {
+    "text": "连不上我们的服务器，这一步先用手里的钥匙",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "连不上我们的服务器，这个付费工作流现在打不开。已经做好的都保留着，联网后可以接着做": {
+    "text": "连不上我们的服务器，这个付费工作流现在打不开。已经做好的都保留着，联网后可以接着做",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "适用情境只能是一句话，不能换行": {
     "text": "适用情境只能是一句话，不能换行",
     "files": [
@@ -20216,15 +20341,6 @@
   },
   "适用情境最多只能写一句话": {
     "text": "适用情境最多只能写一句话",
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
-  "适用情境超过 {max} 字上限": {
-    "text": "适用情境超过 {max} 字上限",
-    "params": [
-      "max"
-    ],
     "files": [
       "core_daemon/skill_store.py"
     ]
@@ -20901,6 +21017,12 @@
     "text": "需要内嵌二进制缓冲区的 GLB",
     "files": [
       "core_daemon/workflow/bend.py"
+    ]
+  },
+  "需要商业授权": {
+    "text": "需要商业授权",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "需要商业授权（订阅后需 {price} 点解锁）": {

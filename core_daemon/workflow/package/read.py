@@ -205,7 +205,8 @@ def _named(steps: Iterable[Any]) -> list[dict[str, Any]]:
 class _Reader:
     def __init__(self, files: Mapping[str, bytes], product: Product):
         self.faults = Faults()
-        self.files, self.product = {path: content for path, content in files.items() if path not in SIGNING}, product
+        # As it was given when nothing has to be left out: it can be one that reads a file only when it is asked for it.
+        self.files, self.product = {path: files[path] for path in files if path not in SIGNING} if set(SIGNING) & set(files) else files, product
         self.raw = _document(files.get("workflow.json"), self.faults)
         self.types = Types(self.faults)
         self.forms = v.Forms(self.faults, self.files)
@@ -232,8 +233,8 @@ class _Reader:
         form = f.read(raw.get("input"), "input", self.types)
         for name, one in form.items():
             self._no_choices(one.type, f"input.{name}")
-        if "expectedCredits" in form:
-            self.fault("input.expectedCredits", "this name is taken by the app")
+        for name in {"expectedCredits", "input"} & set(form):
+            self.fault(f"input.{name}", "this name is taken by the app")
         if raw.get("domain") not in get_args(WorkflowDomain):
             self.fault("domain", f"must be a workshop of the app: {listed(get_args(WorkflowDomain))}")
         prompt = raw.get("promptField")
@@ -573,7 +574,7 @@ class _Reader:
 
     def _named_files(self, platforms: tuple[str, ...]) -> None:
         """What values name with `file` and `fill`, and the programs for every platform."""
-        size = sum(len(content) for path, content in self.files.items() if path.startswith(("prompts/", "scripts/")))
+        size = sum(len(self.files[path]) for path in self.files if path.startswith(("prompts/", "scripts/")))
         if size > MOST_TEXT:
             self.fault("prompts", f"prompts and scripts have {size} bytes together, at most {MOST_TEXT} are allowed")
             self.faults.stop()
