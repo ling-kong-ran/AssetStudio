@@ -252,7 +252,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime
                            policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
 
     def state():
-        return runtime._graph({"workflow_id": ID, "graph": "main"}).get_state(runtime._config(run_id)).values
+        return runtime._graph(runtime.records.run(run_id)).get_state(runtime._config(run_id)).values
 
     _until(runtime, run_id, "waiting_human")
     assert not next(n for n in runtime.detail(run_id)["nodes"] if n["id"] == "intake")["canReview"]

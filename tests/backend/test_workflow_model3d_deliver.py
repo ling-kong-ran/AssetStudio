@@ -819,7 +819,7 @@ def test_an_imported_model_goes_through_every_delivery_step(tmp_path, monkeypatc
                  "name": "Crate", "budget": budget()}
         run_id = runtime.start("model_3d.standard", state, policy={"mode": "auto"})["run_id"]
         run = finish(runtime, run_id, timeout=120)
-        final = runtime._graph({"workflow_id": "model_3d.standard", "graph": "main"}).get_state(runtime._config(run_id)).values
+        final = runtime._graph(runtime.records.run(run_id)).get_state(runtime._config(run_id)).values
         assert runtime.records.doubts(run_id) == []
     finally:
         runtime.close()
