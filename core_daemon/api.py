@@ -913,8 +913,8 @@ def create_app(
             img_bytes = _b64.b64decode(raw, validate=False)
         except Exception as exc:
             raise Problem(422, tr("缩略图编码无效：{exc}", exc=exc)) from exc
-        if len(img_bytes) > 2 * 1024 * 1024 or len(img_bytes) < 64:
-            raise Problem(422, tr("缩略图大小超出允许范围"))
+        if len(img_bytes) < 64:
+            raise Problem(422, tr("缺少缩略图数据"))
         thumbs_dir = store.root / "thumbs"
         thumbs_dir.mkdir(parents=True, exist_ok=True)
         out = thumbs_dir / f"{safe}.png"

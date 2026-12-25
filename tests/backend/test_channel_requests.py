@@ -492,6 +492,16 @@ def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
     assert not channels._keys_file(store).exists()
 
 
+def test_a_key_may_be_as_long_as_the_provider_makes_it(store):
+    """The signed tokens that some gateways give out have more than a thousand characters."""
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol="openai", base_url="https://example.invalid/v1", model="m",
+                                   api_key="eyJ" + "a" * 1500 + "9f2c", enabled=True)
+    [kept] = [p for p in channels.list_ai_providers(store)["providers"] if p["id"] == "own"]
+    assert kept["configured"] and kept["maskedKey"].endswith("9f2c")
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", api_key="abc")
+
+
 @pytest.mark.parametrize("capability, protocol", [("image", "openai"), ("image", "ollama"), ("dialogue", "openai_image"), ("multimodal", "mcp_image")])
 def test_a_channel_cannot_be_saved_with_a_protocol_its_kind_does_not_speak(store, capability, protocol):
     """It would be found out in the middle of a run."""

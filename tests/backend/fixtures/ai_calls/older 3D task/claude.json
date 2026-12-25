@@ -80,7 +80,6 @@
    "componentWorkflow": true,
    "parallelMode": "off",
    "parallelModeExplicit": false,
-   "parallelConcurrency": 3,
    "input": {
     "kind": "image",
     "prompt": [
@@ -134,5 +133,5 @@
   },
   "skills": "<all>"
  },
- "limit": 900
+ "limit": 3600
 }

@@ -1849,7 +1849,6 @@
   "编辑器配置文件格式无效": "Le fichier de configuration des éditeurs a un format invalide",
   "缩放": "échelle",
   "缩放比例必须为正数": "Le facteur d'échelle doit être un nombre positif",
-  "缩略图大小超出允许范围": "La taille de la miniature dépasse la plage autorisée.",
   "缩略图编码无效：{exc}": "L'encodage de la miniature est invalide : {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "Script de pont Blender manquant : {script_name}",
   "缺少 CC0 动作资产文件：{name}": "Fichier de ressource de mouvement CC0 manquant : {name}",

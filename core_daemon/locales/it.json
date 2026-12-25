@@ -1849,7 +1849,6 @@
   "编辑器配置文件格式无效": "Il file di configurazione degli editor ha un formato non valido",
   "缩放": "scala",
   "缩放比例必须为正数": "Il fattore di scala deve essere un numero positivo",
-  "缩略图大小超出允许范围": "La dimensione della miniatura è fuori dall'intervallo consentito.",
   "缩略图编码无效：{exc}": "Codifica della miniatura non valida: {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "Script bridge di Blender mancante: {script_name}",
   "缺少 CC0 动作资产文件：{name}": "File asset movimento CC0 mancante: {name}",

@@ -1794,7 +1794,6 @@
   "编辑器配置文件格式无效": "Düzenleyici yapılandırma dosyasının biçimi geçersiz",
   "缩放": "ölçek",
   "缩放比例必须为正数": "Ölçek oranı pozitif bir sayı olmalıdır",
-  "缩略图大小超出允许范围": "Küçük resim boyutu izin verilen aralığın dışında.",
   "缩略图编码无效：{exc}": "Küçük resim kodlaması geçersiz: {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "Blender köprü betiği eksik: {script_name}",
   "缺少 CC0 动作资产文件：{name}": "CC0 hareket varlığı dosyası eksik: {name}",

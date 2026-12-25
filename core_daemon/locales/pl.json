@@ -1904,7 +1904,6 @@
   "编辑器配置文件格式无效": "Plik konfiguracji edytorów ma nieprawidłowy format",
   "缩放": "skala",
   "缩放比例必须为正数": "Współczynnik skali musi być liczbą dodatnią",
-  "缩略图大小超出允许范围": "Rozmiar miniatury wykracza poza dozwolony zakres.",
   "缩略图编码无效：{exc}": "Nieprawidłowe kodowanie miniatury: {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "Brak skryptu pomostowego Blender: {script_name}",
   "缺少 CC0 动作资产文件：{name}": "Brak pliku zasobu ruchu CC0: {name}",

@@ -182,7 +182,7 @@ def _documents(folder: Path) -> str:
     """The JSON files of a request as text, for a program that cannot open them. What a session answers or is told by us is none of them."""
     text = ""
     for doc in sorted(folder.glob("*.json")):
-        if doc.name in {"output.json", "result.json", "done.json", "schema.json"} or doc.is_symlink() or doc.stat().st_size > 256_000:
+        if doc.name in {"output.json", "result.json", "done.json", "schema.json"} or doc.is_symlink():
             continue
         data = json.loads(doc.read_text(encoding="utf-8-sig"))
         text += f"\nReference data ({doc.name}): " + json.dumps(data, ensure_ascii=False, separators=(",", ":"))

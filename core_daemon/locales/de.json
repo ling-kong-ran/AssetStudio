@@ -1808,7 +1808,6 @@
   "编辑器配置文件格式无效": "Die Editor-Konfigurationsdatei hat ein ungültiges Format",
   "缩放": "Skalierung",
   "缩放比例必须为正数": "Der Skalierungsfaktor muss eine positive Zahl sein",
-  "缩略图大小超出允许范围": "Die Größe des Vorschaubilds liegt außerhalb des zulässigen Bereichs.",
   "缩略图编码无效：{exc}": "Ungültige Kodierung des Vorschaubilds: {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "Blender-Bridge-Skript fehlt: {script_name}",
   "缺少 CC0 动作资产文件：{name}": "CC0-Bewegungs-Asset-Datei fehlt: {name}",

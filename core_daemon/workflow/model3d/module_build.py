@@ -600,7 +600,7 @@ def _validate_answer(raw, state, active, previous):
             "Use the exact decimal indices shown. No whole members or unrelated changes. "
             + compact({"problems": failures, "finishes": list(effective_palette)})
         )
-        raise Repair(str(failures)[:500], task, restore)
+        raise Repair(str(failures), task, restore)
     return output
 
 

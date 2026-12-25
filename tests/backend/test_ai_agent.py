@@ -88,11 +88,13 @@ def test_the_documents_of_a_question(store, ready, place, tmp_path, cli, inside,
     folder = tmp_path / "work"
     folder.mkdir()
     (folder / "parts.json").write_text('{"lid": 1}', encoding="utf-8")
+    (folder / "many.json").write_text(json.dumps({"last": "x" * 300_000 + " and the hinge"}), encoding="utf-8")
     (folder / "result.json").write_text('{"of": "an earlier session"}', encoding="utf-8")
     session(store, folder, program=cli, **options)
     call, = place.of("program")
     text = call.stdin + " ".join(call.argv)
     assert ('Reference data (parts.json): {"lid":1}' in text) is inside and "an earlier session" not in text
+    assert ("and the hinge" in text) is inside
     assert "parts.json" in call.files
 
 

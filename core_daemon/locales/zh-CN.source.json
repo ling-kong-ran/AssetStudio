@@ -17226,12 +17226,6 @@
       "core_daemon/workflow/edits.py"
     ]
   },
-  "缩略图大小超出允许范围": {
-    "text": "缩略图大小超出允许范围",
-    "files": [
-      "core_daemon/api.py"
-    ]
-  },
   "缩略图编码无效：{exc}": {
     "text": "缩略图编码无效：{exc}",
     "params": [

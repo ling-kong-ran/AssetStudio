@@ -1754,7 +1754,6 @@
   "编辑器配置文件格式无效": "Editor configuration file has invalid format",
   "缩放": "scale",
   "缩放比例必须为正数": "Scale factor must be positive",
-  "缩略图大小超出允许范围": "The thumbnail size is outside the allowed range.",
   "缩略图编码无效：{exc}": "The thumbnail encoding is invalid: {exc}",
   "缺少 Blender 桥接脚本：{script_name}": "The Blender bridge script is missing: {script_name}",
   "缺少 CC0 动作资产文件：{name}": "The CC0 motion asset file is missing: {name}",
