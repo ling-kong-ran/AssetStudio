@@ -99,7 +99,7 @@ export const ENGINE_EXPORT_TARGETS: ReadonlyArray<{
   { id: "godot", label: "Godot 4", get sub() { return t("可运行工程 · 场景与音轨"); } },
   { id: "blender", label: "Blender", get sub() { return t("模型、动作与声音装配脚本"); } },
   { id: "unity", label: "Unity", get sub() { return t("模型、动作、特效与声音装配脚本"); } },
-  { id: "unreal", label: "Unreal UE5", get sub() { return t("交换包 · 手动导入"); } },
+  { id: "unreal", label: "Unreal UE5", get sub() { return t("模型、动作、特效与声音装配脚本"); } },
 ];
 
 export function aiDirectorSuggestions(): string[] {

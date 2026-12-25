@@ -88,8 +88,8 @@ def test_a_stop_noticed_while_reading_the_output_ends_the_program(tmp_path):
 def test_a_program_that_leaves_another_one_behind_is_done_when_it_ends_itself(tmp_path):
     """Like an editor on Windows and its crash reporter, which holds what the editor wrote into."""
     behind = f"import subprocess, sys\nsubprocess.Popen([{sys.executable!r}, '-c', 'import time; time.sleep(8)'])\n"
-    source = behind + "sys.stderr.write('a warning\\n')\nsys.stderr.flush()\nsys.stdout.write('the end')\nsys.stdout.flush()\nsys.exit(3)"
-    assert _python(source, tmp_path, output_to_file=True) == (3, b"a warning\nthe end", b"", False)
+    source = behind + "sys.stderr.write('a warning, ')\nsys.stderr.flush()\nsys.stdout.write('the end')\nsys.stdout.flush()\nsys.exit(3)"
+    assert _python(source, tmp_path, output_to_file=True) == (3, b"a warning, the end", b"", False)
     assert _python("print('x' * 100, end='y')", tmp_path, output_to_file=True, max_output_bytes=3)[1] == b"xxy"
     with pytest.raises(ValueError):
         _python("pass", tmp_path, output_to_file=True, on_stdout_line=print)

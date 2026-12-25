@@ -302,7 +302,7 @@ def test_new_screens_are_drawn_looked_at_once_and_become_a_project(runtime, stor
     assert [board["id"] for board in document["artboards"]] == ["cards", "write", "shelf"] and [part["id"] for part in document["components"]] == ["plate"]
     assert document["name"] == "Postcards" and len({board["x"] for board in document["artboards"]}) == 3
     # A picture that is not there stays an open item with its description.
-    assert digest["passed"] and MISSING in " ".join(digest["issues"]) and digest["resultId"] == f"{document['projectId']}/cards"
+    assert digest["passed"] and any(one.startswith("The shelf") and MISSING in one for one in digest["issues"]) and digest["resultId"] == f"{document['projectId']}/cards"
     assert ui_vector.history_status(store, document["projectId"])["undoCount"] == 0
 
 
@@ -480,6 +480,29 @@ def test_what_a_person_does_during_the_run_stays(runtime, store, model, meanwhil
         assert after["artboards"][0] == changed and len(after["artboards"]) == len(before["artboards"]) + 1
     else:
         assert text_of(after, "cards", "read", "plate-text") == "Read all"
+
+
+@pytest.mark.parametrize("table, twin", [("node", "leave-2"), ("text", "word-2")])
+def test_a_copy_a_person_made_meanwhile_is_not_taken_for_that_of_the_run(store, table, twin):
+    """The later operations call the copy by the name it got when they were written."""
+    before = card_project(store)
+    if table == "text":
+        before = ui_vector.apply_operations(store, [{"on": "texts", "op": "set", "name": "de", "value": {"word": "Karten"}}, patched("heading", key="word")])["document"]
+        renamed = {"on": "texts", "op": "set", "name": "de", "value": {twin: "Anders"}}
+        copied = {"on": "node", "op": "duplicate", "artboardId": "cards", "id": "heading"}
+    else:
+        renamed = patched(twin, set={"plate-text": {"text": "Of the run"}})
+        copied = {"on": "node", "op": "duplicate", "artboardId": "cards", "id": "leave"}
+    origin, done = make.scope.alone(before, "cards"), [copied, renamed]
+    drawn, _, _ = make.operations.apply(origin, done)
+    elsewhere = {**copied, "artboardId": "write", "id": "heading"} if table == "text" else copied
+    if table == "text":  # the same key is taken by another artboard
+        ui_vector.apply_operations(store, [{"on": "node", "op": "set", "artboardId": "write", "id": "heading", "fields": {"key": "word"}}], project_id=before["projectId"])
+    mine = ui_vector.apply_operations(store, [elsewhere], project_id=before["projectId"])["document"]
+    told = make.change(store, before["projectId"], "cards", [], done, drawn, origin=origin)
+    after = ui_vector.load_document(store, before["projectId"])
+    assert after["artboards"][:-1] == mine["artboards"] and after["texts"].get("de", {}).get(twin) == mine["texts"].get("de", {}).get(twin)
+    assert told["notices"] and told["artboardIds"] == [after["artboards"][-1]["id"]]
 
 
 def test_a_change_of_a_project_that_is_gone_meanwhile_becomes_a_new_one(runtime, store, model):

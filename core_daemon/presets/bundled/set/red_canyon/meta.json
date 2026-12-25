@@ -1,0 +1,107 @@
+{
+  "slug": "red_canyon",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "红岩峡谷",
+      "description": "层层叠起的红色岩塔立在沙地上，正午前的强光，影子又短又清楚",
+      "tags": [
+        "室外"
+      ]
+    },
+    "zh-TW": {
+      "name": "紅岩峽谷",
+      "description": "層層疊起的紅色岩塔立在沙地上，正午前的強光，影子又短又清楚",
+      "tags": [
+        "室外"
+      ]
+    },
+    "en": {
+      "name": "Red canyon",
+      "description": "Layered towers of red rock on sandy ground, hard light before noon, short crisp shadows",
+      "tags": [
+        "Outdoors"
+      ]
+    },
+    "ja": {
+      "name": "赤い峡谷",
+      "description": "砂地にそびえる層になった赤い岩の塔。昼前の強い光と、短くはっきりした影",
+      "tags": [
+        "屋外"
+      ]
+    },
+    "ko": {
+      "name": "붉은 협곡",
+      "description": "모래땅에 솟은 층층의 붉은 바위 탑, 정오 전의 강한 빛, 짧고 또렷한 그림자",
+      "tags": [
+        "야외"
+      ]
+    },
+    "de": {
+      "name": "Roter Canyon",
+      "description": "Geschichtete Türme aus rotem Fels auf Sandboden, hartes Licht vor Mittag, kurze klare Schatten",
+      "tags": [
+        "Außen"
+      ]
+    },
+    "fr": {
+      "name": "Canyon rouge",
+      "description": "Tours de roche rouge en strates sur le sable, lumière dure d'avant midi, ombres courtes et nettes",
+      "tags": [
+        "Extérieur"
+      ]
+    },
+    "es": {
+      "name": "Cañón rojo",
+      "description": "Torres de roca roja en capas sobre arena, luz dura antes del mediodía, sombras cortas y nítidas",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cânion vermelho",
+      "description": "Torres de rocha vermelha em camadas sobre a areia, luz dura antes do meio-dia, sombras curtas e nítidas",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "ru": {
+      "name": "Красный каньон",
+      "description": "Слоистые башни красной скалы на песке, жёсткий свет до полудня, короткие чёткие тени",
+      "tags": [
+        "Под открытым небом"
+      ]
+    },
+    "it": {
+      "name": "Canyon rosso",
+      "description": "Torri di roccia rossa a strati sulla sabbia, luce dura prima di mezzogiorno, ombre corte e nitide",
+      "tags": [
+        "Esterni"
+      ]
+    },
+    "tr": {
+      "name": "Kızıl kanyon",
+      "description": "Kumlu zeminde katmanlı kızıl kaya kuleleri, öğleden önceki sert ışık, kısa ve keskin gölgeler",
+      "tags": [
+        "Dış mekân"
+      ]
+    },
+    "pl": {
+      "name": "Czerwony kanion",
+      "description": "Warstwowe wieże z czerwonej skały na piasku, ostre światło przed południem, krótkie wyraźne cienie",
+      "tags": [
+        "Plener"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室外"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

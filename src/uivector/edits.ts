@@ -1,7 +1,7 @@
-import type { UiAmount, UiDocument, UiNode, UiOperation, UiPatches } from "./model";
+import type { UiAmount, UiDocument, UiNode, UiOperation, UiPatches, UiPath } from "./model";
 import { numberOf } from "./NodeView";
 import { free } from "./parts";
-import { homeOf, wordingsOf, type Home, type Subject, type Wording } from "./places";
+import { homeOf, wordingsOf, type Home, type Place, type Subject, type Wording } from "./places";
 import { findNode, parentOf, walk } from "./tree";
 
 /** What to do to a document for the things a person does in one go. Every list is one step. */
@@ -24,6 +24,47 @@ export function shifted(document: UiDocument, node: UiNode, dx: number, dy: numb
     else delete place[way];
   }
   return { place: Object.keys(place).length ? place : null };
+}
+
+/** Boxes as large as what is in them stay as large as they are when all of it goes. */
+export function emptied(some: Subject[], measure: Measure): UiOperation[] {
+  const { home } = some[0], gone = some.map((one) => one.own);
+  const boxes = new Map(some.map((one) => [parentOf(home.root, one.own!)!, one.place.parent!.id]));
+  return [...boxes].flatMap(([box, id]) => {
+    const rect = measure(id), sides = (["width", "height"] as const).filter((side) => box[side] === "hug");
+    if (!rect || !sides.length || box.children!.some((child) => !gone.includes(child.id))) return [];
+    return [setting(home, box.id, Object.fromEntries(sides.map((side) => [side, Math.round(rect[side])])))];
+  });
+}
+
+const inkOf = (place: Place | undefined): string | undefined => place && (place.node.ink ?? inkOf(place.parent));
+const ownColor = (path: UiPath) => path.fill !== undefined || path.stroke?.color !== undefined;
+/** Whether something in it has its color from outside. */
+const takesInk = (node: UiNode): boolean => node.ink === undefined && (
+  node.type === "text" ? node.color === undefined
+    : node.type === "vector" ? !node.paths?.every(ownColor)
+      : node.role === "input" || (node.children ?? []).some(takesInk));
+
+/** What a thing has from the boxes around it and would not get in another box: a color, and room to fill. It keeps what it
+ * had. `rect`: where it lies now. */
+export function lacking(one: Subject, into: Subject, rect: Rect | undefined): Fields {
+  const box = into.node, ink = inkOf(one.place.parent), fields: Fields = {};
+  if (ink !== undefined && inkOf(into.place) === undefined && takesInk(one.place.node)) fields[one.node.type === "text" ? "color" : "ink"] = ink;
+  for (const [side, i, along] of [["width", 0, "row"], ["height", 1, "column"]] as const) {
+    const follows = (box.layout ?? "column") === along;
+    const room = box.scroll !== "xy"[i] && !(follows && ((side === "width" && box.wrap) || (box[side] === "hug" && (box.min?.[i] ?? null) === null)));
+    if (one.node[side] === "fill" && !room && rect) fields[side] = Math.round(rect[side]);
+  }
+  return fields;
+}
+const keeping = (one: Subject, into: Subject, measure: Measure): UiOperation[] => {
+  const fields = lacking(one, into, measure(one.id));
+  return Object.keys(fields).length ? one.write(fields) : [];
+};
+/** What has to be said before things go into a box, so that they and the box they leave stay as they are. */
+export function carried(some: Subject[], into: Subject, measure: Measure): UiOperation[] {
+  const others = some.filter((one) => one.place.parent!.id !== into.id);
+  return others.length ? [...emptied(others, measure), ...others.flatMap((one) => keeping(one, into, measure))] : [];
 }
 
 /** The items of a repeat in another order; `order` has the old place of each, several times for copies. Links into the
@@ -55,7 +96,7 @@ export function rearranged(document: UiDocument, home: Home, list: Subject, orde
   const start = home.focus;
   if (start && seen(start) !== start) out.push({ on: "artboard", op: "set", artboardId: home.id, fields: { focus: seen(start) } });
   const texts = ownTexts(document);
-  const placed = order.map((i, at) => (order.indexOf(i) === at ? items[i] : texts.patched(items[i])));
+  const placed = order.map((i, at) => (order.indexOf(i) === at ? items[i] : texts.patched(list.node.component!, items[i])));
   return [...texts.operations, ...list.write({ items: placed }), ...out];
 }
 
@@ -88,14 +129,16 @@ export function grouped(home: Home, names: string[], measure: Measure, document:
   return { id, operations: [{ on: "node", op: "add", ...homeOf(home), parent: parent.id, index: at, node: box }, ...some.map((child) => moving(home, child.id, id)), ...placed] };
 }
 
-/** What a box holds in the place of the box. */
-export function ungrouped(document: UiDocument, home: Home, id: string): UiOperation[] | null {
-  const node = findNode(home.root, id), parent = parentOf(home.root, id);
+/** What a box holds in the place of the box. `subjectFor`: by the id on the canvas. */
+export function ungrouped(document: UiDocument, one: Subject, subjectFor: (id: string) => Subject | null, measure: Measure): UiOperation[] | null {
+  const { home, own: id } = one, node = findNode(home.root, id!), parent = parentOf(home.root, id!);
   if (!parent || node?.type !== "box" || !node.children?.length) return null;
+  const into = subjectFor(one.place.parent!.id)!;
   const at = parent.children!.findIndex((child) => child.id === id);
   const back = parent.layout === "stack" && node.layout === "stack"
     ? node.children.map((child) => setting(home, child.id, shifted(document, child, numberOf(document, node.place?.dx ?? 0), numberOf(document, node.place?.dy ?? 0)))) : [];
-  return [...node.children.map((child, i) => moving(home, child.id, parent.id, at + i)), ...back, { on: "node", op: "remove", ...homeOf(home), id }];
+  const kept = one.place.node.children!.flatMap((child) => keeping(subjectFor(child.id)!, into, measure));
+  return [...kept, ...node.children.map((child, i) => moving(home, child.id, parent.id, at + i)), ...back, { on: "node", op: "remove", ...homeOf(home), id }];
 }
 
 // ---------------------------------------------------------------------------------------------------- copies
@@ -106,7 +149,8 @@ export function placeIn(layout: string | undefined, place: UiNode["place"]): UiN
   return layout === "grid" && (x || y) ? { ...(x && { x }), ...(y && { y }) } : undefined;
 }
 
-/** Places for copies in a box whose children lie freely: where they lay, and a step further where something lies already. */
+/** Places for copies in a box whose children lie freely: where they lay, and a step further where something lies already.
+ * `document`: the one they are from. */
 export function placesApart(document: UiDocument, box: UiNode, places: UiNode["place"][]): UiNode["place"][] {
   const spot = (place: UiNode["place"]) => [place?.x, place?.y, place?.dx ?? 0, place?.dy ?? 0].join();
   const taken = new Set((box.children ?? []).map((child) => spot(child.place)));
@@ -117,12 +161,27 @@ export function placesApart(document: UiDocument, box: UiNode, places: UiNode["p
   });
 }
 
-/** Texts of a copy, which can be changed without those of the original: under new keys, the same in every language. Of
- * another document only the text itself is known. */
-function ownTexts(document: UiDocument) {
+/** What an instance has different, each piece as `change` makes it; also what it changes on an instance inside of it. */
+function repatched(document: UiDocument, component: string, table: UiPatches, change: (changes: Fields, origin: UiNode) => Fields): UiPatches {
+  const root = document.components.find((one) => one.id === component)?.root;
+  return Object.fromEntries(Object.entries(table).map(([name, changes]) => {
+    const origin = root && findNode(root, name);
+    if (!origin) return [name, changes]; // of a component that is gone: the daemon says so
+    const next = change(changes, origin), inner = (next.component ?? origin.component) as string;
+    return [name, {
+      ...next,
+      ...(next.set ? { set: repatched(document, inner, next.set as UiPatches, change) } : {}),
+      ...(next.items ? { items: (next.items as UiPatches[]).map((item) => repatched(document, inner, item, change)) } : {}),
+    }];
+  }));
+}
+
+/** Texts of a copy, which can be changed without those of the original: under new keys, the same in every language. For
+ * another document (`leaves`) they keep their keys. A name for the code and the chosen one of a group exist only once. */
+function ownTexts(document: UiDocument, leaves = false) {
   const taken = keysOf(document), fresh = new Map<string, string>(), operations: UiOperation[] = [];
   const own = <T extends { key?: unknown }>(one: T): T => {
-    if (typeof one.key !== "string") return one;
+    if (leaves || typeof one.key !== "string") return one;
     const tables = Object.entries(document.texts).filter(([, table]) => (one.key as string) in table);
     if (!tables.length) {
       const { key: _, ...rest } = one;
@@ -135,13 +194,17 @@ function ownTexts(document: UiDocument) {
     }
     return { ...one, key: fresh.get(one.key) };
   };
-  return { operations, own, patched: (table: UiPatches): UiPatches => Object.fromEntries(Object.entries(table).map(([name, changes]) => [name, own(changes)])) };
+  const patched = (component: string, table: UiPatches) => repatched(document, component, table, (changes, origin) => {
+    const { on, code: _, ...rest } = own(changes);
+    return on && !{ ...origin, ...rest }.group ? { ...rest, on } : rest;
+  });
+  return { operations, own, patched };
 }
 
-/** Nodes for another place, with ids that are free there. Names for the code, the chosen one of a group and links that
- * lead out of the copy stay behind. */
-export function copied(document: UiDocument, nodes: UiNode[], home: Home): { nodes: UiNode[]; operations: UiOperation[] } {
-  const texts = ownTexts(document);
+/** Nodes of a document for another place, also one in another document (`leaves`), with ids that are free there. Names
+ * for the code, the chosen one of a group and links that lead out of the copy stay behind. */
+export function copied(document: UiDocument, nodes: UiNode[], home: Home, leaves = false): { nodes: UiNode[]; operations: UiOperation[] } {
+  const texts = ownTexts(document, leaves);
   const taken = ids(home), fresh = new Map<string, string>();
   for (const node of nodes.flatMap(walk)) {
     const id = taken.has(node.id) ? free(node.id.replace(/-\d+$/, ""), taken) : node.id;
@@ -155,12 +218,18 @@ export function copied(document: UiDocument, nodes: UiNode[], home: Home): { nod
     });
     return next.length ? { focus: Object.fromEntries(next) as Record<string, string> } : {};
   };
-  const table = (changes: UiPatches): UiPatches => Object.fromEntries(Object.entries(texts.patched(changes)).map(([name, { focus, ...rest }]) => [name, { ...rest, ...aims(focus as Record<string, string> | undefined) }]));
+  const table = (component: string, changes: UiPatches): UiPatches => {
+    const root = document.components.find((one) => one.id === component)?.root;
+    return Object.fromEntries(Object.entries(texts.patched(component, changes)).map(([name, { focus, ...rest }]) => {
+      const next = aims(focus as Record<string, string> | undefined), from = focus !== undefined && root && findNode(root, name)?.focus;
+      return [name, { ...rest, ...(from && !next.focus ? { focus: null } : next) }]; // without links of its own it would have those of the component
+    }));
+  };
   const copy = ({ focus, code: _, on, ...node }: UiNode): UiNode => ({
     ...texts.own(node), id: fresh.get(node.id)!, ...aims(focus), ...(on && !node.group ? { on } : {}),
     ...(node.states ? { states: Object.fromEntries(Object.entries(node.states).map(([state, { parts, ...look }]) =>
       [state, { ...look, ...(parts ? { parts: Object.fromEntries(Object.entries(parts).map(([name, patch]) => [fresh.get(name)!, patch])) } : {}) }])) } : {}),
-    ...(node.set ? { set: table(node.set) } : {}), ...(node.items ? { items: node.items.map(table) } : {}),
+    ...(node.set ? { set: table(node.component!, node.set) } : {}), ...(node.items ? { items: node.items.map((item) => table(node.component!, item)) } : {}),
     ...(node.children ? { children: node.children.map(copy) } : {}),
   });
   return { nodes: structuredClone(nodes).map(copy), operations: texts.operations };

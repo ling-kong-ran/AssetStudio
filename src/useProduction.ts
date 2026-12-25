@@ -155,6 +155,7 @@ export function useProduction(mode:"model"|"motion"){
   const [assets,setAssets]=useState<ProductionAsset[]>([]),[selected,setSelected]=useState("");
   const [job,setJob]=useState<PendingJob|null>(()=>storedJob(key)),[submitting,setSubmitting]=useState(false);
   const [progress,setProgress]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const [ended,setEnded]=useState<{id:string;assetId:string|null}|null>(null);
   const alive=useRef(false),requestNo=useRef(0),busy=useRef(false);
   // A review target or a below-target result is available by id, but is
   // deliberately absent from /assets. Keep it in the viewport only.
@@ -224,6 +225,7 @@ export function useProduction(mode:"model"|"motion"){
         if(canceled)return;
         if(data.status==="succeeded"||data.status==="failed"){
           persistJob(key,null);setJob(null);setProgress("");
+          setEnded({id:job!.id,assetId:data.status==="succeeded"?data.asset?.id??null:null});
           if(data.status==="succeeded"&&data.asset?.id){
             setNotice([t("{label}完成",{label:job!.label}),...(data.asset.warnings??[])].join(" · "));
             window.dispatchEvent(new Event("studio-assets-changed"));
@@ -242,16 +244,18 @@ export function useProduction(mode:"model"|"motion"){
     void poll();
     return ()=>{canceled=true;clearTimeout(timer)};
   },[job,key,refresh]);
-  async function start(label:string,path:string,init:RequestInit) {
-    if(busy.current||job) return;
+  /** Starts a job and gives its id; null, with the reason in `error`, when it did not start. */
+  async function start(label:string,path:string,init:RequestInit):Promise<string|null> {
+    if(busy.current||job){setError(t("上一个任务还没有结束，这一步没有开始，请稍后再试"));return null}
     busy.current=true;setSubmitting(true);setProgress(t("{label} · 提交中",{label}));setError("");setNotice("");
     try {
       const result=await apiJson<{jobId:string}>(path,init);
       if(!result.jobId) throw Error(t("创建任务时未返回任务标识"));
       const next={id:result.jobId,label};persistJob(key,next);
       if(alive.current)setJob(next);
-    }catch(err){if(alive.current){setError(messageOf(err));setProgress("")}}
+      return next.id;
+    }catch(err){if(alive.current){setError(messageOf(err));setProgress("")}return null}
     finally{busy.current=false;if(alive.current)setSubmitting(false)}
   }
-  return {assets,allAssets,selected,setSelected,previewWorkflowAsset,loaded,refresh,start,busy:!!job||submitting,progress,error,setError,notice,setNotice};
+  return {assets,allAssets,selected,setSelected,previewWorkflowAsset,loaded,refresh,start,/** The last job that came to its end, with the asset it made. */ended,busy:!!job||submitting,progress,error,setError,notice,setNotice};
 }

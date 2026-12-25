@@ -364,11 +364,10 @@ def _run_existing_checks(
         valid_actor_ids.add(actor["id"])
         drawn_actors.append((actor, raw_bytes))
 
-    # Audio WAV checks (matching `scene_director._assemble`).
+    # Audio WAV checks (matching `scene_director._assemble`): every sound once, however often it plays.
     valid_audio_count = 0
-    for clip in audio_clips:
-        start_f = int(clip.get("startFrame") or 0)
-        cid = str(clip.get("audioId") or "").strip()
+    for cid, clip in {clip["audioId"]: clip for clip in reversed(audio_clips)}.items():
+        start_f = clip["startFrame"]
         try:
             wav = library.path(store, cid)
             with wav.open("rb") as handle:
@@ -427,6 +426,7 @@ def sample(state: State) -> dict[str, Any]:
     issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, items, frame_numbers, strict=True)
     track = camera.bake(ctx.store, scene)
     warnings.extend(finding["what"] for finding in track["findings"])
+    warnings.extend(look.lacking(ctx.store, scene["ui"]))
     pictures = look.stills(ctx.store, scene, track, {row["id"]: data for row, data in (*drawn_actors, *drawn_effects)}, frame_numbers, check_cancelled=ctx.check_cancelled)
 
     actors = scene.get("actors") if isinstance(scene.get("actors"), list) else []

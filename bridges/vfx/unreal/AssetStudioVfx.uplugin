@@ -1,15 +1,16 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "1.0",
-	"FriendlyName": "AssetStudio VFX",
-	"Description": "Replays effects exported from AssetStudio.",
+	"Version": 2,
+	"VersionName": "2.0",
+	"FriendlyName": "AssetStudio",
+	"Description": "Replays effects and shows interfaces exported from AssetStudio.",
 	"Category": "FX",
 	"CreatedBy": "AssetStudio",
 	"CanContainContent": true,
 	"Installed": false,
 	"Modules": [
 		{ "Name": "AssetStudioVfx", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
+		{ "Name": "AssetStudioUi", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "AssetStudioVfxEditor", "Type": "Editor", "LoadingPhase": "Default" }
 	]
 }

@@ -51,7 +51,7 @@ def share(audio, low, high):
 
 
 def level(audio, start, end):
-    return 10 * np.log10(np.mean(audio[int(start * RATE):int(end * RATE)] ** 2) + 1e-20)
+    return 10 * np.log10(np.mean(audio[int(start * RATE):None if end is None else int(end * RATE)] ** 2) + 1e-20)
 
 
 # ------------------------------------------------------------------------------------------------------------- format
@@ -60,6 +60,7 @@ def level(audio, start, end):
     (PLATE, "colour", "warm", "design"),
     (PLATE, "marks.0.t", 0.9, "design.marks[0].t"),
     (PLATE, "layers.1.name", "plate", "design.layers[1].name"),
+    (PLATE, "layers.1.name", "drum \ud83e", "design.layers[1].name"),
     (PLATE, "layers.0.start", 0.8, "design.layers[0].start"),
     (PLATE, "layers.1.seconds", 0.9, "design.layers[1].seconds"),
     (PLATE, "layers.0.source.rate", 3, "design.layers[0].source"),
@@ -263,6 +264,14 @@ def test_takes_stay_within_what_may_vary(design):
     assert max(map(abs, moved)) <= design["vary"]["pitch"] + 0.7 and np.ptp(moved) > 0.5
 
 
+def test_a_brighter_or_duller_take_ends_where_it_has_faded_away_too():
+    boom = {**one({"type": "noise", "slope": -6}, seconds=0.4, gain=[[0, 0], [1, -60]]), "space": {"seconds": 1.5, "damping": 4000, "early": 20, "amount": 0.4}}
+    long = len(render(boom).audio)
+    for take in range(6):
+        audio = render({**boom, "vary": {"tilt": 3}}, take=take).audio
+        assert len(audio) < long + 0.25 * RATE and level(audio, -0.05, None) < level(audio, -0.3, -0.25)
+
+
 def test_a_design_without_chance_gives_the_same_sound_in_every_take():
     still = one({"type": "tone", "pitch": 500, "partials": [{"ratio": 1, "gain": 0, "fade": 0.4}]})
     takes = [render(still, take=take) for take in range(3)]
@@ -344,6 +353,16 @@ def test_saved_takes_belong_together_and_carry_the_design(store):
     assert make.save(store, STREAM, {}, name="Wide", category="ambient")[0]["loop"]
 
 
+def test_what_was_saved_stays_as_it_is_when_the_same_sound_is_saved_again(store):
+    first = make.save(store, PLATE, {}, name="Tray", category="sfx", takes=[0, 1, 2])
+    library.rename(store, first[1]["id"], "Lid")
+    again = make.save(store, PLATE, {}, name="Tray", category="voice", takes=[0, 1])
+    assert [row["name"] for row in library.takes(store, first[0]["id"])] == ["Tray #1", "Lid", "Tray #3"]
+    assert {row["category"] for row in library.takes(store, first[0]["id"])} == {"sfx"} and len(library.takes(store, again[0]["id"])) == 2
+    # What it is called when work goes on has no number of a take in it, and is the name a person gave later.
+    assert [make.to_change(store, row["id"])["title"] for row in first] == ["Tray", "Lid", "Tray"]
+
+
 def imported(store, seconds=0.6):
     t = np.arange(int(seconds * 44100)) / 44100
     data = encode_wav((0.3 * np.sin(2 * np.pi * 700 * t) * np.exp(-6 * t))[:, None], 44100)
@@ -360,6 +379,16 @@ def test_a_recording_goes_on_as_a_layer_and_survives_the_entry_it_came_from(stor
     again = make.to_change(store, new["id"])
     sound, _ = make.take(again["design"], make.checked(again["design"], again["clips"], store), seed=0)
     assert abs(highest(sound.audio, 0, 0.2) - 700) < 8
+
+
+def test_any_part_of_a_long_recording_can_be_used_and_the_design_stays_whole(store, monkeypatch):
+    monkeypatch.setattr(clips, "LONGEST", 0.2)  # of a recording that a request brings along
+    old = imported(store)
+    late = one({"type": "clip", "clip": "current", "from": 0.4, "to": 0.5}, seconds=0.1)
+    new, = make.save(store, late, {"current": {"audioId": old["id"]}}, name="late", category="voice")
+    library.delete(store, old["id"])
+    again = make.to_change(store, new["id"])
+    make.checked(again["design"], again["clips"], store)
 
 
 def test_a_recording_has_no_design_of_its_own(store):

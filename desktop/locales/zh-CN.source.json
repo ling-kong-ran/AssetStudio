@@ -372,6 +372,12 @@
       "desktop/main.cjs"
     ]
   },
+  "资产服务中断了，没有收到这次请求的结果。请检查后重试。": {
+    "text": "资产服务中断了，没有收到这次请求的结果。请检查后重试。",
+    "files": [
+      "desktop/service.cjs"
+    ]
+  },
   "资产服务启动失败。{detail}": {
     "text": "资产服务启动失败。{detail}",
     "params": [

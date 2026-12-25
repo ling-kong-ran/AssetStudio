@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 from glb_fixture import read_accessor, rotation, unpack_glb, world_matrix
-from scene_fixtures import CORNERS, FIGURE, actor, box, effect, eye, projected, scene, shot, walker
+from scene_fixtures import CORNERS, FIGURE, PLAIN, actor, box, effect, eye, projected, scene, shot, walker
 
-from core_daemon.scene_design import bounds, camera
+from core_daemon.scene_design import bounds, camera, sets
 from core_daemon.store import Problem, Store
 
 SIZES = {"cup": (.2, .2, .1), "door": (.9, 1.8, .3), "tower": (3, 12, 3)}
@@ -141,6 +141,43 @@ def test_findings(library, code, things, shots):
         side = int(row["what"].split("方位改成 ")[1].split("°")[0])
         made["shots"][0]["frame"]["side"] = side
         assert "HIDDEN" not in codes(camera.bake(store, made))
+
+
+def body(size, *places, **more):
+    return {"solid": {"shape": "box", "size": size, "edge": 0, "uneven": 0, "material": PLAIN["ground"]["material"], "seed": 1, **more}, "places": [{"at": at} for at in places]}
+
+
+HILLS = {"flat": 3, "height": 5, "scale": 16, "sharp": 0, "seed": 2}
+
+
+@pytest.mark.parametrize("code,parts,z,framing", [
+    ("HIDDEN", {"solids": [body([8, 4, .3], [0, 0, 2])]}, 0, dict(fill=.5)),  # a wall before the door
+    ("INSIDE", {"solids": [body([2, 4, 2], [0, 0, 6])]}, 0, dict(pose={"position": [0, 1, 6], "target": [0, 1, 0]})),
+    ("UNDERGROUND", {"ground": {**PLAIN["ground"], "relief": HILLS}}, 0, "in the hill"),
+    ("HIDDEN", {"ground": {**PLAIN["ground"], "relief": HILLS}}, 0, "behind the hill"),
+    ("SUNK", {"ground": {**PLAIN["ground"], "relief": HILLS}}, "on the hill", dict(fill=.5, tilt=40)),
+    ("SET_UNKNOWN", {"spread": [{"asset": "gone", "count": 2, "area": [1, 5], "gather": 0, "size": [1, 1], "sink": 0, "align": False, "seed": 1}]}, 0, {}),
+])
+def test_the_set_can_stand_in_the_way(library, code, parts, z, framing):
+    store, ids = library
+    set_ = {**PLAIN, **parts}
+    # The highest place of the ground along the way to the front.
+    line = np.array([[0, far] for far in np.linspace(4, 20, 200)])
+    high = sets.land_of(set_).height(line)
+    top, up = float(line[high.argmax(), 1]), float(high.max())
+    if framing == "in the hill":
+        framing = dict(pose={"position": [0, up / 2, top], "target": [0, 1, 0]})
+    elif framing == "behind the hill":
+        framing = dict(fill=.5, mm=next(mm for mm in range(40, 1000, 10) if camera.bake(store, scene([actor("a", ids["door"])], [shot(mm=mm, fill=.5)]))["position"][2] > top + 2))
+    made = scene([actor("a", ids["door"], z=top if z == "on the hill" else z)], [shot(**framing)], set=set_)
+    found = {f["code"]: f["what"] for f in camera.bake(store, made)["findings"]}
+    assert code in found, found
+    if code == "HIDDEN" and "solids" in parts:
+        made["shots"][0]["frame"]["side"] = int(found[code].split("方位改成 ")[1].split("°")[0])
+        assert "HIDDEN" not in codes(camera.bake(store, made))
+    if code == "SUNK":
+        made["actors"][0]["y"] = float(found[code].split("高度改成 ")[1].split(" ")[0])
+        assert made["actors"][0]["y"] == pytest.approx(up, abs=.05) and "SUNK" not in codes(camera.bake(store, made))
 
 
 def test_a_good_shot_has_no_findings(library):

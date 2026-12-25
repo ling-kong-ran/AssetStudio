@@ -11,7 +11,7 @@ import operator
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
-from ... import designing, production
+from ... import designing, motion_doc, motion_edit, production
 from ...i18n import tr
 from ...motion_design import clips as library, design as planning, make
 from ...motion_design.rig import STANDARD
@@ -36,6 +36,7 @@ class DesignState(TypedDict, total=False):
     modelId: str | None             # the character the result is put on
     focus: dict[str, Any]           # what the person has in view: {"second", "bone"}
     # Progress
+    under: str | None               # the motion the person's pose keys lie on, of one that has some
     design: dict[str, Any] | None
     sources: dict[str, dict[str, str]]  # clips the design may take besides those that ship with the app
     facts: dict[str, dict[str, Any]]    # what is measured of them
@@ -87,17 +88,21 @@ def open_sources(state: DesignState) -> dict[str, Any]:
         return clip
 
     if ident:
-        asset, made = store.asset(ident), make.of_asset(store, ident)
+        asset, made, keyed = store.asset(ident), make.of_asset(store, ident), motion_doc.kept(store, ident)
+        out["under"] = keyed.baseAssetId if keyed else None
         name = made["title"] if made else str(asset.get("name") or ident).removesuffix(".glb")
         if made:
             for key, source in made["clips"].items():
                 if "assetId" in source:
                     take(key, source, "recorded motion the current design starts from")
             solved, found = make.checked(made["design"], made["clips"], store)
+            if keyed:
+                solved, _ = make.with_keys(store, keyed, solved, loop=made["design"]["loop"])
             out.update(design=made["design"], request=made["prompt"], given={
                 **make.pictures(made["design"], solved, ctx.new_dir(), "given"), "issues": [one.out() for one in found]})
         else:
-            out["given"] = make.pictures(None, recorded(CURRENT, {"assetId": ident}, "the motion to change", name)["motion"], ctx.new_dir(), "given")
+            motion = recorded(CURRENT, {"assetId": out["under"] or ident}, "the motion to change", name)["motion"]
+            out["given"] = make.pictures(None, library.opened(store, {"assetId": ident})["motion"] if keyed else motion, ctx.new_dir(), "given")
         out["motion"] = {"name": name, "category": asset.get("motionCategory")}
     for video in state.get("videos") or []:
         ctx.check_cancelled()
@@ -123,14 +128,28 @@ def _pictures(state: DesignState) -> list[designing.Picture]:
             *(designing.Picture(f"CURRENT at {row['seconds']:.2f} s {row['name']}", Path(row["path"]).read_bytes()) for row in _shown(state).get("moments") or [])]
 
 
+def _keyed(state: DesignState) -> motion_doc.MotionDocumentModel | None:
+    return motion_doc.kept(gates.context().store, state["assetId"]) if state.get("under") else None
+
+
+def _by_hand(state: DesignState) -> str:
+    """The poses a person set, which are in the pictures and in no design."""
+    keyed = _keyed(state)
+    rows = sorted({(key.frame, key.bone) for key in keyed.overrides}) if keyed else []
+    return ("A person has set poses by hand: " + "; ".join(f"{bone} at {frame / keyed.fps:.2f} s" for frame, bone in rows)
+            + ". They are not in the design. They are laid over whatever the design gives, and the pictures have them. Leave them to that.") if rows else ""
+
+
 def _about(state: DesignState, opening: bool) -> str:
     """What the person's words refer to. `opening`: this is the first request of the run. What was in view then belongs to the
     words the run was started with: of a recorded motion they are the request, of a designed one the first change."""
-    recorded = bool(state.get("assetId")) and (state.get("sources") or {}).get(CURRENT) == {"assetId": state["assetId"]}
+    ident = state.get("under") or state.get("assetId")
+    recorded = bool(ident) and (state.get("sources") or {}).get(CURRENT) == {"assetId": ident}
     focus = (state.get("focus") or {}) if recorded or opening else {}
     seen = [f"second {focus['second']:g}" if focus.get("second") is not None else "", f"the bone {focus['bone']}" if focus.get("bone") else ""]
     said = [f"`request` asks to change the recorded motion `{CURRENT}`." if recorded else "",
-            f"`{'request' if recorded else 'change'}` was written while looking at {' and '.join(filter(None, seen))} of the motion as it was." if any(seen) else ""]
+            f"`{'request' if recorded else 'change'}` was written while looking at {' and '.join(filter(None, seen))} of the motion as it was." if any(seen) else "",
+            _by_hand(state)]
     return " ".join(filter(None, said))
 
 
@@ -163,13 +182,25 @@ def design(state: DesignState) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------------------------- preview
+def _left(keys: list[motion_doc.PoseKeyOverride]) -> str:
+    """What is said of the keys that the new motion has no frame or no joint for."""
+    names = {row["canonical"]: row["label"] for row in motion_edit.CORE_HUMANOID_SLOTS}
+    rows = [tr("第 {frame} 帧的 {bone}", frame=key.frame, bone=names.get(key.bone, key.bone)) for key in keys]
+    return tr("新动作里没有这些关键帧所在的那一帧或那个关节，它们不会带过来，仍留在修改前的版本里：{keys}", keys="、".join(rows)) if rows else ""
+
+
 def preview(state: DesignState) -> dict[str, Any]:
     """The design as a motion, measured and drawn. Then the model sees once what it designed."""
     ctx: Any = gates.context()
     solved, found = make.checked(state["design"], state.get("sources") or {}, ctx.store)
+    keyed, left = _keyed(state), []
+    if keyed:
+        solved, left = make.with_keys(ctx.store, keyed, solved, loop=state["design"]["loop"])
     folder = ctx.new_dir()
     shown = {**make.pictures(state["design"], solved, folder, "motion"), "issues": [one.out() for one in found],
-             "folder": folder.relative_to(folder.parents[2]).as_posix()}
+             "folder": folder.relative_to(folder.parents[2]).as_posix(), "left": _left(left)}
+    if left:
+        ctx.log(shown["left"])
     for one in found:
         ctx.log(str(one))
     if state["looked"] or (state.get("rounds") and not found):  # what a person asked for is seen again only if it measures wrong
@@ -198,7 +229,7 @@ def review_confirm(state: DesignState) -> InterruptRequest:
             {"action": "revise", "label": tr("按意见修改"), "style": "secondary", "requiresNote": True},
             {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"issues": [{**issue, "from": "preview"} for issue in issues], "previewPath": shown["sheetPath"], "beats": design_["beats"],
-                 "motion": state["motion"], "notes": state.get("notices") or []},
+                 "motion": state["motion"], "notes": [*(state.get("notices") or []), *filter(None, [shown.get("left")])]},
     }
 
 
@@ -238,8 +269,9 @@ def deliver(state: DesignState) -> dict[str, Any]:
     record = make.save(
         ctx.store, state["design"], sources, solved=solved, name=state["motion"]["name"], category=state["motion"]["category"],
         prompt=state.get("request") or state["prompt"], model_id=state.get("modelId"), parent_id=state.get("assetId"),
-        made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)})
-    return {"delivered": {"assetId": record["id"], "name": record["name"], "skeleton": record.get("skeletonStandard") or STANDARD}}
+        made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)}, keyed=_keyed(state))
+    return {"delivered": {"assetId": record["id"], "name": record["name"], "skeleton": record.get("skeletonStandard") or STANDARD},
+            "notices": [*filter(None, [state["preview"].get("left")])]}
 
 
 def route(state: DesignState) -> str | None:

@@ -1,0 +1,179 @@
+{
+  "sky": {
+    "type": "air",
+    "sun": {"height": 11, "side": 112},
+    "haze": 0.35,
+    "strength": 1,
+    "clouds": {"cover": 0.42, "size": 2600, "height": 1900, "depth": 700, "seed": 12}
+  },
+  "lights": [],
+  "ground": {
+    "size": 2000,
+    "material": {
+      "color": "#5f5236",
+      "rough": 0.95,
+      "metal": 0,
+      "grain": {
+        "scale": 0.07,
+        "contrast": 0.6,
+        "bump": 0.9,
+        "fine": 1,
+        "lumps": 0.7,
+        "seed": 3,
+        "fill": {"share": 0.5, "color": "#66653a", "rough": 0.9, "bump": 1}
+      }
+    },
+    "relief": {"flat": 30, "height": 60, "scale": 520, "sharp": 0.35, "seed": 8}
+  },
+  "haze": {"color": "sky", "density": 0.0014, "falloff": 0.01},
+  "finish": {"exposure": 12.7, "bloom": 0.3, "vignette": 0.3},
+  "solids": [
+    {
+      "solid": {
+        "shape": "box",
+        "size": [1.5, 3.6, 0.8],
+        "edge": 0,
+        "uneven": 0.45,
+        "material": {
+          "color": "#7a766e",
+          "rough": 0.9,
+          "metal": 0,
+          "grain": {
+            "scale": 1.6,
+            "contrast": 0.24,
+            "bump": 0.34,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 5,
+            "fill": {"share": 0.2, "color": "#6d6c52", "rough": 0.95, "bump": 0.8}
+          }
+        },
+        "seed": 1,
+        "taper": 0.25
+      },
+      "places": [
+        {"at": [-6.4, -0.4, -5.6], "turn": [3, 48, -4]},
+        {"at": [-1.8, -0.4, -8.3], "turn": [-4, 12, 3]},
+        {"at": [3.4, -0.4, -7.8], "turn": [2, -24, -2]},
+        {"at": [7.6, -0.4, -4.2], "turn": [0, -62, 5]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [1.2, 2.8, 0.7],
+        "edge": 0,
+        "uneven": 0.5,
+        "material": {
+          "color": "#7a766e",
+          "rough": 0.9,
+          "metal": 0,
+          "grain": {
+            "scale": 1.6,
+            "contrast": 0.24,
+            "bump": 0.34,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 5,
+            "fill": {"share": 0.2, "color": "#6d6c52", "rough": 0.95, "bump": 0.8}
+          }
+        },
+        "seed": 7,
+        "taper": 0.3
+      },
+      "places": [
+        {"at": [8.6, -0.3, 1.4], "turn": [-5, 96, 0]},
+        {"at": [-8.6, -0.3, -0.6], "turn": [4, 86, 3]},
+        {"at": [-7, -0.3, 5], "turn": [8, 128, 0]},
+        {"at": [6.2, -0.3, 6], "turn": [-3, 48, -4]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [1.4, 3.2, 0.8],
+        "edge": 0,
+        "uneven": 0.5,
+        "material": {
+          "color": "#7a766e",
+          "rough": 0.9,
+          "metal": 0,
+          "grain": {
+            "scale": 1.6,
+            "contrast": 0.24,
+            "bump": 0.34,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 5,
+            "fill": {"share": 0.2, "color": "#6d6c52", "rough": 0.95, "bump": 0.8}
+          }
+        },
+        "seed": 12,
+        "taper": 0.2
+      },
+      "places": [{"at": [0.4, 0.1, 9], "turn": [84, 25, 0]}]
+    }
+  ],
+  "spread": [
+    {
+      "solid": {
+        "shape": "ball",
+        "size": [1, 0.7, 0.85],
+        "edge": 0,
+        "uneven": 0.85,
+        "material": {
+          "color": "#7a766e",
+          "rough": 0.9,
+          "metal": 0,
+          "grain": {
+            "scale": 1.6,
+            "contrast": 0.24,
+            "bump": 0.34,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 5,
+            "fill": {"share": 0.2, "color": "#6d6c52", "rough": 0.95, "bump": 0.8}
+          }
+        },
+        "seed": 1
+      },
+      "count": 260,
+      "area": [12, 200],
+      "gather": 0.6,
+      "size": [0.25, 3.2],
+      "sink": 0.35,
+      "align": true,
+      "seed": 3
+    },
+    {
+      "solid": {
+        "shape": "ball",
+        "size": [1, 0.6, 0.8],
+        "edge": 0,
+        "uneven": 0.7,
+        "material": {
+          "color": "#7a766e",
+          "rough": 0.9,
+          "metal": 0,
+          "grain": {
+            "scale": 1.6,
+            "contrast": 0.24,
+            "bump": 0.34,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 5,
+            "fill": {"share": 0.2, "color": "#6d6c52", "rough": 0.95, "bump": 0.8}
+          }
+        },
+        "seed": 9
+      },
+      "count": 500,
+      "area": [3, 40],
+      "gather": 0.6,
+      "size": [0.04, 0.2],
+      "sink": 0.25,
+      "align": true,
+      "seed": 8
+    }
+  ]
+}

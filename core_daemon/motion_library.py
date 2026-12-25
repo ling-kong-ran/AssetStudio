@@ -37,6 +37,21 @@ def prepared_clip(preset_id: str) -> motion_edit.GlbBytes:
     return motion_edit.GlbBytes(load_preset_glb_bytes(preset_id), preset_id)
 
 
+def default_hands(preset: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The hand poses a catalogue motion comes with, left and right."""
+    given = preset.get("defaultHandPoses")
+    if not given:
+        return None, None
+    return motion_edit.validate_hand_pose(given[0], "defaultHandPoses[0]"), motion_edit.validate_hand_pose(given[1], "defaultHandPoses[1]")
+
+
+def with_hands(source: motion_edit.GlbBytes, left: str | None, right: str | None, skeleton_standard: str | None) -> bytes:
+    """A catalogue clip with hand poses set on its own skeleton."""
+    if not left and not right:
+        return bytes(source)
+    return motion_edit.apply_hand_pose_to_glb(source, left, right, skeleton_standard=skeleton_standard)
+
+
 def generate_preset_motion(
     store: Store,
     preset_id: str,
@@ -48,17 +63,11 @@ def generate_preset_motion(
 ) -> dict[str, Any]:
     """Import a catalogue motion clip (optionally retargeted onto `target_model_id`) as the user's asset."""
     preset = library.get(f"motion.{preset_id}")
-    cat_hp = preset.get("defaultHandPoses")
-    eff_l = (
-        motion_edit.validate_hand_pose(left_hand_pose, "left_hand_pose")
-        if left_hand_pose is not None
-        else (motion_edit.validate_hand_pose(cat_hp[0], "defaultHandPoses[0]") if cat_hp else None)
-    )
-    eff_r = (
-        motion_edit.validate_hand_pose(right_hand_pose, "right_hand_pose")
-        if right_hand_pose is not None
-        else (motion_edit.validate_hand_pose(cat_hp[1], "defaultHandPoses[1]") if cat_hp else None)
-    )
+    eff_l, eff_r = default_hands(preset)
+    if left_hand_pose is not None:
+        eff_l = motion_edit.validate_hand_pose(left_hand_pose, "left_hand_pose")
+    if right_hand_pose is not None:
+        eff_r = motion_edit.validate_hand_pose(right_hand_pose, "right_hand_pose")
     loop_frames = 6 if preset["loop"] else 0
     is_paid = preset_store.is_paid_tier(preset.get("tier"))
     origins = store.combined_origin_presets(target_model_id, extra=[preset["assetId"]] if is_paid else None)
@@ -109,17 +118,7 @@ def generate_preset_motion(
         return {"ok": True, "asset": archived, "presetId": preset_id}
 
     unmodified = not eff_l and not eff_r
-    posed = (
-        bytes(source)
-        if unmodified
-        else motion_edit.apply_hand_pose_to_glb(
-            source,
-            eff_l,
-            eff_r,
-            skeleton_standard=src_std,
-            asset_id=preset["assetId"],
-        )
-    )
+    posed = with_hands(source, eff_l, eff_r, src_std)
     op_doc = {
         "kind": "cc0_preset",
         "loop": preset["loop"],

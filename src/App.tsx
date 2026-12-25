@@ -56,7 +56,7 @@ import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets"
 import { previewAnchorAt } from "./anchor";
 import { sceneAudioEngine } from "./audioEngine";
 import type { ActorMeta } from "./sceneActors";
-import type { ActorRole, EffectSource, SceneItem } from "./types";
+import type { ActorRole, EffectSource, SceneAudioClip, SceneItem } from "./types";
 import { apiJson, errorCode } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
 import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
@@ -64,6 +64,7 @@ import { FPS, LAST_FRAME } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
 import { emptyDraft, skippedRowsText } from "./commandBus";
+import { clipOf, readSound } from "./scene/sounds";
 import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
 import { previewLength, withoutPictures, type VfxGraph } from "./vfx";
@@ -72,7 +73,7 @@ import type { InterruptRequest } from "./workflow/types";
 import Viewport, { type CaptureViewport } from "./Viewport";
 import FrameNotesDrawer from "./FrameNotesDrawer";
 import { fetchProductionStatus, type ProductionStatus } from "./coreApi";
-import { formatPercent, tc, useLocale, useT } from "./i18n";
+import { formatPercent, tc, tcName, useLocale, useT } from "./i18n";
 import { closeContextMenu, GlobalContextMenu } from "./ContextMenu";
 import { projectDraftKey, refreshProjects, useProjects } from "./projects";
 import AppBar from "./shell/AppBar";
@@ -1130,7 +1131,10 @@ export default function App() {
       return;
     }
     const activeClips = isDirectorVisible ? sceneStudio.audioClips : [];
-    const onAudioError = (err: Error) => reportError(err.message || t("音频解码或加载失败"));
+    const onAudioError = (err: Error, clip?: SceneAudioClip) => {
+      const reason = err.message || t("音频解码或加载失败");
+      reportError(clip ? t("放不出声音「{name}」：{reason}", { name: tcName(clip.name), reason }) : reason);
+    };
     sceneAudioEngine.scheduleFromFrame(frameRef.current, fps, activeClips, onAudioError);
     let startTime: number | undefined;
     const startFrame = frameRef.current;
@@ -1486,18 +1490,13 @@ export default function App() {
       }
 
       if (payload.kind === "sfx") {
-        sceneStudio.addAudio({
-          audioId: payload.id,
-          name: payload.name,
-          url: payload.url,
-          startFrame: frameRef.current,
-          durationSec: payload.durationSec || 1.6,
-          volume: 0.9,
-          muted: false,
-          category: payload.category,
-          prompt: payload.prompt,
-          waveform: payload.waveform,
-        });
+        let clip: ReturnType<typeof clipOf>;
+        try {
+          clip = clipOf(readSound(payload));
+        } catch (e) {
+          return reportError((e as Error).message);
+        }
+        if (!sceneStudio.addAudio({ ...clip, startFrame: frameRef.current })) return;
         if (switchToScene) revealSceneStage();
         notify(
           switchToScene
@@ -1508,7 +1507,7 @@ export default function App() {
       }
 
     },
-    [cancelSpringSwitch, sceneStudio, studio.customAssets],
+    [cancelSpringSwitch, reportError, sceneStudio, studio.customAssets],
   );
 
   useEffect(() => {

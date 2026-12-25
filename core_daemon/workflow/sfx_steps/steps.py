@@ -265,11 +265,16 @@ def apply_confirm(state: SoundState, decision: ResumeDecision) -> dict[str, Any]
 
 # --------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: SoundState) -> dict[str, Any]:
-    records = make.save(
-        gates.context().store, state["design"], state.get("sources") or {}, name=state["sound"]["name"], category=state["sound"]["category"],
-        prompt=state.get("request") or state["prompt"], seed=state["seed"], takes=state["kept"],
-        made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)})
-    return {"delivered": {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": records[0]["group"]}}
+    ctx = gates.context()
+
+    def save() -> dict[str, Any]:
+        records = make.save(
+            ctx.store, state["design"], state.get("sources") or {}, name=state["sound"]["name"], category=state["sound"]["category"],
+            prompt=state.get("request") or state["prompt"], seed=state["seed"], takes=state["kept"],
+            made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)})
+        return {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": records[0]["group"]}
+
+    return {"delivered": ctx.kept(f"save:{gates.task_id()}", save)}
 
 
 def route(state: SoundState) -> str | None:

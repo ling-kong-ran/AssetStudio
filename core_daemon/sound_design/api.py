@@ -15,7 +15,7 @@ from ..store import Problem, Store
 from . import clips, deal, engines, library, make, schema
 
 Category = Literal["sfx", "ambient", "voice"]
-Name = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
+Name = Annotated[str, Field(min_length=1, max_length=library.NAME, pattern=r"\S")]
 Format = Literal["wav", "ogg"]
 Target = Literal["godot", "unity", "unreal"]
 MEDIA = {"wav": "audio/wav", "ogg": "audio/ogg"}
@@ -32,7 +32,7 @@ class RenderBody(RequestBody):
 class SaveBody(RequestBody):
     design: dict[str, Any]
     clips: dict[str, dict[str, str]] = Field(default_factory=dict)
-    name: str = Field(min_length=1, max_length=48, pattern=r"\S")
+    name: str = Field(min_length=1, max_length=make.NAME, pattern=r"\S")
     category: Category
     prompt: str = Field(default="", max_length=4000)
     seed: int = Field(default=0, ge=0, lt=make.SEED)

@@ -129,8 +129,8 @@ def test_ui_projects_list_survives_a_damaged_project(tmp_path):
     again = ui_vector.list_projects(store)
     assert again["projects"] == listed["projects"] != []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(ui_vector._project_path(store, "p-damaged"))]
-    with ui_vector._UI_LOCK, pytest.raises(ValueError):
-        ui_vector._load_project_locked(store, "p-damaged")
+    with pytest.raises(store_module.Problem, match="p-damaged"):
+        ui_vector.load_document(store, "p-damaged")
 
 
 def test_a_damaged_job_record_does_not_stop_new_jobs_and_is_shown_to_the_user(tmp_path):

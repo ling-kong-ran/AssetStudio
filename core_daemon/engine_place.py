@@ -17,9 +17,10 @@ identity in them; they are written only when the project has none.
 
 Unreal. The files themselves lie beside Content. What a game uses is made of them by `import_with(run_script, destination,
 receipt)`: it starts a Python script in the editor with `run_script(script, job)` and returns the assets that now are below
-`destination`, a folder like /Game/AssetStudioAssets/Door_1a2b3c4d, as [{"path": object path, "class": name}]. The script
-reads `job` from the file named in ASSETSTUDIO_JOB and writes its answer, an object, or {"error": text}, to the file named in
-ASSETSTUDIO_ANSWER. `unreal_import` is such a step for files that the editor can import by itself.
+`destination`, a folder like /Game/AssetStudioAssets/Door_1a2b3c4d, as [{"path": object path, "class": name}]. One with
+"filled": true is for people to complete: a change in it is none that stops an update, and the script has to keep what they
+put there. The script reads `job` from the file named in ASSETSTUDIO_JOB and writes its answer, an object, or {"error": text},
+to the file named in ASSETSTUDIO_ANSWER. `unreal_import` is such a step for files that the editor can import by itself.
 
 Shared files, such as a player, are given as `Shared`, in Unity below Assets and in Unreal below Plugins. They are placed once
 per project, never replaced by those of an older version of the app, and removed with the last delivery that needs them.
@@ -231,7 +232,9 @@ def put_back(root: Path, journal: Path) -> None:
     if record.is_file():
         for index, (name, was_there) in enumerate(json.loads(record.read_text(encoding="utf-8")).items()):
             if was_there:
-                write_file(journal / str(index), root / name)
+                kept, there = journal / str(index), root / name
+                if not there.is_file() or there.read_bytes() != kept.read_bytes():  # a file that cannot be written is still as it was
+                    write_file(kept, there)
             else:
                 (root / name).unlink(missing_ok=True)
         record.unlink()
@@ -560,7 +563,7 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
 
     assets = {unreal_file(root, a["path"]): a for a in before.get("assets", [])}
     changed = [part.folder / path for part in parts for path in part.changed]
-    changed += [file for file, a in assets.items() if file.is_file() and digest(file) != a["sha256"]]
+    changed += [file for file, a in assets.items() if file.is_file() and digest(file) != a["sha256"] and not a.get("filled")]
     if changed:
         raise _not_ours(root, changed)
 
@@ -676,7 +679,7 @@ def _imported(store: Store, editor, descriptor: Path, import_with: ImportWith, r
             raise Problem(502, tr("UE5 资源文件校验失败 {name}", name=row["path"]))
         if file in foreign:
             raise _not_ours(root, [file])
-        assets.append({"path": row["path"], "class": row["class"], "sha256": digest(file)})
+        assets.append({"path": row["path"], "class": row["class"], "sha256": digest(file), **({"filled": True} if row.get("filled") else {})})
     for file in {*before} - {unreal_file(root, a["path"]) for a in assets}:
         file.unlink(missing_ok=True)
     return assets

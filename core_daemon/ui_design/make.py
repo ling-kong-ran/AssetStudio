@@ -182,8 +182,11 @@ def change(store: Store, project_id: str, board_id: str, nodes: Iterable[str], d
             return None
         here = scope.alone(now, board_id)
         try:
-            after, _, _ = operations.apply(here, done)
+            after, touched, _ = operations.apply(here, done)
+            _, meant, _ = operations.apply(origin, done)
         except operations.Rejected:
+            return None
+        if touched != meant:  # a copy has another name here than the one the later operations call it by
             return None
         if scope.problems(here, after, board_id, scope.Scope(tuple(nodes), scope.elsewhere(now, board_id, nodes))):
             return None

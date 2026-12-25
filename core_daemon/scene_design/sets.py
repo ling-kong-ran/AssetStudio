@@ -28,7 +28,7 @@ from .cover import Cover
 from .glb import Glb
 from .relief import ENDS, Relief
 
-BUILDER = 26  # goes up when the same set gives other files
+BUILDER = 31  # goes up when the same set gives other files
 KEPT = 40  # sets that stay on disk
 FILES = {"set.glb": "model/gltf-binary", "sky.hdr": "image/vnd.radiance", "built.json": "application/json"}
 FAR = 1000.0  # metres to the sun in the list of lights
@@ -36,7 +36,8 @@ FAR = 1000.0  # metres to the sun in the list of lights
 NOTES = {
     "no-room": lambda: tr("地面中间平的部分占满了整块地，起伏没有地方出现；把 ground.size 加大或把 relief.flat 减小"),
     "too-small": lambda **values: tr("地面有 {size} 米大，间距 {scale} 米的起伏只在离中间 {far} 米以内做得出来；把 relief.scale 加大或把 ground.size 减小", **values),
-    "many": lambda **values: tr("散布的模型一共有 {n} 百万个三角形，画面会变慢", **values),
+    "many": lambda **values: tr("布景里的物体一共有 {n} 百万个三角形，画面会变慢", **values),
+    "plainer": lambda **values: tr("散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样", **values),
     "no-sun": lambda: tr("全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯"),
 }
 _building = threading.Lock()
@@ -109,7 +110,7 @@ def _forget(home: Path, newest: str) -> None:
 def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
     with ThreadPoolExecutor(1) as pool:
         air = pool.submit(copy_context().run, _sky, store, _said(set_["sky"]), tuple(skins.mean_of(store, set_["ground"]["material"]).tolist()))
-        glb, nodes, bounds, notes, rough = _model(store, _said({k: set_.get(k) for k in ("ground", "back", "spread")}))
+        glb, nodes, bounds, notes, rough = _model(store, _said({k: set_.get(k) for k in ("ground", "back", "spread", "solids")}))
         raw = air.result()
     procs.check_stop()
     notes = [*notes, *([name, {}] for name in raw.notes)]
@@ -120,7 +121,7 @@ def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
     if raw.lost is not None:
         suns, color = [light for light in lights if light["type"] == "sun"], skins.mean_of(store, material)
         seen = np.concatenate([seen[:sky.HALF], below.ground(seen, suns, color=color, rough=rough, metal=material["metal"], lost=raw.lost)])
-    scale, metered = _scale(seen), _metered(seen, lights)
+    scale = _scale(seen)
     haze = _haze(set_.get("haze"), seen, lights)
     if haze:
         seen = sky.through_haze(seen, None if haze["sky"] else haze["color"], haze["density"], haze["falloff"])
@@ -128,7 +129,7 @@ def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
     finish = set_["finish"]
     about = dict(
         scale=scale, lights=lights, haze=haze, finish=dict(exposure=finish["exposure"], bloom=finish.get("bloom") or 0, vignette=finish.get("vignette") or 0),
-        metered=metered, nodes=nodes, bounds=bounds, notes=notes)
+        nodes=nodes, bounds=bounds, notes=notes)
     return {"set.glb": glb, "sky.hdr": radiance(seen / scale), "built.json": json.dumps(about, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()}
 
 
@@ -146,12 +147,22 @@ def _sky(store: Store, said: str, ground: tuple[float, ...]) -> sky.Sky:
     return sky.make(json.loads(said), np.array(ground), store)
 
 
+@functools.lru_cache(maxsize=3)
+def _land(said: str, half: float) -> Relief:
+    return Relief(json.loads(said), half)
+
+
+def land_of(set_: dict[str, Any]) -> Relief:
+    """How high the ground of a set is anywhere."""
+    return _land(_said(set_["ground"].get("relief")), _half(set_["ground"], set_.get("back")))
+
+
 @functools.lru_cache(maxsize=1)
 def _floor(store: Store, said: str, half: float) -> tuple[Cover, Future[skins.Level] | None]:
     """The ground without its mesh, and the picture of its far part. A set whose copies or wall are being tried out keeps it."""
     ground = json.loads(said)
     with ThreadPoolExecutor(1) as pool:
-        land = pool.submit(Relief, ground.get("relief"), half)
+        land = pool.submit(_land, _said(ground.get("relief")), half)
         skin = skins.of(store, ground["material"], terrain.levels_of(grain.cell_of(ground["material"]), half))
     cover = Cover(skin, land.result(), terrain.cell_edge(skin, half, bool(land.result().relief)))
     return cover, _painter.submit(cover.picture) if cover.shows_far(half) else None
@@ -178,20 +189,24 @@ def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[l
     if back:
         nodes.append(dict(name="back", shadow=False))
         boxes.append(backdrop.put(glb, "back", behind.result(), back))
-    triangles = 0
-    for i, row in enumerate(set_["spread"] or ()):
-        procs.check_stop()
-        names, low, high, count = spread.put(glb, f"spread-{i}", store, row, cover.land)
-        nodes += [dict(name=name, shadow=True) for name in names]
-        boxes.append((low, high))
-        triangles += count
+    triangles, lost = 0, set()
+    for what, put in (("spread", spread.dealt), ("solids", spread.placed)):
+        for i, row in enumerate(set_[what] or ()):
+            procs.check_stop()
+            made = put(glb, f"{what}-{i}", store, row, cover.land)
+            nodes += [dict(name=name, shadow=True, **({"model": True} if row.get("asset") else {})) for name in made.names]
+            lost |= made.lost
+            boxes.append((made.low, made.high))
+            triangles += made.triangles
     if triangles > spread.MANY:
         notes.append(["many", dict(n=round(triangles / 1e6, 1))])
+    if lost:
+        notes.append(["plainer", dict(names=", ".join(sorted(lost)))])
     corners = [np.round(np.min([b[0] for b in boxes], 0), 3).tolist(), np.round(np.max([b[1] for b in boxes], 0), 3).tolist()]
     return glb.bytes(), nodes, corners, notes, cover.skin.rough_from_afar
 
 
-KEPT_PARTS = (skins._of, clouds._block, _sky, _floor, _model)
+KEPT_PARTS = (skins._of, clouds._block, _sky, _land, _floor, _model)
 
 
 def _sun(sun: dict[str, Any]) -> dict[str, Any]:
@@ -199,14 +214,6 @@ def _sun(sun: dict[str, Any]) -> dict[str, Any]:
     return dict(id=schema.SKY_SUN, type="sun", color=_rounded(of_luminance_one(sun["light"])), strength=float(f"{strength:.5g}"), shadow=True,
                 at=_rounded(sky.direction(sun["height"], sun["side"]) * FAR), to=[0.0, 0.0, 0.0],
                 size=round(2 * FAR * math.tan(math.radians(sun["width"] / 2)), 3))
-
-
-def _metered(picture: np.ndarray, lights: list[dict[str, Any]]) -> float | None:
-    """EV for ISO 100 that a light meter in the middle of the scene shows, turned to the light. None in the dark."""
-    lux = float(sky.light_on_ground(picture) @ LUMINANCE)
-    for light in lights:
-        lux += light["strength"] / (1 if light["type"] == "sun" else max(math.dist(light["at"], (0, 1, 0)), 0.5) ** 2)
-    return round(math.log2(lux / 2.5), 2) if lux > 0 else None
 
 
 def _rounded(values: np.ndarray) -> list[float]:

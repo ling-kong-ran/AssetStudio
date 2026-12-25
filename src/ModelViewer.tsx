@@ -5,7 +5,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { t, useT } from "./i18n";
 import { inspectMaterials, type InspectionMode } from "./modelInspection";
 import { attachMannequin, type MannequinMode } from "./mannequin";
-import { PoseRigController, type PoseBoneOverride, type PoseGizmoOptions } from "./poseGizmo";
+import type { MotionAt } from "./motion/poseKeys";
+import { PoseRigController, type JointPose, type PoseGizmoOptions } from "./poseGizmo";
 import { RigMarkers, type RigJoints } from "./rigMarkers";
 import { createJointPoser, sanitizedPartName, tintMeshes, type CheckedJoint, type JointPoser, type JointValues } from "./modelJoints";
 import { createStageBackdrop, stageColor, stageColorOver } from "./stageTokens";
@@ -197,9 +198,11 @@ interface ModelViewerProps {
   showGroundGrid?: boolean;
   mannequinMode?: MannequinMode;
   poseGizmo?: PoseGizmoOptions;
-  poseResetToken?: number;
-  onSelectBone?: (info: { bone: string; canonical: string; label: string } | null) => void;
-  onPoseCommit?: (overrides: PoseBoneOverride[]) => void;
+  /** A click on a joint (its slot in the rig map), or beside all of them. */
+  onSelectBone?: (slot: string | null) => void;
+  onPoseCommit?: (poses: JointPose[]) => void;
+  /** Reads the motion of the clip on the stage, without the pose keys. */
+  motionAt?: { current: MotionAt | null };
   /** Joints of a skeleton still to be built, shown for checking and dragging. */
   rigJoints?: RigJoints | null;
   onRigJointSelect?: (joint: string) => void;
@@ -386,7 +389,6 @@ type ViewerRuntime = {
   setMannequinMode: (mode: MannequinMode) => void;
   setPoseGizmo: (opts?: PoseGizmoOptions) => void;
   setRigJoints: (joints: RigJoints | null) => void;
-  clearPoseOverrides: () => void;
   setCameraView: (view: "iso" | "front" | "side" | "back") => void;
   setSelectedParts: (parts: string[]) => void;
   setHiddenParts: (parts: string[]) => void;
@@ -695,10 +697,11 @@ export default function ModelViewer(props: ModelViewerProps) {
           domElement: canvas,
           orbit: controls,
           onInvalidate: () => invalidate(),
-          onSelectBone: (info) => latest.current.onSelectBone?.(info),
-          onPoseCommit: (overrides) => latest.current.onPoseCommit?.(overrides),
+          onSelectBone: (slot) => latest.current.onSelectBone?.(slot),
+          onPoseCommit: (poses) => latest.current.onPoseCommit?.(poses),
         })
       : null;
+    if (latest.current.motionAt) latest.current.motionAt.current = poseController?.motionAt ?? null;
     const rigMarkers = renderer
       ? new RigMarkers({
           scene,
@@ -923,9 +926,7 @@ export default function ModelViewer(props: ModelViewerProps) {
         action.paused = true;
         action.time = seconds;
         mixer.update(0);
-        if (!state.playing) {
-          poseController?.applyActiveOverridesToRig();
-        }
+        poseController?.applyKeys(seconds);
         const curFrameInt = Math.round(seconds * 30);
         if (!controlled && state.playing && curFrameInt !== lastReportedFrame) {
           lastReportedFrame = curFrameInt;
@@ -934,7 +935,6 @@ export default function ModelViewer(props: ModelViewerProps) {
         poseController?.syncAfterFrame(mixer, action.getClip(), seconds, action, Boolean(state.playing && !controlled));
         if (!controlled && state.playing && duration > 0) invalidate();
       } else if (asset) {
-        poseController?.applyActiveOverridesToRig();
         poseController?.syncAfterFrame();
       }
       if (skeletonHelper) {
@@ -945,7 +945,6 @@ export default function ModelViewer(props: ModelViewerProps) {
       }
       scene.updateMatrixWorld(true);
       camera.updateMatrixWorld();
-      rigMarkers?.update(height);
       renderer?.render(scene, camera);
       updateOverlays();
     }
@@ -1021,10 +1020,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           }
           const box = new THREE.Box3().setFromObject(next.scene, true);
           const floorY = box.isEmpty() ? 0 : box.min.y;
-          poseController?.bindRig(next.scene, floorY, latest.current.poseGizmo?.boneMap ?? null);
-          if (latest.current.poseGizmo) {
-            poseController?.setOptions(latest.current.poseGizmo);
-          }
+          poseController?.bindRig(next.scene, floorY, next.animations[latest.current.clipIndex ?? 0] ?? null);
           rigMarkers?.bind(next.scene);
           if (!box.isEmpty()) {
             const size = box.getSize(new THREE.Vector3());
@@ -1215,10 +1211,6 @@ export default function ModelViewer(props: ModelViewerProps) {
         rigMarkers?.set(joints);
         invalidate();
       },
-      clearPoseOverrides() {
-        poseController?.clearLocalOverrides();
-        invalidate();
-      },
       setCameraView(view) {
         fit(view);
         invalidate();
@@ -1316,9 +1308,6 @@ export default function ModelViewer(props: ModelViewerProps) {
   useEffect(() => runtime.current?.setMannequinMode(props.mannequinMode ?? "none"), [props.mannequinMode]);
   useEffect(() => runtime.current?.setPoseGizmo(props.poseGizmo), [props.poseGizmo]);
   useEffect(() => runtime.current?.setRigJoints(props.rigJoints ?? null), [props.rigJoints]);
-  useEffect(() => {
-    if (props.poseResetToken) runtime.current?.clearPoseOverrides();
-  }, [props.poseResetToken]);
   useEffect(() => {
     if (props.cameraPreset) runtime.current?.setCameraView(props.cameraPreset.view);
   }, [props.cameraPreset]);

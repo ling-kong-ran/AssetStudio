@@ -178,6 +178,16 @@
 .mo-lanes .key { z-index: 1; cursor: ew-resize; }
 .mo-lanes .key.mo-src { width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; background: var(--text-3); cursor: inherit; pointer-events: none; }
 .mo-lanes .contact { min-width: 3px; }
+.mo-tline { overflow-y: auto; }
+.mo-joint-head .t.is-none { font-weight: var(--fw-regular); color: var(--text-3); }
+.mo-joint-lane { background: var(--bg-raised); }
+.mo-lanes .key.is-moving { opacity: 0.35; }
+.mo-lanes .key.is-target { pointer-events: none; }
+/* how far the keys of the chosen joint reach, with a handle at each open end */
+.mo-reach { position: absolute; top: 50%; height: 8px; margin-top: -4px; border-radius: var(--r-inner); background: var(--accent-soft); pointer-events: none; }
+.mo-reach-end { position: absolute; top: 50%; width: 5px; height: 14px; margin: -7px 0 0 -2.5px; border-radius: var(--r-line); background: var(--accent-ink); cursor: ew-resize; }
+.mo-reach-end:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mo-span { position: absolute; top: 0; bottom: 0; background: var(--accent-soft); box-shadow: 1px 0 0 var(--accent-ink) inset, -1px 0 0 var(--accent-ink) inset; pointer-events: none; }
 
 /* ---------- status line ---------- */
 .mo-status-count { display: flex; align-items: center; gap: var(--sp-3); }

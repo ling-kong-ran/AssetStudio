@@ -2,6 +2,7 @@
 	"BuildId": "55116800",
 	"Modules": 
 	{
+		"AssetStudioUi": "UnrealEditor-AssetStudioUi.dll",
 		"AssetStudioVfx": "UnrealEditor-AssetStudioVfx.dll",
 		"AssetStudioVfxEditor": "UnrealEditor-AssetStudioVfxEditor.dll"
 	}

@@ -9,7 +9,7 @@ from typing import Any
 
 from ..i18n import tr
 from . import files
-from .schema import ID, LARGEST, VERSION, icons, problems
+from .schema import ID, LARGEST, TEXT_STYLE, VERSION, icons, problems
 from .tree import find, parents
 
 RGB = re.compile(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)")
@@ -33,6 +33,8 @@ def converted(old: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     document = work.document()
     _repaired(document, work.lost)
     notes = [tr("旧文档里有 {n} 处读不出来，没有带过来：{what}", n=sum(work.lost.values()), what="、".join(sorted(work.lost)))] if work.lost else []
+    if work.faces:
+        notes.append(tr("旧文档只写了字体的名称（{names}），现在用自带的字体显示。要用别的字体，请在「样式」里添加字体文件", names="; ".join(work.faces)))
     return document, notes
 
 
@@ -65,6 +67,9 @@ class _Conversion:
     def __init__(self, old: dict[str, Any]):
         self.old = old
         self.lost: Counter[str] = Counter()
+        self.faces: list[str] = []  # names of fonts that may or may not be on a computer
+        self.tokens: dict[str, str] = {}  # what an entry is called now, by its old name
+        self.boards: set[str] = set()
         self.colors: dict[str, str] = {}
         self.numbers: dict[str, float] = {}
         self.styles: dict[str, dict[str, Any]] = {}
@@ -73,16 +78,21 @@ class _Conversion:
         self.taken: set[str] = set()
 
     def document(self) -> dict[str, Any]:
-        for name, value in (self.old.get("tokens") or {}).items():
+        tokens = self.old.get("tokens") or {}
+        self.taken = {name for name in tokens if ID.fullmatch(name)}
+        for name, value in tokens.items():
             if name in ("fontFamily", "monoFont"):
-                continue  # names of fonts that may or may not be on a computer
-            color = self.plain_color(value)
+                self.faces.append(str(value))
+                continue
+            now, color = name if ID.fullmatch(name) else self.fresh(name, "token"), self.plain_color(value)
             if color:
-                self.colors[name] = color
-            elif _number(value, None) is not None:
-                self.numbers[name] = value
+                self.colors[now] = color
+            elif abs(_number(value, math.inf)) <= LARGEST:
+                self.numbers[now] = value
             else:
                 self.lost[f"tokens.{name}"] += 1
+                continue
+            self.tokens[name] = now
         boards = [self.artboard(board) for board in self.old.get("artboards") or []]
         return {
             "version": VERSION, "projectId": self.old["projectId"], "name": str(self.old.get("name") or "")[:120],
@@ -110,8 +120,8 @@ class _Conversion:
     def color(self, value, what: str) -> str | None:
         if value is None or isinstance(value, str) and value.strip() in NOTHING:
             return None
-        if isinstance(value, str) and value.startswith("$") and value[1:] in self.colors:
-            return value
+        if isinstance(value, str) and value.startswith("$") and self.tokens.get(value[1:]) in self.colors:
+            return "$" + self.tokens[value[1:]]
         plain = self.plain_color(value)
         if plain is None:
             self.lost[f"{what} {value}"] += 1
@@ -119,8 +129,8 @@ class _Conversion:
 
     def length(self, value, what: str):
         """A number or the name of one."""
-        if isinstance(value, str) and value.startswith("$") and value[1:] in self.numbers:
-            return value
+        if isinstance(value, str) and value.startswith("$") and self.tokens.get(value[1:]) in self.numbers:
+            return "$" + self.tokens[value[1:]]
         if isinstance(value, str) and re.fullmatch(r"[\d.]+px", value):
             return _tidy(value[:-2])
         if _number(value, None) is None:
@@ -129,15 +139,19 @@ class _Conversion:
         return _tidy(value)
 
     def style(self, size, weight, mono=False) -> str:
-        size, weight = _tidy(size), int(min(900, max(100, _number(weight, 500))))
+        limits = TEXT_STYLE["size"]
+        fits = min(limits["max"], max(limits["min"], size))
+        if fits != size:
+            self.lost[f"fontSize {size}"] += 1
+        size, weight = _tidy(fits), int(min(900, max(100, _number(weight, 500))))
         name = f"{'mono' if mono else 'text'}-{str(size).replace('.', '_')}-{weight}"
         if mono:
             self.fonts["mono"] = {"file": next(name for name, place in files.shipped().items() if place == files.MONOSPACED)}
         self.styles[name] = {**({"font": "mono"} if mono else {}), "size": size, "weight": weight, "lineHeight": LINE}
         return name
 
-    def fresh(self, wanted: str) -> str:
-        base = re.sub(r"[^A-Za-z0-9_-]+", "-", wanted).strip("-")[:56] or "node"
+    def fresh(self, wanted: str, otherwise="node") -> str:
+        base = re.sub(r"[^A-Za-z0-9_-]+", "-", wanted).strip("-")[:56] or otherwise
         name, n = base, 2
         while name in self.taken:
             name, n = f"{base}-{n}", n + 1
@@ -146,6 +160,10 @@ class _Conversion:
 
     # ---------------------------------------------------------------- artboards and nodes
     def artboard(self, old) -> dict[str, Any]:
+        self.taken, ident = self.boards, str(old.get("id") or "")
+        if not ID.fullmatch(ident) or ident in self.taken:
+            ident = self.fresh(ident, "artboard")
+        self.taken.add(ident)
         self.taken = set()
         width, height = (_tidy(min(LARGEST, max(16, _number(old.get(side), 0)))) for side in ("width", "height"))
         root = self.node(old.get("root") or {}, None)
@@ -153,7 +171,7 @@ class _Conversion:
             root = {"id": self.fresh("root"), "type": "box", "width": "fill", "height": "fill", "layout": "stack", "children": [root] if root else []}
         root |= {"width": "fill", "height": "fill"}
         root.pop("place", None)
-        board = {"id": old["id"] if ID.fullmatch(str(old.get("id"))) else self.fresh("artboard"), "name": str(old.get("name") or "")[:80],
+        board = {"id": ident, "name": str(old.get("name") or "")[:80],
                  "x": _tidy(_number(old.get("x"), 0)), "y": _tidy(_number(old.get("y"), 0)), "width": width, "height": height}
         if old.get("backdrop") in BACKDROPS:
             board["backdrop"] = BACKDROPS[old["backdrop"]]

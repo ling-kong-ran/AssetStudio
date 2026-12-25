@@ -54,6 +54,8 @@ export type WorkspaceCommand = (
   | {type: "actor.remove"; id: string}
   | {type: "audio.add"; audio: NewAudio}
   | {type: "audio.update"; id: string; patch: AudioPatch}
+  /** Clips fall silent or are heard again, all in one step. */
+  | {type: "audio.mute"; ids: string[]; muted: boolean}
   | {type: "audio.remove"; id: string}
   /** Gives a clip to an actor or effect as one of its sounds, so that it moves along. */
   | {type: "audio.attach"; id: string; row: string}
@@ -120,7 +122,7 @@ const PLACED = {x:0,y:0,z:0,rotation:0,scale:1,visible:true,startFrame:0};
 const NEW = {
   actors: {...PLACED,pivot:[0,0,0],clipIndex:0,speed:1,loop:true},
   items: {...PLACED,intensity:1},
-  audioClips: {startFrame:0,volume:.85,muted:false},
+  audioClips: {startFrame:0,volume:1,muted:false},
 };
 const jsonEqual = (a:unknown,b:unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export function isObject(value: unknown): value is Record<string,unknown> {
@@ -807,6 +809,13 @@ export class WorkspaceBus {
         if(jsonEqual(old.by,next.by)&&Object.keys(changesOf(old,next)).some(key=>key!=="muted")) delete next.by;
         right(wrongOrigins(scene,[next]));
         return {state:commit({...scene,audioClips:scene.audioClips.map(c=>c.id===next.id?next:c)},t("调整音效 {name}",{name:next.name})),data:{audio:next}};
+      }
+      case "audio.mute": {
+        const ids=new Set(Array.isArray(command.ids)?command.ids:[]), found=scene.audioClips.filter(c=>ids.has(c.id));
+        if(!ids.size||found.length<ids.size) fail("NOT_FOUND",t("找不到音效轨道。"));
+        const next=found.map(c=>patched("audioClips",c,{muted:command.muted}));
+        if(jsonEqual(found,next)) return {state};
+        return {state:commit({...scene,audioClips:scene.audioClips.map(c=>next.find(n=>n.id===c.id)??c)},command.muted?t("静音"):t("取消静音"))};
       }
       case "audio.remove": {
         const target=scene.audioClips.find(c=>c.id===command.id);

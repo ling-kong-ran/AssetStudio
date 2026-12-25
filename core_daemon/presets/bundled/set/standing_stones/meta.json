@@ -1,0 +1,107 @@
+{
+  "slug": "standing_stones",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "立石荒原",
+      "description": "低缓的草坡上围着一圈立石，傍晚的低日头拉出长影，天上有厚云",
+      "tags": [
+        "室外"
+      ]
+    },
+    "zh-TW": {
+      "name": "立石荒原",
+      "description": "低緩的草坡上圍著一圈立石，傍晚的低日頭拉出長影，天上有厚雲",
+      "tags": [
+        "室外"
+      ]
+    },
+    "en": {
+      "name": "Standing stones",
+      "description": "A ring of tall stones on gentle grassland, long shadows of a low evening sun, heavy clouds",
+      "tags": [
+        "Outdoors"
+      ]
+    },
+    "ja": {
+      "name": "立石の荒野",
+      "description": "なだらかな草地に立つ石の輪。夕方の低い日が長い影を引き、空には厚い雲",
+      "tags": [
+        "屋外"
+      ]
+    },
+    "ko": {
+      "name": "선돌이 있는 들판",
+      "description": "완만한 풀밭에 둘러선 돌들, 낮은 저녁 해가 만든 긴 그림자, 두꺼운 구름",
+      "tags": [
+        "야외"
+      ]
+    },
+    "de": {
+      "name": "Steinkreis auf der Heide",
+      "description": "Ein Ring hoher Steine auf sanftem Grasland, lange Schatten der tiefen Abendsonne, schwere Wolken",
+      "tags": [
+        "Außen"
+      ]
+    },
+    "fr": {
+      "name": "Pierres levées",
+      "description": "Un cercle de hautes pierres sur une lande douce, longues ombres du soleil bas du soir, gros nuages",
+      "tags": [
+        "Extérieur"
+      ]
+    },
+    "es": {
+      "name": "Piedras erguidas",
+      "description": "Un círculo de piedras altas en una pradera suave, sombras largas del sol bajo de la tarde, nubes densas",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Pedras erguidas",
+      "description": "Um círculo de pedras altas num campo suave, sombras longas do sol baixo da tarde, nuvens pesadas",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "ru": {
+      "name": "Стоячие камни",
+      "description": "Кольцо высоких камней на пологой равнине, длинные тени низкого вечернего солнца, тяжёлые облака",
+      "tags": [
+        "Под открытым небом"
+      ]
+    },
+    "it": {
+      "name": "Pietre erette",
+      "description": "Un cerchio di alte pietre su un prato dolce, ombre lunghe del sole basso della sera, nuvole dense",
+      "tags": [
+        "Esterni"
+      ]
+    },
+    "tr": {
+      "name": "Dikili taşlar",
+      "description": "Hafif eğimli çayırda uzun taşlardan bir halka, alçak akşam güneşinin uzun gölgeleri, yoğun bulutlar",
+      "tags": [
+        "Dış mekân"
+      ]
+    },
+    "pl": {
+      "name": "Stojące kamienie",
+      "description": "Krąg wysokich kamieni na łagodnej łące, długie cienie niskiego wieczornego słońca, ciężkie chmury",
+      "tags": [
+        "Plener"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室外"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

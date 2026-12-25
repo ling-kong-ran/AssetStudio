@@ -67,8 +67,10 @@ def keep(store: Any, path: Path) -> tuple[Source, bool]:
         raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=path.name, reason=str(exc)), code="SOUND_RECORDING") from exc
     if not len(x) or not np.any(x):
         raise Problem(422, tr("「{name}」里没有声音", name=path.name), code="SOUND_RECORDING")
-    whole = len(x)
-    x = x[:int(LONGEST * rate)]
+    return _put(store, x[:int(LONGEST * rate)], rate), len(x) > int(LONGEST * rate)
+
+
+def _put(store: Any, x: np.ndarray, rate: int) -> Source:
     if x.shape[1] > 2:
         x = x.mean(axis=1, keepdims=True)
     data = files.encode_wav(files.resample(x, rate), RATE)
@@ -81,7 +83,7 @@ def keep(store: Any, path: Path) -> tuple[Source, bool]:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.replace(staging, target)
-    return {"recording": ident}, whole > len(x)
+    return {"recording": ident}
 
 
 def opened(store: Any, source: Source) -> np.ndarray:
@@ -148,5 +150,5 @@ def open_all(store: Any, design: Any, sources: dict[str, Source]) -> dict[str, n
 
 
 def lasting(store: Any, sources: dict[str, Source]) -> dict[str, Source]:
-    """The same sources without entries of the library, which can be deleted."""
-    return {name: keep(store, library.path(store, source["audioId"]))[0] if "audioId" in source else source for name, source in sources.items()}
+    """The same sources without entries of the library, which can be deleted: they are kept whole, for the design may take any part of them."""
+    return {name: _put(store, *files.read(library.path(store, source["audioId"]))) if "audioId" in source else source for name, source in sources.items()}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+import json
 import sqlite3
 from typing import Annotated, Any, Literal
 
@@ -12,12 +13,42 @@ from .store import Problem, Store
 from .request_body import RequestBody
 
 
+class StageBody(RequestBody):
+    """The body a motion is shown on: a rigged model of the library, or one of the built-in mannequins."""
+    modelId: str | None = Field(default=None, min_length=1)
+    mannequin: Literal["female", "male"] | None = None
+
+    @model_validator(mode="after")
+    def one_body(self):
+        if (self.modelId is None) == (self.mannequin is None):
+            raise ValueError("A body is named by modelId or by mannequin")
+        return self
+
+
+class ClipRef(RequestBody):
+    """A motion of the library, one that is built in, or the sample the empty stage shows."""
+    assetId: str | None = None
+    presetId: str | None = None
+    sample: Literal["walk"] | None = None
+
+    @model_validator(mode="after")
+    def one_clip(self):
+        if sum(value is not None for value in (self.assetId, self.presetId, self.sample)) != 1:
+            raise ValueError("A clip is named by assetId, by presetId or by sample")
+        return self
+
+
 class PoseKeyOverride(RequestBody):
+    """The pose of one joint at one frame, in the space of its parent bone. `body` names the body it was set on; without it,
+    `bone` and the values are those of the clip's own skeleton. `reach` has the frames over which the key fades out before and
+    after it where no other key of the joint follows; a side without a number fades up to the end of the clip."""
     frame: int = Field(ge=0)
     bone: str = Field(min_length=1)
     rotation: Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)] | None = None
     translation: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)] | None = None
     ease: Literal["linear", "smooth", "step"] = "smooth"
+    reach: tuple[Annotated[int, Field(ge=0)] | None, Annotated[int, Field(ge=0)] | None] | None = None
+    body: StageBody | None = None
 
     @model_validator(mode="after")
     def valid_pose(self):
@@ -89,7 +120,11 @@ class RigProfileModel(RequestBody):
 
 
 class MotionDocumentModel(RequestBody):
+    """What was changed on a clip. `baseAssetId` is the clip the keys lie on, which does not have them; None: the asset
+    itself. `keysInClip`: the asset was made from keys that can no longer be told from its motion."""
     assetId: str
+    baseAssetId: str | None = None
+    keysInClip: bool = False
     clipIndex: int = Field(default=0, ge=0)
     fps: FiniteFloat = Field(default=30.0, gt=0)
     rootMotionMode: Literal["in_place", "root_motion"] = "in_place"
@@ -267,3 +302,42 @@ def load_doc(store: Store, asset_id: str, clip_index: int = 0, *, revision: int 
     with closing(_connect(store)) as db:
         row = db.execute(query + " ORDER BY revision DESC LIMIT 1", args).fetchone()
     return MotionDocumentModel.model_validate_json(row[0]) if row else None
+
+
+# The kinds of operation that bake a document. Older versions of the app wrote the second one for an agent.
+BAKED = ("motion_document_commit", "motion_doc_commit")
+
+
+def kept(store: Store, asset_id: str, clip_index: int = 0) -> MotionDocumentModel | None:
+    """The saved document of a clip that still has the clip its keys lie on; None: the clip is its own start."""
+    saved = load_doc(store, asset_id, clip_index)
+    if saved is None or saved.baseAssetId is None:
+        return None
+    try:
+        store.asset(saved.baseAssetId)
+    except Problem as exc:
+        if exc.status == 404:
+            return None
+        raise
+    return saved
+
+
+def kept_keys(store: Store, asset_id: str) -> MotionDocumentModel | None:
+    """The document of a clip that is nothing but its base with keys on it. Physics and grips are only in the baked clip."""
+    saved = kept(store, asset_id)
+    if saved is None or (saved.autoPhysics and saved.physicsBlend) or saved.socketConstraints:
+        return None
+    return saved
+
+
+def bases(store: Store) -> dict[str, set[str]]:
+    """The clips that documents lie on, each with the assets whose current document needs it. Of a document that cannot be read,
+    the last revision that can counts: opening it reports the damage, deleting a motion does not wait for that."""
+    found: dict[str, set[str]] = {}
+    with closing(_connect(store)) as db:
+        rows = db.execute("SELECT asset_id, payload, MAX(revision) FROM motion_docs WHERE json_valid(payload) GROUP BY asset_id, clip_index").fetchall()
+    for asset_id, payload, _ in rows:
+        base = json.loads(payload).get("baseAssetId")
+        if base and base != asset_id:
+            found.setdefault(base, set()).add(asset_id)
+    return found

@@ -20,6 +20,7 @@ from .schema import FORMAT, LONGEST, problems
 
 TAKES = 8  # of one sound at most
 SEED = 2 ** 31  # seeds lie below
+NAME = 48  # characters of a sound that is made here; its takes get a number behind it
 
 
 def checked(design: Any, sources: dict[str, material.Source], store: Any) -> dict[str, np.ndarray]:
@@ -87,10 +88,10 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source]
     lasting, group = material.lasting(store, material.used(design, sources)), uuid.uuid4().hex[:16]
     out = []
     for i, (number, (sound, found)) in enumerate(zip(numbers, rendered), 1):
-        made = {"prompt": prompt, "title": name, "design": design, "clips": lasting, "seed": seed, "take": number, **(made_by or {})}
-        out.append(library.add_designed(
-            store, wav=file(sound), audio=sound.audio, name=name if len(numbers) == 1 else f"{name} #{i}", prompt=prompt, category=category,
-            made=made, group=group, warnings=[str(one) for one in found]))
+        entry = name if len(numbers) == 1 else f"{name} #{i}"
+        made = {"prompt": prompt, "title": name, "entry": entry, "design": design, "clips": lasting, "seed": seed, "take": number, **(made_by or {})}
+        out.append(library.add_designed(store, wav=file(sound), audio=sound.audio, name=entry, prompt=prompt, category=category, made=made,
+                                        group=group, warnings=[str(one) for one in found]))
     return out
 
 
@@ -103,10 +104,12 @@ def to_change(store: Any, ident: str) -> dict[str, Any]:
     """What a change to an entry goes on from: its design, or for a sound without one a design that plays it."""
     entry, made, clip = library.get(store, ident), of_asset(store, ident), {"audioId": ident}
     if made is not None:
-        return {**made, "category": entry["category"]}
+        # The number of a take is no part of what the sound is called, a name given later is.
+        return {**made, "category": entry["category"], "title": made["title"] if made.get("entry") == entry["name"] else entry["name"]}
     samples = material.opened(store, clip)
-    seconds, low, high = min(len(samples) / RATE, LONGEST), FORMAT["loudness"]["min"], FORMAT["loudness"]["max"]
+    taken, low, high = min(len(samples) / RATE, LONGEST), FORMAT["loudness"]["min"], FORMAT["loudness"]["max"]
+    seconds = max(taken, FORMAT["seconds"]["min"])
     loudness = min(high, max(low, round(finish.loudness(samples, RATE, entry["loop"]), 1)))
-    layer = {"name": entry["name"].strip()[:40].strip(), "gain": 0, "width": 1, "source": {"type": "clip", "clip": "current", "from": 0, "to": seconds}}
+    layer = {"name": entry["name"].strip()[:40].strip(), "gain": 0, "width": 1, "source": {"type": "clip", "clip": "current", "from": 0, "to": taken}}
     return {"prompt": entry["prompt"], "title": entry["name"], "category": entry["category"], "clips": {"current": clip}, "seed": 0, "take": 0,
             "design": {"seconds": seconds, "loop": entry["loop"], "loudness": loudness, "layers": [layer]}}

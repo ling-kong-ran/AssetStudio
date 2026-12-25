@@ -52,6 +52,7 @@
 .dr .is-changed > .k::before { content: ""; position: absolute; left: -8px; top: 12px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
 .dr .is-refused > .v > .nf, .dr .is-refused > .v > .input, .dr .is-refused > .v .select { box-shadow: 0 0 0 1px var(--danger) inset; }
 .dr .ff-said { grid-column: 1 / -1; margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--danger); overflow-wrap: anywhere; }
+.dr .ff-lacks { margin: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); overflow-wrap: anywhere; }
 
 /* adding */
 .dr .ff-more { align-self: flex-start; margin-top: var(--sp-2); }

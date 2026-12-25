@@ -16,18 +16,20 @@ test("a node is known by its name in the file, which three.js shortens", () => {
   assert.equal(fileNodeName(plain), "Lid");
 });
 
+let started = 0;
+class FakeAudioContext {
+  state = "running";
+  currentTime = 0;
+  destination = {};
+  async resume() {}
+  async decodeAudioData() { return { duration: 1 }; }
+  createBufferSource() { return { connect() {}, start() { started++; }, stop() {}, disconnect() {}, onended: null, buffer: null }; }
+  createGain() { return { gain: { value: 1 }, connect() {} }; }
+}
+
 test("a sound that cannot be loaded is an error wherever it is asked for", async () => {
   const origWindow = globalThis.window;
   const origFetch = globalThis.fetch;
-  class FakeAudioContext {
-    state = "running";
-    currentTime = 0;
-    destination = {};
-    async resume() {}
-    async decodeAudioData() { return { duration: 1 }; }
-    createBufferSource() { return { connect() {}, start() {}, stop() {}, disconnect() {}, onended: null, buffer: null }; }
-    createGain() { return { gain: { value: 1 }, connect() {} }; }
-  }
   globalThis.window = { AudioContext: FakeAudioContext };
   globalThis.fetch = async () => new Response("missing", { status: 404 });
   try {
@@ -47,5 +49,29 @@ test("a sound that cannot be loaded is an error wherever it is asked for", async
   } finally {
     globalThis.window = origWindow;
     globalThis.fetch = origFetch;
+  }
+});
+
+test("a sound that arrives after the play was stopped stays silent, and the installed app plays sounds without a server", async () => {
+  const origWindow = globalThis.window, asked = [];
+  let answer;
+  // The installed app: its page is a file, everything goes through its own bridge.
+  const request = (r) => new Promise((done) => { asked.push(r.route); answer = () => done({ status: 200, type: "audio/wav", body: new Uint8Array(8) }); });
+  globalThis.window = { AudioContext: FakeAudioContext, assetStudio: { request } };
+  started = 0;
+  const settled = () => new Promise((r) => setTimeout(r, 5));
+  const clip = (n) => [{ id: "c", audioId: "a", name: "wind", url: `/__studio/api/production/sfx/file/a${n}`, startFrame: 0, durationSec: 1, volume: 1, muted: false }];
+  try {
+    for (const [n, stops, plays] of [[1, false, 1], [2, true, 1]]) {
+      sceneAudioEngine.scheduleFromFrame(0, 30, clip(n));
+      await settled();
+      if (stops) sceneAudioEngine.stopTimeline();
+      answer();
+      await settled();
+      assert.equal(started, plays);
+    }
+    assert.deepEqual(asked, ["/production/sfx/file/a1", "/production/sfx/file/a2"]);
+  } finally {
+    globalThis.window = origWindow;
   }
 });

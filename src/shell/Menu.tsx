@@ -59,17 +59,18 @@ export function MenuButton({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.stopPropagation(); // it closes the menu, and does nothing to what lies below it
         setOpen(false);
         trigger.current?.focus();
       }
     };
     const close = () => setOpen(false);
     window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", close);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", close);
     };
   }, [open]);

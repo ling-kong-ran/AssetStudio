@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from motion_designs import design, from_clip
 
-from core_daemon import motion_engine, motion_library, motion_mocap, production, vfx_model
+from core_daemon import motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production, vfx_model
 from core_daemon.motion_design import make
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, STANDARD, Motion, read_clip, write_clip
@@ -231,6 +231,31 @@ def test_a_recorded_motion_is_the_clip_its_change_starts_from(runtime, store, mo
     run, _ = drive(runtime, "motion.edit", {"prompt": "more", "context": {"assetId": record["id"]}})
     assert make.of_asset(store, delivered(store, run)["id"])["clips"] == {"current": {"assetId": given["id"]}}
     assert model.task(2)["change"] == "more" and "about" not in model.task(2)
+
+
+@pytest.mark.parametrize("made", [True, False], ids=["designed", "recorded"])
+def test_poses_set_by_hand_lie_on_the_new_design(runtime, store, model, made):
+    if made:
+        model.answers = [leaning()]
+        start = delivered(store, drive(runtime, "motion.make", {"prompt": "stand and lean"})[0])["id"]
+    else:
+        start = store.import_bytes(motion_library.load_preset_glb_bytes("punch_jab"), "jab.glb", source="motion", skeleton_standard=STANDARD)["id"]
+    keyed = motion_layer.commit(store, motion_doc.MotionDocumentModel(assetId=start, overrides=[
+        {"frame": 4, "bone": "left_upper_arm", "rotation": [0.6, 0, 0, 0.8]}, {"frame": 20, "bone": "head", "rotation": [0, 0.6, 0, 0.8]}]))["id"]
+    changed = from_clip("casual_idle_breath", 0.5, chest=[{"t": 0, "turn": [25, 0, 0]}])
+    model.answers, model.questions = [changed], []
+    run, asked = drive(runtime, "motion.edit", {"prompt": "bend over, and shorter", "context": {"assetId": keyed}}, mode="key")
+    # The model is told what it sees that is not in its design, and starts from the motion without it.
+    task = model.task(0)
+    assert "left_upper_arm at 0.13 s" in task["about"] and "head at 0.67 s" in task["about"]
+    assert task["currentDesign"] == leaning() if made else state_of(runtime, run)["sources"] == {"current": {"assetId": start}}
+    # The person hears before agreeing which key has no place any more, and it is said in the result.
+    left = [note for note in asked[-1]["data"]["notes"] if "20" in note]
+    assert len(left) == 1 and "4" not in left[0].replace("第 20 帧", "") and left[0] in run["output"]["digest"]["notices"]
+    record = delivered(store, run)
+    doc = motion_layer.document(store, record["id"], 0)
+    assert [(key.bone, key.frame) for key in doc.overrides] == [("left_upper_arm", 4)] and make.of_asset(store, record["id"])["design"] == changed
+    assert np.allclose(doc.overrides[0].rotation, [0.6, 0, 0, 0.8], atol=1e-4) and len(motion_layer.document(store, keyed, 0).overrides) == 2
 
 
 @pytest.mark.parametrize("filmed", (False, True))

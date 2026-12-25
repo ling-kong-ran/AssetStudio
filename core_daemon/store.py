@@ -349,9 +349,17 @@ def _parse_origin_versions(raw: str | None) -> dict[str, str]:
     return {str(k): str(v) for k, v in parsed.items() if k and v}
 
 
+# What `assets.workflow_only` says of an asset that is kept but not listed: 1 an intermediate of a workflow, this one a
+# version that a newer one took the place of.
+REPLACED = 2
+
+
 def _format_asset_row(row) -> dict:
     d = dict(row)
-    if d.pop("workflow_only", 0):
+    unlisted = d.pop("workflow_only", 0)
+    if unlisted == REPLACED:
+        d["replaced"] = True
+    elif unlisted:
         d["workflowIntermediate"] = True
     d["category"] = d.get("category") or ""
     d["tags"] = _parse_tags(d.get("tags"))
@@ -439,7 +447,7 @@ class Store:
             db.execute("UPDATE assets SET workflow_only=1 WHERE id=?", (ident,))
         elif not draft and not was_new:
             db.execute("UPDATE assets SET workflow_only=0,name=?,source=?,category=?,tags=? "
-                       "WHERE id=? AND workflow_only=1", (filename, source, cat, tag_json, ident))
+                       "WHERE id=? AND workflow_only<>0", (filename, source, cat, tag_json, ident))
 
     def _ensure_library_meta(self) -> None:
         meta_path = self.root / "library.json"
@@ -836,18 +844,54 @@ class Store:
                 ORDER BY created DESC LIMIT 1) AS revisionId FROM assets WHERE id=?""", (ident,)).fetchone())
             return updated
 
+    def set_aside(self, ident: str) -> None:
+        """Takes a version that a newer one replaces out of the list. It stays in the history of that one."""
+        self.asset(ident)
+        with self.write() as db:
+            db.execute("UPDATE assets SET workflow_only=? WHERE id=?", (REPLACED, ident))
+
+    def bring_back(self, ident: str) -> None:
+        self.asset(ident)
+        with self.write() as db:
+            db.execute("UPDATE assets SET workflow_only=0 WHERE id=? AND workflow_only=?", (ident, REPLACED))
+
+    @staticmethod
+    def _replaced_with(db, ident: str, gone: set[str]) -> list[str]:
+        """The replaced versions of `ident`, unless an asset that stays was made from them too."""
+        def line(start: str, step: str) -> set[str]:
+            return {row["asset"] for row in db.execute(f"""
+              WITH RECURSIVE line(id) AS (SELECT id FROM revisions WHERE asset=? UNION {step})
+              SELECT DISTINCT r.asset FROM revisions r JOIN line ON r.id=line.id""", (start,))} - {start}
+
+        up = "SELECT r.parent FROM revisions r JOIN line ON r.id=line.id WHERE r.parent IS NOT NULL"
+        down = "SELECT r.id FROM revisions r JOIN line ON r.parent=line.id"
+        state = {row["id"]: row["workflow_only"] for row in db.execute("SELECT id, workflow_only FROM assets")}
+        return [found for found in sorted(line(ident, up) | line(ident, down)) if state.get(found) == REPLACED
+                and not any(state.get(later, REPLACED) != REPLACED for later in line(found, down) - gone)]
+
     def delete_assets(self, idents: list[str]) -> dict:
+        """Deletes assets with the replaced versions only they were made from. A motion that the keys of another one lie on is
+        only taken out of the list, and deleted with that one."""
+        from . import motion_doc
+
         cleaned = [str(i).strip() for i in idents if str(i).strip()]
         if not cleaned:
             raise Problem(422, tr("请至少选择一个要删除的资产"))
         deleted: list[str] = []
         skipped: list[str] = []
         reclaim_shas: list[str] = []
+        bases = motion_doc.bases(self)
         with self.write() as db:
-            for ident in dict.fromkeys(cleaned):
+            asked = set(cleaned)
+            older = [found for ident in asked for found in self._replaced_with(db, ident, asked)]
+            for ident in dict.fromkeys([*cleaned, *older]):
                 row = db.execute("SELECT id, sha256 FROM assets WHERE id=?", (ident,)).fetchone()
                 if not row:
                     skipped.append(ident)
+                    continue
+                if any(db.execute("SELECT 1 FROM assets WHERE id=?", (other,)).fetchone() for other in bases.get(ident, set()) - asked - set(older)):
+                    db.execute("UPDATE assets SET workflow_only=? WHERE id=?", (REPLACED, ident))
+                    deleted.append(ident)
                     continue
                 sha = row["sha256"]
                 db.execute("DELETE FROM assets WHERE id=?", (ident,))
@@ -894,16 +938,22 @@ class Store:
         return res
 
     def history(self, ident):
+        """The versions an asset was made from, and the replaced ones made from those; `replaced` marks what the list hides."""
         self.asset(ident)
         with closing(self.connect()) as db:
             rows = db.execute("""
               WITH RECURSIVE lineage(id) AS (
-                SELECT id FROM revisions WHERE asset=?
+                SELECT id FROM revisions WHERE asset=:own
                 UNION SELECT revisions.parent FROM revisions JOIN lineage ON revisions.id=lineage.id
-                WHERE revisions.parent IS NOT NULL)
-              SELECT rev.* FROM revisions AS rev JOIN lineage ON rev.id=lineage.id ORDER BY created DESC
-            """, (ident,))
-            return [{**dict(r), "operation": json.loads(r["operation"])} for r in rows]
+                WHERE revisions.parent IS NOT NULL
+                UNION SELECT later.id FROM revisions AS later JOIN lineage ON later.parent=lineage.id
+                JOIN revisions AS made_from ON made_from.id=lineage.id
+                JOIN assets AS a ON a.id=made_from.asset JOIN assets AS b ON b.id=later.asset
+                WHERE b.workflow_only=:replaced AND (a.workflow_only=:replaced OR a.id=:own))
+              SELECT rev.*, assets.workflow_only=:replaced AS replaced FROM revisions AS rev JOIN lineage ON rev.id=lineage.id
+              LEFT JOIN assets ON assets.id=rev.asset ORDER BY created DESC
+            """, {"own": ident, "replaced": REPLACED})
+            return [{**dict(r), "operation": json.loads(r["operation"]), "replaced": bool(r["replaced"])} for r in rows]
 
     def versions(self, ident: str) -> tuple[set[str], set[str]]:
         """Assets made from one another by editing or processing: (those `ident` was made from or that were made from it, the

@@ -128,6 +128,50 @@ test("镜头轨：切开、改取景、拖动边界、用自由视图定机位�
   expect(errors).toEqual([]);
 });
 
+test("起伏的地面：站到地面就是站在坡上，镜头检查说的也是同一个高度", async ({ page }) => {
+  test.setTimeout(400_000);
+  const grey = { color: "#9b9ea2", rough: 0.85, metal: 0 };
+  const set = {
+    sky: { type: "colors", top: "#d3d7dc", horizon: "#c2c7cd", ground: "#8b8e92", strength: 250 }, lights: [], finish: { exposure: 8.5 },
+    ground: { material: grey, size: 60, relief: { flat: 0, height: 2, scale: 6, sharp: 0.3, seed: 5 } },
+  };
+  const sunk = async (y: (height: number) => boolean) => {
+    const answer = await page.waitForResponse((r) => r.url().includes("/production/scene/shots/bake") && r.ok() && y(r.request().postDataJSON().scene.actors[0].y), { timeout: SLOW * 2 });
+    return ((await answer.json()) as CameraTrack).findings.filter(({ code }) => code === "SUNK").map(({ what }) => what);
+  };
+  const before = sunk((y) => y === 0), after = sunk((y) => y > 0);
+  await openDirector(page, [{ type: "scene.update", patch: { set } } as WorkspaceCommand]);
+  const [said] = await before;
+  await page.locator(".outline .row", { hasText: "人偶" }).click();
+  // The button works as soon as the hills are on the stage.
+  await expect(async () => {
+    await page.getByRole("button", { name: "站到地面" }).click();
+    expect((await scene(page)).actors[0].y).toBeGreaterThan(0.1);
+  }).toPass({ timeout: SLOW });
+  const { y } = (await scene(page)).actors[0];
+  expect(Math.abs(Number(/改成 (-?[\d.]+)/.exec(said)![1]) - y)).toBeLessThan(0.15);
+  expect(await after).toEqual([]);
+});
+
+test("界面缺的图片补上以后，导演台不再说它缺", async ({ page }) => {
+  test.setTimeout(400_000);
+  const gone = "0123456789abcdef.png", headers = { "X-Studio-Client": "workspace" };
+  const ask = async (way: "post" | "put", path: string, data: unknown) => {
+    const answer = await page.request[way](`/__studio/api/ui${path}`, { headers, data });
+    expect(answer.ok(), await answer.text()).toBe(true);
+    return (await answer.json()).document;
+  };
+  const empty = await ask("post", "/projects", { name: "缺图", width: 320, height: 180 });
+  const [board] = empty.artboards, projectId = empty.projectId;
+  const whole = await ask("put", "/document", { projectId, document: { ...empty, artboards: [{ ...board, root: { ...board.root, children: [{ id: "face", type: "image", width: 64, height: 64, fit: "cover", asset: gone }] } }] } });
+  await openDirector(page, [{ type: "scene.update", patch: { ui: [{ id: "menu", projectId, artboardId: board.id, from: 0, to: 60, order: 0 }] } } as WorkspaceCommand]);
+  const said = page.locator(".dir-stage").getByText(gone);
+  await expect(said).toBeVisible({ timeout: SLOW * 2 });
+  await ask("put", "/document", { projectId, document: { ...whole, artboards: empty.artboards } });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-ui-changed")));
+  await expect(said).toHaveCount(0);
+});
+
 test("保存更新同一个场景，另存为才多出一个", async ({ page }) => {
   test.setTimeout(400_000);
   await openDirector(page);

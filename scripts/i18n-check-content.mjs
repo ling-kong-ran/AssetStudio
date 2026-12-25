@@ -65,7 +65,7 @@ function harvestDaemon() {
   const pythons = [process.env.ASSET_STUDIO_PYTHON, path.join(ROOT, ".venv", "bin", "python"), path.join(ROOT, ".venv", "Scripts", "python.exe"), "python3", "python"];
   for (const py of pythons.filter(Boolean)) {
     if (path.isAbsolute(py) && !fs.existsSync(py)) continue;
-    const res = spawnSync(py, [path.join(ROOT, "scripts", "i18n_content_harvest.py")], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+    const res = spawnSync(py, [path.join(ROOT, "scripts", "i18n_content_harvest.py")], { cwd: ROOT, env: { ...process.env, PYTHONUTF8: "1" }, encoding: "utf8", maxBuffer: 64 << 20 });
     if (res.error) continue;
     if (res.status !== 0) {
       const missingModule = /ModuleNotFoundError/.test(res.stderr || "") ? "\n(this Python lacks the daemon's packages: use .venv or set ASSET_STUDIO_PYTHON)" : "";
@@ -274,7 +274,7 @@ function checkPack() {
   const pythons = [process.env.ASSET_STUDIO_PYTHON, path.join(ROOT, ".venv", "bin", "python"), path.join(ROOT, ".venv", "Scripts", "python.exe"), "python3", "python"];
   for (const py of pythons.filter(Boolean)) {
     if (path.isAbsolute(py) && !fs.existsSync(py)) continue;
-    const res = spawnSync(py, [path.join(dir, "..", "scripts", "seed_cloud_assets.py"), "--source", dir, "--dry-run"], { cwd: ROOT, env: { ...process.env, ASSET_STUDIO_CLIENT_DIR: ROOT }, encoding: "utf8", maxBuffer: 64 << 20 });
+    const res = spawnSync(py, [path.join(dir, "..", "scripts", "seed_cloud_assets.py"), "--source", dir, "--dry-run"], { cwd: ROOT, env: { ...process.env, ASSET_STUDIO_CLIENT_DIR: ROOT, PYTHONUTF8: "1" }, encoding: "utf8", maxBuffer: 64 << 20 });
     if (res.error) continue;
     if (res.status !== 0) errors.push(`content pack check (seed_cloud_assets.py --dry-run) failed: ${(res.stderr || res.stdout || "").trim().split("\n").slice(-3).join(" ")}`);
     break;

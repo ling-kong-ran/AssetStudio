@@ -142,6 +142,26 @@ class MotionBoneMapRequest(RequestBody):
     chains: Optional[list[list[str]]] = None
 
 
+class MotionKeysRequest(RequestBody):
+    clip: motion_doc.ClipRef
+    body: motion_doc.StageBody
+    clipIndex: int = Field(default=0, ge=0)
+    fps: float = Field(default=30.0, gt=0)
+    keys: list[motion_doc.PoseKeyOverride] = Field(default_factory=list)
+
+
+class MotionBuiltinKeysRequest(RequestBody):
+    clip: motion_doc.ClipRef
+    overrides: list[motion_doc.PoseKeyOverride]
+    rootMotionMode: Literal["in_place", "root_motion"] = "in_place"
+    autoPhysics: bool = False
+    physicsBlend: float = Field(default=0.65, ge=0, le=1)
+
+
+class MotionRestoreRequest(RequestBody):
+    inPlaceOf: str
+
+
 class AutoRigProposeRequest(RequestBody):
     front: str
 
@@ -412,7 +432,7 @@ def _replace_source_if_requested(store: Any, old_id: str, new_record: Mapping[st
         return
     new_id = str(new_record.get("id") or "")
     if new_id and new_id != old_id:
-        store.delete_asset(old_id)
+        store.set_aside(old_id)
 
 
 def _write_glb_result(result: Any, output_path: Path, error_prefix: str) -> Path:
@@ -990,61 +1010,6 @@ async def create_motion_video_job(
     return _submit_or_http(manager, "motion_video", _run)
 
 
-@router.post("/production/motion/edit/{id}")
-async def create_motion_edit_job(id: str, body: MotionEditRequest, request: Request) -> dict[str, str]:
-    store = _get_store(request)
-    manager = _get_manager(request)
-    asset_id = _validate_asset_id(id, tr("动作资产"))
-    _check_existing_asset(store, asset_id, tr("动作资产"))
-    params = _build_motion_edit_params(body)
-
-    def _run() -> dict[str, Any]:
-        try:
-            from core_daemon import motion_edit
-        except Exception as exc:
-            raise ProductionError(tr("动作编辑模块不可用"), str(exc)) from exc
-
-        tmp_dir = _make_stage_tempdir(store, "prod_motion_edit_")
-        try:
-            src_meta = store.asset(asset_id)
-            with _open_existing_asset(store, asset_id, tr("动作资产")) as source_path:
-                input_sha256 = _sha256_file(source_path)
-                try:
-                    glb_bytes = motion_edit.edit_motion(
-                        source_path, dict(params), clip_index=body.clipIndex, store=store, asset_id=asset_id
-                    )
-                except Problem:
-                    raise
-                except Exception as exc:
-                    raise ProductionError(tr("动作编辑处理失败，请检查骨骼与帧参数"), str(exc)) from exc
-            output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "edited_motion.glb", tr("动作编辑"))
-            out_name = sanitize_name(f"{Path(src_meta['name']).stem}_edit", "edited_motion", max_len=60)
-            operation = {
-                "kind": "motion_edit",
-                "clipIndex": body.clipIndex,
-                "parentId": asset_id,
-                "inputSha256": input_sha256,
-                "params": params,
-                **motion_doc.inherited_loop(store, asset_id),
-            }
-            rec = _import_asset(
-                store,
-                output_glb_path,
-                source="motion",
-                parent_id=asset_id,
-                category=motion_asset_category(output_glb_path), operation=operation,
-                name=out_name,
-                skeleton_standard=src_meta.get("skeletonStandard"),
-                motion_category=src_meta.get("motionCategory"),
-            )
-            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
-            return rec
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _submit_or_http(manager, "motion_edit", _run)
-
-
 @router.get("/production/motion/analyze/{motionId}")
 async def analyze_motion_endpoint(motionId: str, request: Request, clipIndex: int = Query(0, ge=0)) -> dict:
     from . import motion_edit
@@ -1064,78 +1029,74 @@ async def analyze_motion_endpoint(motionId: str, request: Request, clipIndex: in
 
 @router.get("/production/motion/doc/{motionId}")
 async def read_motion_document(motionId: str, request: Request, clipIndex: int = Query(0, ge=0)) -> motion_doc.MotionDocumentModel:
-    from . import motion_edit
+    from . import motion_layer
 
     store = _get_store(request)
     _check_existing_asset(store, motionId, tr("动作资产"))
-    saved = await run_in_threadpool(motion_doc.load_doc, store, motionId, clipIndex)
-    if saved is not None:
-        return saved
-
-    def _default_doc() -> motion_doc.MotionDocumentModel:
-        with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            return motion_edit.default_motion_document(path, motionId, clipIndex, store=store)
-
     try:
-        return await run_in_threadpool(_default_doc)
+        return await run_in_threadpool(motion_layer.document, store, motionId, clipIndex)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/production/motion/doc/{motionId}/commit")
 async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentModel, request: Request) -> dict[str, str]:
-    from . import motion_edit
+    """Bakes the document into a new version. Its keys stay editable on the clip they lie on."""
+    from . import motion_layer
 
     store = _get_store(request)
     _check_existing_asset(store, motionId, tr("动作资产"))
     if body.assetId != motionId:
         raise HTTPException(status_code=422, detail="Document assetId must match the motion ID")
+    return _submit_or_http(_get_manager(request), "motion_document_commit", lambda: motion_layer.commit(store, body))
 
-    def save_revision() -> int:
-        with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            if body.autoPhysics and "contacts" not in body.model_fields_set:
-                body.contacts = motion_edit.default_motion_document(path, motionId, body.clipIndex, body.fps, store=store).contacts
-            else:
-                motion_edit._select_animation(motion_edit._load_glb(path).gltf, body.clipIndex)
-        return motion_doc.save_doc(store, body)
 
+@router.post("/production/motion/keys")
+async def motion_keys_on_body(body: MotionKeysRequest, request: Request) -> dict[str, Any]:
+    """The keys of a clip on the body on the stage, and which joints can have one there: those the clip and the body both have.
+    A key whose joint the body lacks comes back as null."""
+    from . import motion_layer
+
+    store = _get_store(request)
+    if body.clip.assetId:
+        _check_existing_asset(store, body.clip.assetId, tr("动作资产"))
+    if body.body.modelId:
+        _check_existing_asset(store, body.body.modelId, tr("目标模型资产"))
     try:
-        revision = await run_in_threadpool(save_revision)
+        return await run_in_threadpool(motion_layer.on_body, store, body.clip, body.body, body.clipIndex, body.fps, body.keys)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    def compile_revision() -> dict[str, Any]:
-        with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            data = motion_edit.apply_motion_document(path, body.model_dump(), store=store, asset_id=motionId)
-        source = store.asset(motionId)
-        base_stem = _clean_motion_base_stem(source.get("name"), "motion")
-        out_name = f"{base_stem}.glb" if body.replaceSource else f"{base_stem}_edited.glb"
-        compiled = store.import_bytes(
-            data,
-            out_name,
-            source="motion",
-            parent_id=motionId,
-            category=source.get("category"),
-            tags=source.get("tags") or None,
-            operation={
-                "kind": "motion_document_commit",
-                "parentId": motionId,
-                "clipIndex": body.clipIndex,
-                "revision": revision,
-                "replaceSource": bool(body.replaceSource),
-                **motion_doc.inherited_loop(store, motionId),
-            },
-            skeleton_standard=source.get("skeletonStandard"),
-            motion_category=source.get("motionCategory"),
-        )
-        motion_doc.copy_rig_profile(store, motionId, compiled["id"])
-        if body.replaceSource and compiled.get("id") and compiled["id"] != motionId:
-            migrated = body.model_copy(update={"assetId": compiled["id"], "replaceSource": False})
-            motion_doc.save_doc(store, migrated)
-            _replace_source_if_requested(store, motionId, compiled, True)
-        return compiled
 
-    return _submit_or_http(_get_manager(request), "motion_document_commit", compile_revision)
+@router.post("/production/motion/keys/commit")
+async def commit_builtin_motion_keys(body: MotionBuiltinKeysRequest, request: Request) -> dict[str, str]:
+    """A copy of a built-in motion with keys, for the library. Refused here while the account may not use the motion."""
+    from . import motion_layer
+    from .presets import store as preset_store
+
+    store = _get_store(request)
+    if body.clip.assetId:
+        raise HTTPException(status_code=422, detail="A motion of the library is saved through /production/motion/doc/{motionId}/commit")
+    if body.clip.presetId:
+        await run_in_threadpool(preset_store.check, f"motion.{body.clip.presetId}")
+    given = body.model_dump(exclude={"clip"}, exclude_unset=True)
+    return _submit_or_http(_get_manager(request), "motion_document_commit", lambda: motion_layer.commit_builtin(store, body.clip, given))
+
+
+@router.post("/production/motion/versions/{motionId}/restore")
+async def restore_motion_version(motionId: str, body: MotionRestoreRequest, request: Request) -> dict[str, Any]:
+    """Puts a replaced version back in the place of the one that replaced it, which stays in the history."""
+    store = _get_store(request)
+    _check_existing_asset(store, motionId, tr("动作资产"))
+
+    def _restore() -> dict[str, Any]:
+        if not any(row["asset"] == motionId and row["replaced"] for row in store.history(body.inPlaceOf)):
+            raise Problem(409, tr("这个版本不在当前动作被替换的版本里"), code="NOT_A_REPLACED_VERSION")
+        store.bring_back(motionId)
+        store.set_aside(body.inPlaceOf)
+        return {"asset": store.asset(motionId)}
+
+    return await run_in_threadpool(_restore)
 
 
 @router.get("/production/motion/mannequins/{gender}/rig-map")
@@ -1254,8 +1215,10 @@ async def preview_motion_on_mannequin(
     armSpace: float = Query(default=0.0, ge=-0.5, le=1.0),
     posture: float = Query(default=0.0, ge=-0.5, le=0.5),
     rootMotionMode: Optional[Literal["in_place", "root_motion"]] = Query(default=None),
+    withoutKeys: bool = Query(default=False),
 ) -> Response:
-    """Retarget a motion clip onto an explicitly chosen mannequin (`female`/`male`) or rigged model."""
+    """Retarget a motion clip onto an explicitly chosen mannequin (`female`/`male`) or rigged model. `withoutKeys` gives the
+    motion the saved pose keys lie on, for a stage that lays them on itself."""
     from core_daemon import motion_edit
 
     store = _get_store(request)
@@ -1281,6 +1244,8 @@ async def preview_motion_on_mannequin(
     else:
         motion_meta = _check_existing_asset(store, motionId, tr("动作资产"))
         motion_protected = bool(motion_meta.get("protected"))
+    kept = None if motionId == "sample-walk-cycle" else await run_in_threadpool(motion_doc.kept, store, motionId)
+    bytes_id = kept.baseAssetId if withoutKeys and kept else motionId
     has_slider_style = (
         abs(float(speed) - 1.0) > 0.01
         or abs(float(amplitude) - 1.0) > 0.01
@@ -1305,13 +1270,16 @@ async def preview_motion_on_mannequin(
                 find_demo_walk_glb()
                 if is_demo
                 else (
-                    motion_edit.GlbBytes(store.read_asset_bytes(motionId, purpose="internal"), motionId)
+                    motion_edit.GlbBytes(store.read_asset_bytes(bytes_id, purpose="internal"), bytes_id)
                     if motion_protected
-                    else stack.enter_context(_open_existing_asset(store, motionId, tr("动作资产")))
+                    else stack.enter_context(_open_existing_asset(store, bytes_id, tr("动作资产")))
                 )
             )
             rm_sig = f"_{rootMotionMode}" if rootMotionMode is not None else ""
-            pose_sig = f"{eff_left_pose or 'none'}_{eff_right_pose or 'none'}_{'ac1' if antiClip else 'ac0'}{rm_sig}"
+            own_map = {} if is_demo else {"profile": motion_doc.load_rig_profile(store, motionId) or {}, "std": motion_meta.get("skeletonStandard") or ""}
+            own_sig = hashlib.sha256(json.dumps(own_map, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:8]
+            pose_sig = (f"{eff_left_pose or 'none'}_{eff_right_pose or 'none'}_{'ac1' if antiClip else 'ac0'}{rm_sig}_{own_sig}"
+                        f"{'_keys' if kept and bytes_id == motionId else ''}")
 
             m_hash = (_sha256_file(motion_path) if isinstance(motion_path, Path) else hashlib.sha256(motion_path).hexdigest())[:16]
             cache_dir = Path(store.root) / "production" / "mannequin_cache"
@@ -1875,15 +1843,16 @@ async def delete_scene_endpoint(scene_id: str, request: Request) -> dict[str, An
 # ---------------------------------------------------------------------------
 @lru_cache(maxsize=24)
 def _preset_on_mannequin(
-    raw: bytes, preset_id: str, mannequin_path: Path, left: Optional[str], right: Optional[str], anti_clip: bool,
-    skeleton_standard: Optional[str],
+    raw: bytes, preset_id: str, mannequin_path: Path, hands: tuple[Optional[str], Optional[str]], left: Optional[str], right: Optional[str],
+    anti_clip: bool, skeleton_standard: Optional[str],
 ) -> bytes:
     """Kept in memory only, for going back and forth between presets. The caller has fetched `raw` first, so a preset
-    the account may no longer preview is refused before this is reached."""
-    from core_daemon import motion_edit
+    the account may no longer preview is refused before this is reached. `hands` are the preset's own hand poses, which are set
+    as in its copy in the library; `left` and `right` those chosen on the stage."""
+    from core_daemon import motion_edit, motion_library
 
     return motion_edit.retarget_motion(
-        motion_edit.GlbBytes(raw, preset_id),
+        motion_edit.GlbBytes(motion_library.with_hands(motion_edit.GlbBytes(raw, preset_id), *hands, skeleton_standard), preset_id),
         mannequin_path,
         align_rest_pose=True,
         ground_feet=True,
@@ -1905,7 +1874,7 @@ async def preview_motion_preset_endpoint(
     antiClip: bool = Query(default=True),
 ) -> Response:
     """Retarget a cloud motion preset onto the explicitly selected mannequin in memory for 3D viewport preview."""
-    from core_daemon import motion_edit
+    from core_daemon import motion_edit, motion_library
     from core_daemon.presets import library, store as preset_store
 
     mannequin_path = find_mannequin_glb(mannequin)
@@ -1914,19 +1883,11 @@ async def preview_motion_preset_endpoint(
 
     def _build() -> bytes:
         raw = preset_store.open_preview(f"motion.{preset_id}")
-        meta = library.find(f"motion.{preset_id}") or {}
-        defaults = meta.get("defaultHandPoses")
-        l_pose = (
-            explicit_l
-            if leftHandPose is not None
-            else (motion_edit.validate_hand_pose(defaults[0], "defaultHandPoses[0]") if isinstance(defaults, (list, tuple)) and len(defaults) == 2 else None)
-        )
-        r_pose = (
-            explicit_r
-            if rightHandPose is not None
-            else (motion_edit.validate_hand_pose(defaults[1], "defaultHandPoses[1]") if isinstance(defaults, (list, tuple)) and len(defaults) == 2 else None)
-        )
-        return _preset_on_mannequin(raw, preset_id, mannequin_path, l_pose, r_pose, bool(antiClip), meta.get("skeletonStandard"))
+        meta = library.find(f"motion.{preset_id}")
+        if meta is None:
+            raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=preset_id), code="PRESET_NOT_FOUND")
+        return _preset_on_mannequin(raw, preset_id, mannequin_path, motion_library.default_hands(meta), explicit_l, explicit_r, bool(antiClip),
+                                    meta.get("skeletonStandard"))
 
     glb_bytes = await run_in_threadpool(_build)
     return Response(content=glb_bytes, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})

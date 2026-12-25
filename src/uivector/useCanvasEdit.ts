@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { placeIn, shifted, type Rect } from "./edits";
+import { carried, placeIn, shifted, type Rect } from "./edits";
 import type { UiArtboard, UiDocument, UiNode, UiOperation } from "./model";
 import { homeOf, meant, pathTo, type Places, type Subject } from "./places";
 import { findNode, parentOf } from "./tree";
@@ -192,8 +192,8 @@ export function useCanvasEdit(work: Work) {
             if (to.index !== from) now.current.onItems(list, order, to.index);
             return;
           }
-          const target = subjectOf(board, to.parent)!.own!, own = subjects.map((one) => one.own!);
-          now.current.onOperations(moved(subjects[0], own, target, to.index, to.at));
+          const into = subjectOf(board, to.parent)!;
+          now.current.onOperations([...carried(subjects, into, rect), ...moved(subjects[0], subjects.map((one) => one.own!), into.own!, to.index, to.at)]);
         },
         back: () => {},
       };
@@ -234,7 +234,7 @@ export function useCanvasEdit(work: Work) {
 export function moved(one: Subject, own: string[], parent: string, index: number, at?: [number, number]): UiOperation[] {
   const home = one.home, box = findNode(home.root, parent)!, next = (box.children ?? []).filter((child) => !own.includes(child.id))[index]?.id;
   let order = (box.children ?? []).map((child) => child.id);
-  return own.flatMap((id, i) => {
+  const moves = own.flatMap((id, i) => {
     order = order.filter((other) => other !== id);
     const to = next ? order.indexOf(next) : order.length;
     order.splice(to, 0, id);
@@ -245,6 +245,7 @@ export function moved(one: Subject, own: string[], parent: string, index: number
       ...(at ? [{ on: "node", op: "set", ...homeOf(home), id, fields: { place: { dx: at[0] + i * 24, dy: at[1] + i * 24 } } }] : []),
     ];
   });
+  return box.layout ? moves : [{ on: "node", op: "set", ...homeOf(home), id: parent, fields: { layout: "column" } }, ...moves];
 }
 
 /** Moves with the arrow keys: some px where children lie freely, one place where they follow each other. */

@@ -93,6 +93,7 @@ export function createSetLook(renderer: THREE.WebGLRenderer, quality: Quality): 
     setGrid(on) {
       grid.visible = on;
     },
+    ground: (ray) => set?.ground(ray) ?? null,
     draw({ camera, rect, lens, moving }: Sight) {
       rest();
       drawn = true;

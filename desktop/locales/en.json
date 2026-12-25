@@ -65,6 +65,7 @@
   "文件无法读取：{file}（{error}）": "This file cannot be read: {file} ({error})",
   "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "The file that stores where your library is has been damaged. Click \"Locate library…\" and choose the original folder. {error}",
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "The language settings file is damaged. The system language is used this time; you can choose again in Settings. File: {file}",
+  "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "The asset service stopped, so no result came back for this request. Check whether it went through, then try again.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} is not a GLB model and was not added to the library",
   "{name} 没有下载完成": "The download of {name} did not finish"
 }

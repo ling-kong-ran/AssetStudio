@@ -1,10 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  Bone,
   Check,
   CopyPlus,
+  Diamond,
   Crosshair,
   Footprints,
   Hand,
+  Layers,
   Move,
   MousePointer2,
   Pause,
@@ -22,8 +25,11 @@ import {
 } from "lucide-react";
 import { openContextMenu } from "./ContextMenu";
 import type { GizmoTransformMode } from "./poseGizmo";
-import { formatFixed, formatNumber, formatPercent, useT } from "./i18n";
-import { Range, Seg } from "./motion/controls";
+import { formatFixed, formatNumber, formatPercent, t, useT } from "./i18n";
+import { jointLabel, laneOf, type Lane, posedWith } from "./jointSlots";
+import { Range, Seg, TYPED_IN } from "./motion/controls";
+import type { ClipSpan, PoseKey } from "./motion/poseKeys";
+import type { KeyRef } from "./motion/usePoseKeys";
 
 export interface ContactIntervalItem {
   effector: "left_foot" | "right_foot" | "left_hand" | "right_hand";
@@ -32,13 +38,20 @@ export interface ContactIntervalItem {
   locked: boolean;
 }
 
-export interface KeyedFrameEntry {
-  frame: number;
-  bone: string;
-  canonical: string;
-}
-
 const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5] as const;
+
+const LANES: Array<{ id: Lane; label: () => string; icon: typeof Hand }> = [
+  { id: "torso", label: () => t("躯干"), icon: PersonStanding },
+  { id: "arms", label: () => t("手臂"), icon: Hand },
+  { id: "legs", label: () => t("腿部"), icon: Footprints },
+  { id: "other", label: () => t("其他关节"), icon: Layers },
+];
+
+/** The keys of one row at one frame. */
+interface PickedKeys {
+  row: Lane | "joint";
+  frame: number;
+}
 
 export default function DopeSheet({
   currentTime,
@@ -66,11 +79,21 @@ export default function DopeSheet({
   physicsBlend,
   onPhysicsBlend,
   sourceKeyframes,
-  editedKeys,
-  onMoveKeyFrame,
-  onDeleteKeyFrame,
+  keys,
+  span,
+  joint,
+  canEdit,
+  canKey,
+  onKeyHere,
+  onMoveKeys,
+  onCopyKeys,
+  onDeleteKeys,
+  onReach,
+  range,
+  onRange,
   contacts,
-  selectedBoneLabel,
+  dirty,
+  savesCopy,
   canUndo,
   canRedo,
   onUndo,
@@ -105,11 +128,25 @@ export default function DopeSheet({
   physicsBlend: number;
   onPhysicsBlend: (v: number) => void;
   sourceKeyframes: number[];
-  editedKeys: KeyedFrameEntry[];
-  onMoveKeyFrame: (fromFrame: number, toFrame: number) => void;
-  onDeleteKeyFrame: (frame: number) => void;
+  keys: readonly PoseKey[];
+  span: ClipSpan;
+  /** Slot of the chosen joint. */
+  joint: string | null;
+  /** The keys can be changed now. */
+  canEdit: boolean;
+  canKey: boolean;
+  onKeyHere: () => void;
+  onMoveKeys: (keys: KeyRef[], frame: number) => void;
+  onCopyKeys: (keys: KeyRef[], frame: number) => void;
+  onDeleteKeys: (keys: KeyRef[]) => void;
+  onReach: (keys: KeyRef[], side: 0 | 1, frames: number) => void;
+  /** A span of time that is chosen, for a request; trimming has its own. */
+  range: [number, number] | null;
+  onRange: (range: [number, number] | null) => void;
   contacts: ContactIntervalItem[];
-  selectedBoneLabel: string | null;
+  dirty: boolean;
+  /** The motion on the stage is not in the library: saving puts a new one there. */
+  savesCopy: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -125,10 +162,12 @@ export default function DopeSheet({
     | { kind: "scrub" }
     | { kind: "trim-in" }
     | { kind: "trim-out" }
-    | { kind: "key"; originFrame: number; currentFrame: number }
+    | { kind: "range"; from: number; to: number }
+    | { kind: "key"; picked: PickedKeys; refs: KeyRef[]; to: number; copy: boolean }
+    | { kind: "reach"; side: 0 | 1; refs: PoseKey[]; to: number }
     | null
   >(null);
-  const [selectedKeyFrame, setSelectedKeyFrame] = useState<number | null>(null);
+  const [picked, setPicked] = useState<PickedKeys | null>(null);
   const [laneWidth, setLaneWidth] = useState(0);
   useLayoutEffect(() => {
     const el = trackRef.current;
@@ -158,8 +197,14 @@ export default function DopeSheet({
   function handleTrackPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const frame = frameFromClientX(e.clientX);
+    if (e.shiftKey) {
+      setDragMode({ kind: "range", from: frame, to: frame });
+      return;
+    }
+    setPicked(null);
     setDragMode({ kind: "scrub" });
-    onScrub(frameFromClientX(e.clientX) / fps);
+    onScrub(frame / fps);
   }
 
   function handleTrackPointerMove(e: React.PointerEvent<HTMLDivElement>) {
@@ -172,17 +217,37 @@ export default function DopeSheet({
     } else if (dragMode.kind === "trim-out") {
       onTrimRangeChange(safeTrimStart, Math.max(f, safeTrimStart + 2));
     } else if (dragMode.kind === "key") {
-      if (f !== dragMode.currentFrame) {
-        onMoveKeyFrame(dragMode.currentFrame, f);
-        setDragMode({ kind: "key", originFrame: dragMode.originFrame, currentFrame: f });
-        setSelectedKeyFrame(f);
-        onScrub(f / fps);
-      }
+      setDragMode({ ...dragMode, to: f, copy: e.altKey });
+      if (f !== dragMode.to) onScrub(f / fps);
+    } else if (f !== dragMode.to) {
+      setDragMode({ ...dragMode, to: f });
     }
   }
 
-  function handleTrackPointerUp() {
+  /** The list only changes when the pointer lets go: one step to undo, and no key is run over on the way. */
+  function handleTrackPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (dragMode?.kind === "key" && locked) {
+      setDragMode(null);
+      return;
+    }
+    if (dragMode?.kind === "range") {
+      const [from, to] = [dragMode.from, dragMode.to].sort((a, b) => a - b);
+      onRange(from === to ? null : [from, to]);
+    } else if (dragMode?.kind === "key" && dragMode.to !== dragMode.picked.frame) {
+      (e.altKey ? onCopyKeys : onMoveKeys)(dragMode.refs, dragMode.to);
+      setPicked({ ...dragMode.picked, frame: dragMode.to });
+    } else if (dragMode?.kind === "reach") {
+      onReach(dragMode.refs, dragMode.side, reachAt(dragMode.refs[0].frame, dragMode.side, dragMode.to));
+    }
     setDragMode(null);
+  }
+
+  /** Frames from a key to where its reach is dragged; in a loop, over the seam. */
+  function reachAt(frame: number, side: 0 | 1, to: number): number {
+    const away = side ? to - frame : frame - to;
+    if (away >= 0) return away;
+    const others = jointKeys.filter((key) => key.frame !== frame);
+    return span.loop && !others.some((key) => (side ? key.frame <= to : key.frame >= to)) ? away + span.lastFrame : 0;
   }
 
   function startTrimDrag(kind: "trim-in" | "trim-out", e: React.PointerEvent) {
@@ -192,13 +257,20 @@ export default function DopeSheet({
     setDragMode({ kind });
   }
 
-  function startKeyDrag(frame: number, e: React.PointerEvent) {
+  function startKeyDrag(picked: PickedKeys, refs: KeyRef[], e: React.PointerEvent) {
     if (e.button !== 0) return;
     e.stopPropagation();
     trackRef.current?.setPointerCapture(e.pointerId);
-    setSelectedKeyFrame(frame);
-    setDragMode({ kind: "key", originFrame: frame, currentFrame: frame });
-    onScrub(frame / fps);
+    setPicked(picked);
+    setDragMode({ kind: "key", picked, refs, to: picked.frame, copy: false });
+    onScrub(picked.frame / fps);
+  }
+
+  function startReachDrag(refs: PoseKey[], side: 0 | 1, to: number, e: React.PointerEvent) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    trackRef.current?.setPointerCapture(e.pointerId);
+    setDragMode({ kind: "reach", refs, side, to });
   }
 
   function openTrackContextMenu(e: React.MouseEvent<HTMLDivElement>) {
@@ -287,10 +359,10 @@ export default function DopeSheet({
             },
           ]
         : []),
-      ...(editedKeys.length > 0
+      ...(dirty
         ? [
             {
-              label: t("放弃未保存修改 ({n} 帧)", { n: editedKeys.length }),
+              label: t("放弃未保存的姿态修改"),
               icon: <Trash2 size={13} />,
               danger: true,
               disabled: busy,
@@ -330,17 +402,14 @@ export default function DopeSheet({
     ]);
   }
 
-  const hipsKeys = new Set(
-    editedKeys
-      .filter((k) => k.canonical === "hips" || k.canonical === "spine" || k.canonical === "chest" || k.canonical === "head")
-      .map((k) => k.frame),
-  );
-  const armKeys = new Set(
-    editedKeys.filter((k) => k.canonical.includes("arm") || k.canonical.includes("hand")).map((k) => k.frame),
-  );
-  const legKeys = new Set(
-    editedKeys.filter((k) => k.canonical.includes("leg") || k.canonical.includes("foot")).map((k) => k.frame),
-  );
+  const jointKeys = joint ? keys.filter((key) => posedWith(joint).includes(key.bone)).sort((a, b) => a.frame - b.frame) : [];
+  /** Frame to the keys there, for one row. */
+  const byFrame = (row: PickedKeys["row"]) => {
+    const found = new Map<number, PoseKey[]>();
+    for (const key of row === "joint" ? jointKeys : keys.filter((one) => laneOf(one.bone) === row)) found.set(key.frame, [...(found.get(key.frame) ?? []), key]);
+    return found;
+  };
+  const lanes = LANES.filter((lane) => lane.id !== "other" || keys.some((key) => laneOf(key.bone) === "other"));
   const leftContacts = contacts.filter((c) => c.effector === "left_foot");
   const rightContacts = contacts.filter((c) => c.effector === "right_foot");
 
@@ -355,73 +424,130 @@ export default function DopeSheet({
     for (let f = 0; f <= totalFrames; f += step) ticks.push({ f, major: f % majorStep === 0 });
   }
 
-  const selectedKeyExists = selectedKeyFrame !== null && editedKeys.some((k) => k.frame === selectedKeyFrame);
-  const canCommit = !busy && (editedKeys.length > 0 || autoPhysics);
+  const locked = busy || !canEdit;
+  const pickedKeys = picked ? byFrame(picked.row).get(picked.frame) ?? [] : [];
+  const remove = (refs: KeyRef[]) => {
+    onDeleteKeys(refs);
+    setPicked(null);
+  };
+  useEffect(() => {
+    if (!pickedKeys.length || locked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if ((e.key !== "Delete" && e.key !== "Backspace") || target?.closest(TYPED_IN)) return;
+      e.preventDefault();
+      remove(pickedKeys);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
-  const keyRow = (keys: Set<number>, tone: string, label: string) =>
-    Array.from(keys).map((f) => (
-      <i
-        key={`${tone}-${f}`}
-        className={"key" + (selectedKeyFrame === f ? " sel" : "")}
-        style={{ left: pct(f) }}
-        onPointerDown={(e) => startKeyDrag(f, e)}
-        onContextMenu={(e) => {
-          setSelectedKeyFrame(f);
-          openContextMenu(e, [
-            { type: "header", label: t("{part}关键帧 · 第 {frame} 帧", { part: label, frame: String(f) }) },
-            {
-              label: t("跳转播放头到第 {frame} 帧", { frame: String(f) }),
-              icon: <Crosshair size={13} />,
-              onClick: () => onScrub(f / fps),
-            },
-            {
-              label: t("设此帧为裁切入点 (In = {frame}f)", { frame: String(f) }),
-              icon: <Scissors size={13} />,
-              onClick: () => onTrimRangeChange(Math.min(f, safeTrimEnd - 2), safeTrimEnd),
-            },
-            {
-              label: t("设此帧为裁切出点 (Out = {frame}f)", { frame: String(f) }),
-              icon: <Scissors size={13} />,
-              onClick: () => onTrimRangeChange(safeTrimStart, Math.max(f, safeTrimStart + 2)),
-            },
-            { type: "divider" },
-            {
-              label: t("前移 1 帧 (→ 第 {frame} 帧)", { frame: String(Math.max(0, f - 1)) }),
-              icon: <StepBack size={13} />,
-              disabled: f <= 0,
-              onClick: () => {
-                const next = Math.max(0, f - 1);
-                onMoveKeyFrame(f, next);
-                setSelectedKeyFrame(next);
-                onScrub(next / fps);
-              },
-            },
-            {
-              label: t("后移 1 帧 (→ 第 {frame} 帧)", { frame: String(Math.min(totalFrames, f + 1)) }),
-              icon: <StepForward size={13} />,
-              disabled: f >= totalFrames,
-              onClick: () => {
-                const next = Math.min(totalFrames, f + 1);
-                onMoveKeyFrame(f, next);
-                setSelectedKeyFrame(next);
-                onScrub(next / fps);
-              },
-            },
-            { type: "divider" },
-            {
-              label: t("删除第 {frame} 帧关键帧", { frame: String(f) }),
-              icon: <Trash2 size={13} />,
-              danger: true,
-              onClick: () => {
-                onDeleteKeyFrame(f);
-                if (selectedKeyFrame === f) setSelectedKeyFrame(null);
-              },
-            },
-          ]);
-        }}
-        title={t("第 {frame} 帧 · {part}关键帧（左右拖动调帧 / 右键快捷操作）", { frame: String(f), part: label })}
+  const keyRow = (row: PickedKeys["row"], label: string) => {
+    const dragged = dragMode?.kind === "key" && dragMode.picked.row === row ? dragMode : null;
+    return (
+      <>
+        {[...byFrame(row)].map(([f, refs]) => {
+          const at: PickedKeys = { row, frame: f }, moving = dragged?.picked.frame === f && !dragged.copy && dragged.to !== f;
+          const names = refs.map((key) => jointLabel(key.bone)).join(t("、"));
+          const nudge = (to: number) => {
+            onMoveKeys(refs, to);
+            setPicked({ row, frame: to });
+            onScrub(to / fps);
+          };
+          return (
+            <i
+              key={f}
+              className={"key" + (picked?.row === row && picked.frame === f ? " sel" : "") + (refs.every((key) => key.ease === "step") ? " hold" : "") + (moving ? " is-moving" : "")}
+              style={{ left: pct(f) }}
+              data-frame={f}
+              onPointerDown={(e) => startKeyDrag(at, refs, e)}
+              onContextMenu={(e) => {
+                setPicked(at);
+                openContextMenu(e, [
+                  { type: "header", label: t("{part}关键帧 · 第 {frame} 帧", { part: label, frame: String(f) }) },
+                  {
+                    label: t("跳转播放头到第 {frame} 帧", { frame: String(f) }),
+                    icon: <Crosshair size={13} />,
+                    onClick: () => onScrub(f / fps),
+                  },
+                  {
+                    label: t("复制到播放头 (第 {frame} 帧)", { frame: String(curFrame) }),
+                    icon: <CopyPlus size={13} />,
+                    disabled: f === curFrame || locked,
+                    onClick: () => {
+                      onCopyKeys(refs, curFrame);
+                      setPicked({ row, frame: curFrame });
+                    },
+                  },
+                  { type: "divider" },
+                  {
+                    label: t("前移 1 帧 (→ 第 {frame} 帧)", { frame: String(Math.max(0, f - 1)) }),
+                    icon: <StepBack size={13} />,
+                    disabled: f <= 0 || locked,
+                    onClick: () => nudge(f - 1),
+                  },
+                  {
+                    label: t("后移 1 帧 (→ 第 {frame} 帧)", { frame: String(Math.min(totalFrames, f + 1)) }),
+                    icon: <StepForward size={13} />,
+                    disabled: f >= totalFrames || locked,
+                    onClick: () => nudge(f + 1),
+                  },
+                  { type: "divider" },
+                  {
+                    label: t("删除第 {frame} 帧关键帧", { frame: String(f) }),
+                    icon: <Trash2 size={13} />,
+                    danger: true,
+                    disabled: locked,
+                    onClick: () => remove(refs),
+                  },
+                ]);
+              }}
+              title={t("第 {frame} 帧 · {joints}（左右拖动移动，按住 Alt 拖动复制，Delete 删除）", { frame: String(f), joints: names })}
+            />
+          );
+        })}
+        {dragged && dragged.to !== dragged.picked.frame && <i className="key sel is-target" style={{ left: pct(dragged.to) }} />}
+      </>
+    );
+  };
+
+  /** How far the keys of the chosen joint change the motion: up to the next key, and on the open sides as far as is dragged here. */
+  const reachBar = () => {
+    if (!jointKeys.length) return null;
+    const last = span.lastFrame, from = jointKeys[0].frame, to = jointKeys[jointKeys.length - 1].frame;
+    const sides = [from, to].map((frame) => jointKeys.filter((key) => key.frame === frame));
+    /** Frames up to where the motion is itself again, no further than `influence` lets them reach. */
+    const room = (side: 0 | 1) => {
+      const open = side ? last - to || last : from || last;
+      const reach = dragMode?.kind === "reach" && dragMode.side === side
+        ? reachAt(dragMode.refs[0].frame, side, dragMode.to)
+        : Math.max(...sides[side].map((key) => key.reach?.[side] ?? (span.loop ? open : side ? last - to : from)));
+      return span.loop ? Math.min(reach, from + last - to) : reach;
+    };
+    const start = from - room(0), end = to + room(1);
+    const over = (frame: number) => (span.loop ? (frame < 0 ? frame + last : frame > last ? frame - last : frame) : Math.min(last, Math.max(0, frame)));
+    const bar = (from: number, to: number, id: string) => <i key={id} className="mo-reach" style={{ left: pct(from), width: pct(Math.max(0, to - from)) }} />;
+    const handle = (side: 0 | 1, frame: number) => (
+      <button
+        type="button"
+        className={"mo-reach-end " + (side ? "is-out" : "is-in")}
+        style={{ left: pct(frame) }}
+        disabled={locked}
+        onPointerDown={(e) => startReachDrag(sides[side], side, frame, e)}
+        title={side ? t("这一帧的修改到第 {frame} 帧淡出，拖动调整", { frame: String(frame) }) : t("这一帧的修改从第 {frame} 帧开始淡入，拖动调整", { frame: String(frame) })}
+        aria-label={side ? t("关键帧影响的结束") : t("关键帧影响的开始")}
       />
-    ));
+    );
+    return (
+      <>
+        {bar(Math.max(0, start), Math.min(last, end), "main")}
+        {span.loop && start < 0 && bar(last + start, last, "before")}
+        {span.loop && end > last && bar(0, end - last, "after")}
+        {handle(0, over(start))}
+        {handle(1, over(end))}
+      </>
+    );
+  };
 
   const contactBar = (c: ContactIntervalItem, idx: number, side: "left" | "right") => {
     const left = side === "left";
@@ -467,9 +593,12 @@ export default function DopeSheet({
     );
   };
 
+  const canCommit = !locked && dirty;
+  const drawnRange = dragMode?.kind === "range" ? [dragMode.from, dragMode.to].sort((a, b) => a - b) : range;
+
   return (
     <div className="mo-dope" aria-label={t("关键帧时间轴")}>
-      <div className={"tl-bar mo-dope-bar" + (autoPhysics || hasCustomTrim || selectedKeyExists || selectedBoneLabel ? " is-full" : "")}>
+      <div className={"tl-bar mo-dope-bar" + (autoPhysics || hasCustomTrim || pickedKeys.length || joint ? " is-full" : "")}>
         <div className="mo-transport">
           <button type="button" className="ibtn" title={t("上一帧")} aria-label={t("上一帧")} disabled={curFrame <= 0}
             onClick={() => onScrub(Math.max(0, curFrame - 1) / fps)}>
@@ -534,18 +663,22 @@ export default function DopeSheet({
               <Check className="i" />{t("右")}
             </button>
           </div>
-          {selectedBoneLabel && <span className="tag mo-bone-tag" title={selectedBoneLabel}>{selectedBoneLabel}</span>}
-          {selectedKeyExists && (
+          <button
+            type="button"
+            className="btn btn-quiet has-icon"
+            disabled={!canKey || locked}
+            onClick={onKeyHere}
+            title={joint ? t("给「{joint}」在第 {frame} 帧打关键帧 (K)", { joint: jointLabel(joint), frame: String(curFrame) }) : t("先点选一个关节，再打关键帧 (K)")}
+          >
+            <Diamond className="i" /><span className="mo-bar-label">{t("打关键帧")}</span>
+          </button>
+          {pickedKeys.length > 0 && (
             <button
               type="button"
               className="btn btn-quiet has-icon"
-              onClick={() => {
-                if (selectedKeyFrame !== null) {
-                  onDeleteKeyFrame(selectedKeyFrame);
-                  setSelectedKeyFrame(null);
-                }
-              }}
-              title={t("删除第 {frame} 帧的关键帧", { frame: String(selectedKeyFrame) })}
+              disabled={locked}
+              onClick={() => remove(pickedKeys)}
+              title={t("删除第 {frame} 帧的关键帧 (Delete)", { frame: String(picked!.frame) })}
             >
               <Trash2 className="i" /><span className="mo-bar-label">{t("删除帧")}</span>
             </button>
@@ -573,43 +706,50 @@ export default function DopeSheet({
             <Redo2 className="i" />
           </button>
           <label className="check-row mo-physics" title={t("让动作更符合物理：惯性跟随、脚不穿地、腾空自然")}>
-            <input type="checkbox" checked={autoPhysics} onChange={onToggleAutoPhysics} />
+            <input type="checkbox" checked={autoPhysics} disabled={busy} onChange={onToggleAutoPhysics} />
             <span className="sw" aria-hidden="true" />
             <span>{t("物理")}</span>
           </label>
           {autoPhysics && (
             <span className="mo-blend" title={t("物理校正强度")}>
-              <Range label={t("物理校正强度")} value={physicsBlend} min={0.1} max={1} step={0.05} onChange={onPhysicsBlend} />
+              <Range label={t("物理校正强度")} value={physicsBlend} min={0.1} max={1} step={0.05} disabled={busy} onChange={onPhysicsBlend} />
               <span className="readval">{formatPercent(Math.round(physicsBlend * 100))}</span>
             </span>
           )}
-          {editedKeys.length > 0 && (
+          {dirty && (
             <button type="button" className="ibtn" disabled={busy} onClick={onClearKeys} title={t("放弃未保存的姿态修改")} aria-label={t("放弃修改")}>
               <RotateCcw className="i" />
             </button>
           )}
-          <button type="button" className="btn btn-secondary" disabled={!canCommit} onClick={onCommit} title={t("把修改直接写入当前动作")}>
-            {editedKeys.length > 0 ? t("应用 · {count}", { count: editedKeys.length }) : t("应用")}
+          <button type="button" className="btn btn-secondary" disabled={!canCommit} onClick={onCommit}
+            title={savesCopy ? t("把改过的动作存进动作库，内置的那段不变") : t("保存为当前动作的新版本；关键帧以后还能改，旧版本在修订历史里")}>
+            {savesCopy ? t("存入动作库") : keys.length > 0 && dirty ? t("应用 · {count}", { count: keys.length }) : t("应用")}
           </button>
-          <button
-            type="button"
-            className="ibtn"
-            disabled={!canCommit}
-            onClick={onCommitCopy}
-            title={t("另存为新动作（保留原动作）")}
-            aria-label={t("另存为新动作")}
-          >
-            <CopyPlus className="i" />
-          </button>
+          {!savesCopy && (
+            <button
+              type="button"
+              className="ibtn"
+              disabled={!canCommit}
+              onClick={onCommitCopy}
+              title={t("另存为新动作（保留原动作）")}
+              aria-label={t("另存为新动作")}
+            >
+              <CopyPlus className="i" />
+            </button>
+          )}
         </div>
       </div>
 
       <div className="tline mo-tline">
         <div className="tl-heads">
           <div className="tl-ruler">{t("帧")} · <span className="num">{fps}</span> FPS</div>
-          <div className="tl-head"><PersonStanding className="i sm" /><span className="t">{t("躯干")}</span></div>
-          <div className="tl-head"><Hand className="i sm" /><span className="t">{t("手臂")}</span></div>
-          <div className="tl-head"><Footprints className="i sm" /><span className="t">{t("腿部")}</span></div>
+          <div className="tl-head mo-joint-head">
+            <Bone className="i sm" />
+            <span className={"t" + (joint ? "" : " is-none")}>{joint ? jointLabel(joint) : t("在画面上点选关节")}</span>
+          </div>
+          {lanes.map(({ id, label, icon: Icon }) => (
+            <div key={id} className="tl-head"><Icon className="i sm" /><span className="t">{label()}</span></div>
+          ))}
           <div className="tl-head">
             <Footprints className="i sm" />
             <span className="t">{t("脚步落地")}</span>
@@ -625,7 +765,7 @@ export default function DopeSheet({
           onPointerDown={handleTrackPointerDown}
           onPointerMove={handleTrackPointerMove}
           onPointerUp={handleTrackPointerUp}
-          onPointerCancel={handleTrackPointerUp}
+          onPointerCancel={() => setDragMode(null)}
           onContextMenu={openTrackContextMenu}
         >
           <div className="tl-ruler">
@@ -640,6 +780,9 @@ export default function DopeSheet({
                 className="mo-range-bar"
                 style={{ left: pct(safeTrimStart), width: `${Math.max(1, ((safeTrimEnd - safeTrimStart) / totalFrames) * 100)}%` }}
               />
+              {drawnRange && (
+                <div className="mo-span" style={{ left: pct(drawnRange[0]), width: pct(drawnRange[1] - drawnRange[0]) }} />
+              )}
               <button
                 type="button"
                 className="mo-trim is-in"
@@ -660,16 +803,15 @@ export default function DopeSheet({
               />
             </div>
           </div>
-          <div className="tl-lane">
-            <div className="mo-lane-in">
-              {sourceKeyframes.map((f) => (
-                <i key={`src-${f}`} className="key mo-src" style={{ left: pct(f) }} />
-              ))}
-              {keyRow(hipsKeys, "torso", t("躯干"))}
+          <div className="tl-lane mo-joint-lane"><div className="mo-lane-in">{reachBar()}{joint && keyRow("joint", jointLabel(joint))}</div></div>
+          {lanes.map(({ id, label }, i) => (
+            <div key={id} className="tl-lane">
+              <div className="mo-lane-in">
+                {i === 0 && sourceKeyframes.map((f) => <i key={`src-${f}`} className="key mo-src" style={{ left: pct(f) }} />)}
+                {keyRow(id, label())}
+              </div>
             </div>
-          </div>
-          <div className="tl-lane"><div className="mo-lane-in">{keyRow(armKeys, "arm", t("手臂"))}</div></div>
-          <div className="tl-lane"><div className="mo-lane-in">{keyRow(legKeys, "leg", t("腿部"))}</div></div>
+          ))}
           <div className="tl-lane">
             <div className="mo-lane-in">
               {leftContacts.map((c, idx) => contactBar(c, idx, "left"))}

@@ -304,12 +304,19 @@ def _letters(design, used):
     """Letters that no font of the document has."""
     lacking: dict[str, set[str]] = {}
     for node in used:
-        words = [node.get("text") or "", node.get("placeholder") or "", *(table.get(node.get("key"), "") for table in design.texts.values())]
+        words = {None: (node.get("text") or "") + (node.get("placeholder") or ""), **{language: table.get(node.get("key"), "") for language, table in design.texts.items()}}
         if "style" in node:
             face = design.styles[node["style"]].face
+            if design.styles[node["style"]].upper and node["type"] == "text":  # an input shows what is typed
+                words = {language: _capitals(word, language) for language, word in words.items()}
             known = files.letters(face.source)
-            lacking.setdefault(face.family, set()).update(c for word in words for c in word if c.isprintable() and ord(c) not in known)
+            lacking.setdefault(face.family, set()).update(c for word in words.values() for c in word if c.isprintable() and ord(c) not in known)
     design.lacking = {family: "".join(sorted(letters))[:40] for family, letters in lacking.items() if letters}
+
+
+def _capitals(word: str, language: str | None) -> str:
+    """As Unicode says it for the languages (SpecialCasing.txt)."""
+    return (word.replace("i", "İ") if language and language.split("-")[0] in ("tr", "az") else word).upper()
 
 
 # -------------------------------------------------------------------------------------------------------------- helpers for engines
