@@ -5,7 +5,6 @@ import { jsonPost, messageOf, type ProductionAsset } from "./useProduction";
 import { formatNumber, useT } from "./i18n";
 import { CheckRow, Prop, Select } from "./shell/Plate";
 import { Seg } from "./motion/controls";
-import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
 
 export interface MotionExportModalProps {
   open: boolean;
@@ -39,8 +38,6 @@ export default function MotionExportModal({
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<string>("");
   const [lastFailed, setLastFailed] = useState(false);
-  const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
-  const [preflightTick, setPreflightTick] = useState(0);
 
   if (!open) return null;
 
@@ -73,10 +70,8 @@ export default function MotionExportModal({
           rootMotionMode,
           onlyAnimation: format === "bvh" ? true : onlyAnimation,
           name: `${baseName}_${skeletonStandard}_${fps}fps`,
-          ...(preflight?.willCostCredits && preflight.cost > 0 ? { expectedCredits: preflight.cost } : {}),
         }),
       );
-      setPreflightTick((n) => n + 1);
       const bytes = await apiBytes(res.downloadUrl);
       const blob = new Blob([bytes], { type: "application/octet-stream" });
       const url = URL.createObjectURL(blob);
@@ -198,12 +193,6 @@ export default function MotionExportModal({
               <span>{lastResult}</span>
             </div>
           )}
-          <PaidExportNotice
-            target={`motion_${format}`}
-            assetIds={[...activeMotionIds, ...(!onlyAnimation && format !== "bvh" && modelId ? [modelId] : [])]}
-            refreshKey={preflightTick}
-            onPreflight={setPreflight}
-          />
         </div>
 
         <div className="d-foot">
@@ -216,9 +205,7 @@ export default function MotionExportModal({
             <Download className="i" />
             {busy
               ? t("正在导出…")
-              : preflight?.willCostCredits && preflight.cost > 0
-                ? t("下载 .{format}（{cost} 点）", { format: format.toUpperCase(), cost: preflight.cost })
-                : t("下载 .{format}", { format: format.toUpperCase() })}
+              : t("下载 .{format}", { format: format.toUpperCase() })}
           </button>
         </div>
       </div>

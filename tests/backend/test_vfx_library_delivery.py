@@ -209,13 +209,13 @@ def test_a_credits_preset_is_refused_then_unlocked_and_placed(client, vfx_cloud,
     assert code(preset_store.unlock, "vfx.credits_vortex", 15) == "NOT_ENTITLED"
     assert code(preset_store.unlock, "vfx.plan_rain") == "NOT_ENTITLED"
 
-    # With an active Commercial subscription: 20% credit discount (15 -> 12), stale expected price is refused.
+    # With an active Commercial subscription it costs the listed price; an expected price that is not the current one is refused.
     account_id = cloud_client.commercial_status(client)["account"]["accountId"]
     vfx_cloud.grant(account_id, plan="commercial")
     cloud_client.refresh(client)
     assert code(preset_store.unlock, "vfx.credits_vortex", 99) == "PRICE_CHANGED"
-    result = preset_store.unlock("vfx.credits_vortex", 12)
-    assert result["cost"] == 12 and result["credits"] == 18
+    result = preset_store.unlock("vfx.credits_vortex", 15)
+    assert result["cost"] == 15 and result["credits"] == 15
     assert rows()["credits_vortex"]["access"] == "granted"
     found = vfx_library.design("credits_vortex")
     # A design with a texture picture travels as a zip (design.json plus textures/<name>.png) and arrives whole.
@@ -301,12 +301,12 @@ def test_the_mcp_tool_reports_the_same_states_and_unlocks_like_the_library(clien
     placed = refused(action="add_to_scene", preset_id="credits_vortex")
     assert (placed["code"], placed["price"]) == ("NOT_ENTITLED", 15)
     assert refused(action="unlock_preset", preset_id="no_such_preset")["code"] == "PRESET_NOT_FOUND"
-    # A free account cannot unlock without the Commercial subscription; with it the price is 20% lower.
+    # A free account cannot unlock without the Commercial subscription; with it the listed price is what it costs.
     assert refused(action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 15})["code"] == "NOT_ENTITLED"
     vfx_cloud.grant(cloud_client.commercial_status(client)["account"]["accountId"], plan="commercial")
     cloud_client.refresh(client)
-    unlocked = vfx_tool(mcp, action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 12})
-    assert unlocked["ok"] is True and unlocked["data"]["cost"] == 12 and unlocked["data"]["preset"]["access"] == "granted"
+    unlocked = vfx_tool(mcp, action="unlock_preset", preset_id="credits_vortex", params={"expectedCredits": 15})
+    assert unlocked["ok"] is True and unlocked["data"]["cost"] == 15 and unlocked["data"]["preset"]["access"] == "granted"
     assert "licence" not in unlocked["data"]
 
 

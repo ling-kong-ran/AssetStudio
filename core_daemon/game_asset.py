@@ -322,7 +322,6 @@ def build_game_asset(
     method="auto",
     inspect_depth=False,
     joints=None,
-    expected_credits: int | None = None,
     material_plan: dict[str, Any] | None = None,
 ):
     """Use scratch storage for all candidates. Publish a single revision and a portable receipt.
@@ -361,7 +360,6 @@ def build_game_asset(
         store,
         target="game_asset",
         asset_ids=gate_asset_ids,
-        expected_credits=expected_credits,
     )
     if joints and (component_set_id is not None or (source_glb_path is None and asset_id is None)):
         raise Problem(422, tr("关节只能随已有 GLB 交付，重建会改变部件"))

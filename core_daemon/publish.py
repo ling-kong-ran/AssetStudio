@@ -1057,7 +1057,6 @@ def publish(
     project_path=None,
     *,
     open_engine: bool = False,
-    expected_credits: int | None = None,
     replaces: str | None = None,
 ):
     """Deliver a model into an engine project.
@@ -1094,7 +1093,6 @@ def publish(
         store,
         target=f"publish_{target}",
         asset_ids=[ident],
-        expected_credits=expected_credits,
     )
     account_code = export_auth.account_code
     licence_fields = export_auth.manifest_fields()

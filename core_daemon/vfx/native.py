@@ -64,7 +64,7 @@ def package(item, target, *, account_code=None) -> bytes:
 
 
 def check_can_send(store, target, project_path):
-    """What `send` needs is there. Asked before the export is authorized: that counts for the month and may cost credits."""
+    """What `send` needs is there. Asked before the export is authorized: one of paid content stays on record."""
     check_target(target)
     check_ready(store, target, project_path)
     if target == "unreal":

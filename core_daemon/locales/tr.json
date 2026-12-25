@@ -541,10 +541,6 @@
   "从已保存的脚本接着做": "Kayıtlı betikten devam et",
   "仓库中找不到技能：{name}": "Depoda beceri bulunamadı: {name}",
   "付费内容需要联网使用": "Ücretli içerikler için internet bağlantısı gerekir",
-  "付费资产超额导出（{n} 个）": {
-    "one": "Ücretli varlık aşım dışa aktarımı ({n} adet)",
-    "other": "Ücretli varlık aşım dışa aktarımı ({n} adet)"
-  },
   "以下组件建模失败：{ids}": "Şu bileşenlerin modellemesi başarısız oldu: {ids}",
   "仰视": "Alt",
   "价格已变更，请刷新后重新选择": "Fiyat değişti. Yenileyip tekrar seçin",
@@ -914,7 +910,6 @@
   "导出格式": "Dışa aktarma biçimi",
   "导出目标已存在，未覆盖 {destination}": "Dışa aktarma hedefi zaten var, üzerine yazılmadı: {destination}",
   "导出网格的轮廓、轴心或拓扑验收未通过": "Dışa aktarılan ağın dış hat, eksen veya topoloji kontrolü başarısız oldu.",
-  "导出资产项格式无效": "Dışa aktarma varlık öğesi biçimi geçersiz",
   "尚未检查": "Henüz kontrol edilmedi",
   "尝试 {n} 次仍无法导出到 {destination}（WinError {code}）。请检查目录写入权限或关闭占用文件的程序后重试。": {
     "one": "{n} denemeden sonra {destination} konumuna hâlâ dışa aktarılamadı (WinError {code}). Klasör yazma iznini kontrol edin veya dosyaları kullanan programı kapatıp tekrar deneyin.",
@@ -1321,7 +1316,6 @@
   "无法确认组件 {a} 和 {b} 之间的安全间隙": "{a} ve {b} bileşenleri arasındaki güvenli boşluk doğrulanamıyor.",
   "无法自动分件放样：{exc}": "Otomatik parça loft işlemi yapılamadı: {exc}",
   "无法自动打开，请手动访问官方下载页": "Otomatik olarak açılamadı, lütfen resmi indirme sayfasını manuel olarak ziyaret edin.",
-  "无法获取付费导出配额：{exc}": "Ücretli dışa aktarma kotası alınamadı: {exc}",
   "无法获取官方校验和（{exc}），为安全起见已取消安装": "Resmi sağlama toplamı alınamadı ({exc}), güvenlik nedeniyle kurulum iptal edildi.",
   "无法解码参考图": "Referans görseli çözülemedi.",
   "无法计算有效的局部凸碰撞体": "Geçerli bir yerel dışbükey çarpıştırıcı hesaplanamadı",
@@ -1473,7 +1467,6 @@
   "本地重建": "Yerel yeniden oluşturma",
   "本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan": "Yerel yeniden oluşturma için metallic ve roughness içeren material_plan gerekir",
   "本地重建需要提供包含 metallic 和 roughness（0 到 1）的材质方案 material_plan": "Yerel yeniden oluşturma için metallic ve roughness (0–1) içeren bir material_plan gerekir",
-  "本月付费资产导出额度已用完，本次导出需消耗 {cost} 点，请确认后继续": "Bu ayki ücretli varlık dışa aktarma kotası doldu; bu dışa aktarma {cost} kredi harcar, devam etmek için onaylayın",
   "本机图像服务不可用，请检查 Codex CLI 登录和额度": "Yerel görsel hizmeti kullanılamıyor. Codex CLI oturumunu ve kotayı kontrol edin",
   "本机未安装目标引擎编辑器（{engines}），未执行引擎内验证": "Bu cihazda hedef motor editörleri ({engines}) yüklü olmadığı için motor içi doğrulama çalıştırılmadı",
   "本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材": {
@@ -1975,7 +1968,6 @@
   "花费上限不能小于 0": "Harcama sınırı 0'dan küçük olamaz",
   "花费上限设置无效": "Harcama sınırı ayarları geçersiz",
   "草稿候选图数量已达上限，请新建草稿": "Taslak aday görsel sınırına ulaşıldı, lütfen yeni bir taslak oluşturun",
-  "获取付费导出配额失败（HTTP {status}）": "Ücretli dışa aktarma kotası alınamadı (HTTP {status})",
   "获取动作": "Hareket al",
   "蒙皮引用了不存在的关节": "Deri giydirme var olmayan bir ekleme başvuruyor",
   "融合遮罩中包含目标骨架未映射的槽位：{slots}": "Karıştırma maskesi hedef iskelette eşlenmemiş yuvalar içeriyor: {slots}",

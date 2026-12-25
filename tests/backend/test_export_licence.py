@@ -3,7 +3,6 @@ carries the code of the account, and that is what tells it apart from own work."
 import json
 import struct
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -134,8 +133,6 @@ def test_without_an_answer_of_the_cloud_there_are_no_plans_no_packs_and_no_figur
     store = Store(tmp_path / "data")
     for shown in (commercial.get_commercial_status(store), commercial.get_catalog_metrics(store)):
         assert shown["plans"] == [] and shown["creditPacks"] == [] and shown["subscriptionOpen"] is False
-    assert commercial.get_commercial_status(store)["entitlements"]["creditDiscount"] == 1.0
-    assert commercial.compute_entitlements("commercial")["creditDiscount"] == 1.0
 
     plan, pack = {"id": "p", "commercial": True, "priceUsd": 3}, {"id": "k", "credits": 5}
     for plans, packs in (([plan], [pack]), ([plan], []), ([], [])):  # the last answer counts, also when it takes things away
@@ -143,34 +140,6 @@ def test_without_an_answer_of_the_cloud_there_are_no_plans_no_packs_and_no_figur
         assert cloud_client._plans_from_cloud(store) is None
         for shown in (commercial.get_commercial_status(store), commercial.get_catalog_metrics(store)):
             assert (shown["plans"], shown["creditPacks"]) == (plans, packs)
-
-
-def test_the_export_quota_says_when_it_is_old_or_unknown(tmp_path, monkeypatch):
-    store = Store(tmp_path / "data")
-
-    def cloud(status: int = 200, error: Exception | None = None) -> None:
-        def get(*_a, **_k):
-            if error:
-                raise error
-            return SimpleNamespace(status_code=status, json=lambda: {})
-
-        monkeypatch.setattr(preset_store, "_client", lambda: SimpleNamespace(get=get))
-
-    monkeypatch.setattr(preset_store, "_token", lambda: "tok")
-    monkeypatch.setattr(preset_store, "_headers", lambda _t: {})
-    monkeypatch.setattr(preset_store, "_offline_error", lambda: (OSError,))
-    monkeypatch.setattr(preset_store, "mark_offline", lambda: None)
-    cloud(status=502)
-    with pytest.raises(Problem) as err:
-        paid_export.quota_status(store)
-    assert err.value.code == "CLOUD_ERROR"
-    cloud(error=OSError("net down"))
-    with pytest.raises(Problem) as err:
-        paid_export.quota_status(store)
-    assert err.value.status == 503
-    commercial.cache_cloud_answer(store, {"paidExportQuota": {"remaining": 3}})
-    quota = paid_export.quota_status(store)
-    assert (quota["remaining"], quota["stale"]) == (3, True) and "net down" in quota["offlineError"]
 
 
 def test_a_cloud_that_cannot_be_reached_is_neither_a_free_preset_nor_a_finished_sign_out(tmp_path, monkeypatch):

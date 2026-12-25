@@ -1,4 +1,4 @@
-"""Single export gate, metadata mark coordination, and quota client for paid assets.
+"""Single export gate and metadata marks of paid assets.
 
 This module belongs to the closed `core/` boundary alongside `preset_crypto`, `preset_store`, and `licence_mark`.
 Every export path in the daemon (single asset download, engine publish, game asset build, delivery session,
@@ -15,8 +15,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from .. import commercial
-
 from . import licence_mark, store as preset_store
 from ..i18n import tr
 from ..store import Problem, Store
@@ -30,8 +28,6 @@ class ExportAuthorization:
     paid_presets: tuple[dict[str, Any], ...]
     #: The mark of the account in an export with paid content, None for own work.
     account_code: str | None = None
-    quota: dict[str, Any] | None = None
-    overage_credits: int = 0
     target: str = ""
 
     def __post_init__(self) -> None:
@@ -138,14 +134,7 @@ def collect_paid_presets(
     return [found[k] for k in sorted(found)]
 
 
-def _authorize_export_cloud(
-    store: Store | None,
-    paid_refs: list[dict[str, Any]],
-    *,
-    target: str,
-    expected_credits: int | None = None,
-    dry_run: bool = False,
-) -> dict[str, Any]:
+def _authorize_export_cloud(paid_refs: list[dict[str, Any]], *, target: str) -> dict[str, Any]:
     from .. import skill_packages
 
     token = preset_store._token()
@@ -160,10 +149,7 @@ def _authorize_export_cloud(
         "assets": [{"assetId": r["assetId"], **({"versionId": r["versionId"]} if r.get("versionId") else {})} for r in paid_refs],
         "target": target,
         "clientVersion": skill_packages.app_version(),
-        "dryRun": bool(dry_run),
     }
-    if expected_credits is not None:
-        body["expectedCredits"] = int(expected_credits)
     try:
         resp = client.post(
             "/cloud/assets/export/authorize",
@@ -186,53 +172,7 @@ def _authorize_export_cloud(
             for r in paid_refs:
                 preset_store._drop_mem_grant(str(r["assetId"]))
         raise Problem(resp.status_code, detail, code=code, extra=extra)
-    if store is not None and not dry_run:
-        cache_update: dict[str, Any] = {}
-        if data.get("credits") is not None:
-            cache_update["credits"] = int(data["credits"])
-        if isinstance(data.get("quota"), dict):
-            cache_update["paidExportQuota"] = data["quota"]
-        if cache_update:
-            commercial.cache_cloud_answer(store, cache_update)
     return data
-
-
-def quota_status(store: Store | None) -> dict[str, Any] | None:
-    """Fetch the current account's monthly paid export quota from the cloud (or cached commercial.json)."""
-    token = preset_store._token()
-    client = preset_store._client()
-    offline_err: str | None = None
-    if token and client is not None:
-        try:
-            resp = client.get("/cloud/assets/export/quota", headers=preset_store._headers(token))
-        except preset_store._offline_error() as exc:
-            preset_store.mark_offline()
-            offline_err = str(exc) or type(exc).__name__
-            resp = None
-        if resp is not None:
-            if resp.status_code == 200:
-                quota = (resp.json() or {}).get("quota")
-                if isinstance(quota, dict):
-                    if store is not None:
-                        commercial.cache_cloud_answer(store, {"paidExportQuota": quota})
-                    return quota
-            else:
-                raise Problem(
-                    502 if resp.status_code >= 500 else resp.status_code,
-                    tr("获取付费导出配额失败（HTTP {status}）", status=resp.status_code),
-                    code="CLOUD_ERROR",
-                )
-    if store is not None:
-        raw = commercial._read_state(store).get("paidExportQuota")
-        if isinstance(raw, dict):
-            out = dict(raw)
-            if offline_err:
-                out["stale"] = True
-                out["offlineError"] = offline_err
-            return out
-    if offline_err:
-        raise Problem(503, tr("无法获取付费导出配额：{exc}", exc=offline_err), code="CLOUD_UNREACHABLE")
-    return None
 
 
 def authorize_export(
@@ -242,16 +182,12 @@ def authorize_export(
     asset_ids: Sequence[str] = (),
     vfx_items: Sequence[dict[str, Any]] = (),
     preset_ids: Sequence[str] = (),
-    expected_credits: int | None = None,
-    dry_run: bool = False,
 ) -> ExportAuthorization:
     """Single export gate for every export route in AssetStudio.
 
-    - Non-paid exports: free to use commercially, answered without contacting the cloud.
-    - Paid exports: verifies online connectivity, active Commercial subscription, live cloud grant,
-      monthly distinct-asset quota (charging overage credits with expected-price confirmation when
-      over quota), and records the export on the cloud. Refuses with AUTH_REQUIRED, ONLINE_REQUIRED,
-      NOT_ENTITLED, LICENCE_EXPIRED, PRICE_CONFIRMATION_REQUIRED, PRICE_CHANGED, or INSUFFICIENT_CREDITS.
+    - Non-paid exports: answered without contacting the cloud.
+    - Paid exports: need the cloud, an active subscription and a live grant for every item, cost nothing, and are recorded on
+      the cloud. Refused with AUTH_REQUIRED, ONLINE_REQUIRED, NOT_ENTITLED or LICENCE_EXPIRED.
     """
     clean_target = str(target or "export").strip()[:64] or "export"
     paid_refs = collect_paid_presets(store, asset_ids=asset_ids, vfx_items=vfx_items, preset_ids=preset_ids)
@@ -265,17 +201,11 @@ def authorize_export(
     # First ensure live grant / entitlement for every paid preset (also guarantees client has keys in memory if needed).
     for ref in paid_refs:
         pid = str(ref["assetId"])
-        grant = preset_store.require_live_grant(pid, force=not dry_run, version_id=ref.get("versionId"))
+        grant = preset_store.require_live_grant(pid, force=True, version_id=ref.get("versionId"))
         if not ref.get("versionId") and grant.get("versionId"):
             ref["versionId"] = str(grant["versionId"])
 
-    cloud_res = _authorize_export_cloud(
-        store,
-        paid_refs,
-        target=clean_target,
-        expected_credits=expected_credits,
-        dry_run=dry_run,
-    )
+    cloud_res = _authorize_export_cloud(paid_refs, target=clean_target)
     code = cloud_res.get("accountCode")
     if not isinstance(code, str) or not code.strip():
         # Without it the export would pass as own work.
@@ -284,56 +214,5 @@ def authorize_export(
         contains_paid=True,
         paid_presets=tuple(cloud_res.get("assets") or paid_refs),
         account_code=code,
-        quota=cloud_res.get("quota") if isinstance(cloud_res.get("quota"), dict) else None,
-        overage_credits=int(cloud_res.get("cost") or 0),
         target=clean_target,
     )
-
-
-def preflight_export(
-    store: Store,
-    *,
-    target: str = "export",
-    asset_ids: Sequence[str] = (),
-    items: Sequence[dict[str, Any]] = (),
-    scene_id: str | None = None,
-) -> dict[str, Any]:
-    """Quiet pre-click check for export dialogs: reports whether an export contains paid assets and whether
-    it will cost overage credits (returns cost=0 silently when inside quota or non-paid). `items` are scene items."""
-    from .. import scenes
-
-    def leaves(item: dict[str, Any]) -> dict[str, Any]:
-        # The export fetches the design behind a preview, or one that could not be opened before (scenes.open_effects), so
-        # this asks about that one. A free one has no origin then.
-        baked, origin = scenes.bake_item(item), item.get("originPreset")
-        preview = item.get("previewOnly") or item.get("previewWatermarked")
-        if not origin or not (preview or baked["graph"] is None and not item.get("vfxProtected")):
-            return baked
-        return {**{key: baked[key] for key in ("id", "assetId") if key in baked},
-                **({"originPreset": origin} if preset_store.is_paid_preset(origin) else {})}
-
-    all_assets = list(asset_ids)
-    all_vfx = [leaves(item) for item in items]
-    if scene_id:
-        saved = scenes.get_scene(store, scene_id, reveal=True)
-        sc = saved.get("scene") or {}
-        for actor in sc.get("actors") or []:
-            if isinstance(actor, dict) and actor.get("assetId"):
-                all_assets.append(str(actor["assetId"]))
-        for item in sc.get("items") or []:
-            if isinstance(item, dict):
-                all_vfx.append(leaves(item))
-    auth = authorize_export(
-        store,
-        target=target,
-        asset_ids=all_assets,
-        vfx_items=all_vfx,
-        dry_run=True,
-    )
-    return {
-        "ok": True,
-        "containsPaid": auth.contains_paid,
-        "willCostCredits": bool(auth.contains_paid and auth.overage_credits > 0),
-        "cost": int(auth.overage_credits),
-        "quota": auth.quota,
-    }

@@ -1,4 +1,4 @@
-"""Desktop-First Commercialization Shell: the licence cache, entitlements and catalogue metrics.
+"""Desktop-First Commercialization Shell: the licence cache, the account's subscription and catalogue metrics.
 
 - What was exported may be used commercially, for good. A subscription is what opening, editing and exporting paid content takes.
 - Without a subscription: every local feature, the user's own API keys and agent, MCP access, and free cloud presets when signed in.
@@ -50,6 +50,8 @@ CACHE_VERSION = 1
 # Fields the old local simulation wrote; a file without the cache version is from before real accounts.
 _SIMULATED_FIELDS = ("account", "plan", "licenseKey", "credits", "signupBonusGranted", "unlockedDrops", "unlockedVfx",
                      "ledger")
+# What earlier versions kept of the account and nothing reads any more.
+_GONE_FIELDS = ("commercialPaidMonths", "paidExportQuota")
 
 
 def _default_account() -> dict[str, Any]:
@@ -83,7 +85,7 @@ def _read_state(store: Store | None) -> dict[str, Any]:
     if data.get("cacheVersion") != CACHE_VERSION:
         data = {k: v for k, v in data.items() if k not in _SIMULATED_FIELDS}
     base = _default_state()
-    base.update(data)
+    base.update({k: v for k, v in data.items() if k not in _GONE_FIELDS})
     base["account"] = {**_default_account(), **{k: v for k, v in (base.get("account") or {}).items() if k != "cloudToken"}}
     return base
 
@@ -103,30 +105,16 @@ def _write_state(store: Store, state: dict[str, Any]) -> None:
         Path(tmp_name).unlink(missing_ok=True)
 
 
-def compute_entitlements(plan: str, *, credit_discount: float = 1.0) -> dict[str, Any]:
-    """What a plan changes: commercial use licence, plan-tier presets, and the factor on credit prices the operator set
-    for it (1.0: the listed price). No local feature is locked by plan."""
-    is_commercial = bool(plan and str(plan).strip().lower() != "free")
-    discount = max(0.1, min(1.0, float(credit_discount))) if is_commercial else 1.0
-    return {
-        "commercial": is_commercial,
-        "planPresets": is_commercial,
-        "creditDiscount": discount,
-        "cloudDropDiscount": discount,
-        "isPaid": is_commercial,
-    }
-
-
 # ---------------------------------------------------------------------------
 # Cached cloud state. The cloud decides plan, credits and unlocks; this file only remembers its last answer.
-# Entitlements are read from the signed licence, never from the plain fields, which anyone can edit.
+# Whether the account subscribes is read from the signed licence, never from the plain fields, which anyone can edit.
 # ---------------------------------------------------------------------------
 
 _HIGH_WATER_STEP = 3600
 
 
 def licence_state(store: Store) -> dict[str, Any]:
-    """The stored licence checked offline: signature, device, notAfter, clock, commercial flag and paid months."""
+    """The stored licence checked offline: signature, device, notAfter, clock and whether the account subscribes."""
     from . import cloud_client, licence_verify
 
     def _invalid(reason: str) -> dict[str, Any]:
@@ -135,8 +123,6 @@ def licence_state(store: Store) -> dict[str, Any]:
             "reason": reason,
             "payload": None,
             "commercial": False,
-            "commercialPaidMonths": 0,
-            "commercialPerpetual": False,
             "planExpiresAt": None,
         }
 
@@ -163,21 +149,17 @@ def licence_state(store: Store) -> dict[str, Any]:
     plan_expires_at = int(raw_exp) if isinstance(raw_exp, (int, float)) and raw_exp > 0 else None
     if is_commercial and plan_expires_at is not None and now > float(plan_expires_at) + licence_verify.CLOCK_SKEW:
         return _invalid("expired")
-    paid_months = max(0, int(payload.get("commercialPaidMonths") or 0))
-    is_perpetual = bool(payload.get("commercialPerpetual"))
     return {
         "valid": True,
         "reason": None,
         "payload": payload,
         "commercial": is_commercial,
-        "commercialPaidMonths": paid_months,
-        "commercialPerpetual": is_perpetual,
         "planExpiresAt": plan_expires_at if is_commercial else None,
     }
 
 
 def entitlement_view(store: Store) -> dict[str, Any]:
-    """What this installation may do right now: signed in, plan, commercial flag, paid months, entitlements and unlocks."""
+    """What this installation may do right now: signed in, plan, whether it is a subscription, and unlocks."""
     from . import cloud_client
 
     signed_in = bool(cloud_client.session_token(store))
@@ -186,25 +168,18 @@ def entitlement_view(store: Store) -> dict[str, Any]:
         "reason": "none",
         "payload": None,
         "commercial": False,
-        "commercialPaidMonths": 0,
-        "commercialPerpetual": False,
         "planExpiresAt": None,
     }
     payload = lic["payload"] or {}
     plan = str(payload.get("plan") or "free") if lic["valid"] else "free"
     is_commercial = bool(lic["commercial"]) if lic["valid"] else False
-    ent = payload.get("entitlements") if lic["valid"] and isinstance(payload.get("entitlements"), dict) else compute_entitlements(plan)
-    merged_ent = {**compute_entitlements(plan), **ent, "commercial": is_commercial, "isPaid": is_commercial, "planPresets": is_commercial}
     unlocks = [str(u) for u in ((payload.get("assets") or {}).get("unlocks") or [])] if lic["valid"] else []
     return {
         "signedIn": signed_in,
         "licence": lic,
         "plan": plan,
         "commercial": is_commercial,
-        "commercialPaidMonths": int(lic["commercialPaidMonths"]) if lic["valid"] else 0,
-        "commercialPerpetual": bool(lic["commercialPerpetual"]) if lic["valid"] else False,
         "planExpiresAt": lic["planExpiresAt"] if lic["valid"] else None,
-        "entitlements": merged_ent,
         "unlocks": unlocks,
         "unlockedDrops": list(unlocks),
     }
@@ -239,7 +214,6 @@ def cache_cloud_answer(store: Store, result: dict[str, Any]) -> None:
         }
         state["plan"] = str(account.get("plan") or "free")
         state["planExpiresAt"] = account.get("planExpiresAt")
-        state["commercialPaidMonths"] = max(0, int(account.get("commercialPaidMonths") or 0))
         state["credits"] = int(account.get("credits") or 0)
         state["nextAllowanceAt"] = account.get("nextAllowanceAt")
         state["nextAllowanceCredits"] = account.get("nextAllowanceCredits")
@@ -249,8 +223,6 @@ def cache_cloud_answer(store: Store, result: dict[str, Any]) -> None:
         state["ledger"] = result["ledger"][:30]
     if isinstance(result.get("licence"), dict):
         state["licence"] = result["licence"]
-    if "paidExportQuota" in result:
-        state["paidExportQuota"] = result["paidExportQuota"] if isinstance(result["paidExportQuota"], dict) else None
     if result.get("deviceLimit"):
         state["deviceLimit"] = int(result["deviceLimit"])
     state["cloudSync"] = {"at": int(time.time()), "offline": False, "error": ""}
@@ -293,7 +265,7 @@ def mark_offline(store: Store, reason: str) -> None:
 
 def clear_account_cache(store: Store) -> None:
     state = _state_for_saving(store)
-    for key in ("unlockedDrops", "planExpiresAt", "commercialPaidMonths", "nextAllowanceAt", "nextAllowanceCredits", "paidExportQuota", "deviceLimit", "cloudSync"):
+    for key in ("unlockedDrops", "planExpiresAt", "nextAllowanceAt", "nextAllowanceCredits", "deviceLimit", "cloudSync"):
         state.pop(key, None)
     state.update({k: v for k, v in _default_state().items() if k in ("account", "plan", "credits", "ledger", "licence")})
     _write_state(store, state)
@@ -324,26 +296,16 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
         or (next_allowance_at is not None and time.time() >= float(next_allowance_at))
     ):
         cloud_client.refresh_in_background(store, 86400)
-    raw_quota = state.get("paidExportQuota")
-    paid_export_quota = (
-        dict(raw_quota)
-        if (view["signedIn"] and view["commercial"] and isinstance(raw_quota, dict))
-        else None
-    )
     return {
         "account": account,
         "plan": view["plan"],
         "commercial": bool(view["commercial"]),
-        "commercialPaidMonths": int(view["commercialPaidMonths"]),
-        "commercialPerpetual": bool(view["commercialPerpetual"]),
         "planExpiresAt": view["planExpiresAt"] if view["planExpiresAt"] is not None else (state.get("planExpiresAt") if view["plan"] != "free" else None),
         "nextAllowanceAt": next_allowance_at,
         "nextAllowanceCredits": next_allowance_credits,
-        "paidExportQuota": paid_export_quota,
         "licenseKey": None,
         "credits": int(state.get("credits", 0)) if view["signedIn"] else 0,
         "unlockedDrops": view["unlockedDrops"],
-        "entitlements": view["entitlements"],
         "metrics": metrics,
         "ledger": list(state.get("ledger") or [])[:20] if view["signedIn"] else [],
         "subscriptionOpen": metrics["subscriptionOpen"],
@@ -357,8 +319,6 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
             "licence": {
                 "valid": view["licence"]["valid"],
                 "commercial": bool(view["licence"]["commercial"]),
-                "commercialPaidMonths": int(view["licence"]["commercialPaidMonths"]),
-                "commercialPerpetual": bool(view["licence"]["commercialPerpetual"]),
                 "planExpiresAt": view["licence"]["planExpiresAt"],
                 "problem": view["licence"]["reason"] if view["signedIn"] and not view["licence"]["valid"] else None,
                 "issuedAt": payload.get("issuedAt"),

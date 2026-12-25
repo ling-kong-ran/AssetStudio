@@ -51,7 +51,7 @@ NEW_SOUND = group(dict(name=schema.ROW["name"], frame=schema.ROW["startFrame"], 
                        request=dict(schema.CUES["fields"]["request"], optional=True)), "")
 # What a frame edit adds to the scene it carries (scenes.SCENE_FIELDS).
 EDIT_FIELDS = frozenset({"instruction", "issues", "patches", "at", "selectedItemId", "selectedActorId", "selectedAudioId"})
-EXPORT_FIELDS = frozenset({"scene", "sceneId", "name", "target", "expectedCredits", "leaveOut"})
+EXPORT_FIELDS = frozenset({"scene", "sceneId", "name", "target", "leaveOut"})
 # What a person may agree to go without: `effects` where the engine has no player for them, `sounds` that are still missing,
 # and `interfaces`, which no engine gets with a scene yet.
 LEAVE_OUT = ("effects", "sounds", "interfaces")
@@ -486,12 +486,12 @@ def _combat_sync(models: list[dict[str, Any]], items: list[dict[str, Any]], fps:
     }
 
 
-def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, expected_credits: int | None, allowed: Any) -> tuple[dict, str]:
+def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, allowed: Any) -> tuple[dict, str]:
     from .presets import paid_export
     from .publish import bridge_scripts
     from .vfx import design, gas, item as vfx_item, native
 
-    # An authorized export counts for the month and may cost credits, so whatever can be wrong is found before it.
+    # An authorized export of paid content stays on record, so whatever can be wrong is found before it.
     left_out = check_complete(scene, target, allowed)
     fps, models = scene["fps"], [dict(row) for row in scene["actors"]]
     items = [] if "effects" in left_out else [dict(row) for row in scene["items"]]
@@ -528,7 +528,6 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, exp
         target=f"scene_{target}",
         asset_ids=[row["assetId"] for row in models],
         vfx_items=bake_items,
-        expected_credits=expected_credits,
     )
     licence_fields = export_auth.manifest_fields()
     licence_line = export_auth.report_line()
@@ -664,7 +663,7 @@ def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         stage = Path(temp) / "bundle"
         stage.mkdir()
         try:
-            manifest, script = _assemble(store, scene, stage, target, name, payload.get("expectedCredits"), payload.get("leaveOut"))
+            manifest, script = _assemble(store, scene, stage, target, name, payload.get("leaveOut"))
         except (TypeError, ValueError, OverflowError, AttributeError) as exc:
             raise Problem(422, tr("场景数据无效，无法导出：{exc}", exc=exc)) from exc
         _publish_bundle(stage, destination)

@@ -27,7 +27,6 @@ import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import type { ActorRole, PointBinding, SceneActor, SceneItem } from "../types";
 import WorkflowPicker from "../workflow/WorkflowPicker";
-import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
 function ObjHead({ icon, tone, title, sub }: { icon: ReactNode; tone: "motion" | "vfx" | "sfx"; title: string; sub: string }) {
   return (
@@ -500,11 +499,7 @@ function ExportTab() {
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
   const nothing = !(studio.actors.length || studio.audioClips.length || studio.items.length);
   const r = d.exportResult;
-  const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
-  const [preflightTick, setPreflightTick] = useState(0);
   const [target, setTarget] = useState<PublishTarget>("godot");
-  const cost = preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined;
-  const actorAssetIds = studio.actors.map((a) => a.assetId).filter((id): id is string => Boolean(id));
   return (
     <>
       <Section id="export.scene" title={t("导出可运行场景或交换包")} collapsed={sec("export.scene")} onToggle={d.toggleSection}
@@ -541,23 +536,16 @@ function ExportTab() {
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-secondary has-icon" disabled={Boolean(d.exportBusy) || nothing}
-            onClick={() => void d.handleExportBundle(target, cost).finally(() => setPreflightTick((n) => n + 1))}>
+            onClick={() => void d.handleExportBundle(target)}>
             {d.exportBusy ? <Loader2 className="i spin" aria-hidden /> : <Package className="i" aria-hidden />}
-            {cost ? t("导出（{cost} 点）", { cost }) : t("导出")}
+            {t("导出")}
           </button>
           <button type="button" className="btn btn-quiet" disabled={Boolean(d.exportBusy) || nothing}
-            title={t("先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出")} onClick={() => void d.handleReviewThenExport(target, cost)}>
+            title={t("先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出")} onClick={() => void d.handleReviewThenExport(target)}>
             {t("先审阅再导出")}
           </button>
         </div>
         <WorkflowPicker domain="scene" starts="action" disabled={Boolean(d.exportBusy) || nothing} />
-        <PaidExportNotice
-          target={`scene_${target}`}
-          assetIds={actorAssetIds}
-          items={studio.items}
-          refreshKey={preflightTick}
-          onPreflight={setPreflight}
-        />
         {r && (
           <div className="banner success export-result">
             <PackageCheck className="i" aria-hidden />

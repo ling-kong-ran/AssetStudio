@@ -19,14 +19,6 @@ export interface CommercialStatus {
   planExpiresAt?: number | null;
   nextAllowanceAt?: number | null;
   nextAllowanceCredits?: number | null;
-  paidExportQuota?: {
-    month: string;
-    used: number;
-    limit: number;
-    remaining: number | null;
-    overageCredits: number;
-    active?: boolean;
-  } | null;
   cloud?: {
     configured: boolean;
     offline: boolean;
@@ -44,12 +36,6 @@ export interface CommercialStatus {
   sessionEnded?: boolean;
   credits: number;
   unlockedDrops: string[];
-  entitlements: {
-    commercial: boolean;
-    planPresets?: boolean;
-    cloudDropDiscount: number;
-    isPaid: boolean;
-  };
   ledger: Array<{ id: string; delta: number; reason: string; ts: number }>;
   plans: Array<{
     id: string;
@@ -67,10 +53,6 @@ export interface CommercialStatus {
     billing: string;
     monthlyCredits?: number;
     creditsGranted?: number;
-    planPresets?: boolean;
-    creditDiscount?: number;
-    paidExportsPerMonth?: number;
-    paidExportOverageCredits?: number;
     enabled?: boolean;
     featured?: boolean;
     ctaLabel?: string;
@@ -159,7 +141,6 @@ export function creditPackTag(pk: CommercialStatus["creditPacks"][number]): stri
 export function isCommercialStatus(status: CommercialStatus | null | undefined): boolean {
   if (!status) return false;
   if (typeof status.commercial === "boolean") return status.commercial;
-  if (typeof status.entitlements?.commercial === "boolean") return status.entitlements.commercial;
   return status.plan === "commercial" || status.plan === "commercial_monthly" || status.plan === "commercial_yearly";
 }
 

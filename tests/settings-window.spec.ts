@@ -32,10 +32,6 @@ const account = (signedIn: boolean, credits = 0) => ({
     ? { signedIn: true, accountId: "acc_1", userId: "acc_1", username: "tester", email: "", emailVerified: false, displayName: "tester" }
     : { signedIn: false, accountId: null, userId: null, username: "", email: "", emailVerified: false, displayName: "本地创作者" },
   plan: signedIn ? "commercial" : "free", commercial: signedIn, planExpiresAt: null, licenseKey: null, credits, unlockedDrops: [], unlockedVfx: [],
-  entitlements: {
-    commercial: signedIn, planPresets: signedIn,
-    cloudDropDiscount: signedIn ? 0.8 : 1, isPaid: signedIn,
-  },
   ledger: [], plans: [], creditPacks: [],
   cloud: { configured: true, offline: false, licence: { valid: signedIn, commercial: signedIn, problem: null } },
 });
