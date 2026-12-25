@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import type { InterruptRequest, WorkflowDomain, WorkflowNode, WorkflowRunDetail } from "../src/workflow/types";
 import { composer } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
+import { png } from "./fixtures/touchupGlb";
 
 // The review stops of the VFX, motion, sound and scene workshops, as a person meets them. The daemon is a fake; only what
 // the page sends back is checked.
@@ -127,7 +128,8 @@ class Daemon {
   /** How often the run comes back to the same stop after an answer. */
   rounds = 0;
 
-  constructor(private s: Studio) {
+  /** `picture`: what every file of the run shows. */
+  constructor(private s: Studio, private picture: Buffer) {
     const at = s.nodes.findIndex((n) => n[0] === s.node);
     const nodes: WorkflowNode[] = s.nodes.map(([id, label, stage], i) => ({
       id, label, stage, by: "program", saves: "已保存的结果", redo: "重跑这一步", stops: id === s.node, times: i < at ? 1 : 0,
@@ -163,7 +165,7 @@ class Daemon {
       return json({ runs: mine ? [{ id: r.id, domain: r.domain, workflow: r.workflow, workflowVersion: r.workflowVersion, workflowLabel: r.workflowLabel, fits: r.fits, title: r.title, status: r.status, currentNode: r.currentNode, currentLabel: r.currentLabel, assetId: null, error: null, createdAt: r.createdAt, updatedAt: r.updatedAt, mode: r.mode, recoverable: true, restartable: true, pending: r.pending, passed: null }] : [] });
     }
     if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
-    if (path.includes("/files/")) return route.fulfill({ body: PNG, contentType: "image/png" });
+    if (path.includes("/files/")) return route.fulfill({ body: this.picture, contentType: "image/png" });
     const m = path.match(/^\/workflow\/runs\/([^/]+)(?:\/(\w+))?$/);
     if (!m) return route.fallback();
     if (!m[2]) return json({ run: this.run });
@@ -181,9 +183,9 @@ class Daemon {
   resume() { return [...this.calls].reverse().find((c) => c.path.endsWith("/resume"))?.body; }
 }
 
-async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<WorkflowRunDetail> = {}): Promise<Daemon> {
+async function openStudio(page: Page, key: keyof typeof STUDIOS, run: Partial<WorkflowRunDetail> = {}, picture = PNG): Promise<Daemon> {
   const s = STUDIOS[key];
-  const d = new Daemon(s);
+  const d = new Daemon(s, picture);
   Object.assign(d.run, run);
   if (d.run.status === "completed") for (const n of d.run.nodes) Object.assign(n, { status: "done", stops: false });
   await page.addInitScript(() => {
@@ -246,6 +248,32 @@ test("特效确认：检查图和疑点列在确认条里，写了意见才能�
   await composer(page).fill("底环再亮一些");
   await revise.click();
   await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "底环再亮一些" });
+});
+
+test("特效确认：检查图很多时一张不少，问题文字不被挤掉；长图可以按原始大小看", async ({ page }) => {
+  const usual = STUDIOS.vfx.request;
+  STUDIOS.vfx.request = () => {
+    const asked = usual();
+    return { ...asked, items: Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, label: `检查图 ${i + 1}`, imageUrl: `/workflow/runs/r1/files/p${i}.png` })) as InterruptRequest["items"] };
+  };
+  try {
+    await openStudio(page, "vfx", {}, png(1200, undefined, 2400)); // sheets far larger than the window
+    const evidence = page.locator(".wf-evidence");
+    await expect(evidence.getByRole("button")).toHaveCount(8, { timeout: 90_000 });
+    await expect(evidence.getByRole("button", { name: "放大 检查图 8" })).toBeInViewport({ ratio: 1 });
+    await expect(evidence.getByText("图层「底环」在采样的时刻看不见")).toBeInViewport({ ratio: 1 });
+    await evidence.getByRole("button", { name: "放大 检查图 8" }).click();
+    const dialog = page.getByRole("dialog", { name: "检查图 8" });
+    const picture = dialog.locator("figure img");
+    const height = async () => (await picture.boundingBox())!.height;
+    await expect.poll(async () => { const now = await height(); return now > 300 && now < 600; }).toBe(true);
+    await dialog.getByRole("button", { name: "放大 检查图 8" }).click();
+    await expect.poll(height).toBe(2400);
+    await dialog.getByRole("button", { name: "放大 检查图 8" }).click();
+    await expect.poll(height).toBeLessThan(600);
+  } finally {
+    STUDIOS.vfx.request = usual;
+  }
 });
 
 test("特效确认：对照参考再改一轮和直接通过都不用写意见，写了意见就只能按意见修改", async ({ page }) => {

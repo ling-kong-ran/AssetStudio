@@ -227,6 +227,7 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-flow > .input { flex: none; width: auto; max-width: 180px; }
 .wf-blocked { border: 0; cursor: pointer; font-family: inherit; }
 .wa-composer > .wf-top { max-height: min(26vh, 200px); overflow-y: auto; overscroll-behavior: contain; }
+.wa-composer > .wf-top:has(.wf-evidence) { max-height: min(30vh, 240px); }
 .wa-composer > .wf-top > * { flex: none; }
 .ms-root > .composer.has-wf.is-gate { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
 .ms-root > .composer.has-wf.is-failed { box-shadow: 0 0 0 1px var(--danger) inset, var(--shadow-plate); }
@@ -260,10 +261,12 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-bar-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-2); margin-top: 1px; white-space: pre-line; } .wf-bar-sub .num { color: var(--text-1); }
 .wf-bar-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); }
 .wf-evidence { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
-.wf-evidence > button { position: relative; padding: 0; border-radius: var(--r-control); overflow: hidden; }
-.wf-evidence > button > span { position: absolute; inset: auto 0 0; padding: 10px 6px 3px; color: var(--stage-text); background: linear-gradient(transparent, var(--stage-chip)); font-size: var(--fs-xs); text-align: left; }
-.wf-evidence > button:hover img { filter: brightness(1.15); }
-.wf-evidence img { height: 68px; width: auto; min-width: 104px; max-width: 150px; object-fit: cover; border-radius: var(--r-control); display: block; background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line); }
+/* All pictures in one row: they get narrower first, then the row scrolls. */
+.wf-shots { display: flex; gap: var(--sp-4); min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior: contain; }
+.wf-shots > button { position: relative; display: flex; justify-content: center; flex: 0 1 auto; min-width: 84px; padding: 0; border-radius: var(--r-control); overflow: hidden; }
+.wf-shots > button > span { position: absolute; inset: auto 0 0; padding: 10px 6px 3px; color: var(--stage-text); background: linear-gradient(transparent, var(--stage-chip)); font-size: var(--fs-xs); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-shots > button:hover img { filter: brightness(1.15); }
+.wf-shots img { flex: none; height: 68px; width: auto; min-width: 104px; max-width: 150px; object-fit: cover; border-radius: var(--r-control); display: block; background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line); }
 .wf-evidence ul { flex: 1 1 240px; margin: 0; padding-left: 1.2em; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); }
 .wf-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: 0 var(--sp-5) var(--sp-2); }
 .wf-tray .tag { height: 24px; padding-right: 3px; color: var(--text-1); } .wf-tray .tag button { display: grid; place-items: center; width: 18px; height: 18px; color: var(--text-3); border-radius: var(--r-inner); } .wf-tray .tag button:hover { color: var(--text-1); background: var(--bg-pressed); }
@@ -341,6 +344,10 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-lightbox .lb-grid.one { grid-template-columns: 1fr; }
 .wf-lightbox figure { margin: 0; }
 .wf-lightbox img { width: 100%; height: min(64vh, 540px); object-fit: contain; background: var(--bg-sunken); border-radius: 6px; display: block; }
+.wf-lightbox figure > button { display: block; width: 100%; padding: 0; border-radius: 6px; cursor: zoom-in; }
+/* A long sheet of small pictures cannot be read when all of it fits the window. */
+.wf-lightbox figure.is-own-size { max-height: min(76vh, 760px); overflow: auto; overscroll-behavior: contain; }
+.wf-lightbox figure.is-own-size > button { width: max-content; min-width: 100%; cursor: zoom-out; } .wf-lightbox figure.is-own-size img { width: auto; height: auto; max-width: none; margin: 0 auto; }
 .wf-lightbox figcaption { padding: 6px 4px 0; font-size: 12px; color: var(--text-3); }
 .wf-lightbox .wf-form-views { flex-wrap: wrap; }
 .wf-issues { margin: 8px 0 0; padding: 0; list-style: none; max-height: 18vh; overflow: auto; }

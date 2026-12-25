@@ -55,6 +55,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   const noteMissing = !note.trim();
   const pickable = request.assetId !== null;
   const [zoom, setZoom] = useState<InterruptItem | null>(null);
+  const [whole, setWhole] = useState(true); // the enlarged picture fits the window, else it has its own size
   const pictures = request.items.filter((i) => i.imageUrl);
   const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
   const text = changes
@@ -95,17 +96,21 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
     <>
       {bar}
       <div className="wf-evidence">
-        {pictures.map((it) => (
-          <button key={it.id} type="button" onClick={() => setZoom(it)} aria-label={t("放大 {name}", { name: it.label })}>
+        {pictures.length > 0 && <div className="wf-shots">{pictures.map((it) => (
+          <button key={it.id} type="button" title={it.label} onClick={() => { setZoom(it); setWhole(true); }} aria-label={t("放大 {name}", { name: it.label })}>
             <DaemonImage src={runFileUrl(request.runId, it.imageUrl!)} alt="" />
             <span>{it.label}</span>
           </button>
-        ))}
+        ))}</div>}
         {issues.length > 0 && <ul>{issues.map((what) => <li key={what}>{what}</li>)}</ul>}
       </div>
       {zoom && (
         <Modal label={zoom.label} onClose={() => setZoom(null)} wide>
-          <div className="lb-grid one"><figure><DaemonImage src={runFileUrl(request.runId, zoom.imageUrl!)} alt={zoom.label} /></figure></div>
+          <div className="lb-grid one"><figure className={whole ? undefined : "is-own-size"}>
+            <button type="button" aria-pressed={!whole} aria-label={t("放大 {name}", { name: zoom.label })} onClick={() => setWhole(!whole)}>
+              <DaemonImage src={runFileUrl(request.runId, zoom.imageUrl!)} alt={zoom.label} />
+            </button>
+          </figure></div>
         </Modal>
       )}
     </>
