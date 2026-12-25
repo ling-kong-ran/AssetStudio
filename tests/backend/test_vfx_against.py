@@ -185,6 +185,12 @@ def test_a_fast_computer_looks_at_everything_and_a_slow_one_at_less_in_the_same_
     assert any("一帧要" in text for text in said) and any("不够" in text and "逐帧比较" in text for text in said)
 
 
+def test_a_stretch_that_was_asked_for_is_filmed_on_a_slow_computer_too(tmp_path, monkeypatch):
+    slow, out, said = held(tmp_path, monkeypatch, const.const("wait.effect_film") / 60, asked=[[0.9, 1.1]])
+    asked = [m.seconds for m in out.moments if not m.telling and 0.9 <= m.seconds <= 1.1]
+    assert len(asked) >= 3 and slow.now < 1.2 * const.const("wait.effect_film") and any("不够" in text for text in said)
+
+
 def test_a_share_of_the_time_is_what_one_of_several_films_has(tmp_path, monkeypatch):
     each = const.const("wait.effect_film") / 60
     whole, half = (held(tmp_path, monkeypatch, each, share=share)[0].now for share in (1.0, 0.5))

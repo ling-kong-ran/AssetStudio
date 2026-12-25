@@ -313,9 +313,9 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
             held.shown.append((at, _marked(moment(seconds[at], pictures[chosen[at]], LARGE, figures=()), at, found, loud, quiet and (quiet, empty))))
     held.shown = [picture for _, picture in sorted(held.shown, key=lambda one: one[0])]
     close = film.closely(was.seconds, small, asked=asked, room=CLOSE)
-    fits = max(0, int(left(BESIDE) / took.get(WIDE, pace)))
+    fits = max(film.RUN, int(left(BESIDE) / took.get(WIDE, pace)))  # one stretch in any case: it may be one that was asked for
     if fits < len(close):
-        close = film.closely(was.seconds, small, asked=asked, room=fits) if fits >= film.RUN else []
+        close = film.closely(was.seconds, small, asked=asked, room=fits)
         short = True
     else:
         short = len(held.shown) < len(worst[:SHOWN])
