@@ -352,7 +352,12 @@ def detail_additions(raw, parts, plan):
 
 
 def compact(structure) -> str:
-    return json.dumps(structure, ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps(structure, ensure_ascii=False, separators=(",", ":"))
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # half of an emoji can only be sent as an escape
+        return json.dumps(structure, separators=(",", ":"))
+    return text
 
 
 def inventory_coverage(parts, image):
