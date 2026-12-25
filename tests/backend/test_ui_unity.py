@@ -218,7 +218,8 @@ SLIDER = {"id": "it", "type": "control", "role": "slider", "width": 40, "height"
 
 @pytest.mark.parametrize("plain, change", [
     (BUTTON, {"blur": 8}), (SLIDER, {"step": 0}), ({"id": "it", "type": "image", "width": 40, "height": 40, "fit": "cover"}, {"shows": "a lamp in the rain"}), (text("it", "Tower", "plain"), {"text": "塔"}),
-], ids=["blur", "any-value", "picture", "letters"])
+    (text("it", "Tower", "plain"), {"color": "#FFFFFF80"}), (BUTTON, {"opacity": 0.5}),
+], ids=["blur", "any-value", "picture", "letters", "color", "opacity"])
 def test_what_an_engine_shows_differently_is_said(store, plain, change):
     def notes(node):
         contents, told, _ = package(store, ui_vector.save_document(store, one_screen([node])))
@@ -226,9 +227,19 @@ def test_what_an_engine_shows_differently_is_said(store, plain, change):
         return told["notes"]
 
     if plain["type"] != "image":  # a place for a picture says what belongs there from the beginning
-        assert notes({**plain, "opacity": 0.5, "turn": 5}) == []
+        assert notes({**plain, "turn": 5}) == []
     (note,) = notes({**plain, **change})
-    assert "it" in note or change.get("text", "?") in note
+    assert "it" in note or change.get("text", "`Gamma`") in note
+
+
+def test_letters_are_looked_for_as_they_are_shown(store):
+    """The bundled font has the small letters, but not the one that Turkish makes of an i."""
+    loud = {"big": {"size": 20, "weight": 600, "upper": True}}
+    doc = document("Loud", [{"id": "loud", "name": "Loud", "x": 0, "y": 0, "width": 200, "height": 100, "root": box("root", "column", [text("it", "ili", "big", key="k")], height="fill", ink="#FFFFFF")}],
+                   textStyles=loud, texts={"es": {"k": "ili"}})
+    assert package(store, ui_vector.save_document(store, doc))[1]["notes"] == []
+    (note,) = package(store, ui_vector.save_document(store, {**doc, "texts": {"tr": {"k": "ili"}}}))[1]["notes"]
+    assert "İ" in note
 
 
 def test_a_font_that_must_not_be_passed_on_is_only_named(store):
@@ -276,7 +287,7 @@ def used(id, **changes):
 
 
 def test_a_component_is_a_template_and_an_instance_says_what_is_different(store, page_browser):
-    parts = [used("same"), used("words", **{"plate-text": {"text": "Stop"}}), used("red", plate={"fill": "#AA2222"}), used("deep", plate={"shadow": {"x": 0, "y": 4, "blur": 8, "color": "#000000"}})]
+    parts = [used("same"), used("words", **{"plate-text": {"text": "Stop"}}), used("red", plate={"fill": "#AA2222"}), used("deep", plate={"shadow": {"x": 0, "y": 4, "blur": 0, "color": "#000000"}})]
     contents, told, _ = package(store, ui_vector.save_document(store, one_screen(parts, components=[PLATE])))
     made, sheet = loaded(contents, "small.uxml"), rules(contents)
     found = {id: made.find(path) for id, path in told["screens"][0]["nodes"].items() if "/" not in id}
@@ -353,23 +364,36 @@ NAME = {"id": "name", "type": "control", "role": "input", "width": 200, "height"
 SWITCH = {"id": "on", "type": "control", "role": "toggle", "width": 60, "height": 30, "fill": "#334455"}
 
 
-def shapes():
-    """Paint that reaches past its box, ends sharply or lies in round corners, without a text."""
-    def block(id, width, height, fill, **k):
-        return {"id": id, "type": "box", "width": width, "height": height, "fill": fill, **k}
+def block(id, width, height, fill, **k):
+    return {"id": id, "type": "box", "width": width, "height": height, "fill": fill, **k}
 
+
+def shapes():
+    """Paint that reaches past its box, ends sharply or lies in round corners, without a text, and nothing to see through."""
     past = {**BUTTON, "id": "past", "layout": "stack", "fill": "#D9E2EC", "radius": 14, "shadow": {"x": 4, "y": 6, "blur": 0, "spread": 2, "color": "#102A43"},
             "children": [block("wing", 180, 16, "#3EBD93", place={"x": "center", "y": "center"})]}
     ends = {"type": "linear", "angle": 0, "stops": [[0, "#DE3A11"], [0.5, "#DE3A11"], [0.5, "#FFFFFF"], [1, "#2E86AB"]]}
-    clipped = box("window", "stack", [block("leaf", 90, 40, "#DE3A11", turn=35, place={"x": "end", "y": "end", "dx": 10})], width=120, height=60, clip=True, radius=[30, 0, 30, 0], fill="#F0B429")
-    ring = {"id": "ring", "type": "vector", "width": 100, "height": 60, "view": [100, 60], "ink": "#102A4380",
+    fine = {"color": "#102A43", "width": 1.5}
+    clipped = box("window", "stack", [block("leaf", 90, 40, "#DE3A11", turn=35, place={"x": "end", "y": "end", "dx": 10})], width=120, height=60, clip=True, radius=[30, 0, 30, 0], fill="#F0B429", stroke=fine)
+    ring = {"id": "ring", "type": "vector", "width": 100, "height": 60, "view": [100, 60], "ink": "#102A43",
             "paths": [{"d": "M5 5H95V55H5Z M25 15H75V45H25Z", "evenodd": True}, {"d": "M35 30h30", "stroke": {"width": 12, "cap": "square"}}]}
+    spike = {"id": "spike", "type": "vector", "width": 80, "height": 60, "view": [80, 60], "ink": "#DE3A11", "paths": [{"d": "M5 22L45 30L5 38", "stroke": {"width": 20}}]}
     lean = {**ends, "angle": 150}
+    rows = [box("top", "row", [past, block("flat", "fill", 40, ends, radius=12, stroke=fine), block("lean", "fill", 40, lean, stroke={"color": "#102A43", "width": [12, 1, 1, 4]})], gap=40, padding=[40, 0, 0, 0]), box("low", "row", [clipped, ring, spike], gap=16)]
+    return picture("shapes", rows)
+
+
+def veils():
+    """Paint that lets through what is behind it."""
+    ring = {"id": "ring", "type": "vector", "width": 100, "height": 60, "view": [100, 60], "ink": "#102A4380", "paths": [{"d": "M5 5H95V55H5Z M25 15H75V45H25Z", "evenodd": True}]}
     pale = box("pale", "stack", [block("one", 60, 40, "#DE3A11"), block("two", 60, 40, "#2E86AB", place={"dx": 30, "dy": 15})], width=100, height=60, opacity=0.5)
-    rows = [box("top", "row", [past, block("flat", "fill", 40, ends, radius=12), block("lean", "fill", 40, lean, stroke={"color": "#102A43", "width": [12, 1, 1, 4]})], gap=40, padding=[40, 0, 0, 0]), box("low", "row", [clipped, ring, pale], gap=16)]
-    return document("Shapes", [{"id": "shapes", "name": "Shapes", "x": 0, "y": 0, "width": 400, "height": 200, "root": box("root", "column", rows, height="fill", gap=30, padding=20, fill="#EEF2F6")}])
+    soft = block("soft", 100, 60, "#FFFFFF", radius=12, shadow={"x": 0, "y": 8, "blur": 20, "spread": -2, "color": "#000000A0"})
+    glow = block("glow", "fill", 50, {"type": "radial", "stops": [[0, "#FFFFFF"], [0.6, "#829AB1"], [0.6, "#DE3A11"], [1, "#102A4300"]]})
+    return picture("veils", [box("top", "row", [ring, pale, soft], gap=16), glow])
 
 
+def picture(name, rows):
+    return document(name, [{"id": name, "name": name, "x": 0, "y": 0, "width": 400, "height": 200, "root": box("root", "column", rows, height="fill", gap=30, padding=20, fill="#EEF2F6")}])
 
 
 def words():
@@ -378,24 +402,28 @@ def words():
     cell = box("cell", "column", [text("cap", "Cap", "plain")], width="fill", padding=4)
     grid = {"id": "cells", "type": "repeat", "component": "cell", "layout": "grid", "columns": 3, "gap": 8, "width": "fill", "height": "hug", "items": [{"cap": {"text": one}} for one in ("a", "A caption that does not fit", "c", "d")]}
     row = box("row", "row", [text(f"w{i}", word, "plain") for i, word in enumerate(("one", "word", "beside", "the", "other", "and", "so", "on"))], gap=6)
-    return one_screen([text("none", "", "plain"), text("long", long, "plain", width=180, wrap=True, lines=3, overflow="ellipsis"), text("most", "Words up to a limit", "plain", wrap=True, max=[90, None]), grid, row],
+    return one_screen([text("none", "", "plain"), text("long", long, "plain", width=180, wrap=True, lines=3, overflow="ellipsis"), text("most", "Words up to a limit", "plain", wrap=True, max=[90, None]), grid, row,
+                       text("snug", "Large enough", "plain", overflow="shrink"), text("tall", "An extraordinary word", "plain", width=80, wrap=True, lines=3, overflow="shrink")],
                       components=[{"id": "cell", "name": "Cell", "root": cell}])
 
 
 SCREENS = {**ALL, "keys": lambda: one_screen([{**BUTTON, "id": "off", "disabled": True}, {**box("away", "column", [{**BUTTON, "id": "gone", "children": []}]), "hidden": True}, FREE,
                                               {**NAME, "focus": {"left": "on", "down": "off"}}, SWITCH]),
-           "parts": lambda: one_screen([used("plain"), used("red", plate={"fill": "#AA2222"}), used("still", plate={"fill": "#AA2222"})], components=[PLATE]), "shapes": shapes, "words": words}
+           "parts": lambda: one_screen([used("plain"), used("red", plate={"fill": "#AA2222"}), used("still", plate={"fill": "#AA2222"})], components=[PLATE]), "shapes": shapes, "veils": veils, "words": words}
+ORDER = ["tabs/1", "tabs/2", "master-slider", "speech-switch", "shake-switch", "size-slider", "callsign-field", "reset-button", "apply-button"]
 # Steps, some of what is heard, values in the end, and which control has the focus then.
 PLAYS = {
-    "settings": ([["click", "tabs/1"], ["click", "reset-button"], ["focus", "master-slider"], ["Right", ""]],
-                 [["tabs/1", "value", True], ["tabs/0", "value", False], ["reset-button", "clicked", None], ["master-slider", "value", 75]],
+    "settings": ([*[["Next", ""]] * len(ORDER), ["click", "tabs/1"], ["click", "reset-button"], ["focus", "master-slider"], ["Right", ""], ["Up", ""], ["Down", ""]],
+                 [*([id, "focused", True] for id in ORDER), ["tabs/1", "value", True], ["tabs/0", "value", False], ["tabs/1", "focused", True],
+                  ["reset-button", "clicked", None], ["reset-button", "focused", True], ["master-slider", "focused", True], ["master-slider", "value", 75],
+                  ["tabs/2", "focused", True], ["master-slider", "focused", True]],  # the nearest ones, although they do not lie straight ahead
                  {"tabs/0": False, "tabs/1": True, "tabs/2": False}, "master-slider"),
     "recipes": ([["click", "go-likes"], ["click", "filter"]], [["go-likes", "value", True], ["go-book", "value", False], ["filter", "clicked", None]],
                 {"go-book": False, "go-fire": False, "go-likes": True}, "filter"),
     "dialogue": ([["Down", ""], ["submit", ""]], [["answers/1", "clicked", None]], {}, "answers/1"),
     # The focus starts where it can be. A value that has no steps moves with the keys all the same, and to the left it grows here. No more than three letters fit.
     # Down leads out of the field, although the control that it names cannot have the focus.
-    "keys": ([["focus", "any"], ["Left", ""], ["focus", "name"], ["type Ada B", ""], ["Down", ""], ["submit", ""]], [["any", "value", 12], ["name", "value", "Ada"], ["on", "value", True]], {"on": True}, "on"),
+    "keys": ([["focus", "any"], ["Left", ""], ["focus", "name"], ["type Ada B", ""], ["Down", ""], ["submit", ""]], [["any", "value", 12], ["name", "value", "Ada"], ["on", "focused", True], ["on", "value", True]], {"on": True}, "on"),
     "parts": ([["hover", "red"]], [], {}, "plain"),
 }
 
@@ -409,21 +437,23 @@ def test_unity_lays_it_out_as_the_workshop_does_and_answers_a_player(store, tmp_
     modules = ("uielements", "vectorgraphics", "imageconversion", "jsonserialize")
     (game / "Packages/manifest.json").write_text(json.dumps({"dependencies": {f"com.unity.modules.{name}": "1.0.0" for name in modules}}), encoding="utf-8")
     client = TestClient(create_app(store, token="t"), headers={"Authorization": "Bearer t"})
-    jobs, wanted = [], []
+    jobs, wanted, drawn = [], [], {}
     for name in SCREENS:
         doc = ui_vector.save_document(store, SCREENS[name]())
         sent = client.post("/ui/send/unity", json={"projectId": doc["projectId"], "projectPath": str(game)}).json()
         folder = Path(sent["path"])
         with look.view(store, doc) as view:
-            if name == "shapes":
-                drawn = Image.open(io.BytesIO(view.draw("shapes"))).convert("RGB")
+            if name in ("shapes", "veils"):
+                drawn[name] = Image.open(io.BytesIO(view.draw(name))).convert("RGB")
             for screen, board in zip(json.loads((folder / "interface.json").read_text(encoding="utf-8"))["screens"], doc["artboards"]):
                 sizes = [(board["width"], board["height"]), *map(tuple, board.get("also", []))]
                 for size, locale, times in [*((size, None, 1) for size in sizes), *((sizes[0], locale, 1) for locale in doc["texts"] if locale == "de"), (sizes[0], None, 2)]:
                     jobs.append({"prefab": f"{folder.relative_to(game).as_posix()}/{screen['path']}", "nodes": [{"id": id, "path": path} for id, path in screen["nodes"].items()],
-                                 "width": size[0] * times, "height": size[1] * times, "locale": locale or "", "png": "shapes.png" if name == "shapes" and times == 1 else "",
+                                 "width": size[0] * times, "height": size[1] * times, "locale": locale or "", "png": f"{name}.png" if name in drawn and times == 1 else "", "linear": name == "shapes",
                                  "steps": [{"what": what, "on": on} for what, on in PLAYS[name][0]] if name in PLAYS and times == 2 else []})
-                    wanted.append((name, times, view.measure(board["id"], size=size, locale=locale)["nodes"], board.get("focus"), list(walk(expand(doc, board["root"])))))
+                    rows, tree = view.measure(board["id"], size=size, locale=locale)["nodes"], list(walk(expand(doc, board["root"])))
+                    letters = {node["id"]: doc["textStyles"][node["style"]]["size"] for node in tree if node.get("overflow") == "shrink"}
+                    wanted.append((name, times, [{**row, "size": letters.get(row["id"])} for row in rows], board.get("focus"), tree))
     (game / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
     (game / "Assets/Probe.cs").write_bytes((Path(__file__).parent / "unity_ui_probe.cs").read_bytes())
     subprocess.run([UNITY, "-batchmode", "-projectPath", str(game), "-executeMethod", "Probe.Run", "-logFile", str(game / "log.txt")], timeout=900)
@@ -435,13 +465,15 @@ def test_unity_lays_it_out_as_the_workshop_does_and_answers_a_player(store, tmp_
         where = (name, job["width"], job["locale"])
         usable = [node["id"] for node in tree if node["type"] == "control" and node["role"] != "progress" and not node.get("disabled")]
         assert {node for node, got in answer["nodes"].items() if got["focusable"]} == {*usable}, where
-        assert (answer["scale"], answer["first"]) == (times, focus or next(node for node in usable if answer["nodes"][node]["visible"])), where
+        assert (answer["scale"], answer["first"]) == (times, focus or next((node for node in usable if answer["nodes"][node]["visible"]), None)), where
         if not job["steps"]:
             for row in rows:
                 got = answer["nodes"][row["id"]]
                 assert got["visible"] or not row["visible"], (*where, row["id"])
                 near = [2, 2, max(2, 0.015 * row["rect"][2]) if row["type"] == "text" else 2, 2]  # letters are not equally wide in both
                 assert not row["visible"] or all(abs(a - b) <= most for a, b, most in zip(got["rect"], row["rect"], near)), (*where, row["id"], got["rect"], row["rect"])
+                if row["size"]:  # smaller only where it has to be; the letters are not equally wide in both
+                    assert abs(got["size"] / row["size"] - row["shrunk"]) <= (0.08 if row["shrunk"] < 0.999 else 0), (*where, row["id"], got["size"], row["shrunk"])
         else:
             _, heard, on, last = PLAYS[name]
             assert [event for event in answer["heard"] if event in heard] == heard, answer["heard"]
@@ -449,5 +481,6 @@ def test_unity_lays_it_out_as_the_workshop_does_and_answers_a_player(store, tmp_
             assert answer["last"] == last, where
             done[name] = answer["nodes"]
     assert [done["parts"][id]["fill"] for id in ("plain", "red", "still")] == ["#336699FF", "#224466FF", "#AA2222FF"]
-    apart = ImageChops.difference(drawn, Image.open(game / "shapes.png").convert("RGB")).convert("L")
-    assert sum(apart.histogram()[40:]) < 0.01 * apart.width * apart.height, "the same picture but for the edges"
+    for name, picture in drawn.items():
+        apart = ImageChops.difference(picture, Image.open(game / f"{name}.png").convert("RGB")).convert("L")
+        assert sum(apart.histogram()[40:]) < 0.003 * apart.width * apart.height, (name, "the same picture but for the edges")

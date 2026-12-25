@@ -18,7 +18,7 @@ from core_daemon import ui_vector
 from core_daemon.api import create_app
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
-from core_daemon.ui_design import files as ui_files, look, measure, operations, schema
+from core_daemon.ui_design import convert, files as ui_files, look, measure, operations, schema, scope
 from core_daemon.ui_design.tree import expand, find, walk
 from ui_documents import ALL, box, document, text
 
@@ -82,8 +82,7 @@ def test_an_instance_can_go_without_an_optional_field_of_its_component():
     key["opacity"] = 0.5
     one["set"] = {"key": {"opacity": None}}
     assert schema.problems(doc) == []
-    placed = next(node for board in doc["artboards"] for node in walk(expand(doc, board["root"])) if node["id"].endswith("/one"))
-    assert "opacity" not in placed
+    assert "opacity" not in find(expand(doc, doc["artboards"][0]["root"]), "all/0/one")
     one["set"] = {"key": {"layout": None}}  # every box has one
     assert any("layout" in problem.message for problem in schema.problems(doc))
 
@@ -159,7 +158,8 @@ def nested():
     key = {"id": "key", "type": "control", "role": "button", "width": 40, "height": 40, "layout": "stack", "focus": {"right": "key"}, "states": {"pressed": {"parts": {"cap": {"opacity": 0.5}}}},
            "children": [text("cap", "?", "plain")]}
     pad = box("pad", "row", [{"id": "one", "type": "use", "component": "key"}, {"id": "two", "type": "use", "component": "key", "set": {"cap": {"text": "2"}, "key": {"focus": {"left": "one"}}}}], width="hug")
-    root = box("root", "column", [{"id": "left", "type": "use", "component": "pad", "width": 200}, {"id": "all", "type": "repeat", "component": "pad", "width": "hug", "height": "hug", "layout": "row", "items": [{}, {"pad": {"width": 90}}]}],
+    row = {"id": "row", "type": "repeat", "component": "key", "width": "hug", "height": "hug", "layout": "row", "items": [{}, {"key": {"code": "start", "states": {"pressed": {"parts": {"cap": {"opacity": 0.2}}}}}}]}
+    root = box("root", "column", [row, {"id": "left", "type": "use", "component": "pad", "width": 200, "set": {"pad": {"code": "left_pad"}, "one": {"set": {"cap": {"text": "1"}}}}}, {"id": "all", "type": "repeat", "component": "pad", "width": "hug", "height": "hug", "layout": "row", "items": [{}, {"pad": {"width": 90}}]}],
                height="fill", ink="#FFFFFF")
     return document("Pads", [{"id": "pads", "name": "Pads", "x": 0, "y": 0, "width": 640, "height": 360, "focus": "left/two", "root": root}], textStyles={"plain": {"size": 16, "weight": 400}},
                     components=[{"id": "key", "name": "Key", "root": key}, {"id": "pad", "name": "Pad", "root": pad}])
@@ -181,14 +181,51 @@ def test_a_copy_has_translations_of_its_own_and_a_language_can_go():
     assert "key" not in at(doc, "line") and not any("key" in change for item in at(doc, "answers")["items"] for change in item.values())
 
 
+def test_what_an_instance_changes_inside_of_an_instance_is_reached():
+    """Texts are listed, translated, copied and lose their key two components deep, and a copy of the chosen one of a group is not chosen."""
+    doc = {**ui_vector.EMPTY, **nested(), "texts": {"de": {"deep": "Tief", "own": "Eigen"}}}
+    doc["components"][0]["root"] |= {"role": "toggle", "group": "keys"}
+    del doc["components"][0]["root"]["states"]
+    doc["components"][1]["root"]["children"][1]["set"]["cap"] = {"key": "own"}  # the word of the component, translated otherwise
+    items = at(doc, "all")["items"]
+    items[1] = {"one": {"set": {"cap": {"text": "9", "key": "deep"}, "key": {"on": True, "code": "nine"}}}}
+    assert schema.problems(doc) == []
+    listed = in_the_front_end("src/uivector/places.ts", "api.wordingsOf(given).map((one) => [one.id, one.text, one.key ?? null])", doc)
+    assert ["all/1/one/cap", "9", "deep"] in listed and ["two/cap", "?", "own"] in listed
+    # A copy goes without the links that lead out of it, and does not get those of the component for them.
+    links = "api.copied(given, [{ ...given.components[1].root.children[1], id: 'twin' }], { kind: 'artboard', ...given.artboards[0] }).nodes[0].set.key"
+    assert in_the_front_end("src/uivector/edits.ts", links, doc) == {"focus": None}
+    # Renamed everywhere, in the workshop.
+    doc["texts"]["de"]["deep"] = "Tief"
+    done, _, _ = changed(doc, *in_the_front_end("src/uivector/edits.ts", "api.keyRenamed(api.assigned(given, api.keyRenamed(given, 'own', 'mine')), 'deep', 'below').concat(api.keyRenamed(given, 'own', 'mine'))", doc))
+    assert at(done, "all")["items"][1]["one"]["set"]["cap"] == {"text": "9", "key": "below"} and set(done["texts"]["de"]) == {"below", "mine"}
+    # A copy by the daemon, and a copy of one item in the workshop.
+    twin, made, notes = changed(doc, {"on": "node", "op": "duplicate", "artboardId": "pads", "id": "all"})
+    inner = at(twin, made[0]["id"])["items"][1]["one"]["set"]
+    assert inner["cap"]["key"] == made[0]["keys"]["deep"] and not {"on", "code"} & set(inner["key"]) and len(notes) == 1
+    copy = """(() => { const board = given.artboards[0], places = api.placesOf(given, board), list = api.subjectOf(given, board, places, "all", null);
+        return api.rearranged(given, list.home, list, [0, 1, 1]); })()"""
+    more, _, _ = changed(doc, *in_the_front_end("tests/fixtures/uiEdits.ts", copy, doc))
+    first, second = (at(more, "all")["items"][i]["one"]["set"] for i in (1, 2))
+    assert first["key"] == {"on": True, "code": "nine"} and first["cap"]["key"] == "deep" and not {"on", "code"} & set(second["key"]) and more["texts"]["de"][second["cap"]["key"]] == "Tief" and second["cap"]["key"] != "deep"
+    # The last language goes.
+    bare, _, _ = changed(doc, {"on": "texts", "op": "remove", "name": "de"})
+    assert '"key": "' not in json.dumps(bare)
+
+
 def test_nested_components_keep_their_own_links():
     doc = nested()
     assert schema.problems(doc) == []
     tree = expand(doc, doc["artboards"][0]["root"])
     assert find(tree, "left/two")["focus"] == {"left": "left/one"} and find(tree, "all/1/one")["focus"] == {"right": "all/1/one"}
-    assert find(tree, "left/two/cap")["text"] == "2" and find(tree, "left/one/cap")["text"] == "?"
+    assert find(tree, "left/two/cap")["text"] == "2" and find(tree, "left/one/cap")["text"] == "1" and find(tree, "all/0/one/cap")["text"] == "?"
     assert find(tree, "left/one")["states"]["pressed"]["parts"] == {"left/one/cap": {"opacity": 0.5}}
     assert (find(tree, "left")["width"], find(tree, "all/1")["width"]) == (200, 90)
+    # What an instance changes on one inside of it is written from there: beside `two` stands `one`.
+    at(doc, "left")["set"]["two"] = {"set": {"key": {"focus": {"right": "one"}}}}
+    assert schema.problems(doc) == [] and find(expand(doc, doc["artboards"][0]["root"]), "left/two")["focus"] == {"right": "left/one"}
+    at(doc, "left")["set"]["two"]["set"]["key"]["focus"]["right"] = "left/one"
+    assert [problem.path for problem in schema.problems(doc)] == ["artboards.pads.left.set.two.set.key.focus.right"]
 
 
 # -------------------------------------------------------------------------------------------------------------- changes
@@ -217,6 +254,8 @@ def test_a_copy_has_names_and_links_of_its_own():
     assert len(set(inside) & {node["id"] for node in walk(ALL["ring"]()["artboards"][0]["root"])}) == 0
     assert set(twin["states"]["focused"]["parts"]) == set(inside[1:])
     assert "code" not in twin and any("code" in note for note in notes)  # the game finds only one node under a name
+    doc, done, _ = changed(nested(), {"on": "node", "op": "duplicate", "artboardId": "pads", "id": "left"})
+    assert find(expand(doc, doc["artboards"][0]["root"]), "left")["code"] == "left_pad" and at(doc, done[0]["id"])["set"] == {"pad": {}, "one": {"set": {"cap": {"text": "1"}}}}
 
 
 @pytest.mark.parametrize("screen, change, check", [
@@ -232,6 +271,10 @@ def test_a_copy_has_names_and_links_of_its_own():
     # Children say nothing any more about a layout they are not in.
     ("ring", {"on": "node", "op": "set", "artboardId": "ring", "id": "wheel", "fields": {"layout": "column", "gap": 8}}, lambda d, n: "place" not in at(d, "pose-2") and len(n) == 1 and "pose-2" in n[0]),
     ("recipes", {"on": "node", "op": "move", "artboardId": "list", "id": "filter", "parent": "root", "index": 0}, lambda d, n: d["artboards"][0]["root"]["children"][0]["id"] == "filter"),
+    # A state does not reach what was moved out of the control or is gone, and one that then says nothing is none.
+    ("ring", {"on": "node", "op": "move", "artboardId": "ring", "id": "name-1", "parent": "centre"}, lambda d, n: set(at(d, "pose-1")["states"]["focused"]["parts"]) == {"sector-1"} and len(n) == 2 and "name-1" in "".join(n)),
+    ("dialogue", {"on": "node", "op": "remove", "componentId": "answer", "id": "mark"}, lambda d, n: d["components"][0]["root"]["states"]["focused"] == {"fill": "$warm", "ink": "$night"} and "mark" in "".join(n)),
+    ("settings", {"on": "node", "op": "remove", "componentId": "switch", "id": "knob"}, lambda d, n: d["components"][0]["root"]["states"]["selected"] == {"fill": "$go"}),
 ])
 def test_what_an_operation_does(screen, change, check):
     doc, _, notes = changed(ALL[screen](), change)
@@ -255,16 +298,70 @@ def seen(doc):
 
 @pytest.mark.parametrize("make", [*ALL.values(), nested], ids=[*ALL, "nested"])
 def test_a_node_becomes_a_component_and_an_instance_nodes_again_without_a_visible_change(make):
-    doc = {**ui_vector.EMPTY, **make()}
-    board, nodes = doc["artboards"][0]["id"], [node for node in walk(doc["artboards"][0]["root"])][1:]
-    inside = {part for node in nodes for look in node.get("states", {}).values() for part in look.get("parts", {})}
-    for node in nodes:
-        if node["type"] in ("use", "repeat"):
-            apart, _, _ = changed(doc, {"on": "node", "op": "detach", "artboardId": board, "id": node["id"]})
-            assert at(apart, node["id"])["type"] not in ("use", "repeat") and seen(apart) == seen(doc), node["id"]
-        if not inside & {inner["id"] for inner in walk(node) if inner is not node}:
-            made, _, _ = changed(doc, {"on": "node", "op": "extract", "artboardId": board, "id": node["id"], "component": "piece", "name": "Piece"})
-            assert at(made, node["id"])["component"] == "piece" and seen(made) == seen(doc), node["id"]
+    """Also inside of a component, whose instances keep what they have different."""
+    doc, told = {**ui_vector.EMPTY, **make()}, []
+    for kind, where in (("artboards", "artboardId"), ("components", "componentId")):
+        for i, part in enumerate(doc[kind]):
+            nodes = [*walk(part["root"])]
+            inside = {name for node in nodes for look in node.get("states", {}).values() for name in look.get("parts", {})}
+            for node in nodes[1:]:
+                if node["type"] in ("use", "repeat"):
+                    apart, _, _ = changed(doc, {"on": "node", "op": "detach", where: part["id"], "id": node["id"]})
+                    assert find(apart[kind][i]["root"], node["id"])["type"] not in ("use", "repeat") and seen(apart) == seen(doc), node["id"]
+                if not inside & {inner["id"] for inner in walk(node) if inner is not node}:
+                    made, _, notes = changed(doc, {"on": "node", "op": "extract", where: part["id"], "id": node["id"], "component": "piece", "name": "Piece"})
+                    assert find(made[kind][i]["root"], node["id"])["component"] == "piece" and (notes or seen(made) == seen(doc)), node["id"]
+                    told += [node["id"]] * len(notes)
+    assert told == (["two"] if make is nested else [])  # an instance as a component of its own: from inside of it no link leads out
+
+
+def test_what_goes_from_a_component_goes_from_its_instances():
+    doc, _, notes = changed(ALL["dialogue"](), {"on": "node", "op": "remove", "componentId": "answer", "id": "answer-text"})
+    assert at(doc, "answers")["items"] == [{}, {}, {}] and len(notes) == 1 and "answer-text" in notes[0]
+    doc = nested()
+    doc["components"][1]["root"]["children"][0]["set"] = {"key": {"focus": {"right": "two"}}}
+    doc, _, notes = changed(doc, {"on": "node", "op": "remove", "componentId": "pad", "id": "two"})
+    assert "focus" not in doc["artboards"][0] and doc["components"][1]["root"]["children"][0]["set"]["key"] == {"focus": None} and len(notes) == 2
+
+
+def test_a_node_of_another_document_brings_what_it_uses():
+    """Pasted from project to project. A name that means something else here is not taken for it."""
+    one, other = ({**ui_vector.EMPTY, **make()} for make in (ALL["settings"], ALL["dialogue"]))
+    child = {**at(one, "card"), "ink": "$ink"}
+    used, source = scope.uses(one, [child]), {name: value for name, value in one.items() if name != "artboards"}
+    other["colors"]["paper"] = "#010203"
+    other["artboards"] += [{"id": name, "name": name, "x": 0, "y": 2000, "width": 1920, "height": 1080, "root": box(name, "column", [], height="fill")} for name in ("first", "second")]
+    paste = {"on": "node", "op": "add", "artboardId": "first", "parent": "first", "node": child}
+    with pytest.raises(operations.Rejected):
+        changed(other, paste)
+    now, _, _ = changed(other, {**paste, "source": source})
+    came = scope.uses(now, [at(now, "card")])
+    assert {table for table, _ in came} == {"colors", "textStyles", "components"} and len(came) == len(used)
+    assert now["colors"]["paper"] == "#010203" and ("colors", "paper") not in came and sorted(now["colors"][name] for table, name in came if table == "colors") == sorted(one["colors"][name] for table, name in used if table == "colors")
+    assert [board["id"] for board in now["artboards"]] == [board["id"] for board in other["artboards"]]
+    again, _, _ = changed(now, {**paste, "artboardId": "second", "parent": "second", "source": source})
+    assert {name: value for name, value in again.items() if name != "artboards"} == {name: value for name, value in now.items() if name != "artboards"}
+
+
+def test_what_goes_into_another_box_and_the_box_it_leaves_stay_as_they_are():
+    """A color from the box around it, the room it filled, and the size of a box that is as large as its content: the new place may give none of them."""
+    card = box("card", "row", [text("title", "Oats", "plain", width="fill"), {"id": "mark", "type": "vector", "width": 20, "height": 20, "icon": "flame"}], width=300, ink="#F0E0D0")
+    doc = {**ui_vector.EMPTY, **document("Shelf", [{"id": "shelf", "name": "Shelf", "x": 0, "y": 0, "width": 400, "height": 300,
+                                                    "root": box("root", "column", [card, box("tray", "row", [text("own", "Own", "plain", color="#FFFFFF")], width="hug")], height="fill")}],
+                                         textStyles={"plain": {"size": 16, "weight": 400}})}
+    code = """(() => {
+      const [board] = given.artboards, places = api.placesOf(given, board), at = (id) => api.subjectOf(given, board, places, id, null), measure = () => ({ x: 0, y: 0, width: 120.4, height: 24 });
+      const into = (names) => [...api.carried(names.map(at), at("tray"), measure), ...api.moved(at(names[0]), names, "tray", 0)];
+      return { one: into(["title"]), both: into(["title", "mark"]), apart: api.ungrouped(given, at("card"), at, measure) };
+    })()"""
+    made = in_the_front_end("tests/fixtures/uiEdits.ts", code, doc)
+    title = {"width": 120, "color": "#F0E0D0"}
+    now, _, _ = changed(doc, *made["one"])
+    assert at(now, "title").items() >= title.items() and at(now, "card")["height"] == "hug"
+    now, _, _ = changed(doc, *made["both"])
+    assert at(now, "title").items() >= title.items() and at(now, "mark")["ink"] == "#F0E0D0" and at(now, "card")["height"] == 24 and at(now, "card")["children"] == []
+    now, _, _ = changed(doc, *made["apart"])
+    assert [(node["id"], node.get("color") or node.get("ink")) for node in at(now, "root")["children"]] == [("title", "#F0E0D0"), ("mark", "#F0E0D0"), ("tray", None)] and at(now, "title")["width"] == "fill"
 
 
 def test_a_component_made_from_a_control_can_be_used_again():
@@ -289,6 +386,31 @@ def test_what_belongs_to_one_gesture_is_one_step_back(store):
     # Dragged and put back is nothing to undo; dragged on, it is one step again.
     assert [put(value, "drag 3")["undoCount"] for value in (7, 9, 8)] == [3, 2, 3]
     assert ui_vector.undo_project(store)["document"]["numbers"]["gap"] == 9
+    # It costs nothing that could be done again either.
+    assert [put(value, "drag 4")["canRedo"] for value in (7, 9)] == [False, True]
+    assert ui_vector.redo_project(store)["document"]["numbers"]["gap"] == 8
+
+
+def test_a_new_name_is_a_step_of_its_own(store):
+    pid = ui_vector.save_document(store, ALL["settings"]())["projectId"]
+    ui_vector.apply_operations(store, [{"on": "numbers", "op": "set", "name": "gap", "value": 1}])
+    assert ui_vector.rename_project(store, pid, name="Options", game_tag="Tea")["undoCount"] == 2
+    ui_vector.undo_project(store)
+    before = ui_vector.redo_project(store)["document"]
+    assert (before["name"], before["gameTag"], before["numbers"]) == ("Options", "Tea", {"gap": 1})
+
+
+def test_a_project_that_cannot_be_read_is_in_nobodys_way(store):
+    good, bad, last = (ui_vector.save_document(store, ALL["settings"]())["projectId"] for _ in range(3))
+    (store.root / "ui_projects" / f"{bad}.json").write_text('{"version": 2, "artb', encoding="utf-8")
+    with pytest.raises(Problem) as unreadable:
+        ui_vector.load_document(store, bad)
+    assert unreadable.value.code == "UI_UNREADABLE" and bad in str(unreadable.value)
+    left = ui_vector.delete_project(store, last)
+    assert (left["document"]["projectId"], [row["projectId"] for row in left["projects"]]) == (good, [good])
+    with pytest.raises(Problem):
+        ui_vector.delete_project(store, good)  # the last one that can be opened
+    assert ui_vector.delete_project(store, bad)["activeProjectId"] == good
 
 
 def test_a_document_brings_what_its_artboards_use(store):
@@ -304,6 +426,19 @@ def test_a_document_brings_what_its_artboards_use(store):
     assert board["x"] >= here["artboards"][0]["x"] + here["artboards"][0]["width"]
     again, more = operations.brought(doc, there)
     assert more != ids and set(again["colors"]) == set(doc["colors"])  # the same entries are not kept twice
+
+
+def test_texts_with_one_key_that_have_no_language_in_common_stay_apart():
+    def one(words, **texts):
+        return {**ui_vector.EMPTY, **document(words, [{"id": "a", "name": "A", "x": 0, "y": 0, "width": 640, "height": 360, "root": box("root", "column", [text("title", words, "plain", key="title")], height="fill")}],
+                                               textStyles={"plain": {"size": 16, "weight": 400}}, texts=texts)}
+
+    market = one("Market", fr={"title": "Marché"}, de={"title": "Markt"})
+    doc, _ = operations.brought(market, one("Farewell", ja={"title": "さらば"}))
+    first, second = (at({"artboards": [board]}, "title")["key"] for board in doc["artboards"])
+    assert first == "title" != second and doc["texts"]["ja"] == {second: "さらば"}
+    doc, _ = operations.brought(market, one("Market", de={"title": "Markt"}))
+    assert [at({"artboards": [board]}, "title")["key"] for board in doc["artboards"]] == ["title", "title"]
 
 
 # -------------------------------------------------------------------------------------------------------------- the first format
@@ -339,6 +474,21 @@ def test_a_document_of_the_first_format_becomes_one_of_this(store):
     assert json.loads((folder / "ui_old.v1.json").read_text(encoding="utf-8"))["document"] == old
     later = ui_vector.apply_operations(store, [{"on": "artboard", "op": "set", "artboardId": "a", "fields": {"name": "Hull"}}])["document"]
     assert ui_vector.conversion_notes(store, later) == []
+
+
+def test_names_and_sizes_the_first_format_let_through_do_not_lose_the_document():
+    """It took any name, and said nothing about two artboards with one id."""
+    def board(ident, *children):
+        return {"id": ident, "name": "", "x": 0, "y": 0, "width": 400, "height": 300, "root": {"id": "r", "type": "frame", "layout": "vertical", "fill": "$my color", "radius": "$ecke 1", "children": list(children)}}
+
+    huge = {"id": "t", "type": "text", "text": "Hi", "fontSize": 4000, "color": "$my-color"}
+    doc, notes = convert.converted(first_format(board("仓库"), board("商店", huge), board("a"), board("a"), **{
+        "my color": "#112233", "my-color": "#445566", "ecke 1": 6, "far": 1e9, "fontFamily": "Georgia, serif"}))
+    assert schema.problems(doc) == []
+    ids, (first, second, *_) = [one["id"] for one in doc["artboards"]], doc["artboards"]
+    assert len(set(ids)) == 4 and ids[2] == "a"
+    assert (doc["colors"][first["root"]["fill"][1:]], doc["numbers"][first["root"]["radius"][1:]], doc["colors"][at(doc, "t")["color"][1:]]) == ("#112233", 6, "#445566")
+    assert second["root"]["children"] and any("tokens.far" in note and "fontSize 4000" in note for note in notes) and any("Georgia" in note for note in notes)
 
 
 # -------------------------------------------------------------------------------------------------------------- storage and HTTP

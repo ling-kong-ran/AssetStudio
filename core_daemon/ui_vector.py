@@ -26,7 +26,8 @@ _UI_LOCK = threading.RLock()
 _HISTORY_MAX = 50
 _UNDO_STACKS: dict[tuple[str, str], list[dict[str, Any]]] = {}
 _REDO_STACKS: dict[tuple[str, str], list[dict[str, Any]]] = {}
-_LAST_STEP: dict[tuple[str, str], tuple[str, int]] = {}  # name of the last step of a project, and the revision it left
+# Name of the last step of a project, the revision it left, and what could be done again before it.
+_LAST_STEP: dict[tuple[str, str], tuple[str, int, list[dict[str, Any]]]] = {}
 
 # A stored document has all of these, so that nobody has to ask for them.
 EMPTY = {"gameTag": "", "colors": {}, "numbers": {}, "fonts": {}, "textStyles": {}, "texts": {}, "components": []}
@@ -135,13 +136,24 @@ def _read_index_locked(store: Store) -> dict[str, Any]:
     return {"activeProjectId": active if active in valid else valid[0] if valid else "", "order": valid}
 
 
+def _not_there(project_id: str) -> Problem:
+    return Problem(404, tr("界面稿 {id} 已经不在了", id=project_id), code="UI_PROJECT")
+
+
+def _unreadable(project_id: str, why: Any) -> Problem:
+    return Problem(500, tr("界面稿 {id} 的文件读不出来：{reason}", id=project_id, reason=str(why)), code="UI_UNREADABLE")
+
+
 def _load_project_locked(store: Store, project_id: str) -> dict[str, Any]:
     path = _project_path(store, project_id)
     if not path.is_file():
-        raise Problem(404, f"UI project not found: {project_id}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+        raise _not_there(project_id)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise _unreadable(project_id, exc) from exc
     if not isinstance(data, dict) or not isinstance(data.get("artboards"), list):
-        raise Problem(500, f"Corrupted UI project: {project_id}")
+        raise _unreadable(project_id, "artboards")
     if "version" not in data:
         return _converted_locked(store, project_id, data)
     if data["version"] != VERSION:
@@ -153,7 +165,7 @@ def _converted_locked(store: Store, project_id: str, old: dict[str, Any]) -> dic
     try:
         doc, notes = convert.converted({**old, "projectId": project_id})
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
-        raise Problem(500, f"Corrupted UI project: {project_id}: {exc}") from exc
+        raise _unreadable(project_id, exc) from exc
     _write_json_atomic(_first_format_path(store, project_id), {"notes": notes, "revision": doc["revision"], "document": old})
     _write_json_atomic(_project_path(store, project_id), doc)
     return doc
@@ -218,14 +230,15 @@ def save_document(store: Store, doc: dict[str, Any], *, make_active: bool = True
         before = _load_project_locked(store, pid) if _project_path(store, pid).is_file() else None
         if record_undo and before:
             key = _hist_key(store, pid)
-            if step is None or _LAST_STEP.get(key) != (step, before["revision"]):
+            name, revision, redo = _LAST_STEP.get(key) or ("", 0, [])
+            if step is None or (name, revision) != (step, before["revision"]):
                 _push(_UNDO_STACKS, key, before)
-                _REDO_STACKS[key] = []
-            _LAST_STEP[key] = (step or "", before["revision"] + 1)
+                redo = _REDO_STACKS.pop(key, [])
+            _LAST_STEP[key] = (step or "", before["revision"] + 1, redo)
         saved = copy.deepcopy({**EMPTY, **doc, "projectId": pid, "revision": (before["revision"] if before else 0) + 1, "updatedAt": round(time.time(), 3)})
         if record_undo and before and (steps := _UNDO_STACKS[key]) and all(steps[-1].get(name) == value for name, value in saved.items() if name not in KEPT):
             steps.pop()
-            del _LAST_STEP[key]
+            _REDO_STACKS[key] = _LAST_STEP.pop(key)[2]
         _write_json_atomic(_project_path(store, pid), saved)
         is_new = pid not in idx["order"]
         if is_new:
@@ -275,7 +288,7 @@ def switch_project(store: Store, project_id: str) -> dict[str, Any]:
     with _UI_LOCK:
         idx = _read_index_locked(store)
         if project_id not in idx["order"]:
-            raise Problem(404, f"UI project not found: {project_id}")
+            raise _not_there(project_id)
         doc = _load_project_locked(store, project_id)
         idx["activeProjectId"] = project_id
         _write_json_atomic(_index_path(store), idx)
@@ -296,15 +309,17 @@ def rename_project(store: Store, project_id: str, *, name: str | None = None, ga
         doc["name"] = name.strip()
     if game_tag is not None:
         doc["gameTag"] = game_tag.strip()
-    return {"document": save_document(store, doc, make_active=False), **list_projects(store)}
+    saved = save_document(store, doc, make_active=False, record_undo=True)
+    return {"document": saved, **list_projects(store), **history_status(store, project_id)}
 
 
 def delete_project(store: Store, project_id: str) -> dict[str, Any]:
     with _UI_LOCK:
         idx = _read_index_locked(store)
         if project_id not in idx["order"]:
-            raise Problem(404, f"UI project not found: {project_id}")
-        if len(idx["order"]) <= 1:
+            raise _not_there(project_id)
+        others = [row["projectId"] for row in list_projects(store)["projects"] if row["projectId"] != project_id]  # those that can be read
+        if not others:
             raise Problem(400, tr("至少保留一份界面稿（可先新建另一份界面稿后再删除）"))
         idx["order"] = [pid for pid in idx["order"] if pid != project_id]
         for path in (_project_path(store, project_id), _first_format_path(store, project_id)):
@@ -313,8 +328,8 @@ def delete_project(store: Store, project_id: str) -> dict[str, Any]:
         _UNDO_STACKS.pop(key, None)
         _REDO_STACKS.pop(key, None)
         _LAST_STEP.pop(key, None)
-        if idx["activeProjectId"] == project_id:
-            idx["activeProjectId"] = idx["order"][0]
+        if idx["activeProjectId"] not in others:
+            idx["activeProjectId"] = others[0]
         _write_json_atomic(_index_path(store), idx)
         doc = _load_project_locked(store, idx["activeProjectId"])
         hist = _history_meta_locked(store, idx["activeProjectId"])
@@ -427,8 +442,10 @@ def export_ui(store: Store, *, fmt: str, artboard_id: str | None = None, project
             content = text.encode("utf-8")
         else:
             content = look.draw(store, doc, artboard_id, size=size, locale=locale)
-        notes += measure.missing_pictures(store, doc, next(board for board in doc["artboards"] if board["id"] == artboard_id))
-        stem = artboard_id
+        board = next(board for board in doc["artboards"] if board["id"] == artboard_id)
+        notes += measure.missing_pictures(store, doc, board)
+        other = size and tuple(size) != (board["width"], board["height"])
+        stem = "_".join([artboard_id, *(["x".join(map(str, size))] if other else []), *([locale] if locale else [])])
     folder = store.root / "ui_exports" / f"{stem}_{uuid.uuid4().hex[:10]}"
     folder.mkdir(parents=True)
     suffix, mime = FORMATS[fmt]
@@ -442,5 +459,6 @@ def export_ui(store: Store, *, fmt: str, artboard_id: str | None = None, project
 
 def send_ui(store: Store, target: str, project_path: str, *, artboard_id: str | None = None, project_id: str | None = None, replaces: str | None = None) -> dict[str, Any]:
     """Puts the document, or one artboard of it, into a game project. The delivery is called projectId, or projectId/artboardId."""
+    engines.check_can_send(store, target, project_path)
     made = engines.package(store, load_document(store, project_id), target, board_id=artboard_id)
     return engines.send(store, made, project_path, paid_export.authorize_export(store, target=f"ui_{target}"), replaces=replaces)

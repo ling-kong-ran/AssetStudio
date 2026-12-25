@@ -1,4 +1,4 @@
-"""The compiled Unreal player, for people without a compiler. It lies next to its source and is made by
+"""The compiled Unreal player for effects and interfaces, for people without a compiler. It lies next to its source and is made by
 scripts/build_unreal_plugin.py on a computer that has the engine. An editor loads it when it is the engine the player was
 built with, and offers to compile the source otherwise.
 
@@ -12,7 +12,7 @@ from pathlib import Path
 SOURCE = "vfx/unreal"  # below the folder of the bridges
 BUILT = "vfx/unreal_built"
 KINDS = (".uplugin", ".cs", ".h", ".cpp", ".ush")
-MODULES = ("AssetStudioVfx", "AssetStudioVfxEditor")
+MODULES = ("AssetStudioVfx", "AssetStudioUi", "AssetStudioVfxEditor")
 BINARIES = "Binaries/Win64"
 FILES = ("UnrealEditor.modules", *(f"UnrealEditor-{name}.dll" for name in MODULES))
 RECORD = "built.json"  # {engine: "5.8", source: fingerprint, files: {name: sha256}}

@@ -659,7 +659,7 @@ void UStudioEffectComponent::Show()
 	}
 	const float Share = Quality == EStudioEffectQuality::High ? 1 : Quality == EStudioEffectQuality::Medium ? 0.7f : 0.4f;
 	bool bKeyed = false;
-	FLinearColor KeyWay, KeyColour, Base;
+	FLinearColor KeyWay(ForceInit), KeyColour(ForceInit), Base(ForceInit);
 	for (FPart& Part : Parts)
 	{
 		const FStudioEffectDraw& Draw = DrawOf(Part);

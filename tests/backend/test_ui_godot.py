@@ -104,6 +104,26 @@ def test_a_screen_is_the_tree_of_the_document(store, page_browser, name):
     assert not any(b"StyleBoxTexture" in content for content in contents.values()), "no control is a picture"
 
 
+def going_without():
+    """An instance that goes without much of what its component has: a button as large as its word has a fixed size here, and changes at once."""
+    word = text("word", "Go", "plain", width="fill", overflow="shrink", color="#FFFFFF")
+    part = {"id": "go", "type": "control", "role": "button", "width": "hug", "height": "hug", "min": [80, None], "max": [200, None], "layout": "row", "children": [word],
+            "change": {"ms": 120, "ease": "out"}, "states": {"hover": {"opacity": 0.5}}}
+    changes = {"go": {"max": None, "min": None, "change": None}, "word": {"overflow": None, "width": "hug"}}
+    return one_screen([{"id": "one", "type": "use", "component": "go", "width": 160, "height": 48, "set": changes}, {"id": "two", "type": "use", "component": "go"}],
+                      components=[{"id": "go", "name": "Go", "root": part}])
+
+
+def test_an_instance_goes_without_what_its_component_has(store):
+    """Its scene has to say so for every property, or it would have those of the component."""
+    doc = ui_vector.save_document(store, going_without())
+    contents, told = package(store, doc)
+    made, nodes = scene(contents, told["screens"][0]["path"]), told["screens"][0]["nodes"]
+    look_ = made[nodes["one"] + "/Look"]["props"]
+    assert (look_["seconds"], look_["content"], look_["wider"]) == ("0.0", 'NodePath("")', "false")
+    assert made[nodes["one/word"]]["props"]["script"] == "null" and made[nodes["two"] + "/Look"]["props"]["seconds"] == "0.12"
+
+
 @pytest.mark.parametrize("name", ["dialogue", "recipes", "ui.combat_hud"])
 def test_a_package_has_everything_it_refers_to(store, page_browser, name):
     contents, told = package(store, project(store, name))
@@ -221,7 +241,7 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path):
 # -------------------------------------------------------------------------------------------------------------- in the engine
 FREE = {**SLIDER, "id": "any", "width": 200, "height": 40, "range": [-10, 30], "value": 10, "step": 0, "toward": "left"}
 NAME = {"id": "name", "type": "control", "role": "input", "width": 200, "height": 40, "style": "plain", "most": 3}
-SCREENS = {**ALL, "keys": lambda: one_screen([{**BUTTON, "id": "off", "disabled": True}, {**box("away", "column", [{**BUTTON, "id": "gone", "children": []}]), "hidden": True}, FREE, NAME])}
+SCREENS = {**ALL, "without": going_without, "keys": lambda: one_screen([{**BUTTON, "id": "off", "disabled": True}, {**box("away", "column", [{**BUTTON, "id": "gone", "children": []}]), "hidden": True}, FREE, NAME])}
 PLAYS = {
     "settings": ([["click", "tabs/1"], ["click", "reset-button"], ["focus", "master-slider"], ["ui_right", ""], ["hover", "apply-button"]],
                  [["tabs/0", "toggled", False], ["tabs/1", "toggled", True], ["reset-button", "pressed", None], ["master-slider", "value_changed", 75]],

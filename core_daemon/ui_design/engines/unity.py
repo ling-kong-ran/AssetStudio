@@ -20,6 +20,7 @@ from ...editor_versions import series_of
 from ...i18n import tr
 from ...store import Problem
 from ..tree import walk
+from . import abilities
 from .abilities import NATIVE, PICTURE, Ability
 from .describe import Design, file_name
 from .pictures import Painter
@@ -52,7 +53,7 @@ def shared() -> Shared:
     return Shared(RUNTIME, {place.name: place for place in sorted(root.iterdir()) if place.suffix in (".cs", ".asmdef", ".uss", ".tss")})
 
 
-def check_project(folder: Path) -> None:
+def check_project(store, folder: Path) -> None:
     """Refuses a project of an older editor: the scripts would not compile there, and with them no other script of the game."""
     settings = folder / "ProjectSettings" / "ProjectVersion.txt"
     if settings.is_file():  # `place` says what a folder without it is
@@ -111,6 +112,9 @@ class _Package:
             nodes = _paths(root, writer.templates)
             self._prefab(stem, screen, nodes)
             screens.append({"id": screen.id, "name": screen.name, "path": f"{stem}.prefab", "nodes": nodes})
+        if any(map(_is_sheer, abilities.spots(self.design))):
+            self._note(tr("工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}",
+                          place="`Project Settings › Player › Color Space`", gamma="`Gamma`"))
         names = {part.id: part.name for part in self.design.components}
         self.design.notes += [tr("这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}", component=names[name], nodes=", ".join(ids)) for name, ids in apart.items()]
         return {"files": self.files, "screens": screens}
@@ -159,11 +163,11 @@ class _Package:
             with io.BytesIO() as out, Image.open(source) as image:
                 image.save(out, "PNG")
                 source, end = out.getvalue(), "png"
-        return self._url(self._file(f"pictures/{stem}.{end}", source, _TEXTURE.format(mips=1, compression=2, filter=2)))
+        return self._url(self._file(f"pictures/{stem}.{end}", source, _TEXTURE.format(mips=1, form=_BY_ITSELF, compression=2, filter=2)))
 
     def painted(self, picture) -> str:
         place = f"pictures/{picture.name}"
-        self._settings(place, _TEXTURE.format(mips=0, compression=0, filter=1))
+        self._settings(place, _TEXTURE.format(mips=0, form=_RGBA32, compression=0, filter=1))
         return self._url(place)
 
     def vector(self, wanted: str, text: str) -> str:
@@ -209,6 +213,19 @@ def _reference(place: str, guid: str) -> str:
     work for it in a folder whose name is not in Latin letters."""
     file = PurePosixPath(place)
     return f"?fileID={MAIN[file.suffix]}&guid={guid}&type=3#{file.stem}"
+
+
+def _is_sheer(spot: abilities.Spot) -> bool:
+    """Whether what is behind the node shines through some of its paint."""
+    def sheer(value) -> bool:
+        if isinstance(value, str):
+            return value.startswith("#") and value[7:] not in ("00", "FF")
+        if isinstance(value, dict):
+            return any(map(sheer, value.values())) or value.get("blur", 0) > 0 or len({tone[7:] for _, tone in value.get("stops", ())}) > 1
+        return isinstance(value, list) and any(map(sheer, value))
+
+    painted = ("fill", "stroke", "shadow", "color", "ink", "tint", "outline", "placeholderColor", "track", "bar", "thumb", "paths")
+    return any(0 < value < 1 for value in spot.every("opacity")) or any(sheer(value) for field in painted for value in spot.every(field))
 
 
 def _said(text: str) -> str:
@@ -292,11 +309,14 @@ _TEXTURE = """TextureImporter:
     buildTarget: DefaultTexturePlatform
     maxTextureSize: 8192
     resizeAlgorithm: 0
-    textureFormat: -1
+    textureFormat: {form}
     textureCompression: {compression}
     compressionQuality: 50
     overridden: 0
 """
+# Without a word about it, a picture that is not compressed and lets nothing through has no alpha, and UI Toolkit shows such a one
+# too light in a project in linear color space.
+_BY_ITSELF, _RGBA32 = -1, 4
 _VECTOR = """ScriptedImporter:
   serializedVersion: 2
   script: {fileID: 12408, guid: 0000000000000000e000000000000000, type: 0}

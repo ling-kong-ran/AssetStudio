@@ -9,7 +9,8 @@ An engine is a module in ENGINES with
                                      "screens": [{id, name, path, nodes: {id of the document: place in the engine}}]}
     shared()        engine_place.Shared, the scripts all interfaces need, or None
     usage(design)   lines of the README: what to open, and how the game's code finds and hears the controls
-    import_with(store, package)     only for Unreal: see engine_place.place
+    check_project(store, folder)    refuses a project or an editor it cannot be used with, when there are such
+    import_with(package)            only for Unreal: see engine_place.place
     lacking(font, letters)          the note for letters a font does not have, unless the game takes them from the player's system
 
 `describe.describe` says what `design` is and `pictures.Painter` what `painter` does: a picture that is asked for with it is
@@ -27,18 +28,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...engine_place import RECORD, SHARED, Shared, place, shared_record, unpacked
+from ...engine_place import RECORD, SHARED, Shared, check_ready, place, shared_record, unpacked
 from ...i18n import tr
 from ...presets.licence_mark import manifest_fields, report_line
 from ...store import Problem, Store
 from .. import files as own_files
 from ..schema import problems
 from ..tree import walk
-from . import abilities, godot, unity
+from . import abilities, godot, unity, unreal
 from .describe import Design, describe, file_name
 from .pictures import Painter
 
-ENGINES = {"godot": godot, "unity": unity}
+ENGINES = {"godot": godot, "unity": unity, "unreal": unreal}
 
 
 @dataclass(frozen=True)
@@ -91,13 +92,19 @@ def archive(made: Package, licence: str, licence_until: str | None) -> bytes:
     return out.getvalue()
 
 
+def check_can_send(store: Store, target: str, project_path) -> None:
+    """What `send` needs is there. Asked before the export is authorized: that counts for the month and may cost credits."""
+    maker = engine(target)
+    check_ready(store, target, project_path)
+    if hasattr(maker, "check_project"):
+        maker.check_project(store, Path(project_path))
+
+
 def send(store: Store, made: Package, project_path, grant, *, replaces: str | None = None) -> dict[str, Any]:
     """Puts it into a game project, or its new version where the last one is."""
-    maker = engine(made.target)
-    if made.target == "unity":
-        maker.check_project(Path(project_path))
     receipt = place(store, kind="ui", ident=made.ident, title=made.design.name, target=made.target, project_path=project_path,
-                    files=_whole(made, grant.licence, grant.licence_until), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else ())
+                    files=_whole(made, grant.licence, grant.licence_until), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else (),
+                    import_with=unreal.import_with(made) if made.target == "unreal" else None)
     return {**receipt, "notes": [*receipt["notes"], *made.notes]}
 
 

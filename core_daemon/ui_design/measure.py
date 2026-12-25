@@ -180,7 +180,7 @@ def _texts(found, report, nodes, called):
 def _targets(found, report, nodes, called, board):
     usable = [row for row in report["nodes"] if _usable(nodes[row["id"]])]
     if usable and "target" not in board:
-        found.add("said", "no-target", [], tr("画板没有写 target，控件够不够大没有检查"))
+        found.add("said", "no-target", [], tr("画板没有填「控件最小边长」，控件够不够大没有检查"))
         return
     for row in usable:
         if min(row["rect"][2:]) < board["target"] - SLACK:
@@ -211,7 +211,7 @@ def _focus(found, report, nodes, called, board):
             found.add("failed", "unreachable", [name], tr("用键盘或手柄到不了 {node}", node=called[name]))
     plain = [name for name in order if "focused" not in (nodes[name].get("states") or {})]
     if plain:
-        found.add("said", "no-focus-look", plain, tr("{n} 个控件没有 focused 的样子，用键盘或手柄时看不出焦点在哪里", n=len(plain)))
+        found.add("said", "no-focus-look", plain, tr("{n} 个控件没有「获得焦点」的样子，用键盘或手柄时看不出焦点在哪里", n=len(plain)))
 
 
 def _nearest(rects, at, way) -> str | None:
@@ -242,7 +242,7 @@ def _words(found, store, document, nodes, called):
     texts = document["texts"]
     fixed = {name: words(node) for name, node in nodes.items() if "key" not in node and has_letters(node)} if any(texts.values()) else {}
     if fixed:
-        found.add("said", "no-key", list(fixed), tr("{n} 段文字没有 key，换语言时不会变：{texts}", n=len(fixed), texts=" / ".join(said[:20] for said in list(fixed.values())[:4])))
+        found.add("said", "no-key", list(fixed), tr("{n} 段文字没有「翻译用的键」，换语言时不会变：{texts}", n=len(fixed), texts=" / ".join(said[:20] for said in list(fixed.values())[:4])))
     for name, node in nodes.items():
         if "key" in node:
             for locale in (locale for locale, table in texts.items() if node["key"] not in table):
