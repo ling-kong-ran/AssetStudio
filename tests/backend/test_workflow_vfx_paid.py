@@ -40,7 +40,7 @@ def shop(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("workflow_vfx_cloud"), patch)
     stop = _serve(made)
-    made.offer_subscription()
+    made.open_subscriptions()
     seed_vfx_preset(made, "paid_dome", marked(PAID), tier="paid", price=10)
     seed_vfx_preset(made, "free_dome", marked(FREE), tier="free")
     try:
