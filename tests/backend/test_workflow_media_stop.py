@@ -3,6 +3,7 @@ down there says nothing about the work."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import socket
@@ -324,9 +325,10 @@ def test_the_page_says_itself_that_it_had_too_little_time(browser, monkeypatch):
     from playwright.sync_api import Error
 
     assert headless.ANSWER > headless.WAIT / 1000
+    page = browser.call(lambda: page_of(browser))  # with all the time a busy computer needs for it
     monkeypatch.setattr(headless, "WAIT", 500)
     with pytest.raises(Error, match="No answer in time"):
-        browser.call(lambda: headless.ask(page_of(browser), SILENT, None))
+        browser.call(lambda: headless.ask(page, SILENT, None), page=page)
 
 
 def test_many_answers_may_take_longer_together_than_one(browser, monkeypatch):
@@ -379,6 +381,21 @@ def test_a_browser_that_crashes_at_work_is_named_as_the_reason(browser):
     with pytest.raises(ConnectionError):
         browser.call(lambda: up.set() or page.evaluate(SILENT), page=page)
     assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
+
+
+def test_a_page_that_crashes_is_a_crash_and_its_own_error_is_none(browser):
+    from playwright.sync_api import Error
+
+    def crash():
+        page = page_of(browser)
+        with contextlib.suppress(Error):
+            page.goto("chrome://crash")
+        page.evaluate("6*7")
+
+    with pytest.raises(headless.Crashed):
+        browser.call(crash)
+    with pytest.raises(Error, match="its own words"):
+        browser.call(lambda: page_of(browser).evaluate("() => { throw new Error('its own words') }"))
 
 
 def test_a_page_of_a_browser_that_is_gone_says_so(browser):

@@ -29,7 +29,6 @@ from langgraph.runtime import get_runtime
 from langgraph.types import RetryPolicy, interrupt
 
 from ..i18n import tr
-from ..ai import net
 from ..store import Passing, Problem
 from . import policy as policy_rules
 from .types import (
@@ -172,6 +171,11 @@ def _passes(exc: Exception) -> bool:
     return isinstance(exc, Passing) and not exc.waited
 
 
+def _wait(ctx: Any, seconds: float) -> None:
+    ctx.cancel.wait(seconds)
+    ctx.check_cancelled()
+
+
 def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
     def run(state: State) -> Any:
         ctx: Any = context()
@@ -190,7 +194,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
                 pause = PAUSES[tried - 1]
                 ctx.log(tr("{reason}（{seconds} 秒后把这一步再做一次，第 {n} 次，共 {all} 次）", reason=str(exc)[:300],
                            seconds=round(pause), n=tried + 1, all=len(PAUSES) + 1))
-                net.wait(ctx, pause)
+                _wait(ctx, pause)
             else:
                 ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
             raise

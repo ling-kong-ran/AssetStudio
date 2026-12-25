@@ -94,7 +94,7 @@ class _Worker(threading.Thread):
         self.node: tuple[int, float] | None = None  # of the driver, the program between Playwright and the browser
         self.page: Any = None  # the one it opened last: a piece of work has one at a time
         self.given_up = False
-        self.died = False  # the browser crashed under the last piece of work
+        self.died = False  # the browser, or the process of its page, crashed under the last piece of work
         self.ends: float | None = None  # when the whole piece of work has to be done
         self.limit = (0.0, 0.0)  # when what it waits for is overdue, and how many seconds it had
 
@@ -116,7 +116,6 @@ class _Worker(threading.Thread):
             try:
                 result = scope.run(operation)
             except BaseException as error:
-                self.died = self.crashed()
                 self.close()
                 if self.owner.worker is self:
                     self.owner.worker = None
@@ -137,11 +136,14 @@ class _Worker(threading.Thread):
         # `is_connected` is what Playwright knew when it was last asked for something.
         if self.browser is None or not self.browser.is_connected() or not procs.same_process(*self.process):
             self.close()
+        self.died = False
+        if self.browser is None:
             self._launch()
         context = self.browser.new_context(service_workers="block", accept_downloads=False)
         context.set_default_timeout(WAIT)  # also for a screenshot, which waits until everything asked for before is drawn
         context.route("**/*", answer)
         page = context.new_page()
+        page.on("crash", self._page_crashed)
         page.goto(ORIGIN + "/")
         page.add_script_tag(path=str(script))
         return page
@@ -166,6 +168,8 @@ class _Worker(threading.Thread):
 
     def close(self):
         """Ends the browser and the driver: by asking them, and when they do not listen, by force."""
+        # Playwright knows that the browser is gone a moment before its process has ended.
+        self.died = self.died or self.crashed() or self.browser is not None and not self.browser.is_connected()
         browser, driver, force = self.browser, self.driver, threading.Timer(CLOSES, self.end, (self.process, self.node))
         self.browser = self.driver = self.process = self.node = self.page = None  # first: it does not crash, it is closed
         force.daemon = True
@@ -177,6 +181,9 @@ class _Worker(threading.Thread):
                         end()
         finally:
             force.cancel()
+
+    def _page_crashed(self, _page):
+        self.died = True
 
     def crashed(self) -> bool:
         process = self.process

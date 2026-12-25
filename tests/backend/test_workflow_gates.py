@@ -141,7 +141,7 @@ def said(rt: Any, run_id: str, kind: str = "log") -> list[str]:
 def pauses(monkeypatch) -> list[float]:
     """What a step waits for before it is done again, without the waiting."""
     waited: list[float] = []
-    monkeypatch.setattr(gates.net, "wait", lambda ctx, seconds: waited.append(seconds))
+    monkeypatch.setattr(gates, "_wait", lambda ctx, seconds: waited.append(seconds))
     return waited
 
 
