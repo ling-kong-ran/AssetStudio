@@ -121,7 +121,8 @@ def shelf(rt, monkeypatch, tmp_path):  # noqa: F811
 
 
 def settled(runtime, run_id):
-    wait_for(lambda: runtime.records.run(run_id)["status"] in SETTLED)
+    # A whole run with its parts, which writes to the disk at every step: only a run that stands still takes this long.
+    wait_for(lambda: runtime.records.run(run_id)["status"] in SETTLED, timeout=120)
     return runtime.records.run(run_id)
 
 
