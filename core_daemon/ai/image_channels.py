@@ -5,6 +5,7 @@ import asyncio
 import base64
 import io
 import json
+import math
 import os
 import re
 import tempfile
@@ -41,9 +42,11 @@ def request(
     *,
     size: str,
     references: Sequence[bytes] = (),
+    clear: bool = False,
     seconds: float = SECONDS,
 ) -> Drawn:
-    """One picture, asked for once and at `size`. `references` are PNG files.
+    """One picture, asked for once and at `size`. `references` are PNG files. `clear`: nothing around what it shows. The tool of an MCP
+    server has no field for that, there the prompt has to say it.
 
     A provider that does not draw it answers with its own error, code IMAGE_REFUSED when the size may be the reason."""
     draw = {"openai_image": _openai, "gemini_image": _gemini, "mcp_image": _mcp}.get(protocol)
@@ -54,7 +57,13 @@ def request(
         raise Problem(422, tr("生图渠道缺少接口地址或 API Key"))
     if not model and protocol != "mcp_image":  # there it is the name of the tool, and the error lists those of the server
         raise Problem(422, tr("这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。"))
-    return draw(ctx, address, key, model, prompt, size, references, seconds)
+    return draw(ctx, address, key, model, prompt, size, references, clear, seconds)
+
+
+def can_be_clear(protocol: str) -> bool:
+    """Whether a picture without a ground can be asked for. Of the tool of an MCP server that is known once it was asked. Gemini, on its own
+    and behind Google Flow, always draws a ground."""
+    return protocol in ("openai_image", "mcp_image")
 
 
 def _refused(reply: net.Reply, text: str) -> Problem:
@@ -77,17 +86,18 @@ def _decoded(text: Any) -> bytes:
         raise Problem(502, tr("图像模型返回的图片不能用")) from exc
 
 
-def _openai(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], seconds: float) -> Drawn:
+def _openai(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float) -> Drawn:
     headers = {"Authorization": f"Bearer {key}"}
+    ground = {"background": "transparent"} if clear else {}
     if references:
         name = "image" if len(references) == 1 else "image[]"
         reply = net.send(ctx, "POST", address if address.endswith("/images/edits") else f"{address}/images/edits", key=key, headers=headers,
-                         form={"model": model, "prompt": prompt, "size": size, "n": "1"},
+                         form={"model": model, "prompt": prompt, "size": size, "n": "1", **ground},
                          files=[(name, (f"ref_{i}.png", data, "image/png")) for i, data in enumerate(references)], timeout=seconds)
     else:
         # No `response_format`: OpenAI's current models refuse it. An answer with an address is read below.
         reply = net.send(ctx, "POST", address if address.endswith("/images/generations") else f"{address}/images/generations", key=key,
-                         headers=headers, body={"model": model, "prompt": prompt, "n": 1, "size": size}, timeout=seconds)
+                         headers=headers, body={"model": model, "prompt": prompt, "n": 1, "size": size, **ground}, timeout=seconds)
     if not reply.ok:
         raise _refused(reply, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
     body = reply.body
@@ -102,14 +112,18 @@ def _openai(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
     raise Problem(502, tr("OpenAI 生图响应缺少 b64_json 或 url"))
 
 
-def _gemini(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], seconds: float) -> Drawn:
-    # It draws at about a thousand pixels unless it is told otherwise.
-    side = max(_sides(size)) if size else 0
+def _gemini(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float) -> Drawn:
+    if clear:
+        raise ValueError("Gemini draws no picture without a ground")  # `can_be_clear` says so
+    # It draws a square of about a thousand pixels unless it is told otherwise.
+    width, height = _sides(size) if size else (0, 0)
+    side, common = max(width, height), math.gcd(width, height)
     tier = "4K" if side >= 4096 else "2K" if side >= 2048 else None
+    wanted = {**({"imageSize": tier} if tier else {}), **({"aspectRatio": f"{width // common}:{height // common}"} if width != height else {})}
     parts = [{"inlineData": {"mimeType": "image/png", "data": base64.b64encode(data).decode("ascii")}} for data in references]
     reply = net.send(ctx, "POST", f"{address}/v1beta/models/{model}:generateContent", key=key, headers={"x-goog-api-key": key}, body={
         "contents": [{"parts": [*parts, {"text": prompt}]}],
-        "generationConfig": {"responseModalities": ["IMAGE", "TEXT"], **({"imageConfig": {"imageSize": tier}} if tier else {})}},
+        "generationConfig": {"responseModalities": ["IMAGE", "TEXT"], **({"imageConfig": wanted} if wanted else {})}},
         timeout=seconds)
     if not reply.ok:
         raise _refused(reply, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
@@ -136,7 +150,7 @@ def tool_names(address: str, key: str) -> list[str]:
     return _with_server(None, address, key, names, SECONDS)
 
 
-def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], seconds: float) -> Drawn:
+def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float) -> Drawn:
     async def draws(session: Any) -> Any:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         if not tools:

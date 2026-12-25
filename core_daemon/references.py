@@ -41,24 +41,36 @@ def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
     """`path` as a metadata-free PNG in the inputs archive. References sent to a provider are reduced to `max_side`;
     generated pictures pass `GENERATED`. A disk that is full or cannot be written raises its own error: nothing is wrong
     with the picture then."""
+    return _archive(store, _opened(path), max_side)
+
+
+def cleaned(path: Path, *, max_side: int = 2048) -> bytes:
+    """The same without keeping it."""
+    return _png(_opened(path), max_side)
+
+
+def _opened(path: Path) -> Image.Image:
     try:
         if not path.is_file() or not 0 < path.stat().st_size <= MAX_FILE_BYTES:
             raise ValueError
         with Image.open(path, formats=["PNG", "JPEG", "WEBP", "BMP"]) as img:
             if img.width * img.height > MAX_PIXELS or getattr(img, "is_animated", False):
                 raise ValueError
-            picture = ImageOps.exif_transpose(img).convert("RGBA")
+            return ImageOps.exif_transpose(img).convert("RGBA")
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise Problem(422, tr("请使用有效的 PNG、JPEG、WebP 或 BMP 参考图"), code="MEDIA_REFERENCE") from exc
-    return _archive(store, picture, max_side)
 
 
-def _archive(store, image: Image.Image, max_side: int) -> Path:
+def _png(image: Image.Image, max_side: int) -> bytes:
     image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     image.info.clear()
     data = io.BytesIO()
     image.save(data, format="PNG")
-    content = data.getvalue()
+    return data.getvalue()
+
+
+def _archive(store, image: Image.Image, max_side: int) -> Path:
+    content = _png(image, max_side)
     folder = store.root / "workflow_inputs" / "images"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (hashlib.sha256(content).hexdigest() + ".png")

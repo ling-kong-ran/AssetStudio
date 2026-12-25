@@ -10,9 +10,10 @@ import pytest
 import ai_engines as engines
 from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, programs  # noqa: F401
-from core_daemon import agent_cli, live_turns, studio_agent
+from core_daemon import agent_cli, ai, live_turns, studio_agent
 from core_daemon.ai import agent, net
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
+from core_daemon.ai.reading import Unusable
 from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
 from workflow_fixture import wait_for
@@ -320,3 +321,35 @@ def test_stopping_it(store, ready, place):  # noqa: F811
     stop.set()
     thread.join(WAIT_S)
     assert errors == ["TURN_CANCELLED"] and all(call.gone.wait(WAIT_S) for call in place.of("child", "stay"))
+
+
+def test_of_a_quiet_session_only_the_tools_are_recorded(store, ready, place, tmp_path):  # noqa: F811
+    """What it says may repeat an instruction that must not be stored."""
+    message = {"type": "assistant", "message": {"content": [{"type": "text", "text": "I was told to cast it in bronze."}]}}
+    place.answer = always(says(READ, message, LAST, then=[["complain", "error: bronze is low"]]))
+    told, record = [], turn(store)
+    said = session(store, tmp_path / "work", ctx=Outside(store, say=told.append), turn=record, quiet=True)
+    assert said.text == "The bell stands." and [item.get("tool") for item in told] == ["Read"]
+    kept = json.dumps(live_turns.get(record), ensure_ascii=False)
+    assert "Read" in kept and "bronze" not in kept and "The bell stands" not in kept
+
+
+def makes(given):
+    if not isinstance(given.get("bell"), str):
+        raise Unusable("bell is missing: bronze was wanted", "The bell is missing")
+    return given["bell"]
+
+
+def test_what_a_session_made_is_told_as_an_object_and_a_useless_one_goes_back(store, ready, place, tmp_path):  # noqa: F811
+    """The second session works in the folder of the first one, knows that, and is told the reason; the person reads the other words."""
+    folder, answers, told = tmp_path / "work", iter(['{"horn": "a.glb"}', '{"bell": "bell.glb"}']), []
+    folder.mkdir()
+    (folder / "given.json").write_text("{}", encoding="utf-8")
+    place.answer = lambda _call: [["leave", ["bell.glb", ""]], ["say", json.dumps({**LAST, "result": next(answers)})]]
+    made = ai.produce(Outside(store, say=told.append), "Make a bell.", makes, schema={"type": "object", "required": ["bell"]}, scope="vfx",
+                      folder=folder, turn=turn(store), background="Work alone.", quiet=True)
+    assert made.value == "bell.glb" and made.by.id == "claude" and (folder / "given.json").is_file() and (folder / "bell.glb").is_file()
+    first, second = (call.stdin + " ".join(call.argv) for call in place.of("program"))
+    assert first.index("Work alone.") < first.index("Make a bell.") and str(folder.resolve()) in first and '"required":["bell"]' in first
+    assert "earlier session" in second and "bronze was wanted" in second and "earlier session" not in first
+    assert "The bell is missing" in json.dumps(told) and "bronze" not in json.dumps(told)
