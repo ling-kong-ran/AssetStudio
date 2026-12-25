@@ -38,7 +38,7 @@
   "files": {
    "study.png": "<picture 1600x584>"
   },
-  "limit": 180
+  "limit": 420
  },
  "claude": {
   "command": [
@@ -67,7 +67,7 @@
   "files": {
    "study.png": "<picture 1600x584>"
   },
-  "limit": 180
+  "limit": 420
  },
  "codex": {
   "command": [
@@ -106,7 +106,7 @@
   "files": {
    "study.png": "<picture 1600x584>"
   },
-  "limit": 180
+  "limit": 420
  },
  "codex, and a dialogue channel": {
   "method": "POST",
@@ -135,8 +135,8 @@
    ]
   },
   "limit": {
-   "connect": 180,
-   "read": 180
+   "connect": 420,
+   "read": 420
   }
  }
 }
