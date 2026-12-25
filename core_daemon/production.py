@@ -25,8 +25,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files, uploads
 from .i18n import current_locale, tr, use_locale
-from .planner import (
-    PlannerValidationError,
+from .input_checks import (
+    InputError,
     sanitize_name,
     validate_finite_float,
     validate_finite_int,
@@ -603,7 +603,7 @@ class ProductionJobManager:
                         error=None,
                         finishedAt=_utc_now_iso(),
                     )
-                except (PlannerValidationError, ProductionError, Problem) as exc:
+                except (InputError, ProductionError, Problem) as exc:
                     logger.warning("Production job %s failed: %s", job_id, exc)
                     self._update_record(
                         job_id,
@@ -721,7 +721,7 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             args["metallic"] = validate_finite_float(body.metallic, 0.0, 1.0, "metallic")
         if body.roughness is not None:
             args["roughness"] = validate_finite_float(body.roughness, 0.0, 1.0, "roughness")
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
     if op == "decimate" and not {"targetTriangles", "ratio"} & args.keys():
@@ -768,7 +768,7 @@ def _build_motion_edit_params(body: MotionEditRequest) -> dict[str, Any]:
             params["speed"] = validate_finite_float(body.speed, 0.1, 5.0, "speed")
         elif "joint" in params:
             params["speed"] = 1.0
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
     if not params:
@@ -2003,7 +2003,7 @@ async def stylize_motion_endpoint(
         amplitude = validate_finite_float(body.amplitude, 0.3, 1.8, "amplitude")
         arm_space = validate_finite_float(body.armSpace, -0.5, 1.0, "armSpace")
         posture = validate_finite_float(body.posture, -0.5, 0.5, "posture")
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
     def _run() -> dict[str, Any]:
@@ -2076,13 +2076,13 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
         try:
             spd = validate_finite_float(item.speed, 0.25, 3.0, "speed")
             bf = validate_finite_int(item.blendFrames, 0, 90, "blendFrames")
-        except PlannerValidationError as exc:
+        except InputError as exc:
             raise HTTPException(status_code=400, detail=exc.user_message) from exc
         validated_clips.append((aid, int(item.clipIndex), spd, bf))
 
     try:
         loop_bf = validate_finite_int(body.loopBlendFrames, 0, 90, "loopBlendFrames")
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
     clip_name = sanitize_name(body.name or "Sequenced_Motion", "Sequenced_Motion")
@@ -2164,7 +2164,7 @@ async def export_motion_endpoint(body: MotionExportRequest, request: Request) ->
 
     try:
         fps_val = validate_finite_int(body.fps, 15, 120, "fps")
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
     try:
@@ -2841,7 +2841,7 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
 
     try:
         return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
 
 

@@ -19,7 +19,7 @@ from typing import Any
 
 from PIL import Image
 
-from ... import designing, media, scenes, vfx_textures
+from ... import ai, designing, scenes, vfx_textures
 from ...const import const
 from ...i18n import tr
 from ...references import archive_once
@@ -242,8 +242,8 @@ def _measured(state: dict[str, Any]) -> dict[str, Any]:
 def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
     """What the next step will stop for as things are now, in words."""
     undrawn = len(_undrawn(graph, state.get("textures") or {}))
-    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and not pictures.somebody_draws(gates.context()) else []),
-            *planning.unsimulated(graph)]
+    nobody = vfx_textures.nobody_draws(gates.context(), undrawn) if undrawn else None
+    return [*([str(nobody)] if nobody else []), *planning.unsimulated(graph)]
 
 
 def design(state: dict[str, Any]) -> dict[str, Any]:
@@ -256,7 +256,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
-    undrawable, card = not pictures.somebody_draws(ctx), gas.obstacle(again=True)
+    undrawable, card = ai.who(ctx).missing.get("draws"), gas.obstacle(again=True)
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -268,7 +268,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("正在按参考和需求设计方案"))
         # Last, so that they stay in sight while the model works.
         if undrawable:
-            ctx.log(tr("没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道"))
+            ctx.log(tr("现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}", reason=str(undrawable)))
         if card:
             ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
 
@@ -341,24 +341,23 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             entry["prompt"] = f"{entry['prompt']} {redraw[name]}"
         elif name not in missing:
             continue
-        prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
-        key = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0))
-        todo.append((name, prompt, key))
+        grid = vfx_textures.grid_of(graph, name)
+        todo.append((name, grid, "vfx-texture:" + _digest(name, entry["prompt"], grid, (state.get("rounds") or {}).get("textures", 0))))
     # What stops the step does so before a picture is asked for.
     names = planning.to_simulate(graph)
     gas.check(names, again=True)
-    if todo:
-        pictures.need(ctx, [key for _, _, key in todo], vfx_textures.nobody_draws(len(todo)))
+    to_draw = sum(ai.drawn(ctx, task) is None for _, _, task in todo)
+    if to_draw and (nobody := vfx_textures.nobody_draws(ctx, to_draw)):
+        raise nobody
     turns = threading.Semaphore(const("together.effect_pictures"))
 
-    def draw(name, prompt, key):
+    def draw(name, grid, task):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = pictures.draw(ctx, prompt, (), key, lambda path: vfx_textures.process_texture_bytes(path.read_bytes()))
-        png, width, height = drawn["checked"]
-        media.tell(ctx, pictures.task_for(ctx, key), vfx_textures.too_small(drawn, width, height), componentId=name)
-        return vfx_textures.archive_texture_png(ctx.store, png, source=drawn["channel"], prompt=entries[name]["prompt"])
+            drawn = vfx_textures.draw(ctx, entries[name]["prompt"], grid, task=task)
+        pictures.warn(ctx, pictures.task_for(ctx, task), drawn.get("warning"), componentId=name)
+        return drawn
 
     def simulate():
         for number, name in enumerate(names, 1):

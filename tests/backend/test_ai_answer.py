@@ -143,6 +143,11 @@ def test_nobody_is_asked_when_models_are_switched_off(store, provider, program, 
         with pytest.raises(Problem) as off:
             answer.ask(Outside(store), "how many?", number, **options)
         assert off.value.code == "AI_OFFLINE"
+    for mode in ("offline", "sometimes"):  # a word nobody knows does not mean that models may be asked
+        monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", mode)
+        with pytest.raises(Problem) as off:
+            answer.ask_once(Outside(store), "how many?")
+        assert off.value.code == "AI_OFFLINE"
 
 
 @pytest.mark.parametrize("chosen, named, asked", [
@@ -219,7 +224,7 @@ def test_asked_once_an_answer_comes_as_it_is_and_nothing_goes_back(store, provid
     asked = provider(*says) if who == "a channel" else program(*says)
     if who == "a channel":
         channel(store, protocol="anthropic")
-    options = {"files": {"study.png": png()}, "models": {"antigravity": "large"}, "room": 900}
+    options = {"files": {"study.png": png()}, "room": 900}
     assert answer.ask_once(Outside(store), "how many?", **options) == {"n": "few"}
     with pytest.raises(reading.Unreadable) as unread:
         answer.ask_once(Outside(store), "how many?", **options)
@@ -227,7 +232,7 @@ def test_asked_once_an_answer_comes_as_it_is_and_nothing_goes_back(store, provid
     if who == "a channel":
         assert asked[0].sent["max_tokens"] == 900 and "study.png" in words(asked[0])
     else:
-        assert asked[0]["models"] == {"antigravity": "large"} and asked[0]["files"] == {"study.png": png()} and not asked[0]["folder"].exists()
+        assert asked[0]["models"] is None and asked[0]["files"] == {"study.png": png()} and not asked[0]["folder"].exists()
 
 
 @pytest.mark.parametrize("protocol, used", [

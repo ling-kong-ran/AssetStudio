@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from dialogue_channel import answers
 from image_channel import channel, flow, flow_model
 from other_programs import installed, started_instead
 from PIL import Image, ImageDraw
@@ -570,25 +571,17 @@ def test_user_accepts_a_revision_below_the_bar(studio, monkeypatch, tmp_path):
 
 def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies):
     """_job with a dialogue model whose review replies come in order. Also returns the calls it received."""
-    from core_daemon import vfx_model
-
     preview, key = _job(studio, monkeypatch, tmp_path, matches)
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(model_critic.secrets, "randbelow", lambda n: 654321)
-    monkeypatch.setattr(vfx_model, "active", lambda store_: {"model": "vision-x"})
-    replies = iter(replies)
-    calls = []
-
-    def request(config_, instruction, *, timeout, study_png=None, store=None):
-        calls.append(study_png)
-        return next(replies)
-
-    monkeypatch.setattr(vfx_model, "request", request)
-    return preview, key, calls
+    return preview, key, answers(monkeypatch, *replies)
 
 
-def _score(shape, proof="654321", defects=("Handle is a flat slab, should be a round tube",)):
-    return {"proof": proof, "defects": list(defects), "shape": shape, "surface": 7, "clean": 7}
+DOWN = Problem(503, "the provider is down")
+
+
+def _score(shape, defects=("Handle is a flat slab, should be a round tube",)):
+    return {"proof": "654321", "defects": list(defects), "shape": shape, "surface": 7, "clean": 7}
 
 
 def test_review_gates_delivery_with_its_defects(studio, monkeypatch, tmp_path):
@@ -867,7 +860,7 @@ def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio,
 @pytest.mark.parametrize("match, first", [(95.0, "任务已中断"), (80.0, "模型未达到交付标准，没有交付")])
 def test_a_failed_redraw_does_not_hide_what_else_a_job_lacks(studio, monkeypatch, tmp_path, match, first):
     store, _ = studio
-    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (_score(9, proof="111111"),))
+    preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (DOWN,))
     preview(1)
     channel(monkeypatch, [TimeoutError("read timed out")])
     _agent(monkeypatch, (_draws(store, key),))
@@ -956,14 +949,14 @@ def test_the_whole_answer_of_the_provider_is_kept(studio, monkeypatch):
 
 def test_a_missing_review_stops_delivery_and_is_repeated_without_a_preview(studio, monkeypatch, tmp_path):
     store, _ = studio
-    # The first reply has the wrong proof code, so it is no review. The second attempt fails too, the third one works.
+    # The provider fails twice, so there is no review yet. The third attempt works.
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (
-        _score(9, proof="111111"), _score(9, proof="222222"), _score(8, defects=())))
+        DOWN, DOWN, _score(8, defects=())))
     first = preview(1)
     assert first["revisions"][0]["check"]["review"]["available"] is False
     assert first["suggestedStep"] == "review_and_deliver" and len(calls) == 1
     shown = recent(store)[0]
-    assert "校验码" in shown["waitingFor"] and "第 1 版" in shown["waitingFor"]
+    assert "the provider is down" in shown["waitingFor"] and "第 1 版" in shown["waitingFor"]
     with pytest.raises(Problem, match="no independent review.*Stop and tell the user.*without a preview") as refused:
         _deliver(store, key)
     assert refused.value.status == 409 and refused.value.code == "REVIEW_UNAVAILABLE" and len(calls) == 2
@@ -975,7 +968,7 @@ def test_a_missing_review_stops_delivery_and_is_repeated_without_a_preview(studi
 def test_a_worse_preview_does_not_hide_the_revision_that_waits_for_its_review(studio, monkeypatch, tmp_path):
     store, _ = studio
     _, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0, 80.0, 80.0), (
-        _score(9, proof="111111"), _score(8, defects=())))
+        DOWN, _score(8, defects=())))
     for number in range(1, 5):
         hint = _hint(store, key, tmp_path, number)
     assert "Revision 1 matches the drawings and lacks only its independent review" in hint and "revision:1" in hint
@@ -1003,7 +996,7 @@ def test_a_worse_preview_does_not_hide_the_revision_that_waits_for_its_review(st
 def test_joints_are_declared_again_although_the_review_could_not_run(studio, monkeypatch, tmp_path):
     store, _ = studio
     preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0, 80.0, 80.0, 80.0), (
-        _score(9, proof="111111"), _score(8, defects=())))
+        DOWN, _score(8, defects=())))
     clear = {"ready": True, "status": "ready", "warnings": [], "joints": []}
     colliding = {"ready": False, "status": "ready", "warnings": [], "joints": [
         {"name": "Panel", "type": "hinge", "verified": True, "range": [0, 10], "declaredRange": [0, 90],
@@ -1023,7 +1016,7 @@ def test_joints_are_declared_again_although_the_review_could_not_run(studio, mon
 
 def test_a_repeated_review_can_fail_the_revision(studio, monkeypatch, tmp_path):
     store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"), _score(3)))
+    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (DOWN, _score(3)))
     preview(1)
     with pytest.raises(Problem, match="shape 3/10"):
         _deliver(store, key)
@@ -1032,7 +1025,7 @@ def test_a_repeated_review_can_fail_the_revision(studio, monkeypatch, tmp_path):
 
 def test_the_hint_for_a_missing_review_does_not_make_the_agent_the_reviewer(studio, monkeypatch, tmp_path):
     store, _ = studio
-    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"),))
+    _, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (DOWN,))
     hint = _hint(store, key, tmp_path, 1)
     assert "nothing is delivered without it" in hint and "asset_deliver" in hint and "tell the user" in hint
     assert "yourself" not in hint
@@ -1040,12 +1033,12 @@ def test_the_hint_for_a_missing_review_does_not_make_the_agent_the_reviewer(stud
 
 def test_the_person_can_deliver_an_unreviewed_revision_and_the_reason_is_kept(studio, monkeypatch, tmp_path):
     store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"),))
+    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (DOWN,))
     preview(1)
     state = single_asset.accept(store, key, 1)
     # Their decision replaces the review, so no other model call is made.
     assert state["stage"] == "completed" and len(calls) == 1
-    assert state["accepted"]["below"] == ["review"] and "校验码" in state["accepted"]["belowReview"]["reason"]
+    assert state["accepted"]["below"] == ["review"] and "the provider is down" in state["accepted"]["belowReview"]["reason"]
     assert state["review"]["Panel"].startswith("Accepted by the user without an independent review, not reviewed")
     assert any("did not run" in w and "accepted this revision without it" in w for w in state["delivery"]["warnings"])
     assert recent(store)[0]["acceptedBelow"] == ["review"]
@@ -1147,10 +1140,10 @@ def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypa
 
 def test_a_retry_repeats_only_the_missing_review(studio, monkeypatch, tmp_path):
     store, _ = studio
-    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"), _score(8)))
+    preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (DOWN, _score(8)))
     preview(1)
     monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
-    assert "校验码" in jobs.get_job(store, key)["error"]
+    assert "the provider is down" in jobs.get_job(store, key)["error"]
     told = _agent(monkeypatch, (lambda: _deliver(store, key),))
     done = jobs.retry_job(store, key, run_async=False)
     assert key in told[0] and done["stage"] == "completed" and len(calls) == 2

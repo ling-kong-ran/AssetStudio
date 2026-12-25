@@ -12,9 +12,8 @@ from typing import Any, Callable, Mapping
 
 from PIL import Image, ImageDraw
 
-from . import agent_skills, planner, vfx_model
-from .ai import Unreadable, ask_once, who
-from .ai.work import here
+from . import agent_skills, input_checks
+from .ai import Unreadable, ask_once, here, who
 from .formats import SpecError
 from .const import const
 from .i18n import tr
@@ -130,11 +129,9 @@ def chapter(name: str, store) -> tuple[str, dict[str, Any]]:
 def channel(store) -> tuple[str, str]:
     """Who designs: "model" for the dialogue channel of the settings, else the agent program; and the model."""
     if store is None:  # a design without a workspace, its answers given by the caller
-        return "antigravity", vfx_model.design_model()
+        return "given", "given"
     by = who(here(store)).need("answers")
-    if by.kind == "channel":
-        return "model", by.model
-    return by.id, vfx_model.design_model() if by.id == "antigravity" else by.id
+    return "model" if by.kind == "channel" else by.id, by.model or by.id
 
 
 def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
@@ -166,8 +163,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
-        here(store), question, files={**({"study.png": study} if study else {}), **more}, seconds=const("wait.answer"), room=TOKENS,
-        models={"antigravity": vfx_model.design_model()}))
+        here(store), question, files={**({"study.png": study} if study else {}), **more}, seconds=const("wait.answer"), room=TOKENS))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 
@@ -191,7 +187,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
                               *(str(w) for w in wrong[:40]), "Your last answer:", raw["unreadable"] if broken else json.dumps(raw, ensure_ascii=False, separators=(",", ":"))])
     if ctx:
         pictures.refuse(ctx, asked)
-    raise planner.PlannerValidationError(
+    raise input_checks.InputError(
         tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=corrections,
            first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))

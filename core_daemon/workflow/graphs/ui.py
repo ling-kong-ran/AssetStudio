@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from ... import planner, ui_vector
+from ... import input_checks, ui_vector
 from ...i18n import tr
 from ...store import Problem
 from ...ui_design import make, schema
@@ -89,8 +89,8 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     try:
         # A reference says what is wanted as well as words do, and a document is there already.
         optional = document is not None or bool(pictures) and not edit
-        prompt = "" if optional and not str(raw.get("prompt") or "").strip() else planner.validate_prompt(raw.get("prompt"))
-    except planner.PlannerValidationError as exc:
+        prompt = "" if optional and not str(raw.get("prompt") or "").strip() else input_checks.validate_prompt(raw.get("prompt"))
+    except input_checks.InputError as exc:
         raise _fail(exc.user_message) from exc
     return {"prompt": prompt, "name": name.strip() if name else None, "pictures": pictures, "referencesPath": inputs.overview(store, pictures),
             **({"document": document} if document is not None else {}), **_context(store, raw.get("context"), edit)}

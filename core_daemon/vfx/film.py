@@ -3,7 +3,6 @@ video shows: it only sees how much one picture differs from the one before."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Iterator
 
 import numpy as np

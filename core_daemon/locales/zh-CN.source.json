@@ -1936,6 +1936,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "proof 不是图里的校验码": {
+    "text": "proof 不是图里的校验码",
+    "files": [
+      "core_daemon/model_critic.py"
+    ]
+  },
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": {
     "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数",
     "files": [
@@ -2170,6 +2176,15 @@
       "core_daemon/ui_design/operations.py"
     ]
   },
+  "{fields} 需要是 true 或 false": {
+    "text": "{fields} 需要是 true 或 false",
+    "params": [
+      "fields"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "{field} 不能为零向量": {
     "text": "{field} 不能为零向量",
     "params": [
@@ -2271,6 +2286,16 @@
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "{field} 需要是 {values} 之一": {
+    "text": "{field} 需要是 {values} 之一",
+    "params": [
+      "field",
+      "values"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "{field} 需要是列表，可用 {names}": {
@@ -3565,6 +3590,15 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{scores} 需要是 1 到 10 的整数，defects 需要是文字的列表": {
+    "text": "{scores} 需要是 1 到 10 的整数，defects 需要是文字的列表",
+    "params": [
+      "scores"
+    ],
+    "files": [
+      "core_daemon/model_critic.py"
     ]
   },
   "{seconds} 秒": {
@@ -4973,8 +5007,66 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": {
+    "text": "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个",
+    "params": [
+      "found",
+      "looked"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
+    ]
+  },
   "与参考对照": {
     "text": "与参考对照",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距 {now}": {
+    "text": "与参考视频的差距 {now}",
+    "params": [
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距 {now}，上一版 {before}": {
+    "text": "与参考视频的差距 {now}，上一版 {before}",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": {
+    "text": "与参考视频的差距从 {before} 变成 {now}，没有更接近",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距从 {before} 降到 {now}": {
+    "text": "与参考视频的差距从 {before} 降到 {now}",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": {
+    "text": "与参考视频的差距是 {now}（0 是一样，100 是完全不同）",
+    "params": [
+      "now"
+    ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -6769,6 +6861,12 @@
       "core_daemon/motion_engine.py"
     ]
   },
+  "单个图层": {
+    "text": "单个图层",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "单件检查": {
     "text": "单件检查",
     "files": [
@@ -7529,6 +7627,16 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "回到第 {number} 版（差距 {distance}）": {
+    "text": "回到第 {number} 版（差距 {distance}）",
+    "params": [
+      "distance",
+      "number"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "回到重拓扑修复": {
     "text": "回到重拓扑修复",
     "files": [
@@ -7595,7 +7703,6 @@
     "files": [
       "core_daemon/ai/image_channels.py",
       "core_daemon/ai/pictures.py",
-      "core_daemon/concept_drafts.py",
       "core_daemon/turnaround_draw.py"
     ]
   },
@@ -7863,16 +7970,10 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "场景修改规划结果必须是 JSON 对象": {
-    "text": "场景修改规划结果必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "场景修改规划结果缺少有效的 patches 列表": {
     "text": "场景修改规划结果缺少有效的 patches 列表",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "场景参数必须是对象。": {
@@ -8364,7 +8465,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是有效整数": {
@@ -8373,7 +8474,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是有效有限数值": {
@@ -8382,7 +8483,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是长度为 {length} 的数值数组": {
@@ -8392,7 +8493,7 @@
       "length"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 至少为 {min_val}": {
@@ -8402,7 +8503,7 @@
       "min_val"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 超出允许范围 [{min_val}, {max_val}]": {
@@ -8413,7 +8514,7 @@
       "min_val"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段「{field}」不支持操作「{op}」（可选：{allowed}）。": {
@@ -8646,6 +8747,28 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": {
+    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近",
+    "params": [
+      "all",
+      "count",
+      "kept"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": {
+    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版",
+    "params": [
+      "all",
+      "count",
+      "kept"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": {
     "text": "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
     "params": [
@@ -8662,13 +8785,6 @@
       "error"
     ],
     "files": [
-      "core_daemon/model_critic.py"
-    ]
-  },
-  "对话模型没有读对校验码或回复格式不对，未采用": {
-    "text": "对话模型没有读对校验码或回复格式不对，未采用",
-    "files": [
-      "core_daemon/concept_guide.py",
       "core_daemon/model_critic.py"
     ]
   },
@@ -9018,6 +9134,12 @@
     "text": "左视",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "差别最大的时刻": {
+    "text": "差别最大的时刻",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "已保存的 {name} 路径已失效，请重新定位或恢复自动探测": {
@@ -11103,14 +11225,14 @@
   "提示词不能为空": {
     "text": "提示词不能为空",
     "files": [
-      "core_daemon/planner.py",
+      "core_daemon/input_checks.py",
       "core_daemon/vfx/api.py"
     ]
   },
   "提示词必须是文本": {
     "text": "提示词必须是文本",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "提问": {
@@ -11404,8 +11526,7 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
-      "core_daemon/ai/work.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/work.py"
     ]
   },
   "文字阴影": {
@@ -11541,15 +11662,14 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/designing.py",
-      "core_daemon/sound_design/design.py",
-      "core_daemon/vfx/design.py"
+      "core_daemon/designing.py"
     ]
   },
-  "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": {
-    "text": "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
+  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": {
+    "text": "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}",
     "params": [
-      "n"
+      "n",
+      "reason"
     ],
     "plural": true,
     "files": [
@@ -11921,7 +12041,8 @@
     ],
     "files": [
       "core_daemon/motion_mocap.py",
-      "core_daemon/vfx/api.py"
+      "core_daemon/vfx/api.py",
+      "core_daemon/vfx/film.py"
     ]
   },
   "无法按零件拆开原模型：{reason}": {
@@ -14237,12 +14358,6 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
-  "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": {
-    "text": "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": {
     "text": "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。",
     "files": [
@@ -15267,6 +15382,21 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": {
+    "text": "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "现在这一版就是最接近参考视频的": {
+    "text": "现在这一版就是最接近参考视频的",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "生产任务 · {kind}": {
@@ -16346,6 +16476,17 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": {
+    "text": "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版",
+    "params": [
+      "best",
+      "now",
+      "number"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "第 {n} 帧": {
@@ -18840,12 +18981,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "请提供场景修改指令或结构化检查问题": {
-    "text": "请提供场景修改指令或结构化检查问题",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "请提供已有场景编号、场景数据，或至少一个模型、特效或音频": {
     "text": "请提供已有场景编号、场景数据，或至少一个模型、特效或音频",
     "files": [
@@ -20089,6 +20224,18 @@
     "text": "这几张图之间的比例不一致，建议修改视图或重新生成。",
     "files": [
       "core_daemon/concept_views.py"
+    ]
+  },
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "seconds",
+      "taken",
+      "total"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
     ]
   },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
@@ -21360,7 +21507,7 @@
   "颜色值必须是 #RRGGBB 格式的字符串": {
     "text": "颜色值必须是 #RRGGBB 格式的字符串",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "颜色必须为 #RRGGBB 十六进制格式。": {
@@ -21372,7 +21519,7 @@
   "颜色格式无效，请使用 #RRGGBB": {
     "text": "颜色格式无效，请使用 #RRGGBB",
     "files": [
-      "core_daemon/planner.py",
+      "core_daemon/input_checks.py",
       "core_daemon/scene_compose.py"
     ]
   },

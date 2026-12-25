@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ... import planner, vfx_library, vfx_textures
+from ... import input_checks, vfx_library, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
@@ -65,13 +65,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     references = {"pictures": pictures, "referencesPath": inputs.overview(store, pictures)}
     try:
         # A reference says what is wanted as well as words do.
-        prompt = "" if raw.get("prompt") == "" and pictures and raw.get("graph") is None else planner.validate_prompt(raw.get("prompt"))
-        color = None if raw.get("color") is None else planner.validate_hex_color(raw["color"])
-    except planner.PlannerValidationError as exc:
+        prompt = "" if raw.get("prompt") == "" and pictures and raw.get("graph") is None else input_checks.validate_prompt(raw.get("prompt"))
+        color = None if raw.get("color") is None else input_checks.validate_hex_color(raw["color"])
+    except input_checks.InputError as exc:
         raise _fail(exc.user_message) from exc
     category, name, change = raw.get("category"), raw.get("name"), raw.get("change") or ""
-    if category is not None and category not in planner.VFX_PRIMARY_CATEGORIES:
-        raise _fail(tr("不支持的特效类别 {value}，可用 {names}", value=str(category), names="、".join(planner.VFX_PRIMARY_CATEGORIES)))
+    if category is not None and category not in schema.CATEGORIES:
+        raise _fail(tr("不支持的特效类别 {value}，可用 {names}", value=str(category), names="、".join(schema.CATEGORIES)))
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise _fail(tr("{field} 必须是非空字符串。", field="name"))
     if not isinstance(change, str):

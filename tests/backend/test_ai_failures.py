@@ -273,7 +273,7 @@ UNUSABLE, CUT_OFF, NO_SCORE = "503 CHANNEL_UNUSABLE", "502 ANSWER_CUT_OFF", "502
 PROVIDED = {
     # What was cut off goes back like every answer that cannot be read, and one that is whole counts. A refusal without a word is the end.
     ("a question", ("openai", "anthropic", "gemini", "ollama")):
-        (*(f"{UNUSABLE} x3",) * 2, UNUSABLE, UNUSABLE, "PlannerValidationError x3", "good", CUT_OFF, UNUSABLE, *(f"{UNUSABLE} x3",) * 2),
+        (*(f"{UNUSABLE} x3",) * 2, UNUSABLE, UNUSABLE, "502 ANSWER_REFUSED x3", "good", CUT_OFF, UNUSABLE, *(f"{UNUSABLE} x3",) * 2),
     ("the assistant", ("openai", "anthropic", "gemini", "ollama")):
         (*(UNUSABLE,) * 4, *(CUT_OFF,) * 3, *(UNUSABLE,) * 3),
     ("the assistant", ("responses",)):  # its refusal comes with words, and these are the reply

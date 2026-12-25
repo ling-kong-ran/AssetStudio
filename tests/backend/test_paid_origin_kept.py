@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from cloud_fixture import make_synthetic_model_glb, seed_presets
-from core_daemon import designing, model_library, motion_library, planner, scenes, studio_agent, vfx_library
+from core_daemon import designing, model_library, motion_library, scene_director, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.motion_design.rig import STANDARD
 from core_daemon.scene_design import camera
@@ -282,7 +282,7 @@ def test_a_note_on_a_frame_still_finds_the_moments_of_a_paid_effect(store, runti
     sound = sounds.add_file(store, data=tone(), name="Tone", category="sfx")
     made = scene_with(paid_dome(markers={"burst": {"phase": "hold", "frame": 12}}), "vfx.paid_dome")
     made["items"][0]["sounds"] = [{"id": "boom", "audioIds": [sound["id"]], "when": {"type": "marker", "name": "burst"}, "volume": 1, "spread": 0, "seed": 0}]
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [{"targetId": "dome", "field": "startFrame", "op": "set", "value": 10}])
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **k: [{"targetId": "dome", "field": "startFrame", "op": "set", "value": 10}])
     answers = iter([{"action": "revise", "note": "later"}, {"action": "approve"}])
     run_id = runtime.start("scene.standard", {"target": "godot", "sampleFrames": [0], "scene": made}, policy={"mode": "key"})["run_id"]
     run, asked = drive(runtime, run_id, lambda request: next(answers))

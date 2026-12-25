@@ -47,11 +47,11 @@
 |---|---|
 | 成品素材：模型、动作、特效、音效、界面、布景、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
-| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
+| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
 | 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，应用操作在 `workflow/operations/`；步骤做出的文件怎样进运行文件夹在 `package/made.py`。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 步骤改动用户打开的场景、特效或界面稿：记下改之前的样子，重做前退回，用户后来又改过就停下说明 | `core_daemon/workflow/open_work.py` |
@@ -85,6 +85,7 @@
 | 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
 | 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；过一会儿会好的失败用 `Passing`，工作流步骤遇到它自动再做；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |
+| 检查用户填的或模型回答的单个值：文字、名称、数值范围、向量、颜色 | `core_daemon/input_checks.py`，不合格时抛 `InputError`，它的 `user_message` 给用户看 |
 | 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |
 | 界面零件和样式 | `src/shell/`（面板、菜单、下拉、数值框）、`src/settings/shared.tsx`（设置页）、`src/workflow/ui.tsx` 与 `Popover.tsx`（弹窗、浮层）、`src/design/`（颜色、间距、按钮） |
 

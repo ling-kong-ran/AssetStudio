@@ -11,7 +11,7 @@ import workflow_fixture as fx
 from scene_fixtures import actor, scene
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, blender, planner, run_program
+from core_daemon import agent_model_jobs, blender, run_program, scene_director
 from core_daemon.ai import channels
 from core_daemon.ai.flow import config
 from core_daemon.store import Problem, Store
@@ -93,7 +93,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypa
     """A request without an answer is simply sent again; an answer is asked for once, however often what follows it is tried."""
     asked, saved = [], []
 
-    def plan_edit(instruction, *_, **__):
+    def plan_edit(store, instruction, *_, **__):
         asked.append(instruction)
         if len(asked) == 1:
             raise Problem(504, "no answer")
@@ -104,7 +104,7 @@ def test_the_answer_about_a_scene_edit_outlives_a_failure_after_it(ctx, monkeypa
         if len(saved) == 1:
             raise OSError("the disk is full")
 
-    monkeypatch.setattr(planner, "plan_scene_edit", plan_edit)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", plan_edit)
     monkeypatch.setattr(scene_steps.scenes, "save_scene", save)
     state = {"scene": scene([actor("hero", "m")], frames=60), "pendingEdits": [{"frame": 30, "instruction": "faster"}]}
     with pytest.raises(Problem, match="no answer"):

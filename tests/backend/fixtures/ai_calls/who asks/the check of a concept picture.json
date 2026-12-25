@@ -7,11 +7,15 @@
   "address": "/own/v1/messages",
   "body": {
    "model": "model-a",
-   "max_tokens": 16000,
+   "max_tokens": 24000,
    "messages": [
     {
      "role": "user",
      "content": [
+      {
+       "type": "text",
+       "text": "concept.png"
+      },
       {
        "type": "image",
        "source": {

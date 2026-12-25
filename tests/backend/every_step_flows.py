@@ -13,9 +13,10 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from core_daemon import designing, mcp_compact, motion_edit, motion_library, planner, rig_linter, ui_vector
+from core_daemon import designing, mcp_compact, motion_edit, motion_library, rig_linter, turn_work, ui_vector
 from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_clip
 from core_daemon.sound_design import make
+from core_daemon.vfx import schema
 from core_daemon.ui_design import design as ui_design, make as ui_make
 from core_daemon.ui_design.tree import expand, walk
 from core_daemon.workflow import registry
@@ -167,7 +168,7 @@ def _effects(world: World) -> None:
     layer["look"]["mask"] = {"type": "image", "texture": "sign", "grid": [1, 1], "cycles": 1}
     graph["textures"] = {"sign": {"prompt": "a crack"}}
     phase = graph["design"]["phases"][0]["id"]
-    world.model = lambda question: {"title": "Made", "category": planner.VFX_PRIMARY_CATEGORIES[0], "graph": graph,
+    world.model = lambda question: {"title": "Made", "category": schema.CATEGORIES[0], "graph": graph,
                                     "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]}
     world.page = _on_stage
 

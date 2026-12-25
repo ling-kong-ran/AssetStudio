@@ -347,20 +347,18 @@ def test_key_mode_stops_only_at_review_gallery_and_approves(library):
 
 
 def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     captured_paths: list[list[str]] = []
     seen_selections: list[dict[str, Any]] = []
 
-    def fake_plan(instruction, scene_summary, frame, selection_ids, **kw):
-        seen_selections.append(dict(selection_ids or {}))
+    def fake_plan(store, instruction, scene_summary, frame, selection_ids, **kw):
+        seen_selections.append(selection_ids)
         return [
             {"targetId": "light", "field": "scale", "op": "set", "value": 1.4},
             {"targetId": "light", "field": "color", "op": "set", "value": "#ffab31"},
         ]
 
-    monkeypatch.setattr(planner, "plan_scene_edit", fake_plan)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", fake_plan)
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
         req = item["payload"]
@@ -401,15 +399,13 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
 
 
 def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     patches_by_round = iter([
         [{"targetId": "marker", "field": "speed", "op": "set", "value": 1.25}],
         [{"targetId": "cue_a", "field": "volume", "op": "scale", "value": 0.8}],
         [{"targetId": "light", "field": "scale", "op": "set", "value": 1.5}],
     ])
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **kw: next(patches_by_round))
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: next(patches_by_round))
 
     notes_by_round = [
         {"frame_000": {"note": "speed up marker"}},
@@ -446,16 +442,14 @@ def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monke
 
 
 def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     seen_issues: list[Any] = []
 
-    def plan_from_issues(instruction, scene_summary, frame, selection_ids, *, issues=None, **kw):
+    def plan_from_issues(store, instruction, scene_summary, frame, selection_ids, *, issues, **kw):
         seen_issues.append((instruction, issues))
         return [{"targetId": "light", "field": "intensity", "op": "set", "value": 1.2}]
 
-    monkeypatch.setattr(planner, "plan_scene_edit", plan_from_issues)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", plan_from_issues)
 
     # A finding that no edit removes.
     checks = steps._run_existing_checks
@@ -542,12 +536,10 @@ def test_a_note_on_a_frame_the_review_did_not_show_is_asked_for_again_with_the_r
 
 
 def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     calls: list[int] = []
     monkeypatch.setattr(
-        planner,
+        scene_director,
         "plan_scene_edit",
         lambda *a, **kw: [{"targetId": "light", "field": "scale", "op": "set", "value": 1.4}],
     )
@@ -604,19 +596,16 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
 
 
 def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(library, monkeypatch):
-    from test_scene_compose import CHANNEL, _drawn_design
+    from image_channel import MINE, artist
+    from test_scene_compose import _drawn_design
     from vfx_designs import ramp
 
-    from core_daemon import media
-    from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
     store, _, _ = library
-    planned, drawn, channel = [], [], [None]
+    planned, drawn = [], []
     monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0])
-    monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
-        "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
+    images = artist(monkeypatch, lambda prompt, task: (drawn.append(task), base64.b64decode(ramp().split(",")[1]))[1], chosen=None)
     registry.register(DEFN)
     runtime = WorkflowRuntime(store)
 
@@ -630,7 +619,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
-        channel[0] = CHANNEL
+        images.chosen = MINE
         runtime.recover(run_id)
         run = finished(run_id)
         assert planned == ["one", "two"] and len(drawn) == 2, run["error"]
@@ -638,6 +627,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         # Going back to this step is a wish for other effects, whether the request is the same or a new one.
         runtime.rollback(run_id, node_id="compose")
         assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
+        assert len(set(drawn)) == len(drawn) == 4, "their pictures are new ones too"
         params, main = runtime.records.run(run_id)["input"]["composeParams"], DEFN.graphs["main"]
         registry.register(dataclasses.replace(DEFN, graphs={**DEFN.graphs, "main": dataclasses.replace(
             main, reopen=lambda before, latest, step, said: {"composeParams": {**params, "items": [{"prompt": said["note"]}]}})}))
@@ -690,8 +680,6 @@ def test_an_effect_that_cannot_be_opened_stops_before_the_review_and_the_retry_o
 
 
 def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit_adds_to_it(library, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     registry.register(DEFN)
     runtime = WorkflowRuntime(store)
@@ -703,7 +691,7 @@ def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit
         runtime.close()
 
     # The library has no sound for what an edit asks for, so it stays a place where one is missing.
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
 
     def run(answer: str):
         def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
@@ -790,18 +778,16 @@ def stopping(library, monkeypatch):
 
 
 def test_a_plan_whose_answer_was_lost_is_asked_for_again_without_a_question(library, stopping, monkeypatch):
-    from core_daemon import planner
-
     store, model, audio = library
     asked, dies = [], {1, 2, 4}
 
-    def plan(instruction, *_, **__):
+    def plan(store, instruction, *_, **__):
         asked.append(instruction)
         if len(asked) in dies:
             raise RuntimeError("the end")
         return [{"targetId": "marker", "field": "speed" if instruction == "faster" else "startFrame", "op": "set", "value": 2}]
 
-    monkeypatch.setattr(planner, "plan_scene_edit", plan)
+    monkeypatch.setattr(scene_director, "plan_scene_edit", plan)
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
     notes = {"frame_000": {"note": "faster"}, "frame_020": {"note": "later"}}
     run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
@@ -823,10 +809,8 @@ def test_a_plan_whose_answer_was_lost_is_asked_for_again_without_a_question(libr
     (["filled", "approve"], "completed", []),
 ])
 def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch, answers, status, left):
-    from core_daemon import planner
-
     store, model, audio = library
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **k: [{"addSound": {"name": "Whoosh", "frame": 30, "request": "a blade"}}])
     runtime, until, answer = stopping.runtime, stopping.until, stopping.answer
     run_id = runtime.start("scene.standard", _sample_input(model, audio), policy={"mode": "key"})["run_id"]
     answer(run_id, "review", action="revise", note="a blade passes")

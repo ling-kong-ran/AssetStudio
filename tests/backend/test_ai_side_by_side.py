@@ -19,9 +19,9 @@ import ai_engines as engines
 import image_channel
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import PROGRAMS, WAIT_S, Work, draws, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import component_sheets, concept_drafts, live_turns, planner, production, reference_jobs
+from core_daemon import component_sheets, concept_drafts, live_turns, production, reference_jobs
 from core_daemon.ai.flow import editor
-from core_daemon.vfx import review
+from core_daemon.vfx import review, schema
 from core_daemon.workflow import registry
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -194,7 +194,7 @@ def effect(monkeypatch):
         layers.append(copy)
     graph["layers"] = layers
     graph["textures"] = {f"sign_{i}": {"prompt": f"sign {i}"} for i in range(6)}
-    return SimpleNamespace(drawn=drawn, input={"prompt": "signs", "graph": graph, "name": "Signs", "category": planner.VFX_PRIMARY_CATEGORIES[0]})
+    return SimpleNamespace(drawn=drawn, input={"prompt": "signs", "graph": graph, "name": "Signs", "category": schema.CATEGORIES[0]})
 
 
 @pytest.mark.parametrize("painter", ["the channel", "a program"])

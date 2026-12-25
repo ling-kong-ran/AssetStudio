@@ -18,11 +18,11 @@ from pydantic import ValidationError
 from ... import (
     blender,
     character_set,
+    input_checks,
     motion_doc,
     motion_edit,
     motion_library,
     motion_tools,
-    planner,
     production,
     rig_linter,
 )
@@ -94,7 +94,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
     if kind == "text":
         from ... import motion_t2m
 
-        prompt = planner.validate_prompt(state["prompt"])
+        prompt = input_checks.validate_prompt(state["prompt"])
         provider = str(state.get("provider") or "auto")
         root_mode = "in_place" if state.get("rootMotionMode") == "in_place" else "world"
 
@@ -129,7 +129,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             store, state["presetId"], target_model_id=None)["asset"])
         return {"motion": _asset(made, "preset")}
     if kind == "generated_video":
-        from ... import media, motion_mocap
+        from ... import ai, motion_mocap
 
         try:  # before the video is made
             capture = motion_mocap.resolve_backend(state.get("mocapBackend") or "auto", state.get("rootMotionMode") or "auto")
@@ -142,9 +142,9 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             else "Fixed camera, single full-body performer against a plain background. "
                  "Keep hands and feet visible throughout, no cuts. "
         )
-        result = media.video(store, prefix + state["videoPrompt"], seconds=state["seconds"], task="motion-reference")
-        clip = _from_video(ctx, {**state, "videoPath": result["path"]})
-        return {**clip, "videoPath": result["path"], "videoMedia": result["media"]}
+        filmed = ai.film(ctx, prefix + state["videoPrompt"], task="motion-reference", seconds=state["seconds"])
+        clip = _from_video(ctx, {**state, "videoPath": str(filmed.path)})
+        return {**clip, "videoPath": str(filmed.path), "videoMedia": filmed.details}
     return _from_video(ctx, state)
 
 
@@ -160,7 +160,7 @@ def _from_video(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     digest = file_digest(video)
 
     def make() -> dict[str, Any]:
-        name = planner.sanitize_name(state.get("name") or video.stem, "video_motion")
+        name = input_checks.sanitize_name(state.get("name") or video.stem, "video_motion")
         return production.import_video_motion(
             ctx.store, video, name=name, foot_lock=foot_lock, digest=digest,
             backend=backend, root_motion_mode=root_mode,
@@ -219,7 +219,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
             store,
             cleaned_bytes,
             parent_id=motion["assetId"],
-            name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion"),
+            name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion"),
             operation={
                 "kind": "motion_clean",
                 "parentId": motion["assetId"],
@@ -281,7 +281,7 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
         model_stem = Path(str(model_meta.get("name") or "model")).stem
         motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
         record = _saved(
-            store, data, parent_id=model_id, name=planner.sanitize_name(
+            store, data, parent_id=model_id, name=input_checks.sanitize_name(
                 f"{model_stem}_{motion_stem}", "retargeted_motion"),
             operation={
                 "kind": "motion_retarget", "parentId": model_id, "motionId": motion["assetId"], "modelId": model_id,
@@ -548,7 +548,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             stem = Path(str(src_meta.get("name") or "motion")).stem
             rec = _saved(
                 store, cleaned_bytes, parent_id=motion["assetId"],
-                name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion"),
+                name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion"),
                 operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
                            "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"],
                            **motion_doc.inherited_loop(store, motion["assetId"])},
@@ -580,7 +580,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
                     raise ProductionError(tr("动作编辑处理失败，请检查骨骼与帧参数"), str(exc)) from exc
                 digest = file_digest(path)
             stem = Path(str(src_meta.get("name") or "motion")).stem
-            rec = _saved(store, data, parent_id=motion["assetId"], name=planner.sanitize_name(
+            rec = _saved(store, data, parent_id=motion["assetId"], name=input_checks.sanitize_name(
                 f"{stem}_edit", "edited_motion"),
                 operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
                            "params": params, **motion_doc.inherited_loop(store, motion["assetId"])},

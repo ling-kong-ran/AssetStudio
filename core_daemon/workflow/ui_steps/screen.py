@@ -10,7 +10,7 @@ from typing import Annotated, Any, TypedDict
 
 from ... import designing
 from ...i18n import tr
-from ...planner import PlannerValidationError
+from ...input_checks import InputError
 from ...store import Problem
 from ...ui_design import design as planning, make
 from ...ui_design.scope import Scope
@@ -81,11 +81,11 @@ def draw(state: ScreenState) -> dict[str, Any]:
             ctx.store, state["request"], document, state.get("change") or "", looking=looking, limits=limits, origin=state.get("origin"), screen=state.get("screen"),
             look=state.get("look") or "", without=state.get("without") or [], words=state.get("words", True), found=make.measured(state["seen"]),
             pictures=[*make.pictures(state["seen"]), *references], **common)
-    except (PlannerValidationError, Problem) as exc:
+    except (InputError, Problem) as exc:
         if not looking:
             raise
         # The screen is drawn and measured already. That the model could not look at it again is said, and does not cost it.
-        notice = tr("模型没能对照画面再改一次，保留改之前的样子：{reason}", reason=exc.user_message if isinstance(exc, PlannerValidationError) else str(exc))
+        notice = tr("模型没能对照画面再改一次，保留改之前的样子：{reason}", reason=exc.user_message if isinstance(exc, InputError) else str(exc))
         ctx.log(notice)
         return {"goto": "__end__", "notices": [notice]}
     told = {"plan": _plan(result), "notices": result["notices"]}

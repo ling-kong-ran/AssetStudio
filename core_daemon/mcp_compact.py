@@ -5472,7 +5472,7 @@ def create_compact_mcp(
             if action in ("check", "design"):
                 from . import motion_doc
                 from .motion_design import make as motion_make
-                from .planner import sanitize_name
+                from .input_checks import sanitize_name
                 _check_params(p, "design", "clips", *(["category"] if action == "design" else []))
                 sources = p.get("clips") or {}
                 if not isinstance(sources, dict) or any(
@@ -6477,7 +6477,7 @@ def create_compact_mcp(
                 return _ok("scene", action, {"scene": _summarize_scene(rec, detail), "open": res["open"], "notes": res["notes"],
                                              **({"sceneNotes": saved["notes"]} if saved["notes"] else {})})
             if action == "ai_frame_edit":
-                from . import planner, scene_director
+                from . import input_checks, scene_director
                 payload = dict(p)
                 if scene_id:
                     saved = scenes.get_scene(store, scene_id)
@@ -6490,7 +6490,7 @@ def create_compact_mcp(
                     payload["instruction"] = instruction
                 try:
                     res = await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload)
-                except planner.PlannerValidationError as exc:
+                except input_checks.InputError as exc:
                     raise Problem(422, exc.user_message, code="SCENE_EDIT_PLAN") from exc
                 return _ok("scene", action, res)
             if action == "apply_patches":

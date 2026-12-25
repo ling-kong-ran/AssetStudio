@@ -67,6 +67,14 @@ def test_a_dialogue_channel_answers_and_reviews_until_there_is_one_for_pictures(
     assert (found.answers, found.reviews) == (talks, looks)
 
 
+def test_a_program_answers_and_reviews_with_the_model_the_app_asks_it_for(store, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("ASSET_STUDIO_AGY_MODEL", "large")
+    for ready, model in (("antigravity", "large"), ("gemini", "")):
+        installed(monkeypatch, ready)
+        found = who(Outside(store))
+        assert (found.agent.model, found.answers.model, found.reviews.model) == ("", model, model)
+
+
 def test_switched_off_nobody_is_asked_but_programs_still_work(store, monkeypatch):  # noqa: F811
     installed(monkeypatch, "claude")
     channel(store, "talks")
