@@ -35,9 +35,9 @@ The requested free cloud preset is not cached locally and the daemon cannot reac
 The local licence token has expired. Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
 
 ## IMAGE_GEN_NOT_CONFIGURED
-AssetStudio has no image channel, so it cannot draw. Nothing was drawn.
+AssetStudio has no image channel and no agent program that could draw instead. Nothing was drawn.
 - **`asset_views`**: the job stays at this step. If you have an image tool of your own, draw the sheet from `turnaround.prompt` with `conceptPath` attached and pass it as `params.sheet_path`. Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply four drawings. Once either exists, call `asset_views` again with the same `job_id`.
-- **`concept_views`**: this action only takes a channel, not drawings from you or the user. Stop and tell the user to set one up in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
+- **`concept_views`**: this action takes no drawings from you or the user. Stop and tell the user to set up an image channel in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
 - Do not go on without the drawings and do not make them from crops, outlines or renders.
 
 ## REVIEW_UNAVAILABLE
@@ -47,9 +47,9 @@ The independent review could not run, so this revision is not delivered. The mod
 - Your own look at the renders does not replace the review. The user can also deliver the revision as it is in the desktop panel.
 
 ## CRITIC_NO_SCORE
-The reviewer named in `params.critic_provider` gave no score. `error.details.providerTrace` says what each one answered.
+With `params.critic_provider` = `"model"` the model that judges pictures gave no score. The message says why.
 - What was built is kept: the scene in the session, and in `error.details` the captures, `dualDiff`, `fidelity` and, after an export, `asset`. The message names the one call that is left to make. Do not build again.
-- Tell the user the reason and make that call once it is dealt with. Name another reviewer only if the user wants that.
+- Tell the user the reason and make that call once it is dealt with. Leave `critic_provider` out only if the user wants the measured score alone.
 
 ## FIDELITY_NO_SCORE
 `auto_refine_loop` compares scenes by their fidelity score, and this one cannot be computed. The loop stopped with the best scene so far in the session. The message says why. Most often the four-view sheet cannot be split: check it with `reference_check`, correct the sheet or `params.quadrants`, then call `auto_refine_loop` again without a script.

@@ -112,7 +112,6 @@ class Model3DState(TypedDict, total=False):
     platform: Literal["pc", "mobile"]
     engines: list[str]
     projectPath: str | None
-    cli: str | None
 
     # planning
     budget: dict[str, Any]           # {"maxTriangles", "category", "platform", "reason"}
@@ -171,7 +170,6 @@ class SheetState(TypedDict, total=False):
     component: ComponentSpec
     conceptPath: str
     prompt: str
-    cli: str | None
     sheet: Sheet
     round: int
 
@@ -185,7 +183,6 @@ class PartState(TypedDict, total=False):
     conceptPath: str | None
     assetType: AssetType
     platform: str
-    cli: str | None
     request: str | None              # what this build has to change: an edit, or what the review of the whole found
     feedback: str | None             # what was wrong with the last version of this very run
     start: Literal["shape", "mat", "maps", "uv"]

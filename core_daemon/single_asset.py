@@ -606,7 +606,7 @@ def _views(store, root, state, p):
         start = time.monotonic()
         try:
             warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
-                                           task=state["id"]).get("warning")
+                                           task=state["id"]).warning
             source = "generated_channel"
         except Problem as exc:
             if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown

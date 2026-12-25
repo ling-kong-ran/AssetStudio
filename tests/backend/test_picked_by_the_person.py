@@ -1,18 +1,15 @@
-"""What the person set up is what is used: the tool of a picture server, the model of a service, a channel that is switched on.
+"""What the person set up is what is used: the tool of a picture server, a channel that is switched on.
 Nothing else is taken because its name looks right or because it is the first one there."""
-import io
 import json
 import socket
 import subprocess
 import sys
 import time
 
-import httpx
 import pytest
 from PIL import Image
 
-from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision, media
+from image_channel import one
 from core_daemon.ai import channels
 from core_daemon.store import Problem, Store
 
@@ -86,34 +83,34 @@ def reference(tmp_path):
 
 def test_the_chosen_tool_draws(store, painter, reference):
     log = painter("sketch")
-    assert Image.open(io.BytesIO(media.configured_image(store, "a crate", [reference])["imageBytes"])).size == (2048, 2048)
+    assert Image.open(one(store, [reference]).path).size == (2048, 2048)
     assert json.loads(log.read_text()) == {"tool": "sketch", "prompt": "a crate", "references": 1}
 
 
 def test_a_tool_that_is_not_there_is_not_replaced_by_one_that_sounds_right(store, painter):
     log = painter("generate_image")
     with pytest.raises(Problem, match="没有叫「generate_image」的工具.*render_image, sketch, broken"):
-        media.configured_image(store, "a crate")
+        one(store)
     assert not log.exists()
 
 
 def test_a_reference_is_not_dropped_when_the_tool_takes_none(store, painter, reference):
     log = painter("render_image")
     with pytest.raises(Problem, match="「render_image」不收参考图"):
-        media.configured_image(store, "a crate", [reference])
+        one(store, [reference])
     assert not log.exists()
-    assert media.configured_image(store, "a crate")["imageBytes"]
+    assert one(store).path.is_file()
 
 
 def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store, painter):
     painter("broken")
     with pytest.raises(Problem, match="生图 MCP 工具返回错误.*4K is not possible"):
-        media.configured_image(store, "a crate")
+        one(store)
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     channels.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
     with pytest.raises(Problem, match="生图渠道出错（.+）"):
-        media.configured_image(store, "a crate")
+        one(store)
 
 
 def test_a_channel_that_is_switched_off_draws_nothing(store):
@@ -122,49 +119,3 @@ def test_a_channel_that_is_switched_off_draws_nothing(store):
     assert channels.get_active_image_config(store) is None
     channels.configure_ai_provider(store, "own", enabled=True)
     assert channels.get_active_image_config(store)["id"] == "own"
-
-
-@pytest.fixture
-def ollama(monkeypatch):
-    """`ollama(name=capabilities, …)`: the models that are installed. Returns whom a picture was shown to."""
-    def install(**models):
-        shown = []
-
-        def answer(request):
-            path, body = request.url.path, json.loads(request.content or "null")
-            if path == "/api/tags":
-                return httpx.Response(200, json={"models": [{"name": name.replace("__", ":")} for name in models]})
-            if path == "/api/show":
-                return httpx.Response(200, json={"capabilities": models[body["model"].replace(":", "__")]})
-            shown.append(body["model"])
-            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"criticScore": 90})}}]})
-
-        in_place_of_the_network(monkeypatch, answer)
-        return shown
-
-    return install
-
-
-def test_ollama_says_itself_which_model_sees_pictures(ollama, reference):
-    """A name says nothing: `llava-notes` is a text model here, `house-model` sees."""
-    shown = ollama(**{"llava-notes__latest": ["completion"], "house-model__7b": ["completion", "vision"]})
-    found, _ = blueprint_vision._call_ollama_vlm_critic([reference])
-    assert found["criticModel"] == "house-model:7b" and shown == ["house-model:7b"]
-
-
-def test_of_several_models_that_see_the_caller_names_one(ollama, reference):
-    shown = ollama(**{"one__latest": ["vision"], "two__latest": ["vision"], "two__7b": ["vision"]})
-    found, why = blueprint_vision._call_ollama_vlm_critic([reference])
-    assert found is None and "one:latest, two:latest, two:7b" in why and not shown
-    for asked, taken in (("two", "two:latest"), ("two:7b", "two:7b")):
-        found, _ = blueprint_vision._call_ollama_vlm_critic([reference], critic_model=asked)
-        assert found["criticModel"] == taken
-    for asked in ("tw", "two:70b"):
-        found, why = blueprint_vision._call_ollama_vlm_critic([reference], critic_model=asked)
-        assert found is None and why == f"ollama_model_not_installed:{asked}"
-
-
-def test_a_model_that_is_named_but_sees_no_pictures_is_not_shown_any(ollama, reference):
-    shown = ollama(**{"writer__latest": ["completion"], "seer__latest": ["vision"]})
-    found, why = blueprint_vision._call_ollama_vlm_critic([reference], critic_model="writer")
-    assert found is None and why == "ollama_no_vision_model:writer:latest" and not shown

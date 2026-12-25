@@ -236,8 +236,9 @@ def test_a_picture_of_a_program(runs, here, place, cli, references, tmp_path):
 @needs_programs
 @pytest.mark.parametrize("cli", ["claude", "codex"])
 def test_a_program_as_critic_of_the_older_3d_family(store, here, place, cli, inputs):
+    engines.programs_allowed(store, cli)
     place.answer = lambda call: [["say", '{"criticScore": 88, "defects": [], "verdict": "good"}']]
-    assert engines.critic(store, inputs["concept.png"], who=cli)["vlmRawScore"] == 88
+    assert engines.critic(store, inputs["concept.png"])["vlmRawScore"] == 88
     here(f"critic/{cli}", limit=420)
 
 
@@ -309,16 +310,8 @@ def test_a_channel_as_critic_of_the_older_3d_family(store, place, asked, protoco
     engines.channel(store, "own", place.at("own", CHATS[protocol]), protocol=protocol)
     place.text = '{"criticScore": 88, "defects": [], "verdict": "good"}'
     (tmp_path / "sheet.png").write_bytes(PICTURE)
-    assert engines.critic(store, tmp_path / "sheet.png", who="byok")["vlmRawScore"] == 88
+    assert engines.critic(store, tmp_path / "sheet.png")["vlmRawScore"] == 88
     asked(f"critic/{protocol}")
-
-
-def test_ollama_as_critic_of_the_older_3d_family(store, place, asked, tmp_path):
-    """It is asked what it has, what that can do, and then for its opinion."""
-    place.answer = lambda call: '{"criticScore": 88, "defects": [], "verdict": "good"}' if call.path.endswith("/chat/completions") else None
-    (tmp_path / "sheet.png").write_bytes(PICTURE)
-    assert engines.critic(store, tmp_path / "sheet.png", who="ollama")["vlmRawScore"] == 88
-    asked("critic/ollama")
 
 
 PAINTERS = {"openai_image": "/v1", "gemini_image": "", "mcp_image": "/mcp"}

@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import answer, fake_sheet_png, install_cli, run_context
+from core_daemon import ai
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
@@ -137,7 +138,7 @@ def test_an_agent_that_draws_gets_the_concept_the_crop_and_only_this_parts_feedb
         return fake_sheet_png(SIZE)
 
     monkeypatch.setattr(agent_pictures, "picture", draws)
-    state = {"component": component(), "conceptPath": concept, "round": 1, "sheet": {}, "cli": "codex"}
+    state = {"component": component(), "conceptPath": concept, "round": 1, "sheet": {}}
     with drawing(store) as ctx:
         state.update(sheets.apply_blueprint(state, {"action": "revise", "note": "same scale", "itemDecisions": {
             "other": {"note": "remove pipes"}, "tower": {"note": "move door to left"}}}))
@@ -145,7 +146,7 @@ def test_an_agent_that_draws_gets_the_concept_the_crop_and_only_this_parts_feedb
     (prompt, refs), = calls
     assert "same scale" in prompt and "move door to left" in prompt and "remove pipes" not in prompt
     assert str(SIZE) in prompt and refs[0] == Path(concept) and len(refs) == 2
-    assert sheets.media.made(ctx, "sheet:tower:2:0") is not None and update["sheet"]["check"]["ok"] is True
+    assert ai.drawn(ctx, "sheet:tower:2") is not None and update["sheet"]["check"]["ok"] is True
     assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
     assert sheets.route_draw(update) is None
 
@@ -311,14 +312,17 @@ def blueprint_state(tmp_path):
 
 def test_blueprint_asks_a_checklist_with_a_fresh_reviewer_and_keeps_unsure_apart(store, tmp_path, monkeypatch):
     Image.new("RGB", (40, 40)).save(tmp_path / "c.png")
-    monkeypatch.setattr(programs, "another", lambda s, preferred: f"not {preferred}")
-    cli = install_cli(monkeypatch, [answer(CHECKLIST)])
+    monkeypatch.setattr(programs, "another", lambda s: "not mine")
+    cli = install_cli(monkeypatch, [answer(CHECKLIST)] * 2)
     with run_context(store):
-        update = sheets.blueprint({**blueprint_state(tmp_path), "cli": "mine"})
+        update = sheets.blueprint(blueprint_state(tmp_path))
     verdict = update["sheet"]["verdict"]
     assert verdict["accept"] is True and verdict["issues"] == [] and verdict["unsure"] == ["detail unclear: door"]
     assert cli.calls[0]["cli"] == "not mine"
     assert cli.calls[0]["files"] == ["concept.png", "sheet.png"]
+    with run_context(store, program="mine"):  # the person has named one for the whole run
+        sheets.blueprint(blueprint_state(tmp_path))
+    assert cli.calls[1]["cli"] == "mine"
 
 
 def test_blueprint_rejects_wrong_counts_missing_details_and_sends_a_broken_checklist_back(store, tmp_path, monkeypatch):
@@ -405,11 +409,10 @@ GIVEN = {
 }
 
 
-def test_children_of_a_given_sheet_are_marked_given_and_carry_the_cli():
-    state = {"components": {"a": {"id": "a"}}, "order": ["a"], "inputKind": "sheet", "sheetPath": "given.png",
-             "cli": "codex"}
+def test_children_of_a_given_sheet_are_marked_given():
+    state = {"components": {"a": {"id": "a"}}, "order": ["a"], "inputKind": "sheet", "sheetPath": "given.png"}
     (spec,) = sheets.sheet_children(state)
-    assert spec["input"]["sheet"] == {"path": "given.png", "given": True} and spec["input"]["cli"] == "codex"
+    assert spec["input"]["sheet"] == {"path": "given.png", "given": True}
     assert sheets.enter_sheet(spec["input"]) == "sheetcheck"
     assert sheets.sheet_children({**state, "inputKind": "concept"})[0]["input"]["sheet"] == {}
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from _workflow_model3d_helpers import FakeStore, run_context
+from _workflow_model3d_helpers import FakeStore, answered, run_context
 from core_daemon.workflow.model3d import module_build
 
 
@@ -25,7 +25,7 @@ def test_module_shape_forwards_authored_geometry_without_repositioning(monkeypat
     monkeypatch.setattr(module_build, "_sources", lambda *a: {})
     monkeypatch.setattr(module_build, "_sources_for_cli", lambda *a: {})
     monkeypatch.setattr(module_build, "_instructions", lambda *a: "test")
-    monkeypatch.setattr(module_build.agent_step, "ask_json", lambda *a, **kw: recipes)
+    monkeypatch.setattr(module_build.ai, "ask", lambda *a, **kw: answered(recipes))
     monkeypatch.setattr(module_build, "_compile_stage", lambda state, stage, rec: {stage: rec})
     state = {"design": {"palette": palette}}
     with run_context(FakeStore(tmp_path)):

@@ -153,14 +153,12 @@ def test_collect_component_output_requires_structured_result_json(tmp_path: Path
     glb = work / "output.glb"
     glb.write_bytes(sample_glb())
 
-    def collect(output_text: str = ""):
-        return component_parallel._collect_component_output(
-            store, job_id="am_test_01", component_id="turret_01", work_dir=work, output_text=output_text
-        )
+    def collect():
+        return component_parallel._collect_component_output(store, job_id="am_test_01", component_id="turret_01", work_dir=work)
 
-    # A GLB in the folder or prose that mentions an asset id is not a result.
+    # A GLB in the folder is not a result.
     with pytest.raises(Problem, match="turret_01") as missing:
-        collect("Finished building glb-1234567890ab in output.glb")
+        collect()
     assert missing.value.status == 422
 
     result = work / "component_result.json"

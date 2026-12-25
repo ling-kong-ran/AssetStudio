@@ -9,10 +9,8 @@ from . import agent_files, projects
 from .ai import Outside, agent, answer
 from .ai.agent import reset_session, session_folders
 from .ai.commands import UNTRUSTED_CONTENT_NOTICE
-from .ai.events import extract_output_text
 from .ai.programs import (
-    active_cli_label, codex_model, get_cli_settings, is_local_mcp_reachable, list_cli_capabilities, named_in_run, require_cli_allowed,
-    resolve_cli, save_cli_settings, website_cli,
+    active_cli_label, is_local_mcp_reachable, list_cli_capabilities, resolve_cli, save_cli_settings, website_cli,
 )
 from .ai.work import here
 from .i18n import tr

@@ -9,6 +9,7 @@ nobody watches: only their answer, or the agent's after two poor results, change
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import shutil
@@ -18,7 +19,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import agent_cli, blender, component_sheets, provider_login
+from ... import ai, blender, component_sheets, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
@@ -27,7 +28,7 @@ from ...publish import bridge_scripts
 from ...store import Problem, file_digest
 from .. import gates, pictures, website_steps
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
-from . import agent_step, sheets
+from . import build_session, sheets
 from .surface import (  # noqa: F401  (re-exported)
     BACKENDS,
     _max_rework,
@@ -113,12 +114,12 @@ def _attempt_scores(state: dict[str, Any]) -> list[dict[str, Any]]:
 def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     """What can build this part. A website counts when an agent can work on it and the user is signed in there, whichever of them it is."""
     store = ctx.store
-    hindrance = website_steps.hindrance(store, agent_step.run_input(ctx).get("cli"), cancel=ctx.cancel)
+    hindrance = website_steps.hindrance(store, ctx.program, cancel=ctx.cancel)
     if hindrance:
         ctx.log(tr("这个零件不用建模网站：{why}", why=hindrance))
     # The changed part needs a new picture, which somebody has to draw.
     possible = hindrance is None and bool(_part_reference(state) or (
-        earlier_picture(state) and pictures.somebody_draws(ctx)))
+        earlier_picture(state) and pictures.drawer(ctx)))
     providers = {
         site: {
             "loggedIn": provider_login.check(store, site, cancel=ctx.cancel) if possible else None,
@@ -127,7 +128,7 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         for site in provider_login.SITES
     }
     return {
-        "agent": agent_cli.list_cli_capabilities(store).get("activeCliLabel") or "unknown",
+        "agent": ai.list_programs(store).get("activeCliLabel") or "unknown",
         "providers": providers,
         "available": ["blender", *(site for site, row in providers.items()
                                    if possible and row["loggedIn"] is not False and not row["keepsFailing"])],
@@ -197,12 +198,13 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
         if len(candidates) == 1:
             backend, reason = candidates[0], tr("只有 {backend} 可用", backend=candidates[0])
         else:
-            answer = agent_step.ask_json(
-                f"choose_{component_id(state)}",
+            answer = ai.ask(
+                ctx,
                 _choice_instruction(state, facts, candidates),
+                lambda raw: _check_choice(raw, candidates),
                 files=_reference_files(state),
-                check=lambda raw: _check_choice(raw, candidates),
-                output_schema={
+                agent=True,
+                schema={
                     "type": "object",
                     "required": ["backend", "reason"],
                     "properties": {
@@ -211,7 +213,7 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
                     },
                     "additionalProperties": False,
                 },
-            )
+            ).value
             backend, reason = answer["backend"], answer["reason"]
     return {
         "backend": backend,
@@ -238,19 +240,6 @@ def _reference_files(state: dict[str, Any]) -> dict[str, Path]:
 # ---------------------------------------------------------------- shape (Blender)
 
 
-class _Session:
-    """The run context of a node, except that `new_dir()` returns one folder that was recorded beforehand."""
-
-    def __init__(self, inner: Any, folder: Path):
-        self._inner, self._folder = inner, folder
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    def new_dir(self) -> Path:
-        return self._folder
-
-
 def _gave_nothing(folder: Path) -> str:
     """The mark of a session that ended without a usable model. A retry starts another one instead of reading it again."""
     return f"shape-failed:{folder}"
@@ -261,7 +250,7 @@ def _sessions(ctx: Any, cid: str, attempt: int) -> tuple[Path, list[Path]]:
 
     A node is run again from its start after a crash and nothing it wrote is in the state then, so every session
     folder is recorded before the CLI starts. A crashed session is found again here and handed to the new one as
-    `resume_dir`.
+    `earlier`.
     """
     known: list[Path] = []
 
@@ -380,16 +369,6 @@ def _built(folder: Path) -> bool:
     return (folder / ".builds/latest.json").is_file()
 
 
-def _last_build(ctx: Any, folder: Path) -> dict[str, Any]:
-    try:
-        agent_step._keep_chosen(ctx.store, folder, folder / "output.glb")
-    except (FileNotFoundError, KeyError, ValueError, TypeError, Problem) as exc:
-        if isinstance(exc, Problem) and exc.status == 422:
-            raise  # the agent named one that is not there
-        raise Problem(409, str(exc), code="INVALID_BUILD_RECEIPT") from exc
-    return {"dir": str(folder), "glbPath": str(folder / "output.glb"), "scriptPath": str(folder / "build.py")}
-
-
 def _broke_off(exc: Exception) -> bool:
     """The session did not come to its end. What one leaves that did, no model or one that cannot be used, is its result."""
     return isinstance(exc, Problem) and exc.status != 422 and exc.code not in {"AGENT_NO_MODEL", "AGENT_NO_SCRIPT", "INVALID_BUILD_RECEIPT"}
@@ -402,7 +381,7 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
     files, baseline = _shape_inputs(state, folder)
     direct = _direct_script(state) if resume is None and not baseline else None
     if _built(folder):
-        result = _last_build(ctx, folder)
+        result = build_session.last_build(ctx.store, folder)
     elif direct:
         script, glb = folder / "build.py", folder / "output.glb"
         script.write_text(direct, encoding="utf-8")
@@ -412,21 +391,13 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
                     cwd=folder, what=tr("Blender AI 建模"), writes=[glb], store=ctx.store)
         result = {"glbPath": str(glb), "scriptPath": str(script), "dir": str(folder)}
     else:
-        token = gates.set_context(_Session(ctx, folder))
         try:
-            result = agent_step.build_glb(
-                f"shape_{component_id(state)}",
-                _shape_instruction(state, baseline),
-                files=files,
-                resume_dir=resume,
-            )
+            result = build_session.build(ctx, _shape_instruction(state, baseline), folder, title=part_label(state), files=files, earlier=resume)
         except Problem as exc:
             if not _broke_off(exc) or not _built(folder):
                 raise
             ctx.log(tr("{part}：会话中断了（{reason}），用已经建好的最后一版", part=part_label(state), reason=str(exc)))
-            result = _last_build(ctx, folder)
-        finally:
-            gates.reset_context(token)
+            result = build_session.last_build(ctx.store, folder)
     summary = glb_summary(Path(result["glbPath"]))
     shape = {**result, **summary}
     done.write_text(json.dumps(shape), encoding="utf-8")
@@ -550,24 +521,21 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
         if earlier:
             refs.append(earlier)
             text += "\nThe last reference is the picture of this part so far. Keep everything the change does not mention."
-    nobody = pictures.not_configured(tr(
-        "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
-        provider=provider_login.SITES[state["backend"]]["label"], label=part_label(state)))
     # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
     name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
 
-    def check(drawn: Path) -> None:
+    def check(data: bytes) -> None:
         try:
-            with Image.open(drawn) as image:
+            with Image.open(io.BytesIO(data)) as image:
                 image.load()
-            if file_digest(drawn) in {file_digest(path) for path in refs}:
+            if hashlib.sha256(data).hexdigest() in {file_digest(path) for path in refs}:
                 raise ValueError("the image model returned a reference unchanged")
         except (OSError, ValueError) as exc:
             raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
                           code="WORKFLOW_DRAW_FAILED") from exc
 
-    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody, check)
-    return {"singlePath": str(drawn["path"])}
+    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, check)
+    return {"singlePath": str(drawn.path)}
 
 
 def _fit_to_contract(src: Path, dst: Path, state: dict[str, Any]) -> None:

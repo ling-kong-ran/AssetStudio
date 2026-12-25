@@ -1,4 +1,4 @@
-"""Who draws the pictures of a workflow step (core_daemon/workflow/pictures.py, core_daemon/media.py)."""
+"""Who draws the pictures of a workflow step."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import run_context
+from core_daemon import ai
 from core_daemon.ai import agent_pictures, channels, image_channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, pictures
@@ -31,8 +32,7 @@ def studio(monkeypatch, agent_draws):
             self.asked = []
 
         def draw(self, ctx, task="sign"):
-            pictures.need(ctx, [task], Problem(422, "nobody draws"))
-            return pictures.draw(ctx, "a sign", (), task)
+            return ai.draw(ctx, "a sign", task=task)
 
     it = Studio()
 
@@ -72,7 +72,7 @@ def test_a_picture_without_an_answer_is_asked_for_again_by_the_next_try(studio, 
         studio.channel, studio.fails = channel, failure
         with pytest.raises(type(failure), match=str(failure)):
             studio.draw(ctx)
-        assert studio.draw(ctx)["channel"] == ("image_channel" if channel else "agent")
+        assert studio.draw(ctx).by.kind == ("channel" if channel else "program")
         assert studio.asked == [channel or "the agent"] * 2
 
 
@@ -83,8 +83,8 @@ def test_the_channel_that_is_set_up_now_draws_and_is_named(studio, tmp_path):
             studio.draw(ctx)
         studio.channel = "My images"
         drawn = studio.draw(ctx)
-        assert drawn["channel"] == "image_channel" and drawn["media"]["provider"] == "My images"
-        assert studio.asked == ["the agent", "My images"] and Image.open(drawn["path"]).getpixel((0, 0))[0] == 200
+        assert drawn.by.kind == "channel" and drawn.details["provider"] == "My images"
+        assert studio.asked == ["the agent", "My images"] and Image.open(drawn.path).getpixel((0, 0))[0] == 200
         # It is there now: whoever is set up later, or nobody, neither stops the step nor draws.
         for studio.channel, studio.agent in ((None, True), (None, False)):
             assert studio.draw(ctx) == drawn
@@ -94,6 +94,8 @@ def test_the_channel_that_is_set_up_now_draws_and_is_named(studio, tmp_path):
 def test_nobody_to_draw_stops_the_step_before_anything_is_asked_for(studio, tmp_path):
     with run_context(Store(tmp_path / "studio"), receipts=True) as ctx:
         studio.agent = False
-        with pytest.raises(Problem, match="nobody draws"):
+        assert pictures.drawer(ctx) is None
+        with pytest.raises(Problem) as nobody:
             studio.draw(ctx)
+        assert nobody.value.code == "IMAGE_GEN_NOT_CONFIGURED"
         assert not studio.asked

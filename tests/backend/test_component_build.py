@@ -14,6 +14,7 @@ from core_daemon import component_sheets
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
+from image_channel import MINE, artist, drawn
 
 
 BUILD = {"resolution": 32, "budget": 3400, "material_plan": {"metallic": 0.2, "roughness": 0.55}}
@@ -45,15 +46,14 @@ def pipeline(tmp_path, monkeypatch):
     mcp = create_compact_mcp(store)
     generated = []
 
-    backend = {"source": "channel_redraw", "model": "test-image-model"}
-
-    def redraw(_store, source, output, prompt, seed, **_options):
+    def redraw(_store, source, output, prompt, *, task, usage, **_options):
+        seed = int(task.rsplit(":", 1)[1])
         generated.append((file_digest(source), prompt, seed))
         _sheet(output, 170 + (seed % 37))
-        return {**backend, "warning": None}
+        return drawn(output, model="test-image-model")
 
-    monkeypatch.setattr(component_sheets, "resolve_image_backend", lambda _store: backend)
-    monkeypatch.setattr(component_sheets, "_redraw_via_channel", redraw)
+    artist(monkeypatch, None, {**MINE, "model": "test-image-model"})
+    monkeypatch.setattr(component_sheets, "_redraw", redraw)
 
     def invoke(action, job_id=None, *, error=None, **params):
         payload = {"action": action, "params": params}

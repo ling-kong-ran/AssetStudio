@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, agent_skills, blueprint_vision, cloud_client, component_parallel, component_parallel_assembly,
+    agent_skills, ai, blueprint_vision, cloud_client, component_parallel, component_parallel_assembly,
     component_steps, concept_drafts, concept_guide, editor_updates, fidelity_benchmark, inspection_rays, mcp_workflows,
     mesh_clearance, model_critic, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
     turnaround_draw,
@@ -25,7 +25,7 @@ from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow import api as workflow_api, gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
 from core_daemon.workflow.model3d import (
-    agent_step, assemble, build, contour_fit, placement_fit, root_fit, span_fit, studio_light, surface, visible_review,
+    assemble, build, build_session, contour_fit, placement_fit, root_fit, span_fit, studio_light, surface, visible_review,
 )
 from core_daemon.workflow.motion_steps import steps as motion_steps
 from core_daemon.workflow.records import Records
@@ -63,11 +63,11 @@ QUESTIONS = {
     "how much room is left": (storage.shutil, "disk_usage", storage.storage_info),
     "is a component finished": (Store, "asset", _verified),
     "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._a_channel_draws),
-    "can a view be redrawn": (channels, "get_active_image_config", turnaround_draw.available),
+    "can a view be redrawn": (channels, "get_active_image_config", lambda store: turnaround_draw.draw(
+        store, _concept(store), "four views", store.root / "views.png", task="views")),
     "which dialogue model answers": (channels, "get_decrypted_key", _dialogue_model),
-    "which programs are there": (agent_cli, "list_cli_capabilities", lambda store: build.gather_facts(
-        SimpleNamespace(store=store, cancel=None, records=SimpleNamespace(run=lambda _run_id: {"input": {}}), root_run_id="r1",
-                        log=lambda _line: None), {})),
+    "which programs are there": (ai, "list_programs", lambda store: build.gather_facts(
+        SimpleNamespace(store=store, cancel=None, program=None, log=lambda _line: None), {})),
     "can the program be confined": (commands.subprocess, "run", lambda store: commands.build(
         store, "antigravity", str(store.root / "agy"), "a question", store.root, tools=None)),
     "what is the project about": (projects, "resolve_write_project", concept_guide.active_project_brief),
@@ -126,7 +126,7 @@ def _concept(store: Store) -> Path:
 def _chosen_model_that_does_not_exist(store: Store) -> None:
     (store.root / "output.glb").write_bytes(sample_glb())
     (store.root / "output.json").write_text(json.dumps({"assetId": "glb-does-not-exist"}), encoding="utf-8")
-    agent_step._keep_chosen(store, store.root, store.root / "output.glb")
+    build_session.last_build(store, store.root)
 
 
 LESSON = {"situation": "testing validation", "lesson": "reject it"}
@@ -193,8 +193,9 @@ def test_a_look_at_the_pictures_that_cannot_happen_says_why(store: Store, tmp_pa
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(channels, "list_ai_providers", failing(Problem(500, "keys are broken")))
 
-    answer, reason = blueprint_vision._call_byok_vlm_critic([], store=store)
-    assert answer is None and reason.startswith("byok_config_error:") and "keys are broken" in reason
+    with pytest.raises(Problem, match="keys are broken") as unscored:
+        blueprint_vision.run_adversarial_critic_audit(_concept(store), critic_provider="model", store=store)
+    assert unscored.value.code == "CRITIC_NO_SCORE"
     review = model_critic.review(store, tmp_path / "a.glb", tmp_path / "c.png")
     assert review["available"] is False and "keys are broken" in review["reason"]
     findings, meta = concept_guide._vision_check(store, Image.new("RGB", (64, 64)))

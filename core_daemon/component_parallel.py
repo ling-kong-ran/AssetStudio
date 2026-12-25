@@ -25,8 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_cli, agent_files, gltf_guard
-from .ai import Outside, agent
+from . import agent_files, ai, gltf_guard
 from .component_contracts import isolated_contract_payload
 from .const import const
 from .i18n import current_locale, tr, use_locale
@@ -324,17 +323,17 @@ def _run_isolated_cli_process(
 ) -> tuple[str | None, str]:
     """One session of the agent program in the folder of its part, all it prints in `log_path`.
 
-    Returns what the turn broke off with (None when it ran to its end or was stopped), and its output."""
-    failure = None
+    Returns what the turn broke off with (None when it ran to its end or was stopped), and its last word."""
     try:
-        agent.run_session(Outside(store, stopped=cancel_event.is_set, program=cli_name), instruction, work_dir, scope="model_3d",
-                          native_skills=True, log=log_path)
+        said = ai.run_session(ai.Outside(store, stopped=cancel_event.is_set, program=cli_name), instruction, work_dir, scope="model_3d",
+                              native_skills=True, log=log_path)
     except Problem as exc:
         if exc.code in ("AGENT_FAILED", "AGENT_TIMEOUT"):
-            failure = str(exc)
-        elif exc.code != "TURN_CANCELLED":
+            return str(exc), ""
+        if exc.code != "TURN_CANCELLED":
             raise
-    return failure, log_path.read_text(encoding="utf-8", errors="replace")
+        return None, ""
+    return None, said.text
 
 
 def _collect_component_output(
@@ -343,10 +342,8 @@ def _collect_component_output(
     job_id: str,
     component_id: str,
     work_dir: Path,
-    output_text: str = "",
 ) -> tuple[str, Path, str]:
     """Read the component run's explicit `component_result.json` BEFORE scratch cleanup and persist it to exports + asset store."""
-    del output_text
     res_file = work_dir / "component_result.json"
     if not res_file.is_file():
         raise Problem(422, tr("组件 {cid} 缺少结果文件 component_result.json", cid=component_id))
@@ -447,7 +444,7 @@ def run_single_component(
         instruction = build_component_instruction(contract, feedback=feedback, attempt=cur_attempt)
 
         try:
-            failure, output_text = _run_isolated_cli_process(
+            failure, _said = _run_isolated_cli_process(
                 store,
                 work_dir=work_dir,
                 instruction=instruction,
@@ -468,7 +465,6 @@ def run_single_component(
                 job_id=job_id,
                 component_id=cid,
                 work_dir=work_dir,
-                output_text=output_text,
             )
             _append_timeline(job_dir, state, cid, step="model", status="modeling", started_at=step_start, finished_at=time.time(), ok=True)
             # Remove scratch dir BEFORE moving to checking / marking done.
@@ -640,7 +636,7 @@ def run_components_parallel(
 ) -> dict[str, Any]:
     """Run as many isolated component runs in parallel as the settings allow; queue the rest."""
     # Gate once upfront too so unrestricted CLIs fail fast before spawning threads.
-    agent_cli.require_cli_allowed(store, cli_name)
+    ai.who(ai.Outside(store, program=cli_name)).need("agent")
     cancel_event = _register_run(job_id)
     with _STATE_LOCK:
         state["concurrency"] = _at_once()

@@ -27,11 +27,6 @@ def make_sheet(source_path, views, output_path):
     sheet.save(output_path)
 
 
-def nobody():
-    """What a person reads when nobody can draw the views of a concept job."""
-    return tr("没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。")
-
-
 def sheet_of(job_dir):
     """The picture the image model draws all views on."""
     return job_dir / "turnaround" / "sheet.png"
@@ -45,10 +40,9 @@ def _turnaround_views(store, src, job_dir, job, save):
     work = sheet.parent
     work.mkdir(exist_ok=True)
     if not sheet.is_file():  # one that was drawn before a later step failed is not drawn again
-        turnaround_draw.require(store, nobody)
         fresh = work / "drawn.png"
         drawn = turnaround_draw.draw(store, src, turnaround.prompt(turnaround.key_colour(src)), fresh, task=job["id"])
-        job.update(drawnBy=drawn["channelName"], drawingWarning=drawn.get("warning"))
+        job.update(drawnBy=drawn.by.label, drawingWarning=drawn.warning)
         save()  # before the sheet counts as drawn: whoever goes on with it says who drew it
         fresh.replace(sheet)
     try:

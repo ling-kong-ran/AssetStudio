@@ -100,7 +100,7 @@ class Asking:
             "a picture of a program": (const("wait.agent_picture"), step(lambda: engines.picture_of_a_program("do it", cli=cli))),
             "an older 3D task": (work, lambda: engines.old_job(store, "do it", picture, cli=cli)),
             "a part of an older 3D task": (work, self._part),
-            "a critic": (answer, lambda: engines.critic(store, picture, who=cli)),
+            "a critic": (answer, lambda: engines.critic(store, picture)),
         }[what]
 
 
@@ -116,11 +116,8 @@ def asking(store, runs, tmp_path, programs, monkeypatch):
     return made
 
 
-CLIS = {"a critic": ("claude", "codex")}
-
-
 @needs_programs
-@pytest.mark.parametrize("what, cli", [(what, cli) for what in OUTCOMES for cli in CLIS.get(what, ("claude", "codex", "antigravity"))])
+@pytest.mark.parametrize("what, cli", [(what, cli) for what in OUTCOMES for cli in ("claude", "codex", "antigravity")])
 def test_a_program_that_fails(asking, place, what, cli):
     asked, found = asking(cli), {}
     for how, says in PROGRAM.items():
@@ -141,8 +138,7 @@ OVER_TIME = {
 
 
 @needs_programs
-@pytest.mark.parametrize("what, cli", [(what, CLIS.get(what, ("claude", "codex", "antigravity"))[i % len(CLIS.get(what, "..."))])
-                                       for i, what in enumerate(OVER_TIME)])
+@pytest.mark.parametrize("what, cli", [(what, ("claude", "codex", "antigravity")[i % 3]) for i, what in enumerate(OVER_TIME)])
 def test_a_program_that_takes_too_long(asking, place, clock, what, cli):
     """It is ended when its time is up and not before, and is not started again. (The limit of a critic is in the records of the calls.)"""
     place.answer = lambda call: [["child", 0], ["stay", 0]]
@@ -304,7 +300,7 @@ def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypat
         return {
             "a question": lambda: engines.question(store, "do it"),
             "the assistant": lambda: engines.conversation(store, "do it"),
-            "a critic": lambda: engines.critic(store, tmp_path / "given.png", who="byok"),
+            "a critic": lambda: engines.critic(store, tmp_path / "given.png"),
             "a picture": lambda: engines.picture(store, "do it"),
             "the list of models": lambda: engines.models_of(store, "own"),
         }[way]

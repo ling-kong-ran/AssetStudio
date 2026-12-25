@@ -26,9 +26,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_files, damaged_files, live_turns, projects, shared_files
-from .agent_cli import get_cli_settings, resolve_cli
-from .ai import Outside, agent
+from . import agent_cli, agent_files, ai, damaged_files, live_turns, projects, shared_files
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
@@ -457,20 +455,14 @@ def _tail_log(log_path: Path, n: int = 40) -> str:
 
 
 def capabilities(store: Store) -> dict[str, Any]:
-    from .component_sheets import resolve_image_backend
-
-    cli_caps = agent_cli.list_cli_capabilities(store)
-    img_backend = image_error = None
-    try:
-        img_backend = resolve_image_backend(store)
-    except Problem as exc:
-        image_error = str(exc)  # The selected image channel is gone or has no key. That says nothing about the agent itself.
+    found = ai.who(ai.Outside(store))
+    nobody = found.missing.get("draws")
     return {
-        **cli_caps,
-        "componentImageAvailable": img_backend is not None,
-        "componentImageModel": img_backend["model"] if img_backend else None,
-        "componentImageProvider": img_backend["source"] if img_backend else None,
-        "componentImageError": image_error,
+        **ai.list_programs(store),
+        "componentImageAvailable": found.draws is not None,
+        "componentImageModel": found.draws and (found.draws.model or found.draws.label),
+        # The selected image channel is gone or has no key. That says nothing about the agent itself.
+        "componentImageError": str(nobody) if nobody and nobody.code != "IMAGE_GEN_NOT_CONFIGURED" else None,
     }
 
 
@@ -665,7 +657,8 @@ def refresh_single(store, single_id):
 
 @contextmanager
 def _turn(job_id: str) -> Iterator[None]:
-    """Waits until fewer jobs are at work than the settings allow, or this one is cancelled."""
+    """Waits until fewer jobs are at work than the settings allow, or this one is cancelled: the agent of each and its Blender take
+    about 2.5 GB of memory (`workers_for`)."""
     from .workflow.runtime import total_memory_gb, workers_for
 
     with _TURN:
@@ -702,15 +695,15 @@ def launch(store: Store, job_id: str, *, cli_name: str) -> dict[str, Any]:
             broke = timed_out = False
             ended = tr("agent 提前退出"), tr("agent 提前退出（退出码 {rc}）", rc=0)
             try:
-                agent_cli.require_cli_allowed(store, cli_name)
+                ai.who(ai.Outside(store, program=cli_name)).need("agent")
                 instruction = _single_instruction(store, job, jd) if job.get("singleQuality") else _task_instruction(job_id)
                 job["stage"] = "launching"
                 job["progress"] = max(int(job.get("progress") or 0), 5)
                 job["message"] = tr("{cli_name} 已启动，等待领取任务…", cli_name=cli_name)
                 job["agent"] = {"cli": cli_name, "log": log_path.name, "startedAt": round(time.time(), 3)}
                 _write(store, job)
-                agent.run_session(
-                    Outside(store, stopped=stopped, program=cli_name), "\n".join([instruction, *projects.agent_lines(store)]), jd,
+                ai.run_session(
+                    ai.Outside(store, stopped=stopped, program=cli_name), "\n".join([instruction, *projects.agent_lines(store)]), jd,
                     scope="model_3d", native_skills=True, log=log_path)
             except Problem as exc:
                 if exc.code == "AGENT_TIMEOUT":
@@ -807,9 +800,8 @@ def estimate_modeling_budget(
     platform: str = "pc",
     image_base64: str | None = None,
     asset_id: str | None = None,
-    cli: str | None = None,
 ) -> dict[str, Any]:
-    """Ask the user's selected local Agent CLI to dynamically evaluate a fitting low-poly triangle budget."""
+    """What the model that answers questions takes for a fitting number of triangles of the finished model."""
     clean_prompt = str(prompt or "").strip()
     plat = str(platform or "").strip().lower()
     if plat not in ("pc", "mobile"):
@@ -841,55 +833,29 @@ def estimate_modeling_budget(
     eval_lines = [
         "Evaluate a realistic game-ready final low-poly triangle cap (after high-poly sculpt + retopo/normal bake) for this 3D asset.",
         f"Target platform: {plat.upper()}.",
-        *(["Inspect study.png in cwd for visual complexity."] if study_png is not None else []),
+        *(["Inspect study.png for visual complexity."] if study_png is not None else []),
         *([asset_note] if asset_note else []),
         *([f"User request: {clean_prompt}"] if clean_prompt else []),
         "Account for visible geometry, instance counts, intended viewing distance and the target platform.",
         f'Return ONLY valid JSON: {{"maxTriangles": <int, 500 or more>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "<one concise sentence in {reason_lang}>"}}',
     ]
 
-    try:
-        raw = agent_cli.invoke_json(
-            "\n".join(eval_lines),
-            store=store,
-            study_png=study_png,
-            cli=cli,
-        )
-    except Exception as exc:
-        raise Problem(502, tr("无法取得智能体预算估算：{exc}", exc=exc)) from exc
+    def check(raw: dict[str, Any]) -> dict[str, Any]:
+        most, kind, lods = raw.get("maxTriangles"), raw.get("category"), raw.get("lodLevels")
+        if type(most) not in (int, float) or most < 500:
+            raise ValueError(f'"maxTriangles" must be a number of 500 or more, not {most!r}')
+        if kind not in valid_cats:
+            raise ValueError(f'"category" must be one of {", ".join(valid_cats)}, not {kind!r}')
+        if not isinstance(lods, list) or not lods or any(type(x) not in (int, float) or not 0 < x <= 1 for x in lods):
+            raise ValueError('"lodLevels" must be a list of shares above 0 and up to 1')
+        return {"category": kind, "maxTriangles": round(most), "lodLevels": [round(max(0.05, x), 2) for x in lods],
+                "reason": str(raw.get("reason") or "").strip()}
 
-    if not isinstance(raw, dict):
-        raise Problem(502, tr("智能体预算估算返回格式无效"))
     try:
-        max_tris = int(round(float(raw.get("maxTriangles"))))
-    except (TypeError, ValueError) as exc:
-        raise Problem(502, tr("智能体预算估算缺少有效的 maxTriangles")) from exc
-    if max_tris < 500:
-        raise Problem(502, tr("智能体返回的 maxTriangles 少于 500：{val}", val=max_tris))
-    cat = str(raw.get("category") or "").strip().lower()
-    if cat not in valid_cats:
-        raise Problem(
-            502,
-            tr("智能体返回了无效的资产分类：{cat}（可选：{allowed}）", cat=cat or "(empty)", allowed=", ".join(valid_cats)),
-        )
-    raw_lods = raw.get("lodLevels")
-    lods = (
-        [round(max(0.05, min(1.0, float(x))), 2) for x in raw_lods if isinstance(x, (int, float))]
-        if isinstance(raw_lods, list)
-        else []
-    )
-    if not lods:
-        raise Problem(502, tr("智能体预算估算缺少有效的 lodLevels"))
-    reason = str(raw.get("reason") or "").strip()
-    return {
-        "ok": True,
-        "source": "agent",
-        "platform": plat,
-        "category": cat,
-        "maxTriangles": max_tris,
-        "lodLevels": lods,
-        "reason": reason,
-    }
+        found = ai.ask(ai.Outside(store), "\n".join(eval_lines), check, files={"study.png": study_png} if study_png else {}).value
+    except Problem as exc:
+        raise Problem(exc.status, tr("无法取得智能体预算估算：{exc}", exc=exc), code=exc.code) from exc
+    return {"ok": True, "source": "agent", "platform": plat, **found}
 
 
 def start_job(
@@ -923,14 +889,7 @@ def start_job(
         if not has_img:
             raise Problem(422, tr("请上传一张完整概念图或整机四视图"))
     if not has_img:
-        from .ai import channels
-
-        raise Problem(
-            422,
-            tr("需要一张四视图才能评分。请上传四视图。"),
-            code="NEEDS_SHEET",
-            extra={"inputKind": "text", "imageGeneration": channels.get_image_generation_info(store)},
-        )
+        raise Problem(422, tr("需要一张四视图才能评分。请上传四视图。"), code="NEEDS_SHEET", extra={"inputKind": "text"})
 
     # Decode or read reference image to a staging path inside a new job dir; clean up if rejected
     job_id = f"am_{uuid.uuid4().hex[:12]}"
@@ -958,14 +917,13 @@ def start_job(
             # or keep a single assembly for simple monolithic props.
             component_workflow = True
 
-        cli_name, _ = resolve_cli(store, cli)
+        cli_name = ai.who(ai.Outside(store, program=cli)).need("agent").id
     except BaseException:
         shutil.rmtree(jd, ignore_errors=True)
         raise
 
     clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("建模任务 {id}", id=job_id[-4:]))
-    cli_cfg = get_cli_settings(store)
-    eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
+    eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else ai.list_programs(store)["componentParallelMode"]
     now = round(time.time(), 3)
     job: dict[str, Any] = {
         "id": job_id,
@@ -1247,7 +1205,7 @@ def task_get(store: Store, task_id: str) -> dict[str, Any]:
         "componentWorkflow": bool(raw.get("componentWorkflow")),
         "componentSetId": raw.get("componentSetId"),
         "previousError": raw.get("previousError"),
-        "parallelMode": raw.get("parallelMode") or get_cli_settings(store)["componentParallelMode"],
+        "parallelMode": raw.get("parallelMode") or ai.list_programs(store)["componentParallelMode"],
         "parallelDecision": raw.get("parallelDecision"),
         "name": raw.get("name"),
         "prompt": (raw.get("input") or {}).get("prompt") or "",
@@ -1337,8 +1295,7 @@ def task_start(
 
     prompt_s = str(prompt or "").strip()
     clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("Agent 建模 {id}", id=job_id[-4:]))
-    cli_cfg = get_cli_settings(store)
-    eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
+    eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else ai.list_programs(store)["componentParallelMode"]
     now = round(time.time(), 3)
     job: dict[str, Any] = {
         "id": job_id,
@@ -1599,11 +1556,10 @@ def _bind_component_set(store: Store, raw: dict[str, Any], data: dict[str, Any])
             include_budget=bool(budget_cat),
             budgets_data=_load_game_budgets(),
         )
-        cli_cfg = get_cli_settings(store)
         override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
         decision = decide_parallel_mode(
             manifest,
-            setting_mode=cli_cfg["componentParallelMode"],
+            setting_mode=ai.list_programs(store)["componentParallelMode"],
             job_mode_override=override,
             budgets=_load_game_budgets(),
         )
@@ -1903,8 +1859,7 @@ def run_component_parallel_job(
     if raw is None:
         raise Problem(404, tr("未找到建模任务：{task_id}", task_id=job_id))
     jd = _job_dir(store, job_id)
-    cli_name, _ = resolve_cli(store, cli or (raw.get("agent") or {}).get("cli"))
-    cli_cfg = get_cli_settings(store)
+    cli_name = ai.who(ai.Outside(store, program=cli or (raw.get("agent") or {}).get("cli"))).need("agent").id
 
     if manifest_override is not None:
         manifest = manifest_override
@@ -1929,7 +1884,7 @@ def run_component_parallel_job(
     override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
     decision = raw.get("parallelDecision") or decide_parallel_mode(
         manifest,
-        setting_mode=cli_cfg["componentParallelMode"],
+        setting_mode=ai.list_programs(store)["componentParallelMode"],
         job_mode_override=override,
         budgets=_load_game_budgets(),
     )

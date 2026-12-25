@@ -2623,7 +2623,6 @@ class AgentBudgetEstimateRequest(RequestBody):
     platform: Literal["pc", "mobile"] = "pc"
     imageBase64: str | None = None
     assetId: str | None = Field(default=None, max_length=128)
-    cli: str | None = Field(default=None, max_length=32)
 
 
 @router.post("/production/agent-model/estimate-budget")
@@ -2637,7 +2636,6 @@ async def agent_model_estimate_budget_endpoint(body: AgentBudgetEstimateRequest,
         platform=body.platform,
         image_base64=body.imageBase64,
         asset_id=body.assetId,
-        cli=body.cli,
     )
 
 

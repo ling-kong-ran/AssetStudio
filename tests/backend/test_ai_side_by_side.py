@@ -2,8 +2,6 @@
 
 No clock decides here. A stand-in answers none of the calls before all that belong to a test have arrived (`place.together`), so a
 test passes only when they really are under way together, on a busy computer as on an idle one.
-
-A test marked xfail describes what is wanted where unrelated work waits today. Whoever changes that takes the mark away.
 """
 from __future__ import annotations
 
@@ -19,12 +17,13 @@ import ai_engines as engines
 import image_channel
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import PROGRAMS, WAIT_S, Work, draws, good, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import component_sheets, concept_drafts, live_turns, production, reference_jobs
+from core_daemon import component_sheets, concept_drafts, live_turns, local_reconstruction, production, reference_jobs
 from core_daemon.ai.flow import editor
 from core_daemon.vfx import review, schema
 from core_daemon.workflow import registry
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import WorkflowRuntime
+from test_local_reconstruction import _asymmetric_sheet
 from workflow_fixture import wait_for
 
 pytestmark = needs_programs
@@ -282,25 +281,15 @@ def test_the_same_order_twice_at_once_is_one_picture(store, outside, place):
     assert first == second and len(place.of("picture")) == 1
 
 
-# ------------------------------------------------------------------------------------------------ unrelated work that waits today
-
-
-class Waited(Exception):
-    """One call has waited for another to be over."""
-
-
-def waits_today(why):
-    return pytest.mark.xfail(strict=True, raises=Waited, reason=why)
+# ------------------------------------------------------------------------------------------------ unrelated work never waits
 
 
 def at_once(met):
     """All the calls came, and all were under way together."""
-    assert len(met.calls) == met.count
-    if met.missed:
-        raise Waited()
+    assert len(met.calls) == met.count and not met.missed
 
 
-BRIEFLY = 5.0  # how long the first call waits for the ones that do not come today
+BRIEFLY = 5.0  # how long the first call waits for the others
 
 
 def test_pictures_ordered_by_different_sessions(store, outside, place):
@@ -310,7 +299,6 @@ def test_pictures_ordered_by_different_sessions(store, outside, place):
     at_once(met)
 
 
-@waits_today("component_sheets._QUEUE: one worker draws the sheets of all tasks")
 def test_the_part_drawings_of_two_older_3d_tasks(store, outside, place, tmp_path):
     """The image channel makes them in the background."""
     met = place.together(2, seconds=BRIEFLY)
@@ -329,8 +317,9 @@ def test_two_older_3d_tasks(store, outside, place, tmp_path):
     at_once(met)
 
 
-@waits_today("reference_jobs._RUN_LOCK: a drawing and a reconstruction, whichever task they belong to, one after another")
-def test_the_views_of_two_concept_pictures(store, outside, place, tmp_path):
+def test_the_views_of_two_concept_pictures(store, outside, place, tmp_path, monkeypatch):
+    drawn = _asymmetric_sheet(tmp_path / "drawn.png").read_bytes()
+    place.answer = lambda call: drawn
     met = place.together(2, seconds=BRIEFLY)
 
     def views(i):
@@ -338,5 +327,17 @@ def test_the_views_of_two_concept_pictures(store, outside, place, tmp_path):
         return reference_jobs.start_concept(store, source_path=tmp_path / f"concept-{i}.png", name=f"concept {i}",
                                            material_plan={"metallic": 0.1, "roughness": 0.6})
 
-    good(Work(*(lambda i=i: views(i) for i in range(2))).results())
+    jobs = good(Work(*(lambda i=i: views(i) for i in range(2))).results())
     at_once(met)
+    assert [job["stage"] for job in jobs] == ["review"] * 2, jobs
+
+    # So is the arithmetic that makes the models of them.
+    both = threading.Barrier(2, timeout=BRIEFLY)
+
+    def reconstruct(store, *, name, **_):
+        both.wait()
+        return {"asset": {"id": name}, "path": "", "stats": {}}
+
+    monkeypatch.setattr(local_reconstruction, "reconstruct", reconstruct)
+    made = good(Work(*(lambda job=job: reference_jobs.approve_concept(store, job["id"]) for job in jobs)).results())
+    assert [job["stage"] for job in made] == ["completed"] * 2, made

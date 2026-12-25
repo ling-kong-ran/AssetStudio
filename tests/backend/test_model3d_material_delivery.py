@@ -18,7 +18,7 @@ from _workflow_model3d_helpers import FakeStore, even_light, install_cli, run_co
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
 
 import other_programs
-from core_daemon import finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+from core_daemon import ai, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
 from core_daemon.ai import Repair, agent, commands
 from core_daemon.ai.work import Helper
 from core_daemon.blender import NotInstalled, TimedOut
@@ -26,7 +26,6 @@ from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import (
-    agent_step,
     assemble,
     engineering,
     game_surface,
@@ -154,7 +153,7 @@ def test_a_rebuild_keeps_the_colours_seen_in_the_concept_until_the_picture_chang
     state = {
         "assetType": "rigid_assembly", "order": ["body"], "components": {"body": body}, "rebuild": ["body"], "built": {},
         "conceptPath": str(concept), "blockout": {"faceEvidence": {"body_1": evidence}},
-        "modulePlan": {"titles": {"core": "Core"}, "palette": {"coat": ["445566", 0.5, 0.2, {}, 0, 1, 1]},
+        "modulePlan": {"titles": {"core": "Core"}, "capacity": 2, "palette": {"coat": ["445566", 0.5, 0.2, {}, 0, 1, 1]},
                        "conceptSha256": file_digest(concept)},
     }
 
@@ -271,8 +270,8 @@ def test_a_repair_of_an_answer_is_not_bound_to_the_schema_of_the_first(tmp_path,
         return plan._check_build_from(raw)
 
     monkeypatch.setattr(agent, "run_session", session)
-    with run_context(FakeStore(tmp_path)):
-        assert agent_step.ask_json("build_from", "pick", check=check, output_schema=CLOSED) == {"buildFrom": "mat"}
+    with run_context(FakeStore(tmp_path)) as ctx:
+        assert ai.ask(ctx, "pick", check, schema=CLOSED, agent=True).value == {"buildFrom": "mat"}
     assert seen == [CLOSED, None]
 
 
@@ -373,6 +372,8 @@ def test_a_fault_in_one_prototype_leaves_the_files_of_the_others_alone(two_proto
 
     def refine(recipes, meshes, copies, limit, check):
         assert set(recipes) == {"part_b"}
+        recipes["part_b"] = {**recipes["part_b"], "resolutions": {"0": 1}}
+        meshes["part_b"] = module_lods.detail_shells(recipes["part_b"])
         return {"part_b": {"repaired": True, "reason": "refined"}}
 
     monkeypatch.setattr(sample_repair, "refine", refine)

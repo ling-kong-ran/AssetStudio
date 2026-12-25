@@ -11,8 +11,8 @@ import pytest
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from image_channel import step
-from core_daemon import concept_drafts, concept_guide, live_turns, media, turnaround_draw
+from image_channel import one, shows, step
+from core_daemon import ai, concept_drafts, concept_guide, live_turns, media, turnaround_draw
 from core_daemon.ai import Outside, channels, image_channels, net
 from core_daemon.store import Problem, Store
 
@@ -84,15 +84,14 @@ def ask(request, store, concept, tmp_path, monkeypatch):
         return concept_drafts.candidate_image_path(store, made["id"], made["candidates"][-1]["id"])[0].read_bytes()
 
     def of_a_step(*refs):
-        with open(media.image(step(store), "a crate", refs, "one")["path"], "rb") as made:
-            return made.read()
+        return ai.draw(step(store), "a crate", task="one", references=refs).path.read_bytes()
 
     def workshop():
         with open(media.workshop(store, {"scope": "vfx", "turnId": "t"}, "image", "a crate")["path"], "rb") as made:
             return made.read()
 
     return {"a step": of_a_step, "a step with a reference": lambda: of_a_step(concept), "a workshop": workshop, "four views": views,
-            "a concept draft": draft, "a single picture": lambda: media.configured_image(store, "a crate")["imageBytes"],
+            "a concept draft": draft, "a single picture": lambda: one(store).path.read_bytes(),
             }[request.param]
 
 
@@ -117,7 +116,7 @@ def test_a_short_interruption_of_the_download_stops_nothing(network, ask):
 def test_a_picture_that_is_here_is_not_handed_out_again(store, network):
     """The same words a second time ask for another picture."""
     for number in (1, 2):
-        media.configured_image(store, "a crate")
+        one(store)
         assert len(network.drawn) == number
 
 
@@ -125,7 +124,7 @@ def test_a_picture_that_is_here_is_not_handed_out_again(store, network):
 def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, status):
     network.host = status
     with pytest.raises(Problem, match=f"HTTP {status}"):
-        media.configured_image(store, "a crate")
+        one(store)
     assert len(network.fetched) == 1
 
 
@@ -140,20 +139,20 @@ def test_a_step_that_was_cut_off_while_downloading_asks_again(store, network):
     turn = step(store)
     network.host = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
-        media.image(turn, "a crate", (), "one")
+        ai.draw(turn, "a crate", task="one")
     network.host = None
-    assert media.image(turn, "a crate", (), "one") and len(network.drawn) == 2
+    assert ai.draw(turn, "a crate", task="one") and len(network.drawn) == 2
 
 
 def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, network):
     turn = step(store)
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem):
-        media.image(turn, "a crate", (), "one")
+        ai.draw(turn, "a crate", task="one")
     channels.delete_ai_provider(store, "own")
     channel(store, "other")
     network.host = None
-    assert media.image(turn, "a crate", (), "one")["media"]["provider"] == "other"
+    assert ai.draw(turn, "a crate", task="one").details["provider"] == "other"
     assert [address.split("/")[2] for address in network.drawn] == ["own.example.invalid", "other.example.invalid"]
 
 
@@ -170,7 +169,7 @@ def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, 
     monkeypatch.setattr(image_channels, "_with_server", answer)
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem, match="没有下载下来（no route）"):
-        media.configured_image(store, "a crate")
+        one(store)
     network.host = None
-    made = media.configured_image(store, "a crate")
-    assert made["imageBytes"] == DRAWN and made["model"] == "mcp:draw" and asked == ["draw", "draw"]
+    made = one(store)
+    assert shows(made, DRAWN) and made.details["model"] == "mcp:draw" and asked == ["draw", "draw"]

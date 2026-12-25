@@ -69,7 +69,8 @@ def ask(
     `schema`: the JSON Schema of the answer; it is told to the model, `check` still has to look.
     `review`: judges pictures. Asks the vision channel; a program that reviews in a run is another one than the builder when the
         person named none.
-    `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop.
+    `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop, the model the run was started
+        with and, before everything else, the skills the step declares.
     `background`: what the model has to know. It stands before every question, also before the one of a `Repair` or `Patch`.
     `seconds` per answer, without them those of `wait.answer`. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
         it ends with.
@@ -79,8 +80,9 @@ def ask(
     if channel:
         asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
     else:
-        asked = Program(ctx, files, seconds, program=work.who(ctx).need("reviews").id if review else None, tools=agent)
-    before = _joined("" if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
+        asked = Program(ctx, files, seconds, program=work.reviewing_program(ctx) if review else None, tools=agent,
+                        models=ctx.models if agent else None)
+    before = _joined(ctx.guidance() if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
     try:
         value, refused = settle(ctx, asked, instruction, check, schema, before=before)
     finally:

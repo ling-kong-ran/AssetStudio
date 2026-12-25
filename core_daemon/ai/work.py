@@ -82,6 +82,7 @@ class Outside:
     """
 
     run_id = root_run_id = node_id = None
+    models: Mapping[str, str] = {}
 
     def __init__(self, store: Any, *, stopped: Callable[[], bool] = never,
                  say: Callable[[dict[str, Any]], None] | None = None, program: str | None = None):
@@ -115,6 +116,9 @@ class Outside:
     def new_dir(self) -> Path:
         """A folder nobody keeps: whoever asked for it copies what it needs. What is left is cleared away with the other scratch folders."""
         return agent_files.make_scratch_dir(self.store, "outside_")
+
+    def guidance(self) -> str:
+        return ""
 
     # There is no run to keep something for, or to count what was used.
 
@@ -210,7 +214,7 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
         return replace(asked, model=programs.default_model(asked.id) or "")
 
     def reviewer() -> Helper:
-        return program(programs.another(store) if ctx.run_id and not ctx.program else None)
+        return program(reviewing_program(ctx))
 
     def drawer() -> Helper:
         if found := channels.get_active_image_config(store):
@@ -241,6 +245,14 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
     at_work = programs.website_cli if scope == "website" else programs.resolve_cli
     return Who(found("agent", lambda: program(choose=at_work)), found("answers", lambda: dialogue(channels.get_active_llm_config, program)),
                found("reviews", lambda: dialogue(channels.get_reviewer_config, reviewer)), found("draws", drawer), found("films", films), missing)
+
+
+def reviewing_program(ctx: Any) -> str | None:
+    """The agent program that judges when no channel does: in a run another one than builds, unless the person named one for all of it.
+    None for the chosen one."""
+    from . import programs
+
+    return programs.another(ctx.store) if ctx.run_id and not ctx.program else ctx.program
 
 
 def drawing_program(ctx: Any) -> Helper:

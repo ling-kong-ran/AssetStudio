@@ -25,8 +25,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .ai import answer, channels, chat, net
-from .ai.work import here
+from . import ai
 from .i18n import tr
 from .store import Problem
 
@@ -1746,110 +1745,15 @@ def _build_local_cv_critic_report(
     }
 
 
-def _scored(ctx: Any, asked: answer.Asked, prompt: str, mode: str, model: str) -> tuple[dict[str, Any] | None, str]:
-    """(what this reviewer says, "ok"), or (None, why it gave no score)."""
-    def check(said: dict[str, Any]) -> dict[str, Any]:
-        try:
-            float(said.get("criticScore"))
-        except (TypeError, ValueError) as exc:
-            raise ValueError('"criticScore" must be a number from 0 to 100') from exc
-        return said
-
+def _judged(said: dict[str, Any]) -> dict[str, Any]:
     try:
-        parsed, _ = answer.settle(ctx, asked, prompt, check)
-    except Problem as exc:
-        return None, f"{' '.join(filter(None, (asked.by.label or asked.by.id, asked.by.model)))}: {exc}"
-    finally:
-        asked.close()
-    return {"criticMode": mode, "criticModel": model, "parsed": parsed}, "ok"
+        score = float(said.get("criticScore"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError('"criticScore" must be a number from 0 to 100') from exc
+    return {"score": round(max(0.0, min(100.0, score)), 1), "verdict": str(said.get("verdict") or ""), "defects": list(said.get("defects") or [])}
 
 
-def _unnamed(image_paths: list[Path]) -> list[chat.File]:
-    return chat.contents(("", path) for path in image_paths)
-
-
-def _call_byok_vlm_critic(
-    image_paths: list[Path],
-    *,
-    store: Any = None,
-    critic_model: str | None = None,
-) -> tuple[dict[str, Any] | None, str]:
-    """Tier 1: the reviewer with an API key: the vision channel, else the active dialogue model, else a key from the environment.
-    Only that one is asked: when it does not answer, nobody takes its place."""
-    import os
-
-    try:
-        reviewer = channels.get_reviewer_config(store)
-    except Problem as exc:
-        return None, f"byok_config_error: {exc}"
-    if reviewer is None:
-        # Direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
-        env_specs = [
-            ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", channels.DEFAULT_MODELS["gemini"]),
-            ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", channels.DEFAULT_MODELS["anthropic"]),
-            ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", channels.DEFAULT_MODELS["dashscope"]),
-            ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", channels.DEFAULT_MODELS["openrouter"]),
-            ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", channels.DEFAULT_MODELS["openai"]),
-        ]
-        reviewer = next(({"id": cid, "name": cid, "protocol": proto, "baseUrl": base, "model": def_model, "apiKey": key.strip()}
-                         for cid, proto, base, key, def_model in env_specs if key.strip()), None)
-    if reviewer is None:
-        return None, "no_byok_vision_channel_configured"
-    reviewer = {**reviewer, "model": critic_model or reviewer["model"]}
-    ctx = here(store)
-    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), room=16_000), _CRITIC_PROMPT,
-                   f"byok_{reviewer['protocol']}", f"{reviewer['id']}:{reviewer['model']}")
-
-
-def _call_ollama_vlm_critic(
-    image_paths: list[Path],
-    *,
-    store: Any = None,
-    critic_model: str | None = None,
-) -> tuple[dict[str, Any] | None, str]:
-    """Tier 2: Call 100% local, free, offline Ollama Vision model: `critic_model`, or the only one that is installed. Ollama itself
-    says which models see pictures."""
-    root, ctx = "http://127.0.0.1:11434", here(store)
-
-    def told(method: str, path: str, seconds: float, **more: Any) -> dict[str, Any]:
-        reply = net.send(ctx, method, root + path, timeout=seconds, **more)
-        if not reply.ok or not isinstance(reply.body, dict):
-            raise Problem(503, f"HTTP {reply.status}: {reply.said}", code="CHANNEL_UNUSABLE")
-        return reply.body
-
-    try:
-        models = [str(m.get("name") or "") for m in (told("GET", "/api/tags", 1.2).get("models") or []) if m.get("name")]
-        if critic_model:  # Ollama takes a name without a tag for its `latest`
-            models = [m for m in models if m == (critic_model if ":" in critic_model else f"{critic_model}:latest")]
-            if not models:
-                return None, f"ollama_model_not_installed:{critic_model}"
-        seeing = [m for m in models if "vision" in (told("POST", "/api/show", 10.0, body={"model": m}).get("capabilities") or ())]
-    except Problem as exc:
-        return None, f"ollama_not_running:{exc}"
-    if not seeing:
-        return None, f"ollama_no_vision_model:{', '.join(models)}"
-    if len(seeing) > 1:
-        return None, f"ollama_several_vision_models, name one in critic_model:{', '.join(seeing)}"
-    channel = {"id": "ollama", "name": "Ollama", "protocol": "ollama", "baseUrl": f"{root}/v1", "model": seeing[0], "apiKey": ""}
-    return _scored(ctx, answer.Channel(ctx, channel, _unnamed(image_paths)), _CRITIC_PROMPT, "ollama_local_vlm", seeing[0])
-
-
-def _call_program_critic(
-    image_paths: list[Path],
-    program: str,
-    mode: str,
-    *,
-    store: Any = None,
-    critic_model: str | None = None,
-) -> tuple[dict[str, Any] | None, str]:
-    """Tiers 3 and 4: an agent program, which sees nothing but these pictures."""
-    ctx = here(store)
-    asked = answer.Program(ctx, {f"audit_{n}{path.suffix}": path for n, path in enumerate(image_paths, 1)}, program=program,
-                           models={program: critic_model} if critic_model else None)
-    return _scored(ctx, asked, _CRITIC_PROMPT, mode, critic_model or program)
-
-
-CRITIC_PROVIDERS = ("local_cv", "byok", "ollama", "claude", "codex", "auto")
+CRITIC_PROVIDERS = ("local_cv", "model")
 
 
 def checked_critic_provider(name: str | None) -> str:
@@ -1864,107 +1768,58 @@ def run_adversarial_critic_audit(
     microscope_sheet_path: str | Path,
     dual_diff_path: str | Path | None = None,
     *,
-    critic_model: str | None = None,
     critic_provider: str | None = "local_cv",
     store: Any = None,
     dual_diff: dict[str, Any] | None = None,
     microscope: dict[str, Any] | None = None,
     interface_audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run AssetStudio's Zero-LLM Pure-Local Quantitative Critic Audit (default: `critic_provider="local_cv"`).
+    """The score of the pictures and measurements, and what is wrong with the model.
 
-    By default runs 100% locally in pure math/CV with ZERO LLM/GPT/cloud/Ollama dependency (<0.2s, never expires,
-    100% deterministic): combines 4-view Silhouette IoU + Layer B Symmetric Oriented Edges + Layer F Blue/Green Rulers
+    `local_cv` measures and asks nobody: combines 4-view Silhouette IoU + Layer B Symmetric Oriented Edges + Layer F Blue/Green Rulers
     + Layer G 3D Surface-Tilt / Curvature NCC + Part-ID Attributed Hotspots + 3D Evaluated-Mesh BVH Interface Audit.
-    External reviewers (`byok`, `ollama`, `claude`, `codex`, or `auto` for the first of them that answers) are opt-in only.
-    One that was asked for and gave no score is an error: the local maths does not answer in its place.
+    `model` shows the sheets to whoever judges pictures besides (`ai.ask` with `review`). When it gives no score, that is an error: the
+    local maths does not answer in its place.
     """
-    images = [p for p in (Path(microscope_sheet_path),) if p.is_file()]
-    if dual_diff_path and Path(dual_diff_path).is_file():
-        images.append(Path(dual_diff_path))
-
-    local_rep = _build_local_cv_critic_report(dual_diff, microscope, interface_audit=interface_audit)
-    local_score = float(local_rep["criticScore"])
-    local_p0_defects = [d for d in local_rep["defects"] if d.get("severity") == "P0"]
-    dd_passed = bool(dual_diff.get("passed")) if isinstance(dual_diff, dict) else True
-    hard_cv_passed = dd_passed and (local_score >= 99.0) and (len(local_p0_defects) == 0)
-
-    prov = checked_critic_provider(critic_provider)
-    if prov == "auto":
-        order = ["byok", "ollama", "claude", "codex"]
-    elif prov == "local_cv":
-        order = []
-    else:
-        order = [prov]
-
-    provider_trace: list[dict[str, str]] = []
-    vlm_hit: dict[str, Any] | None = None
-
-    for tier in order:
-        if not images:
-            provider_trace.append({"tier": tier, "status": "no_audit_images"})
-            continue
-        if tier == "byok":
-            hit, msg = _call_byok_vlm_critic(images, store=store, critic_model=critic_model)
-        elif tier == "ollama":
-            hit, msg = _call_ollama_vlm_critic(images, store=store, critic_model=critic_model)
-        elif tier == "claude":
-            hit, msg = _call_program_critic(images, "claude", "claude_cli_vlm", store=store, critic_model=critic_model)
-        else:
-            hit, msg = _call_program_critic(images, "codex", "codex_vlm", store=store, critic_model=critic_model or "gpt-6.2-astra")
-        provider_trace.append({"tier": tier, "status": msg})
-        if hit is not None:
-            try:
-                raw_sc = hit["parsed"].get("criticScore")
-                if raw_sc is None:
-                    raise ValueError("missing criticScore")
-                float(raw_sc)
-            except (TypeError, ValueError):
-                provider_trace.append({"tier": tier, "status": "invalid_critic_score"})
-                continue
-            vlm_hit = hit
-            break
-
-    if vlm_hit is not None:
-        parsed = vlm_hit["parsed"]
-        vlm_score = round(max(0.0, min(100.0, float(parsed.get("criticScore", 0.0)))), 1)
-        # Dual-gate fusion: VLM cannot inflate score wildly past deterministic CV gate!
-        fused_score = round(min(vlm_score, local_score + 12.0), 1) if (dual_diff or microscope) else vlm_score
-        # Merge VLM defects + all local CV P0 defects so critical geometry/ruler failures are never lost
-        vlm_defects = list(parsed.get("defects") or [])
+    provider = checked_critic_provider(critic_provider)
+    local = _build_local_cv_critic_report(dual_diff, microscope, interface_audit=interface_audit)
+    local_score = float(local["criticScore"])
+    grave = [d for d in local["defects"] if d.get("severity") == "P0"]
+    measured_well = (bool(dual_diff.get("passed")) if isinstance(dual_diff, dict) else True) and local_score >= 99.0 and not grave
+    if provider == "local_cv":
         return {
-            "criticMode": vlm_hit["criticMode"],
-            "criticModel": vlm_hit["criticModel"],
-            "criticScore": fused_score,
-            "vlmRawScore": vlm_score,
+            "criticMode": provider,
+            "criticModel": "AssetStudio-Local-CV-6Zone-Tilt-v1",
+            "criticScore": local_score,
+            "vlmRawScore": None,
             "localCvScore": local_score,
-            "passed": (fused_score >= 99.0) and hard_cv_passed,
+            "passed": measured_well,
             "passThreshold": 99.0,
-            "verdict": str(parsed.get("verdict") or ""),
-            "defects": local_p0_defects + vlm_defects,
-            "providerTrace": provider_trace,
+            "verdict": local["verdict"],
+            "defects": local["defects"],
         }
 
-    if order:
-        raise Problem(
-            502,
-            tr("指定的评审 {provider} 没有给出分数：{reason}", provider=prov,
-               reason="; ".join(f"{row['tier']}: {row['status']}" for row in provider_trace)),
-            code="CRITIC_NO_SCORE",
-            extra={"providerTrace": provider_trace},
-        )
-    provider_trace.append({"tier": "local_cv", "status": "ok"})
+    sheets = {"microscope.png": Path(microscope_sheet_path), **({"dual_diff.png": Path(dual_diff_path)} if dual_diff_path else {})}
+    ctx, asked = ai.here(store), provider
+    try:
+        by = ai.who(ctx).need("reviews")
+        asked = by.model or by.label
+        answer = ai.ask(ctx, _CRITIC_PROMPT, _judged, files=sheets, review=True)
+    except Problem as exc:
+        raise Problem(502, tr("指定的评审 {provider} 没有给出分数：{reason}", provider=asked, reason=exc), code="CRITIC_NO_SCORE") from exc
+    said = answer.value
+    # A pleased model cannot raise the score far above what was measured, and what was measured as P0 stays in the list.
+    score = round(min(said["score"], local_score + 12.0), 1) if dual_diff or microscope else said["score"]
     return {
-        "criticMode": "local_cv_critic",
-        "criticModel": "AssetStudio-Local-CV-6Zone-Tilt-v1",
-        "criticScore": local_score,
-        "vlmRawScore": None,
+        "criticMode": provider,
+        "criticModel": answer.by.model or answer.by.label,
+        "criticScore": score,
+        "vlmRawScore": said["score"],
         "localCvScore": local_score,
-        "passed": (local_score >= 99.0) and hard_cv_passed,
+        "passed": score >= 99.0 and measured_well,
         "passThreshold": 99.0,
-        "verdict": local_rep["verdict"],
-        "defects": local_rep["defects"],
-        "providerTrace": provider_trace,
+        "verdict": said["verdict"],
+        "defects": grave + said["defects"],
     }
 
 

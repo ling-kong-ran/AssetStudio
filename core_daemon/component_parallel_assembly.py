@@ -20,7 +20,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from . import agent_cli, agent_files, joints, mesh_clearance
+from . import agent_files, ai, joints, mesh_clearance
 from .component_assembly import assemble_components
 from .component_contacts import inspect_contacts
 from .component_contracts import isolated_contract_payload, placement_box
@@ -480,7 +480,7 @@ def _build_assembly_instruction(manifest: dict[str, Any], iface_report: dict[str
     ])
 
 
-def _parse_assembly_result(work_dir: Path, output_text: str) -> dict[str, Any]:
+def _parse_assembly_result(work_dir: Path, said: str) -> dict[str, Any]:
     res_p = work_dir / "assembly_result.json"
     if res_p.is_file():
         try:
@@ -490,18 +490,14 @@ def _parse_assembly_result(work_dir: Path, output_text: str) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise Problem(422, tr("装配复核结果文件 assembly_result.json 格式无效"))
         return data
-    reply_text, _logs, _err = agent_cli.extract_output_text(output_text)
-    for blob in (reply_text, output_text):
-        text = str(blob or "").strip()
-        start = text.find("{")
-        end = text.rfind("}")
-        if 0 <= start < end:
-            try:
-                data = json.loads(text[start : end + 1])
-                if isinstance(data, dict) and ("accept" in data or "send_back" in data):
-                    return data
-            except ValueError:
-                continue
+    start, end = said.find("{"), said.rfind("}")
+    if 0 <= start < end:
+        try:
+            data = json.loads(said[start : end + 1])
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and ("accept" in data or "send_back" in data):
+            return data
     raise Problem(422, tr("装配复核未返回有效的 assembly_result.json 决策结果"))
 
 
@@ -570,7 +566,7 @@ def run_assembly_with_sendback(
     name: str | None = None,
 ) -> dict[str, Any]:
     """Assemble finished components in an isolated context, check interfaces, and send back mismatches."""
-    agent_cli.require_cli_allowed(store, cli_name)
+    ai.who(ai.Outside(store, program=cli_name)).need("agent")
     cancel_event = _register_run(job_id)
     asm_export_dir = parallel_export_root(store, job_id) / "assembly"
     asm_export_dir.mkdir(parents=True, exist_ok=True)
@@ -652,7 +648,7 @@ def run_assembly_with_sendback(
 
                 instruction = _build_assembly_instruction(manifest, iface_report, round_idx)
                 log_path = asm_export_dir / f"assembly_r{round_idx}.log"
-                failure, output_text = _run_isolated_cli_process(
+                failure, said = _run_isolated_cli_process(
                     store,
                     work_dir=work_dir,
                     instruction=instruction,
@@ -669,7 +665,7 @@ def run_assembly_with_sendback(
                 if failure:
                     raise Problem(502, failure)
                 # Read result BEFORE deleting scratch directory (Binding Constraint #2)
-                agent_decision = _parse_assembly_result(work_dir, output_text)
+                agent_decision = _parse_assembly_result(work_dir, said)
                 (asm_export_dir / f"assembly_result_r{round_idx}.json").write_text(
                     json.dumps(agent_decision, ensure_ascii=False, indent=2),
                     encoding="utf-8",

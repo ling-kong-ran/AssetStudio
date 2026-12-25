@@ -30,7 +30,7 @@ from typing import Any, Callable, Iterator
 
 from langgraph.types import Command
 
-from .. import agent_cli, projects
+from .. import agent_skills, ai, projects
 from ..const import const
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
@@ -202,7 +202,7 @@ def _handed_over(given: dict[str, Any], cli: str | None) -> dict[str, Any]:
     """The input of a run with the agent program `cli` in the place of the one it names."""
     if not cli or given.get("cli") in (None, cli):
         return given
-    return {**{key: value for key, value in given.items() if key not in ("cli", "cliModel")}, **agent_cli.named_in_run(cli)}
+    return {**{key: value for key, value in given.items() if key not in ("cli", "cliModel")}, **ai.named_in_run(cli)}
 
 
 class RunCtx:
@@ -235,6 +235,12 @@ class RunCtx:
         """Every child, continuation and review keeps to the program the run was started with."""
         named = (self.records.run(self.root_run_id).get("input") or {}).get("cli")
         return None if named == "auto" else named or None
+
+    @property
+    def models(self) -> dict[str, str]:
+        """The model a run was started with, by the name of its program. Only Codex has one: we do not read its settings file."""
+        model = (self.records.run(self.root_run_id).get("input") or {}).get("cliModel")
+        return {"codex": model} if model else {}
 
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
@@ -296,6 +302,10 @@ class RunCtx:
         spec = defn.node(self.node_id)
         every = dict.fromkeys(ref for graph in defn.graphs.values() for node in graph.nodes for ref in node.skills)
         return spec.skills if spec else (), tuple(every)
+
+    def guidance(self) -> str:
+        """What the skills of the current step say, for whoever works on it."""
+        return agent_skills.workflow_guidance(self.store, *self.skills(), self.run_dir, project_id=self.project_id)
 
     def new_dir(self) -> Path:
         base = self.run_dir / _safe_name(self.node_id or "_") / _safe_name(self.component_id or "_")
@@ -1077,7 +1087,7 @@ class WorkflowRuntime:
         given = _json_field(root, "input", {})
         if run["status"] in RECOVERABLE and (changed := _handed_over(given, cli)) != given:
             self.records.update_run(root["run_id"], input=changed)
-            self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=agent_cli.active_cli_label(self.store, cli))})
+            self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=ai.list_programs(self.store)["clis"][cli]["label"])})
         if moves:
             self._go_back(moves)
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.

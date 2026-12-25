@@ -153,7 +153,7 @@ def test_a_stopped_run_is_deleted_only_after_its_step_returned(rt):  # noqa: F81
 
 def test_a_lost_image_channel_does_not_hide_the_agent(store, monkeypatch):
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="gone").model_dump())
-    monkeypatch.setattr(agent_model_jobs.agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": True})
+    monkeypatch.setattr(agent_model_jobs.ai, "list_programs", lambda *a, **k: {"available": True})
     caps = agent_model_jobs.capabilities(store)
     assert caps["available"] is True and caps["componentImageAvailable"] is False
     assert caps["componentImageError"]

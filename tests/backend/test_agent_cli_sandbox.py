@@ -377,7 +377,7 @@ def test_settings_reject_unknown_names_and_values(store: Store) -> None:
         with pytest.raises(Problem) as err:
             agent_cli.save_cli_settings(store, **bad)
         assert err.value.status == 422, bad
-    settings = agent_cli.get_cli_settings(store)
+    settings = programs.get_cli_settings(store)
     assert settings["allowUnrestricted"] == {} and settings["preferredCli"] == "auto"
     with pytest.raises(Problem) as err:
         agent_cli.resolve_cli(store, "agy")

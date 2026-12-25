@@ -791,25 +791,25 @@ def test_without_an_image_channel_the_job_waits_at_the_drawings(studio, monkeypa
     assert drawn["turnaround"]["warning"] == "came out smaller"
 
 
-def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):
+def test_a_chosen_channel_that_is_gone_is_named_with_its_reason(studio, monkeypatch):
     store, config = studio
 
     def gone(store_, *a):
-        raise Problem(422, "gone", code="MEDIA_SOURCE")
+        raise Problem(422, "the chosen channel is gone", code="MEDIA_SOURCE")
 
     monkeypatch.setattr(channels, "get_active_image_config", gone)
     key = single_asset.create(store, config)["id"]
-    assert "生图渠道" in recent(store)[0]["waitingFor"]
-    with pytest.raises(Problem) as refused:
+    assert "the chosen channel is gone" in recent(store)[0]["waitingFor"]
+    with pytest.raises(Problem, match="the chosen channel is gone") as refused:
         single_asset.run(store, "asset_views", key, {"generate": True})
-    assert refused.value.code == "IMAGE_GEN_NOT_CONFIGURED"
+    assert refused.value.code == "MEDIA_SOURCE"
 
 
 def _turnaround(store, key):
     return single_asset.run(store, "asset_status", key, {})["turnaround"]
 
 
-@pytest.mark.parametrize("failure", [TimeoutError("read timed out"), Problem(402, "read timed out")])
+@pytest.mark.parametrize("failure", [Problem(504, "read timed out"), Problem(402, "read timed out")])
 def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypatch, tmp_path, failure):
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
@@ -845,7 +845,7 @@ def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio,
     store, config = studio
     key = single_asset.create(store, dict(config, quality="premium"))["id"]
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "own.png")})
-    channel(monkeypatch, [TimeoutError("read timed out")])
+    channel(monkeypatch, [Problem(504, "read timed out")])
     _agent(monkeypatch, (_draws(store, key),))
     monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     task = jobs.retry_job(store, key, run_async=False)
@@ -862,7 +862,7 @@ def test_a_failed_redraw_does_not_hide_what_else_a_job_lacks(studio, monkeypatch
     store, _ = studio
     preview, key, _ = _reviewed_job(studio, monkeypatch, tmp_path, (match,), (DOWN,))
     preview(1)
-    channel(monkeypatch, [TimeoutError("read timed out")])
+    channel(monkeypatch, [Problem(504, "read timed out")])
     _agent(monkeypatch, (_draws(store, key),))
     monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     task = jobs.retry_job(store, key, run_async=False)
@@ -940,7 +940,7 @@ def test_the_whole_answer_of_the_provider_is_kept(studio, monkeypatch):
     store, config = studio
     key = single_asset.create(store, config)["id"]
     words = "the picture size is explained first. " * 20 + "account suspended"
-    channel(monkeypatch, [Problem(403, words), TimeoutError(words)])
+    channel(monkeypatch, [Problem(403, words), Problem(504, words)])
     for _ in range(2):
         with pytest.raises(Problem, match="account suspended"):
             single_asset.run(store, "asset_views", key, {"generate": True})
@@ -1119,7 +1119,7 @@ def test_one_retry_draws_again_after_the_app_closed_while_it_was_drawing(studio,
 def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypatch, tmp_path, cancelled):
     store, config = studio
     key = single_asset.create(store, dict(config, quality="quick"))["id"]
-    asked = channel(monkeypatch, [TimeoutError("read timed out"), _sheet(tmp_path / "drawn.png")])
+    asked = channel(monkeypatch, [Problem(504, "read timed out"), _sheet(tmp_path / "drawn.png")])
     draw = _draws(store, key)
 
     def draw_and_stop():

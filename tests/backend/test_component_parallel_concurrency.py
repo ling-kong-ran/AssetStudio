@@ -1,6 +1,7 @@
 """Component runs side by side: how many at once, what each run may see, and cancelling the whole job."""
 from __future__ import annotations
 
+import sys
 import threading
 import time
 import urllib.parse
@@ -10,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import agent_files, component_parallel
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO
 from core_daemon.store import Problem, Store
@@ -94,6 +96,7 @@ def test_a_run_cannot_name_a_file_in_a_siblings_scratch_dir(tmp_path: Path) -> N
 @pytest.mark.parametrize("cli_name", ["cursor", "opencode", "qwen", "custom"])
 def test_unrestricted_cli_refused_unless_explicitly_allowed(tmp_path: Path, cli_name: str) -> None:
     job = ParallelJob(tmp_path, _parts(1))
+    programs.save_cli_settings(job.store, custom_cli_command=sys.executable)
     with pytest.raises(Problem) as err:
         job.run_components(cli_name=cli_name)
     assert err.value.code == "AGENT_CLI_UNRESTRICTED"

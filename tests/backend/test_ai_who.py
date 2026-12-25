@@ -6,7 +6,7 @@ import pytest
 import ai_engines as engines
 from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import only_this_computer, place  # noqa: F401
-from core_daemon import agent_cli, media
+from core_daemon import agent_cli
 from core_daemon.ai.work import Helper, Outside, who
 from core_daemon.ai.flow.config import KEY
 from core_daemon.store import Problem
@@ -95,12 +95,10 @@ def test_nobody_reviews_their_own_work_in_a_run(store, runs, monkeypatch, ready,
 def test_who_draws(store, monkeypatch, agent_draws):  # noqa: F811
     installed(monkeypatch, "claude", "codex", "cursor")
     assert who(Outside(store, program="codex")).draws == CODEX and who(Outside(store)).draws == CLAUDE
-    assert media.image_route(store) == media.image_route(store, cli="codex") == "agent"
     refused = who(Outside(store, program="cursor"))
     assert refused.draws is None and refused.missing["draws"].code == "IMAGE_GEN_NOT_CONFIGURED", "it may not run without the person's word"
     paints = channel(store, "paints", protocol="openai_image", capability="image", model="painter")
     assert who(Outside(store, program="codex")).draws == paints == who(Outside(store)).draws
-    assert media.image_route(store) == "image_channel"
     Records(store).put_setting(KEY, {"imageSource": "gone", "videoSource": "google_flow"})
     found = who(Outside(store, program="codex"))
     assert found.draws is None and found.missing["draws"].code == "MEDIA_SOURCE", "nobody else in place of the chosen one"

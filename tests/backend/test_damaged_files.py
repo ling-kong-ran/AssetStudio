@@ -152,7 +152,7 @@ def _aside(path):
 
 
 SETTINGS = {
-    "agent": (lambda s: programs._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
+    "agent": (lambda s: programs._settings_path(s), lambda s: programs.get_cli_settings(s),
               lambda s: agent_cli.save_cli_settings(s, component_parallel_mode="auto")["componentParallelMode"] == "auto"),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
@@ -207,7 +207,7 @@ def test_agent_settings_that_are_no_settings_are_refused(tmp_path):
     store = Store(tmp_path)
     _write(programs._settings_path(store), ["claude"])
     with pytest.raises(Problem) as err:
-        agent_cli.get_cli_settings(store)
+        programs.get_cli_settings(store)
     assert err.value.status == 500
 
 
@@ -243,7 +243,7 @@ OUTSIDE = {
     "account service": ("cloud.json", lambda patch, f: patch.setattr(cloud_client, "BUILD_FILE", f), cloud_client._build_config),
     "translations": ("en.json", lambda patch, f: patch.setattr(i18n, "LOCALE_DIR", f.parent), lambda: i18n._catalog.__wrapped__("en")),
     "app version": ("package.json", _app_folder, skill_packages.app_version),
-    "Codex settings": ("config.toml", lambda patch, f: patch.setenv("CODEX_HOME", str(f.parent)), agent_cli.codex_model),
+    "Codex settings": ("config.toml", lambda patch, f: patch.setenv("CODEX_HOME", str(f.parent)), programs.codex_model),
 }
 
 
@@ -265,7 +265,7 @@ RECORDS = {
     "interface count": (ui_vector._index_path, lambda s, f: projects._collect_counts(s, {"default"}, "default")),
     "component build": (lambda s: s.root / "parallel_state.json", lambda s, f: component_parallel.load_parallel_state(f.parent)),
     "component sheet": (lambda s: component_sheets._folder(s, "cs_" + "a" * 20) / "manifest.json",
-                        lambda s, f: component_sheets._inherited_usage(s, {"id": "cs_" + "b" * 20, "parentId": "cs_" + "a" * 20, "sourceSha256": "abc"})),
+                        lambda s, f: component_sheets.load_set(s, "cs_" + "a" * 20)),
     "construction": (lambda s: s.root / "construction.json", lambda s, f: fidelity.load_construction_record(f.parent)),
 }
 

@@ -87,7 +87,7 @@ def test_a_gpu_pass_that_cannot_run_is_refused_before_any_work(monkeypatch, tmp_
 def test_an_unknown_reviewer_is_refused_before_any_work(tmp_path):
     store = Store(tmp_path / "data")
     refused = _session(store, {"op": "init", "session_id": "s", "category": "scene_prop", "critic_provider": "gemini"})
-    assert not refused["ok"] and "local_cv, byok, ollama, claude, codex, auto" in refused["error"]["message"]
+    assert not refused["ok"] and "local_cv, model" in refused["error"]["message"]
     assert not (store.root / "blender_sessions").exists()
 
 
@@ -126,7 +126,7 @@ class _Studio:
         def critic(*a, **k):
             self.reviewed.append(self.blend.read_text())
             if len(self.reviewed) > scores:
-                raise Problem(502, "no answer", code="CRITIC_NO_SCORE", extra={"providerTrace": [{"tier": "byok", "status": "down"}]})
+                raise Problem(502, "no answer", code="CRITIC_NO_SCORE")
             return {"criticScore": 1.0, "defects": []}
 
         monkeypatch.setattr(blender, "run", run)
@@ -134,7 +134,7 @@ class _Studio:
         monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
 
     def call(self, op, **params):
-        return _session(self.store, {"op": op, "session_id": "s", "category": "scene_prop", "critic_provider": "byok",
+        return _session(self.store, {"op": op, "session_id": "s", "category": "scene_prop", "critic_provider": "model",
                                      "ref_4view_path": str(self.sheet), **params})
 
 
@@ -144,7 +144,7 @@ def test_a_loop_stopped_by_its_reviewer_keeps_the_best_state(monkeypatch, tmp_pa
     # No GPU pass was asked for, so its missing Python stops nothing.
     assert studio.asked == ["init", "export_diff_geo", "apply_diff_geo"], out
     details = out["error"]["details"]
-    assert not out["ok"] and details["providerTrace"] == [{"tier": "byok", "status": "down"}], out
+    assert not out["ok"] and details["code"] == "CRITIC_NO_SCORE" and "no answer" in out["error"]["message"], out
     assert studio.reviewed == ["scene 1", "scene 3"] and studio.blend.read_text() == "scene 1"
     assert details["blendPath"] == str(studio.blend) and [row["pass"] for row in details["roundHistory"]] == ["baseline"]
     assert details["criticAudit"]["criticScore"] == 1.0 and "auto_refine_loop without script" in out["error"]["message"]

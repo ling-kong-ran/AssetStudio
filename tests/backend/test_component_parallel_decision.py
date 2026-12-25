@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import agent_cli, agent_model_jobs, component_contracts
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.store import Store
 
@@ -29,7 +30,7 @@ def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
     def current(settings: dict) -> tuple:
         return settings["componentParallelMode"]
 
-    assert current(agent_cli.get_cli_settings(store)) == "off"
+    assert current(programs.get_cli_settings(store)) == "off"
     headers = {"Authorization": "Bearer tok"}
     with TestClient(create_app(store, "tok")) as client:
         saved = client.put(
@@ -41,7 +42,7 @@ def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
         capabilities = client.get("/production/agent-model/capabilities", headers=headers)
         assert capabilities.status_code == 200 and current(capabilities.json()) == "auto"
     agent_cli.save_cli_settings(store, component_parallel_mode="off")
-    assert current(agent_cli.get_cli_settings(store)) == "off"
+    assert current(programs.get_cli_settings(store)) == "off"
 
 
 def _parts(count: int, details: int = 1) -> list[dict]:

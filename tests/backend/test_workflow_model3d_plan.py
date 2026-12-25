@@ -12,12 +12,12 @@ from PIL import Image
 
 import image_channel
 from _workflow_model3d_helpers import FakeStore, allow_kinds, answer, fortress_parts, install_cli, run_context
-from core_daemon import const
+from core_daemon import ai, const
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.graphs import model_3d
-from core_daemon.workflow.model3d import agent_step, assemble, blockout, plan, sheets
+from core_daemon.workflow.model3d import assemble, blockout, plan, sheets
 from core_daemon.workflow.model3d.state import merge
 from core_daemon.workflow.records import Records
 
@@ -43,8 +43,8 @@ def concept(tmp_path):
     return str(path)
 
 
-def ask(check, name="t"):
-    return agent_step.ask_json(name, "do it", check=check)
+def ask(check):
+    return ai.ask(gates.context(), "do it", check, agent=True).value
 
 
 def test_an_unusable_answer_goes_back_with_the_reason_and_the_step_stops_after_two_repeats(store, monkeypatch):
@@ -76,7 +76,7 @@ def test_large_response_can_correct_only_a_separator_in_an_isolated_retry(store,
         return raw["part"]
 
     with run_context(store):
-        result = agent_step.ask_json("split", "make a plan", files={"concept.png": Path(concept)}, check=validate)
+        result = ai.ask(gates.context(), "make a plan", validate, files={"concept.png": Path(concept)}, agent=True).value
     assert result == {"bars": [11, 15, 19], "angle": 3}
     assert calls == [{"notes": note, "part": result}]
     first, fix = cli.calls
@@ -506,7 +506,7 @@ def test_queue_prioritizes_complex_prototypes_without_changing_assembly_order():
 
 def test_part_children_carry_contract_and_only_the_wanted_parts(store):
     state = _split_state(budget={"maxTriangles": 60000}, sheets={"wall": {"path": "w.png"}}, conceptPath="c.png",
-                         built={"wall": {"assetId": "old"}}, cli="codex")
+                         built={"wall": {"assetId": "old"}})
     with run_context(store):
         state["manifestPath"] = plan.contract(state)["manifestPath"]
     assert len(plan.part_children(state)) == 14
@@ -515,7 +515,7 @@ def test_part_children_carry_contract_and_only_the_wanted_parts(store):
         plan.part_children({**state, "rebuild": ["wall"]})
     state.update(rebuild=["wall"], buildFeedback={"wall": "door too small"}, buildFrom="mat")
     (spec,) = plan.part_children(state)
-    assert spec["graph"] == "build" and spec["key"] == "wall" and spec["input"]["cli"] == "codex"
+    assert spec["graph"] == "build" and spec["key"] == "wall"
     assert spec["input"]["request"] == "door too small" and spec["input"]["start"] == "mat"
     assert spec["input"]["contract"]["id"] == "wall" and spec["input"]["previous"] == {"assetId": "old"}
     assert "sourceSheetPath" not in spec["input"]["contract"]
@@ -572,7 +572,7 @@ def test_text_without_image_channel_fails_readably_when_unattended(catalog, monk
     with run_context(catalog, mode="auto", receipts=True):
         with pytest.raises(Problem) as err:
             plan.intake(TEXT)
-    assert err.value.code == "WORKFLOW_NO_CONCEPT" and "生图渠道" in str(err.value)
+    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "生图渠道" in str(err.value)
 
 
 def test_a_person_is_asked_for_a_concept_file_until_there_is_one(catalog, concept, tmp_path, monkeypatch):
@@ -900,24 +900,23 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     first["visibleKinds"] = 13
     bad = answer({"missing": [_bad_extra("fin")]})
     cli = install_cli(monkeypatch, [answer(first), bad, bad, bad])
-    with run_context(store):
+    with run_context(store, receipts=True):
         with pytest.raises(Problem):
             plan.split({"conceptPath": concept, **RIGID})
     assert len(cli.calls) == 4
     # The recovered node asks only the second look again.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
-    with run_context(store) as ctx:
+    with run_context(store, receipts=True):
         update = plan.split({"conceptPath": concept, **RIGID})
     assert len(update["order"]) == 13 and len(cli.calls) == 1
     assert "Look again" in cli.calls[0]["instruction"]
-    assert any("reusing" in line for line in ctx.logs)
     # Another plan round or another concept image is a new request.
     other = tmp_path / "other.png"
     Image.new("RGB", (300, 200), (90, 60, 30)).save(other)
     for state in ({"conceptPath": concept, "planRound": 1, **RIGID},
                   {"conceptPath": str(other), **RIGID}):
         cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
-        with run_context(store):
+        with run_context(store, receipts=True):
             plan.split(state)
         assert len(cli.calls) == 2 and "Look again" not in cli.calls[0]["instruction"]
 
@@ -962,9 +961,9 @@ def test_a_field_written_wrong_in_every_part_is_asked_for_alone_and_the_plan_is_
     assert update["components"]["wall"]["placements"] == plan.check_split(good, FORTRESS)["parts"][0]["placements"]
     # The plan put together that way is kept like one that was right at once.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
-    with run_context(store) as ctx:
+    with run_context(store):
         plan.split({"conceptPath": concept, **RIGID})
-    assert len(cli.calls) == 1 and any("reusing" in line for line in ctx.logs)
+    assert len(cli.calls) == 1
 
 
 def test_hosts_that_do_not_match_the_copies_are_asked_for_with_the_copies():

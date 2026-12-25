@@ -652,5 +652,5 @@ def test_the_report_for_support_holds_no_account(store):
     config._write_login(records, "ready", "person@example.test")
     records.put_setting(config.KEY, config.Preferences(imageSource="missing_byok").model_dump())
     report = diagnose_flow.collect_report(store, live=False)
-    assert report["routing"]["imageSourceError"] == "MEDIA_SOURCE"
+    assert report["routing"]["nobodyDraws"] == "MEDIA_SOURCE"
     assert "person@example.test" not in json.dumps(report, ensure_ascii=False, default=str)

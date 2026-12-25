@@ -85,10 +85,9 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, ai, blender, media
+    from . import agent_cli, ai, blender
     from .workflow import website_steps
     from .presets import store as preset_store
-    from .component_sheets import resolve_image_backend
 
     checks: dict[str, dict[str, Any]] = {}
     try:
@@ -105,13 +104,12 @@ def environment(store) -> dict[str, dict[str, Any]]:
         why = answering.missing.get("answers")
         checks["dialogueModel"] = {"ok": False, "detail": str(why) if why and why.code not in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED")
                                    else "No dialogue model is set up in AssetStudio's AI settings."}
-    try:
-        backend, drawer = resolve_image_backend(store), media.image_route(store)
-        checks["imageChannel"] = {"ok": drawer != "default", "detail": backend["model"] if backend
-                                  else "No image channel is set up; steps that draw images cannot run." if drawer == "default"
-                                  else "No image channel is set up, so the agent CLI is asked to draw. That works when it has a picture tool."}
-    except Problem as exc:
-        checks["imageChannel"] = {"ok": False, "detail": str(exc)}
+    nobody = answering.missing.get("draws")
+    checks["imageChannel"] = {
+        "ok": nobody is None,
+        "detail": "No image channel is set up; steps that draw images cannot run." if nobody and nobody.code == "IMAGE_GEN_NOT_CONFIGURED"
+        else str(nobody) if nobody else answering.draws.model or answering.draws.label if answering.draws.kind == "channel"
+        else "No image channel is set up, so the agent CLI is asked to draw. That works when it has a picture tool."}
     for name, look in {"imageChannelShape": ai.Look(shape="wide"), "imageChannelClear": ai.Look(clear=True)}.items():
         in_the_way = ai.cannot_draw(store, look)
         checks[name] = {"ok": in_the_way is None, "detail": in_the_way or "As far as it is known before the picture is asked for."}

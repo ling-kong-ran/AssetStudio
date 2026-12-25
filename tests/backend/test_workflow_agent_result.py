@@ -11,14 +11,14 @@ import json
 from pathlib import Path
 
 import pytest
-from _workflow_model3d_helpers import run_context
+from _workflow_model3d_helpers import run_context, said
 from blender_env import has_blender
 from stage_quality_helpers import make_box_mesh, write_glb_parts
 
-from core_daemon import agent_files, agent_skills
+from core_daemon import agent_files, agent_skills, ai
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
-from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow.model3d import build_session
 
 CUBE = """
 import bpy
@@ -126,9 +126,18 @@ def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_
     assert agent_files.restore_workflow_build(store, step)
     assert (step / "build.py").read_bytes() == b"second"
     (step / "output.json").write_text(json.dumps({"assetId": first}))
-    agent_step._keep_chosen(store, step, step / "output.glb")
+    build_session.last_build(store, step)
     assert (step / "build.py").read_bytes() == b"first"
     assert (step / "output.glb").read_bytes() == store.asset_path(first).read_bytes()
+
+
+def test_a_chosen_model_that_was_not_built_here_is_an_error_and_not_the_last_build(store, step, tmp_path):
+    agent_files.hand_to_workflow(store, asset(store, tmp_path), script=b"first")
+    foreign = asset(store, tmp_path, 2.0)
+    for named in (foreign, "the second one"):
+        (step / "output.json").write_text(json.dumps({"assetId": named}))
+        with pytest.raises(Problem, match="none of the models built here"):
+            build_session.last_build(store, step)
 
 
 def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
@@ -240,20 +249,24 @@ def test_a_step_that_asks_a_model_itself_stops_when_the_version_in_effect_lacks_
     assert "assetstudio-vfx" in str(stopped.value) and "design" in str(stopped.value)
 
 
-# ---------------------------------------------------------------- build_glb
+# ---------------------------------------------------------------- the session that builds a part
 
 
 def leaves(*names: str, then: Problem | None = None, choose: str | None = None):
-    def run(instruction, work_dir, **kwargs):
+    def run(ctx, instruction, work_dir, **kwargs):
         for name in names:
-            (Path(work_dir) / name).write_bytes(b"last")
+            (work_dir / name).write_bytes(b"last")
         if choose is not None:
-            (Path(work_dir) / "output.json").write_text(json.dumps({"assetId": choose}), encoding="utf-8")
+            (work_dir / "output.json").write_text(json.dumps({"assetId": choose}), encoding="utf-8")
         if then is not None:
             raise then
-        return "done"
+        return said(work_dir, "done")
 
     return run
+
+
+def built(ctx) -> Path:
+    return Path(build_session.build(ctx, "build it", ctx.new_dir(), title="tower")["glbPath"])
 
 
 TIMEOUT = Problem(504, "too long", code="AGENT_TIMEOUT")
@@ -266,23 +279,23 @@ TIMEOUT = Problem(504, "too long", code="AGENT_TIMEOUT")
     pytest.param(("output.glb", "build.py"), Problem(502, "CLI broke"), False, id="cli-error-with-a-model"),
 ])
 def test_only_a_session_that_ran_out_of_time_with_a_model_still_counts(store, monkeypatch, names, problem, kept):
-    monkeypatch.setattr(agent_step, "run_cli", leaves(*names, then=problem))
-    with run_context(store):
+    monkeypatch.setattr(ai, "run_session", leaves(*names, then=problem))
+    with run_context(store) as ctx:
         if kept:
-            assert Path(agent_step.build_glb("shape", "build it")["glbPath"]).read_bytes() == b"last"
+            assert built(ctx).read_bytes() == b"last"
             return
         with pytest.raises(Problem) as err:
-            agent_step.build_glb("shape", "build it")
+            built(ctx)
     assert err.value is problem
 
 
 def test_the_agent_can_keep_an_earlier_build(store, monkeypatch, tmp_path):
     good = asset(store, tmp_path)
-    monkeypatch.setattr(agent_step, "run_cli", leaves("output.glb", "build.py", choose=good))
-    with run_context(store):
-        kept = Path(agent_step.build_glb("shape", "build it")["glbPath"])
+    monkeypatch.setattr(ai, "run_session", leaves("output.glb", "build.py", choose=good))
+    with run_context(store) as ctx:
+        kept = built(ctx)
     assert kept.read_bytes() == store.asset_path(good).read_bytes()
-    monkeypatch.setattr(agent_step, "run_cli", leaves("output.glb", "build.py", choose="glb-nothing"))
-    with run_context(store), pytest.raises(Problem) as err:
-        agent_step.build_glb("shape", "build it")
+    monkeypatch.setattr(ai, "run_session", leaves("output.glb", "build.py", choose="glb-nothing"))
+    with run_context(store) as ctx, pytest.raises(Problem) as err:
+        built(ctx)
     assert err.value.status == 422

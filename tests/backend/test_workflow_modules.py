@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _workflow_model3d_helpers import FakeStore, allow_kinds, install_cli, run_context
+from _workflow_model3d_helpers import FakeStore, allow_kinds, answered, install_cli, run_context
 from PIL import Image
 
 from core_daemon.ai import Repair, programs
@@ -179,7 +179,7 @@ def test_split_partial_correction_is_id_bound_and_validates_the_combination():
 def _jobs(tmp_path, monkeypatch):
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
-    state = {"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)}
+    state = {"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)}
     planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
         state.update(plan.split(state))
@@ -204,7 +204,7 @@ def test_too_many_members_take_a_new_plan_and_not_repaired_rows(tmp_path, monkey
     cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(_plan()),
                                     json.dumps({"details": {"case": ["a lamp on the roof"]}, "missing": {}, "boxes": {"case_1": box}})])
     with run_context(FakeStore(tmp_path)):
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
     assert "6 part types; at most 5 are allowed" in cli.calls[1]["instruction"] and "Repair the listed" not in cli.calls[1]["instruction"]
     assert '"case_1":{"centerYUp":[0.0,1.0,0.0]' in cli.calls[2]["instruction"]
     (case,) = update["components"]["case"]["placements"]
@@ -219,7 +219,7 @@ def test_a_member_without_room_goes_into_the_details_of_its_host(tmp_path, monke
     cli = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {"housing": [lamp]}}),
                                     json.dumps({"details": {"case": ["a round lamp on the front"]}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
-        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)})
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "conceptPath": str(concept)})
     lead, look, refused = (call["instruction"] for call in cli.calls)
     assert "4 to 5 balanced" in lead and "at most 5 members" in lead
     assert "room for 0 more members" in look and "there is room for 0" in refused
@@ -332,7 +332,8 @@ def test_the_answer_for_all_modules_serves_the_next_try_unless_it_cannot_be_buil
 
     def ask(*_, **__):
         answers.append(1)
-        return {"wall": {"size": [1, 1, 1], "palette": palette, "solids": [["box", "steel", 0, 0, 0, 100, 100, 100]], "number": len(answers)}}
+        return answered({"wall": {"size": [1, 1, 1], "palette": palette, "solids": [["box", "steel", 0, 0, 0, 100, 100, 100]],
+                                  "number": len(answers)}})
 
     def compile_stage(state, stage, recipes):
         if faults:
@@ -342,7 +343,7 @@ def test_the_answer_for_all_modules_serves_the_next_try_unless_it_cannot_be_buil
     for name, stand_in in (("_active", lambda state: ["wall"]), ("_sources", lambda *_: {}), ("_sources_for_cli", lambda *_: {}),
                            ("_instructions", lambda *_: "build"), ("_compile_stage", compile_stage)):
         monkeypatch.setattr(worker, name, stand_in)
-    monkeypatch.setattr(worker.agent_step, "ask_json", ask)
+    monkeypatch.setattr(worker.ai, "ask", ask)
     state = {"design": {"palette": palette}}
     with run_context(FakeStore(tmp_path)):
         with pytest.raises(type(fault)):
@@ -364,7 +365,7 @@ def test_a_broken_member_is_repaired_on_its_own_and_moving_parts_keep_their_pivo
         json.dumps({"patches": {"cover": {"replace": {"0": cover}}}}),
     ])
     first = None
-    with run_context(Store(tmp_path / "catalog")) as ctx:
+    with run_context(Store(tmp_path / "catalog"), program="codex") as ctx:
         for _ in range(2):
             for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
                 ctx.node_id = step.__name__
@@ -498,7 +499,7 @@ def test_one_shared_review_preserves_independent_evidence_and_repair_scope(tmp_p
         "grades": dict.fromkeys(assembly_review.AXES, 7.3),
     }
     agent = install_cli(monkeypatch, [json.dumps({"members": members}), json.dumps(result)])
-    monkeypatch.setattr(programs, "another", lambda store, cli: cli)
+    monkeypatch.setattr(programs, "another", lambda store: "claude")
     with run_context(Store(tmp_path / "catalog")) as ctx:
         for step in (worker.module_shape, worker.module_maps, worker.module_check, worker.module_review):
             ctx.node_id = step.__name__

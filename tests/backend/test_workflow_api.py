@@ -14,15 +14,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 import workflow_fixture as fx
+from _workflow_model3d_helpers import answered
 from glb_fixture import sample_glb, skinned_tube
 from workflow_fixture import WebhookReceiver, wait_for
+from core_daemon import ai
 from core_daemon.ai import agent
 from core_daemon.ai.work import Helper
 from core_daemon.api import create_app
 from core_daemon.store import Store
 from core_daemon.workflow import api as workflow_api, gates, registry
 from core_daemon.workflow.channels.webhook import sign
-from core_daemon.workflow.model3d import agent_step
 
 H = {"Authorization": "Bearer test-token"}
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -389,16 +390,15 @@ def test_run_edit_routes_store_apply_by_rollback_and_propose(env, fake_edits, mo
                                                                        "runId": run_id}).json()
     assert layer["layerPath"].endswith(f"{run_id}.png")
 
-    def ask_json(name, instruction, *, files={}, check, **kwargs):
-        ctx = gates.context()
-        assert name == "edit_agent" and "make it taller" in instruction and ctx.run_id == run_id
+    def ask(ctx, instruction, check, *, agent):
+        assert agent and "make it taller" in instruction and ctx.run_id == run_id
         folder = ctx.new_dir()
         assert Path(env.svc.runtime.tree_dir(run_id)) in folder.parents
         ctx.spend("tokens", 7)
-        return check({"ops": [{"id": "a1", "tool": "part", "by": "user", "enabled": True, "label": "taller",
-                               "target": {"part": "x"}}]})
+        return answered(check({"ops": [{"id": "a1", "tool": "part", "by": "user", "enabled": True, "label": "taller",
+                                        "target": {"part": "x"}}]}))
 
-    monkeypatch.setattr(agent_step, "ask_json", ask_json)
+    monkeypatch.setattr(ai, "ask", ask)
     proposal = env.client.post(f"/workflow/runs/{run_id}/edits/agent", headers=H,
                                json={"text": "make it taller", "selection": {"part": "x"}}).json()
     assert [(o["id"], o["by"]) for o in proposal["ops"]] == [("a1", "agent")]

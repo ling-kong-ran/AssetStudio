@@ -1,8 +1,11 @@
 """A configured image channel that never leaves the test."""
 import contextlib
+import io
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
+
+from PIL import Image
 
 
 MINE = {"id": "mine", "name": "My images", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
@@ -39,6 +42,26 @@ def channel(monkeypatch, answers, protocol="openai", warning=None):
 
     artist(monkeypatch, draw, FLOW if protocol == "google_flow" else {**MINE, "protocol": protocol}, warning)
     return asked
+
+
+def drawn(path, *, warning=None, model="m"):
+    """What `ai.draw` returns for the picture `path` of the channel."""
+    from core_daemon.ai import pictures, work
+
+    return pictures.Picture(Path(path), None, work.by_channel({**MINE, "model": model}), warning, {"provider": MINE["name"], "model": model})
+
+
+def one(store, references=(), prompt="a crate"):
+    """A picture that belongs to no run."""
+    from core_daemon import ai
+
+    return ai.draw(ai.Outside(store), prompt, task="one", references=references)
+
+
+def shows(picture, data):
+    """Whether the file of `picture` (`ai.draw`) shows what the picture `data`, as bytes, does."""
+    with Image.open(picture.path) as made, Image.open(io.BytesIO(data)) as wanted:
+        return made.size == wanted.size and made.convert("RGBA").tobytes() == wanted.convert("RGBA").tobytes()
 
 
 def painter(monkeypatch, draw):

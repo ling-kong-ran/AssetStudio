@@ -21,12 +21,11 @@ from typing import Annotated, Any, Callable, Iterator
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .. import agent_cli, projects, provider_login
-from ..ai import Outside
+from .. import ai, projects, provider_login
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
-from . import applied_edits
+from . import applied_edits, gates
 from . import policy as policy_rules
 from . import registry
 from .channels import settings as channel_settings
@@ -307,7 +306,7 @@ def create_router(store) -> APIRouter:
         return {"run": runtime.detail(run_id)}
 
     def selected_agent() -> str | None:
-        return agent_cli.list_cli_capabilities(store)["activeCli"]
+        return ai.list_programs(store)["activeCli"]
 
     @router.get("/definitions")
     def definitions():
@@ -528,9 +527,7 @@ async def _sse(runtime: WorkflowRuntime, root: str, after: int, request: Request
                 yield _frame(event)
 
 
-def _propose_edits(data: dict, nodes: set[str], materials: set[str]) -> dict:
-    from .model3d import agent_step
-
+def _propose_edits(ctx: Any, data: dict, nodes: set[str], materials: set[str]) -> dict:
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         raise Problem(422, tr("没有需要应用的修改"), code="WORKFLOW_NO_EDITS")
@@ -556,7 +553,7 @@ def _propose_edits(data: dict, nodes: set[str], materials: set[str]) -> dict:
         f"Selection: {json.dumps(data.get('selection'), ensure_ascii=False)}\nRequest: {text.strip()}\n"
         'Answer {"ops": [...]}; each op has id, tool (part|texture|joint), by "agent", enabled true, label, target, params.'
     )
-    return agent_step.ask_json("edit_agent", instruction, check=check)
+    return ai.ask(ctx, instruction, check, agent=True).value
 
 
 def _edit_routes(router: APIRouter, svc: Services) -> None:
@@ -629,7 +626,7 @@ def _edit_routes(router: APIRouter, svc: Services) -> None:
         data = _dict_body(body)
         runtime._need(run_id)
         nodes, materials = model_names(run_id)
-        return runtime.run_step(run_id, "edit_agent", lambda: _propose_edits(data, nodes, materials))
+        return runtime.run_step(run_id, "edit_agent", lambda: _propose_edits(gates.context(), data, nodes, materials))
 
     @router.post("/edits/layer")
     def upload_layer(body: JsonBody):
@@ -714,15 +711,9 @@ def create_asset_router(store) -> APIRouter:
 
     @router.post("/assets/{asset_id}/edits/agent")
     def propose_asset_edits(asset_id: str, body: JsonBody):
-        from . import gates
-
         with open_asset_model(asset_id) as path:
             nodes, materials = _glb_names(str(path))
-        token = gates.set_context(Outside(store))
-        try:
-            return _propose_edits(_dict_body(body), nodes, materials)
-        finally:
-            gates.reset_context(token)
+        return _propose_edits(ai.Outside(store), _dict_body(body), nodes, materials)
 
     @router.post("/assets/{asset_id}/edits/apply")
     def apply_asset_edits(asset_id: str):

@@ -51,7 +51,7 @@
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
-| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
+| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。工作流的步骤事先看由谁来画、把渠道的提醒写给用户，用 `core_daemon/workflow/pictures.py` 的 `drawer` 和 `warn` |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
 | 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，应用操作在 `workflow/operations/`；步骤做出的文件怎样进运行文件夹在 `package/made.py`。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 步骤改动用户打开的场景、特效或界面稿：记下改之前的样子，重做前退回，用户后来又改过就停下说明 | `core_daemon/workflow/open_work.py` |

@@ -15,12 +15,12 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import component_assembly, component_parallel_assembly, quality_render, solid_surfaces
+from ... import ai, component_assembly, component_parallel_assembly, quality_render, solid_surfaces
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
-from . import agent_step, blockout
+from . import blockout
 
 logger = logging.getLogger(__name__)
 
@@ -962,17 +962,17 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
     from . import material_source
 
     with material_source.during_review(state, _ctx() if collective else None):
-        verdict = agent_step.ask_json(
-            "highpoly", instruction + (
+        verdict = ai.ask(
+            _ctx(), instruction + (
                 "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
-                if renders.get("conceptCamera") else ""), files=files,
-            check=validate, cli=state.get("cli"), fresh_reviewer=True,
-            output_schema=_highpoly_schema(
+                if renders.get("conceptCamera") else ""), validate,
+            files=files, review=True, agent=True,
+            schema=_highpoly_schema(
                 part_ids,
                 collective=collective,
                 allow_changes=correct,
                 allow_palette_patch=has_palette,
-            ))
+            )).value
     verdict = _checked_verdict(state, verdict)
     round_no = int(state.get("reviewRound") or 0)
     result: dict[str, Any] = {"verdict": verdict}

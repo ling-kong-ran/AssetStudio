@@ -300,7 +300,7 @@ def test_a_reference_job_that_is_stopped_does_not_stay_under_way(tmp_path, monke
 
     monkeypatch.setattr(reference_jobs, "_prepare_views", out)
     with pytest.raises(Cancelled):
-        reference_jobs._run_locked(store, job["id"])
+        reference_jobs._run(store, job["id"])
     left = reference_jobs._read(reference_jobs._job_dir(store, job["id"]))
     assert (left["stage"], left["error"], left["errorCode"]) == ("failed", "任务已取消", "TURN_CANCELLED")
 

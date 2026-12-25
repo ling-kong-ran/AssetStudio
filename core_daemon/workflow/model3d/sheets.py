@@ -9,12 +9,11 @@ from typing import Any
 
 from PIL import Image
 
-from ... import component_sheets, media
+from ... import ai, component_sheets
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
-from . import agent_step
 from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_ref, representative, size_text
 
 CROP_MARGIN = 0.12
@@ -98,25 +97,19 @@ def _summary(check: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def nobody_draws(count: int) -> Problem:
-    return pictures.not_configured(
-        tr("有 {n} 个零件的四视图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count))
-
-
 def warn_undrawn(ctx: Any, state: State) -> None:
     """Says at the start of a run that it will stop at the first sheet, before anything is spent on the plan."""
-    if not _given(state) and not pictures.somebody_draws(ctx):
+    if not _given(state) and pictures.drawer(ctx) is None:
         ctx.log(tr("没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道"))
 
 
 def ask_picture(
-    ctx: Any, state: State, task: str, prompt: str, refs: list[Path], nobody: Problem, check: Callable[[Path], Any]
-) -> dict[str, Any]:
-    """One picture of this part that `check` accepts: `path`, and `checked`, what it made of it."""
-    pictures.need(ctx, [task], nobody)
+    ctx: Any, state: State, task: str, prompt: str, refs: list[Path], check: Callable[[bytes], Any]
+) -> Any:
+    """One picture of this part that `check` accepts, as `ai.draw` returns it."""
     ctx.check_cancelled()
-    drawn = pictures.draw(ctx, prompt, refs, task, check)
-    media.tell(ctx, pictures.task_for(ctx, task), drawn.get("warning"), componentId=state["component"]["id"])
+    drawn = ai.draw(ctx, prompt, task=task, references=refs, check=check)
+    pictures.warn(ctx, ai.task_for(ctx, task), drawn.warning, componentId=state["component"]["id"])
     return drawn
 
 
@@ -166,15 +159,17 @@ def draw(state: State) -> dict[str, Any]:
     source = crop or concept
     views = component_sheets._load_source(source, "concept")
 
-    def check(picture: Path) -> dict[str, Any]:
+    def check(data: bytes) -> dict[str, Any]:
+        picture = folder / "drawn.png"
+        picture.write_bytes(data)
         try:
             return _checked(comp, picture, source, views, folder / "sheet.png")
         except (Problem, ValueError) as exc:
             raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
 
     drawn = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", _sheet_prompt(comp, description, bool(crop)),
-                        [concept, *([crop] if crop else [])], nobody_draws(1), check)
-    return {"sheet": {**base, **drawn["checked"]}, "round": round_no}
+                        [concept, *([crop] if crop else [])], check)
+    return {"sheet": {**base, **drawn.checked}, "round": round_no}
 
 
 def route_draw(state: State) -> str | None:
@@ -362,29 +357,29 @@ def verdict_of_given(answer: dict[str, Any]) -> dict[str, Any]:
 
 
 def blueprint(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
     sheet = dict(state.get("sheet") or {})
     comp = state["component"]
     details = _details(comp)
     if sheet.get("given"):
-        answer = agent_step.ask_json(
-            "blueprint_given",
+        answer = ai.ask(
+            ctx,
             GIVEN_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
                                 details="; ".join(f'"{d}"' for d in details)),
-            files={"sheet.png": Path(sheet["path"])}, check=check_given(details), cli=state.get("cli"),
-            fresh_reviewer=True,
-        )
+            check_given(details), files={"sheet.png": Path(sheet["path"])}, review=True, agent=True,
+        ).value
         return {"sheet": {**sheet, "verdict": verdict_of_given(answer)}}
     files = {"sheet.png": Path(sheet["path"])}
     if state.get("conceptPath"):
         files["concept.png"] = Path(state["conceptPath"])
     if sheet.get("cropPath"):
         files["crop.png"] = Path(sheet["cropPath"])
-    answer = agent_step.ask_json(
-        "blueprint",
+    answer = ai.ask(
+        ctx,
         BLUEPRINT_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
                                 details="; ".join(f'"{d}"' for d in details)),
-        files=files, check=check_blueprint(details), cli=state.get("cli"), fresh_reviewer=True,
-    )
+        check_blueprint(details), files=files, review=True, agent=True,
+    ).value
     return {"sheet": {**sheet, "verdict": verdict_of(answer)}}
 
 
@@ -488,7 +483,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
         {
             "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid, "required": True,
             "input": {"component": components[cid], "conceptPath": state.get("conceptPath"),
-                      "prompt": state.get("prompt") or "", "sheet": given, "round": 0, "cli": state.get("cli")},
+                      "prompt": state.get("prompt") or "", "sheet": given, "round": 0},
         }
         for cid in pending_sheets(state)
     ]
@@ -496,7 +491,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
 
 def _undrawable(ctx: Any, state: State, specs: list[ChildSpec]) -> int:
     """How many of these sheets have to be drawn while nobody can draw."""
-    if _given(state) or pictures.somebody_draws(ctx):
+    if _given(state) or pictures.drawer(ctx):
         return 0
     folder, count = ctx.new_dir(), 0
     for spec in specs:
@@ -529,7 +524,8 @@ def wait_sheets(state: State) -> dict[str, Any]:
         return {"redraw": []}
     # Once for the whole model, and not again when the drawings are back: their results have to be read then.
     if not gates.answering() and (count := _undrawable(ctx, state, specs)):
-        raise nobody_draws(count)
+        raise Problem(422, tr("有 {n} 个零件的四视图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count),
+                      code="IMAGE_GEN_NOT_CONFIGURED")
     sheets: dict[str, Any] = {}
     comps: dict[str, Any] = {}
     for result in gates.wait_children(specs):
