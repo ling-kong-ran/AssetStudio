@@ -46,9 +46,10 @@ class Worked:
 
 @dataclass(frozen=True)
 class Said:
-    """A text for a person, in Chinese and English at least. With `worked` a value may stand there instead."""
+    """A text for a person, in Chinese and English at least. With `worked` a value may stand there instead. `limit`: at most so many
+    characters, where something outside of the package cannot take more."""
 
-    limit: int
+    limit: int | None = None
     worked: Worked | None = None
 
 
@@ -281,8 +282,8 @@ class StepKind:
     rules: Callable[[Written], None] = lambda written: None
     # When it stops for a person: at the "key" steps, only at "every" step, or "always".
     stop: Callable[[Written], str | None] = lambda written: None
-    # The child runs it starts: the graph of the package, or None for a workflow of the app, and how many there can be.
-    runs: Callable[[Written], Sequence[tuple[str | None, int]]] = lambda written: ()
+    # What its child runs run: graphs of the package, and None for a workflow of the app.
+    runs: Callable[[Written], Sequence[str | None]] = lambda written: ()
     # Fields of its result of which something later has to read at least one.
     must_read: Callable[[Written], Sequence[tuple[str, ...]]] = lambda written: ()
     # Questions of its child runs never reach a person.

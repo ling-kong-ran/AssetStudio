@@ -14,8 +14,6 @@ from ..package import made, types as t
 from .base import Declares, Fixed, Packs, Setting, Step, StepKind, Worked
 from .script import carried_out
 
-LONGEST = 60  # minutes
-
 
 def _run(step: Step) -> dict[str, Any]:
     settings, kind = step.settings, step.result.properties["answer"]
@@ -83,7 +81,7 @@ ASK = StepKind(
         # A script of the package whose `run(answer, files, out)` returns the reason why the answer cannot be used, or None. The reason goes
         # back to the model.
         "check": Setting(Packs("script"), default=None),
-        "minutes": Setting(Fixed(t.Type("number", least=0.1, most=LONGEST)), default=10),
+        "minutes": Setting(Fixed(t.Type("number", least=0.1)), default=10),
     },
     result=lambda written: t.record(answer=written.type("answer"), by=t.TEXT), run=_run,
     needs=lambda written: (("dialogueModel", "agentCli"),),

@@ -11,15 +11,13 @@ from .types import Faults, Type, Types, listed
 from .values import Declared, Known, Node, Now, settled
 
 LANGUAGES = ("zh-CN", "en")  # what every text for a person needs
-LONGEST_LABEL = 120
-MOST_FIELDS = 40
 OPTIONAL: Any = type("Optional", (), {"__repr__": lambda self: "OPTIONAL"})()
 # Where the page puts a field: the large text box, or the pictures beside it.
 BOXES = {"text": t.TEXT, "pictures": t.handed("picture")}
 KEYS = ("label", "default", "box", "names")
 
 
-def labels(raw: Any, place: str, faults: Faults, longest: int = LONGEST_LABEL) -> dict[str, str]:
+def labels(raw: Any, place: str, faults: Faults, longest: int | None = None) -> dict[str, str]:
     """A text for a person in several languages."""
     if not isinstance(raw, dict) or not {*LANGUAGES} <= set(raw):
         faults.add(place, f"a text for a person has at least {listed(LANGUAGES)}, such as {{\"zh-CN\": \"...\", \"en\": \"...\"}}")
@@ -27,8 +25,8 @@ def labels(raw: Any, place: str, faults: Faults, longest: int = LONGEST_LABEL) -
     if more := set(raw) - set(LOCALES):
         faults.add(place, f"the app has no language {listed(more)}; it has {listed(LOCALES)}")
     for locale, text in raw.items():
-        if not isinstance(text, str) or not text.strip() or len(text) > longest:
-            faults.add(f"{place}.{locale}", f"must be a text of 1 to {longest} characters")
+        if not isinstance(text, str) or not text.strip() or longest and len(text) > longest:
+            faults.add(f"{place}.{locale}", f"must be a text of 1 to {longest} characters" if longest else "must be a text")
     return {locale: text if isinstance(text, str) else "" for locale, text in raw.items()}
 
 
@@ -61,8 +59,8 @@ class Field:
 
 def read(raw: Any, place: str, types: Types) -> dict[str, Field]:
     faults = types.faults
-    if not isinstance(raw, dict) or not 0 < len(raw) <= MOST_FIELDS:
-        faults.add(place, f"must be an object with 1 to {MOST_FIELDS} fields")
+    if not isinstance(raw, dict) or not raw:
+        faults.add(place, "must be an object: name of a field -> type with a label")
         return {}
     found = {}
     for name, one in raw.items():

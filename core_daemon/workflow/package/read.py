@@ -1,7 +1,6 @@
 """Reads a workflow package and refuses it with every mistake that was found, each with its place and with what is allowed there.
 
-Nothing of the package is started. The reader runs where a package is written, where it is uploaded and before it is used, so it has
-to end quickly for any input: the limits below are what keeps the work small."""
+Nothing of the package is started. The reader runs where a package is written, where it is uploaded and before it is used."""
 
 from __future__ import annotations
 
@@ -28,17 +27,10 @@ FORMAT = 3
 APP = Product(KINDS, OPERATIONS, {})
 PLATFORMS = ("windows-x64", "macos-arm64", "macos-x64", "linux-x64")
 
-MOST_JSON = 256 * 1024
-MOST_NESTED = 40
-MOST_NUMBER = 10**15
-MOST_FILES = 2_000
-MOST_TEXT = 1024 * 1024  # of all prompts and scripts together
-MOST_STEPS, MOST_RUNS = 5_000, 500  # of one run, in the worst case
-MOST_WRITTEN = 200  # steps in the package
-MOST_GRAPHS = 40
-MOST_STAGES = 20
-MOST_COMPARED = 2_000
-MOST_ROUNDS = 5  # as `maxRework`
+# The only limits, each for a reason outside of the package. (`types.MOST_PARTS` and `flow.MOST_WORLDS` stop what grows exponentially.)
+MOST_NUMBER = 2**53 - 1  # the page reads numbers as JavaScript does, where larger whole numbers are no longer exact
+MOST_STEPS = 990  # of one graph from one stop to the next: the base ends a graph after 2,000 turns (`RECURSION_LIMIT`), a step takes two
+MOST_PATH, MOST_ID = 100, 40  # characters: files are laid out in a folder of the step, and Windows ends a whole path at 260
 
 KEYS = {"format": True, "domain": True, "promptField": True, "kinds": True, "input": True, "stages": True, "graphs": True, "outcome": True,
         "operations": False, "workflows": False, "platforms": False, "modules": False, "types": False}
@@ -47,7 +39,7 @@ WAY_KEYS = ("when", "to", "times", "then", "why", "say")
 WORDS = ("input", "back", "item", "note", "before")
 OUTCOME = {"passed": True, "summary": True, "values": True, "asset": True, "reasons": False}
 FOLDERS = ("prompts", "skills", "scripts", "files", "programs")
-FILE_NAME = re.compile(r"[A-Za-z0-9_(][A-Za-z0-9 ._()+-]{0,79}(?<![ .])")
+FILE_NAME = re.compile(r"[A-Za-z0-9_(][A-Za-z0-9 ._()+-]*(?<![ .])")
 RESERVED = frozenset(("CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))))  # by Windows
 SCRIPT = re.compile(r"scripts/[A-Za-z_][A-Za-z0-9_]*\.py")
 SIGNING = ("files.json", "signature.json")  # written when a package is signed; `read` does not look at them
@@ -84,7 +76,7 @@ def read_outcome(raw: Mapping[str, Any], forms: v.Forms) -> Outcome:
         forms.faults.add("outcome.values", "must be an object: name -> value, for the places in \"summary\"")
         values = v.Fields("outcome.values", {})
     return Outcome(
-        forms.condition(raw["passed"], "outcome.passed"), f.labels(raw["summary"], "outcome.summary", forms.faults, 200), values,
+        forms.condition(raw["passed"], "outcome.passed"), f.labels(raw["summary"], "outcome.summary", forms.faults), values,
         forms.value(raw["asset"], "outcome.asset"), forms.value(raw["reasons"], "outcome.reasons") if "reasons" in raw else None, raw)
 
 
@@ -104,21 +96,20 @@ class Package:
     outcome: Outcome
     flows: Mapping[str, Flow] = field(repr=False)
     results: Results = field(repr=False)
-    size: tuple[int, int]  # steps and child runs of the longest run
 
 
 def read(files: Mapping[str, bytes], *, product: Product = APP, front: Mapping[str, Any] | None = None) -> Package:
     """The package in these files (path -> content), or `Refused`. `front`: the signed one, which this one has to be equal to."""
     try:
         package = _Reader(files, product).package()
+        if front is not None:
+            from .front import front as front_of
+
+            if json.loads(json.dumps(front_of(package))) != front:
+                raise Refused([t.Fault("workflow.json", "is not the one its public part was made from")])
+        return package
     except RecursionError:
         raise Refused([t.Fault("workflow.json", "is nested too deeply")]) from None
-    if front is not None:
-        from .front import front as front_of
-
-        if json.loads(json.dumps(front_of(package))) != front:
-            raise Refused([t.Fault("workflow.json", "is not the one its public part was made from")])
-    return package
 
 
 class Results:
@@ -172,7 +163,7 @@ def _document(content: bytes | None, faults: Faults) -> dict[str, Any]:
     def number(text: str) -> Any:
         found = float(text) if set(text) & set(".eE") else int(text) if len(text) < 20 else math.inf
         if not abs(found) <= MOST_NUMBER:
-            raise ValueError(f"the number {text[:20]} is too large")
+            raise ValueError(f"the number {text[:20]} is too large, whole numbers are exact up to {MOST_NUMBER}")
         return found
 
     def no_number(text: str) -> Any:
@@ -181,15 +172,7 @@ def _document(content: bytes | None, faults: Faults) -> dict[str, Any]:
     try:
         if content is None:
             raise ValueError("is missing")
-        if len(content) > MOST_JSON:
-            raise ValueError(f"has {len(content)} bytes, at most {MOST_JSON} are allowed")
         found = json.loads(content.decode("utf-8"), object_pairs_hook=once, parse_int=number, parse_float=number, parse_constant=no_number)
-        level, inside = 0, [found]
-        while inside := [one for value in inside if isinstance(value, (dict, list))
-                         for one in (value.values() if isinstance(value, dict) else value)]:
-            level += 1
-            if level > MOST_NESTED:
-                raise ValueError(f"is nested more than {MOST_NESTED} levels deep")
         if not isinstance(found, dict):
             raise ValueError("must be an object")
         return found
@@ -252,27 +235,24 @@ class _Reader:
         self._scripts(modules)
         for path in sorted(set(self.files) - self.named):
             self.fault(path, "no step names this file")
-        if len(self.forms.asked) > MOST_COMPARED:
-            self.fault("graphs", f"a package has at most {MOST_COMPARED} comparisons, this one has {len(self.forms.asked)}")
         self.faults.stop()  # what follows relies on a package that is written right
 
         self._itself()
         orders = {name: in_order(graph, self.faults) for name, graph in self.graphs.items()}
         for graph in self.graphs.values():
-            if len(graph.steps) * graph.rounds() > MOST_STEPS:
-                self.fault(graph.place, f"can run {len(graph.steps) * graph.rounds()} steps in the worst case, "
-                                        f"at most {MOST_STEPS} are allowed")
-        self.faults.stop()  # nor do the walks end without this
+            if (steps := graph.longest(orders[graph.name])) > MOST_STEPS:
+                self.fault(graph.place, f"takes {steps} steps when every way back is taken as often as it may be; the app ends a run that takes "
+                                        f"more than {MOST_STEPS}. Fewer \"times\" make it shorter, or a graph of its own for a part")
+        self.faults.stop()
 
         flows = {name: self._flow(graph, orders[name]) for name, graph in self.graphs.items()}
         self._outcome_at_the_ends(outcome, flows["main"])
-        size = self._size()
         self._cloud(flows["main"])
         self.faults.stop()
         return Package(
             files=self.files, domain=raw["domain"], prompt_field=prompt, versions={what: dict(raw.get(what, {})) for what in self.versions},
             platforms=platforms, modules=modules, form=form, stages=stages, graphs=self.graphs, outcome=outcome, flows=flows,
-            results=self.results, size=size)
+            results=self.results)
 
     def _keys(self, raw: Any, keys: Mapping[str, bool], place: str) -> bool:
         """`keys`: name -> whether it has to be there."""
@@ -314,8 +294,8 @@ class _Reader:
                 self.fault(f"{what}.{name}", f"this version of the app has version {used[name]}, the package names {raw.get(name)!r}")
 
     def _stages(self, raw: Any) -> tuple[Stage, ...]:
-        if not isinstance(raw, list) or not 0 < len(raw) <= MOST_STAGES:
-            self.fault("stages", f"must be a list of 1 to {MOST_STAGES} sections of the page")
+        if not isinstance(raw, list) or not raw:
+            self.fault("stages", "must be a list of the sections of the page")
             return ()
         found: dict[str, Stage] = {}
         for n, one in enumerate(raw):
@@ -332,16 +312,13 @@ class _Reader:
     # ------------------------------------------------------------ graphs and steps
 
     def _graphs(self, raw: Any, form: Mapping[str, f.Field], stages: set[str]) -> None:
-        if not isinstance(raw, dict) or "main" not in raw or len(raw) > MOST_GRAPHS:
-            self.fault("graphs", f"must be an object with \"main\" and, for \"run\" steps, others; {MOST_GRAPHS} at most")
+        if not isinstance(raw, dict) or "main" not in raw:
+            self.fault("graphs", "must be an object with \"main\" and, for \"run\" steps, others")
             return
         names: Counter[str] = Counter()
         for graph in raw.values():
             steps = graph.get("steps") if isinstance(graph, dict) else None
             names.update(step["id"] for step in _named(steps if isinstance(steps, list) else []))
-        if sum(names.values()) > MOST_WRITTEN:
-            self.fault("graphs", f"a package has at most {MOST_WRITTEN} steps, this one has {sum(names.values())}")
-            self.faults.stop()
         self.graph_names = [name for name in raw if self._word(f"graphs.{name}", name)]
         seen: set[str] = set()
         for name in self.graph_names:
@@ -388,6 +365,8 @@ class _Reader:
         name, place = raw["id"], f"graphs.{graph}.steps.{raw['id']}"
         if names[name] > 1:
             self.fault(place, "another step of the package has this id")
+        if len(name) > MOST_ID:
+            self.fault(place, f"an id has at most {MOST_ID} characters: it names a folder, and Windows limits the length of a path")
         if name in WORDS or name.startswith("gate_"):
             self.fault(place, f"a step cannot be called {listed(WORDS)}, nor begin with gate_")
         if not isinstance(raw["stage"], str) or raw["stage"] not in stages:
@@ -407,8 +386,8 @@ class _Reader:
     def _ways(self, raw: Any, place: str, there: list[str], graph: str, entry: bool = False) -> tuple[Way, ...]:
         if raw is None or isinstance(raw, str):
             return (Way(place, None, self._target(raw, place, there, entry)),)
-        if not isinstance(raw, list) or not 0 < len(raw) <= v.MOST_CASES:
-            self.fault(place, f"must be the id of a step{'' if entry else ', null for the end'}, or a list of 1 to {v.MOST_CASES} cases "
+        if not isinstance(raw, list) or not raw:
+            self.fault(place, f"must be the id of a step{'' if entry else ', null for the end'}, or a list of cases "
                               f"with {listed(WAY_KEYS)}")
             return (Way(place, None, None),)
         found = []
@@ -421,8 +400,8 @@ class _Reader:
                            "only the last case has no \"when\"")
             if ("times" in one) != ("then" in one):
                 self.fault(at, "\"times\" and \"then\" stand together: how often this way is taken, and where it leads afterwards")
-            elif "times" in one and (type(one["times"]) is not int or not 1 <= one["times"] <= MOST_ROUNDS):
-                self.fault(f"{at}.times", f"must be a whole number from 1 to {MOST_ROUNDS}")
+            elif "times" in one and (type(one["times"]) is not int or one["times"] < 1):
+                self.fault(f"{at}.times", "must be a whole number, 1 or more")
                 one = {**one, "times": 1}
             say = one.get("say", {})
             if not isinstance(say, dict) or "say" in one and not say or set(say) - set(SAYS):
@@ -435,7 +414,7 @@ class _Reader:
                 at, self.forms.condition(one["when"], f"{at}.when") if "when" in one else None,
                 self._target(one["to"], f"{at}.to", there, entry), one.get("times"),
                 self._target(one["then"], f"{at}.then", there, entry) if "then" in one else None,
-                f.labels(one["why"], f"{at}.why", self.faults, 400) if "why" in one else None, say))
+                f.labels(one["why"], f"{at}.why", self.faults) if "why" in one else None, say))
         return tuple(found) or (Way(place, None, None),)
 
     def _target(self, raw: Any, place: str, there: list[str], entry: bool) -> str | None:
@@ -545,9 +524,6 @@ class _Reader:
     # ------------------------------------------------------------ files
 
     def _file_names(self) -> None:
-        if len(self.files) > MOST_FILES:
-            self.fault("workflow.json", f"a package has at most {MOST_FILES} files, this one has {len(self.files)}")
-            self.faults.stop()
         known: dict[str, str] = {}
         for path in sorted(self.files):
             parts = path.split("/")
@@ -558,6 +534,8 @@ class _Reader:
                     self.fault(path, "a file or a folder is named with letters, digits, spaces and . _ ( ) + -, "
                                      "and not as Windows reserves it")
                     break
+            if len(path) > MOST_PATH:
+                self.fault(path, f"a path in a package has at most {MOST_PATH} characters, because Windows limits the length of a whole path")
             if known.setdefault(path.lower(), path) != path:
                 self.fault(path, f"differs from {known[path.lower()]!r} only in capital letters")
 
@@ -574,10 +552,6 @@ class _Reader:
 
     def _named_files(self, platforms: tuple[str, ...]) -> None:
         """What values name with `file` and `fill`, and the programs for every platform."""
-        size = sum(len(self.files[path]) for path in self.files if path.startswith(("prompts/", "scripts/")))
-        if size > MOST_TEXT:
-            self.fault("prompts", f"prompts and scripts have {size} bytes together, at most {MOST_TEXT} are allowed")
-            self.faults.stop()
         programs: set[str] = set()
         for node in self.forms.named:
             parts = node.path.split("/")
@@ -801,27 +775,6 @@ class _Reader:
             for child in _runs(step):
                 yield from self._always_ask(child)
 
-    def _size(self) -> tuple[int, int]:
-        """Steps and child runs of the longest run. Every counted way is taken as often as it may be, and all is made again each time."""
-        known: dict[str, tuple[int, int]] = {}
-
-        def longest(name: str) -> tuple[int, int]:
-            if name not in known:
-                graph, rounds = self.graphs[name], self.graphs[name].rounds()
-                steps, runs = rounds * len(graph.steps), 0
-                for step in graph.steps.values():
-                    for child, most in step.kind.runs(self.results.written(name, step.id)):
-                        below = longest(child) if child else (0, 0)
-                        steps, runs = steps + rounds * most * below[0], runs + rounds * most * (1 + below[1])
-                known[name] = steps, runs
-            return known[name]
-
-        steps, runs = longest("main")
-        if steps > MOST_STEPS or runs > MOST_RUNS:
-            self.fault("graphs.main", f"the longest run has {steps} steps and {runs} child runs; allowed are {MOST_STEPS} and {MOST_RUNS}. "
-                                      "Lists with a smaller maxItems or fewer \"times\" make it shorter")
-        return steps, runs
-
     # ------------------------------------------------------------ our server
 
     def _cloud(self, flow: Flow) -> None:
@@ -891,7 +844,7 @@ class _Reader:
 
 def _runs(step: StepSpec) -> list[str]:
     """The graphs of the package this step runs."""
-    return [name for name, _ in step.kind.runs(step.written) if name]
+    return [name for name in step.kind.runs(step.written) if name]
 
 
 def _uses(written: Written, clouds: set[str]) -> bool:

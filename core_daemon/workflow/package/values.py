@@ -20,11 +20,6 @@ COMPARISONS = ("is", "in", "atLeast", "atMost", "given")
 REFERENCE = re.compile(r"[a-z][a-z0-9_]*(\.(\*|[A-Za-z][A-Za-z0-9_]*))*")
 PLACE = re.compile(r"\{\{(\w+)\}\}")
 
-LONGEST_TEXT = 200  # inside workflow.json; longer ones belong into prompts/
-MOST_CASES = 32
-MOST_TESTS = 64
-MOST_LISTS = 8
-
 
 # ---------------------------------------------------------------- where values are worked out
 
@@ -728,9 +723,6 @@ class Forms:
         if isinstance(raw, list):
             return Several(place, tuple(self.value(one, f"{place}[{n}]", named) for n, one in enumerate(raw)))
         if not isinstance(raw, dict):
-            if isinstance(raw, str) and len(raw) > LONGEST_TEXT:
-                self.faults.add(place, f"a text inside workflow.json has at most {LONGEST_TEXT} characters; "
-                                       "put it into prompts/ and use \"fill\"")
             return Plain(place, raw)
         form = next((name for name in FORMS if name in raw), None)
         if form is None or named and not (set(raw) == FORMS[form] and isinstance(raw[form], list if form in ("cases", "join") else str)):
@@ -774,8 +766,8 @@ class Forms:
         return self.fills[-1]
 
     def _cases(self, raw: Any, place: str, named: bool) -> Node:
-        if not isinstance(raw, list) or not 1 < len(raw) <= MOST_CASES:
-            self.faults.add(place, f"must be a list of 2 to {MOST_CASES} cases")
+        if not isinstance(raw, list) or len(raw) < 2:
+            self.faults.add(place, "must be a list of two cases or more")
             return Plain(place, None)
         found = []
         for n, one in enumerate(raw):
@@ -788,26 +780,20 @@ class Forms:
 
     def _join(self, raw: dict[str, Any], place: str) -> Node:
         lists = raw["join"]
-        if not isinstance(lists, list) or not 1 < len(lists) <= MOST_LISTS or not isinstance(raw["by"], str):
-            self.faults.add(place, f"must be {{\"join\": [2 to {MOST_LISTS} lists], \"by\": \"<field>\"}}")
+        if not isinstance(lists, list) or len(lists) < 2 or not isinstance(raw["by"], str):
+            self.faults.add(place, "must be {\"join\": [two lists or more], \"by\": \"<field>\"}")
             return Plain(place, None)
         return Join(place, tuple(self.value(one, f"{place}.join[{n}]") for n, one in enumerate(lists)), raw["by"])
 
     def condition(self, raw: Any, place: str) -> Condition:
-        found = self._condition(raw, place)
-        if sum(1 for _ in found.tests()) > MOST_TESTS:
-            self.faults.add(place, f"a condition has at most {MOST_TESTS} comparisons; let a script answer it")
-        return found
-
-    def _condition(self, raw: Any, place: str) -> Condition:
         words = set(raw) if isinstance(raw, dict) else set()
         if len(words) == 1 and words <= {"all", "any"}:
             (word, parts), = raw.items()
             if isinstance(parts, list) and parts:
-                found = tuple(self._condition(one, f"{place}.{word}[{n}]") for n, one in enumerate(parts))
+                found = tuple(self.condition(one, f"{place}.{word}[{n}]") for n, one in enumerate(parts))
                 return All(found) if word == "all" else any_of(found)
         elif words == {"not"}:
-            return Not(self._condition(raw["not"], f"{place}.not"))
+            return Not(self.condition(raw["not"], f"{place}.not"))
         elif "value" in words and len(words) == 2 and words <= {"value", *COMPARISONS}:
             how = (words - {"value"}).pop()
             than, good = self._than(how, raw[how])
@@ -829,7 +815,7 @@ class Forms:
         if how == "is":
             return raw, plain
         if how == "in":
-            good = isinstance(raw, list) and 0 < len(raw) <= t.MOST_CHOICES and all(isinstance(one, (str, int, float)) for one in raw)
+            good = isinstance(raw, list) and bool(raw) and all(isinstance(one, (str, int, float)) for one in raw)
             return tuple(raw) if good else (), good
         return raw, plain and not isinstance(raw, (bool, str))
 

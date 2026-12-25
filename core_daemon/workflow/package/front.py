@@ -50,7 +50,7 @@ def _step(step: StepSpec) -> dict[str, Any]:
         said = {"note", "items"}
     return {"id": step.id, "kind": step.kind.name, "stage": step.stage, "label": dict(step.label), "leads": _targets(step.ways),
             "stop": step.kind.stop(step.written), "reads": sorted(said),
-            "runs": list(dict.fromkeys(name for name, _ in step.kind.runs(step.written) if name))}
+            "runs": list(dict.fromkeys(name for name in step.kind.runs(step.written) if name))}
 
 
 def _first(flow: Flow) -> list[str]:
@@ -75,7 +75,7 @@ def _needs(package: Package, flow: Flow, places: Iterable[str]) -> Needs:
     for name in places:
         step = flow.graph.steps[name]
         found.update(dict.fromkeys(step.kind.needs(package.results.written(flow.graph.name, name))))
-        for child in {child for child, _ in step.kind.runs(step.written) if child}:
+        for child in {child for child in step.kind.runs(step.written) if child}:
             below = package.flows[child]
             found.update(dict.fromkeys(_needs(package, below, sorted(set().union(*below.places)))))
     return tuple(sorted(found))
