@@ -2,11 +2,12 @@
 
 import pytest
 
+from _workflow_model3d_helpers import FakeStore, run_context
 from core_daemon.workflow.model3d import module_build
 
 
 @pytest.mark.parametrize("key", ["support", "ornament", "transparent", "x"])
-def test_module_shape_forwards_authored_geometry_without_repositioning(monkeypatch, key):
+def test_module_shape_forwards_authored_geometry_without_repositioning(monkeypatch, tmp_path, key):
     from copy import deepcopy
     from core_daemon import solid_surfaces
 
@@ -27,4 +28,5 @@ def test_module_shape_forwards_authored_geometry_without_repositioning(monkeypat
     monkeypatch.setattr(module_build.agent_step, "ask_json", lambda *a, **kw: recipes)
     monkeypatch.setattr(module_build, "_compile_stage", lambda state, stage, rec: {stage: rec})
     state = {"design": {"palette": palette}}
-    assert module_build.module_shape(state) == {"shape": expected, "round": 1}
+    with run_context(FakeStore(tmp_path)):
+        assert module_build.module_shape(state) == {"shape": expected, "round": 1}

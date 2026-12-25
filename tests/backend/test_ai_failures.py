@@ -199,7 +199,8 @@ def test_a_step_starts_a_program_again_only_when_it_has_changed_nothing(asking, 
     hiccups(LOOKED[cli], model)
     assert told(Work(builds).result(), len(place.of("program"))) == "good x3"
     hiccups(CALLED_US[cli], model)
-    assert told(Work(builds).result(), len(place.of("program"))) == FAILED
+    ended = Work(builds).result()
+    assert told(ended, len(place.of("program"))) == FAILED and ended.begun and not ended.waited, "the step does it again and goes on"
 
 
 @needs_programs

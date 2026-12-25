@@ -10,7 +10,7 @@ import pytest
 
 from ai_stand_ins import WAIT_S, Cut, Work, good, only_this_computer, place, png  # noqa: F401
 from core_daemon.ai import chat, net
-from core_daemon.store import Problem
+from core_daemon.store import Passing, Problem
 from workflow_fixture import wait_for
 
 KEY = "sk-secret-0123456789"
@@ -174,7 +174,7 @@ def test_what_goes_away_by_itself(ctx, place, what):
     except Problem as exc:
         found = exc
         assert exc.status == 503 and exc.code == "CHANNEL_UNUSABLE"
-    assert isinstance(found, net.Passing) == (what in PASSES) and len(place.calls) == 1
+    assert isinstance(found, Passing) == (what in PASSES) and len(place.calls) == 1
 
 
 def test_a_provider_that_is_not_there_is_told_at_once(ctx, place):
@@ -182,7 +182,7 @@ def test_a_provider_that_is_not_there_is_told_at_once(ctx, place):
     place.close()
     with pytest.raises(Problem) as told:
         ask(ctx, place)
-    assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, net.Passing)
+    assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, Passing)
 
 
 def test_a_provider_that_takes_too_long(ctx, place):
@@ -190,7 +190,7 @@ def test_a_provider_that_takes_too_long(ctx, place):
     with pytest.raises(Problem, match="1 秒") as told:
         ask(ctx, place, timeout=1)
     held.release()
-    assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, net.Passing)
+    assert told.value.code == "CHANNEL_UNUSABLE" and not isinstance(told.value, Passing)
 
 
 def test_a_provider_that_keeps_the_line_busy_takes_too_long_as_well(ctx, place):
@@ -242,7 +242,7 @@ def fails(times, tries):
     def attempt(seconds):
         tries.append(seconds)
         if len(tries) <= times:
-            raise net.Passing(503, "Overloaded")
+            raise Passing(503, "Overloaded")
         return "done"
 
     return attempt
@@ -253,7 +253,7 @@ def test_a_run_is_patient(slept):
     assert net.patiently(ctx, "Own", 420, fails(6, tries)) == "done"
     assert slept.pauses == [5, 15, 40, 120, 300, 600] and tries == [420] * 7
     assert len(ctx.lines) == 6 and "Own" in ctx.lines[0] and "Overloaded" in ctx.lines[0]
-    with pytest.raises(net.Passing):
+    with pytest.raises(Passing):
         net.patiently(ctx, "Own", 420, fails(7, []))
 
 
@@ -261,7 +261,7 @@ def test_outside_of_a_run_the_time_covers_everything(slept, ctx):
     tries = []
     assert net.patiently(ctx, "Own", 60, fails(2, tries)) == "done"
     assert slept.pauses == [5, 15] and tries == [60, 55, 40]
-    with pytest.raises(net.Passing):  # no time is left for the second pause
+    with pytest.raises(Passing):  # no time is left for the second pause
         net.patiently(ctx, "Own", 20, fails(2, []))
     assert slept.pauses == [5, 15, 5]
 
@@ -272,11 +272,11 @@ def test_a_try_without_enough_time_ends_with_the_failure_before_it(slept, ctx):
         tries.append(seconds)
         if len(tries) == 1:
             slept.forward(10)
-            raise net.Passing(503, "Overloaded")
+            raise Passing(503, "Overloaded")
         raise net.TimeUp(503, "too slow")
 
     tries = []
-    with pytest.raises(net.Passing, match="Overloaded"):
+    with pytest.raises(Passing, match="Overloaded"):
         net.patiently(ctx, "Own", 20, overloaded_then_slow)
     assert tries == [20, 5]
     tries = []

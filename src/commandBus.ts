@@ -84,7 +84,8 @@ export type WorkspaceCommand = (
   | {type: "vfx.texture"; id: string; name: string; texture: VfxTexture | null}
 ) & {expectedRevision?: string; requestId?: string};
 export interface CommandResult { ok: boolean; revision: string; data?: unknown; error?: string; code?: string }
-export interface RevisionInfo { id: string; parentId: string | null; timestamp: number; label: string; type: string; replayedFrom?: string; follows?: boolean }
+/** `requestId`: the command from outside of the window that made it. A run finds its own changes by that, to take them back. */
+export interface RevisionInfo { id: string; parentId: string | null; timestamp: number; label: string; type: string; replayedFrom?: string; follows?: boolean; requestId?: string }
 type EditCommand = Extract<WorkspaceCommand, {type:"vfx.layer.set" | "vfx.texture"}>;
 // The parts of a scene that a revision keeps whole when they change. Effects are kept row by row: their designs are large.
 const WHOLE = ["fps", "frames", "frame", "actors", "audioClips", "audioCues", "ui", "shots", "set"] as const;
@@ -382,7 +383,7 @@ function applyDelta(scene:Draft,d:Delta):Draft {
   return d.name===undefined?next:withName(next,d.name,readDefaultName(d.defaultName));
 }
 function info(r:Revision):RevisionInfo {
-  return {id:r.id,parentId:r.parentId,timestamp:r.timestamp,label:r.label,type:r.type,...(r.replayedFrom?{replayedFrom:r.replayedFrom}:{}),...(r.follows?{follows:true}:{})};
+  return {id:r.id,parentId:r.parentId,timestamp:r.timestamp,label:r.label,type:r.type,...(r.replayedFrom?{replayedFrom:r.replayedFrom}:{}),...(r.follows?{follows:true}:{}),...(r.requestId?{requestId:r.requestId}:{})};
 }
 function initialState(draft:Draft):BusState {
   const root:Revision=freeze({id:generateId(),parentId:null,type:"root",label:t("初始场景"),timestamp:Date.now(),snapshot:draft});
@@ -455,6 +456,7 @@ function restore(raw:string):BusState {
     const record:Revision={id:row.id,parentId:parent?.id??null,type:row.type,label:row.label,timestamp:row.timestamp,snapshot,delta};
     if(typeof row.replayedFrom==="string") record.replayedFrom=row.replayedFrom;
     if(row.follows===true) record.follows=true;
+    if(typeof row.requestId==="string") record.requestId=row.requestId;
     if(isObject(row.command)) record.command=row.command as EditCommand;
     nodes.set(row.id,freeze(record));
   }
@@ -499,6 +501,11 @@ function append(state:BusState,scene:Draft,type:string,label:string,extras:{comm
   const id=generateId(), nodes=new Map(state.nodes);
   nodes.set(id,freeze({...extras,id,parentId:parent.id,type,label,timestamp:Date.now(),snapshot:scene,delta:diff(parent.snapshot,scene)}));
   return {...state,nodes,head:id,selectedId:scene.selectedId,redoPath:{...state.redoPath,[parent.id]:id}};
+}
+/** The state with the name of the command on every revision that was not `known` before it. */
+function madeBy(state:BusState,known:BusState["nodes"],requestId:string):BusState {
+  if(state.nodes===known) return state;
+  return {...state,nodes:new Map(Array.from(state.nodes,([id,r])=>[id,known.has(id)?r:freeze({...r,requestId})]))};
 }
 function replay(state:BusState,ids:string[]) {
   if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length) fail("INVALID",t("请选择要重放的修订，每个只选一次。"));
@@ -973,7 +980,7 @@ export class WorkspaceBus {
       const outcome=this.run(command);
       let state=outcome.state;
       const result={ok:true,revision:state.head,...(outcome.data===undefined?{}:{data:outcome.data})};
-      if(!read && requestId)state={...state,receipts:[...state.receipts,{requestId,fingerprint,result}].slice(-128)};
+      if(!read && requestId)state={...madeBy(state,this.state.nodes,requestId),receipts:[...state.receipts,{requestId,fingerprint,result}].slice(-128)};
       if(outcome.skipped)this.skipped=outcome.skipped;
       if(state!==this.state)this.write(state,Boolean(requestId));
       if(this.preview)this.preview={...this.preview,revision:state.head};

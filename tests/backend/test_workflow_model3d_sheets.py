@@ -205,13 +205,13 @@ def test_a_failed_drawing_stops_with_the_reason_of_the_provider_and_the_retry_dr
 
 
 def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, concept, monkeypatch):
-    channel = Channel(monkeypatch, [blank_png(), fake_sheet_png(SIZE)])
+    channel = Channel(monkeypatch, [*[blank_png()] * 3, fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept}
     with drawing(store):
         with pytest.raises(Problem):
             sheets.draw(state)
         assert Path(sheets.draw(state)["sheet"]["path"]).is_file()
-    assert len(channel.prompts) == 2
+    assert len(channel.prompts) == 4
 
 
 @pytest.mark.parametrize("ending, told", [(Problem(503, "cut off", code="CHANNEL_UNUSABLE"), Problem), (KeyboardInterrupt("cut off"), KeyboardInterrupt)], ids=repr)
@@ -447,10 +447,17 @@ def test_a_person_cannot_send_a_given_sheet_back_to_draw(store):
 
 
 def test_a_drawing_that_is_no_sheet_fails_and_names_the_part(store, concept, monkeypatch):
-    Channel(monkeypatch, [blank_png()])
+    channel = Channel(monkeypatch, [blank_png()])
     with drawing(store), pytest.raises(Problem, match="tower") as err:
         sheets.draw({"component": component(), "conceptPath": concept})
-    assert err.value.code == "WORKFLOW_DRAW_FAILED"
+    assert err.value.code == "WORKFLOW_DRAW_FAILED" and len(channel.prompts) == 3
+
+
+def test_one_drawing_that_is_no_sheet_is_drawn_anew_and_ends_nothing(store, concept, monkeypatch):
+    channel = Channel(monkeypatch, [blank_png(), fake_sheet_png(SIZE)])
+    with drawing(store):
+        sheet = sheets.draw({"component": component(), "conceptPath": concept})["sheet"]
+    assert sheet["check"]["ok"] is True and channel.prompts == channel.prompts[:1] * 2
 
 
 # ---------------------------------------------------------------- the review cards as the UI reads them

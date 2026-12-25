@@ -15,7 +15,8 @@ from PIL import Image
 from ... import component_assembly, solid_surfaces, stage_quality
 from ...ai import Repair
 from ...solid_surfaces import export_glb
-from .. import gates
+from ...store import Problem
+from .. import gates, pictures
 from . import agent_step, assemble, module_lods, plan, surface
 from .module_plan import compact
 
@@ -673,20 +674,29 @@ def _compile_stage(state, stage, recipes=None):
 
 
 def module_shape(state):
+    """One answer for all modules of the round. It is kept, so that a try that ends while they are built does not ask again; when they
+    cannot be built the next try asks for others."""
+    ctx = gates.context()
     active = _active(state)
     previous = _sources(state, active)
     files = _sources_for_cli(state, active)
     if state.get("previews"):
         files["previous_preview.png"] = Path(state["previews"]["sheet"])
-    recipes = agent_step.ask_json(
+    asked = pictures.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
+    recipes = ctx.kept(asked, lambda: agent_step.ask_json(
         "build_module",
         _instructions(state, active, previous),
         files=files,
         check=lambda data: _validate_answer(data, state, active, previous),
         cli=state.get("cli"),
         output_schema=_module_shape_schema(active, previous),
-    )
-    update: dict[str, Any] = {**_compile_stage(state, "shape", recipes), "round": int(state.get("round") or 0) + 1}
+    ))
+    try:
+        built = _compile_stage(state, "shape", recipes)
+    except (ValueError, Problem):
+        pictures.refuse(ctx, asked)
+        raise
+    update: dict[str, Any] = {**built, "round": int(state.get("round") or 0) + 1}
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])
     merged_palette = dict(base_palette)
     patch_delta: dict[str, Any] = dict(state.get("palettePatch") or {})

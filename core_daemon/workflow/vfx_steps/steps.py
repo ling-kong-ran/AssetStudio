@@ -295,25 +295,21 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             continue
         prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
         key = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0))
-        todo.append((name, prompt, pictures.task_for(ctx, key)))
+        todo.append((name, prompt, key))
     # What stops the step does so before a picture is asked for.
     names = planning.to_simulate(graph)
     gas.check(names, again=True)
     if todo:
-        pictures.need(ctx, [task for _, _, task in todo], vfx_textures.nobody_draws(len(todo)))
+        pictures.need(ctx, [key for _, _, key in todo], vfx_textures.nobody_draws(len(todo)))
     turns = threading.Semaphore(const("together.effect_pictures"))
 
     def draw(name, prompt, key):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = pictures.draw(ctx, prompt, (), key)
-        try:
-            png, width, height = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
-        except Problem:
-            pictures.refuse(ctx, key)
-            raise
-        media.tell(ctx, key, vfx_textures.too_small(drawn, width, height), componentId=name)
+            drawn = pictures.draw(ctx, prompt, (), key, lambda path: vfx_textures.process_texture_bytes(path.read_bytes()))
+        png, width, height = drawn["checked"]
+        media.tell(ctx, pictures.task_for(ctx, key), vfx_textures.too_small(drawn, width, height), componentId=name)
         return vfx_textures.archive_texture_png(ctx.store, png, source=drawn["channel"], prompt=entries[name]["prompt"])
 
     def simulate():

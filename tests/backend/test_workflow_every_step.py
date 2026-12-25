@@ -21,17 +21,8 @@ from every_step_flows import FLOWS
 
 WORKFLOWS = {defn.id: defn for defn in registry.all()}
 
-AGAIN = "whether a failure may pass is not known here, so a session on a website is started again after every one"
-OPEN_WORK = "what the person has open was changed by the first try, and nothing puts that back before it is done again"
-TOOLS = "what a tool of the agent has started does not belong to the run"
-AGENTS = ("motion.tools", "motion.tools_edit", "model_3d.edit", "vfx.edit", "scene.make")
 WEBSITE = (("model_3d.website", "main", "generate"), ("model_3d.standard", "build", "website"))
-NOT_YET = {
-    **{(*step, "agent:website", "refuse"): AGAIN for step in WEBSITE},
-    **{(agent, "main", "make", f"agent:{agent.split('.')[0]}", "tools"): TOOLS for agent in AGENTS},
-    **{(agent, "main", node, BEGIN, "redo"): OPEN_WORK for agent, node in (("scene.make", "look"), ("scene.make", "make"), ("vfx.edit", "make"))},
-    ("ui.edit", "main", "deliver", BEGIN, "result"): OPEN_WORK,
-}
+NOT_YET: dict[tuple[str, ...], str] = {}
 
 SIGNED_IN = "whether the person is signed in is only looked up to save a session, and remembered: the agent sees it on the website"
 ARCHIVED = "the archive of this very model is there already"

@@ -152,5 +152,9 @@
   "留着就不用重新下载。超过时先删最久没用的，再用到时会重新下载": "Ficam guardados para não baixar de novo. Ao passar do limite, os há mais tempo sem uso são apagados primeiro e baixados quando necessário",
   "改一处再做时，没变的部分直接拿来用。超过时先删最久没用的": "Ao mudar um ponto e refazer, as partes que não mudaram são reaproveitadas. Ao passar do limite, os há mais tempo sem uso são apagados primeiro",
   "显卡和游戏引擎打不开更大的贴图": "Placas de vídeo e engines de jogo não abrem texturas maiores",
-  "GLB 格式用 32 位数记录文件长度，放不下更多": "O formato GLB grava o tamanho do arquivo em um número de 32 bits e não comporta mais"
+  "GLB 格式用 32 位数记录文件长度，放不下更多": "O formato GLB grava o tamanho do arquivo em um número de 32 bits e não comporta mais",
+  "不能用的图重新画": "Redesenhar uma imagem inutilizável",
+  "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Cada vez custa tempo e cota de imagens; se várias seguidas não servem, em geral é preciso mudar o pedido",
+  "步骤遇到临时故障自动再做": "Repetir uma etapa após uma falha passageira",
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Serviço sobrecarregado, conexão interrompida ou navegador que travou costumam voltar em alguns segundos; se não, a etapa para e espera você tentar de novo"
 }

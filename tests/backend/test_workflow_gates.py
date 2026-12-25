@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import threading
+import time
 from operator import add
 from pathlib import Path
 from typing import Annotated, Any, Iterator, TypedDict
@@ -13,7 +14,8 @@ from PIL import Image
 
 import core_daemon
 from core_daemon import media
-from core_daemon.store import Problem
+from core_daemon import const
+from core_daemon.store import Passing, Problem
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.runtime import RunCtx
@@ -127,6 +129,105 @@ def test_a_result_the_state_does_not_declare_is_an_error_not_lost(rt, mini, wher
     mini.define(mini.step("n", **{where: lambda *args: {"undeclared": 1}}))
     run_id = mini.start()
     assert mini.settled(run_id) == "failed" and "undeclared" in rt.records.run(run_id)["error"]
+
+
+# ---------------------------------------------------------------- a second and a third try
+
+
+def said(rt: Any, run_id: str, kind: str = "log") -> list[str]:
+    return [e["payload"].get("text") or e["payload"].get("message") or "" for e in rt.events(run_id, 0, 1000) if e["kind"] == kind]
+
+
+@pytest.fixture
+def pauses(monkeypatch) -> list[float]:
+    """What a step waits for before it is done again, without the waiting."""
+    waited: list[float] = []
+    monkeypatch.setattr(gates, "_wait", lambda ctx, seconds: waited.append(seconds))
+    return waited
+
+
+def fails(times: int, make: Any, before: Any = lambda: None):
+    """A step that fails so many times. `tried`: how often it was done."""
+    tried: list[int] = []
+
+    def work(state):
+        before()
+        tried.append(1)
+        if len(tried) <= times:
+            raise make(len(tried))
+        return {"log": ["work"]}
+
+    return work, tried
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_a_failure_that_passes_is_no_failure_of_the_run(rt, mini, pauses, times):
+    work, tried = fails(times, lambda n: Passing(503, f"no answer {n}"))
+    mini.define(mini.step("work", fn=work), mini.step("other", fn=lambda s: {"log": ["other"]}))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "completed" and len(tried) == times + 1 and pauses == [5, 20][:times]
+    lines = [line for line in said(rt, run_id) if "no answer" in line]
+    assert len(lines) == times and all(f"no answer {n}" in line and f"第 {n + 1} 次，共 3 次" in line for n, line in enumerate(lines, 1))
+    assert not said(rt, run_id, "node_error")
+
+
+def test_after_the_third_try_the_run_stops_with_the_last_error_and_goes_on_from_there(rt, mini, pauses):
+    work, tried = fails(4, lambda n: Passing(503, f"no answer {n}"))
+    mini.define(mini.step("work", fn=work))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed" and len(tried) == 3 and pauses == [5, 20]
+    assert "no answer 3" in rt.records.run(run_id)["error"] and said(rt, run_id, "node_error") == ["no answer 3"]
+    rt.recover(run_id)  # with three tries again
+    assert mini.settled(run_id) == "completed" and len(tried) == 5
+
+
+def test_how_often_a_step_is_done_again_is_what_the_person_set_also_for_a_graph_that_is_there(rt, mini, pauses, monkeypatch):
+    same = Passing(503, "no answer")
+    work, tried = fails(9, lambda n: same)
+    mini.define(mini.step("work", fn=work))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed" and len(tried) == 3
+    monkeypatch.setitem(const.ENTRIES["again.step"], "value", 4)
+    rt.recover(run_id)
+    assert mini.settled(run_id) == "failed" and len(tried) == 3 + 5 and pauses == [5, 20, 5, 20, 20, 20]
+
+
+def waited(text: str) -> Passing:
+    problem = Passing(503, text)
+    problem.waited = True
+    return problem
+
+
+@pytest.mark.parametrize("make", [
+    lambda n: Problem(503, "it says no"), lambda n: RuntimeError("it says no"), lambda n: TimeoutError("it says no"), lambda n: waited("it says no")])
+def test_what_is_not_known_to_pass_or_was_waited_for_already_is_not_done_again(rt, mini, pauses, make):
+    work, tried = fails(1, make)
+    mini.define(mini.step("work", fn=work))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "failed" and len(tried) == 1 and pauses == []
+    assert "it says no" in rt.records.run(run_id)["error"]
+
+
+def test_a_stop_ends_the_pause_before_the_next_try(rt, mini):
+    work, tried = fails(1, lambda n: Passing(503, "no answer"))
+    mini.define(mini.step("work", fn=work))
+    run_id = mini.start()
+    wait_for(lambda: any("no answer" in line for line in said(rt, run_id)))
+    began = time.monotonic()
+    rt.cancel(run_id)
+    assert mini.settled(run_id) == "cancelled" and time.monotonic() - began < 2 and len(tried) == 1
+    rt.recover(run_id)
+    assert mini.settled(run_id) == "completed" and len(tried) == 2
+
+
+def test_what_the_person_answered_before_the_failure_is_not_asked_again(rt, mini, pauses):
+    answers = []
+    work, tried = fails(2, lambda n: Passing(503, "no answer"), lambda: answers.append(
+        [gates.ask_person(request(title))["note"] for title in ("one", "two")]))
+    mini.define(mini.step("work", fn=work))
+    run_id = mini.start()
+    assert mini.answer(run_id, note="first")["title"] == "one" and mini.answer(run_id, note="second")["title"] == "two"
+    assert mini.settled(run_id) == "completed" and len(tried) == 3 and answers == [["first", "second"]] * 3
 
 
 def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt, mini):
