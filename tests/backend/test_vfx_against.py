@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.vfx import against
+from core_daemon.vfx import against, compare
 
 HIGH, WIDE, COUNT = 135, 240, 45
 
@@ -80,6 +80,14 @@ def test_a_fast_movement_does_not_hide_that_something_is_at_another_place():
     assert right < far(reference, both(falls(aside=-0.15)))["value"] and right < far(reference, both(falls(pace=0.4)))["value"]
 
 
+def test_what_is_missing_in_a_quiet_moment_is_not_lost_beside_a_loud_one():
+    """A small light for a second, then something large. Without the light the film is farther away than with a light that is a little off."""
+    loud = lambda t: [(0.1, 0.05, 0.45, (250, 240, 220))] if t >= 1.1 else []
+    light = lambda aside: lambda t: [(0.6 + aside, 0.1, 0.12, (200, 120, 50))] if t < 1.1 else loud(t)
+    other = lambda aside: lambda t: [(left + 0.04, top, side, colour) for left, top, side, colour in light(aside)(t)]
+    assert far(light(0), other(0))["value"] < far(light(0), lambda t: [(left + 0.04, top, side, colour) for left, top, side, colour in loud(t)])["value"] - 5
+
+
 def test_something_that_lives_on_the_same_place_all_the_time_agrees_when_it_flickers_at_other_moments():
     light = lambda phase: lambda t: [(0.35, 0.12, 0.3, tuple(int(v * (0.9 + 0.1 * np.sin(9 * t + phase))) for v in (230, 190, 120)))]
     assert far(light(0), light(2))["value"] < 15 < 60 < far(light(0), NOTHING)["value"]
@@ -89,6 +97,26 @@ def test_a_film_of_one_picture_has_a_distance_too():
     one, other = (against.watched([(0.0, picture((0.3, 0.1, 0.3, colour)))]) for colour in ((230, 150, 60), (60, 30, 20)))
     away = against.distance(one, other, [0], Image.fromarray(picture()))
     assert away["parts"]["change"] == 0 and 20 < away["value"] < 100
+
+
+def test_the_moments_that_are_shown_have_as_much_new_of_the_differences_as_they_can():
+    def one(begin, end, moment, weight):
+        return compare.Difference(["darker"], (slice(begin, end), slice(0, 1), slice(0, 1)), weight, moment)
+
+    # The first two are seen together at 12, the third and the fourth together at 40; the last one lies between them.
+    found = [one(0, 20, 5, 9.0), one(10, 15, 12, 6.0), one(38, 44, 41, 4.0), one(39, 41, 40, 3.0), one(25, 27, 26, 1.0)]
+    assert against._worst(found) == [(12, 0), (40, 2), (26, 4)]
+    assert against._worst([]) == []
+
+
+def test_movements_are_only_compared_when_both_films_have_enough_pictures():
+    goes = lambda pace: lambda t: [(0.1 + pace * t, 0.2, 0.12, (230, 160, 90))]
+    reference, current = seen(goes(0.4)), seen(goes(-0.1))
+    both = against.motion(reference, current)
+    assert both["moves"] and all({"reference", "current"} <= set(row) for row in both["moves"])
+    few = against.watched((i / 30, picture(*goes(-0.1)(i / 30))) for i in range(0, COUNT, 8))
+    alone = against.motion(reference, few)
+    assert alone["moves"] and all("moves" in row and "current" not in row for row in alone["moves"]) and set(alone["changes"]) == {"reference", "current"}
 
 
 def test_the_distance_to_several_films_is_the_mean_and_none_without_one():

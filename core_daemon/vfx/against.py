@@ -29,6 +29,7 @@ SHOWN = 4  # moments that are shown large with their differences
 DEEP = 3  # moments at which every single layer is looked at
 PACE = 2  # pictures after which it is known how long one takes
 MOVES = 6  # movements that are told
+FOLLOWS = 0.1  # seconds from one picture to the next up to which a movement can be followed
 LIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # how the stage is lit to find out which light is the one of the reference
 ALONE = 0.3  # light of the stage on which a layer is shown alone: dark ones and bright ones both stand out from it
 
@@ -47,7 +48,7 @@ HELP = {  # what the numbers mean, by the name they have in the task
     "motion": (
         "`motion` was followed through all pictures. `changes`: what stands out from the place `begins` to grow, is `strongest` and `ends` to fade at these seconds; `from` and `to` are "
         "before it grows and when it is strongest, `covers` the share of the picture and `centre` its middle, across and up. `moves`: in this stretch and part of the picture things "
-        "move so fast to the right and upwards, in widths of the picture a second, below 0 to the left and downwards. `camera`: the camera of the video itself moves then and `goes` so far "
+        "move so fast to the right and upwards, in widths of the picture a second, below 0 to the left and downwards, `reference` and `current` beside each other where both could be followed. `camera`: the camera of the video itself moves then and `goes` so far "
         "in all, on a `way` that is longer when it shakes; it is not in the other numbers."),
 }
 SHOWS = {
@@ -186,10 +187,12 @@ def watched(pictures) -> Seen:
 
 
 def motion(reference: Seen, current: Seen | None = None) -> dict[str, Any]:
-    """How a film changes and moves, or how two of them do."""
+    """How a film changes and moves, or how two of them do. Of a film with too few pictures nobody can tell how fast something moves in it:
+    then the movements are those of the reference alone."""
+    beside = current.track if current and float(np.median(np.diff(current.seconds) if len(current.seconds) > 1 else 1)) <= FOLLOWS + 1e-6 else None
     out = {"changes": movement.changes(reference.track) if current is None else
            {"reference": movement.changes(reference.track), "current": movement.changes(current.track)},
-           "moves": movement.moves(reference.track, current and current.track, most=MOVES)}
+           "moves": movement.moves(reference.track, beside, most=MOVES)}
     goes = movement.camera(reference.track)
     return {**out, "camera": goes} if goes else out
 
@@ -220,6 +223,18 @@ def _light(reference: Seen, take) -> float:
 
 def _evenly(count: int, room: int) -> list[int]:
     return sorted({round(i * (count - 1) / max(1, min(count, room) - 1)) for i in range(min(count, room))})
+
+
+def _worst(found: list[compare.Difference]) -> list[tuple[int, int]]:
+    """The moments that show these differences, and which one is the largest that a moment is the first to show. Every moment shows as much
+    as one can of what those before it do not."""
+    out, left = [], list(range(len(found)))
+    shows = lambda at: [i for i in left if found[i].box[0].start <= at < found[i].box[0].stop]
+    while left:
+        at = max(sorted({found[i].moment for i in left}), key=lambda at: sum(found[i].weight for i in shows(at)))
+        out.append((at, shows(at)[0]))
+        left = [i for i in left if i not in shows(at)]
+    return out
 
 
 def hold(reference: Film, view, header, shoot, *, asked=(), check_cancelled=lambda: None, log=lambda text: None) -> Held:
@@ -256,35 +271,36 @@ def hold(reference: Film, view, header, shoot, *, asked=(), check_cancelled=lamb
         return over[key]
 
     lit = {"daylight": _light(was, lambda **options: take(header["total"], SMALL, **options))}
+    counted = {**lit, "figures": ()}  # the people who show how large the effect is stand elsewhere than those of the film
     room, count = const("wait.effect_film"), len(was.seconds)
     lasts = sum(seconds * FPS < header["total"] for seconds in was.seconds)
     for _ in range(PACE):  # the first picture takes longer than those after it
         first = time.monotonic()
-        take(round(was.seconds[lasts // 2] * FPS), movement.WIDE, **lit)
+        take(round(was.seconds[lasts // 2] * FPS), movement.WIDE, **counted)
         pace = time.monotonic() - first
     share = min(1.0, room / max(1e-3, pace * lasts))
     chosen = _evenly(count, max(2, int(count * share)))
     if len(chosen) < count:
         log(tr("这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
                seconds=f"{pace:.1f}", taken=str(len(chosen)), total=str(count), limit=shown_limit("wait.effect_film")))
-    now = watched((was.seconds[at], np.asarray(take(round(was.seconds[at] * FPS), movement.WIDE, **lit))) for at in chosen)
-    held = Held([], moved=motion(was, now), distance=distance(was, now, chosen, take(header["total"], movement.WIDE, **lit)))
+    now = watched((was.seconds[at], np.asarray(take(round(was.seconds[at] * FPS), movement.WIDE, **counted))) for at in chosen)
+    held = Held([], moved=motion(was, now), distance=distance(was, now, chosen, take(header["total"], movement.WIDE, **counted)))
     seconds, cells = [round(was.seconds[at], 2) for at in chosen], ([was.cells[at] for at in chosen], now.cells)
-    found = compare.differences(*cells, seconds)
-    held.told = [{"mark": i, **compare.told(one, seconds, *cells)} for i, one in enumerate(found[:LARGEST], 1)]
-    worst = list(dict.fromkeys(one.moment for one in found))
+    found = compare.differences(*cells, seconds)[:LARGEST]
+    held.told = [{"mark": i, **compare.told(one, seconds, *cells)} for i, one in enumerate(found, 1)]
+    worst = _worst(found)
     close = film.closely(was.seconds, small, asked=asked, room=CLOSE)
-    pictures = film.picked(reference.path, {*close, *(chosen[at] for at in worst[:SHOWN])}, view["part"])
+    pictures = film.picked(reference.path, {*close, *(chosen[at] for at, _ in worst[:SHOWN])}, view["part"])
 
     def moment(at_second, picture, longer, telling=False):
         return Moment(at_second, picture, take(round(at_second * FPS), longer, **lit), telling)
 
     near = {round(was.seconds[at], 2): pictures[at] for at in close}
     held.moments = [moment(at, telling.get(at) or near[at], WIDE, at in telling) for at in sorted({*telling, *near})]
-    for at in sorted(worst[:SHOWN]):
+    for at, _ in sorted(worst[:SHOWN]):
         held.shown.append(_marked(moment(seconds[at], pictures[chosen[at]], LARGE), at, found))
-    for at in sorted(worst[:DEEP]):
-        frame, mark = round(seconds[at] * FPS), next(i for i, one in enumerate(found) if one.moment == at)
+    for at, mark in sorted(worst[:DEEP]):
+        frame = round(seconds[at] * FPS)
         ids = there(header, frame)
         held.layers.append({"seconds": seconds[at], "mark": mark + 1, **_single(lambda **options: take(frame, SMALL, **lit, **options), ids, found[mark].box)})
         held.alone += [Picture(f"{seconds[at]:g} s  {ident}", encoded(take(frame, SMALL, only=ident, daylight=ALONE))) for ident in ids]
@@ -314,6 +330,6 @@ def pair(moment: Moment) -> bytes:
 def _marked(moment: Moment, at: int, found: list[compare.Difference]) -> Picture:
     """A moment of the reference, of the effect, and where they differ, with the marks of the differences that are told."""
     reference = moment.reference.resize(moment.current.size, Image.Resampling.LANCZOS)
-    boxes = [(str(i), one.box) for i, one in enumerate(found[:LARGEST], 1) if one.box[0].start <= at < one.box[0].stop]
+    boxes = [(str(i), one.box) for i, one in enumerate(found, 1) if one.box[0].start <= at < one.box[0].stop]
     return Picture(f"{moment.seconds:g} s: REFERENCE, CURRENT, DIFFERENCE",
                    encoded(_joined([reference, moment.current, compare.picture(reference, moment.current, boxes)], down=False)))

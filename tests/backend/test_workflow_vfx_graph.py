@@ -371,7 +371,7 @@ def seed(runtime, run):
 @pytest.mark.parametrize("far, versions, kept", [
     ([40, 30, 20, 10, 5], 4, 4),  # as often as the settings allow
     ([40, 30, 35, 1], 3, 2),  # what got farther away is dropped
-    ([40, 41, 1], 2, 1), ([40, 39.5, 1], 2, 2),  # closer, but not worth another round
+    ([40, 41, 1], 2, 1), ([40, 39, 1], 2, 2),  # closer, but not worth another round
 ])
 def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtime, store, world, far, versions, kept):
     world.far, world.numbered = far, True

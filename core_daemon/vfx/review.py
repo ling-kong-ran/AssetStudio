@@ -202,7 +202,7 @@ def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(
             over = frame >= total
             if camera is None:
                 return against.opened(film(frame, WIDE, empty=over, **front, **options))
-            return against.opened(shot(-1 if over else frame, *size, figures=front["figures"], **camera, **options))
+            return against.opened(shot(-1 if over else frame, *size, **{"figures": front["figures"], **camera, **options}))
 
         held = [against.hold(one, view, header, shoot, asked=closer, check_cancelled=check_cancelled, log=log) for one in films]
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))

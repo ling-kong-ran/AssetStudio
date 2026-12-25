@@ -183,6 +183,8 @@ def test_an_effect_is_filmed_at_every_picture_of_the_reference_or_the_log_says_a
     said = []
     look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180)), 0.0)], view=FILMED, log=said.append)
     assert {view[0] for view in scene.views if view[3] == (240, 135)} >= set(range(30)) and not said
+    # The people beside the effect are for the eye: what is measured is measured without them.
+    assert scene.figures[(240, 135)] == () and scene.figures[(640, 360)] == scene.figures[review.WIDE] != ()
     # With no time for it a few are left, from the first to the last.
     scene.views.clear()
     monkeypatch.setattr(against, "const", lambda name: 0.0)

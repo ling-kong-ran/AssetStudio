@@ -189,12 +189,12 @@ def _coarser(value: np.ndarray, by: int) -> np.ndarray:
 
 def far(a: np.ndarray, b: np.ndarray, still, weights: np.ndarray, counts: float) -> tuple[float, float]:
     """How far two films, [moment, row, column, ...], are apart, and how far both together are from `still`, which nothing goes beyond.
-    Measured in what counts. A large difference at one place counts for more than a small one everywhere. In small cells and in larger ones:
-    something at the wrong place is nearer than something that is missing."""
+    Measured in what counts. Within a picture a large difference at one place counts for more than a small one everywhere; quiet moments
+    count beside loud ones. In small cells and in larger ones: something at the wrong place is nearer than something that is missing."""
     apart = there = 0.0
     for by in SCALES:
         films = [_coarser(value - still, by).reshape(len(value), -1) for value in (a, b)]
-        size = lambda value: float(np.sqrt(np.average((value ** 2).mean(1), weights=weights))) / counts / len(SCALES)
+        size = lambda value: float(np.average(np.sqrt((value ** 2).mean(1)), weights=weights)) / counts / len(SCALES)
         apart += size(films[1] - films[0])
         there += size(films[0]) + size(films[1])
     return apart, there
