@@ -10,9 +10,24 @@
 | `stylize` | `speed`, `amplitude`, `armSpace`, `posture`, `rootMotionMode` | `speed` plays faster above 1. `amplitude` enlarges the turns of all joints above 1. `armSpace` moves the arms off the body, `posture` leans the back. `rootMotionMode` is `in_place` or `root_motion`. |
 | `mirror` | none | Swaps left and right. |
 | `apply_hand_pose` | `leftHandPose`, `rightHandPose` | Sets the fingers for the whole clip: `relaxed`, `fist`, `weapon_grip`, `open_wave`, `cast_claw`, `point`, `bow_draw`, `gun_trigger`, or `source` to leave them. A hand that is not named keeps its fingers. |
-| `edit_joint` | `joint`, `frame`, `rotation`, `speed`, `clipIndex` | Writes one key: `rotation` is `[x, y, z]` in degrees in the space of the parent bone, `joint` the name of the bone in the file. |
+| `edit_joint` | `joint`, `frame`, `rotation`, `speed`, `clipIndex` | Writes one key: `rotation` is `[x, y, z]` in degrees in the space of the parent bone, `joint` the name of the bone in the file. For more than one pose use the document below. |
 
-`motion(action="get_doc", asset_id="<id>")` returns the whole clip as curves, and the design of a designed motion; `motion(action="commit_doc", asset_id="<id>", params={"doc": {...}})` saves the changed document as a new version. A document that does not fit is refused and nothing is saved.
+## Pose keys
+
+`motion(action="get_doc", asset_id="<id>")` returns `doc`, and `design` and `clips` of a designed motion. Send the changed `doc` to `motion(action="commit_doc", asset_id="<id>", params={"doc": {...}})`: a new version is saved. A document that does not fit is refused and nothing is saved.
+
+`doc.overrides` has the pose keys. They lie on top of the clip `baseAssetId`, which stays as it is, so a key can be changed or left out again later. `keysInClip: true` says that keys are already part of that clip, because the motion was made out of one with keys or saved by an older version; those can no longer be changed one by one.
+
+| Field of a key | Meaning |
+|---|---|
+| `bone`, `frame` | A name from `get_rig_map` (`left_upper_arm`) or the name of a bone in the file, and the frame at 30 per second (`doc.fps`). |
+| `rotation` | The joint at that frame in the space of its parent, as a quaternion `[x, y, z, w]`. |
+| `translation` | Its place in metres in the space of its parent. On another body only the hips have one: as far from the motion there as from the one here, in the size of that body. |
+| `ease` | How it runs into the next key of the same joint: `linear`, `smooth`, or `step`, which holds it. |
+| `reach` | `[before, after]` in frames: how soon the motion is back to itself where this joint has no other key on that side. `null` runs up to the end of the clip. In a loop the first and the last frame are the same moment: a key on one of them stands on both. |
+| `body` | Which body the values were read on: `{"modelId": "<character>"}` or `{"mannequin": "female"}`. Leave it out for the skeleton of the clip itself. |
+
+Between two keys of a joint the motion of the clip goes on underneath; only the difference runs from one key to the other. `autoPhysics` with `physicsBlend` keeps standing feet still and lets jumps fall as gravity has it, along `contacts`.
 
 ## Join clips
 
