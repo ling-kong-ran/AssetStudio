@@ -54,7 +54,8 @@ for package in ("mcp", "uvicorn", "fastapi", "pydantic", "mediapipe", "soundfile
 a = Analysis(
     [str(root / "build" / "core_entry.py")],
     pathex=[str(root)], datas=datas, binaries=collect_dynamic_libs("fcl") + collect_dynamic_libs("_soundfile_data") + collect_dynamic_libs("embreex") + embree_libs,
-    hiddenimports=collect_submodules("core_daemon") + collect_submodules("uvicorn") + collect_submodules("langgraph") + collect_submodules("playwright") + ["_soundfile_data", "greenlet"] + (["win32crypt"] if sys.platform == "win32" else []),
+    # The compiled modules of embreex load embreex.rtcore themselves, which the analysis cannot see.
+    hiddenimports=collect_submodules("core_daemon") + collect_submodules("embreex") + collect_submodules("uvicorn") + collect_submodules("langgraph") + collect_submodules("playwright") + ["_soundfile_data", "greenlet"] + (["win32crypt"] if sys.platform == "win32" else []),
     excludes=["jax", "jaxlib", "tensorflow", "torch", "pytest", "IPython", "tkinter"],
     hooksconfig={"matplotlib": {"backends": ["Agg"]}},
 )

@@ -5,6 +5,17 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+def check_rays():
+    """One look that meets a triangle and one that misses it, cast with the native library that model steps use."""
+    import numpy as np
+    from core_daemon.solid_bake import _Scene
+
+    scene = _Scene(np.array([[[0, 0, 0], [1, 0, 0], [0, 1, 0]]], np.float32))
+    hit = scene.hit([[0.25, 0.25, 2], [3, 3, 2]], [[0, 0, -1], [0, 0, -1]])
+    if hit["primID"].tolist() != [0, -1] or abs(float(hit["tfar"][0]) - 2) > 1e-4:
+        raise RuntimeError("Ray casting failed")
+
+
 def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
@@ -36,6 +47,7 @@ def check_studio_runtime():
     filtered = signal.sosfilt(signal.butter(2, 0.5, output="sos"), np.ones(16))
     if not np.isfinite(ndimage.gaussian_filter(filtered, 1)).all():
         raise RuntimeError("SciPy native filters failed")
+    check_rays()
 
     with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
         app = create_app(Store(Path(tmp)), "local-build-probe")
