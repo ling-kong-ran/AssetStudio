@@ -5416,5 +5416,12 @@
   "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Wähle den Schritt, ab dem begonnen wird. Die anderen Teile bleiben erhalten, spätere Schritte, die diesen Teil verwenden, laufen erneut.",
   "逐个重做": "Einzeln neu erstellen",
   "重做「{name}」": "„{name}“ neu erstellen",
-  "重试「{name}」": "„{name}“ erneut versuchen"
+  "重试「{name}」": "„{name}“ erneut versuchen",
+  "运行限制": "Grenzwerte",
+  "全部是默认值": "Alles auf Standard",
+  "恢复默认（{value}）": "Standard wiederherstellen ({value})",
+  "改过 {n} 项": {
+    "one": "{n} geändert",
+    "other": "{n} geändert"
+  }
 }

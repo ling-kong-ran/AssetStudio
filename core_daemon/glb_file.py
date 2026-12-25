@@ -9,12 +9,13 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from .const import const
 from .i18n import tr
 
 MAGIC, VERSION = b"glTF", 2
 JSON_CHUNK, BIN_CHUNK = b"JSON", b"BIN\0"
 # The file format states the length of the file and of every chunk as a 32-bit number, and a chunk ends on 4 bytes.
-MAX_BYTES = 2**32 - 4
+MAX_BYTES = const("format.glb") - 4
 
 Chunk = tuple[bytes, "bytes | bytearray | memoryview"]
 

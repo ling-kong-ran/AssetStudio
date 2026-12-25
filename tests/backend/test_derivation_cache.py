@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 from PIL import Image
 
-from core_daemon import solid_bake, solid_surfaces
+from core_daemon import const, solid_bake, solid_surfaces
 from core_daemon.store import file_digest
 from core_daemon.workflow.model3d import derivation_cache as cache
 from core_daemon.workflow.model3d import game_surface as gs
@@ -103,7 +103,7 @@ def test_atomic_cache_is_bounded_and_recovers_from_damage(tmp_path, monkeypatch)
     for corrupt in (body[:-5], body + b"x", body[:25] + b"x" * 20 + body[45:], body[:-3] + b"abc"):
         p.write_bytes(corrupt)
         assert cache.read(ctx, key, ["alpha", "pixels"]) is None
-    monkeypatch.setattr(cache, "LIMIT", 1500)
+    monkeypatch.setitem(const.ENTRIES["disk.model_steps"], "value", 1500 / 2**30)
     unknown = p.with_name("keep.aspart")
     unknown.write_bytes(b"user draft")
     other = cache.key("testing", [2])

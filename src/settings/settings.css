@@ -315,6 +315,22 @@
   color: var(--text-3);
 }
 
+.sw-row-bad {
+  flex-basis: 100%;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  color: var(--danger);
+}
+
+/* one width for every field of the page, whatever its unit */
+.sw-limits .nf {
+  width: 200px;
+}
+
+.sw-limits .nf > input.v {
+  min-width: 0;
+}
+
 .sw-allowance-next {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;

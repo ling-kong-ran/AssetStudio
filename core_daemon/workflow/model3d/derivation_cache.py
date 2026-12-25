@@ -19,12 +19,12 @@ from functools import wraps
 from hashlib import sha256
 from pathlib import Path
 
+from ...const import const
 from .material_source import _json
 
 MAGIC = b"ASDERIVED1"
 MAX_PAYLOAD = 160 * 1024**2
 RESERVE = 2 * 1024**3
-LIMIT = 1536 * 1024**2
 _last_prune = {}
 _guard = threading.Lock()
 _buckets = tuple(threading.Lock() for _ in range(64))
@@ -59,9 +59,9 @@ def _trim(root, required):
     # Keep usage bounded even on many consecutive runs. Never walk outside
     # the cache or remove a file of another kind.
     with _guard:
-        now = time.monotonic()
+        now, limit = time.monotonic(), const("disk.model_steps")
         last, amount = _last_prune.get(root, (-1.0e9, 0))
-        if now - last < 45 and amount + required < LIMIT:
+        if now - last < 45 and amount + required < limit:
             _last_prune[root] = (last, amount + required)
             return
         files = []
@@ -76,7 +76,7 @@ def _trim(root, required):
             files.append((st.st_mtime_ns, path, st.st_size))
             amount += st.st_size
         for _, path, size in sorted(files):
-            if amount <= LIMIT:
+            if amount <= limit:
                 break
             try:
                 path.unlink()

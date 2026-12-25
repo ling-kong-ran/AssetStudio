@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Generic, Mapping, Protocol, Sequence, TypeVar
 
 from .. import agent_files
+from ..const import const
 from ..i18n import tr
 from ..store import Problem
 from . import agent as sessions
@@ -17,7 +18,6 @@ from .commands import UNTRUSTED_CONTENT_NOTICE
 from .work import Helper
 
 T = TypeVar("T")
-CORRECTIONS = 2  # how often an answer is sent back
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,8 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
     question, problem, reply = asked.framed(instruction, before), "", ""
     refused: Problem | None = None  # what it comes to when no better answer follows
     slip: reading.Correction | None = None
-    for attempt in range(1 + CORRECTIONS):
+    corrections = const("again.answer")
+    for attempt in range(1 + corrections):
         ctx.check_cancelled()
         if slip:  # without the task and its files: only the place where the document broke
             text = slip.question
@@ -166,8 +167,8 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             shown = exc.shown[:2000] if isinstance(exc, reading.Unusable) else problem
             refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=shown),
                               code="ANSWER_REFUSED")
-            ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + CORRECTIONS, reason=shown))
-            if isinstance(exc, Repair) and attempt < CORRECTIONS:
+            ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + corrections, reason=shown))
+            if isinstance(exc, Repair) and attempt < corrections:
                 question, check, schema, problem = asked.framed(exc.instruction, before), exc.check, None, ""
             elif isinstance(exc, reading.Unreadable) and attempt == 0:
                 slip = reading.offer(exc)

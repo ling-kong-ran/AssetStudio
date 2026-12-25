@@ -19,6 +19,7 @@ from typing import Any
 from PIL import Image
 
 from ... import designing, media, vfx_textures
+from ...const import const
 from ...i18n import tr
 from ...references import archive_once
 from ...store import Problem
@@ -31,7 +32,6 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
-TOGETHER = 4  # pictures under way at once: more run into the limits of the usual accounts
 
 
 def _side_by_side(tasks) -> list[Any]:
@@ -301,7 +301,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     gas.check(names, again=True)
     if todo:
         pictures.need(ctx, [task for _, _, task in todo], vfx_textures.nobody_draws(len(todo)))
-    turns = threading.Semaphore(TOGETHER)
+    turns = threading.Semaphore(const("together.effect_pictures"))
 
     def draw(name, prompt, key):
         with turns:

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ... import blender, component_steps, deliver, material_process, provider_login
+from ...const import const
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
@@ -27,9 +28,6 @@ logger = logging.getLogger(__name__)
 
 BACKENDS = ("blender", *provider_login.SITES)
 REVIEW_GATE = 6.0
-UNWRAP_TIMEOUT = 900.0
-BAKE_TIMEOUT = 1800.0
-CONCEPT_CHECK_TIMEOUT = 600.0
 # Faults of the UV audit that stop a part; density and packing are delivery concerns (the `bake` node re-unwraps).
 _UV_BLOCKING = ("no_overlap", "every_face_mapped", "angle_stretch", "area_distortion")
 _DEFAULT_NAME = re.compile(
@@ -204,7 +202,7 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
     failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
-                          what=tr("UV 展开"), writes=[target, report], timeout=UNWRAP_TIMEOUT)
+                          what=tr("UV 展开"), writes=[target, report], timeout=const("wait.blender_unwrap"))
     if failed:
         return {"unwrapped": _or_stop(state, failed)}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
@@ -549,7 +547,7 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         folder = out / "concept_check"
         folder.mkdir(parents=True, exist_ok=True)
         opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
-        material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=CONCEPT_CHECK_TIMEOUT,
+        material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=const("wait.blender_lights"),
                                        store=store)
         report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
         with np.load(folder / "domains.npz", allow_pickle=False) as archive:
@@ -568,7 +566,7 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         {parts[0]: crop},
         out / "concept_check",
         concept_camera_dir=camera,
-        timeout=CONCEPT_CHECK_TIMEOUT,
+        timeout=const("wait.blender_lights"),
         store=store,
     )
     if not gate.get("parts"):
@@ -599,7 +597,7 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
     target, meta = out / "textured.glb", out / "material_meta.json"
     options = {"budget": _bake_budget(state), "materials": recipe, "autoUnwrap": False}
     failed = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
-                          what=tr("生成贴图"), writes=[target, meta], timeout=BAKE_TIMEOUT)
+                          what=tr("生成贴图"), writes=[target, meta], timeout=const("wait.blender_bake"))
     if failed:
         return {"textured": _or_stop(state, failed)}
     return {

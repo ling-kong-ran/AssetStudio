@@ -20,10 +20,10 @@ from . import agent as sessions
 from . import commands, events, net, programs, reading
 from .work import Helper
 from .. import agent_files
+from ..const import const
 from ..i18n import current_locale, tr
 from ..store import Problem
 
-SECONDS = 600.0
 FORMATS = ("PNG", "JPEG", "WEBP")
 NOT_DRAWN = "AGENT_NO_PICTURE"
 
@@ -46,7 +46,7 @@ def picture(ctx: Any, by: Helper, prompt: str, references: Sequence[Path] = ()) 
     ctx.check_cancelled()
     name, exe = programs.resolve_cli(ctx.store, by.id)
     ctx.log(tr("由 {label} 来画图", label=by.label))
-    return net.patiently(ctx, by.label, SECONDS, lambda seconds: _drawn(ctx, by, name, exe, prompt, references, seconds))
+    return net.patiently(ctx, by.label, const("wait.agent_picture"), lambda seconds: _drawn(ctx, by, name, exe, prompt, references, seconds))
 
 
 def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: Sequence[Path], seconds: float) -> bytes:
