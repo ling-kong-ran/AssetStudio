@@ -495,6 +495,7 @@ def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params,
                                          ("wait.blender_retopo", "重新布线"), ("wait.blender_bake", "烘焙贴图，或没有显卡时出图")])
 def test_a_time_changed_in_the_settings_counts_at_once_and_the_error_says_where_it_is(stand_in, tmp_path, monkeypatch, limit, name):
     from core_daemon import const, material_process, production
+    from core_daemon.workflow.model3d import surface
 
     model, given = tmp_path / "box.glb", []
     model.write_bytes(sample_glb())
