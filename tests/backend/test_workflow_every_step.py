@@ -21,11 +21,8 @@ from every_step_flows import FLOWS
 
 WORKFLOWS = {defn.id: defn for defn in registry.all()}
 
-AGAIN = "whether a failure may pass is not known here, so a session on a website is started again after every one"
 WEBSITE = (("model_3d.website", "main", "generate"), ("model_3d.standard", "build", "website"))
-NOT_YET = {
-    **{(*step, "agent:website", "refuse"): AGAIN for step in WEBSITE},
-}
+NOT_YET: dict[tuple[str, ...], str] = {}
 
 SIGNED_IN = "whether the person is signed in is only looked up to save a session, and remembered: the agent sees it on the website"
 ARCHIVED = "the archive of this very model is there already"

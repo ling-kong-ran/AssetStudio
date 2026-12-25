@@ -23,7 +23,7 @@ from .model3d import agent_step
 from .types import Cancelled, InterruptOption, ResumeDecision
 
 SKILL = "provider-browser-3d"
-# So many sessions run one after the other without a result before the person is asked.
+# So many sessions run one after the other without a result before the person is asked. One that never got to work is not repeated.
 SESSIONS = 3
 
 INSTRUCTION = """\
@@ -124,14 +124,15 @@ def _not_ready(ctx: Any, site: str) -> _Question | None:
     return None
 
 
-def _session(ctx: Any, task: Task) -> Outcome:
-    """One start of the agent program for the task, on the page of the site."""
+def _session(ctx: Any, task: Task) -> tuple[Outcome, bool]:
+    """One start of the agent program for the task, on the page of the site, and whether the program did not even get to work: it
+    refused, or its service was still down after all the pauses of `ai`. Then another start comes to the same."""
     work_dir = ctx.new_dir()
     session = website_task.begin(ctx.store, task, work_dir, ctx.cancel, ctx.log)
     if session is None:
         raise Cancelled()
     ctx.log(tr("Agent 开始在 {site} 上操作", site=_name(task.site)))
-    last = ""
+    last, refused = "", False
     try:
         # The session that had the page before may have met something while this one waited.
         if wall := _wall(ctx, task.site):
@@ -148,16 +149,17 @@ def _session(ctx: Any, task: Task) -> Outcome:
         raise Cancelled(tr("{site} 上已经开始的生成会接着做完，可以在网站上找到。", site=_name(task.site))) from None
     except Problem as exc:
         last = str(exc)  # what the session reached before that still counts
+        refused = not session.began and exc.code != "AGENT_TIMEOUT"
     finally:
         outcome = website_task.close(session, last)
-    return outcome
+    return outcome, refused
 
 
 def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome] | _Question:
     """Sessions until there is a model that `use` accepts, or something the person has to know."""
     site, task = _name(wanted.site), wanted
     # There is one when this step runs again after a crash, and when the person downloaded it.
-    outcome = website_task.delivered(ctx.store, task)
+    outcome, refused = website_task.delivered(ctx.store, task), False
     for started in itertools.count():
         if outcome and outcome.kind == "model":
             try:
@@ -172,11 +174,11 @@ def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome]
             ctx.log(tr("在 {site} 上的操作没有做完：{why}", site=site, why=last.why))
         elif outcome:
             return _Question(outcome.what if outcome.kind == "needs_person" else "failed", outcome.reason)
-        if started == SESSIONS:
+        if refused or started == SESSIONS:
             return last
         if stop := _not_ready(ctx, wanted.site):
             return stop
-        outcome = _session(ctx, task)
+        outcome, refused = _session(ctx, task)
     raise AssertionError("unreachable")
 
 

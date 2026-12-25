@@ -184,6 +184,7 @@ class Session:
     cancel: threading.Event
     log: Callable[[str], None]
     outcome: Outcome | None = None  # what the agent said with an accepted `finish`
+    began: bool = False  # the agent has used its tool: the program works, whatever becomes of the session
     finished: threading.Event = field(default_factory=threading.Event)  # set with it: the program has nothing more to do
 
 
@@ -504,6 +505,7 @@ async def act(store: Any, work_dir: Path | None, action: str, **fields: Any) -> 
 
 
 def _act(found: _Open, action: str, fields: dict[str, Any]) -> tuple[dict[str, Any], bytes | None]:
+    found.session.began = True
     _check(action, fields)
     task = found.session.task
     if action == "task":
