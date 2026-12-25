@@ -265,9 +265,12 @@ def _on(state: State) -> str:
 
 
 def _where(way: Way, key: str, rounds: dict[str, int], person: bool) -> tuple[str | None, dict[str, int]]:
-    """Where a way leads now. A round that a person asked for is not counted. How often the person wants work to be sent back limits
-    the ways that say something; one without a word only goes on with what is not done yet."""
-    if way.times is None or person:
+    """Where a way leads now. A round that a person asked for is not counted, and what is made for it may be corrected as often as at
+    the start. How often the person wants work to be sent back limits the ways that say something; one without a word only goes on
+    with what is not done yet."""
+    if person:
+        return way.to, {} if way.say else rounds
+    if way.times is None:
         return way.to, rounds
     most = min(way.times, gates.context().policy()["maxRework"]) if way.say else way.times
     if rounds.get(key, 0) >= most:

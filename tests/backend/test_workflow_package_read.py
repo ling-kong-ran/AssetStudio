@@ -340,6 +340,12 @@ def test_a_broken_package_is_refused_with_its_place(name):
     assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
+def test_a_way_back_behind_an_export_is_said_once():
+    """Every step between the two would run again because of it. Only the way itself has to be changed."""
+    change, place, _ = BROKEN["a way back behind an export"]
+    assert [fault.place for fault in faults(change)] == [place]
+
+
 # ---------------------------------------------------------------- one thing written wrong: where, what, and what the place is told
 
 def put(doc, path, value):

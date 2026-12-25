@@ -813,8 +813,10 @@ class _Reader:
 
     def _after_an_export(self) -> None:
         """What lets something out of a run ends the making (`paid.export`): behind it no step is done a second time, and our server
-        works nothing out. The runs a step starts go on beside each other, so when one of them exports, this holds for all of them."""
+        works nothing out. The runs a step starts go on beside each other, so when one of them exports, this holds for all of them.
+        A way back is said once, where it begins, and not for every step that would run again because of it."""
         behind = {name: {step: _behind(graph, step) for step in graph.steps} for name, graph in self.graphs.items()}
+        without = {name: {step: _reached(graph, graph.entry, step) for step in graph.steps} for name, graph in self.graphs.items()}
         letting_out: dict[str, bool] = {}
         found: dict[str, str] = {}
         whole: set[str] = set()
@@ -829,7 +831,7 @@ class _Reader:
                 if step.kind.on_server:
                     found.setdefault(step.place, f"nothing is worked out on our server any more once {by} has exported something")
                 for way in step.ways:
-                    if any(there == step.id or step.id in behind[graph.name][there] for there in way.leads() if there):
+                    if any(there == step.id or step.id in behind[graph.name][there] and there in without[graph.name][step.id] for there in way.leads() if there):
                         found.setdefault(way.place, f"leads back to a step that has run, but by then {by} has exported something, which ends "
                                                     "the making")
                 for name in _runs(step):
@@ -839,10 +841,11 @@ class _Reader:
 
         for graph in self.graphs.values():
             for step in graph.steps.values():
-                if any(map(lets_out, _runs(step))):
-                    hold(graph, {step.id: None, **behind[graph.name][step.id]}, step.id)
-                elif step.kind.exports(step.written):
-                    hold(graph, behind[graph.name][step.id], step.id)
+                beside = any(map(lets_out, _runs(step)))
+                if beside or step.kind.exports(step.written):
+                    after, before = behind[graph.name], without[graph.name][step.id]
+                    hold(graph, [*([step.id] if beside else []),
+                                 *(name for name in after[step.id] if name == step.id or name not in before or step.id not in after[name])], step.id)
         for place, text in found.items():
             self.fault(place, text)
 
@@ -885,14 +888,18 @@ def _runs(step: StepSpec) -> list[str]:
 
 def _behind(graph: Graph, start: str) -> dict[str, None]:
     """The steps that can come after `start`, on any way. `start` is one of them when a way leads back to it."""
+    return _reached(graph, graph.steps[start].ways)
+
+
+def _reached(graph: Graph, ways: Iterable[Way], but: str | None = None) -> dict[str, None]:
+    """The steps these ways lead to, at once or later, without going through `but`."""
     seen: dict[str, None] = {}
-    todo = [start]
+    todo = list(ways)
     while todo:
-        for way in graph.steps[todo.pop()].ways:
-            for there in way.leads():
-                if there is not None and there not in seen:
-                    seen[there] = None
-                    todo.append(there)
+        for there in todo.pop().leads():
+            if there not in (None, but) and there not in seen:
+                seen[there] = None
+                todo += graph.steps[there].ways
     return seen
 
 
