@@ -10,6 +10,7 @@ import pytest
 
 from core_daemon import agent_files, component_assembly, component_contracts, component_parallel_assembly
 from core_daemon.component_contacts import _separation
+from core_daemon.store import Problem
 
 from _component_parallel_helpers import ParallelJob, make_box_glb, make_dummy_sheet, make_manifest
 
@@ -159,6 +160,26 @@ def test_joint_limit_check_flags_a_hatch_that_swings_into_a_wall(tmp_path: Path)
     assert check["hits"], "the hatch reaches the back wall within its range"
     assert report["ok"] is False
     assert any(sb["componentId"] == "hatch" for sb in report["sendBacks"])
+
+
+def test_a_joint_check_that_broke_says_nothing_about_the_joints(tmp_path: Path, monkeypatch) -> None:
+    hinge = {"type": "hinge", "parent": "hull", "axis": "X", "range": [-10, 10], "origin": [0.0, 0.5, 0.0]}
+    specs = [
+        {"id": "hull", "centerYUp": [0.0, 0.25, 0.0], "sizeYUp": [1.0, 0.5, 1.0]},
+        {"id": "hatch", "centerYUp": [0.0, 0.55, 0.0], "sizeYUp": [0.4, 0.1, 0.4],
+         "interfaces": [_flange("hull", [0.0, 0.5, 0.0], 0.4, joint=hinge)]},
+    ]
+
+    def ends_with(problem: Exception) -> dict:
+        def check(*_given, **_options):
+            raise problem
+
+        monkeypatch.setattr(component_parallel_assembly.joints, "check", check)
+        return _check(tmp_path, specs)
+
+    with pytest.raises(OSError):
+        ends_with(OSError("the disk is gone"))
+    assert ends_with(Problem(422, "the axis lies outside of the part"))["ok"] is False
 
 
 def test_assembly_run_is_isolated_and_sends_back_only_the_mismatched_component(tmp_path: Path) -> None:

@@ -188,7 +188,9 @@ def check_assembly_interfaces(
                         joint_report["motionMargins"] = margins
                 else:
                     joint_report = joints.check(assembly_glb, declared)
-        except Exception as exc:
+        except Problem as exc:
+            if exc.status != 422:  # nothing is known about the joints: the step fails, and going on repeats the check
+                raise
             joint_report = {"status": "error", "ready": False, "joints": [], "warnings": [str(exc)]}
 
     joint_by_node = {r["name"]: r for r in (joint_report.get("joints") or []) if isinstance(r, dict) and r.get("name")}
