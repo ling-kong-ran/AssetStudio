@@ -179,8 +179,8 @@ def test_settings_are_local_and_persistent(store):
     config._write_login(records, "ready", "masked")
     assert "masked" not in str(config.status(store))
     reopened = Store(store.root)
-    assert channels.get_active_image_config(reopened)["protocol"] == "google_flow"
-    assert channels.get_image_generation_info(reopened) == {"configured": True, "providerName": "Google Flow"}
+    drawing = channels.get_active_image_config(reopened)
+    assert (drawing["protocol"], drawing["name"]) == ("google_flow", "Google Flow")
     assert not config.preferences(reopened).videos
 
 

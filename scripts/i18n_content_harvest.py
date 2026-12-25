@@ -73,7 +73,6 @@ def harvest() -> None:
     fields("ai/channels.CAPABILITY_GROUPS", channels.CAPABILITY_GROUPS, "label", "desc")
     fields("ai/channels.CHANNEL_TEMPLATES", channels.CHANNEL_TEMPLATES, "label", "placeholder")
     fields("ai/channels.DEFAULT_CHANNELS", channels.DEFAULT_CHANNELS, "name", "shortName", "placeholder", "hint")
-    fields("ai/channels._LEGACY_META", channels._LEGACY_META, "name", "shortName", "placeholder", "hint")
 
     # Motion generation engines (the label of the active one is shown under the prompt)
     from core_daemon import motion_ai

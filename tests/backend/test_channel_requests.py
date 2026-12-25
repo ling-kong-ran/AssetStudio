@@ -60,7 +60,7 @@ SKETCH, DRAWN = picture(32), picture(2048)
 
 @pytest.fixture(autouse=True)
 def no_keys_of_this_computer(monkeypatch):
-    for spec in (*channels.DEFAULT_CHANNELS, *channels._LEGACY_META.values()):
+    for spec in channels.DEFAULT_CHANNELS:
         if spec["envKey"]:
             monkeypatch.delenv(spec["envKey"], raising=False)
     for name in ("GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "DASHSCOPE_API_KEY", "OPENROUTER_API_KEY", "OPENAI_BASE_URL"):
@@ -73,24 +73,28 @@ def store(tmp_path):
 
 
 def every_channel(*capabilities):
-    """Every channel a person can pick, as (kind, spec): a built-in one, a template, one of the earlier ids."""
+    """Every channel a person can pick, as (kind, spec): a built-in one or a template."""
     rows = [("builtin", spec["id"], spec) for spec in channels.DEFAULT_CHANNELS]
     rows += [("template", spec["templateId"], spec) for spec in channels.CHANNEL_TEMPLATES]
-    rows += [("earlier", name, spec) for name, spec in channels._LEGACY_META.items()]
     return [pytest.param(kind, name, id=f"{kind}-{name}") for kind, name, spec in rows
             if spec["capability"] in capabilities and spec["protocol"] != "mcp_image"]
 
 
-def add(store, kind, name):
-    """Saves the channel the way the settings page does when only a key was typed in."""
+def add(store, kind, name, ident="own"):
+    """Saves the channel the way the settings page does when only a key was typed in; one of a template under `ident`."""
     if kind == "template":
         spec = next(t for t in channels.CHANNEL_TEMPLATES if t["templateId"] == name)
-        channels.configure_ai_provider(store, "own", name="Own", capability=spec["capability"], protocol=spec["protocol"],
+        channels.configure_ai_provider(store, ident, name="Own", capability=spec["capability"], protocol=spec["protocol"],
                                       base_url=spec["baseUrl"], model=spec["model"], api_key="sk-test", enabled=True, set_active=True)
-        name = "own"
+        name = ident
     else:
         channels.configure_ai_provider(store, name, api_key="sk-test", enabled=True, set_active=True)
     return next(p for p in channels.list_ai_providers(store)["providers"] if p["id"] == name)
+
+
+def official(store, name):
+    """The channel of "openai", "anthropic" or "gemini" itself, saved under that name."""
+    return add(store, "template", f"{name}_official", name)
 
 
 @pytest.fixture
@@ -293,7 +297,7 @@ ASKS_FOR_A_TOOL = {
 
 
 def dialogue(store, name):
-    add(store, "builtin" if name == "openai_compatible" else "earlier", name)
+    add(store, "builtin", name) if name == "openai_compatible" else official(store, name)
 
 
 @pytest.fixture
@@ -367,7 +371,7 @@ def test_siliconflow_names_the_normal_end_eos(store, provider):
 
 
 def test_a_turn_stopped_while_the_model_thinks_runs_no_tool(store, provider, monkeypatch):
-    add(store, "earlier", "anthropic")
+    official(store, "anthropic")
     stop = threading.Event()
 
     def answer(request, body):
@@ -600,7 +604,7 @@ def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, pr
     """Only the reviewer that is set up gives the score: nobody else is asked after a failure, not even with a key in the environment."""
     monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
     for name in ("openai", "gemini", "anthropic"):  # the last one is the active dialogue model
-        add(store, "earlier", name)
+        official(store, name)
     if vision:
         add(store, "builtin", "vision_reviewer")
 
@@ -620,7 +624,7 @@ def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, pr
 
 
 def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
-    add(store, "earlier", "anthropic")
+    official(store, "anthropic")
     add(store, "builtin", "vision_reviewer")
     assert channels.get_reviewer_config(store)["id"] == "vision_reviewer"
     channels.configure_ai_provider(store, "vision_reviewer", enabled=False)
@@ -629,8 +633,8 @@ def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
 
 def test_the_dialogue_channel_that_was_chosen_answers_or_nobody(store, monkeypatch):
     """Another one that is set up does not take its place, and neither does an agent program."""
-    add(store, "earlier", "anthropic")
-    add(store, "earlier", "openai")  # chosen last
+    official(store, "anthropic")
+    official(store, "openai")  # chosen last
     assert channels.get_active_llm_config(store)["id"] == "openai"
     channels.configure_ai_provider(store, "openai", enabled=False)
     with pytest.raises(Problem, match="已停用") as off:
@@ -660,7 +664,7 @@ def test_the_dialogue_channel_that_was_chosen_answers_or_nobody(store, monkeypat
 
 def test_without_a_choice_the_first_dialogue_channel_that_is_on_answers(store):
     assert channels.get_active_llm_config(store) is None
-    first, second = add(store, "earlier", "openai"), add(store, "earlier", "anthropic")
+    first, second = official(store, "openai"), official(store, "anthropic")
     file = channels._keys_file(store)
     file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "activeLlm": None}), encoding="utf-8")
     found = [channels.get_active_llm_config(store)["id"]]
@@ -671,7 +675,7 @@ def test_without_a_choice_the_first_dialogue_channel_that_is_on_answers(store):
 
 
 def test_a_vision_channel_whose_key_cannot_be_read_is_an_error(store, monkeypatch):
-    add(store, "earlier", "anthropic")
+    official(store, "anthropic")
     add(store, "builtin", "vision_reviewer")
     known = channels.get_decrypted_key
 
@@ -687,7 +691,7 @@ def test_a_vision_channel_whose_key_cannot_be_read_is_an_error(store, monkeypatc
 
 def test_no_channel_starts_with_a_model_that_is_switched_off():
     offered = [t["model"] for t in channels.CHANNEL_TEMPLATES if t["protocol"] != "mcp_image"]
-    offered += [c["defaultModel"] for c in (*channels.DEFAULT_CHANNELS, *channels._LEGACY_META.values()) if c["protocol"] != "mcp_image"]
+    offered += [c["defaultModel"] for c in channels.DEFAULT_CHANNELS if c["protocol"] != "mcp_image"]
     assert set(offered) == set(channels.DEFAULT_MODELS.values()) and not RETIRED & set(offered)
 
 
@@ -695,12 +699,12 @@ def test_a_saved_channel_keeps_its_model(store):
     """New defaults are for new channels. What a person saved is neither rewritten in the file nor read as something else."""
     path = channels._keys_file(store)
     path.parent.mkdir(parents=True, exist_ok=True)
-    saved = {"activeLlm": "openai", "providers": {
-        "openai": {"apiKey": "sk-old", "enabled": True, "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o"},
+    saved = {"activeLlm": "openai_compatible", "providers": {
+        "openai_compatible": {"apiKey": "sk-old", "enabled": True, "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o"},
         "openai_image": {"apiKey": "sk-old", "enabled": True, "baseUrl": "https://api.openai.com/v1", "model": "gpt-image-1"}}}
     path.write_text(json.dumps(saved), encoding="utf-8")
     models = {p["id"]: p["model"] for p in channels.list_ai_providers(store)["providers"]}
-    assert models["openai"] == "gpt-4o" and models["openai_image"] == "gpt-image-1"
+    assert models["openai_compatible"] == "gpt-4o" and models["openai_image"] == "gpt-image-1"
     assert json.loads(path.read_text(encoding="utf-8")) == saved
     channels.configure_ai_provider(store, "openai_image", api_key="sk-new")
     assert channels.get_active_image_config(store)["model"] == "gpt-image-1"

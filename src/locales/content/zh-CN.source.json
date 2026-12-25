@@ -29,19 +29,9 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "Anthropic 对话渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.name"
-    ]
-  },
   "Anthropic 接口": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "Anthropic 渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些": {
@@ -64,11 +54,6 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "Gemini 渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.shortName"
-    ]
-  },
   "Gemini 生图": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.shortName"
@@ -79,19 +64,9 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
-  "Google AI Studio 原生接口，支持一键拉取全部 Gemini 模型": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.hint"
-    ]
-  },
   "Google Gemini 图像模型": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "Google Gemini 对话渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "Google Gemini 生图渠道": {
@@ -112,16 +87,6 @@
   "OpenAI 图像接口（/images/generations）": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "OpenAI 官方渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.name"
-    ]
-  },
-  "OpenAI 渠道": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.shortName"
     ]
   },
   "OpenAI 生图": {
@@ -269,11 +234,6 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.hint"
-    ]
-  },
   "再多就会碰到多数生图账号的频率限制，反而更慢": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -297,11 +257,6 @@
   "包含网站排队和生成的时间。到时间后可以接着做": {
     "sources": [
       "core_daemon/data/const.json limits.why"
-    ]
-  },
-  "原生 Anthropic Messages 协议，支持多步工具调用": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "只有文字描述时先绘制白底四视图、概念图与参考素材": {
@@ -596,8 +551,7 @@
   },
   "本地无需密钥": {
     "sources": [
-      "core_daemon/ai/channels.CHANNEL_TEMPLATES.placeholder",
-      "core_daemon/ai/channels._LEGACY_META.placeholder"
+      "core_daemon/ai/channels.CHANNEL_TEMPLATES.placeholder"
     ]
   },
   "本地服务无需密钥": {
@@ -610,19 +564,9 @@
       "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
     ]
   },
-  "本机 Ollama": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.shortName"
-    ]
-  },
   "本机离线对话（Ollama / LM Studio）": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.name"
-    ]
-  },
-  "本机离线对话（Ollama）": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.name"
     ]
   },
   "本机离线推理": {
@@ -978,11 +922,6 @@
   "载具": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
-    ]
-  },
-  "连接本机 Ollama / LM Studio": {
-    "sources": [
-      "core_daemon/ai/channels._LEGACY_META.hint"
     ]
   },
   "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型": {

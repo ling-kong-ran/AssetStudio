@@ -287,58 +287,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
     },
 )
 
-# Legacy ID aliases so any existing saved config (`openai`, `anthropic`, `gemini`, `ollama`) migrates cleanly
-_LEGACY_META: dict[str, dict[str, Any]] = {
-    "openai": {
-        "name": "OpenAI 官方渠道",
-        "shortName": "OpenAI 渠道",
-        "capability": "dialogue",
-        "protocol": "openai",
-        "requiresKey": True,
-        "defaultBaseUrl": "https://api.openai.com/v1",
-        "defaultModel": DEFAULT_MODELS["openai"],
-        "envKey": "OPENAI_API_KEY",
-        "placeholder": "sk-proj-...",
-        "hint": "兼容标准 OpenAI 协议，可一键拉取账号下全部模型",
-    },
-    "anthropic": {
-        "name": "Anthropic 对话渠道",
-        "shortName": "Anthropic 渠道",
-        "capability": "dialogue",
-        "protocol": "anthropic",
-        "requiresKey": True,
-        "defaultBaseUrl": "https://api.anthropic.com",
-        "defaultModel": DEFAULT_MODELS["anthropic"],
-        "envKey": "ANTHROPIC_API_KEY",
-        "placeholder": "sk-ant-...",
-        "hint": "原生 Anthropic Messages 协议，支持多步工具调用",
-    },
-    "gemini": {
-        "name": "Google Gemini 对话渠道",
-        "shortName": "Gemini 渠道",
-        "capability": "dialogue",
-        "protocol": "gemini",
-        "requiresKey": True,
-        "defaultBaseUrl": "https://generativelanguage.googleapis.com",
-        "defaultModel": DEFAULT_MODELS["gemini"],
-        "envKey": "GEMINI_API_KEY",
-        "placeholder": "AIza...",
-        "hint": "Google AI Studio 原生接口，支持一键拉取全部 Gemini 模型",
-    },
-    "ollama": {
-        "name": "本机离线对话（Ollama）",
-        "shortName": "本机 Ollama",
-        "capability": "dialogue",
-        "protocol": "ollama",
-        "requiresKey": False,
-        "defaultBaseUrl": "http://127.0.0.1:11434/v1",
-        "defaultModel": DEFAULT_MODELS["ollama"],
-        "envKey": "",
-        "placeholder": "本地无需密钥",
-        "hint": "连接本机 Ollama / LM Studio",
-    },
-}
-
 _BUILTIN_BY_ID: dict[str, dict[str, Any]] = {c["id"]: c for c in DEFAULT_CHANNELS}
 _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,48}$")
 
@@ -382,8 +330,6 @@ def _write_raw(store: Store, data: dict[str, Any]) -> None:
 def _resolve_spec(provider_id: str, entry: dict[str, Any] | None = None) -> dict[str, Any] | None:
     if provider_id in _BUILTIN_BY_ID:
         return _BUILTIN_BY_ID[provider_id]
-    if provider_id in _LEGACY_META:
-        return {"id": provider_id, "builtin": False, **_LEGACY_META[provider_id]}
     if isinstance(entry, dict) and entry.get("custom"):
         cap = str(entry.get("capability") or "dialogue")
         proto = str(entry.get("protocol") or "openai")
@@ -870,9 +816,3 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
         "imageSize": chosen["imageSize"],
         "apiKey": get_decrypted_key(store, chosen["id"]),
     }
-
-
-def get_image_generation_info(store: Store | None) -> dict[str, Any]:
-    """Whether a channel that draws pictures is ready (Google Flow, an API key or an image MCP), and its name."""
-    cfg = get_active_image_config(store)
-    return {"configured": cfg is not None, "providerName": cfg["name"] if cfg else ""}
