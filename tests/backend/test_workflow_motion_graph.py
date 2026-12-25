@@ -15,7 +15,9 @@ from motion_fixtures import track
 from PIL import Image
 
 from core_daemon import blender as blender_module
-from core_daemon import media, motion_edit, motion_engine, motion_export, motion_t2m, motion_tools, rig_linter
+from core_daemon import ai, motion_edit, motion_engine, motion_export, motion_t2m, motion_tools, rig_linter
+from core_daemon.ai.pictures import Film
+from core_daemon.ai.work import Helper
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, ProductionError, Store
 from core_daemon.workflow.graphs import motion as motion_graph
@@ -417,14 +419,14 @@ def test_the_motion_of_a_video_is_cleaned_before_it_is_used(store, assets, blend
     video.write_bytes(b"not really a video")
     asked: list[tuple[str, int, str]] = []
 
-    def generate(store, prompt, *, seconds, task):
+    def generate(ctx, prompt, *, seconds, task):
         asked.append((prompt, seconds, task))
-        return {"path": str(video), "media": {"channel": "google-flow", "seconds": seconds}}
+        return Film(video, Helper("channel", "google_flow", "Google Flow", "m"), {"provider": "google_flow", "seconds": seconds})
 
     # The person sinks into the ground, and the arm flips for one frame.
     arm = [(115 if i == 10 else 0, 0, 0) for i in range(24)]
     recorded = engine_clip(frames=24, hips=[(0, -0.08, 0)] * 24, turns={"RightUpperArm": arm})
-    monkeypatch.setattr(media, "video", generate)
+    monkeypatch.setattr(ai, "film", generate)
     monkeypatch.setattr(motion_engine, "video_motion_glb", lambda path, foot_lock=True: recorded)
     given = {"videoPrompt": "a knight thrusts forward", "seconds": 6} if generated else {"videoPath": str(video), "name": "thrust"}
     done(drive(store, {**given, "modelId": assets["modelId"]}))

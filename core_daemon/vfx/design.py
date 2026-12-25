@@ -10,12 +10,12 @@ from __future__ import annotations
 import copy
 import json
 
-from .. import designing, planner, vfx_model, vfx_textures
+from .. import designing, input_checks, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import gas, measure
 from .compile import compile_design
-from .schema import SpecError, contract, problems
+from .schema import CATEGORIES, SpecError, contract, problems
 
 FIELDS = {"title", "category", "beats", "graph"}
 VIEW = {"down": (-20, 90), "width": (0.5, 200), "aim": (-5, 50)}  # how a reference video was filmed, next to `part`
@@ -77,7 +77,7 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         contract(),
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
-        f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in planner.VFX_PRIMARY_CATEGORIES)}, '
+        f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in CATEGORIES)}, '
         '"beats": [{"phase": id, "frame": integer inside that phase, "shows": what the player sees at that moment, one sentence}, 2 to 10 of them], '
         + ('"view": {"part": [left, top, right, bottom] of the part of the reference video that shows the wanted effect, as shares of its '
            'picture from the top left corner: [0, 0, 1, 1] unless there are borders, captions or other pictures beside it, '
@@ -112,8 +112,8 @@ def _answer(raw, previous, category, color, points, markers, filmed):
     wrong = _view(raw["view"]) if filmed else []
     if not isinstance(raw["title"], str) or not raw["title"].strip():
         wrong.append(SpecError("title", "需要名称"))
-    if raw["category"] not in planner.VFX_PRIMARY_CATEGORIES or category not in (None, raw["category"]):
-        wrong.append(SpecError("category", f"需要 {category or ' 或 '.join(planner.VFX_PRIMARY_CATEGORIES)}"))
+    if raw["category"] not in CATEGORIES or category not in (None, raw["category"]):
+        wrong.append(SpecError("category", f"需要 {category or ' 或 '.join(CATEGORIES)}"))
     graph = raw["graph"]
     if not isinstance(graph, dict):
         return None, [*wrong, SpecError("graph", "需要对象")]
@@ -224,10 +224,9 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
-    vfx_model.require_model()
-    prompt = planner.validate_prompt(prompt) if prompt or not pictures else ""
-    if category not in (None, *planner.VFX_PRIMARY_CATEGORIES):
-        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(planner.VFX_PRIMARY_CATEGORIES)))
+    prompt = input_checks.validate_prompt(prompt) if prompt or not pictures else ""
+    if category not in (None, *CATEGORIES):
+        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(CATEGORIES)))
     if previous is not None and not revision.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
@@ -235,13 +234,10 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
                         labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed),
                                   study=designing.sheet(list(pictures)), origin=origin, invoke=invoke, on_call=on_call)
-    cli, model = designing.channel(store)
-    notices = list(result["notes"])
-    if calls > 1:
-        notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=calls - 1))
+    told = designing.told(store, trace, calls)
     return {
-        "name": planner.sanitize_name(result["title"], "VFX"), "category": result["category"],
+        **told,
+        "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"],
-        "description": prompt, "skill": trace, "notices": notices, "calls": calls, "planner": cli,
-        "model": model,
+        "description": prompt, "notices": [*told["notices"], *result["notes"]],
     }

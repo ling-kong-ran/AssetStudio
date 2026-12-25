@@ -692,7 +692,7 @@ def _cut_margin(body, weld):
     Their shortest edge is either a half-edge or a centroid to midpoint
     segment. A diagonal across a weld grid cell is sqrt(3) times its step.
     """
-    if body.is_empty() or body.num_tri() > const("size.faces") // 3:
+    if body.is_empty() or body.num_tri() > const("model3d.faces") // 3:
         return 0.0
     mesh = body.to_mesh64()
     triangles = np.asarray(mesh.vert_properties)[:, :3][np.asarray(mesh.tri_verts)]
@@ -793,8 +793,8 @@ def sculpt(geometry, opt, finish, centre, size, level, high, *, construction_ver
         or body.volume() < solids[0].volume() * 1.0e-6
     ):
         raise ValueError("cut removes the body")
-    if body.num_tri() > const("size.faces") // 3:
-        raise ValueError(f"the cut solid has more than {const('size.faces')} faces, the safety limit. Use fewer or simpler cutters")
+    if body.num_tri() > const("model3d.faces") // 3:
+        raise ValueError(f"the cut solid has more than {const('model3d.faces')} faces, the safety limit. Use fewer or simpler cutters")
     weld = max(max(size) * 1.0e-5, 1.0e-6) if construction_version >= 5 and cutters else None
     points, faces, names, charts = _quad_mesh(body, sources, opt.get("rim", finish), weld=weld)
     return points + centre, faces, names, charts

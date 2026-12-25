@@ -17,8 +17,8 @@ from PIL import Image
 from core_daemon import (
     agent_cli, agent_skills, blueprint_vision, cloud_client, component_parallel, component_parallel_assembly,
     component_steps, concept_drafts, concept_guide, editor_updates, fidelity_benchmark, inspection_rays, mcp_workflows,
-    mesh_clearance, model_critic, planner, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
-    turnaround_draw, vfx_model,
+    mesh_clearance, model_critic, projects, reference_jobs, run_program, skill_store, stage_quality, storage,
+    turnaround_draw,
 )
 from core_daemon.ai import channels, commands
 from core_daemon.store import Problem, Store, file_digest
@@ -62,7 +62,7 @@ QUESTIONS = {
     "is a job running": (Store, "connect", skill_store.has_running_job),
     "how much room is left": (storage.shutil, "disk_usage", storage.storage_info),
     "is a component finished": (Store, "asset", _verified),
-    "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._channel_configured),
+    "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._a_channel_draws),
     "can a view be redrawn": (channels, "get_active_image_config", turnaround_draw.available),
     "which dialogue model answers": (channels, "get_decrypted_key", _dialogue_model),
     "which programs are there": (agent_cli, "list_cli_capabilities", lambda store: build.gather_facts(
@@ -190,8 +190,7 @@ def test_a_model_without_a_category_gets_no_triangle_budget(tmp_path: Path):
 def test_a_look_at_the_pictures_that_cannot_happen_says_why(store: Store, tmp_path: Path, monkeypatch):
     for key in ("GEMINI", "GOOGLE", "ANTHROPIC", "DASHSCOPE", "OPENROUTER", "OPENAI"):
         monkeypatch.delenv(f"{key}_API_KEY", raising=False)
-    monkeypatch.setattr(planner, "_should_use_agy", lambda: True)
-    monkeypatch.setattr(vfx_model, "active", failing(Problem(500, "keys are broken")))
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(channels, "list_ai_providers", failing(Problem(500, "keys are broken")))
 
     answer, reason = blueprint_vision._call_byok_vlm_critic([], store=store)

@@ -9,9 +9,11 @@ import re
 from pathlib import Path
 import struct
 from typing import Any
+from uuid import uuid4
 
 from PIL import Image, ImageOps
 
+from . import ai
 from .i18n import tr
 from .references import archive_once, open_picture
 from .store import Problem, Store, default_root
@@ -97,7 +99,7 @@ def entry(texture: dict) -> dict:
 
 def import_vfx_texture(store: Store, *, image_path: str | None = None, image_base64: str | None = None,
                        prompt: str, source: str = "import") -> dict:
-    """`prompt` says what the picture shows; the planner reads it, since it never sees the bytes."""
+    """`prompt` says what the picture shows; the model that designs reads it, since it never sees the bytes."""
     if not isinstance(prompt, str) or not prompt.strip():
         raise Problem(422, tr("请写一句话说明贴图画的是什么"), code="VFX_TEXTURE")
     if (image_path is None) == (image_base64 is None):
@@ -126,33 +128,33 @@ def texture_prompt(prompt: str, grid: list[int]) -> str:
             f"no frame, no background scene. {layout} " + json.dumps({"brief": prompt}, ensure_ascii=False))
 
 
-def nobody_draws(count: int) -> Problem:
-    """Nothing takes the place of a picture: the work stops here and goes on once there is somebody to draw it."""
-    return Problem(422, tr("方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count),
-                   code="IMAGE_GEN_NOT_CONFIGURED")
+def nobody_draws(ctx: Any, count: int) -> Problem | None:
+    """Why `count` textures cannot be drawn now, None when there is somebody to ask. Nothing takes the place of a picture: the work stops
+    and goes on once there is somebody."""
+    why = ai.who(ctx).missing.get("draws")
+    return why and Problem(why.status, tr("方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}", n=count, reason=str(why)), code=why.code)
 
 
-def too_small(drawn: dict, width: int, height: int) -> str | None:
-    """What `media` said about a picture smaller than asked for, when the pattern made of it is smaller for that reason."""
-    return drawn.get("warning") if max(width, height) < PATTERN_SIDE else None
+def draw(ctx: Any, prompt: str, grid: list[int], *, task: str) -> dict:
+    """The pattern `prompt` from whoever draws, in the archive. A step of a run gets the finished picture `task` again. `warning`: it came
+    out smaller than asked for, and the pattern is smaller for that reason."""
+    drawn = ai.draw(ctx, texture_prompt(prompt, grid), task=task, check=process_texture_bytes)
+    png, width, height = drawn.checked
+    texture = archive_texture_png(ctx.store, png, source=drawn.by.id, prompt=prompt)
+    if drawn.warning and max(width, height) < PATTERN_SIDE:
+        texture["warning"] = drawn.warning
+    return texture
 
 
 def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None) -> dict:
-    from . import media as shared_media
-    from .planner import PlannerValidationError, validate_prompt
+    """A texture that a person or an agent orders by itself. Each order is a new picture."""
+    from .input_checks import InputError, validate_prompt
 
     try:
         prompt = validate_prompt(prompt)
-    except PlannerValidationError as exc:
+    except InputError as exc:
         raise Problem(422, exc.user_message) from exc
-    result = shared_media.configured_image(store, texture_prompt(prompt, grid or [1, 1]))
-    png, width, height = process_texture_bytes(result["imageBytes"])
-    texture = archive_texture_png(store, png, source=result["source"], prompt=prompt)
-    if warning := too_small(result, width, height):
-        texture["warning"] = warning
-    if result.get("media") is not None:
-        texture["media"] = result["media"]
-    return texture
+    return draw(ai.here(store), prompt, grid or [1, 1], task=f"vfx-texture:{uuid4().hex}")
 
 
 def with_pictures(store: Store, graph: Any) -> Any:

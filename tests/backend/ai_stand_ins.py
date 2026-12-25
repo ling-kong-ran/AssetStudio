@@ -504,7 +504,7 @@ def programs(tmp_path, monkeypatch, place, agent_draws):
     for name, value in {"HOME": tmp_path / "home", "CODEX_HOME": tmp_path / "home/.codex", "CLAUDE_CONFIG_DIR": tmp_path / "home/.claude"}.items():
         Path(value).mkdir(parents=True, exist_ok=True)
         monkeypatch.setenv(name, str(value))
-    for name in ("ASSET_STUDIO_PLANNER_MODE", "ASSET_STUDIO_AGY_MODEL", "ASSET_STUDIO_VFX_MODEL", "ASSET_STUDIO_CORE_PORT",
+    for name in ("ASSET_STUDIO_PLANNER_MODE", "ASSET_STUDIO_AGY_MODEL", "ASSET_STUDIO_CORE_PORT",
                  "PYTHONUNBUFFERED",
                  *(name for name in os.environ if name.lower().endswith("_proxy"))):
         monkeypatch.delenv(name, raising=False)

@@ -11,15 +11,24 @@ import pytest
 from PIL import Image
 
 import image_channel
-from _workflow_model3d_helpers import FakeStore, answer, fortress_parts, install_cli, run_context
+from _workflow_model3d_helpers import FakeStore, allow_kinds, answer, fortress_parts, install_cli, run_context
+from core_daemon import const
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
+from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import agent_step, assemble, blockout, plan, sheets
 from core_daemon.workflow.model3d.state import merge
 from core_daemon.workflow.records import Records
 
 RIGID = {"assetType": "rigid_assembly"}
+FORTRESS = 14  # kinds of parts
+KINDS = const.ENTRIES["model3d.part_kinds"]["value"]  # as long as nobody has changed it
+
+
+@pytest.fixture(autouse=True)
+def room_for_the_fortress(monkeypatch):
+    allow_kinds(monkeypatch, FORTRESS)
 
 
 @pytest.fixture
@@ -126,7 +135,8 @@ def test_fortress_plan_with_14_part_types_and_40_placements_is_accepted(store, c
     assert (doubt["componentId"], doubt["nodeId"]) == ("wall", "split") and "back side" in doubt["what"]
 
 
-def test_a_plan_may_have_as_many_parts_and_copies_as_the_model(store, concept, monkeypatch):
+def test_a_plan_has_as_many_kinds_as_the_person_allows_and_as_many_copies_as_the_model(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 34)
     raw = fortress_parts()
     wall = raw["parts"][0]
     posts = [{**wall, "id": f"post_{k}", "placements": [
@@ -136,6 +146,115 @@ def test_a_plan_may_have_as_many_parts_and_copies_as_the_model(store, concept, m
     with run_context(store):
         update = plan.split({"conceptPath": concept, **RIGID})
     assert len(update["order"]) == 34 and sum(len(c["placements"]) for c in update["components"].values()) == 640
+
+
+def _joined(kinds):
+    """The fortress in fewer kinds, as a planner answers that has joined the rest."""
+    whole = fortress_parts()
+    return {**whole, "parts": [{**part, "embedIn": []} for part in whole["parts"][:kinds]]}
+
+
+def test_more_kinds_than_the_limit_are_joined_and_the_person_is_told(store, concept, monkeypatch):
+    assert KINDS == 6
+    allow_kinds(monkeypatch, KINDS)
+    extra = {**fortress_parts()["parts"][10], "embedIn": []}
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer(_joined(5)), answer(_joined(6)), answer({"missing": [extra]}),
+                                    answer({"missing": [], "details": {"wall": [f"a {extra['id']} on its outer face"]}})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, **RIGID})
+        review = plan.review_split(update)
+        done = model_3d.digest(update)
+    first, too_many, too_few, look, no_room = (call["instruction"] for call in cli.calls)
+    assert "at most 6 part types" in first and "14 part types; at most 6 are allowed" in too_many
+    assert "you counted 14 visible kinds but listed only 5 part types of 6" in too_few
+    assert "There is no room for more part types" in look and "there is room for 0" in no_room
+    assert len(update["order"]) == 6 and update["partLimit"] == 6
+    assert update["components"]["wall"]["details"] == ["wall detail", f"a {extra['id']} on its outer face"]
+    (said,) = done["notices"]
+    assert "6" in said and "设置 → 运行限制" in said and said in review["summary"]
+
+
+def test_a_part_that_gets_more_details_gets_the_boxes_for_them_and_is_drawn_again(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 2)
+    raw = {**_joined(2), "visibleKinds": 2}
+    for part in raw["parts"]:
+        part.update(primitive="box", cropSufficient=True)
+    tower = raw["parts"][1]["placements"]
+    tower[1]["rotationYDeg"] = 90
+    raw["parts"][1]["joint"] = {"parent": "wall", "type": "spin", "axis": "Y"}  # no origin: it turns around the middle of its box
+    box = {"centerYUp": [7, 3, 0], "sizeYUp": [2, 6, 2], "imageBox": [0.5, 0.2, 0.6, 0.5]}
+    more = {"missing": [], "details": {"corner_tower": ["a lamp post on the roof"]}}
+    boxes = {place["id"]: {"centerYUp": [place["centerYUp"][0], 3, place["centerYUp"][2]], "sizeYUp": [2, 6, 2]} for place in tower}
+    boxes[tower[0]["id"]] = box
+    cli = install_cli(monkeypatch, [answer(raw), answer({**more, "boxes": {tower[0]["id"]: box}}), answer({**more, "boxes": {"wall_1": box}}),
+                                    answer({**more, "boxes": boxes})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, **RIGID})
+    look, one_copy, no_details = (call["instruction"] for call in cli.calls[1:])
+    assert '"corner_tower_1":{"centerYUp":[7.0,2.5,0.0],"sizeYUp":[2.0,5.0,2.0]}' in look
+    assert '"corner_tower_2":{"centerYUp":[0.0,2.5,7.0],"sizeYUp":[2.0,5.0,2.0],"rotationYDeg":90.0,"mirrorX":true}' in look
+    assert "- corner_tower: corner tower (4x): corner_tower detail" in look
+    assert "every copy of 'corner_tower' needs its new box" in one_copy and "wall_1" in no_details.split("refused")[1]
+    grown, wall = update["components"]["corner_tower"], update["components"]["wall"]
+    assert grown["details"] == ["corner_tower detail", "a lamp post on the roof"]
+    assert [place["sizeYUp"] for place in grown["placements"]] == [[2, 6, 2]] * 4
+    assert [place["mirrorX"] for place in grown["placements"]] == [place["mirrorX"] for place in tower]
+    assert grown["joint"]["origin"] == [7, 2.5, 0] and grown["placements"][1]["rotationYDeg"] == 90
+    assert grown["cropBox"] == box["imageBox"] and not grown["cropSufficient"] and not grown.get("primitive")
+    assert wall["primitive"] == "box" and wall["cropSufficient"] and wall["cropBox"] == [0.1, 0.1, 0.4, 0.4]
+
+
+def test_a_copy_that_can_be_seen_keeps_a_box_in_the_image():
+    part = {**fortress_parts()["parts"][0], "id": "crate"}
+    part["placements"] = [{**part["placements"][0], "imageBox": [0.1, 0.1, 0.5, 0.5]}]
+    (crate,), box = plan.normalise_parts([part]), {"centerYUp": [0, 2, 0], "sizeYUp": [14, 4, 14]}
+    with pytest.raises(ValueError, match="imageBox"):
+        plan._with_details([crate], {"crate": ["a lamp"]}, {"wall_1": box})
+
+
+def test_a_raised_limit_looks_again_even_when_the_parts_stay_the_same(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 6)
+    lamp = {"missing": [], "details": {"wall": ["a lamp on its outer face"]}}
+    cli = install_cli(monkeypatch, [answer(_joined(6)), answer(lamp), answer({**_joined(6), "visibleKinds": 6}), answer(lamp)])
+    with run_context(store):
+        first = plan.split({"conceptPath": concept, **RIGID})
+        allow_kinds(monkeypatch, 8)
+        again = plan.split({"conceptPath": concept, **RIGID, **first, "blockout": {"issues": ["wall too tall"], "passed": False}})
+    assert len(cli.calls) == 4 and "There is room for 2 more" in cli.calls[3]["instruction"]
+    assert again["components"]["wall"]["details"] == first["components"]["wall"]["details"] == ["wall detail", "a lamp on its outer face"]
+
+
+def test_a_raised_limit_asks_for_a_finer_plan_and_not_for_better_places(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 4)
+    state = {**_split_state(conceptPath=concept), "partLimit": 4, "blockout": {"issues": ["wall too tall"], "passed": False}}
+    state["order"] = state["order"][:4]
+    allow_kinds(monkeypatch, FORTRESS)
+    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
+    with run_context(store):
+        update = plan.split(state)
+    assert "at most 14 part types" in cli.calls[0]["instruction"] and "wall too tall" in cli.calls[0]["instruction"]
+    assert len(update["order"]) == 14 and update["partLimit"] == 14
+
+
+def test_the_second_look_adds_what_there_is_room_for(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 8)
+    rest = [{**part, "embedIn": []} for part in fortress_parts()["parts"][6:9]]
+    raw = {**_joined(6), "visibleKinds": 6}
+    cli = install_cli(monkeypatch, [answer(raw), answer({"missing": rest}), answer({"missing": rest[:1]})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, **RIGID})
+        assert "There is room for 2 more part types" in cli.calls[1]["instruction"] and "there is room for 2" in cli.calls[2]["instruction"]
+        assert len(update["order"]) == 7 and update["partLimit"] is None
+        assert model_3d.digest(update)["notices"] == [] and "\n" not in plan.review_split(update)["summary"]
+
+
+def test_a_limit_that_was_lowered_leaves_the_parts_that_are_there(store, concept, monkeypatch):
+    state = _split_state(conceptPath=concept, partLimit=14, blockout={"issues": ["wall too tall"], "passed": False})
+    allow_kinds(monkeypatch, 3)
+    install_cli(monkeypatch, [answer({"changes": []})])
+    with run_context(store):
+        update = plan.split(state)
+    assert update["order"] == state["order"] and update["partLimit"] == 14
 
 
 def test_measured_replan_returns_placement_changes_only(store, concept, monkeypatch):
@@ -209,13 +328,13 @@ def _copies(part, count, **extra):
     pytest.param(lambda d: d["parts"][1]["placements"][0].update(centerYUp=[40, 1, 0]), "outside", id="far-away"),
     pytest.param(lambda d: d["parts"][12].update(embedIn=["no_such_part"]), "unknown parts", id="embedded-in-nothing"),
     pytest.param(lambda d: d["parts"][0].update(cropBox=[0.5, 0.1, 0.2, 0.9]), "cropBox", id="crop-inside-out"),
-    pytest.param(lambda d: d.update(visibleKinds=17), "counted 17", id="miscounted"),
+    pytest.param(lambda d: d["parts"].pop(), "counted 14", id="miscounted"),
 ])
 def test_bad_plans_are_refused_with_the_reason(mutate, message):
     data = fortress_parts()
     mutate(data)
     with pytest.raises(ValueError, match=message):
-        plan.check_split(data)
+        plan.check_split(data, FORTRESS + 1)
 
 
 def test_a_part_missed_in_the_first_pass_is_added_by_the_second_look(store, concept, monkeypatch):
@@ -260,7 +379,7 @@ def test_replanning_replaces_only_changed_drawings(store, concept, monkeypatch):
 
 
 def _split_state(**extra):
-    parts = plan.check_split(fortress_parts())["parts"]
+    parts = plan.check_split(fortress_parts(), FORTRESS)["parts"]
     return {"components": {p["id"]: p for p in parts}, "order": [p["id"] for p in parts], "targetLength": 20.0,
             "platform": "pc", **RIGID, "sheets": {}, **extra}
 
@@ -632,7 +751,7 @@ def with_joint(joint):
 
 def test_a_moving_part_declares_a_joint_that_reaches_the_contract(store):
     joint = {"parent": "wall", "type": "hinge", "axis": "Y", "range": [-90, 90], "origin": [0, 3, 0]}
-    parts = plan.check_split(with_joint(joint))["parts"]
+    parts = plan.check_split(with_joint(joint), FORTRESS)["parts"]
     assert parts[3]["joint"] == joint and "joint" not in parts[0]
     state = _split_state(components={p["id"]: p for p in parts}, budget={"maxTriangles": 60000})
     with run_context(store):
@@ -654,7 +773,7 @@ def test_a_moving_part_declares_a_joint_that_reaches_the_contract(store):
 ])
 def test_bad_joints_are_refused_with_the_reason(joint, message):
     with pytest.raises(ValueError, match=message):
-        plan.check_split(with_joint(joint))
+        plan.check_split(with_joint(joint), FORTRESS)
 
 
 # ---------------------------------------------------------------- edit: the rest of the model stays
@@ -804,6 +923,7 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
 
 
 def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, FORTRESS + 1)
     first = fortress_parts()
     first["parts"].pop(5)
     first["visibleKinds"] = 13
@@ -839,7 +959,7 @@ def test_a_field_written_wrong_in_every_part_is_asked_for_alone_and_the_plan_is_
     assert "inferred (a list of texts" in first and "Work in this order" not in retry and "centerYUp" not in retry
     assert update["order"] == [part["id"] for part in good["parts"]]
     assert all(part["inferred"] == ["the back"] for part in update["components"].values())
-    assert update["components"]["wall"]["placements"] == plan.check_split(good)["parts"][0]["placements"]
+    assert update["components"]["wall"]["placements"] == plan.check_split(good, FORTRESS)["parts"][0]["placements"]
     # The plan put together that way is kept like one that was right at once.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
     with run_context(store) as ctx:
@@ -855,6 +975,7 @@ def test_hosts_that_do_not_match_the_copies_are_asked_for_with_the_copies():
 
 
 def test_a_plan_that_is_wrong_beyond_its_fields_goes_back_whole(store, concept, monkeypatch):
+    allow_kinds(monkeypatch, 17)
     bad, twice = fortress_parts(), fortress_parts()
     bad["visibleKinds"] = 17
     bad["parts"][0]["inferred"] = True

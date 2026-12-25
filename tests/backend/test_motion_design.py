@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from motion_designs import BEATS, bent, design, from_clip
 
-from core_daemon import planner
+from core_daemon import input_checks
 from core_daemon.motion_design import clips, limbs, look, make, measure, schema
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, STANDARD, Y, about, angle, between_degrees, read_clip, rot, write_clip
@@ -423,7 +423,7 @@ def test_a_wrong_answer_goes_back_with_everything_that_is_wrong(channel):
     result = planning.plan(None, "x", invoke=send)
     assert result["calls"] == 2 and result["notices"] and "hips[1].ease" in asked[1] and "category" in asked[1].split("# Correction")[1]
     asked, send = answers(broken, broken, broken)
-    with pytest.raises(planner.PlannerValidationError):
+    with pytest.raises(input_checks.InputError):
         planning.plan(None, "x", invoke=send)
     assert len(asked) == 3
 

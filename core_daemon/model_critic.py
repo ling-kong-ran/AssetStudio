@@ -1,5 +1,5 @@
 """An independent look at one preview: the concept beside two oblique renders,
-scored by the user's dialogue model, which never sees the drawings or the script."""
+scored by whoever reviews for the user, who never sees the drawings or the script."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import time
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import planner, vfx_model
+from . import ai
 from .i18n import tr
 from .quality_render import load_scene, orbit_frame
+from .store import Problem
 
 CELL, PAD, TOP = 512, 16, 56
 BG = (200, 200, 204)
@@ -61,14 +62,18 @@ def sheet(glb, concept, code, *, yaw=0.0):
     return out.convert("RGB")
 
 
-def _parse(reply, code):
-    if not isinstance(reply, dict) or str(reply.get("proof")) != code:
-        return None
-    if not all(type(reply.get(k)) is int and 1 <= reply[k] <= 10 for k in SCORES):
-        return None
+def check_proof(reply, code):
+    """Whoever did not look at the picture does not know the code in it. The reason goes back to them, so it does not name it."""
+    if str(reply.get("proof")) != code:
+        raise ValueError(tr("proof 不是图里的校验码"))
+
+
+def _scores(reply, code):
+    check_proof(reply, code)
     defects = reply.get("defects")
-    if not isinstance(defects, list) or not all(isinstance(d, str) and d.strip() for d in defects):
-        return None
+    if (not all(type(reply.get(k)) is int and 1 <= reply[k] <= 10 for k in SCORES) or not isinstance(defects, list)
+            or not all(isinstance(d, str) and d.strip() for d in defects)):
+        raise ValueError(tr("{scores} 需要是 1 到 10 的整数，defects 需要是文字的列表", scores=", ".join(SCORES)))
     return {**{k: reply[k] for k in SCORES}, "defects": [d.strip()[:240] for d in defects[:3]]}
 
 
@@ -79,7 +84,6 @@ def localize_reason(reason):
         "离线模式，没有做模型评审": tr("离线模式，没有做模型评审"),
         "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行": tr("没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行"),
         "评审图渲染失败": tr("评审图渲染失败"),
-        "对话模型没有读对校验码或回复格式不对，未采用": tr("对话模型没有读对校验码或回复格式不对，未采用"),
         "这一版没有做模型评审": tr("这一版没有做模型评审"),
         "轮廓还没有对上图纸，对上之后才做模型评审": tr("轮廓还没有对上图纸，对上之后才做模型评审"),
     }
@@ -93,19 +97,15 @@ def review(store, glb, concept):
     def unavailable(reason):
         return {"available": False, "reason": reason, "seconds": round(time.monotonic() - start, 1)}
 
-    if not planner._should_use_agy():
-        return unavailable(tr("离线模式，没有做模型评审"))
+    ctx = ai.here(store)
     try:
-        config = vfx_model.active(store)
-    except Exception as exc:
-        return unavailable(tr("读取对话模型配置失败，没有做模型评审：{err}", err=exc))
-    cli_label = None
-    if not config:
-        from . import agent_cli
-        cli_caps = agent_cli.list_cli_capabilities(store)
-        if not cli_caps.get("available"):
+        ai.who(ctx).need("reviews")
+    except Problem as exc:
+        if exc.code == "AI_OFFLINE":
+            return unavailable(tr("离线模式，没有做模型评审"))
+        if exc.code in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
             return unavailable(tr("没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行"))
-        cli_label = cli_caps.get("activeCliLabel") or cli_caps.get("activeCli")
+        return unavailable(tr("读取对话模型配置失败，没有做模型评审：{err}", err=exc))
     code = f"{secrets.randbelow(10**6):06d}"
     try:
         png = io.BytesIO()
@@ -113,11 +113,8 @@ def review(store, glb, concept):
     except Exception:
         return unavailable(tr("评审图渲染失败"))
     try:
-        reply = vfx_model.request(config, PROMPT, study_png=png.getvalue(), store=store)
+        answer = ai.ask(ctx, PROMPT, lambda reply: _scores(reply, code), files={"sheet.png": png.getvalue()}, review=True)
     except Exception as exc:
         return unavailable(tr("对话模型没有给出评审：{error}", error=str(exc) or type(exc).__name__))
-    scores = _parse(reply, code)
-    if scores is None:
-        return unavailable(tr("对话模型没有读对校验码或回复格式不对，未采用"))
-    return {"available": True, **scores, "pass": scores["shape"] >= PASS, "bar": PASS,
-            "model": config.get("model") if config else cli_label, "seconds": round(time.monotonic() - start, 1)}
+    return {"available": True, **answer.value, "pass": answer.value["shape"] >= PASS, "bar": PASS,
+            "model": answer.by.model or answer.by.label, "seconds": round(time.monotonic() - start, 1)}

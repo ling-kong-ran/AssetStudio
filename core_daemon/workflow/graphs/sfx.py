@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from ... import agent_files, planner
+from ... import agent_files, input_checks
 from ...i18n import tr
 from ...sound_design import clips, design as planning, library, make, schema
 from ...store import Problem
@@ -75,8 +75,8 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         store, [{"path": str(path)} for _, kind, path in files if kind != "audio"])
     try:
         # A recording or a picture says what is wanted as well as words do.
-        prompt = "" if not str(raw.get("prompt") or "").strip() and (files or pictures) and not edit else planner.validate_prompt(raw.get("prompt"))
-    except planner.PlannerValidationError as exc:
+        prompt = "" if not str(raw.get("prompt") or "").strip() and (files or pictures) and not edit else input_checks.validate_prompt(raw.get("prompt"))
+    except input_checks.InputError as exc:
         raise _fail(exc.user_message) from exc
     name, category, design = raw.get("name"), raw.get("category"), raw.get("design")
     if name is not None and (not isinstance(name, str) or not name.strip()):

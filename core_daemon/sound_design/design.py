@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .. import designing, planner, vfx_model
+from .. import designing, input_checks
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import clips as material
@@ -18,7 +18,7 @@ CATEGORIES = {"sfx": "something that happens", "ambient": "a place or a state th
 LOOK = ("Look at the picture of the current state, read its measurements, and compare them with the request, with what every mark says is heard, and with "
         "what you know of the real sound: how it begins, how fast it falls, where its energy lies, what follows what. Put right what does not match or is "
         "measured as wrong, the largest fault first, and leave the rest as it is.")
-KEEP = {"keep": True}  # the answer when nothing has to be changed after a look
+KEEP = designing.KEEP
 
 
 def _instruction(guidance, prompt, *, previous, change, looking, labels, known, heard, found, brief):
@@ -63,8 +63,7 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     """`clips`: id to the facts of a recording beside the sounds that ship with the app. `pictures`: references and
     drawings of sounds. `heard`: what was measured of the current state and of recordings, `found` what is wrong with the
     current state. `looking`: the model looks at what it designed and may keep it; the result then has no design."""
-    vfx_model.require_model()
-    prompt = planner.validate_prompt(prompt) if prompt or not (pictures or clips) else ""
+    prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or clips) else ""
     if previous is not None and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     known = {**material.catalogue(), **(clips or {})}
@@ -73,8 +72,6 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
                         heard=heard, found=found, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), study=designing.sheet(list(pictures)),
                                   invoke=invoke, on_call=on_call)
-    cli, model = designing.channel(store)
-    notices = [tr("方案退回修改了 {n} 次才符合格式", n=calls - 1)] if calls > 1 else []
-    out = {"skill": trace, "notices": notices, "calls": calls, "planner": cli, "model": model, "kept": result is KEEP}
+    out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {
-        **out, "name": planner.sanitize_name(result["title"], "Sound"), "category": result["category"], "design": result["design"]}
+        **out, "name": input_checks.sanitize_name(result["title"], "Sound"), "category": result["category"], "design": result["design"]}

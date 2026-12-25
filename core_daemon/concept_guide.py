@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from . import ai
 from .i18n import tr
 from .store import Problem
 
@@ -333,7 +334,6 @@ def _not_looked_at(vision: dict[str, Any]) -> str | None:
         "config_error": tr("读取对话模型配置失败：{err}", err=vision.get("error")),
         "no_vision_model": tr("没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型"),
         "request_failed": tr("对话模型没有返回结果：{err}", err=vision.get("error")),
-        "invalid_reply": tr("对话模型没有读对校验码或回复格式不对，未采用"),
     }[vision["reason"]]
     return tr("画面内容没有核对：{reason}", reason=reason)
 
@@ -699,7 +699,7 @@ _VISION_PROMPT = (
     "{\"proof\":\"......\",\"text_or_watermark\":false,\"several_objects\":false,"
     "\"view_direction\":\"three_quarter_above\",\"cropped\":false,\"heavy_shadow\":false}"
 )
-_VALID_VIEWS = {"three_quarter_above", "front", "side", "back", "top", "bottom", "extreme_angle"}
+_VALID_VIEWS = ("three_quarter_above", "front", "side", "back", "top", "bottom", "extreme_angle")
 
 
 def _vision_sheet(pil_image: Image.Image, code: str) -> bytes:
@@ -721,61 +721,50 @@ def _vision_sheet(pil_image: Image.Image, code: str) -> bytes:
     return buf.getvalue()
 
 
-def _parse_vision_reply(reply: Any, code: str) -> dict[str, Any] | None:
-    if not isinstance(reply, dict) or str(reply.get("proof")) != code:
-        return None
-    for key in ("text_or_watermark", "several_objects", "cropped", "heavy_shadow"):
-        if type(reply.get(key)) is not bool:
-            return None
-    view = reply.get("view_direction")
-    if not isinstance(view, str) or view not in _VALID_VIEWS:
-        return None
-    return {
-        "text_or_watermark": reply["text_or_watermark"],
-        "several_objects": reply["several_objects"],
-        "view_direction": view,
-        "cropped": reply["cropped"],
-        "heavy_shadow": reply["heavy_shadow"],
-    }
+_YES_OR_NO = ("text_or_watermark", "several_objects", "cropped", "heavy_shadow")
+
+
+def _seen(reply: dict[str, Any], code: str) -> dict[str, Any]:
+    from .model_critic import check_proof
+
+    check_proof(reply, code)
+    if any(type(reply.get(key)) is not bool for key in _YES_OR_NO):
+        raise ValueError(tr("{fields} 需要是 true 或 false", fields=", ".join(_YES_OR_NO)))
+    if reply.get("view_direction") not in _VALID_VIEWS:
+        raise ValueError(tr("{field} 需要是 {values} 之一", field="view_direction", values=", ".join(_VALID_VIEWS)))
+    return {key: reply[key] for key in (*_YES_OR_NO, "view_direction")}
 
 
 def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    from . import planner, vfx_model
-
+    """Only a channel is asked: an agent program would take a session of its own for every picture."""
     start = time.monotonic()
-    if store is None or not planner._should_use_agy():
+    ctx = ai.here(store)
+    found = ai.who(ctx)
+    why = found.missing.get("reviews")
+    if why and why.code == "AI_OFFLINE":
         return [], {"used": False, "model": None, "reason": "offline_or_no_store"}
-    try:
-        config = vfx_model.active(store)
-    except Exception as exc:
+    if why and why.code not in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
         return [], {
             "used": False,
             "model": None,
             "reason": "config_error",
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": str(why),
             "seconds": round(time.monotonic() - start, 1),
         }
-    if not config:
+    if found.reviews is None or found.reviews.kind != "channel":
         return [], {"used": False, "model": None, "reason": "no_vision_model"}
+    model = found.reviews.model
 
     code = f"{secrets.randbelow(10**6):06d}"
     try:
         png = _vision_sheet(pil_image, code)
-        reply = vfx_model.request(config, _VISION_PROMPT, study_png=png, store=store)
+        parsed = ai.ask(ctx, _VISION_PROMPT, lambda reply: _seen(reply, code), files={"concept.png": png}, review=True).value
     except Exception as exc:
         return [], {
             "used": False,
-            "model": config.get("model"),
+            "model": model,
             "reason": "request_failed",
             "error": str(exc) or type(exc).__name__,
-            "seconds": round(time.monotonic() - start, 1),
-        }
-    parsed = _parse_vision_reply(reply, code)
-    if parsed is None:
-        return [], {
-            "used": False,
-            "model": config.get("model"),
-            "reason": "invalid_reply",
             "seconds": round(time.monotonic() - start, 1),
         }
 
@@ -837,7 +826,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
         )
     return out, {
         "used": True,
-        "model": config.get("model"),
+        "model": model,
         "checklist": parsed,
         "seconds": round(time.monotonic() - start, 1),
     }

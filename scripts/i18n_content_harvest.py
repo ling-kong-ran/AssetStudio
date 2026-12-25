@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -76,7 +77,9 @@ def harvest() -> None:
 
     # Motion generation engines (the label of the active one is shown under the prompt)
     from core_daemon import motion_ai
-    engines = motion_ai.get_ai_engine_status()
+    from core_daemon.store import Store
+    with tempfile.TemporaryDirectory() as empty:  # not the library of whoever runs this, who may have none
+        engines = motion_ai.get_ai_engine_status(Store(Path(empty)))
     fields("motion_ai.get_ai_engine_status textToMotion.providers", engines["textToMotion"]["providers"], "label")
 
     # Retarget slots

@@ -27,13 +27,13 @@ from .store import Problem
 from .vfx import item, schema
 from .vfx.compile import compile_design
 from .vfx.images import DATA_URL
+from .vfx.schema import CATEGORIES  # noqa: F401 - for the checks of a content pack
 
 FAMILY = "vfx"
 DESIGN = "design.json"
 META_KEYS = ("category", "tags", "color", "phases", "markers", "points")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
-CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
 
 
 # ---------------------------------------------------------------------------------------------- payload format

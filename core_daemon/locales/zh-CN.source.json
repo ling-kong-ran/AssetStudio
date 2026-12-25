@@ -1912,6 +1912,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "proof 不是图里的校验码": {
+    "text": "proof 不是图里的校验码",
+    "files": [
+      "core_daemon/model_critic.py"
+    ]
+  },
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": {
     "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数",
     "files": [
@@ -2146,6 +2152,15 @@
       "core_daemon/ui_design/operations.py"
     ]
   },
+  "{fields} 需要是 true 或 false": {
+    "text": "{fields} 需要是 true 或 false",
+    "params": [
+      "fields"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "{field} 不能为零向量": {
     "text": "{field} 不能为零向量",
     "params": [
@@ -2257,6 +2272,16 @@
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "{field} 需要是 {values} 之一": {
+    "text": "{field} 需要是 {values} 之一",
+    "params": [
+      "field",
+      "values"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "{field} 需要是列表，可用 {names}": {
@@ -3561,6 +3586,15 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{scores} 需要是 1 到 10 的整数，defects 需要是文字的列表": {
+    "text": "{scores} 需要是 1 到 10 的整数，defects 需要是文字的列表",
+    "params": [
+      "scores"
+    ],
+    "files": [
+      "core_daemon/model_critic.py"
     ]
   },
   "{seconds} 秒": {
@@ -6072,8 +6106,8 @@
       "core_daemon/game_asset.py"
     ]
   },
-  "共 {kinds} 种零件，{places} 处摆放": {
-    "text": "共 {kinds} 种零件，{places} 处摆放",
+  "共 {kinds} 种零件，{places} 个": {
+    "text": "共 {kinds} 种零件，{places} 个",
     "params": [
       "kinds",
       "places"
@@ -7591,7 +7625,6 @@
     "files": [
       "core_daemon/ai/image_channels.py",
       "core_daemon/ai/pictures.py",
-      "core_daemon/concept_drafts.py",
       "core_daemon/turnaround_draw.py"
     ]
   },
@@ -7859,16 +7892,10 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "场景修改规划结果必须是 JSON 对象": {
-    "text": "场景修改规划结果必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "场景修改规划结果缺少有效的 patches 列表": {
     "text": "场景修改规划结果缺少有效的 patches 列表",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "场景参数必须是对象。": {
@@ -8360,7 +8387,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是有效整数": {
@@ -8369,7 +8396,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是有效有限数值": {
@@ -8378,7 +8405,7 @@
       "field_name"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 必须是长度为 {length} 的数值数组": {
@@ -8388,7 +8415,7 @@
       "length"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 至少为 {min_val}": {
@@ -8398,7 +8425,7 @@
       "min_val"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段 {field_name} 超出允许范围 [{min_val}, {max_val}]": {
@@ -8409,7 +8436,7 @@
       "min_val"
     ],
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "字段「{field}」不支持操作「{op}」（可选：{allowed}）。": {
@@ -8658,13 +8685,6 @@
       "error"
     ],
     "files": [
-      "core_daemon/model_critic.py"
-    ]
-  },
-  "对话模型没有读对校验码或回复格式不对，未采用": {
-    "text": "对话模型没有读对校验码或回复格式不对，未采用",
-    "files": [
-      "core_daemon/concept_guide.py",
       "core_daemon/model_critic.py"
     ]
   },
@@ -11099,14 +11119,14 @@
   "提示词不能为空": {
     "text": "提示词不能为空",
     "files": [
-      "core_daemon/planner.py",
+      "core_daemon/input_checks.py",
       "core_daemon/vfx/api.py"
     ]
   },
   "提示词必须是文本": {
     "text": "提示词必须是文本",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "提问": {
@@ -11400,8 +11420,7 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
-      "core_daemon/ai/work.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/work.py"
     ]
   },
   "文字阴影": {
@@ -11537,15 +11556,14 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/designing.py",
-      "core_daemon/sound_design/design.py",
-      "core_daemon/vfx/design.py"
+      "core_daemon/designing.py"
     ]
   },
-  "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": {
-    "text": "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
+  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": {
+    "text": "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}",
     "params": [
-      "n"
+      "n",
+      "reason"
     ],
     "plural": true,
     "files": [
@@ -14215,12 +14233,6 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
-  "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": {
-    "text": "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": {
     "text": "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。",
     "files": [
@@ -15245,6 +15257,15 @@
     ],
     "files": [
       "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": {
+    "text": "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "生产任务 · {kind}": {
@@ -18062,6 +18083,16 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": {
+    "text": "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改",
+    "params": [
+      "count",
+      "most"
+    ],
+    "files": [
+      "core_daemon/component_sheets.py"
+    ]
+  },
   "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。": {
     "text": "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。",
     "params": [
@@ -18796,12 +18827,6 @@
     "text": "请提供 ref_image_path 单张概念图或 ref_4view_path 整机四视图",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "请提供场景修改指令或结构化检查问题": {
-    "text": "请提供场景修改指令或结构化检查问题",
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "请提供已有场景编号、场景数据，或至少一个模型、特效或音频": {
@@ -20930,6 +20955,16 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": {
+    "text": "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "需要 1 到 {most} 个字符": {
     "text": "需要 1 到 {most} 个字符",
     "params": [
@@ -21320,7 +21355,7 @@
   "颜色值必须是 #RRGGBB 格式的字符串": {
     "text": "颜色值必须是 #RRGGBB 格式的字符串",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/input_checks.py"
     ]
   },
   "颜色必须为 #RRGGBB 十六进制格式。": {
@@ -21332,7 +21367,7 @@
   "颜色格式无效，请使用 #RRGGBB": {
     "text": "颜色格式无效，请使用 #RRGGBB",
     "files": [
-      "core_daemon/planner.py",
+      "core_daemon/input_checks.py",
       "core_daemon/scene_compose.py"
     ]
   },

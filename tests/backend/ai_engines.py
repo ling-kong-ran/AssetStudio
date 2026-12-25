@@ -12,7 +12,7 @@ from typing import Any, Callable, TypedDict
 import pytest
 
 from core_daemon import (
-    agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, studio_agent, vfx_model,
+    agent_cli, agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
 )
 from core_daemon.ai import channels, net, pictures, programs
 from core_daemon.ai.work import Helper, Outside
@@ -82,7 +82,7 @@ def program_question(store, text, *, cli=None, model=None, picture=None, schema=
 
 def question(store, text, *, picture=None) -> dict[str, Any]:
     """Whoever answers questions: the dialogue channel of the person, or an agent program."""
-    return vfx_model.request(vfx_model.active(store), text, study_png=picture, store=store)
+    return ai.ask(ai.here(store), text, dict, files={"study.png": picture} if picture else {}).value
 
 
 def conversation(store, text, *, history=None, cancel=None, attachments=None) -> str:

@@ -13,8 +13,7 @@ from uuid import uuid4
 
 from PIL import Image
 
-from . import concept_guide, damaged_files, media, projects, shared_files, turnaround_draw
-from .ai import channels
+from . import ai, concept_guide, damaged_files, projects, shared_files, turnaround_draw
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -93,21 +92,20 @@ def _as_png(source: Path, dest: Path) -> None:
             shutil.copyfile(source, dest)
 
 
-def _channel_configured(store: Store) -> dict[str, Any] | None:
-    cfg = channels.get_active_image_config(store)
-    if not isinstance(cfg, dict):
-        return None
-    if cfg.get("protocol") not in ("mcp_image","google_flow") and not cfg.get("apiKey"):
-        return None
-    return cfg
+def _a_channel_draws(store: Store) -> bool:
+    """Without an image channel no program is asked here: the agent that proposes the draft draws it itself, or the person brings it."""
+    found = ai.who(ai.here(store))
+    if found.draws is None and found.missing["draws"].code != "IMAGE_GEN_NOT_CONFIGURED":
+        raise found.missing["draws"]
+    return found.draws is not None and found.draws.kind == "channel"
 
 
-def _checked(store: Store, picture: Path, drawn: dict[str, Any]) -> dict[str, Any]:
+def _checked(store: Store, picture: Path, warning: str | None) -> dict[str, Any]:
     """The advisory check of a picture the channel drew, with a finding when it came out smaller than asked for."""
     found = concept_guide.check(picture, store=store)
-    if not drawn.get("warning"):
+    if not warning:
         return found
-    smaller = concept_guide._finding("requested_size", "warning", drawn["warning"], fixable=False)
+    smaller = concept_guide._finding("requested_size", "warning", warning, fixable=False)
     return {**found, "ok": False, "findings": [smaller, *found["findings"]]}
 
 
@@ -233,11 +231,11 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     return out
 
 
-def _candidate(state: dict[str, Any], source: str, model: dict[str, Any]) -> dict[str, Any]:
-    """A new candidate of the current round."""
+def _candidate(state: dict[str, Any], source: str, by: Any = None) -> dict[str, Any]:
+    """A new candidate of the current round. `by`: who drew it, when AssetStudio had it drawn."""
     ident = _next_candidate_id(state)
     return {"id": ident, "file": f"{ident}.png", "source": source, "round": state["rounds"][-1]["round"], "createdAt": time.time(),
-            "prompt": state["prompt"], "model": model.get("model") or None, "channelName": model.get("channelName") or None, "check": None}
+            "prompt": state["prompt"], "model": by and by.model, "channelName": by and by.label, "check": None}
 
 
 def _add(state: dict[str, Any], candidate: dict[str, Any]) -> None:
@@ -272,21 +270,16 @@ def _draw(store: Store, folder: Path, state: dict[str, Any], count: int) -> None
     try:
         while state["toDraw"]:
             try:
-                drawn = media.configured_image(store, state["prompt"], refs, task=state["id"])
-            except Exception as exc:
-                raise media.not_drawn(exc, _failed) from exc
-            row = _candidate(state, "image_channel", drawn)
+                drawn = ai.draw(ai.here(store), state["prompt"], task=f"{state['id']}:{_next_candidate_id(state)}", references=refs)
+            except Problem as exc:
+                raise Problem(exc.status, _failed(str(exc)), code=exc.code, extra=exc.extra) from exc
+            row = _candidate(state, "image_channel", drawn.by)
             picture = folder / row["file"]
-            picture.write_bytes(drawn["imageBytes"])
-            try:
-                _as_png(picture, picture)
-            except (OSError, ValueError, SyntaxError) as exc:
-                picture.unlink()
-                raise Problem(502, _failed(tr("图像模型返回的图片不能用"))) from exc
+            shutil.copyfile(drawn.path, picture)
             _add(state, row)
             state["toDraw"] -= 1
             _save(folder, state)
-            row["check"] = _checked(store, picture, drawn)
+            row["check"] = _checked(store, picture, drawn.warning)
     except Exception as exc:
         state["drawError"] = str(exc) or type(exc).__name__
         if isinstance(exc, Problem):
@@ -349,7 +342,7 @@ def propose(
     given = {"description": str(description or "").strip(), "notes": str(notes or "").strip(), "assumption": str(assumption or "").strip()}
     if not draft_id and not given["description"] and not pictures and not redraw_from:
         raise Problem(422, tr("请先提供模型描述或参考图片"))
-    channel = None if pictures else _channel_configured(store)
+    a_channel_draws = not pictures and _a_channel_draws(store)
     folder = _folder(store, draft_id) if draft_id else _create(store, redraw_from=redraw_from, source_job_id=source_job_id, turn_id=turn_id)
 
     with _working(folder) as state:
@@ -360,12 +353,12 @@ def propose(
                action="redraw" if state["sourceImage"] else "add_candidates" if draft_id else "propose")
         if pictures:
             for path in pictures:
-                row = _candidate(state, "agent_tool", {})
+                row = _candidate(state, "agent_tool")
                 _as_png(path, folder / row["file"])
                 row["check"] = concept_guide.check(folder / row["file"], store=store)
                 _add(state, row)
             state["drawError"] = ""
-        elif channel is None:
+        elif not a_channel_draws:
             state["channelMessage"] = tr("当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。")
         else:
             _draw(store, folder, state, count)
@@ -473,7 +466,7 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
 
 def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[str, Any]:
     """User asks for one more candidate in the current round."""
-    if _channel_configured(store) is None:
+    if not _a_channel_draws(store):
         raise Problem(
             422,
             tr("未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。"),

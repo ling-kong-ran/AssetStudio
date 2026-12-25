@@ -11,11 +11,15 @@ from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
 
 
+MAX_MODULES = 8  # the most the model is asked for; a plan with more is taken as well
 REQUEST = """You are the lead 3D modeller. Inspect concept.png. Plan the actual complete asset in world space.
-Keep total complexity appropriate for the image. Use 4 to {capacity} balanced structural modules for a complex asset.
+Keep total complexity appropriate for the image. Use {few} to {capacity} balanced structural modules for a complex asset.
 A module is a spatial or mechanical subsystem, built by ONE worker with the whole image. Group related fixed
 details, recesses, trim, lights and brackets with their host. A member is a distinct placement prototype inside
 one module. Separate members ONLY for placement, silhouette, repetition, contact, or a real independent motion.
+The whole plan has at most {most} members, whatever the number of copies. When the asset needs more, join fixed
+neighbours, the smallest first, name all that was joined in the details, give the member boxes that hold all of it,
+and keep moving members apart as long as there is room.
 Model every visible feature; assign the small ones as details, never as individual jobs. Use fewer modules for
 a simple object. Make every member substantial. Keep coupled fixed and moving members in the same module.
 The tool builds custom lofts, offset profiles, cutouts, recessed panels, curved sweeps, tapered solids,
@@ -118,8 +122,10 @@ def reference_outline(image):
     return {"rim": rim, "openings": [points for i in holes if (points := landmarks(i, 10))]}
 
 
-def lead_request(capacity, prior=None, outline=None):
-    prompt = REQUEST.replace("{capacity}", str(max(4, capacity)))
+def lead_request(capacity, most, prior=None, outline=None):
+    """`most`: the members of the whole plan. No module is without one, so there are not more modules either."""
+    n = min(most, max(4, min(MAX_MODULES, int(capacity))))
+    prompt = REQUEST.replace("{few}", str(min(4, n))).replace("{capacity}", str(n)).replace("{most}", str(most))
     if prior:
         prompt += (
             "\nIndependent perspective estimate from straight edges (weak evidence, axes may swap). "
@@ -142,6 +148,7 @@ faces, motion pivots, contact and trim. The worker builds details WITH the host.
 Return {"details":{"member":["feature"]},"missing":{"module_id":[member_array,...]}}. Use {} for empty maps.
 Only add new members for missing independent prototypes. Use existing modules, palette, member array and
 placement syntax. Do not duplicate an existing member or placement.
+There is room for {room} more members in the whole plan. What has no room goes into the details of its host.
 """
 
 
@@ -246,6 +253,10 @@ def _sections(raw):
     return palette, sections
 
 
+def member_count(raw):
+    return sum(len(rows) for rows in _sections(raw)[1].values())
+
+
 def expand(raw):
     palette, sections = _sections(raw)
     titles = {gid: str(raw["modules"][gid].get("title") or gid) for gid in sections}
@@ -328,12 +339,12 @@ def repair_rows(raw, verify, error):
     return Repair(str(error), prompt, restore)
 
 
-def detail_additions(raw, parts, plan):
+def added_details(raw, parts):
+    """What a second look adds to the parts that are there."""
     known = {p["id"] for p in parts}
     details = raw.get("details", {})
-    missing = raw.get("missing", {})
-    if not isinstance(details, dict) or not isinstance(missing, dict):
-        raise ValueError("details and missing must both be objects")  # noqa: TRY004 - ask_json retries ValueError
+    if not isinstance(details, dict):
+        raise ValueError("details must be an object")  # noqa: TRY004 - ask_json retries ValueError
     for cid, items in details.items():
         if (
             cid not in known
@@ -341,6 +352,14 @@ def detail_additions(raw, parts, plan):
             or not all(isinstance(d, str) and d.strip() for d in items)
         ):
             raise ValueError("details must map an existing member to text features")
+    return details
+
+
+def detail_additions(raw, parts, plan):
+    details = added_details(raw, parts)
+    missing = raw.get("missing", {})
+    if not isinstance(missing, dict):
+        raise ValueError("missing must be an object")  # noqa: TRY004 - ask_json retries ValueError
     rows = []
     for gid, additions in missing.items():
         if gid not in plan["titles"] or not isinstance(additions, list):

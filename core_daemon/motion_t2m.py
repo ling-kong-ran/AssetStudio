@@ -83,10 +83,10 @@ def _compile_structured_motion_payload(
     root_motion_mode: RootMotionMode,
 ) -> tuple[bytes, str, dict[str, Any]]:
     """Compile a canonical or SMPL motion payload into GLB 2.0 + kinematics report."""
-    from . import motion_engine, motion_mocap, motion_quality, planner
+    from . import input_checks, motion_engine, motion_mocap, motion_quality
 
     raw_name = str(payload.get("name") or fallback_name).strip() or fallback_name
-    clip_name = planner.sanitize_name(raw_name, fallback_name)
+    clip_name = input_checks.sanitize_name(raw_name, fallback_name)
 
     if isinstance(payload.get("glbBase64"), str) and payload["glbBase64"].strip():
         try:
@@ -194,11 +194,10 @@ class DesignAdapter:
     id = "design"
 
     def status(self, store: Store | None = None) -> tuple[bool, str]:
-        from . import designing, vfx_model
+        from . import ai
 
         try:
-            vfx_model.require_model()
-            designing.channel(store)
+            ai.who(ai.here(store)).need("answers")
             return True, tr("已就绪")
         except Problem as exc:
             return False, str(exc)
@@ -266,13 +265,13 @@ class LocalNeuralT2MAdapter:
 
     def generate(self, req: T2MRequest, *, store: Store | None = None) -> T2MResult:
         _ = store
-        from . import motion_quality, planner
+        from . import input_checks, motion_quality
 
         cmd, reason = self._resolve_command()
         if cmd is None:
             raise T2MProviderError(reason, provider=self.id, status_code=503)
 
-        prompt = planner.validate_prompt(req.prompt)
+        prompt = input_checks.validate_prompt(req.prompt)
         timeout_s = const("wait.program")
         with tempfile.TemporaryDirectory(prefix="as_local_t2m_") as tmp_str:
             tmp = Path(tmp_str)
@@ -389,7 +388,7 @@ class CloudAPIT2MAdapter:
 
     def generate(self, req: T2MRequest, *, store: Store | None = None) -> T2MResult:
         _ = store
-        from . import motion_quality, planner
+        from . import input_checks, motion_quality
 
         ok, reason = self.status()
         if not ok:
@@ -398,7 +397,7 @@ class CloudAPIT2MAdapter:
         endpoint = (os.environ.get("ASSET_STUDIO_T2M_ENDPOINT") or "").strip()
         api_key = (os.environ.get("ASSET_STUDIO_T2M_API_KEY") or "").strip()
         timeout_s = const("wait.answer")
-        prompt = planner.validate_prompt(req.prompt)
+        prompt = input_checks.validate_prompt(req.prompt)
 
         headers = {"Accept": "model/gltf-binary, application/json"}
         if api_key:

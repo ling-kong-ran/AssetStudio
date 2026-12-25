@@ -85,7 +85,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, ai, blender, media, vfx_model
+    from . import agent_cli, ai, blender, media
     from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
@@ -98,12 +98,13 @@ def environment(store) -> dict[str, dict[str, Any]]:
         checks["agentCli"] = {"ok": False, "detail": str(exc)}
     in_the_way = website_steps.hindrance(store)
     checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
-    try:
-        model = vfx_model.active(store)
-        checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
+    answering = ai.who(ai.here(store))
+    if answering.answers and answering.answers.kind == "channel":
+        checks["dialogueModel"] = {"ok": True, "detail": answering.answers.model}
+    else:
+        why = answering.missing.get("answers")
+        checks["dialogueModel"] = {"ok": False, "detail": str(why) if why and why.code not in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED")
                                    else "No dialogue model is set up in AssetStudio's AI settings."}
-    except Problem as exc:
-        checks["dialogueModel"] = {"ok": False, "detail": str(exc)}
     try:
         backend, drawer = resolve_image_backend(store), media.image_route(store)
         checks["imageChannel"] = {"ok": drawer != "default", "detail": backend["model"] if backend
@@ -380,7 +381,7 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
         out["passed"] = summary["passed"]
     digest = (record.get("output") or {}).get("digest") or {}
     # What the run's agent said, what the checks still object to, and what a later request can name as its target.
-    out.update({key: digest[key] for key in ("reply", "reasons", "resultId") if digest.get(key)})
+    out.update({key: digest[key] for key in ("reply", "reasons", "notices", "resultId") if digest.get(key)})
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
         # `problem`: why the last answer could not be used, when the question is still open because of it.

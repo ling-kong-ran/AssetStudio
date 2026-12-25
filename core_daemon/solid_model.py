@@ -645,9 +645,9 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     if type(smooth) is not bool:
         raise ValueError("smooth must be a boolean")
     frames, copies = list(solid_ops.distribution(opt, size, reference)), list(_copies(opt, size))
-    if (total := len(faces) * len(frames) * len(copies)) > const("size.faces"):
+    if (total := len(faces) * len(frames) * len(copies)) > const("model3d.faces"):
         raise ValueError(
-            f"the copies of this solid come to {total} faces and the safety limit is {const('size.faces')}. Reduce its array, radial or "
+            f"the copies of this solid come to {total} faces and the safety limit is {const('model3d.faces')}. Reduce its array, radial or "
             "scatter count"
         )
     for frame, origin, scale in frames:
@@ -899,9 +899,9 @@ def construct(
                     continue
                 seen.add(key)
                 faces += len(shell.faces)
-                if faces > const("size.faces"):
+                if faces > const("model3d.faces"):
                     raise ValueError(
-                        f"expanded face safety limit {const('size.faces')} reached at {faces} faces. Reuse repeated subassemblies as placements"
+                        f"expanded face safety limit {const('model3d.faces')} reached at {faces} faces. Reuse repeated subassemblies as placements"
                     )
                 shells.append(shell)
         except (ValueError, TypeError, IndexError, OverflowError) as exc:

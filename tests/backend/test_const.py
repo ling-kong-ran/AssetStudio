@@ -6,9 +6,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import const, damaged_files, glb_file, image_limits
+from core_daemon import const, damaged_files, glb_file, image_limits, skill_packages
 from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
+from core_daemon.vfx import gas
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "t" * 32
@@ -63,9 +65,20 @@ def test_a_change_counts_from_the_next_use_and_can_be_taken_back(limits):
     assert const.const("wait.blender") == 600
 
 
+def test_a_server_for_agents_alone_uses_the_limits_of_its_library(limits, tmp_path, monkeypatch):
+    store = Store(tmp_path / "other")
+    (store.root / "limits.json").write_text('{"model3d.part_kinds": 12}', encoding="utf-8")
+    assert const.const("model3d.part_kinds") == 6
+    create_compact_mcp(store)
+    assert const.const("model3d.part_kinds") == 12
+    monkeypatch.setattr(skill_packages, "_CACHED_VALID_ACTIONS", None)
+    assert "component_views" in skill_packages.live_mcp_actions()["model_3d"]  # a skill from the cloud is checked against the tools
+    assert const.const("model3d.part_kinds") == 12 and gas.folder() == store.root / "vfx_gas"
+
+
 @pytest.mark.parametrize("name, value, status", [
     ("wait.blender", 0, 422), ("wait.blender", -3, 422), ("wait.blender", "5", 422), ("wait.blender", True, 422),
-    ("again.answer", 1.5, 422), ("format.glb", 8, 409), ("wait.nothing", 5, 404)])
+    ("again.answer", 1.5, 422), ("model3d.part_kinds", 6.5, 422), ("format.glb", 8, 409), ("wait.nothing", 5, 404)])
 def test_what_cannot_be_is_refused_and_changes_nothing(limits, name, value, status):
     store, client = limits
     assert client.put(f"/production/limits/{name}", json={"value": value}).status_code == status

@@ -11,11 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import concept_drafts, concept_guide, damaged_files, media, projects, single_asset, vfx_model
+from core_daemon import ai, concept_drafts, concept_guide, damaged_files, projects, single_asset
 from core_daemon.ai import channels
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from dialogue_channel import answers
 from image_channel import channel, flow, painter
 from other_programs import installed
 
@@ -24,7 +25,7 @@ WARM, BLUE = (190, 92, 54), (62, 112, 174)
 
 @pytest.fixture
 def store(tmp_path, monkeypatch) -> Store:
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     monkeypatch.setattr(channels, "get_active_image_config", lambda _store: None)
     return Store(tmp_path)
 
@@ -130,39 +131,38 @@ def test_a_good_picture_has_no_findings():
 
 def test_the_answer_of_a_vision_model_counts_only_with_the_code_from_the_picture(store, monkeypatch):
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE")
-    monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "vision-test"})
     monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
 
     def checked(proof):
         reply = {"proof": proof, "text_or_watermark": True, "several_objects": False, "view_direction": "front", "cropped": False, "heavy_shadow": False}
-        monkeypatch.setattr(vfx_model, "request", lambda cfg, prompt, *, study_png=None, store=None: reply)
+        answers(monkeypatch, reply)
         return concept_guide.check(_clean_image(), store=store, use_vision=True)
 
     seen = checked("123456")
     assert seen["vision"]["used"] is True and {"no_overlay", "three_quarter_above"} <= {f["ruleId"] for f in seen["findings"]}
     guessed = checked("999999")
-    assert guessed["vision"]["used"] is False and guessed["vision"]["reason"] == "invalid_reply" and guessed["findings"] == []
+    assert guessed["vision"]["used"] is False and "校验码" in guessed["vision"]["error"] and guessed["findings"] == []
 
 
 def test_a_check_that_did_not_look_at_the_picture_says_so(store, tmp_path, monkeypatch):
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE")
-    monkeypatch.setattr(vfx_model, "active", lambda _store: None)
+    installed(monkeypatch, "claude")  # which is not asked for this
     _clean_image().save(tmp_path / "drawn.png")
     [row] = concept_drafts.propose(store, description="crate", images=[str(tmp_path / "drawn.png")])["candidates"]
     assert row["check"]["findings"] == [] and "没有配置对话模型" in row["check"]["unchecked"]
 
-    def answers(reply):
-        monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "vision-test"})
-        monkeypatch.setattr(vfx_model, "request", lambda *a, **k: reply(*a, **k))
+    def unchecked(reply):
+        answers(monkeypatch, reply)
         return concept_guide.localize_check(concept_guide.check(_clean_image(), store=store))["unchecked"]
 
     monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
     clean = {"proof": "123456", "text_or_watermark": False, "several_objects": False, "view_direction": "three_quarter_above",
              "cropped": False, "heavy_shadow": False}
-    assert answers(lambda *a, **k: clean) is None
-    assert "校验码" in answers(lambda *a, **k: {**clean, "proof": "1"})
-    assert "没有返回结果：TimeoutError" in answers(lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
-    assert "没有返回结果：HTTP 401" in answers(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 401")))
+    assert unchecked(clean) is None
+    assert "校验码" in unchecked({**clean, "proof": "1"})
+    assert "true" in unchecked({**clean, "cropped": "no"}) and "three_quarter_above" in unchecked({**clean, "view_direction": "sideways"})
+    assert "I see nothing." in unchecked("I see nothing.")
+    assert "没有返回结果：HTTP 401" in unchecked(Problem(503, "HTTP 401"))
     # Every reason the check gives has its words, and no result at all is not a pass either.
     assert "没有检查" in concept_guide.localize_check(None)["unchecked"]
     for reason in ("skipped", "offline_or_no_store", "config_error"):
@@ -318,7 +318,7 @@ def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(store
 
 
 def test_a_picture_without_an_answer_is_drawn_again_by_the_next_try(store, drawn, monkeypatch):
-    asked = channel(monkeypatch, [TimeoutError("no answer in time"), TimeoutError(), drawn, drawn])
+    asked = channel(monkeypatch, [Problem(504, "no answer in time"), Problem(504, "the line broke"), drawn, drawn])
     with pytest.raises(Problem, match="^概念图没有画出来：no answer in time$") as lost:
         concept_drafts.propose(store, description="crate")
     ident = lost.value.extra["draftId"]
@@ -328,7 +328,7 @@ def test_a_picture_without_an_answer_is_drawn_again_by_the_next_try(store, drawn
     told = _call_mcp(server, job_id=ident, operation="status")["nextHint"]
     assert "no answer in time" in told and "operation='propose'" in told
     # The agent may ask for it again, and so may the person: nobody has to agree to anything.
-    with pytest.raises(Problem, match="TimeoutError"):
+    with pytest.raises(Problem, match="the line broke"):
         concept_drafts.propose(store, draft_id=ident)
     with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000), headers={"Authorization": "Bearer tok"}) as client:
         answer = client.post(f"/concept-drafts/{ident}/another", json={})
@@ -338,7 +338,7 @@ def test_a_picture_without_an_answer_is_drawn_again_by_the_next_try(store, drawn
 
 
 def test_an_attached_picture_takes_the_place_of_the_missing_one(store, drawn, monkeypatch):
-    asked = channel(monkeypatch, [TimeoutError("no answer in time")])
+    asked = channel(monkeypatch, [Problem(504, "no answer in time")])
     with pytest.raises(Problem) as lost:
         concept_drafts.propose(store, description="crate")
     draft = concept_drafts.propose(store, draft_id=lost.value.extra["draftId"], images=[str(drawn)])
@@ -368,7 +368,7 @@ def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(store, d
 
 
 def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_another_one(tmp_path, drawn, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     store = Store(tmp_path / "data")
     seen = flow(monkeypatch, store, drawn)
     seen.loses = "outcome_unknown"
@@ -391,7 +391,7 @@ def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_anoth
 def test_nobody_changes_a_draft_while_its_picture_is_drawn(store, drawn, monkeypatch):
     channel(monkeypatch, [drawn, drawn])
     draft = concept_drafts.propose(store, description="crate")
-    meanwhile, real = [], media.configured_image
+    meanwhile, real = [], ai.draw
 
     def drawing(*args, **kwargs):
         meanwhile.append(concept_drafts.get_draft(store, draft["id"])["state"])
@@ -402,5 +402,5 @@ def test_nobody_changes_a_draft_while_its_picture_is_drawn(store, drawn, monkeyp
             assert busy.value.status == 409
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(media, "configured_image", drawing)
+    monkeypatch.setattr(ai, "draw", drawing)
     assert len(concept_drafts.another(store, draft["id"])["candidates"]) == 2 and meanwhile == ["generating"]

@@ -66,7 +66,7 @@ def test_how_much_particle_data_an_effect_holds_follows_the_settings(tmp_path):
 def test_how_many_faces_a_model_may_have_follows_the_settings(tmp_path):
     boxes = [["box", "body", 0, 0, 0, 10, 10, 10, {"array": [20, 4, 0, 0]}]]
     assert construct(boxes, [1, 1, 1])
-    with changed(tmp_path, size__faces=100), pytest.raises(ValueError, match="100"):
+    with changed(tmp_path, model3d__faces=100), pytest.raises(ValueError, match="100"):
         construct(boxes, [1, 1, 1])
 
 

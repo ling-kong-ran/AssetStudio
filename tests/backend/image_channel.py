@@ -5,25 +5,39 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
+MINE = {"id": "mine", "name": "My images", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
+FLOW = {**MINE, "id": "google_flow", "protocol": "google_flow"}
+
+
+def artist(monkeypatch, draw, chosen=MINE, warning=None):
+    """`draw(prompt, task)` gives the pictures of the image channel, as bytes, or raises. What is returned are the settings the test may
+    change: `chosen` (None: no channel is set up) and `warning`, what the channel says about its pictures."""
+    from core_daemon.ai import channels, pictures, work
+
+    settings = SimpleNamespace(chosen=chosen, warning=warning)
+
+    def from_channel(ctx, channel, prompt, references, task, look):
+        by = work.by_channel(channel)
+        return pictures.Raw(draw(prompt, task), by, {"provider": by.label, "model": by.model}, settings.warning)
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: settings.chosen)
+    monkeypatch.setattr(pictures, "from_channel", from_channel)
+    return settings
+
+
 def channel(monkeypatch, answers, protocol="openai", warning=None):
     """Every request takes the next of `answers`: a picture file, or an exception. Returns the (task, prompt) of each.
     `warning` is what the channel says about its pictures."""
-    from core_daemon.ai import channels, pictures
-
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *a: {
-        "id": "google_flow" if protocol == "google_flow" else "mine", "name": "My images", "protocol": protocol,
-        "model": "m", "baseUrl": "", "apiKey": "k"})
     asked, answers = [], iter(answers)
 
-    def from_channel(ctx, channel, prompt, references, task, look):
+    def draw(prompt, task):
         asked.append((task, prompt))
         answer = next(answers)
         if isinstance(answer, BaseException):
             raise answer
-        by = pictures.Helper("channel", channel["id"], channel["name"], channel["model"])
-        return pictures.Raw(Path(answer).read_bytes(), by, {"provider": by.label, "model": by.model}, warning)
+        return Path(answer).read_bytes()
 
-    monkeypatch.setattr(pictures, "from_channel", from_channel)
+    artist(monkeypatch, draw, FLOW if protocol == "google_flow" else {**MINE, "protocol": protocol}, warning)
     return asked
 
 

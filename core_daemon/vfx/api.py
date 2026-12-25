@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from .. import planner, vfx_textures
+from .. import input_checks, vfx_textures
 from ..formats import HEX, plain
 from ..i18n import tr
 from ..request_body import RequestBody
@@ -172,7 +172,7 @@ def planned(store, **request) -> dict[str, Any]:
 
     try:
         return plan(store, request.pop("prompt"), **request)
-    except planner.PlannerValidationError as exc:
+    except input_checks.InputError as exc:
         raise Problem(422, exc.user_message, code="VFX_PLAN", extra={"detail": exc.detail} if exc.detail else None) from exc
 
 

@@ -14,6 +14,7 @@ from PIL import Image
 
 from ... import blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
 from ...ai import Patch
+from ...const import const
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
@@ -602,8 +603,10 @@ Omit it for uncertain or hidden copies. Bounds are [left,top,right,bottom] in 0.
 describe this part. For complex outlines, multiple shapes, hidden features or uncertainty use null. \
 Set "cropSufficient": true only for a simple static part whose silhouette, depth, orientation and all features \
 are unambiguous from one clear crop plus dimensions. Otherwise omit it.
-Rules: list every part type and every copy the model has. Every part type is drawn and built on its own, so equal \
-parts are one type with several placements. Preserve each visible detail on its own host. Do not decide how a \
+Rules: list every copy the model has, in at most {most} part types. Every part type is drawn and built on its own, so \
+equal parts are one type with several placements. When you counted more kinds than that, "visibleKinds" stays what you \
+counted: join fixed neighbours into one part, the smallest first, name all that was joined in its details, give it \
+boxes that hold all of it, and keep a part that moves on its own apart as long as there is room for it. Preserve each visible detail on its own host. Do not decide how a \
 part is built. Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
 "targetLength" is the longest side of the whole model in metres.
 {feedback}
@@ -612,7 +615,7 @@ Return one JSON object with visibleKinds, targetLength, notes and a parts array.
 SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part types somebody planned for it:
 {listing}
 Look again for visible geometry absent from this inventory, including smaller structures.
-Do not repeat listed parts. Each missing part has these fields: id (letters, digits and underscores), label, \
+Do not repeat listed parts, nor what stands behind them: that is already planned as part of them. {room} Each missing part has these fields: id (letters, digits and underscores), label, \
 assembly, description and material as text; details as a list of 1 to 12 texts; embedIn and mountOn as lists of \
 part ids, listed or new ([] when none); inferred as a list of texts naming features the image does not show \
 ([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
@@ -623,7 +626,24 @@ other motion in the description. placements is a list of {{"id", "centerYUp": [x
 in metres, "rotationYDeg", "mirrorX", "imageBox": [left, top, right, bottom] in 0..1 for each clearly visible \
 instance}}, Y up, +Z front, ground y=0, centred on x=0 and z=0. \
 The model's longest side is {length} m.
-Answer with ONE JSON object, no other text. Return a "missing" array, empty when complete."""
+Answer with ONE JSON object, no other text. Return a "missing" array, empty when complete, and "details" as an object, \
+{{}} when there are none.
+{grown}"""
+
+# For both second looks. The finished part is scaled into the box of each copy, so a box that is too small squashes it.
+GROWN = """What is added to the details of a part has to fit into its boxes. When it sticks out, give EVERY copy of that part \
+its new box in "boxes": {"placement id": {"centerYUp": [x, y, z], "sizeYUp": [x, y, z], "imageBox": [left, top, right, \
+bottom]}}. "sizeYUp" is measured along the axes of the copy itself, before its rotation; rotation and mirroring stay as they \
+are. "imageBox" is around all of this copy in the image, for every copy that has one now. "boxes" is {} when nothing sticks \
+out. The boxes now: """
+
+
+def _room(count: int) -> str:
+    """What the second look is told about the limit: a part that has no room goes into the part it belongs to."""
+    rest = 'into "details": the id of the listed part it belongs to, with a list of texts that say what to add there.'
+    if count:
+        return f"There is room for {count} more part types. When more are missing, list the most important ones and put the others " + rest
+    return 'There is no room for more part types, so "missing" stays empty. Put whatever is missing ' + rest
 
 
 def _numbers(raw: Any, count: int, what: str) -> list[float]:
@@ -857,19 +877,27 @@ def check_parts(parts: list[dict[str, Any]], length: float) -> None:
     _check_bounds(parts, length)
 
 
-def check_split(raw: dict[str, Any]) -> dict[str, Any]:
+def _check_kinds(count: int, most: int) -> None:
+    if count > most:
+        raise ValueError(f"the plan has {count} part types; at most {most} are allowed. Join fixed neighbours into one part and "
+                         "name what was joined in its details")
+
+
+def check_split(raw: dict[str, Any], most: int) -> dict[str, Any]:
+    """The plan of a model in at most `most` part types."""
     parts_raw = raw.get("parts")
     if not isinstance(parts_raw, list):
         raise ValueError('"parts" must be a list')
     length = raw.get("targetLength")
     if not isinstance(length, (int, float)) or isinstance(length, bool) or not 0.001 <= length <= 10000:
         raise ValueError('"targetLength" must be the longest side of the model in metres')
+    _check_kinds(len(parts_raw), most)  # first, because joining parts takes a new plan and makes other corrections useless
     parts = normalise_parts(parts_raw)
     counted = raw.get("visibleKinds")
     if not isinstance(counted, int) or isinstance(counted, bool) or counted < 1:
         raise ValueError('"visibleKinds" must be the number of different visible kinds you counted')
-    if len(parts) < counted:
-        raise ValueError(f"you counted {counted} visible kinds but listed only {len(parts)} part types; add the rest")
+    if len(parts) < min(counted, most):
+        raise ValueError(f"you counted {counted} visible kinds but listed only {len(parts)} part types of {most}; add the rest")
     check_parts(parts, float(length))
     out: dict[str, Any] = {"parts": parts, "targetLength": float(length), "notes": str(raw.get("notes") or "")}
     if raw.get("assetType") is not None:
@@ -886,24 +914,70 @@ ASSET_TYPE_CHOICE = (
 )
 
 
-def _check_split_with_type(raw: dict[str, Any]) -> dict[str, Any]:
+def _check_split_with_type(raw: dict[str, Any], most: int) -> dict[str, Any]:
     """The split of a new model whose caller gave no structural type: the planner has to choose one."""
-    out = check_split(raw)
+    out = check_split(raw, most)
     if "assetType" not in out:
         raise ValueError(f'"assetType" is required: choose one of {", ".join(ASSET_TYPES)}')
     return out
 
 
-def _check_missing(length: float, existing: list[dict[str, Any]]):
-    def check(raw: dict[str, Any]) -> dict[str, Any]:
+def _check_missing(length: float, existing: list[dict[str, Any]], room: int):
+    """The listed parts with what the second look adds to them, and the parts it found."""
+    def check(raw: dict[str, Any]) -> list[dict[str, Any]]:
         missing = raw.get("missing")
         if not isinstance(missing, list):
             raise ValueError('"missing" must be a list')
+        _check_room(len(missing), room)
         found = normalise_parts(missing)
-        check_parts([*existing, *found], length)
-        return {"missing": found}
+        parts = [*_with_details(existing, module_plan.added_details(raw, existing), raw.get("boxes", {})), *found]
+        check_parts(parts, length)
+        return parts
 
     return check
+
+
+def _check_room(count: int, room: int) -> None:
+    if count > room:
+        raise ValueError(f"{count} more part types, but there is room for {room}: put the others into the details of the parts they belong to")
+
+
+def _with_details(parts: list[dict[str, Any]], details: dict[str, list[str]], boxes: Any) -> list[dict[str, Any]]:
+    """The parts with what a second look adds to them. `boxes`: larger ones, for every copy of a part that outgrew its own."""
+    if not isinstance(boxes, dict):
+        raise ValueError('"boxes" must be an object')  # noqa: TRY004 - ask_json retries ValueError
+    copies = {place["id"]: part["id"] for part in parts for place in part["placements"]}
+    if strange := [key for key in boxes if not details.get(copies.get(key, ""))]:
+        raise ValueError(f'"boxes" may only name placements of parts that "details" adds something to, not {strange}')
+    out = []
+    for part in parts:
+        if not (added := details.get(part["id"])):
+            out.append(part)
+            continue
+        # A basic shape or the crop alone was enough for the part as it was, not for what is added.
+        grown = {**{key: value for key, value in part.items() if key != "primitive"}, "cropSufficient": False,
+                 "details": list(dict.fromkeys([*part["details"], *added]))}
+        given = [place["id"] for place in part["placements"] if place["id"] in boxes]
+        if given:
+            if left := [place["id"] for place in part["placements"] if place["id"] not in boxes]:
+                raise ValueError(f"every copy of '{part['id']}' needs its new box, also {left}")
+            if (joint := part.get("joint")) and joint["type"] != "slide" and joint.get("origin") is None:
+                # Without an origin it turns around the middle of its box, and that is still the middle of the old one.
+                grown["joint"] = {**joint, "origin": part["placements"][0]["centerYUp"]}
+            grown["placements"] = [_grown_copy(place, boxes[place["id"]], part["id"]) for place in part["placements"]]
+            grown.pop("cropBox", None)
+            if box := representative(grown).get("imageBox"):
+                grown["cropBox"] = box
+        out.append(grown)
+    return out
+
+
+def _grown_copy(place: dict[str, Any], box: Any, part: str) -> dict[str, Any]:
+    if not isinstance(box, dict) or not {"centerYUp", "sizeYUp"} <= box.keys() <= {"centerYUp", "sizeYUp", "imageBox"}:
+        raise ValueError(f"the new box of '{place['id']}' needs centerYUp and sizeYUp, and may have imageBox")
+    if place.get("imageBox") and not box.get("imageBox"):
+        raise ValueError(f"'{place['id']}' can be seen in the image, so its new box needs the imageBox around all of it")
+    return _placement({**{key: value for key, value in place.items() if key != "imageBox"}, **box}, part, 0)
 
 
 def _feedback(state: State) -> str:
@@ -927,7 +1001,13 @@ def _feedback(state: State) -> str:
 
 
 def _listing(parts: list[dict[str, Any]]) -> str:
-    return "\n".join(f"- {p['id']}: {p['label']} ({len(p['placements'])}x)" for p in parts)
+    return "\n".join(f"- {p['id']}: {p['label']} ({len(p['placements'])}x): {'; '.join(p['details'])}" for p in parts)
+
+
+def _grown_text(parts: list[dict[str, Any]]) -> str:
+    shown = ("centerYUp", "sizeYUp", "rotationYDeg", "rotationXDeg", "rotationZDeg", "mirrorX", "imageBox")
+    return GROWN + module_plan.compact(
+        {p["id"]: {pl["id"]: {key: pl[key] for key in shown if pl.get(key)} for pl in p["placements"]} for p in parts})
 
 
 def _drawing_inputs(part: dict[str, Any]) -> tuple:
@@ -1052,6 +1132,7 @@ MODULE_SECOND_LOOK_SCHEMA: dict[str, Any] = {
     "properties": {
         "details": {"type": "object"},
         "missing": {"type": "object"},
+        "boxes": {"type": "object"},
     },
     "additionalProperties": False,
 }
@@ -1061,6 +1142,8 @@ SECOND_LOOK_SCHEMA: dict[str, Any] = {
     "required": ["missing"],
     "properties": {
         "missing": {"type": "array", "items": PART_SCHEMA},
+        "details": {"type": "object", "additionalProperties": _TEXTS, "description": "id of a listed part: what to add to it"},
+        "boxes": {"type": "object", "description": "id of a placement: its new box"},
     },
     "additionalProperties": False,
 }
@@ -1135,7 +1218,7 @@ def _plan_scope(state):
     return f"round{int(state.get('planRound') or 0)}"
 
 
-def _module_split(state, files):
+def _module_split(state, files, most):
     from .camera_lines import camera_prior
 
     capacity = gates.context().parallel_capacity()
@@ -1156,10 +1239,11 @@ def _module_split(state, files):
         if raw.get("freeform") is True:
             return {"assetType": raw_asset_type} if raw_asset_type else {}
         if "parts" in raw and "modules" not in raw:  # Existing planner integrations.
-            return _only_fields("parts", check_split)(raw)
+            return _only_fields("parts", lambda given: check_split(given, most))(raw)
+        _check_kinds(module_plan.member_count(raw), most)  # not a matter of single rows, so never sent back as a repair of them
         try:
             expanded, design = module_plan.expand(raw)
-            validated = check_split(expanded)
+            validated = check_split(expanded, most)
         except ValueError as error:
             if repair := module_plan.repair_rows(raw, check, error):
                 raise repair from error
@@ -1180,31 +1264,32 @@ def _module_split(state, files):
         )
     return agent_step.ask_json(
         "split",
-        module_plan.lead_request(capacity, prior, outline) + extra_note + "\n" + _feedback(state),
+        module_plan.lead_request(capacity, most, prior, outline) + extra_note + "\n" + _feedback(state),
         files=files, check=check, cli=state.get("cli"),
         output_schema=MODULE_SPLIT_SCHEMA, reuse=_plan_scope(state),
     )
 
 
-def _second_look_modules(state, files, parts, length, design):
+def _second_look_modules(state, files, parts, length, design, room):
     def check(raw):
+        if isinstance(raw.get("missing"), dict):
+            _check_room(sum(len(rows) for rows in raw["missing"].values() if isinstance(rows, list)), room)
         additions, details = module_plan.detail_additions(raw, parts, design)
         extra = normalise_parts(additions)
-        check_parts([*parts, *extra], length)
-        return {"extra": extra, "details": details}
+        found = [*_with_details(parts, details, raw.get("boxes", {})), *extra]
+        check_parts(found, length)
+        return found
 
     listed = [{"id": p["id"], "module": p["assembly"], "form": p["description"], "details": p["details"],
                "copies": len(p["placements"]), "joint": p.get("joint")} for p in parts]
-    result = agent_step.ask_json(
+    return agent_step.ask_json(
         "split_second_look",
-        module_plan.CHECK + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
+        module_plan.CHECK.replace("{room}", str(room)) + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
         "[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],options?]. Y-up metres, +Z front. "
-        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}),
+        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}) + "\n" + _grown_text(parts),
         files=files, check=check, cli=state.get("cli"),
         output_schema=MODULE_SECOND_LOOK_SCHEMA,
     )
-    return [{**p, "details": list(dict.fromkeys([*p["details"], *result["details"].get(p["id"], [])]))}
-            for p in parts] + result["extra"]
 
 
 def split(state: State) -> dict[str, Any]:
@@ -1213,8 +1298,11 @@ def split(state: State) -> dict[str, Any]:
     if not concept:
         raise Problem(422, tr("拆件需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
     files = {"concept.png": Path(concept)}
+    most = const("model3d.part_kinds")  # once: what the planner is told and what its answer is held to are the same
     explicit_asset_type = _given_asset_type(state)
-    correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback")
+    # A person who raised the limit this plan had used up wants a finer one, not the same parts in better places.
+    raised = bool(state.get("partLimit") and most > state["partLimit"])
+    correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback") and not raised
                       and (state.get("blockout") or {}).get("issues")
                       and (state.get("blockout") or {}).get("passed") is False)
     plan = {}
@@ -1223,7 +1311,7 @@ def split(state: State) -> dict[str, Any]:
     elif (explicit_asset_type != "organic_character"
           and state.get("inputKind") == "concept" and not state.get("sheetPath")
           and getattr(ctx, "unattended", lambda: False)()):
-        plan = _module_split(state, files)
+        plan = _module_split(state, files, most)
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
         if not state.get("planRound"):
@@ -1245,10 +1333,11 @@ def split(state: State) -> dict[str, Any]:
                 "\nStructural assetType is cutout_foliage: preserve open double-sided alpha-masked leaf/frond "
                 "cards rather than enclosing foliage into solid boxes."
             )
+        checked = check_split if effective_for_prompt else _check_split_with_type
         plan = agent_step.ask_json(
             "split",
-            SPLIT_PROMPT.format(feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
-            files=files, check=_only_fields("parts", check_split if effective_for_prompt else _check_split_with_type), cli=state.get("cli"),
+            SPLIT_PROMPT.format(most=most, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
+            files=files, check=_only_fields("parts", lambda raw: checked(raw, most)), cli=state.get("cli"),
             output_schema=SPLIT_SCHEMA, reuse=_plan_scope(state),
         )
         if plan_asset_type and "assetType" not in plan:
@@ -1260,10 +1349,11 @@ def split(state: State) -> dict[str, Any]:
     else:
         raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
+    room = most - len(parts)
     old = state.get("components") or {}
-    # A proportional correction with exactly the same inventory already had this coverage check.
+    # A proportional correction with exactly the same inventory already had this coverage check, with the same room for more.
     same_inventory = (
-        (state.get("blockout") or {}).get("issues") and not state.get("planFeedback")
+        (state.get("blockout") or {}).get("issues") and not state.get("planFeedback") and not raised
         and set(state.get("order") or []) == {p["id"] for p in parts}
         and all(old.get(p["id"], {}).get("label") == p["label"]
                 and len(old[p["id"]]["placements"]) == len(p["placements"]) for p in parts)
@@ -1275,21 +1365,21 @@ def split(state: State) -> dict[str, Any]:
             coverage = module_plan.inventory_coverage(parts, image)
         audited = not module_plan.inventory_complete(coverage)
         if audited:
-            parts = _second_look_modules(state, files, parts, length, design)
+            parts = _second_look_modules(state, files, parts, length, design, room)
         design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
         design["conceptSha256"] = _file_sha(Path(concept))
         design = finish_layers.prepare(design)
         ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
     elif not same_inventory:
-        second = agent_step.ask_json(
+        listed = len(parts)
+        parts = agent_step.ask_json(
             "split_second_look", SECOND_LOOK_PROMPT.format(
-                listing=_listing(parts), length=length,
-            ), files=files, check=_only_fields("missing", _check_missing(length, parts), parts, length), cli=state.get("cli"),
+                listing=_listing(parts), length=length, room=_room(room), grown=_grown_text(parts),
+            ), files=files, check=_only_fields("missing", _check_missing(length, parts, room), parts, length), cli=state.get("cli"),
             output_schema=SECOND_LOOK_SCHEMA,
         )
-        if second["missing"]:
-            ctx.log(f"second look added {len(second['missing'])} missed part types")
-            parts = [*parts, *second["missing"]]
+        if len(parts) > listed:
+            ctx.log(f"second look added {len(parts) - listed} missed part types")
     for part in ([] if correcting else parts):
         for side in part["inferred"]:
             ctx.doubt({
@@ -1319,10 +1409,19 @@ def split(state: State) -> dict[str, Any]:
         "assetType": resolved_asset_type,
         "modulePlan": design,
         "layoutPrior": state.get("layoutPrior") if correcting else None,
+        "partLimit": state.get("partLimit") if correcting else most if len(parts) == most else None,
         "planNotes": plan["notes"], "planFeedback": None, "planRound": int(state.get("planRound") or 0) + 1,
         "redraw": list(invalidate), "sheets": {**removed, **invalidate}, "built": {**removed, **invalidate},
         "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
     }
+
+
+def limit_notice(state: State) -> str | None:
+    """Said with the list of parts and with the finished model when the plan uses every part type it may have."""
+    if not state.get("partLimit"):
+        return None
+    return tr("零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限",
+              n=state["partLimit"])
 
 
 def review_split(state: State) -> InterruptRequest:
@@ -1342,7 +1441,8 @@ def review_split(state: State) -> InterruptRequest:
     return {
         "kind": "gallery_review",
         "title": tr("请看一下拆件清单有没有漏"),
-        "summary": tr("共 {kinds} 种零件，{places} 处摆放", kinds=len(items), places=sum(i["meta"]["qty"] for i in items)),
+        "summary": "\n".join(filter(None, [
+            tr("共 {kinds} 种零件，{places} 个", kinds=len(items), places=sum(i["meta"]["qty"] for i in items)), limit_notice(state)])),
         "items": items, "assetId": None, "expiresAt": None,
         "options": [{"action": "approve", "label": tr("清单没问题"), "style": "primary"},
                     {"action": "replan", "label": tr("按意见重新拆件"), "style": "secondary", "requiresNote": True}],

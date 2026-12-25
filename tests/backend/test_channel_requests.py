@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision, mcp_workflows, media, studio_agent, vfx_model
+from core_daemon import ai, blueprint_vision, mcp_workflows, media, studio_agent
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.const import const
@@ -237,9 +237,8 @@ def test_a_single_question_of_a_workshop_is_one_the_provider_takes(store, provid
         return said(text)
 
     provider.answer = answer
-    config = channels.get_active_llm_config(store)
-    assert config["id"] == channel["id"]
-    assert vfx_model.request(config, "judge this", study_png=picture(), store=store) == {"ok": True}
+    answered = ai.ask(ai.Outside(store), "judge this", dict, files={"study.png": picture()}, seconds=5)
+    assert answered.value == {"ok": True} and answered.by.id == channel["id"]
 
 
 # --- a turn that does not end well ------------------------------------------------------------------------------------

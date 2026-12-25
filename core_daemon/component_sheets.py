@@ -28,6 +28,7 @@ import numpy as np
 from PIL import Image
 
 from . import fidelity
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .local_reconstruction import local_file
 from .reference_parts import _ReferenceFrame
@@ -46,7 +47,7 @@ SERVER_SOURCES = ("channel_redraw", "mcp_redraw")
 VALID_SHEET_SOURCES = (*SERVER_SOURCES, "agent_image")
 
 
-GUIDE = """Use the original whole concept or full reference sheet BEFORE making geometry.
+_GUIDE = """Use the original whole concept or full reference sheet BEFORE making geometry.
 Call model_3d(action='component_views', params={'ref_image_path':'...'}), or use
 ref_4view_path for a 2x2 sheet. For registered tasks use task_id instead of a path,
 and keep task_id in every revision. Inspect sourcePath and sourceViews. Identify
@@ -63,7 +64,8 @@ Image MCP extension in AI Channels.
 Use the last data.id as top-level job_id. Submit all units in params.components:
 [{"id":"core","label":"enclosure","description":"Identify the unit by location, shape and materials. Explain what belongs, which surfaces to complete and which neighbours to exclude.","details":["recessed vent openings","raised edge with inset fasteners"],"center_y_up":[0,0.4,0],"size_y_up":[1,0.8,2]}].
 Write specific descriptions and visible detail lists in the source language.
-Minimize independent sheets. Start with a few functional assemblies (often 2-4);
+Minimize independent sheets. {kinds}
+Start with a few functional assemblies (often 2-4);
 keep related surfaces, trim, fasteners and small moving pieces together. Give
 each visible feature a home in the assembly's details, including mounts and
 connections. Use one donor plus mirror_of for symmetric instances. Split further
@@ -155,6 +157,18 @@ If a model.clayRadialCounts view is uncertain, count the actual structural units
 in its clay render. Include radialReviews:{front:{count:12,observation:"specific
 evidence"}} on that component review. Never approve a mismatch.
 Inferred sheets are never held-out observations."""
+
+
+def kinds_rule():
+    """For whoever plans the units, before anything is drawn."""
+    return (f"Plan at most {const('model3d.part_kinds')} units that are not a mirror_of or instance_of another one. Placements and "
+            "copies are not counted. Only the user changes that number, in Settings > Limits.")
+
+
+def guide():
+    return _GUIDE.replace("{kinds}", kinds_rule())
+
+
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
 _QUEUE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="component-sheets")
 _MANIFEST_LOCK = Lock()
@@ -1413,6 +1427,19 @@ def _queue_done(future, folder, data):
         _interrupt(folder, data, tr("生成队列异常，{reason}", reason=error))
 
 
+def _independent(specs):
+    """The components that are drawn and built on their own, not copied from another one."""
+    return [s for s in specs if "mirror_of" not in s and "instance_of" not in s]
+
+
+def _check_kinds(specs, before):
+    """Every independent component costs a picture and a build. A set that has too many already can still be revised, not grow."""
+    count, most = len(_independent(specs)), const("model3d.part_kinds")
+    if count > max(most, len(_independent(before))):
+        raise Problem(422, tr("要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改",
+                              count=count, most=most))
+
+
 def _plan(parent, specs, inventory, reason):
     """Keep the declared scope independent of the current generation queue."""
     if reason is not None and (not isinstance(reason, str) or not reason.strip()):
@@ -1621,10 +1648,11 @@ def component_views(
             or "instance_of" in previous[alias_target]
         ):
             raise Problem(422, tr("镜像必须关联一个独立组件"))
+    _check_kinds(specs, parent["specs"] if parent else [])
     plan = _plan(parent, specs, inventory, replan_reason)
     plan["generationUsage"] = _inherited_usage(store, parent)
     plan["usageVersion"] = 1
-    independent = [s for s in specs if "mirror_of" not in s and "instance_of" not in s]
+    independent = _independent(specs)
     deferred = [s["id"] for s in independent if s["id"] not in keep and s["id"] not in changes]
     redraw = [
         s for s in independent

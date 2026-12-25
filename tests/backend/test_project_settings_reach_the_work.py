@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, planner, projects, studio_agent
+from core_daemon import agent_cli, projects, studio_agent
 from core_daemon.store import Store
-from core_daemon.vfx import design
+from core_daemon.vfx import design, schema
 
 BRIEF = "Low-poly harbour town, one unit is one metre"
 
@@ -61,7 +61,7 @@ def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: S
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     graph = json.loads((Path(__file__).parents[1] / "fixtures/vfx/shield.json").read_text(encoding="utf-8"))["graph"]
     phase = graph["design"]["phases"][0]["id"]
-    answer = {"title": "Spark", "category": planner.VFX_PRIMARY_CATEGORIES[0], "graph": graph,
+    answer = {"title": "Spark", "category": schema.CATEGORIES[0], "graph": graph,
               "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]}
 
     def data(project: str) -> dict:

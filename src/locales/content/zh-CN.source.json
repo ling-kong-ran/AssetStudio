@@ -1,4 +1,9 @@
 {
+  "3D 建模": {
+    "sources": [
+      "core_daemon/data/const.json groups.name"
+    ]
+  },
   "3D 建模的中间结果": {
     "sources": [
       "core_daemon/data/const.json limits.name"
@@ -140,6 +145,11 @@
     ]
   },
   "一个声音": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "一个模型的零件种类": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -715,6 +725,11 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
+  "每种零件都要单独画图、单独建模，种类越多，花的时间和额度越多。同一种零件放几个都只算一种。更细的部分会和所在的零件做成一体": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对。3D 模型的部件做得不合格时也这样退回": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -813,6 +828,11 @@
   "磁盘占用": {
     "sources": [
       "core_daemon/data/const.json groups.name"
+    ]
+  },
+  "种": {
+    "sources": [
+      "core_daemon/data/const.json limits.unit"
     ]
   },
   "程序会一直做到自己觉得完成；卡住或做不出来时，靠这个时间停下来，不再花额度": {

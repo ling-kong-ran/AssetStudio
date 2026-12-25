@@ -54,8 +54,6 @@ def test_the_demo_walk_is_shown_on_the_body_the_caller_names(tmp_path):
 
 
 def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
-    from core_daemon import planner
-
     store = Store(tmp_path)
     scene = {
         "frames": 180,
@@ -104,29 +102,29 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
         ], store=store)
     assert bad_dur.value.code == "SCENE_BAD_DURATION"
 
-    # Natural-language entry calls planner.plan_scene_edit; planner unavailable raises without fallback.
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    # A request in words needs a model; without one it is an error, nothing is guessed from the words.
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     with pytest.raises(Problem, match="需要已连接的模型"):
         scene_director.ai_edit_scene_frame(store, {**scene, "at": 36, "instruction": "make glow2 brighter"})
 
-    # Counterexample: with a fixed planner return, renaming a row or rewording the instruction gives the exact same patch result.
+    # Counterexample: with a fixed answer of the model, renaming a row or rewording the instruction gives the exact same patch result.
     fixed_patches = [{"targetId": "glow2", "field": "scale", "op": "set", "value": 1.5}]
-    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **kw: list(fixed_patches))
+    monkeypatch.setattr(scene_director, "plan_scene_edit", lambda *a, **kw: list(fixed_patches))
     out_a = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
     renamed_scene = {**scene, "items": [scene["items"][0], {**scene["items"][1], "name": "UnrelatedLabel"}]}
     out_b = scene_director.ai_edit_scene_frame(store, {**renamed_scene, "frame": 36, "instruction": "do not touch anything"})
     assert out_a["vfxPatches"] == out_b["vfxPatches"] == [{"id": "glow2", "scale": 1.5}]
 
-    # A different planner return changes the patch result.
+    # A different answer changes the patch result.
     monkeypatch.setattr(
-        planner,
+        scene_director,
         "plan_scene_edit",
         lambda *a, **kw: [{"targetId": "glow1", "field": "intensity", "op": "set", "value": 0.4}],
     )
     out_c = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
     assert out_c["vfxPatches"] == [{"id": "glow1", "intensity": 0.4}]
 
-    # MCP direct structured apply_patches action works without invoking the planner.
+    # MCP direct structured apply_patches action works without asking a model.
     server = create_compact_mcp(store)
     mcp_res = mcp(server, "scene", "apply_patches", frame=36, params={
         **scene,
