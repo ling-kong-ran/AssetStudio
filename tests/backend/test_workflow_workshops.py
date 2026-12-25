@@ -29,7 +29,7 @@ from core_daemon.workflow import api as workflow_api, registry, website_steps, w
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
-from scene_fixtures import actor, scene as whole_scene
+from scene_fixtures import FIGURE, actor, effect, scene as whole_scene
 from workflow_fixture import WORKFLOW as DEMO, counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 registry.load_builtin()
@@ -336,6 +336,38 @@ def test_the_scene_is_compared_with_how_it_was(rt, agent, monkeypatch) -> None:
     assert len(agent.calls) == 2
     assert "- c2: " in agent.calls[1]["instruction"] and "- c1: " not in agent.calls[1]["instruction"]
     assert done["passed"] is True and set(reads) == {"scene"} and len(done["notices"]) == 2
+
+
+@pytest.mark.parametrize("what", ["actor", "sound", "effect"])
+def test_what_cannot_be_read_just_now_is_no_fault_of_the_scene(rt, agent, monkeypatch, what) -> None:
+    away = []
+    place, name = {"actor": (type(rt.store), "read_asset_bytes"), "sound": (sounds, "path"), "effect": (scenes, "bake_item")}[what]
+    real = getattr(place, name)
+
+    def read(*given, **options):
+        if away:
+            raise Problem(503, "云端暂时连不上", code="ONLINE_REQUIRED")
+        return real(*given, **options)
+
+    monkeypatch.setattr(place, name, read)
+    clip = {"id": "c", "name": "bell", "url": "/bell.wav", "startFrame": 0, "durationSec": 1, "volume": 1, "muted": False, "category": "sfx"}
+    scene = whole_scene(**{
+        "actor": lambda: {"actors": [actor("hero", rt.store.import_path(FIGURE)["id"])]},
+        "sound": lambda: {"audioClips": [{**clip, "audioId": _sound(rt.store, "bell")}]},
+        "effect": lambda: {"items": [effect("spark")]}}[what]())
+    monkeypatch.setattr(workshop_steps, "read_workspace", lambda _ctx, _place: {"scene": scene})
+
+    def stages(store, _kw):
+        turn_work.note(store, "workspace", "scene")
+        away.append(True)
+        return "放好了"
+
+    agent.sessions = [stages]
+    run = rt.start("scene.make", {"prompt": "x"})
+    assert "云端暂时连不上" in finish(rt, run["run_id"], "failed")["error"]
+    away.clear()
+    rt.recover(run["run_id"])
+    assert _digest(finish(rt, run["run_id"]))["passed"] is True and len(agent.calls) == 1
 
 
 def test_the_open_scene_is_read_through_the_window(rt) -> None:
