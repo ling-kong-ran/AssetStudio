@@ -40,6 +40,7 @@ from PIL import Image
 from core_daemon import agent_cli, editors, headless, run_program, turn_work
 from core_daemon.ai import channels
 from core_daemon.motion_design import look as motion_look
+from core_daemon.sound_design import library as sounds
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas
 from core_daemon.workflow import gates, procs
@@ -88,6 +89,7 @@ class Visit:
     place: Place
     run_id: str
     verdict: str | None = None
+    thread: int = field(default_factory=threading.get_ident)
 
 
 class Trap:
@@ -539,10 +541,10 @@ class Flow:
 _NOISE = (
     (re.compile(r"\b[a-z0-9_]+-\d{10}-[0-9a-f]{6}\b"), "<run>"),
     (re.compile(r"\b(turn|task|model|vfx|scene|ui)_[0-9a-f]{8,}(_\d+)?\b"), r"<\1>"),
-    (re.compile(r"\b[0-9a-f]{32}\b"), "<id>"),
+    (re.compile(r"\b(?:[0-9a-f]{32}|[0-9a-f]{24}|[0-9a-f]{16})\b"), "<id>"),
     (re.compile(r"\bglb-[0-9a-f]{64}\b"), "<asset>"),  # the name of a file is its content, where the library lies among it
     (re.compile(r"_\d{8}_\d{6}_[0-9a-f]{6}\b"), "_<time>"),
-    (re.compile(r"\b[0-9a-f]{24}\b|(?<=-)[0-9a-f]{6}(?=/)"), "<id>"),
+    (re.compile(r"(?<=-)[0-9a-f]{6}(?=/)"), "<id>"),
     (re.compile(r"(?<=[/\\])\d+\b"), "#"),
 )
 _TIMES = {"at", "seconds", "createdAt", "updatedAt", "created_at", "updated_at", "elapsed", "durationMs", "timeMet", "met", "group", "folder", "cached"}
@@ -647,6 +649,10 @@ class Run:
         return Counter((*parts[event["run_id"]], event["node_id"]) for event in self.runtime.records.events(self.id, 0, 1_000_000)
                        if event["kind"] == "node_done")
 
+    def library(self) -> dict[str, int]:
+        """How much the person has now."""
+        return {"assets": len(self.world.store.list_assets()), "sounds": sounds.count(self.world.store)}
+
     def ended_well(self) -> None:
         row = self.row()
         assert row["status"] == "completed", f"{self.flow.name}: {row['status']} at {row['current_node']}: {row['error']}"
@@ -668,6 +674,7 @@ class Reference:
     places: list[Place]  # where its steps ask the outside, or begin when they ask nobody
     results: dict[tuple[str, str, str], Any]
     done: Counter[tuple[str, str, str]]
+    library: dict[str, int]
     met: set[str]  # the graphs whose parts were at work side by side
 
     @property
@@ -686,7 +693,7 @@ class Reference:
                 places = list(dict.fromkeys(asked.place for asked in world.trap.known))
                 asks = {(place.graph, place.node) for place in places if place.what != BEGIN}
                 return cls([place for place in places if place.what != BEGIN or (place.graph, place.node) not in asks],
-                           run.steps(), run.done(), world.trap.met)
+                           run.steps(), run.done(), run.library(), world.trap.met)
             finally:
                 run.close()
 
@@ -718,7 +725,6 @@ class Walk:
         self.steps = {(place.graph, place.node) for place in places}
         self.passed: set[Place] = set()
         self.redone: set[tuple[str, str]] = set()
-        self.failing: tuple[str, str] | None = None  # the step that breaks now: what it asks for beside that is answered
         self.broken: Broken = {}
         self.results: dict[tuple[str, str, str], Any] = {}  # what the steps came to after all of it
 
@@ -752,7 +758,7 @@ class Walk:
         return again
 
     def go(self) -> None:
-        self.trap.holds = lambda place: place in self.places and place not in self.passed and (place.graph, place.node) != self.failing
+        self.trap.holds = lambda place: place in self.places and place not in self.passed
         self.run.world.tools_run = True
         while visit := self.next():
             visit = self.redo(visit)
@@ -889,7 +895,6 @@ class Walk:
         """Every try ends like this, until the run has given up."""
         run, place = self.run, visit.place
         before = self.trap.times(visit.run_id, place)
-        self.failing = (place.graph, place.node)
         self.trap.verdicts[visit.run_id, place] = verdict
         self.trap.answer(visit, verdict)
 
@@ -900,12 +905,16 @@ class Walk:
             if status == "waiting_human" and self.asked(visit.run_id):
                 return "asked"
             with self.trap.changed:
-                return "went on" if any(v.run_id == visit.run_id and v.verdict is None and self.trap.holds(v.place) for v in self.trap.waiting) else None
+                others = [other for other in self.trap.waiting if other.run_id == visit.run_id and other.verdict is None and self.trap.holds(other.place)]
+            for other in others:
+                if other.place.node != place.node or other.thread == visit.thread:
+                    return "went on"
+                self.trap.answer(other, "pass")  # what the step asks for beside this
+            return None
 
         became = until(settled, 90, f"{place}: nothing comes of it")
         tries = self.trap.times(visit.run_id, place) - before + 1
         del self.trap.verdicts[visit.run_id, place]
-        self.failing = None
         error = run.row(visit.run_id)["error"] or ""
         if became == "asked":
             error = json.dumps([asked["payload"] for asked in self.asked(visit.run_id)], ensure_ascii=False)
@@ -969,16 +978,16 @@ def _life(flow_name: str, folder: Path, replays: Path, places: list[Place], pass
                 threading.Event().wait()
             time.sleep(0.03)
         run.ended_well()
-        result = run.steps(), run.done()
+        result = run.steps(), run.done(), run.library()
         run.close()
         link.send(("ended", result, []))
     except BaseException:
         link.send(("broke", traceback.format_exc(), []))
 
 
-def killed_everywhere(flow: Flow, places: list[Place], folder: Path, replays: Path) -> tuple[Any, Counter, Broken]:
-    """The app is killed at each of the places and started again. What the run came to, how often each step was saved, and what
-    was wrong."""
+def killed_everywhere(flow: Flow, places: list[Place], folder: Path, replays: Path) -> tuple[Any, Counter, dict[str, int], Broken]:
+    """The app is killed at each of the places and started again. What the run came to, how often each step was saved, how much
+    is in the library, and what was wrong."""
     passed: list[Place] = []
     broken: Broken = {}
     run_id, left = None, []

@@ -139,6 +139,7 @@ def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name,
         finally:
             run.close()
     walk.compare(reference)
+    assert walk.redone == walk.steps
     assert {step: wrong for step, wrong in walk.broken.items() if step not in expected} == {}
     assert not expected.keys() - walk.broken.keys(), "these keep their promise now: take them out of the lists above"
 
@@ -146,7 +147,8 @@ def test_a_step_that_is_stopped_breaks_or_is_done_again_goes_on_from_there(name,
 @pytest.mark.parametrize("name", _params(FLOWS))
 def test_a_run_goes_on_after_the_app_was_killed_at_any_step(name, shared, tmp_path):
     flow, reference = FLOWS[name], _reference(name, shared, tmp_path)
-    results, done, broken = killed_everywhere(flow, _new_places(name, shared, tmp_path), tmp_path / "library", shared / "blender")
+    results, done, library, broken = killed_everywhere(flow, _new_places(name, shared, tmp_path), tmp_path / "library", shared / "blender")
     assert broken == {}
     assert done == reference.done, "a step that was done is not done again"
+    assert library == reference.library, "what a run makes is there once"
     assert not differences(reference.results, results)
