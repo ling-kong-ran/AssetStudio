@@ -86,7 +86,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, blender, media, vfx_model
+    from . import agent_cli, ai, blender, media
     from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
@@ -99,12 +99,13 @@ def environment(store) -> dict[str, dict[str, Any]]:
         checks["agentCli"] = {"ok": False, "detail": str(exc)}
     in_the_way = website_steps.hindrance(store)
     checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
-    try:
-        model = vfx_model.active(store)
-        checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
+    answering = ai.who(ai.here(store))
+    if answering.answers and answering.answers.kind == "channel":
+        checks["dialogueModel"] = {"ok": True, "detail": answering.answers.model}
+    else:
+        why = answering.missing.get("answers")
+        checks["dialogueModel"] = {"ok": False, "detail": str(why) if why and why.code not in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED")
                                    else "No dialogue model is set up in AssetStudio's AI settings."}
-    except Problem as exc:
-        checks["dialogueModel"] = {"ok": False, "detail": str(exc)}
     try:
         backend, drawer = resolve_image_backend(store), media.image_route(store)
         checks["imageChannel"] = {"ok": drawer != "default", "detail": backend["model"] if backend

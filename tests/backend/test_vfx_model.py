@@ -9,7 +9,7 @@ from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import concept_guide, model_critic, planner, vfx_model
+from core_daemon import ai, concept_guide, model_critic, planner
 from core_daemon.ai import channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -45,41 +45,46 @@ def provider(monkeypatch):
     return lambda status, body: answer.update(status=status, body=body)
 
 
-def ask(protocol):
-    return vfx_model.request({**CHANNEL, "protocol": protocol}, "x", timeout=5)
+def set_up(store, protocol="openai"):
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol=protocol, base_url=CHANNEL["baseUrl"], model="talker", api_key=KEY,
+                                   enabled=True, set_active=True)
+    return store
 
 
 @pytest.mark.parametrize("protocol", DONE)
-def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, protocol):
+def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, protocol, tmp_path):
+    store = set_up(Store(tmp_path / "library"), protocol)
+
+    def ask():
+        return ai.ask(ai.Outside(store), "x", dict, seconds=5).value
+
     provider(200, DONE[protocol])
-    assert ask(protocol) == {"a": 1}
+    assert ask() == {"a": 1}
     provider(400, REFUSED)
     with pytest.raises(Problem) as refused:
-        ask(protocol)
+        ask()
     assert "400" in str(refused.value) and "does not support image input" in str(refused.value)
     assert refused.value.status == 503 and KEY not in str(refused.value)
     provider(200, EMPTY[protocol])
-    with pytest.raises((Problem, planner.PlannerValidationError), match="not something I can help with|refusal|PROHIBITED_CONTENT"):
-        ask(protocol)
+    with pytest.raises(Problem, match="not something I can help with|refusal|PROHIBITED_CONTENT"):
+        ask()
     provider(0, httpx.ConnectError("Name or service not known"))
     with pytest.raises(Problem, match="Name or service not known"):
-        ask(protocol)
+        ask()
 
 
 def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, monkeypatch, tmp_path):  # noqa: F811
-    monkeypatch.setattr(vfx_model, "active", lambda store: {**CHANNEL, "protocol": "openai"})
+    store = set_up(Store(tmp_path / "library"))
     provider(400, REFUSED)
-    review = model_critic.review(None, *critic_model)
+    review = model_critic.review(store, *critic_model)
     assert review["available"] is False and "does not support image input" in review["reason"]
-    found, vision = concept_guide._vision_check(Store(tmp_path / "library"), Image.new("RGB", (64, 64), "white"))
+    found, vision = concept_guide._vision_check(store, Image.new("RGB", (64, 64), "white"))
     assert found == [] and vision["reason"] == "request_failed" and "does not support image input" in vision["error"]
 
 
 def test_an_edit_of_a_scene_nobody_can_read_is_an_error_of_the_edit(provider, tmp_path):
     """The model has had its corrections. The window gets 422 and an agent SCENE_EDIT_PLAN, with what the model said."""
-    store = Store(tmp_path / "library")
-    channels.configure_ai_provider(store, "own", capability="dialogue", protocol="openai", base_url=CHANNEL["baseUrl"], model="talker", api_key=KEY,
-                                   enabled=True, set_active=True)
+    store = set_up(Store(tmp_path / "library"))
     provider(200, {"choices": [{"finish_reason": "stop", "message": {"content": "I would rather not."}}]})
     with pytest.raises(planner.PlannerValidationError, match="I would rather not."):
         planner.plan_scene_edit("softer", {"actors": []}, 0, store=store)

@@ -20,21 +20,17 @@ PNG = b"\x89PNG\r\n\x1a\npixels"
 
 
 @pytest.mark.parametrize("protocol", ["openai", "ollama", "anthropic", "gemini"])
-def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
-    from core_daemon import vfx_model
+def test_configured_model_receives_inline_contact_sheet(monkeypatch, tmp_path, protocol):
+    from core_daemon import ai
+    from core_daemon.ai import channels
 
-    cfg = dict(
-        id="own",
-        name="Own",
-        protocol=protocol,
-        model="vision",
-        apiKey="example-key",
-        baseUrl="https://example.invalid",
-    )
+    store = Store(tmp_path / "library")
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol=protocol, base_url="https://example.invalid", model="vision",
+                                   api_key="example-key", enabled=True, set_active=True)
 
     def answer(request):
         body = json.loads(request.content)
-        assert request.extensions["timeout"]["read"] == 15 and cfg["apiKey"] not in str(request.url)
+        assert request.extensions["timeout"]["read"] == 15 and "example-key" not in str(request.url)
         assert base64.b64encode(PNG).decode() in json.dumps(body) and "tools" not in body
         reply = '{"ok":true}'
         if protocol == "anthropic":
@@ -44,9 +40,7 @@ def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": reply}}]})
 
     in_place_of_the_network(monkeypatch, answer)
-    assert vfx_model.request(cfg, "study", timeout=15, study_png=PNG) == {
-        "ok": True
-    }
+    assert ai.ask(ai.Outside(store), "study", dict, files={"study.png": PNG}, seconds=15).value == {"ok": True}
 
 
 def test_native_api_packs_a_placed_design(tmp_path, served_cloud):  # noqa: F811

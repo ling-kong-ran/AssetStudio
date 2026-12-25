@@ -458,14 +458,17 @@ def test_status_finds_a_run_by_id_alone_and_cancel_stops_it(entry) -> None:
 
 
 def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import blender, vfx_model
+    from core_daemon import blender
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "data")
     installed(monkeypatch)
     with pytest.raises(Problem) as nobody:
         programs.resolve_cli(store)
     no_program = {"ok": False, "detail": str(nobody.value)}
-    monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "m-1"})
+    assert mcp_workflows.environment(store)["dialogueModel"] == {"ok": False, "detail": "No dialogue model is set up in AssetStudio's AI settings."}
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol="openai", base_url="https://own.example.invalid/v1", model="m-1",
+                                   api_key="sk-local-channel-test", enabled=True, set_active=True)
     monkeypatch.setattr(blender, "executable", lambda _store=None: tmp_path / "blender")
     checks = mcp_workflows.environment(store)
     assert checks["agentCli"] == no_program
