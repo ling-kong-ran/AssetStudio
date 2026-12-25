@@ -524,13 +524,23 @@ def project(
         i, cid = entry
         ctx.check_cancelled()
         row = atlas["prototypes"][cid]
-        source = module_lods.detail_shells(master["recipes"][cid])
         rec = game["recipes"][cid]
-        target = module_lods.detail_shells(rec)
-        data = _projection(ctx, source, target, rec, row, out / f"part_{i}", _mips(levels, rec, row, reduced))
-        data["hashes"] = {k: file_digest(Path(v)) for k, v in data["maps"].items()}
-        data["texturePlan"] = row.get("plan")
-        data["atlasSha256"] = row["sha256"]
+
+        def bake():
+            source = module_lods.detail_shells(master["recipes"][cid])
+            target = module_lods.detail_shells(rec)
+            data = _projection(ctx, source, target, rec, row, out / f"part_{i}", _mips(levels, rec, row, reduced))
+            data["hashes"] = {k: file_digest(Path(v)) for k, v in data["maps"].items()}
+            data["texturePlan"] = row.get("plan")
+            data["atlasSha256"] = row["sha256"]
+            return data
+
+        # A try that fails or is stopped at a later part does not bake this one again.
+        done = "bake:" + cache.key("part", [cid, master["recipes"][cid], rec, *(row.get(k) for k in ("sha256", "side", "plan", "coverage"))])
+        data = ctx.kept(done, bake)
+        if not _reusable_bake_record(data, row):  # a rework has removed its files since
+            data = bake()
+            ctx.records.once_done(ctx.run_id, done, data)
         return cid, data
 
     computed = _run_projections(pending_entries, atlas["prototypes"], one, ctx.check_cancelled) if pending_entries else {}

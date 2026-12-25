@@ -61,6 +61,8 @@ class InterruptRequest(TypedDict, total=False):
     kind: InterruptKind
     title: str
     summary: str
+    # Filled in by the base when the question is still open after an answer: why that one could not be used.
+    problem: str
     items: list[InterruptItem]
     assetId: str | None
     options: list[InterruptOption]
@@ -114,8 +116,6 @@ class ChildSpec(TypedDict, total=False):
     title: str
     input: dict[str, Any]
     required: bool
-    abandonable: bool  # with `required`: a person who gives this child up settles it, and the parent goes on without it
-    existingRunId: str
 
 
 class ChildResult(TypedDict, total=False):
@@ -179,6 +179,9 @@ JudgeFn = Callable[[State], ResumeDecision]
 ApplyFn = Callable[[State, ResumeDecision], Mapping[str, Any] | None]
 # Picks the next node after the confirmation; returning None means the default next node.
 RouteFn = Callable[[State], str | None]
+# What a person says when the run goes back to a step: (the state in front of the step, the newest state, the step,
+# {"note", "items": [{"key", "note"}]}) -> what is put into the state for it. Refuses with a 422 what the step cannot read.
+ReopenFn = Callable[[State, State, str, Mapping[str, Any]], Mapping[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -208,8 +211,8 @@ class NodeSpec:
     skills: tuple[str, ...] = ()
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
     hidden: bool = False
-    # Pure validation against the state, before the first answer becomes irrevocable (in-app and webhook). Whatever
-    # `apply` would refuse has to be refused here: once an answer is recorded, continuing only repeats it.
+    # Pure validation against the state, before a person's answer is taken: what it refuses is said in reply to the answer
+    # itself. A person's answer that only `apply` refuses, with a 422, is asked for again.
     validate_decision: Callable[[ResumeDecision, State], None] | None = None
     # An evaluated node can expose its decision and evidence for each revision in the shared gallery.
     evaluation: Callable[[State], dict[str, Any] | None] | None = None
@@ -235,8 +238,10 @@ class GraphSpec:
     enters: tuple[str, ...] = ()
     # What a child run hands to its parent when it completes.
     output: Callable[[State], dict[str, Any]] | None = None
-    # Main-graph checkpoint that launches this stage's children.
+    # The step of the graph above that waits for the runs of this one.
     parent_node: str | None = None
+    # Takes what is said when the run goes back to one of the steps. Without it only the step can be named.
+    reopen: ReopenFn | None = None
 
 
 @dataclass(frozen=True)
@@ -260,6 +265,9 @@ class WorkflowDefinition:
     # Put under the input of a new request before `prepare`. The stored input of a run has them already, so a run that is
     # started again does not get them a second time.
     defaults: Mapping[str, Any] = field(default_factory=dict)
+    # Called for every run of a tree that is about to be deleted, before anything of it is gone. An error keeps all of
+    # it, and the next try calls this again.
+    on_delete: Callable[[Any, dict[str, Any]], None] | None = None
     # Short facts about a finished or stopped run for lists: {"assetId", "summary", "passed"}.
     digest: Callable[[State], dict[str, Any]] | None = None
     main: str = "main"

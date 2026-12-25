@@ -738,7 +738,6 @@
   "从内容浏览器添加模型、动作、特效或音效": "Dodaj modele, ruchy, VFX lub SFX z przeglądarki zawartości",
   "从内容浏览器添加角色，或从动作工坊拖入动作": "Dodaj postać z przeglądarki zawartości lub przeciągnij ruch ze studia ruchu",
   "从动作工坊选择动作，自动重定向到当前角色": "Wybierz ruch ze studia ruchu. Zostanie automatycznie poddany retargetingowi na bieżącą postać",
-  "从动作库选择或用文字编排。": "Wybierz z biblioteki ruchów lub opisz słowami.",
   "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产": "Utwórz równolegle moduły high-poly z obrazu odniesienia, a po kontroli montażu wygeneruj zasoby do gry",
   "从场景移除模型": "Usuń model ze sceny",
   "从头跑到交付。AI 自己审核、自己返工，没把握的地方最后列给你": "Od początku do dostawy. AI sama sprawdza i poprawia, a na końcu pokazuje listę niepewnych miejsc",
@@ -796,7 +795,6 @@
     "other": "Saldo: {n} kredytu"
   },
   "你": "Ty",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Cześć! Jestem globalnym asystentem AI AssetStudio: modelowanie 3D, animacje i retargeting, VFX, synteza SFX, wektory UI oraz reżyseria scen.\n\nPołączony z lokalnym CLI agenta przez MCP; możesz też dodać własny klucz API w Kanałach AI.",
   "使用 {n} 次": {
     "one": "Użyto {n} raz",
     "few": "Użyto {n} razy",
@@ -2394,7 +2392,6 @@
   "文件有外部引用，请检查资源是否齐全。": "Plik zawiera odwołania zewnętrzne. Sprawdź, czy wszystkie zasoby są obecne.",
   "文件路径": "Ścieżki plików",
   "文字内容": "Tekst",
-  "文字编排": "Choreografia z tekstu",
   "文本": "Tekst",
   "斜视": "Ukośny",
   "斜视 {score}": "Ukośny {score}",
@@ -4497,7 +4494,6 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "Zwolniono {size}. Nie wyczyszczono ({n}): {details}",
   "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Przed kompilacją zainstaluj narzędzia: w systemie Windows narzędzia C++ z Visual Studio, na Macu Xcode, w Linuksie oficjalny zestaw narzędzi clang dla Unreala. Na razie wtyczka była testowana tylko w systemie Windows.",
   "内置动作": "Wbudowane ruchy",
-  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Biblioteka ruchów jest pusta. Opisz ruch słowami albo dodaj jeden z wbudowanych.",
   "当前离线，只能使用已下载到本机的素材。": "Offline: można używać tylko zasobów pobranych już na ten komputer.",
   "绑定邮箱后可以自助重置密码。": "Po potwierdzeniu adresu e-mail możesz samodzielnie zresetować hasło.",
   "缺少的组件": "Brakujące składniki",
@@ -4522,6 +4518,9 @@
   "打开 {name}": "Otwórz {name}",
   "正在开始…": "Rozpoczynanie…",
   "请先安装或配置本地 Agent 命令行。": "Najpierw zainstaluj lub skonfiguruj lokalnego Agenta CLI.",
+  "从动作库选择，或用文字描述来生成。": "Wybierz z biblioteki ruchów lub opisz słowami, aby wygenerować.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Cześć! Jestem globalnym asystentem AI AssetStudio: modelowanie 3D, animacje i retargeting, VFX, synteza SFX, wektory UI oraz reżyseria scen.\n\nPołączony z lokalnym CLI agenta przez MCP; możesz też dodać własny klucz API w Kanałach AI.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Biblioteka ruchów jest pusta. Opisz ruch słowami, aby go wygenerować, albo dodaj jeden z wbudowanych.",
   "云端动作": "Ruchy z chmury",
   "云端动作没有读出来：{reason}": "Nie udało się wczytać ruchów z chmury: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "Wykonano w innej wersji przepływu pracy, a dane wejściowe nie pasują do tej wersji: nie można ani wznowić, ani zacząć od nowa. Rozpocznij nowe uruchomienie z pola wprowadzania",
@@ -5432,5 +5431,9 @@
   "跳过": "Pomiń",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Zawiera wtyczkę C++ AssetStudioVfx, skompilowaną już dla Unreal Engine {version} w systemie Windows: tam wystarczy otworzyć projekt. Na Macu, w Linuksie lub z inną wersją silnika pozwól edytorowi skompilować ją przy pierwszym otwarciu projektu. Spakowanie gry jako samodzielnego programu także wymaga kompilacji.",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "Zawiera wtyczkę C++ AssetStudioVfx: pozwól edytorowi skompilować ją przy pierwszym otwarciu projektu.",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "Przytrzymaj {key}, aby przeciągnąć do innego panelu, {esc} anuluje"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "Przytrzymaj {key}, aby przeciągnąć do innego panelu, {esc} anuluje",
+  "{n} 段声音": "Dźwięki: {n}",
+  "{n} 段视频": "Filmy: {n}",
+  "{n} 个文件": "Pliki: {n}",
+  "这个文件读不出来": "Nie udało się odczytać tego pliku."
 }

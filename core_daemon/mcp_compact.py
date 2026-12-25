@@ -6488,7 +6488,7 @@ def create_compact_mcp(
             if action == "check_shots":
                 from .scene_design import bounds as scene_bounds, camera as scene_camera
                 _check_params(p, "scene")
-                given = scenes.get_scene(store, scene_id)["scene"] if scene_id else p.get("scene")
+                given = scenes.get_scene(store, scene_id, reveal=True)["scene"] if scene_id else p.get("scene")  # the answer is sizes and views
                 scenes.check_scene(given)
                 track = await asyncio.to_thread(scene_camera.bake, store, given)
                 boxes = await asyncio.to_thread(scene_bounds.Cast(store, given).boxes, frame or 0)

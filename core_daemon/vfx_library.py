@@ -144,6 +144,12 @@ def preview_design(preset_id: str) -> dict[str, Any]:
     return {"preset": row, "graph": graph, "previewOnly": True}
 
 
+def paid_origin(asset_id: str) -> str | None:
+    """`asset_id` when it is a paid preset this account may use now, None for a free one: what is made from that is the
+    user's own. Raises what a use of the preset would raise."""
+    return asset_id if preset_store.is_paid_tier(library.check(asset_id)["tier"]) else None
+
+
 PRESET_FIELDS = ("name", "color", "category", "tags", "description")
 
 

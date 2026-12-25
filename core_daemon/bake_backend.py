@@ -5,9 +5,11 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
-import subprocess
 import threading
 import time
+from pathlib import Path
+
+from . import run_program
 
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -77,18 +79,12 @@ def nvidia_free_bytes():
     now = time.monotonic()
     if _probe is None or now - _probe[0] > 1.0:
         try:
-            result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                timeout=2,
-                check=True,
-            )
+            code, said, _, timed_out = run_program.run(
+                ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], cwd=Path.cwd(), timeout=2)
             # Taking the minimum is conservative when CUDA_VISIBLE_DEVICES
             # restricts the device list or changes its enumeration order.
-            free = min(int(x) for x in result.stdout.splitlines()) * 1024**2
-        except (OSError, ValueError, subprocess.SubprocessError):
+            free = 0 if code or timed_out else min(int(x) for x in said.splitlines()) * 1024**2
+        except (OSError, ValueError):
             free = 0
         _probe = (now, free)
     return _probe[1]
@@ -133,21 +129,9 @@ def _attempt(check, compute):
         check()
     try:
         check()
-        cancelled = False
-
-        def interruptible():
-            nonlocal cancelled
-            try:
-                check()
-            except BaseException:
-                cancelled = True
-                raise
-
         try:
-            return compute(interruptible)
-        except Exception as exc:
-            if cancelled:
-                raise
+            return compute()
+        except Exception as exc:  # a stop is none
             logger.warning("CUDA ray queries failed. Retrying on CPU.", exc_info=True)
             return None, type(exc).__name__
     finally:
@@ -158,7 +142,7 @@ def layer_fields(triangles, points, normals, indices, scale, samples, check):
     if requested(512 if len(indices) >= 32768 else 0) != "cuda":
         return None
 
-    def run(interruptible):
+    def run():
         device = _get_device()
         if device is None:
             return None, "unavailable"
@@ -172,7 +156,7 @@ def layer_fields(triangles, points, normals, indices, scale, samples, check):
 
         with wp.ScopedDevice(device):
             result = warp_projection.layer_fields(
-                triangles, points, normals, indices, scale, samples, interruptible, device
+                triangles, points, normals, indices, scale, samples, check, device
             )
             return result, None
 
@@ -187,7 +171,7 @@ def sample(cpu, high, low, uv, side, samples, check, correspondence, source_uv):
         reason = "multiple shell sources"
     elif requested(side) == "cuda":
         result, reason = _attempt(
-            check, lambda stop: _cuda(high, low, uv, side, samples, stop, correspondence, source_uv)
+            check, lambda: _cuda(high, low, uv, side, samples, check, correspondence, source_uv)
         )
         if result is not None:
             return result

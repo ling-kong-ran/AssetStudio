@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 import sys
 import threading
@@ -14,7 +15,7 @@ import pytest
 import workflow_fixture as fx
 from glb_fixture import sample_glb
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
-from core_daemon import live_turns, production, reference_jobs, run_program, scene_compose, scenes, shared_files
+from core_daemon import bake_backend, engine_place, live_turns, production, reference_jobs, run_program, scene_compose, scenes, shared_files
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import procs
 from core_daemon.workflow.model3d import delivery_checks, game_surface
@@ -76,6 +77,46 @@ def test_a_stop_noticed_while_reading_the_output_ends_the_program(tmp_path):
 
     with pytest.raises(Cancelled, match="going on elsewhere"):
         _python("print('up', flush=True)\nimport time\ntime.sleep(3)", tmp_path, on_stdout_line=noticed)
+
+
+def test_a_program_that_leaves_another_one_behind_is_done_when_it_ends_itself(tmp_path):
+    """Like an editor on Windows and its crash reporter, which holds what the editor wrote into."""
+    behind = f"import subprocess, sys\nsubprocess.Popen([{sys.executable!r}, '-c', 'import time; time.sleep(8)'])\n"
+    source = behind + "sys.stderr.write('a warning\\n')\nsys.stderr.flush()\nsys.stdout.write('the end')\nsys.stdout.flush()\nsys.exit(3)"
+    assert _python(source, tmp_path, output_to_file=True) == (3, b"a warning\nthe end", b"", False)
+    assert _python("print('x' * 100, end='y')", tmp_path, output_to_file=True, max_output_bytes=3)[1] == b"xxy"
+    with pytest.raises(ValueError):
+        _python("pass", tmp_path, output_to_file=True, on_stdout_line=print)
+
+
+def test_a_game_editor_ends_with_its_run_and_says_why_it_failed(stop, tmp_path):
+    def editor(source, timeout=30):
+        return engine_place.run([sys.executable, "-c", source], env={**os.environ, "SEEN": "in the project"}, timeout=timeout)
+
+    assert editor("import os; print(os.environ['SEEN'])").strip() == "in the project"
+    for status, said, source, timeout in ((502, "no such scene", "import sys; sys.exit('no such scene')", 30),
+                                          (504, "1", "import time; time.sleep(60)", 1)):
+        with pytest.raises(Problem, match=said) as failed:
+            editor(source, timeout)
+        assert failed.value.status == status
+    with pytest.raises(Problem) as absent:
+        engine_place.run([str(tmp_path / "no-editor")])
+    assert absent.value.status == 503
+    threading.Timer(.5, stop.set).start()
+    began = time.monotonic()
+    with pytest.raises(Cancelled):
+        editor("import time; time.sleep(60)")
+    assert time.monotonic() - began < 15
+
+
+def test_a_stop_while_the_graphics_card_is_asked_is_not_remembered_as_a_full_card(stop, monkeypatch):
+    monkeypatch.setattr(bake_backend, "_probe", None)
+    stop.set()
+    with pytest.raises(Cancelled):
+        bake_backend.nvidia_free_bytes()
+    stop.clear()
+    monkeypatch.setattr(run_program, "run", lambda *_args, **_options: (0, b"900\n700\n", b"", False))
+    assert bake_backend.nvidia_free_bytes() == 700 * 1024**2
 
 
 # ------------------------------------------------------------ steps

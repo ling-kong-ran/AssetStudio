@@ -14,6 +14,7 @@ from core_daemon import solid_bake as sb
 from core_daemon.store import Problem
 from core_daemon.workflow import runtime
 from core_daemon.workflow.model3d import game_surface, geometry_cache, module_lods
+from core_daemon.workflow.types import Cancelled
 
 
 def _design():
@@ -180,9 +181,9 @@ def test_cuda_failure_only_retries_regular_errors_and_respects_cpu_mode(monkeypa
 
     def check():
         if calls:
-            raise ValueError("stop")
+            raise Cancelled()
 
-    with pytest.raises(ValueError, match="stop"):
+    with pytest.raises(Cancelled):
         invoke(check)
     assert calls == ["cuda"]
     monkeypatch.setenv("ASSET_STUDIO_BAKE_BACKEND", "cpu")

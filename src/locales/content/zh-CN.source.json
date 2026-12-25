@@ -114,29 +114,24 @@
       "src/library.ts"
     ]
   },
-  "付费云端内容与每月点数": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.description"
-    ]
-  },
   "免费使用": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.ctaLabel"
+      "core_daemon/commercial.FREE_PLAN.ctaLabel"
     ]
   },
   "免费版": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.name"
+      "core_daemon/commercial.FREE_PLAN.name"
     ]
   },
   "全部本地功能、自有 Agent 与 API Key": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
+      "core_daemon/commercial.FREE_PLAN.features"
     ]
   },
   "全部本地功能，导出的作品可商用": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.description"
+      "core_daemon/commercial.FREE_PLAN.description"
     ]
   },
   "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
@@ -204,11 +199,6 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
-  "商业授权": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.name"
-    ]
-  },
   "图像与四视图生成": {
     "sources": [
       "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
@@ -229,11 +219,6 @@
       "core_daemon/data/game_budgets.json categories.label"
     ]
   },
-  "大额加购": {
-    "sources": [
-      "core_daemon/commercial.CREDIT_PACKS.tag"
-    ]
-  },
   "头部 (Head)": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
@@ -246,7 +231,7 @@
   },
   "导出的作品可永久用于商业项目": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
+      "core_daemon/commercial.FREE_PLAN.features"
     ]
   },
   "小道具": {
@@ -294,11 +279,6 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
-  "常用加购": {
-    "sources": [
-      "core_daemon/commercial.CREDIT_PACKS.tag"
-    ]
-  },
   "建筑模块": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -309,11 +289,6 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
-  "开通商业授权": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.ctaLabel"
-    ]
-  },
   "战斗特效": {
     "sources": [
       "src/library.ts"
@@ -322,11 +297,6 @@
   "打回重做": {
     "sources": [
       "core_daemon/mcp_review.DEFAULT_OPTIONS"
-    ]
-  },
-  "按月 / 按年": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.billing"
     ]
   },
   "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": {
@@ -420,16 +390,6 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
-  "每月 150 点数额度，点数消费享 8 折": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
-    ]
-  },
-  "永久免费": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.billing"
-    ]
-  },
   "法线凹凸强度": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
@@ -455,9 +415,9 @@
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
     ]
   },
-  "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）": {
+  "登录后使用免费云端预设": {
     "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
+      "core_daemon/commercial.FREE_PLAN.features"
     ]
   },
   "目标游戏面数 LOD (0=原模)": {
@@ -478,11 +438,6 @@
   "粗糙度微调": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
-    ]
-  },
-  "联网使用方案专属云端预设与点数解锁内容": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
   "胸腔 (Chest)": {
@@ -548,11 +503,6 @@
   "躯干": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
-    ]
-  },
-  "轻量按需加购": {
-    "sources": [
-      "core_daemon/commercial.CREDIT_PACKS.tag"
     ]
   },
   "载具": {

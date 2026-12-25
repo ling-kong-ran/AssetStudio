@@ -3,16 +3,18 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 import threading
 
 import httpx
 import pytest
 
+from ai_engines import in_a_step, runs  # noqa: F401  (fixture)
 from ai_stand_ins import in_place_of_the_network, png
 from core_daemon import agent_files
 from core_daemon.ai import Outside, agent, answer, channels, chat, net, programs, reading
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
-from core_daemon.ai.work import Helper
+from core_daemon.ai.work import Helper, here
 from core_daemon.i18n import use_locale
 from core_daemon.store import Problem, Store
 from other_programs import installed
@@ -468,7 +470,24 @@ def test_the_folder_of_a_question_is_gone_when_it_fails(store, program, monkeypa
     monkeypatch.setattr(agent, "run_session", fails)
     with pytest.raises(Problem, match="the wheel came off"):
         answer.ask(Outside(store), "how many?", number, files={"a.png": png()})
-    assert not [p for p in agent_files.scratch_root(store).iterdir() if p.name.startswith("outside_")]
+    assert not any(agent_files.scratch_root(store).iterdir())
+
+
+@pytest.mark.parametrize("gives", ['{"n": 4}', "no answer at all"])
+def test_a_program_that_takes_the_question_from_a_file_leaves_none_of_it_in_the_run(store, runs, tmp_path, gives):
+    """What is asked may hold paid content, opened for this one question."""
+    script, heard = tmp_path / "mine.py", tmp_path / "heard.txt"
+    script.write_text(f"import shutil, sys\nshutil.copyfile(sys.argv[1], {str(heard)!r})\nprint({gives!r})\n", encoding="utf-8")
+    programs.save_cli_settings(store, preferred_cli="custom", custom_cli_name="Mine", custom_cli_command=sys.executable,
+                               custom_cli_args=f"{script} {{prompt_file}}", allow_unrestricted={"custom": True})
+    asked = lambda: answer.ask_once(here(store), "how many of the sealed-away kind?", files={"a.png": png()})  # noqa: E731
+    if gives.startswith("{"):
+        assert in_a_step(runs, asked) == {"n": 4}
+    else:
+        with pytest.raises(reading.Unreadable):
+            in_a_step(runs, asked)
+    assert "sealed-away" in heard.read_text("utf-8")
+    assert not [p for p in store.root.rglob("*") if p.is_file() and b"sealed-away" in p.read_bytes()]
 
 
 def test_no_other_function_of_an_answer_runs_once_it_is_stopped(store, provider):

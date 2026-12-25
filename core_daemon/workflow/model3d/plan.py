@@ -397,9 +397,9 @@ def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
     ctx.store.asset(asset_id)
     loaded = _run_state(ctx, asset_id) or split_model_nodes(Path(ctx.store.asset_path(asset_id)), folder)
     touch_ups = loaded.pop("touchUps", [])
-    if touch_ups and ctx.records.once_get(ctx.run_id, "source-touch-ups") is None:
+    if touch_ups and not ctx.marked("source-touch-ups"):
         ctx.records.put_edits(ctx.root_run_id, touch_ups)
-        ctx.records.once_done(ctx.run_id, "source-touch-ups", len(touch_ups))
+        ctx.mark("source-touch-ups", lasting=True)  # what the person does with them from now on stays
     chosen = _selected(state, loaded["components"])
     request = str(state.get("prompt") or "").strip()
     if not request:
@@ -415,12 +415,6 @@ def route_intake(state: State) -> str | None:
 
 
 # ---------------------------------------------------------------- budget
-
-
-def _budget_cache(ctx: Any, key: str) -> Path:
-    folder = Path(ctx.store.root) / "workflow_cache"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"budget_{key}.json"
 
 
 def _clean_budget(raw: dict[str, Any], platform: str) -> dict[str, Any]:
@@ -500,7 +494,6 @@ def _budget_schema(part_ids: list[str]) -> dict[str, Any]:
 
 def budget(state: State) -> dict[str, Any]:
     """Set a game mesh target only after archiving the high-poly master."""
-    ctx: Any = gates.context()
     platform = state.get("platform") or "pc"
     given = state.get("budget") or {}
     # A number a person gave stays; an estimate belongs to the part list it was made for.
@@ -509,13 +502,6 @@ def budget(state: State) -> dict[str, Any]:
     if not state.get("order"):
         return {}
     concept, listing = state.get("conceptPath"), _part_listing(state)
-    language = current_locale()
-    key = hashlib.sha256("|".join((
-        _file_sha(Path(concept)) if concept else "", platform, state.get("prompt") or "", listing, language,
-    )).encode()).hexdigest()[:32]
-    cache = _budget_cache(ctx, key)
-    if cache.is_file():
-        return {"budget": json.loads(cache.read_text(encoding="utf-8"))}
     raw_length = state.get("targetLength")
     if type(raw_length) not in (int, float) or not math.isfinite(float(raw_length)) or float(raw_length) <= 0:
         raise Problem(422, tr("估算预算需要有效的目标长度 targetLength"), code="WORKFLOW_BAD_INPUT")
@@ -524,7 +510,7 @@ def budget(state: State) -> dict[str, Any]:
         platform="mobile" if platform == "mobile" else "PC",
         request=user_prompt,
         length=float(raw_length), listing=listing, cap=MAX_TRIANGLES,
-        categories=", ".join(CATEGORIES), language=language,
+        categories=", ".join(CATEGORIES), language=current_locale(),
     )
     if not user_prompt:
         prompt_body = prompt_body.replace("The whole model: . ", "")
@@ -532,11 +518,9 @@ def budget(state: State) -> dict[str, Any]:
         "budget", prompt_body,
         files={"concept.png": Path(concept)} if concept else {}, cli=state.get("cli"),
         check=_check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]}),
-        output_schema=_budget_schema(list(state["order"])),
+        output_schema=_budget_schema(list(state["order"])), reuse="budget",
     )
-    result = _clean_budget(raw, platform)
-    cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    return {"budget": result}
+    return {"budget": _clean_budget(raw, platform)}
 
 
 def review_budget(state: State) -> InterruptRequest | None:

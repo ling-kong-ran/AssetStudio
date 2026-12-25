@@ -54,13 +54,13 @@ def make_scratch_dir(store: Store | None, prefix: str) -> Path:
 
 
 def remove_work_dir(path: Path) -> None:
-    """Delete a turn's scratch directory; one more try after a moment when something (a scanner, a late writer) held it."""
+    """Delete a scratch directory; one more try after a moment when something (a scanner, a late writer) held it."""
     for attempt in range(3):
         shutil.rmtree(path, ignore_errors=True)
         if not path.exists():
             return
         time.sleep(0.05 * (attempt + 1))
-    _LOG.warning("agent turn scratch directory could not be removed, it stays referenced by the turn: %s", path)
+    _LOG.warning("a scratch directory could not be removed: %s", path)
 
 
 def work_roots(store: Store) -> list[Path]:

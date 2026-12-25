@@ -5,7 +5,7 @@ import { openExternalUrl, openProvider, SITES } from "../coreApi";
 import { DaemonImage, Modal, runFileUrl } from "./ui";
 import AudioReview from "./AudioReview";
 import ItemPictures from "./ItemPictures";
-import { GateBar, optionClass } from "./StageApprovalBar";
+import { GateBar, QuestionText, optionClass } from "./StageApprovalBar";
 import { messageOf } from "../useProduction";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
 
@@ -103,7 +103,7 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
       <header className="wf-ov-head">
         <div className="wf-ov-titles">
           <h2 className="wf-ov-title"><i className="wf-tally" />{request.title}</h2>
-          <div className="wf-ov-sub">{request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</div>
+          <div className="wf-ov-sub"><QuestionText request={request} more={more} /></div>
         </div>
         {gallery && reference && (
           <button type="button" className="wf-concept" aria-label={t("放大 {name}", { name: referenceLabel })} title={t("放大 {name}", { name: referenceLabel })} onClick={() => setZoom("reference")}>
@@ -284,7 +284,7 @@ export function ManualActionBar({ request, more, busy, onSend }: { request: Inte
   const open = (opened: Promise<unknown>) => { setFailed(""); opened.catch((err) => setFailed(messageOf(err))); };
   const approve = request.options.find((o) => o.action === "approve");
   return (
-    <GateBar title={request.title} sub={<>{request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}{failed && <span role="alert">{"\n" + failed}</span>}</>}>
+    <GateBar title={request.title} sub={<><QuestionText request={request} more={more} />{failed && <span role="alert">{"\n" + failed}</span>}</>}>
       {request.options.filter((o) => o !== approve).map((o) => (
         <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy} onClick={() => onSend({ action: o.action })}>{o.label}</button>
       ))}

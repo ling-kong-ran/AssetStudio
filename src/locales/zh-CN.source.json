@@ -1794,6 +1794,16 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{n} 个文件": {
+    "text": "{n} 个文件",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
   "{n} 个来源": {
     "text": "{n} 个来源",
     "params": [
@@ -2067,6 +2077,26 @@
     "plural": true,
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "{n} 段声音": {
+    "text": "{n} 段声音",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
+  "{n} 段视频": {
+    "text": "{n} 段视频",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "{n} 点": {
@@ -3709,8 +3739,8 @@
       "src/director/DirectorTimeline.tsx"
     ]
   },
-  "从动作库选择或用文字编排。": {
-    "text": "从动作库选择或用文字编排。",
+  "从动作库选择，或用文字描述来生成。": {
+    "text": "从动作库选择，或用文字描述来生成。",
     "files": [
       "src/MotionStudio.tsx"
     ]
@@ -4164,8 +4194,8 @@
       "src/workflow/WorkflowChart.tsx"
     ]
   },
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": {
-    "text": "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": {
+    "text": "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。",
     "files": [
       "src/StudioAgentDrawer.tsx"
     ]
@@ -6737,8 +6767,8 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": {
-    "text": "动作库还是空的。用文字编排一段动作，或从内置动作里添加。",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": {
+    "text": "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。",
     "files": [
       "src/motion/MotionLibrary.tsx"
     ]
@@ -26039,7 +26069,6 @@
     ],
     "plural": true,
     "files": [
-      "src/workflow/InterruptOverlay.tsx",
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
@@ -26273,6 +26302,12 @@
     "text": "这个文件打不开，请用 PNG、JPG 或 WebP。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "这个文件读不出来": {
+    "text": "这个文件读不出来",
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "这个模型打不开。": {

@@ -15,6 +15,10 @@ from typing import Any, Iterable, Iterator, Literal, Mapping
 
 from .types import TERMINAL_STATUSES
 
+# Stands in front of `parent_interrupt_id` while the parent of a part is on its way back to that wait. The wait is asked anew
+# there and takes the part over. In the database, so that a crash in between loses neither the way nor the parts.
+RETURNING = "returning:"
+
 _RUN_JSON_COLS: dict[str, str] = {
     "policy": "policy_json",
     "input": "input_json",
@@ -441,6 +445,58 @@ class Records:
             ).fetchone()
         return _decode_run(row) if row else None
 
+    def take_over(self, parent_run_id: str, graph: str, key: str, interrupt_id: str) -> dict[str, Any] | None:
+        """The part a returning parent brings along for this key, from now on a part of the wait `interrupt_id`."""
+        with self.write() as db:
+            db.execute(
+                "UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_run_id=? AND graph=? AND child_key=? "
+                "AND substr(parent_interrupt_id, 1, ?)=?",
+                (interrupt_id, parent_run_id, graph, key, len(RETURNING), RETURNING))
+        return self.child(interrupt_id, key)
+
+    def go_back(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]]) -> bool:
+        """Give several runs the status they go back with, all of them or none, and in the same step forget what their old way
+        left behind. A move: the run as it was read, its new status, the time of the point it goes back to (None: it stays
+        where it is), and the wait there whose parts it keeps."""
+        now = time.time()
+        with self.write() as db:
+            for run, status, since, wait in moves:
+                run_id = run["run_id"]
+                changed = db.execute(
+                    "UPDATE workflow_runs SET status=?, error=NULL, output_json=NULL, final_asset_id=NULL, finished_at=NULL, "
+                    "current_node=CASE WHEN ? THEN current_node END, updated_at=? WHERE run_id=? AND status=?",
+                    (status, since is None, now, run_id, run["status"]))
+                if changed.rowcount != 1:
+                    db.rollback()
+                    return False
+                self._forget_outcome(db, run_id)
+                if since is not None:
+                    self._forget(db, run_id, since)
+                if wait:
+                    db.execute("UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_interrupt_id=?", (RETURNING + wait, wait))
+        return True
+
+    def stay(self, moves: Iterable[tuple[dict[str, Any], str, float | None, str | None]]) -> None:
+        """Take `go_back` back. What the runs had kept is gone; they make it anew if they need it."""
+        with self.write() as db:
+            for run, _, _, wait in moves:
+                old = _prepare_run_columns({key: run[key] for key in (
+                    "status", "error", "output", "final_asset_id", "finished_at", "current_node")}, _RUN_UPDATE_COLS)
+                db.execute(f"UPDATE workflow_runs SET {', '.join(f'{col}=?' for col, _ in old)} WHERE run_id=?",
+                           [*(value for _, value in old), run["run_id"]])
+                if wait:
+                    db.execute("UPDATE workflow_runs SET parent_interrupt_id=? WHERE parent_interrupt_id=?", (wait, RETURNING + wait))
+
+    def forget(self, run_id: str, since: float = 0.0) -> None:
+        """Forget what a run kept, marked and noted from this moment on."""
+        with self.write() as db:
+            self._forget(db, run_id, since)
+
+    @staticmethod
+    def _forget(db: sqlite3.Connection, run_id: str, since: float) -> None:
+        db.execute("DELETE FROM workflow_once WHERE run_id=? AND at>=?", (run_id, since))
+        db.execute("DELETE FROM workflow_doubts WHERE run_id=? AND ts>=?", (run_id, since))
+
     def delete_tree(self, root_run_id: str) -> list[str]:
         """Remove a root run, its child runs and everything recorded about them. Returns the removed run ids."""
         with self.write() as db:
@@ -580,22 +636,21 @@ class Records:
             )
             return cur.rowcount == 1
 
-    def given_up(self, run_id: str) -> bool:
-        """Whether a person abandoned this run and did not take it back by starting it again from one of its steps."""
-        with closing(self.connect()) as db:
-            row = db.execute(
-                "SELECT decision_json FROM workflow_interrupts WHERE run_id=? AND status='resolved' AND resolved_at > "
-                "COALESCE((SELECT MAX(ts) FROM workflow_events WHERE run_id=? AND kind='rollback'), 0) "
-                "ORDER BY resolved_at DESC LIMIT 1", (run_id, run_id)).fetchone()
-        return bool(row) and (_decode_json(row["decision_json"]) or {}).get("action") == "abort"
+    def note_problem(self, interrupt_id: str, text: str) -> bool:
+        """Say at a question that is still open why the last answer did not settle it."""
+        with self.write() as db:
+            return db.execute(
+                "UPDATE workflow_interrupts SET payload_json=json_set(payload_json, '$.problem', ?) "
+                "WHERE interrupt_id=? AND status='pending'", (text, interrupt_id)).rowcount == 1
 
-    def cancel_interrupts(self, run_id: str) -> int:
-        now = time.time()
+    def cancel_interrupts(self, run_id: str, keep: Iterable[str] = ()) -> int:
+        """Close the open questions of a run. `keep`: except the ones its graph still asks."""
+        now, kept = time.time(), list(keep)
         with self.write() as db:
             cur = db.execute(
                 "UPDATE workflow_interrupts SET status='cancelled', resolved_at=? "
-                "WHERE run_id=? AND status='pending'",
-                (now, run_id),
+                f"WHERE run_id=? AND status='pending' AND interrupt_id NOT IN ({', '.join('?' for _ in kept)})",
+                (now, run_id, *kept),
             )
             return cur.rowcount
 
@@ -668,6 +723,15 @@ class Records:
             ).fetchall()
         return cursor, [_decode_event(row) for row in rows]
 
+    def starts_in_vain(self, root_run_id: str) -> int:
+        """How often the app has found the same run of this tree cut off when it started, since a step was last finished."""
+        with closing(self.connect()) as db:
+            return db.execute(
+                "SELECT COALESCE(MAX(times), 0) FROM (SELECT COUNT(*) AS times FROM workflow_events "
+                "WHERE root_run_id=:root AND kind='run_status' AND json_extract(payload_json, '$.status')='interrupted' AND seq > "
+                "COALESCE((SELECT MAX(seq) FROM workflow_events WHERE root_run_id=:root AND kind='node_done'), 0) GROUP BY run_id)",
+                {"root": root_run_id}).fetchone()[0]
+
     # ------------------------------------------------------------------
     # Channel dispatches
     # ------------------------------------------------------------------
@@ -688,8 +752,11 @@ class Records:
     def clear_outcome_dispatches(self, run_id: str) -> None:
         """Forget that this run's end was announced: it runs again, and its next end is news."""
         with self.write() as db:
-            db.execute("DELETE FROM channel_dispatches WHERE interrupt_id=? AND event IN ('done', 'failed')",
-                       (run_id,))
+            self._forget_outcome(db, run_id)
+
+    @staticmethod
+    def _forget_outcome(db: sqlite3.Connection, run_id: str) -> None:
+        db.execute("DELETE FROM channel_dispatches WHERE interrupt_id=? AND event IN ('done', 'failed')", (run_id,))
 
     def finish_dispatch(
         self,
@@ -712,8 +779,8 @@ class Records:
     # Idempotency memo (workflow_once)
     # ------------------------------------------------------------------
 
-    def once_begin(self, run_id: str, key: str) -> Literal["new", "started", "done"]:
-        now = time.time()
+    def once_begin(self, run_id: str, key: str, *, lasting: bool = False) -> Literal["new", "started", "done"]:
+        now = -1.0 if lasting else time.time()  # older than any moment `forget` can be given
         with self.write() as db:
             cur = db.execute(
                 "INSERT OR IGNORE INTO workflow_once(run_id, key, value_json, state, at) "
@@ -823,19 +890,6 @@ class Records:
                 (root_run_id,),
             ).fetchall()
         return [_decode_json(row["body_json"]) for row in rows]
-
-    def clear_doubts(self, run_id: str, node_ids: Iterable[str]) -> int:
-        targets = [node_ids] if isinstance(node_ids, str) else [str(n) for n in node_ids]
-        if not targets:
-            return 0
-        placeholders = ", ".join("?" for _ in targets)
-        with self.write() as db:
-            cur = db.execute(
-                f"DELETE FROM workflow_doubts "
-                f"WHERE run_id=? AND json_extract(body_json, '$.nodeId') IN ({placeholders})",
-                [run_id, *targets],
-            )
-            return cur.rowcount
 
     # ------------------------------------------------------------------
     # Child processes

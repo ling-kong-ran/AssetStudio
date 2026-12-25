@@ -150,7 +150,7 @@ export default function MotionLibrary({
         })}
         {shown.length === 0 && (assets.length === 0 || shownPresets.length === 0) && (
           <p className="mo-lib-empty">
-            {assets.length || query ? t("没有匹配的动作，试试其他关键词。") : t("动作库还是空的。用文字编排一段动作，或从内置动作里添加。")}
+            {assets.length || query ? t("没有匹配的动作，试试其他关键词。") : t("动作库还是空的。用文字描述来生成动作，或从内置动作里添加。")}
           </p>
         )}
         {groups.map(([label, list]) => list.length > 0 && (

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Generic, Mapping, Protocol, Sequence, TypeVar
 
+from .. import agent_files
 from ..i18n import tr
 from ..store import Problem
 from . import agent as sessions
@@ -199,7 +200,8 @@ class Channel:
 class Program:
     """An agent program, in a folder of its own that holds the files: `program`, else the one of the run, else the chosen one.
     Without `tools` it can only read the files; with them it has those of the 3D workshop, and the skills when no step of a run
-    tells it what to know."""
+    tells it what to know. What it makes with tools stays in the folder of the step. Without them nothing stays: some programs take
+    the question from a file, and it may hold paid content."""
 
     def __init__(self, ctx: Any, files: Mapping[str, Path | bytes], seconds: float, *, program: str | None = None,
                  tools: bool = False, models: Mapping[str, str] | None = None):
@@ -210,7 +212,7 @@ class Program:
         if not tools:  # with them a file can be anything the step works with
             for name, data in chat.contents(files.items()):
                 chat.media_type(name, data)
-        self.folder = ctx.new_dir()
+        self.folder = ctx.new_dir() if tools else agent_files.make_scratch_dir(ctx.store, "question_")
         for name, one in files.items():
             target = self.folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -243,5 +245,5 @@ class Program:
         return chat.Words(said.text)
 
     def close(self) -> None:
-        if self._ctx.run_id is None:
-            shutil.rmtree(self.folder, ignore_errors=True)
+        if not self._tools or self._ctx.run_id is None:
+            agent_files.remove_work_dir(self.folder)

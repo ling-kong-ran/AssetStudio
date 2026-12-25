@@ -202,21 +202,19 @@ def test_spend_sums_whole_tree_by_root_run_id(rec):
     assert rec.spent("r2") == {"tokens": 9999.0}
 
 
-def test_doubts_and_clear_doubts_json_extract(rec):
-    rec.add_doubt("r1", "r1", {"componentId": "wall", "nodeId": "blockout", "what": "ratio", "tried": 1})
-    rec.add_doubt("r1", "r1", {"componentId": "door", "nodeId": "iface", "what": "gap", "tried": 2})
-    rec.add_doubt("r1", "r1", {"componentId": "roof", "nodeId": "highpoly", "what": "seam", "tried": 1})
-    rec.add_doubt("r1", "r1:build:a", {"componentId": "tower", "nodeId": "iface", "what": "child gap", "tried": 1})
-    rec.add_doubt("r2", "r2", {"componentId": "fx", "nodeId": "iface", "what": "other tree", "tried": 1})
-
-    assert len(rec.doubts("r1")) == 4
-    assert rec.clear_doubts("r1", []) == 0
-    assert len(rec.doubts("r1")) == 4
-
-    # Only removes matching nodeIds of run_id="r1", keeping blockout and child's iface intact.
-    assert rec.clear_doubts("r1", ["iface", "highpoly"]) == 2
-    assert [(d["componentId"], d["nodeId"]) for d in rec.doubts("r1")] == [("wall", "blockout"), ("tower", "iface")]
-    assert len(rec.doubts("r2")) == 1
+def test_a_run_forgets_what_it_noted_and_kept_since_a_moment_and_no_other_run_does(rec, monkeypatch):
+    clock = iter(range(1, 100))
+    monkeypatch.setattr("core_daemon.workflow.records.time.time", lambda: float(next(clock)))
+    for root, run, name in (("r1", "r1", "early"), ("r1", "r1", "late"), ("r1", "r1:build:a", "part"), ("r2", "r2", "other")):
+        rec.add_doubt(root, run, {"componentId": name, "nodeId": "iface", "what": "gap", "tried": 1})
+        rec.once_done(run, name, name)
+        if name == "early":
+            since = float(next(clock))
+    rec.once_begin("r1", "for good", lasting=True)
+    rec.forget("r1", since)
+    assert [d["componentId"] for d in rec.doubts("r1")] == ["early", "part"] and len(rec.doubts("r2")) == 1
+    assert [bool(rec.once_get(run, name)) for run, name in (
+        ("r1", "early"), ("r1", "late"), ("r1:build:a", "part"), ("r2", "other"), ("r1", "for good"))] == [True, False, True, True, True]
 
 
 def test_procs_settings_and_edits_are_read_back_by_another_instance(rec, tmp_path):

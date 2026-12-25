@@ -15,5 +15,5 @@ def finished(store, records, project):
             missing += 1
             continue
         rows.append({"id": run["run_id"], "runId": root, "projectId": run["project_id"], "name": digest["name"], "brief": run["title"],
-                     "category": digest["category"], "file": digest["file"], "preview": digest["preview"], "updatedAt": run["updated_at"]})
+                     "category": digest["category"], "originPreset": digest.get("originPreset"), "file": digest["file"], "preview": digest["preview"], "updatedAt": run["updated_at"]})
     return {"items": rows, "missing": missing}

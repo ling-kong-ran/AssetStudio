@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import image_channel
+import numpy as np
 import pytest
 from PIL import Image
 from _workflow_model3d_helpers import said
@@ -22,7 +23,7 @@ from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli, provider_login, website_task
+from core_daemon import agent_cli, agent_files, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, programs
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
@@ -350,6 +351,59 @@ def test_a_crashed_session_is_resumed_from_the_newest_folder_that_has_a_script(h
         assert "previous/build.py" in call["instruction"] and "previous/notes.md" in call["instruction"]
         assert (call["dir"] / "previous" / "build.py").read_text(encoding="utf-8") == script
     assert Path(update["shape"]["glbPath"]).parent == third["dir"]
+
+
+BROKE_OFF = Problem(502, "the program ended: connection reset")
+TOO_LONG = Problem(504, "not done after 1500 seconds", code="AGENT_TIMEOUT")
+
+
+def session(harness, monkeypatch, *heights: float, then: Problem | None = None):
+    """An agent that builds a part of each height, one after the other, and then ends like this."""
+    def run(call: dict) -> str:
+        monkeypatch.setattr(agent_files, "workflow_work_dir", lambda store: call["dir"])
+        for height in heights:
+            made = harness.store.import_path(box_glb(harness.tmp / f"{height}.glb", size=(1, height, 1)), operation={"workflowIntermediate": True})
+            agent_files.hand_to_workflow(harness.store, made["id"], script=f"# {height}".encode())
+        if then:
+            raise then
+        return "done"
+
+    return run
+
+
+@pytest.mark.parametrize("ended", [BROKE_OFF, TOO_LONG], ids=["broke-off", "time-limit"])
+def test_what_a_session_built_before_it_broke_off_is_used(harness, agent, monkeypatch, tmp_path, ended):
+    agent.when("Build the 3D part", session(harness, monkeypatch, 1.5, 2.0, then=ended))
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    with harness.node("shape", ctx):
+        made = build.shape(state)["shape"]
+    glb, script = Path(made["glbPath"]), Path(made["scriptPath"])
+    assert "error" not in made and script.read_text() == "# 2.0" and glb.read_bytes() == (tmp_path / "2.0.glb").read_bytes()
+    with harness.node("shape", restart(harness, ctx)):
+        assert build.shape(state)["shape"]["glbPath"] == made["glbPath"] and len(agent.calls) == 1
+
+
+@pytest.mark.parametrize("ended", [BROKE_OFF, TOO_LONG], ids=["broke-off", "time-limit"])
+def test_a_session_that_broke_off_without_a_model_costs_no_attempt(harness, agent, monkeypatch, tmp_path, ended):
+    agent.when("Build the 3D part", session(harness, monkeypatch, then=ended), builder)
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    with harness.node("shape", ctx), pytest.raises(Problem) as err:
+        build.shape(state)
+    assert err.value is ended
+    with harness.node("shape", restart(harness, ctx)):
+        update = build.shape(state)
+    assert Path(update["shape"]["glbPath"]).is_file() and update["attempt"] == 1 and len(agent.calls) == 2
+
+
+def test_builds_that_can_no_longer_be_read_are_built_again_by_the_next_try(harness, agent, monkeypatch, tmp_path):
+    agent.when("Build the 3D part", session(harness, monkeypatch, 1.5, then=BROKE_OFF), builder)
+    state, ctx = part_state(tmp_path), harness.ctx("shape")
+    monkeypatch.setattr(Store, "asset_path", lambda self, ident: (_ for _ in ()).throw(Problem(404, "deleted from the library")))
+    with harness.node("shape", ctx), pytest.raises(Problem) as err:
+        build.shape(state)
+    assert err.value.code == "INVALID_BUILD_RECEIPT"
+    with harness.node("shape", restart(harness, ctx)):
+        assert Path(build.shape(state)["shape"]["glbPath"]).is_file() and len(agent.calls) == 2
 
 
 def test_a_finished_session_is_not_run_again_after_a_restart(harness, agent, tmp_path):
@@ -1185,6 +1239,59 @@ def test_an_edit_whose_texturing_fails_never_passes_the_old_part_off_as_new(harn
         working.append(True)  # what stopped it is put right, and the run is taken up again
         assert Path(surface.maps(state)["textured"]["glbPath"]).is_file()
         assert harness.records.doubts(ctx.root_run_id) == []
+
+
+def blender_that(monkeypatch, *ends) -> None:
+    """Each start of Blender ends as the next of `ends` says: an error, or None when it leaves its files."""
+    ends = list(ends)
+
+    def run(script, args, *, writes=(), **kwargs):
+        if error := ends.pop(0):
+            raise error
+        for path in map(Path, writes):
+            path.write_text("{}") if path.suffix == ".json" else box_glb(path)
+
+    monkeypatch.setattr(blender, "run", run)
+
+
+@pytest.mark.parametrize("step", [surface.uv, surface.maps])
+def test_a_blender_that_crashed_is_not_a_fault_of_the_part(harness, tmp_path, monkeypatch, step):
+    state = part_state(tmp_path, shape=good_shape(tmp_path), unwrapped=good_shape(tmp_path), materials=ICE, checks={"next": "uv"})
+    said = blender.BlenderError("this mesh has no faces", code="UV_INVALID")
+    blender_that(monkeypatch, blender.Crashed("Blender ended unexpectedly"), said, None)
+    with harness.node(step.__name__):
+        with pytest.raises(blender.Crashed):
+            step(state)
+        assert list(step(state).values()) == [{"error": "this mesh has no faces", "code": "UV_INVALID"}]
+        assert Path(next(iter(step(state).values()))["glbPath"]).is_file()
+
+
+@pytest.mark.parametrize("step", [surface.uv, surface.maps])
+def test_a_part_too_heavy_for_the_time_limit_goes_back_to_be_made_simpler(harness, tmp_path, monkeypatch, step):
+    state = part_state(tmp_path, shape=good_shape(tmp_path), unwrapped=good_shape(tmp_path), materials=ICE, checks={"next": "uv"})
+    blender_that(monkeypatch, blender.TimedOut("too slow, make it simpler"))
+    with harness.node(step.__name__):
+        (left,) = step(state).values()
+    assert left["error"] == "too slow, make it simpler"
+
+
+@pytest.mark.parametrize("recipe", [ICE, {"tower_body:frame": ICE["tower_body"]}], ids=["one-material", "a-material-of-one-surface"])
+def test_a_concept_check_that_failed_to_run_is_made_again_and_not_skipped(harness, tmp_path, monkeypatch, recipe):
+    crop = tmp_path / "crop.png"
+    Image.new("RGB", (32, 32)).save(crop)
+    state = part_state(tmp_path, unwrapped=good_shape(tmp_path), materials=recipe)
+    state["component"]["cropPath"] = str(crop)
+    blender_that(monkeypatch, None, blender.Crashed("Blender ended unexpectedly"), None)
+    with harness.node("maps"):
+        with pytest.raises(blender.Crashed):
+            surface.maps(state)
+        measured = {"parts": {"tower_body": {}}, "passed": True}
+        monkeypatch.setattr(material_process, "render_lights", lambda glb, out, *a, **kw: (
+            (out / "light_check.json").write_text(json.dumps({"domains": list(recipe)})), np.savez(out / "domains.npz", ids=np.zeros(1))))
+        monkeypatch.setattr(material_process, "evaluate_authoring_check_gate", lambda *a, **kw: dict(measured))
+        monkeypatch.setattr(surface, "_domain_metrics", lambda *a: dict(measured))
+        concept = surface.maps(state)["textured"]["concept"]
+    assert concept["parts"] == measured["parts"] and "skipped" not in concept
 
 
 def test_the_version_a_person_accepted_is_delivered_and_not_a_higher_scoring_one(harness, tmp_path):

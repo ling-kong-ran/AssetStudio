@@ -74,3 +74,10 @@ def close_saver(store) -> None:
 
 def delete_thread(store, run_id: str) -> None:
     open_saver(store).delete_thread(run_id)
+
+
+def drop_checkpoint(store, run_id: str, checkpoint_id: str) -> None:
+    """Take back the newest checkpoint of a run: the one before it is its state again."""
+    with open_saver(store).cursor() as db:
+        for table in ("writes", "checkpoints"):
+            db.execute(f"DELETE FROM {table} WHERE thread_id=? AND checkpoint_id=?", (run_id, checkpoint_id))
