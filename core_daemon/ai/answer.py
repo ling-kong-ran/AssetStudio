@@ -79,7 +79,7 @@ def ask(
     if channel:
         asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
     else:
-        asked = Program(ctx, files, seconds, program=work.who(ctx).need("reviews").id if review else None, tools=agent)
+        asked = Program(ctx, files, seconds, program=work.reviewing_program(ctx) if review else None, tools=agent)
     before = _joined("" if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
     try:
         value, refused = settle(ctx, asked, instruction, check, schema, before=before)

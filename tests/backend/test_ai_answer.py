@@ -164,7 +164,21 @@ def test_a_review_is_made_by_another_program_than_the_builder(store, program, mo
     step.run_id = "run1"
     answer.ask(step, "is it good?", number, review=True)
     answer.ask(Outside(store, program=named), "is it good?", number, review=True)  # nobody has built anything here
-    assert [s["program"] for s in sessions] == [asked, chosen]
+    assert [s["program"] or programs.resolve_cli(store)[0] for s in sessions] == [asked, chosen]
+
+
+@pytest.mark.parametrize("chosen, asked", [("claude", "codex"), ("codex", "claude")])
+def test_a_review_with_tools_is_made_by_a_program_also_when_a_channel_reviews(store, provider, program, monkeypatch, chosen, asked):
+    """The channel is for questions without tools; its name is not the one of a program."""
+    installed(monkeypatch, "claude", "codex")
+    programs.save_cli_settings(store, preferred_cli=chosen)
+    channel(store, "eyes", capability="multimodal")
+    sessions, requests = program('{"n": 1}'), provider('{"n": 2}')
+    step = Outside(store)
+    step.run_id = "run1"
+    assert answer.ask(step, "is it good?", number, review=True, agent=True).value == 1
+    assert [s["program"] for s in sessions] == [asked] and not requests
+    assert answer.ask(step, "is it good?", number, review=True).by.id == "eyes"
 
 
 # ------------------------------------------------------------------------------------------------ what they see
