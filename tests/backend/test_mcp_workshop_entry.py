@@ -20,9 +20,8 @@ from core_daemon import mcp_workflows
 from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.presets import library
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import packs, registry
+from core_daemon.workflow import registry
 
 from other_programs import installed
 from scripted_websites import websites  # noqa: F401  (fixture)
@@ -141,7 +140,7 @@ class _Services:
 
 def _row(run_id: str, domain: str, status: str, created: float = 1.0, **extra) -> dict:
     return {"run_id": run_id, "root_run_id": run_id, "workflow_id": f"{domain}.standard", "domain": domain, "status": status, "title": run_id,
-            "created_at": created, **extra}
+            "created_at": created, "package": None, **extra}
 
 
 @pytest.fixture
@@ -291,34 +290,14 @@ def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options
         registry.unregister("motion.second")
 
 
-def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch) -> None:
-    _store, svc, _checks, call = entry
-    row = {"id": "workflow.glow", "domain": "vfx", "starts": "prompt", "steps": "vfx.standard", "version": 3, "name": "Glow",
-           "description": "Glowing effects", "fits": "ok", "tier": "paid", "price": 30, "access": "granted", "state": "ready"}
-    locked = {**row, "id": "workflow.smoke", "access": "plan", "state": "locked"}
-    late = {**row, "id": "workflow.ice", "fits": "client_outdated"}
-    byclick = {**row, "id": "workflow.click", "starts": "action"}
-    monkeypatch.setattr(library, "listing", lambda family, refresh=False: {"presets": [row, locked, late, byclick], "skipped": 0})
-    opened = []
-    monkeypatch.setattr(packs, "definition", lambda workflow, *a, **k: opened.append(workflow) or dataclasses.replace(
-        registry.find("vfx.standard"), id=workflow))
-    listed = {r["workshop"]: r for r in call(action="list")["data"]["workshops"]}["vfx"]["workflows"]
-    assert [(f["id"], f["ready"], [m["needs"] for m in f["missing"]]) for f in listed] == [
-        ("vfx.standard", True, []), ("vfx.edit", True, []), ("workflow.glow", True, []), ("workflow.smoke", False, ["access"]),
-        ("workflow.ice", False, ["update"])]
-    assert listed[2]["paid"] == {"tier": "paid", "price": 30, "access": "granted", "state": "ready", "fits": "ok"} and "engines" in listed[2]["options"]
-    svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
-    assert call(action="run", workshop="vfx", workflow="workflow.glow", prompt="x")["ok"]
-    assert svc.runtime.started[0][0] == "workflow.glow" and set(opened) == {"workflow.glow"}
-    # It belongs to one workshop.
-    assert "it has: model_3d.standard" in call(action="run", workshop="model_3d", workflow="workflow.glow", prompt="x")["error"]["message"]
-
-
 @pytest.mark.parametrize("args, text", [
     ({"workshop": "vfx", "prompt": "x", "image": "a.png"}, "no image slot"),
     ({"workshop": "vfx", "prompt": "x", "options": {"cli": "codex"}}, "no option cli"),
     ({"workshop": "model_3d", "prompt": "x", "options": {"conceptPath": "/etc/passwd"}}, "no option conceptPath"),
-    ({"workshop": "vfx", "prompt": "x", "workflow": "workflow.a"}, "it has: vfx.standard"),
+    # Without our public key in the app no paid workflow is offered, and naming one says so.
+    ({"workshop": "vfx", "prompt": "x", "workflow": "workflow.a"}, "公钥"),
+    ({"workshop": "vfx", "prompt": "x", "workflow": "vfx.a"}, "it has: vfx.standard"),
+    ({"workshop": "vfx", "prompt": "x", "expected_credits": 40}, "costs no credits"),
     ({"workshop": "vfx", "prompt": "x", "workflow": "model_3d.standard"}, "it has: vfx.standard"),
     # Cleaning up a motion needs a motion to work on; it is not something the text box can start.
     ({"workshop": "motion", "prompt": "x", "workflow": "motion.standard"}, "it has: motion.make"),
@@ -378,7 +357,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     _store, svc, _checks, call = entry
     run_id = "model_3d-9"
     svc.records.rows[run_id] = _row(run_id, "model_3d", "waiting_human",
-                                    input={"cli": "codex", "workflowPack": "workflow.toon", "prompt": "p"})
+                                    input={"cli": "codex", "prompt": "p"})
     folder = svc.runtime.tree_dir(run_id)
     _png(folder / "parts" / "arm.png")
     _png(folder / "review" / "front.png")
