@@ -129,7 +129,7 @@ def test_the_front_says_where_steps_lead_stop_and_what_is_sent():
     assert main["parts"]["runs"] == ["cover"] and main["pages"]["runs"] == ["page"]
     assert front["cloud"]["first"] == ["measure"] and set(front["cloud"]["steps"]) == {"measure"}
     sent = front["cloud"]["steps"]["measure"]
-    assert sent["calculation"] == "layout-1" and sent["most"] == 30 and sent["values"] == {
+    assert set(sent) == {"calculation", "sends", "values"} and sent["calculation"] == "layout-1" and sent["values"] == {
         "weights": ["order"], "ids": ["order"], "paper": ["order"], "binding": ["input.binding"]}
     assert front["input"]["binding"]["names"]["ring"]["en"] == "Ring binder" and front["platforms"] == ["windows-x64", "linux-x64"]
 
@@ -224,7 +224,7 @@ def test_a_step_gets_its_settings_worked_out(guide):
     assert plan["instruction"] == ("Plan a small illustrated guide with 2 entries.\n\nWhat it is about: Things in a kitchen\n\n"
                                    "What has to be different this time (empty at first): \n")
     assert order["values"]["paper"] == "#ffffff"
-    assert measure["values"] == {"weights": [1, 2, 3], "ids": ["cup", "pan", "jug"], "paper": "#ffffff", "binding": "folded"} and measure["most"] == 30
+    assert measure["values"] == {"weights": [1, 2, 3], "ids": ["cup", "pan", "jug"], "paper": "#ffffff", "binding": "folded"}
     paints = one.kinds.ran("paint")
     assert {paint["prompt"].partition("\n")[0] for paint in paints} == {f'One picture for the entry "A {name}".' for name in ("cup", "pan", "jug")}
     assert paints[0]["references"][0] == {"type": "picture", "path": "/made/look1"} and paints[0]["references"][1].path == "files/border.png"

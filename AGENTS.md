@@ -55,7 +55,7 @@
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
 | 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，应用操作在 `workflow/operations/`；步骤做出的文件怎样进运行文件夹在 `package/made.py`。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 步骤改动用户打开的场景、特效或界面稿：记下改之前的样子，重做前退回，用户后来又改过就停下说明 | `core_daemon/workflow/open_work.py` |
-| 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、退回 | `core_daemon/workflow/package/paid.py`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
+| 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、导出、退回 | `core_daemon/workflow/package/paid.py`；会交出成品的步骤先调用它的 `export`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
 | 核对我们的签名（技能更新、付费工作流），读公钥清单 | `core_daemon/signed.py`；每种内容有自己的用途和前缀，一种内容的签名不能用在另一种上 |
 | 从加密的素材里读单个文件，不把整个文件放进内存 | `core_daemon/presets/crypto.py` 的 `Opened` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |

@@ -58,8 +58,8 @@ class Tree:
 
         return fn
 
-    def define(self, rounds: int = 0) -> None:
-        """`rounds`: how many times the check after the groups sends the group "g1" back to be made anew."""
+    def define(self, rounds: int = 0, closed: Any = None) -> None:
+        """`rounds`: how many times the check after the groups sends the group "g1" back to be made anew. `closed` as in a definition."""
         main = GraphSpec("main", State, "first", [
             self.step("first", next="groups"),
             NodeSpec("groups", "Groups", "s", fn=self.gather("group", lambda s: s.get("again") or ["g1", "g2"]), hidden=True, next="sum"),
@@ -78,7 +78,7 @@ class Tree:
         ], output=lambda s: {"made": s["made"]}, parent_node="leaves")
         registry.register(WorkflowDefinition(
             id=ID, domain="tree", label="Tree", graphs={"main": main, "group": group, "leaf": leaf}, stages=(StageSpec("s", "S"),),
-            digest=lambda s: {"passed": True, "parts": s["parts"]}, every_stops=frozenset({"last"})))
+            digest=lambda s: {"passed": True, "parts": s["parts"]}, every_stops=frozenset({"last"}), closed=closed))
 
     def start(self, **policy: Any) -> str:
         return self.rt.start(ID, {}, policy=policy or None)["run_id"]
@@ -151,6 +151,82 @@ def test_a_part_that_failed_is_tried_again_alone(tree, rt, required, how):  # no
     tree.quiet()
     assert tree.since(before) == {"group:g1:leaf:y/trim": 1, "group:g1/join": 1, "main/sum": 1, "main/last": 1}
     assert len(rt._tree(run_id)) == 7 and rt.records.run(run_id)["error"] is None
+
+
+class Over:
+    """The making of a run is over from the moment `begin` is called on."""
+
+    def __init__(self) -> None:
+        self.over, self.asked = False, []
+
+    def begin(self, run_id: str = "") -> None:
+        self.over = True
+
+    def __call__(self, store: Any, run: dict, sure: bool) -> Exception | None:
+        self.asked.append((run["run_id"], sure))
+        return Problem(409, "the making is over", code="OVER") if self.over else None
+
+
+def refused(ask, *args, **more):
+    with pytest.raises(Problem) as told:
+        ask(*args, **more)
+    return told.value.code
+
+
+def test_when_the_making_is_over_no_step_is_done_again_and_what_is_left_is_carried_out(tree, rt):  # noqa: F811
+    over, broken = Over(), {"trim", "last"}
+    tree.required = False
+    tree.define(closed=over)
+
+    def breaks(name, where):
+        def hook(run_id):
+            if name in broken and run_id.endswith(where):
+                raise RuntimeError("it broke")
+        return hook
+
+    tree.hooks.update(trim=breaks("trim", ":g1:leaf:y"), sum=over.begin, last=breaks("last", ""))
+    run_id = tree.start()
+    finish(rt, run_id, "failed")  # behind the step that ended the making
+    tree.quiet()
+    broken.clear()
+    before, failed, done = Counter(tree.ran), f"{run_id}:group:g1:leaf:y", f"{run_id}:group:g2:leaf:x"
+    detail = rt.detail(run_id)
+    parts = {part["id"]: part for part in detail["children"]}
+    assert detail["recoverable"] is True and not any(part["recoverable"] for part in parts.values()) and parts[failed]["status"] == "failed"
+    assert not [step for step in (*detail["nodes"], *(one for part in parts.values() for one in part["steps"])) if step["canRedo"]]
+    assert [stage["rerunNodeId"] for stage in detail["stages"]] == [None] and {sure for _, sure in over.asked} == {False}
+    assert refused(rt.rollback, run_id, node_id="first") == refused(rt.rollback, run_id, node_id="last") == "OVER"
+    assert refused(rt.rollback, run_id, checkpoint_id=detail["history"][0]["checkpointId"]) == "OVER"
+    assert refused(rt.rollback, done, node_id="make") == refused(rt.recover, failed) == "OVER"  # the run is past what that part would give
+    assert {run for run, _ in over.asked} == {run_id} and over.asked[-1] == (run_id, True)
+    assert rt.records.run(run_id)["status"] == "failed" and tree.ran == before
+    rt.recover(run_id)
+    assert tree.made(run_id)["g1"] == {"x": 1, "y": "failed"} and tree.since(before) == {"main/last": 1}
+
+
+def test_a_part_that_is_still_waited_for_goes_on_when_the_making_is_over(tree, rt):  # noqa: F811
+    over, broken = Over(), [True]
+    tree.define(closed=over)
+
+    def trim(run_id):
+        if run_id.endswith(":g1:leaf:y"):
+            wait_for(lambda: over.over)
+            if broken:
+                raise RuntimeError("it broke")
+        elif run_id.endswith(":g1:leaf:x"):
+            over.begin()
+
+    tree.hooks["trim"] = trim
+    run_id = tree.start()
+    finish(rt, run_id, "failed")
+    tree.quiet()
+    broken.clear()
+    leaf, before = f"{run_id}:group:g1:leaf:y", Counter(tree.ran)
+    assert {part["id"] for part in rt.detail(run_id)["children"] if part["recoverable"]} == {f"{run_id}:group:g1", leaf}
+    assert refused(rt.rollback, leaf, node_id="make") == "OVER"
+    rt.recover(leaf)
+    assert tree.made(run_id)["g1"] == {"x": 1, "y": 1}
+    assert tree.since(before) == {"group:g1:leaf:y/trim": 1, "group:g1/join": 1, "main/sum": 1, "main/last": 1}
 
 
 def test_a_part_is_tried_again_after_a_stop_while_its_first_result_was_taken_over(tree, rt):  # noqa: F811

@@ -1072,6 +1072,8 @@ class WorkflowRuntime:
         registry.need_fit(run)
         root = self._need(self._root(run_id))
         moves = self._parents_wait_again(run) if run["status"] in RECOVERABLE or self._stale(run) else []
+        if any(move.index is not None for move in moves):  # the runs above are past this part and would go back
+            self._need_open(run)
         given = _json_field(root, "input", {})
         if run["status"] in RECOVERABLE and (changed := _handed_over(given, cli)) != given:
             self.records.update_run(root["run_id"], input=changed)
@@ -1127,6 +1129,7 @@ class WorkflowRuntime:
         other parts keep theirs."""
         run = self._need(run_id)
         registry.need_fit(run)
+        self._need_open(run)
         if self._at_work(run):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
         lineage = self._lineage(self._graph(run), self._config(run_id))
@@ -1134,6 +1137,17 @@ class WorkflowRuntime:
         values = self._reopened(run, lineage, index, said) if said is not None else None
         self._go_back([_Move(run, lineage=lineage, index=index, said=said, values=values), *self._parents_wait_again(run)])
         return self._need(run_id)
+
+    def _closed(self, run: dict[str, Any], sure: bool = False) -> Exception | None:
+        """Why no step of the whole run is done again any more (`closed` of its workflow)."""
+        root = self._need(self._root(run["run_id"]))
+        defn = registry.known(root)
+        return defn.closed(self.store, root, sure) if defn and defn.closed else None
+
+    def _need_open(self, run: dict[str, Any]) -> None:
+        """Every request that would do a step again asks here first. Going on with what has not been done is none."""
+        if why := self._closed(run, sure=True):
+            raise why
 
     def _at_work(self, run: dict[str, Any]) -> bool:
         """Whether a step of the run can still write. An executor that has set a settled status only has bookkeeping left."""
@@ -1145,9 +1159,12 @@ class WorkflowRuntime:
 
     def _can_wait_again(self, part: dict[str, Any]) -> bool:
         """Whether the runs above a part can take a new result of it now; `_parents_wait_again` says what they have to do."""
+        closed = self._closed(part) is not None
         while part["parent_run_id"]:
             run = self._need(part["parent_run_id"])
             if part["parent_interrupt_id"] is None or (self._at_work(run) and not self._returning(part)):
+                return False
+            if closed and not self._still_waits(run, part, self._flow(run)[0]):
                 return False
             part = run
         return True
@@ -1175,8 +1192,7 @@ class WorkflowRuntime:
                 index = self._where_waited(lineage, wait)
                 if index is None and not returning:
                     raise Problem(409, tr("这个部分已经被后来的结果取代，不能再单独重做"), code="WORKFLOW_PART_REPLACED")
-                stands = index == len(lineage) - 1 and not self._joined(run, part)
-                if returning or stands:
+                if returning or self._still_waits(run, part, lineage):
                     others = [c for c in self.records.children(run["run_id"])
                               if c["parent_interrupt_id"] == link and c["run_id"] != part["run_id"]]
                     if any(self._stopped_with(run, other) for other in others):
@@ -1189,6 +1205,11 @@ class WorkflowRuntime:
                     moves.append(_Move(run, lineage=lineage, index=index, wait=wait))
             part = run
         return moves
+
+    def _still_waits(self, run: dict[str, Any], part: dict[str, Any], lineage: list[Any]) -> bool:
+        """Whether the run stands at the step that waits for this part, so that nothing has to go back for its result."""
+        index = self._where_waited(lineage, (part["parent_interrupt_id"] or "").removeprefix(RETURNING))
+        return index is not None and index == len(lineage) - 1 and not self._joined(run, part)
 
     def _joined(self, run: dict[str, Any], part: dict[str, Any]) -> bool:
         """Whether the step that waited has taken over the result of this part, but was stopped before its own was saved. It
@@ -1595,10 +1616,10 @@ class WorkflowRuntime:
         again = {item["run_id"]: self._steps_to_do_again(item, flows[item["run_id"]][0]) for item in tree}
         for node in nodes:
             node["canRedo"] = node["id"] in again[run["run_id"]]
-        reached = {key for snap in lineage for key in snap.next}
+        reached, closed = {key for snap in lineage for key in snap.next}, self._closed(run) is not None
         stage_targets: dict[str, str] = {}
         for spec in defn.graphs[run["graph"]].nodes:
-            if spec.id in reached:
+            if spec.id in reached and not closed:
                 stage_targets.setdefault(spec.stage, spec.id)
         history = [
             {"checkpointId": snap.config["configurable"]["checkpoint_id"], "nodeId": snap.next[0],
@@ -1645,7 +1666,7 @@ class WorkflowRuntime:
 
     def _steps_to_do_again(self, run: dict[str, Any], lineage: list[Any]) -> set[str]:
         """The steps `rollback` would go back to now, in this run itself."""
-        if not self._fits(run) or self._at_work(run) or not self._can_wait_again(run):
+        if not self._fits(run) or self._at_work(run) or not self._can_wait_again(run) or self._closed(run):
             return set()
         return {name for snap in lineage for name in snap.next}
 

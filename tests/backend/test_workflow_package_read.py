@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 import re
@@ -110,6 +111,20 @@ def itself_through_another(doc, files):
     step(doc, "look_at")["next"][1]["to"] = "again"
 
 
+def measured_behind_an_export(doc, files):
+    again = {**copy.deepcopy(step(doc, "measure")), "id": "weigh", "next": "hand"}
+    doc["graphs"]["main"]["steps"].append(again)
+    step(doc, "also")["next"] = "weigh"
+
+
+def saved_in_a_part(doc, files):
+    """The page keeps its model before it is looked at, and another page is painted again at that moment."""
+    doc["graphs"]["page"]["steps"].append({"id": "store", "kind": "tool", "stage": "pages", "label": LABEL, "next": "look_at", "settings": {
+        "operation": "save_asset", "input": {"file": F("frame.model"), "name": "Page", "category": "scene_prop"}}})
+    result("frame", model={"type": "string", "format": "model"})(doc, files)
+    step(doc, "frame")["next"] = "store"
+
+
 MAIN, PAGE = "graphs.main.steps", "graphs.page.steps"
 BROKEN = {
     # 1: keys, kinds, settings, words, comparisons, files, places
@@ -126,6 +141,7 @@ BROKEN = {
     "an unknown stage": (lambda doc, files: step(doc, "keep").update(stage="end"), f"{MAIN}.keep.stage", "one of pages, plan, result"),
     "a stage nobody uses": (lambda doc, files: doc["stages"].append({"id": "end", "label": LABEL}), "stages", "'end'"),
     "an unknown setting": (setting("plan", mood="calm"), f"{MAIN}.plan.settings", "no key mood here; there are answer"),
+    "a limit for calculations": (setting("measure", most=20), f"{MAIN}.measure.settings", "no key most here"),
     "a setting is missing": (without("plan", "answer"), f"{MAIN}.plan.settings", "lacks answer"),
     "a setting of another type": (setting("looks", count="3"), f"{MAIN}.looks.settings.count", "a whole number"),
     "a setting out of its limits": (setting("looks", count=1), f"{MAIN}.looks.settings.count", "1 is below minimum 2"),
@@ -294,7 +310,16 @@ BROKEN = {
     "an outcome that asks a step that may not have run": (lambda doc, files: doc["outcome"].update(passed={"value": F("accept.by"), "is": "person"}), "outcome.passed.value",
                                                           "has not run on every way"),
     "an outcome without an asset": (lambda doc, files: doc["outcome"].update(asset=F("build.book")), "outcome.asset", "an asset of the library or null"),
-    # 8: the cloud
+    # 8: nothing is done again once something was exported
+    "a way back behind an export": (on("also", [{"when": GIVEN("input.paper"), "to": "arrange", "times": 1, "then": "hand"}, {"to": "hand"}]),
+                                    f"{MAIN}.also.next[0]", "leads back to a step that has run, but by then keep has exported something"),
+    "an export that comes round again": (on("keep", [{"when": GIVEN("input.paper"), "to": "keep", "times": 1, "then": "also"}, {"to": "also"}]),
+                                         f"{MAIN}.keep.next[0]", "by then keep has exported something"),
+    "a circle further behind an export": (on("also", [{"when": GIVEN("input.paper"), "to": "also", "times": 1, "then": "hand"}, {"to": "hand"}]),
+                                          f"{MAIN}.also.next[0]", "by then keep has exported something"),
+    "a calculation behind an export": (measured_behind_an_export, f"{MAIN}.weigh", "nothing is worked out on our server any more once keep has exported"),
+    "a part that exports beside one that is made again": (saved_in_a_part, f"{PAGE}.look_at.next[0]", "by then pages has exported something"),
+    # 9: the cloud
     "free words from our server": (result("measure", advice={"type": "string"}), f"{MAIN}.measure.settings.result", "no free text"),
     "a file from our server": (result("measure", plan={"type": "string", "format": "file"}), f"{MAIN}.measure.settings.result", "holds no files"),
     "a choice that was not sent": (result("measure", first={"type": "string", "enum": F("order.entries.*.name")}), f"{MAIN}.measure.settings.result", "among the values that are sent"),

@@ -10088,6 +10088,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数": {
+    "text": "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "我们的服务器现在没有给出结果（{reason}），会自动再试": {
     "text": "我们的服务器现在没有给出结果（{reason}），会自动再试",
     "params": [
@@ -20179,6 +20185,12 @@
     "params": [
       "price"
     ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "这次制作已经导出，不能再重做；导出的文件可以用别的工具修改，要重新做请再开始一次": {
+    "text": "这次制作已经导出，不能再重做；导出的文件可以用别的工具修改，要重新做请再开始一次",
     "files": [
       "core_daemon/workflow/package/paid.py"
     ]
