@@ -16,13 +16,12 @@ FILES = ("picture", "model", "sound", "video", "file")
 ASSETS = ("model-asset", "motion", "effect", "scene")
 FORMATS = (*FILES, "color", *ASSETS)
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
-NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
-NAMED = "a letter, then letters, digits and _, at most 40 characters"
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+NAMED = "a letter, then letters, digits and _"
 
-MOST_PARTS = 300  # of one type with everything in it, so that no comparison takes long
-MOST_LEVELS = 16
-MOST_CHOICES = 200
-MOST_FAULTS = 100
+# Of one type with everything in it. A named type that holds the next one twice doubles at every level: thirty lines would be a billion
+# parts, and no comparison would come to an end.
+MOST_PARTS = 10_000
 
 # How each kind of value names its limits.
 _LIMITS = {"string": ("minLength", "maxLength"), "integer": ("minimum", "maximum"), "number": ("minimum", "maximum"),
@@ -54,16 +53,13 @@ class Refused(ValueError):
 
 
 class Faults:
-    """The mistakes found so far. The reading ends at MOST_FAULTS: more of them help nobody, and a hostile package could
-    hold a million."""
+    """The mistakes found so far, each once."""
 
     def __init__(self) -> None:
         self.found: dict[Fault, None] = {}
 
     def add(self, place: str, text: str) -> None:
         self.found[Fault(place, text)] = None
-        if len(self.found) >= MOST_FAULTS:
-            self.stop()
 
     def stop(self) -> None:
         """Refuse the package if anything was found."""
@@ -267,9 +263,8 @@ class Types:
     def _named(self, name: str, place: str) -> Type:
         if name in self._known:
             return self._known[name]
-        if name in self._open or len(self._open) >= MOST_LEVELS:
-            self.faults.add(place, f"the type {name!r} contains itself" if name in self._open else
-                            f"named types stand inside each other more than {MOST_LEVELS} levels deep")
+        if name in self._open:
+            self.faults.add(place, f"the type {name!r} contains itself")
             return ANY
         self._open.append(name)
         self._known[name] = self.read(self._raw[name], f"types.{name}")
@@ -297,8 +292,8 @@ class Types:
             self.faults.add(place, f"{kind} takes no {listed(more)}; it takes {listed(_KEYS[kind])}")
         before = len(self.faults.found)
         found = self._own(kind, null, raw, place)
-        if found.parts > MOST_PARTS or found.levels > MOST_LEVELS:
-            self.faults.add(place, f"the type is too large: at most {MOST_PARTS} parts and {MOST_LEVELS} levels, with the named types in it")
+        if found.parts > MOST_PARTS:
+            self.faults.add(place, f"the type is too large: it has {found.parts} parts with the named types in it, at most {MOST_PARTS} can be compared")
         return found if len(self.faults.found) == before else ANY
 
     def _own(self, kind: str, null: bool, raw: dict[str, Any], place: str) -> Type:
@@ -353,10 +348,10 @@ class Types:
                 return {"choices": raw["from"]}
             self.faults.add(place, "must be a list of values, or for a text {\"from\": \"<reference>\"}")
             return {}
-        good = isinstance(raw, list) and 0 < len(raw) <= MOST_CHOICES and all(
+        good = isinstance(raw, list) and raw and all(
             not isinstance(v, (bool, list, dict)) and v is not None and misfit(of(v), Type(kind)) is None for v in raw)
         if not good or len({repr(v) for v in raw}) != len(raw):
-            self.faults.add(place, f"must be a list of 1 to {MOST_CHOICES} different values of the type {kind}")
+            self.faults.add(place, f"must be a list of different values of the type {kind}")
             return {}
         return {"enum": tuple(raw)}
 

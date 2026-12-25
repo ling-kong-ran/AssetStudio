@@ -3,6 +3,8 @@
 Checking, the text that explains the format to the model and what a panel shows are read from the same tables. A field
 is needed unless it is optional; leaving an optional field out means that thing is not done. Everything wrong is
 reported with its place, so that the author can put it right in one go.
+
+The bounds of a number may be functions, for one that a person can change (`const.py`): they are asked at every use.
 """
 
 from __future__ import annotations
@@ -26,6 +28,18 @@ class SpecError(ValueError):
 
 
 # -------------------------------------------------------------------------------------------------------------- declarations
+def bounds(spec):
+    """Between which values a field lies now."""
+    return tuple(bound() if callable(bound) else bound for bound in (spec["min"], spec["max"]))
+
+
+def plain(spec):
+    """Tables as data, for a panel or a model of another language."""
+    if isinstance(spec, dict):
+        return {key: plain(value) for key, value in spec.items()}
+    return [plain(value) for value in spec] if isinstance(spec, (list, tuple)) else spec() if callable(spec) else spec
+
+
 def number(lo, hi, help, unit="", **k):
     return dict(type="number", min=lo, max=hi, help=help, unit=unit, **k)
 
@@ -105,6 +119,7 @@ def fail(path, message):
 def real(value, lo, hi, path, whole=False):
     if type(value) not in ((int,) if whole else (int, float)) or type(value) is float and not math.isfinite(value):
         fail(path, tr("需要整数") if whole else tr("需要数字"))
+    lo, hi = bounds({"min": lo, "max": hi})
     if not lo <= value <= hi:
         fail(path, tr("需要在 {low} 到 {high} 之间", low=f"{lo:g}", high=f"{hi:g}"))
     return value
@@ -272,7 +287,8 @@ def noting(found):
 # -------------------------------------------------------------------------------------------------------------- in words
 def limits(spec):
     unit = f" {spec['unit']}" if spec.get("unit") else ""
-    return f"{spec['min']:g}..{spec['max']:g}{unit}"
+    low, high = bounds(spec)
+    return f"{low:g}..{high:g}{unit}"
 
 
 def words(spec, depth):

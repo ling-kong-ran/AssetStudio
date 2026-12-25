@@ -7,14 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ... import ai
+from ...const import const
 from ...i18n import tr
 from .. import gates, procs
 from ..package import types as t
 from .base import Fixed, Needs, Setting, Step, StepKind, Worked, Written
 
-LONGEST_PROMPT = 16_000
 PICTURE = t.file("picture")
-MOST = 8
 
 
 def _result(written: Written) -> t.Type:
@@ -41,7 +40,7 @@ def _run(step: Step) -> dict[str, Any]:
     if settings["count"] is None:
         return drawn(1)
     numbers = range(1, settings["count"] + 1)
-    with ThreadPoolExecutor(max_workers=settings["count"]) as pool:
+    with ThreadPoolExecutor(max_workers=const("together.pictures")) as pool:
         made = [pool.submit(procs.carried(drawn), number) for number in numbers]
     return {"pictures": [{"id": str(number), **one.result()} for number, one in zip(numbers, made)]}
 
@@ -49,10 +48,10 @@ def _run(step: Step) -> dict[str, Any]:
 DRAW = StepKind(
     name="draw", version=1, by="ai", label=lambda: tr("画图"), text=lambda: tr("按文字和参考图画图"),
     settings={
-        "prompt": Setting(Worked(t.Type("string", least=1, most=LONGEST_PROMPT), text=True)),
-        "references": Setting(Worked(t.listing(PICTURE, most=8)), default=()),
+        "prompt": Setting(Worked(t.Type("string", least=1), text=True)),
+        "references": Setting(Worked(t.listing(PICTURE)), default=()),
         # Several pictures with the ids 1 to n instead of one.
-        "count": Setting(Fixed(t.Type("integer", least=2, most=MOST)), default=None),
+        "count": Setting(Fixed(t.Type("integer", least=2)), default=None),
         # Left out, the picture has the shape the channel gives.
         "shape": Setting(Fixed(t.choice("square", "wide", "tall")), default=None),
         # Without a ground: the picture is transparent around what it shows.

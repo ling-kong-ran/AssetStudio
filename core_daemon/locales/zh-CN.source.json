@@ -154,15 +154,6 @@
       "core_daemon/ai/programs.py"
     ]
   },
-  "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": {
-    "text": "Agent CLI 配置项 componentParallelConcurrency 无效：{val}",
-    "params": [
-      "val"
-    ],
-    "files": [
-      "core_daemon/ai/programs.py"
-    ]
-  },
   "Agent 会话 · {label}": {
     "text": "Agent 会话 · {label}",
     "params": [
@@ -1608,15 +1599,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "agent 超时未完成（超过 {seconds} 秒）": {
-    "text": "agent 超时未完成（超过 {seconds} 秒）",
-    "params": [
-      "seconds"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "agent 运行超时": {
     "text": "agent 运行超时",
     "files": [
@@ -1903,12 +1885,6 @@
     "text": "palette 必须为色板列表",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "parallel_concurrency 需为 1 至 8 之间的整数": {
-    "text": "parallel_concurrency 需为 1 至 8 之间的整数",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "parallel_mode 仅支持 auto、parallel 或 off": {
@@ -2208,6 +2184,16 @@
     "params": [
       "field",
       "high",
+      "low"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "{field} 必须是不小于 {low} 的整数": {
+    "text": "{field} 必须是不小于 {low} 的整数",
+    "params": [
+      "field",
       "low"
     ],
     "files": [
@@ -3539,6 +3525,16 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "{reason}。可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "{reason}。可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/net.py"
     ]
   },
   "{reason}。请检查视频清晰度与人物可见性": {
@@ -5172,8 +5168,8 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加": {
-    "text": "之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加",
+  "之前的图片最多带上 {n} 张（可以在「设置 → 运行限制」里改），{names} 这一轮没有发送。需要的话请重新添加": {
+    "text": "之前的图片最多带上 {n} 张（可以在「设置 → 运行限制」里改），{names} 这一轮没有发送。需要的话请重新添加",
     "params": [
       "n",
       "names"
@@ -5707,12 +5703,6 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
-  "任务超时时间需在 1 至 240 分钟之间": {
-    "text": "任务超时时间需在 1 至 240 分钟之间",
-    "files": [
-      "core_daemon/ai/programs.py"
-    ]
-  },
   "仿制工具需要提供 cloneOffsetUv": {
     "text": "仿制工具需要提供 cloneOffsetUv",
     "files": [
@@ -6071,6 +6061,12 @@
   },
   "候选图片文件不存在": {
     "text": "候选图片文件不存在",
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
+  "候选图的数量要写成不小于 1 的整数": {
+    "text": "候选图的数量要写成不小于 1 的整数",
     "files": [
       "core_daemon/concept_drafts.py"
     ]
@@ -10205,6 +10201,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数": {
+    "text": "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "我们的服务器现在没有给出结果（{reason}），会自动再试": {
     "text": "我们的服务器现在没有给出结果（{reason}），会自动再试",
     "params": [
@@ -13137,11 +13139,11 @@
       "core_daemon/motion_t2m.py"
     ]
   },
-  "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成": {
-    "text": "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成",
+  "本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成": {
+    "text": "本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成",
     "params": [
       "cli",
-      "seconds"
+      "minutes"
     ],
     "files": [
       "core_daemon/ai/agent.py"
@@ -14079,15 +14081,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "步骤 {sid} 执行超时": {
-    "text": "步骤 {sid} 执行超时",
-    "params": [
-      "sid"
-    ],
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
   "步骤 {sid} 未通过": {
     "text": "步骤 {sid} 未通过",
     "params": [
@@ -14249,15 +14242,6 @@
     ],
     "files": [
       "core_daemon/sound_design/engines.py"
-    ]
-  },
-  "每次最多生成 {max} 张候选图（默认 1 张）": {
-    "text": "每次最多生成 {max} 张候选图（默认 1 张）",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
     ]
   },
   "每次随机换一条，不会连着放同一条。": {
@@ -16617,6 +16601,17 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "粒子数据太多：到这一层要 {needs} MB，一个特效最多 {most} MB。请减少粒子数量或寿命，把这个阶段缩短，去掉拖尾，或在「设置 → 运行限制」里改大「{limit}」": {
+    "text": "粒子数据太多：到这一层要 {needs} MB，一个特效最多 {most} MB。请减少粒子数量或寿命，把这个阶段缩短，去掉拖尾，或在「设置 → 运行限制」里改大「{limit}」",
+    "params": [
+      "limit",
+      "most",
+      "needs"
+    ],
+    "files": [
+      "core_daemon/vfx/particles.py"
+    ]
+  },
   "粗模、对比图": {
     "text": "粗模、对比图",
     "files": [
@@ -16779,16 +16774,6 @@
     ],
     "files": [
       "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "组件 {cid} 建模超时（超过 {sec} 秒）": {
-    "text": "组件 {cid} 建模超时（超过 {sec} 秒）",
-    "params": [
-      "cid",
-      "sec"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
     ]
   },
   "组件 {cid} 引用的资产文件不存在：{aid}": {
@@ -17046,12 +17031,6 @@
     "text": "组件尚未赋予材质，建议按契约材质与色板配置 PBR 材质",
     "files": [
       "core_daemon/component_steps.py"
-    ]
-  },
-  "组件并行并发数需在 1 至 8 之间": {
-    "text": "组件并行并发数需在 1 至 8 之间",
-    "files": [
-      "core_daemon/ai/programs.py"
     ]
   },
   "组件并行建模失败": {
@@ -17403,12 +17382,6 @@
     "text": "缩放比例必须为正数",
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "缩略图大小超出允许范围": {
-    "text": "缩略图大小超出允许范围",
-    "files": [
-      "core_daemon/api.py"
     ]
   },
   "缩略图编码无效：{exc}": {
@@ -18191,15 +18164,6 @@
   },
   "装配复核要求返工该组件": {
     "text": "装配复核要求返工该组件",
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
-  "装配复核超时（超过 {sec} 秒）": {
-    "text": "装配复核超时（超过 {sec} 秒）",
-    "params": [
-      "sec"
-    ],
     "files": [
       "core_daemon/component_parallel_assembly.py"
     ]
@@ -19611,6 +19575,16 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "超过 {minutes} 分钟没有完成。可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "超过 {minutes} 分钟没有完成。可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "minutes"
+    ],
+    "files": [
+      "core_daemon/const.py"
+    ]
+  },
   "超过 {seconds} 秒没有完成": {
     "text": "超过 {seconds} 秒没有完成",
     "params": [
@@ -19920,15 +19894,6 @@
       "core_daemon/single_asset.py"
     ]
   },
-  "这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。": {
-    "text": "这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": {
     "text": "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。",
     "params": [
@@ -19938,8 +19903,8 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": {
-    "text": "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。",
+  "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": {
+    "text": "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。",
     "params": [
       "n"
     ],
@@ -20363,6 +20328,12 @@
     "params": [
       "price"
     ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "这次制作已经导出，不能再重做；导出的文件可以用别的工具修改，要重新做请再开始一次": {
+    "text": "这次制作已经导出，不能再重做；导出的文件可以用别的工具修改，要重新做请再开始一次",
     "files": [
       "core_daemon/workflow/package/paid.py"
     ]
@@ -21275,7 +21246,8 @@
       "least"
     ],
     "files": [
-      "core_daemon/formats.py"
+      "core_daemon/formats.py",
+      "core_daemon/motion_design/schema.py"
     ]
   },
   "需要至少两个相互垂直的正交视角。单张概念图请使用 concept_views": {

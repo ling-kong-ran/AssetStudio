@@ -129,7 +129,7 @@ def test_the_front_says_where_steps_lead_stop_and_what_is_sent():
     assert main["parts"]["runs"] == ["cover"] and main["pages"]["runs"] == ["page"]
     assert front["cloud"]["first"] == ["measure"] and set(front["cloud"]["steps"]) == {"measure"}
     sent = front["cloud"]["steps"]["measure"]
-    assert sent["calculation"] == "layout-1" and sent["most"] == 30 and sent["values"] == {
+    assert set(sent) == {"calculation", "sends", "values"} and sent["calculation"] == "layout-1" and sent["values"] == {
         "weights": ["order"], "ids": ["order"], "paper": ["order"], "binding": ["input.binding"]}
     assert front["input"]["binding"]["names"]["ring"]["en"] == "Ring binder" and front["platforms"] == ["windows-x64", "linux-x64"]
 
@@ -224,7 +224,7 @@ def test_a_step_gets_its_settings_worked_out(guide):
     assert plan["instruction"] == ("Plan a small illustrated guide with 2 entries.\n\nWhat it is about: Things in a kitchen\n\n"
                                    "What has to be different this time (empty at first): \n")
     assert order["values"]["paper"] == "#ffffff"
-    assert measure["values"] == {"weights": [1, 2, 3], "ids": ["cup", "pan", "jug"], "paper": "#ffffff", "binding": "folded"} and measure["most"] == 30
+    assert measure["values"] == {"weights": [1, 2, 3], "ids": ["cup", "pan", "jug"], "paper": "#ffffff", "binding": "folded"}
     paints = one.kinds.ran("paint")
     assert {paint["prompt"].partition("\n")[0] for paint in paints} == {f'One picture for the entry "A {name}".' for name in ("cup", "pan", "jug")}
     assert paints[0]["references"][0] == {"type": "picture", "path": "/made/look1"} and paints[0]["references"][1].path == "files/border.png"
@@ -275,6 +275,15 @@ def test_rounds_a_person_asks_for_are_not_counted(guide):
         assert one.kinds.ran("plan")[-1]["instruction"].splitlines()[-1].endswith(f"wish {n}")
     one.answer(**AGREED)
     assert one.status() == "completed" and one.kinds.ran("looks")[0]["prompt"].splitlines()[-1] == ""  # `agree` was reached again, nothing is said any more
+
+
+def test_after_the_word_of_a_person_a_plan_may_be_corrected_as_often_as_at_the_start(guide):
+    faults = iter(["first", "", "second", "third", ""])  # two corrections are allowed; these are three, with a person in between
+    one = guide(order=lambda step: {**fx.GOOD["order"](step), "faults": next(faults)})
+    one.start()
+    assert one.waits_at() == "agree"
+    one.answer(action="replan", note="wish")
+    assert one.waits_at() == "agree" and len(one.kinds.ran("plan")) == 5
 
 
 def test_only_the_rejected_entries_are_made_again(guide):

@@ -48,7 +48,6 @@
    "componentWorkflow": true,
    "parallelMode": "off",
    "parallelModeExplicit": false,
-   "parallelConcurrency": 3,
    "input": {
     "kind": "image",
     "prompt": [
@@ -97,5 +96,5 @@
   },
   "reference.png": "<picture 64x64>"
  },
- "limit": 900
+ "limit": 3600
 }

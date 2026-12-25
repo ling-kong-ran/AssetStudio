@@ -117,7 +117,7 @@ def test_the_input_box_makes_and_changes_sounds():
 def test_bad_input_is_refused_before_anything_starts(store, model):
     good = {"prompt": "x"}
     for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "soundClass": "impact"}), (False, {**good, "context": {"assetId": "a"}}),
-                      (False, {**good, "takes": 9}), (False, {**good, "seed": -1}), (False, {**good, "category": "sfx"}),
+                      (False, {**good, "takes": 0}), (False, {**good, "seed": -1}), (False, {**good, "category": "sfx"}),
                       (False, {**good, "design": PLATE}), (False, {**good, "design": PLATE, "name": "n", "category": "music"}),
                       (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}),
                       (False, {**good, "attachments": [{"path": "gone.wav", "name": "gone.wav", "kind": "audio"}]}),

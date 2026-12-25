@@ -20,7 +20,6 @@ from . import agent as sessions
 from . import commands, events, net, programs, reading
 from .work import Helper
 from .. import agent_files
-from ..const import const
 from ..i18n import current_locale, tr
 from ..store import Passing, Problem
 
@@ -41,12 +40,13 @@ _OTHER_SESSION = ("CODEX_THREAD", "CODEX_INTERNAL", "CODEX_TURN", "CODEX_EXEC", 
 
 
 def picture(ctx: Any, by: Helper, prompt: str, references: Sequence[Path] = ()) -> bytes:
-    """One picture for `prompt` from the program `by`. It has ten minutes. When its service hiccups it is asked again, a program
+    """One picture for `prompt` from the program `by`. When its service hiccups it is asked again, a program
     that has nothing to draw with is not."""
     ctx.check_cancelled()
     name, exe = programs.resolve_cli(ctx.store, by.id)
     ctx.log(tr("由 {label} 来画图", label=by.label))
-    return net.patiently(ctx, by.label, const("wait.agent_picture"), lambda seconds: _drawn(ctx, by, name, exe, prompt, references, seconds))
+    with net.limited("wait.agent_picture") as most:
+        return net.patiently(ctx, by.label, most, lambda seconds: _drawn(ctx, by, name, exe, prompt, references, seconds))
 
 
 def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: Sequence[Path], seconds: float) -> bytes:

@@ -739,7 +739,7 @@ def resolve(state, report, ctx):
         if aligned:
             return aligned
     except (ValueError, ArithmeticError, OSError) as exc:
-        ctx.log(f"placement_fit: combined alignment trial skipped ({str(exc)[:180]})")
+        ctx.log(f"placement_fit: combined alignment trial skipped ({str(exc)})")
     if not moves:
         return {}
     # When independent spans also need repair, check the combined candidate
@@ -752,7 +752,7 @@ def resolve(state, report, ctx):
         try:
             divided = span_fit.repair(state, report, ctx, moves=moves, bodies=bodies)
         except (ValueError, ArithmeticError, OSError, Problem) as exc:
-            ctx.log(f"placement_fit: combined span trial skipped ({str(exc)[:180]})")
+            ctx.log(f"placement_fit: combined span trial skipped ({str(exc)})")
             divided = {}
         if divided:
             return divided

@@ -9,7 +9,17 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "Agent 会话历史": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "Agent 在建模网站上做一次": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "Agent 程序干一次活": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -129,12 +139,32 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "一个动作": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "一个声音": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "一个模型的零件种类": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
   },
-  "一个特效同时画的图": {
+  "一个模型的面数": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "一个步骤同时画的图": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "一个特效的粒子数据": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -152,6 +182,11 @@
   "不能用的图重新画": {
     "sources": [
       "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "个": {
+    "sources": [
+      "core_daemon/data/const.json limits.unit"
     ]
   },
   "中道具": {
@@ -179,9 +214,24 @@
       "src/library.ts"
     ]
   },
+  "交给模型的内容": {
+    "sources": [
+      "core_daemon/data/const.json groups.name"
+    ]
+  },
+  "从外部连进来的 Agent 断开时不会告诉软件，这么久没有动静就把它的建模任务标为中断": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "从视频捕捉动作": {
     "sources": [
       "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "作品的大小": {
+    "sources": [
+      "core_daemon/data/const.json groups.name"
     ]
   },
   "像素": {
@@ -209,6 +259,11 @@
       "core_daemon/commercial.FREE_PLAN.description"
     ]
   },
+  "其他本地程序的一个步骤": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
     "sources": [
       "core_daemon/ai/channels._LEGACY_META.hint"
@@ -222,6 +277,16 @@
   "分钟": {
     "sources": [
       "core_daemon/data/const.json limits.unit"
+    ]
+  },
+  "助手一轮里调用工具": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "助手每次带上的图片": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "包含网站排队和生成的时间。到时间后可以接着做": {
@@ -289,9 +354,39 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "合成时整段声音都在内存里，2 分钟大约占 3 GB": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "同时处理的导入和导出": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "同时干活的 Agent": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "同时进行": {
     "sources": [
       "core_daemon/data/const.json groups.name"
+    ]
+  },
+  "同时连着的外部 Agent": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "后台画一组画面": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "告诉模型的素材和声音": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "图像与四视图生成": {
@@ -299,9 +394,19 @@
       "core_daemon/ai/channels.CAPABILITY_GROUPS.label"
     ]
   },
+  "在后台画特效、界面和场景的浏览器可能卡住。没有显卡的电脑画得慢，要等久一点": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "场景类": {
     "sources": [
       "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "处理声音和视频、模拟气体、在显卡上优化模型的程序卡住时不会自己退出。文件大的，程序会自动多等一些": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "复杂的图服务商自己说要两分钟左右，超过这个时间一般不会再有结果": {
@@ -327,6 +432,11 @@
   "宽厚比例": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "对话渠道不保存图片，每发一句话都要把之前的图片重新发一遍，也重新算一遍钱": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "导出的作品可永久用于商业项目": {
@@ -384,6 +494,11 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "建筑模块": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -409,9 +524,19 @@
       "core_daemon/mcp_review.DEFAULT_OPTIONS"
     ]
   },
+  "技能的一章带上的经验": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": {
     "sources": [
       "core_daemon/ai/channels.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "播放时整个放进显存。游戏引擎里放得下的最大一张是 512 MB": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」": {
@@ -505,6 +630,11 @@
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.label"
     ]
   },
+  "条": {
+    "sources": [
+      "core_daemon/data/const.json limits.unit"
+    ]
+  },
   "格式和显卡的上限": {
     "sources": [
       "core_daemon/data/const.json groups.name"
@@ -513,6 +643,11 @@
   "植物类": {
     "sources": [
       "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "模型可能一直重复调用同一个工具，停不下来。到次数后发送「继续」可以接着做": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "模型回答一次": {
@@ -550,6 +685,41 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
+  "每一帧的全身姿势都要算好留在内存里，10 分钟的动作要算半分钟左右": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每一帧的画面都要先算好、一起存进特效文件，越长文件越大，做得也越慢": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每个连同它启动的 Blender 要占大约 2.5 GB 内存，内存小的电脑会自动少开；再多也会碰到账号的频率限制": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每个连接都要占内存，断开时也不会告诉软件；半小时没有动静的会自动让出来": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每个都可能启动一个 Blender 或游戏引擎，内存小的电脑同时开几个会不够用": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "每次用到这一章，这些经验都要一起发给模型，越多越费额度，也越容易互相矛盾。超过时先停用最少用到的": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": {
     "sources": [
       "core_daemon/data/const.json limits.why"
@@ -565,7 +735,7 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对": {
+  "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对。3D 模型的部件做得不合格时也这样退回": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
@@ -595,12 +765,22 @@
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
     ]
   },
+  "清单每次都要一起发给模型。没有列出的，模型会知道还有多少个，说出名称就能找到": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "游戏引擎的一个步骤": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
   },
   "烘焙贴图，或没有显卡时出图": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
+  "特效的一个阶段": {
     "sources": [
       "core_daemon/data/const.json limits.name"
     ]
@@ -670,9 +850,19 @@
       "core_daemon/data/const.json limits.unit"
     ]
   },
+  "程序会一直做到自己觉得完成；卡住或做不出来时，靠这个时间停下来，不再花额度": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "程序要先启动、再画，比直接请求渠道慢": {
     "sources": [
       "core_daemon/data/const.json limits.why"
+    ]
+  },
+  "等外部 Agent 的下一步": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
     ]
   },
   "等打开着的 Unity 导入": {
@@ -812,6 +1002,7 @@
   },
   "面": {
     "sources": [
+      "core_daemon/data/const.json limits.unit",
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.unit"
     ]
   },

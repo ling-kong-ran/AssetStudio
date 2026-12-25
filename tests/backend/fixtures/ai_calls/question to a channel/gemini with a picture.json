@@ -31,7 +31,7 @@
   ]
  },
  "limit": {
-  "connect": 60.0,
-  "read": 60.0
+  "connect": 420,
+  "read": 420
  }
 }

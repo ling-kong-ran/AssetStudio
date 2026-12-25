@@ -4,7 +4,6 @@ import "./curvePlot.css";
 
 /** [part of the time, value] */
 export type CurveKey = [number, number];
-const MOST = 12;
 /** Two points never share a moment. */
 const APART = 0.005;
 
@@ -55,7 +54,7 @@ export default function CurvePlot({ keys, label, min, max, octaves = false, disa
   return (
     <div ref={box} className="curve-plot" title={disabled ? undefined : t("双击空白处加点，拖动圆点调整")}
       onDoubleClick={(e) => {
-        if (disabled || keys.length >= MOST) return;
+        if (disabled) return;
         const added = place(e);
         if (keys.some((key) => Math.abs(key[0] - added[0]) < APART)) return;
         const next = [...keys, added].sort((a, b) => a[0] - b[0]);

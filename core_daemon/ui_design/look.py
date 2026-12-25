@@ -173,7 +173,7 @@ def _do(operation, page=None):
     try:
         return _browser.call(operation, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
-        raise headless.problem(exc, 503, tr("界面没有渲染出来：{reason}", reason=str(exc).splitlines()[0][:180]), "UI_RENDER") from exc
+        raise headless.problem(exc, 503, tr("界面没有渲染出来：{reason}", reason=str(exc).splitlines()[0]), "UI_RENDER") from exc
 
 
 @contextmanager

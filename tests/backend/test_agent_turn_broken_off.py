@@ -166,21 +166,21 @@ def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):
         import json
         print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "model unavailable", "response": "half"}}))
     """)
-    failure, _, timed_out = component_parallel._run_isolated_cli_process(
-        store, work_dir=tmp_path, instruction="build", cli_name="custom", timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
-    assert "model unavailable" in failure and not timed_out
+    failure, _ = component_parallel._run_isolated_cli_process(
+        store, work_dir=tmp_path, instruction="build", cli_name="custom", cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
+    assert "model unavailable" in failure
 
 
 def broken_off(*_, **__):
     """A session that says yes and then breaks off."""
-    return "model unavailable", '{"accept": true}', False
+    return "model unavailable", '{"accept": true}'
 
 
 def test_a_check_of_a_part_that_breaks_off_is_no_pass(store, tmp_path, monkeypatch):
     monkeypatch.setattr(component_steps, "_run_isolated_cli_process", broken_off)
     result = component_steps._run_fresh_step(
         store, step={"id": "component_review"}, job_id="job", contract={"id": "lid"}, out_dir=tmp_path, master_path=tmp_path / "none.glb",
-        prior_results={}, cli_name="claude", timeout_s=60, cancel_event=threading.Event())
+        prior_results={}, cli_name="claude", cancel_event=threading.Event())
     assert result == {"ok": False, "issues": ["model unavailable"]}
 
 

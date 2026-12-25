@@ -218,9 +218,10 @@ def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Seq
         prompt = look.told(prompt)
     given = [_as_png(path) for path in references]
     try:
-        drawn = net.patiently(ctx, by.label, const("wait.picture"), lambda seconds: image_channels.request(
-            ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
-            clear=look.clear, seconds=seconds))
+        with net.limited("wait.picture") as most:
+            drawn = net.patiently(ctx, by.label, most, lambda seconds: image_channels.request(
+                ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
+                clear=look.clear, seconds=seconds))
     except Problem as exc:
         if exc.code == "CHANNEL_UNUSABLE":  # says which of the channels it is
             raise Problem(exc.status, tr("生图渠道出错（{reason}）", reason=str(exc)), code=exc.code) from exc

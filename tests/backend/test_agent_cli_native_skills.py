@@ -419,5 +419,5 @@ def test_an_agent_that_builds_one_part_gets_the_skills_as_they_are_in_effect(sto
     started_instead(monkeypatch, "codex", lambda *_: [sys.executable, "-c", "pass"])
     skill_store.save_override(store, "assetstudio-modeling", "materials", "# My materials\n")
     component_parallel._run_isolated_cli_process(
-        store, work_dir=job, instruction="build", cli_name="codex", timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "part.log")
+        store, work_dir=job, instruction="build", cli_name="codex", cancel_event=threading.Event(), log_path=tmp_path / "part.log")
     assert _read(job / ".agents" / "skills" / "assetstudio-modeling")["materials.md"] == "# My materials\n"

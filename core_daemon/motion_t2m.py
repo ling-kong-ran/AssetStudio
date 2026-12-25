@@ -27,6 +27,7 @@ import httpx
 import numpy as np
 
 from . import run_program
+from .const import const, took_too_long
 from .i18n import tr
 from .store import PASSING_ANSWERS, Problem, Store
 
@@ -271,7 +272,7 @@ class LocalNeuralT2MAdapter:
             raise T2MProviderError(reason, provider=self.id, status_code=503)
 
         prompt = input_checks.validate_prompt(req.prompt)
-        timeout_s = float(os.environ.get("ASSET_STUDIO_LOCAL_T2M_TIMEOUT") or "180")
+        timeout_s = const("wait.program")
         with tempfile.TemporaryDirectory(prefix="as_local_t2m_") as tmp_str:
             tmp = Path(tmp_str)
             req_path = tmp / "request.json"
@@ -296,7 +297,7 @@ class LocalNeuralT2MAdapter:
                 ) from exc
 
             if late:
-                raise T2MProviderError(f"Local neural T2M timed out after {timeout_s:.0f}s", provider=self.id, status_code=504)
+                raise T2MProviderError(f"Local neural T2M: {took_too_long('wait.program', timeout_s)}", provider=self.id, status_code=504)
             if code != 0:
                 tail = (err or out).decode("utf-8", errors="replace")[-600:]
                 raise T2MProviderError(
@@ -395,7 +396,7 @@ class CloudAPIT2MAdapter:
 
         endpoint = (os.environ.get("ASSET_STUDIO_T2M_ENDPOINT") or "").strip()
         api_key = (os.environ.get("ASSET_STUDIO_T2M_API_KEY") or "").strip()
-        timeout_s = float(os.environ.get("ASSET_STUDIO_T2M_TIMEOUT") or "60")
+        timeout_s = const("wait.answer")
         prompt = input_checks.validate_prompt(req.prompt)
 
         headers = {"Accept": "model/gltf-binary, application/json"}
@@ -419,7 +420,7 @@ class CloudAPIT2MAdapter:
                 resp = client.post(endpoint, json=body, headers=headers)
         except httpx.TimeoutException as exc:
             raise T2MProviderError(
-                f"Cloud T2M API request timed out after {timeout_s:.0f}s",
+                f"Cloud T2M API: {took_too_long('wait.answer', timeout_s)}",
                 provider=self.id,
                 status_code=504,
                 detail=str(exc),

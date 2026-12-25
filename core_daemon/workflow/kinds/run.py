@@ -13,7 +13,7 @@ from ..package import made, types as t, values as v
 from ..types import ChildSpec
 from .base import Fixed, Group, Needs, Refers, Said, Setting, Step, StepKind, Worked, Written
 
-TITLE = Said(limit=80, worked=Worked(t.TEXT, per_entry=True))
+TITLE = Said(worked=Worked(t.TEXT, per_entry=True))
 MADE_BY = ("graph", "workflow")
 ONE = {
     "graph": Setting(Refers("graph"), default=None), "workflow": Setting(Refers("workflow"), default=None),
@@ -88,13 +88,12 @@ def _rules(written: Written) -> None:
             written.fault(name, "belongs to a list (\"each\")" + (" or to \"parts\"" if name == "again" else ""))
     if many:
         each = written.type("each")
-        if each.kind == "array" and each.items is not None and (each.most is None or each.unique != written.plain("key")):
-            written.fault("each", f"needs a list with maxItems and with unique: {written.plain('key')!r}, declared where it comes from")
+        if each.kind == "array" and each.items is not None and each.unique != written.plain("key"):
+            written.fault("each", f"needs a list with unique: {written.plain('key')!r}, declared where it comes from")
 
 
-def _made_by(written: Written) -> list[tuple[str | None, int]]:
-    many = written.type("each").most if written.has("each") else 1
-    return [(one.plain("graph"), int(many or 0)) for one in written.groups("parts") or (written,)]
+def _made_by(written: Written) -> list[str | None]:
+    return [one.plain("graph") for one in written.groups("parts") or (written,)]
 
 
 def _errors(written: Written) -> list[tuple[str, ...]]:

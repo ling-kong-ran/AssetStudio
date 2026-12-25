@@ -5,7 +5,6 @@ rely on what only runs with this choice."""
 
 from __future__ import annotations
 
-import itertools
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
@@ -69,10 +68,12 @@ class Graph:
         if self.output:
             yield from v.paths(v.nodes(self.output))
 
-    def rounds(self) -> int:
-        """How often a step can run at most, by the ways that are counted."""
-        ways = itertools.chain(self.entry, *(step.ways for step in self.steps.values()))
-        return 1 + sum(way.times or 0 for way in ways)
+    def longest(self, order: Sequence[str]) -> int:
+        """How many steps it takes at most. In `order` (`in_order`) every way leads on, only the counted ones can lead back, and what lies
+        between where such a way starts and where it leads may then run once more."""
+        at = {name: n for n, name in enumerate(order)}
+        return len(at) + sum(way.times * max(0, at[name] - at[way.to] + 1)
+                             for name, step in self.steps.items() for way in step.ways if way.times and way.to)
 
 
 def _paths_of(ways: Iterable[Way]) -> Iterator[tuple[str, ...]]:

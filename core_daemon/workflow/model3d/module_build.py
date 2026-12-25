@@ -424,7 +424,7 @@ def _invalid_rows(recipe, first, reason):
             if unknown:
                 raise ValueError(f"undefined finishes {sorted(unknown)}")
         except (ValueError, TypeError, IndexError, OverflowError, StopIteration) as exc:
-            errors.append({"index": i, "reason": str(exc)[:220], "operation": row})
+            errors.append({"index": i, "reason": str(exc), "operation": row})
     return errors
 
 
@@ -600,7 +600,7 @@ def _validate_answer(raw, state, active, previous):
             "Use the exact decimal indices shown. No whole members or unrelated changes. "
             + compact({"problems": failures, "finishes": list(effective_palette)})
         )
-        raise Repair(str(failures)[:500], task, restore)
+        raise Repair(str(failures), task, restore)
     return output
 
 

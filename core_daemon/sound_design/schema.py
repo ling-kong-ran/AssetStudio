@@ -2,28 +2,29 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
-from ..formats import (SpecError, check_fields, choice, curve, fail, fields_in_words, flag, group, integer, noting, number, real, ref, rows,
+from ..const import const
+from ..formats import (SpecError, check_fields, choice, curve, fail, fields_in_words, flag, group, integer, noting, number, plain, real, ref, rows,
                        text, variant)
 
-LONGEST = 120.0  # rendering holds the whole sound; this much takes 3 GB
-LAYERS = 16  # of one sound; told to the model, which gets a design with more of them back at once
+longest = partial(const, "size.sound")  # seconds
 SILENT = -80.0  # dB; nothing is left at this gain
 TOP = 20000.0  # Hz
 PITCHED = ("tone", "hits", "clip")  # sources whose pitch can move
 WITH_GAIN = ("peak", "shelf")
 
 FORMAT = dict(
-    seconds=number(0.02, LONGEST, "length. In a sound that plays once, what still rings or echoes at the end dies away after it by itself", "s"),
+    seconds=number(0.02, longest, "length. In a sound that plays once, what still rings or echoes at the end dies away after it by itself", "s"),
     loop=flag("true when it is played over and over: the end runs on into the beginning without a seam, and what rings past the end sounds on "
               "at the beginning"),
     loudness=number(-50, -6, "how loud the finished sound is: its loudest 0.4 s, or the whole of a loop. Peaks stay below -1 dB, so what lasts a few "
                     "hundredths of a second or is made of sharp clicks cannot get much above -24, one blow that falls quickly not much above -16", "LUFS"),
     marks=rows(dict(
-        t=number(0, LONGEST, "when", "s"), name=text(24, "one or two words"), shows=text(200, "what is heard at that moment"),
+        t=number(0, longest, "when", "s"), name=text(None, "one or two words"), shows=text(None, "what is heard at that moment"),
         onset=flag("true when something has to begin audibly at t, within a few hundredths of a second. It is checked; what fades in slowly gets none", optional=True),
-    ), 16, "the moments that carry the sound; they are drawn into the picture", optional=True),
+    ), None, "the moments that carry the sound; they are drawn into the picture", optional=True),
     vary=group(dict(
         pitch=number(0, 12, "the whole sound higher or lower by up to this", "semitones", optional=True),
         gain=number(0, 12, "every layer louder or quieter, for itself", "dB", optional=True),
@@ -41,8 +42,8 @@ FORMAT = dict(
     ), "the place all layers sound in", optional=True),
     layers=rows(dict(
         name=text(None, "what is heard here in one or two words; every layer has a name of its own"),
-        start=number(0, LONGEST, "when it begins, 0 when left out", "s", optional=True),
-        seconds=number(0.001, LONGEST, "its length; left out it lasts to the end of the sound. Noise, tones and recordings stop at its end, so let `gain` "
+        start=number(0, longest, "when it begins, 0 when left out", "s", optional=True),
+        seconds=number(0.001, longest, "its length; left out it lasts to the end of the sound. Noise, tones and recordings stop at its end, so let `gain` "
                        "fall before; hits ring on. In a loop a layer as long as the loop never stops, and its curves run from their last key "
                        "back to the first", "s", optional=True),
         attack=number(0, 5000, "time in which it comes in. Left out it is there at once", "ms", optional=True),
@@ -60,7 +61,7 @@ FORMAT = dict(
                     ratio=number(0.05, 80, "frequency as a multiple of the pitch"),
                     gain=number(SILENT, 12, "", "dB"),
                     fade=number(0.005, 60, "time in which it falls by 60 dB from the start of the layer; left out it stays", "s", optional=True),
-                ), 32, "single overtones instead of `harmonics`, for things whose overtones are no whole multiples or die away each at its own speed. "
+                ), None, "single overtones instead of `harmonics`, for things whose overtones are no whole multiples or die away each at its own speed. "
                        "Without both it is one pure tone", optional=True),
                 fm=group(dict(ratio=number(0.01, 20, "speed of the change as a multiple of the pitch. Whole numbers keep it a note, others make it clang; "
                                                       "0.5 is the roughness of a strained voice"),
@@ -69,16 +70,16 @@ FORMAT = dict(
                 spread=group(dict(voices=integer(2, 9, ""), cents=number(0.5, 200, "from the middle to the outermost one", "cents")),
                              "several of them slightly out of tune, which beat with each other", optional=True)),
             hits=dict(
-                events=rows(dict(t=number(0, LONGEST, "from the start of the layer", "s"), gain=number(SILENT, 0, "0 when left out", "dB", optional=True),
+                events=rows(dict(t=number(0, longest, "from the start of the layer", "s"), gain=number(SILENT, 0, "0 when left out", "dB", optional=True),
                                  pitch=number(-60, 60, "higher or lower than written below", "semitones", optional=True)),
-                            64, "every strike by itself. Either this or `rate`", optional=True),
+                            None, "every strike by itself. Either this or `rate`", optional=True),
                 rate=curve(0, 2000, "strikes per second, the first one at the start of the layer when `uneven` is 0. Above about 30 even ones merge into a tone",
                            "Hz", optional=True),
                 uneven=number(0, 3, "of `rate`: 0 the beat of a machine, 0.1 of a hand, 1 as chance has it, 2 in bursts and pauses", optional=True),
                 strike=number(0.02, 80, "time of the contact: 0.05 steel on glass, 0.5 wood, 3 a fist or rubber. Longer is duller and softer", "ms"),
                 modes=rows(dict(freq=number(15, TOP, "", "Hz"), gain=number(SILENT, 12, "", "dB"),
                                 ring=number(0.001, 30, "time in which it falls by 60 dB", "s")),
-                           24, "the tones the struck thing rings with. Solid things have several that are no multiples of each other, the high ones shorter",
+                           None, "the tones the struck thing rings with. Solid things have several that are no multiples of each other, the high ones shorter",
                            optional=True),
                 bend=number(-60, 60, "how far the modes move while they ring: down in a slack skin, up in a bubble", "semitones", optional=True),
                 noise=group(dict(slope=number(-24, 12, "", "dB per octave"), ring=number(0.0005, 20, "time in which it falls by 60 dB", "s"),
@@ -100,14 +101,14 @@ FORMAT = dict(
            "is struck, breaks, drips, clicks or crackles, once or by the thousand, clip a recording"),
         resonances=rows(dict(
             freq=curve(15, TOP, "", "Hz"), q=number(0.5, 100, "how narrow: 1 wide, 5 a throat, 30 whistles"), gain=number(SILENT, 24, "", "dB"),
-        ), 12, "what the source sounds through: a throat, a pipe, a box, a hull. Side by side, each lets its surroundings pass and holds back the rest", optional=True),
+        ), None, "what the source sounds through: a throat, a pipe, a box, a hull. Side by side, each lets its surroundings pass and holds back the rest", optional=True),
         filters=rows(dict(
             type=choice(("low", "high", "band", "peak", "shelf"), "low keeps what is below freq, high what is above it, both losing 12 dB per octave; band keeps the "
                         "surroundings; peak changes the surroundings by gain, shelf everything above"),
             freq=curve(15, TOP, "", "Hz"),
             q=number(0.3, 40, "0.7 when left out. More is narrower for band and peak, and lifts the edge of low and high", optional=True),
             gain=number(-48, 24, "only for peak and shelf", "dB", optional=True),
-        ), 6, "one after the other, after the resonances. Two of the same type cut twice as steeply", optional=True),
+        ), None, "one after the other, after the resonances. Two of the same type cut twice as steeply", optional=True),
         drive=number(0, 1, "overloaded: denser, rougher and brighter, up to torn apart. Lets low sounds be heard on small speakers", optional=True),
         moves=rows(dict(
             rate=curve(0.02, 200, "turns per second", "Hz"),
@@ -116,14 +117,14 @@ FORMAT = dict(
             filter=curve(-60, 60, "all resonances and filters of the layer, which must have some", "semitones", optional=True),
             gain=curve(-80, 80, "dips by up to this much below `gain`", "dB", optional=True),
             pan=curve(-1, 1, "", optional=True),
-            together=text(24, "random moves with the same word here go the same way in every layer that has the same start and length", optional=True),
-        ), 6, "steady or random movement on top of the curves. One movement can carry several things at once, as a gust makes wind louder and brighter; "
+            together=text(None, "random moves with the same word here go the same way in every layer that has the same start and length", optional=True),
+        ), None, "steady or random movement on top of the curves. One movement can carry several things at once, as a gust makes wind louder and brighter; "
               "each value says how far to both sides, a negative one goes the other way round", optional=True),
         pan=curve(-1, 1, "-1 left, 1 right, 0 when left out", optional=True),
         width=number(0, 1, "0 one point, which is what engines need to place a sound in the world; 1 all around. Spreads noise, the strikes of hits and the voices of "
                      "a tone; a recording is as wide as it was at 1. 0 when left out", optional=True),
         send=number(0, 1, "how much of `space.amount` reaches this layer, 1 when left out", optional=True),
-    ), LAYERS, "they sound together"),
+    ), None, "they sound together"),
 )
 
 
@@ -267,4 +268,4 @@ def contract() -> str:
 
 def tables() -> dict[str, Any]:
     """The format for a panel."""
-    return {"fields": FORMAT, "silent": SILENT, "pitched": list(PITCHED), "withGain": list(WITH_GAIN)}
+    return {"fields": plain(FORMAT), "silent": SILENT, "pitched": list(PITCHED), "withGain": list(WITH_GAIN)}

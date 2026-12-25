@@ -31,12 +31,12 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from . import cloud_client, damaged_files, projects, shared_files, signed, skill_packages
+from .const import const
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store
 from .request_body import RequestBody
 
-MAX_LESSONS_PER_CHAPTER = 20
 UPDATE_CHECK_INTERVAL = 86400  # at most once per day automatically
 
 # Outcome-driven lesson state transition rule & thresholds:
@@ -809,7 +809,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
                 "approved": approved,
             }
             if state.get("declineNote"):
-                measured["userNote"] = str(state["declineNote"])[:200]
+                measured["userNote"] = str(state["declineNote"])
             return {
                 "jobId": clean_id,
                 "jobKind": "concept_draft",
@@ -830,7 +830,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
                 "approved": approved,
             }
             if rec.get("note"):
-                measured["userNote"] = str(rec["note"])[:200]
+                measured["userNote"] = str(rec["note"])
             return {
                 "jobId": clean_id,
                 "jobKind": "mcp_review",
@@ -913,7 +913,7 @@ def _usefulness_key(row) -> tuple[int, int, int, float]:
 
 
 def _enforce_chapter_cap(store: Store, project_id: str, skill: str, chapter: str) -> list[str]:
-    """Keep at most MAX_LESSONS_PER_CHAPTER lessons for `(project_id, skill, chapter)`, retiring least useful first."""
+    """Keep as many lessons for `(project_id, skill, chapter)` as the settings allow, retiring least useful first."""
     default_id, valid_ids, mapping = projects.item_project_map(store, "skill_lesson")
     with closing(store.connect()) as db:
         ensure_schema(db)
@@ -925,10 +925,11 @@ def _enforce_chapter_cap(store: Store, project_id: str, skill: str, chapter: str
         r for r in rows
         if (mapping.get(r["id"]) if mapping.get(r["id"]) in valid_ids else default_id) == project_id
     ]
-    if len(same_project) <= MAX_LESSONS_PER_CHAPTER:
+    most = const("told.lessons")
+    if len(same_project) <= most:
         return []
     same_project.sort(key=_usefulness_key)
-    to_retire = [r["id"] for r in same_project[: len(same_project) - MAX_LESSONS_PER_CHAPTER]]
+    to_retire = [r["id"] for r in same_project[: len(same_project) - most]]
     with store.write() as db:
         ensure_schema(db)
         db.executemany("DELETE FROM skill_lessons WHERE id=?", [(lid,) for lid in to_retire])
@@ -1161,17 +1162,16 @@ def applicable_lessons_for_chapter(
     return ordered
 
 
-def format_lessons_section(lessons: list[dict[str, Any]], *, max_items: int | None = None) -> str:
+def format_lessons_section(lessons: list[dict[str, Any]]) -> str:
     """Format applicable lessons under a clear lower-authority heading."""
     if not lessons:
         return ""
-    subset = lessons[:max_items] if max_items is not None else lessons
     lines = [
         "",
         "## Local Lessons (Local Notes — Lower Authority Than Official Rules)",
         "These notes were learned locally. If any note conflicts with the official skill rules above, follow the official rules.",
     ]
-    for item in subset:
+    for item in lessons:
         scope_tag = "project" if item["scope"] == "project" else "user"
         state_tag = " [unverified]" if item["state"] == "unverified" else ""
         lines.append(f"- ({scope_tag}{state_tag}) When: {item['situation']} -> {item['lesson']}")
@@ -1583,7 +1583,7 @@ def start_background_update_check(store: Store) -> None:
                 {
                     "lastCheckAt": round(time.time(), 3),
                     "lastCheckStatus": "error",
-                    "lastCheckError": str(exc)[:300],
+                    "lastCheckError": str(exc),
                 },
             )
 
@@ -1767,20 +1767,20 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
 
 
 class OverrideBody(RequestBody):
-    content: str | None = Field(default=None, max_length=65536)
+    content: str | None = None
 
 
 class LessonCreateBody(RequestBody):
     skill: str = Field(min_length=1, max_length=64)
     chapter: str = Field(default="SKILL", max_length=64)
-    situation: str = Field(min_length=1, max_length=300)
-    lesson: str = Field(min_length=1, max_length=600)
+    situation: str = Field(min_length=1)
+    lesson: str = Field(min_length=1)
     scope: str = Field(default="project", max_length=16)
 
 
 class LessonUpdateBody(RequestBody):
-    situation: str | None = Field(default=None, max_length=300)
-    lesson: str | None = Field(default=None, max_length=600)
+    situation: str | None = None
+    lesson: str | None = None
     scope: str | None = Field(default=None, max_length=16)
 
 
@@ -1789,7 +1789,7 @@ class SettingsUpdateBody(RequestBody):
 
 
 class ShareLessonsBody(RequestBody):
-    lessonIds: list[str] = Field(min_length=1, max_length=100)
+    lessonIds: list[str] = Field(min_length=1)
 
 
 def create_local_router() -> APIRouter:

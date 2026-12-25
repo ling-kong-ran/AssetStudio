@@ -20,7 +20,7 @@ class Judge:
     def __init__(self, answer):
         self.answer, self.prompts = answer, []
 
-    def __call__(self, prompt, *, store, timeout, output_schema):
+    def __call__(self, prompt, *, store, output_schema):
         self.prompts.append(prompt)
         assert program_commands.codex_strict_schema(output_schema)
         if isinstance(self.answer, Exception):

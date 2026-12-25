@@ -1,7 +1,9 @@
-"""Paid workflows: which are offered, how a run is paid for, opens its package and asks our server, and how its credits come back.
+"""Paid workflows: which are offered, how a run is paid for, opens its package, asks our server and hands its result over, and how its
+credits come back.
 
 The catalogue of the cloud lists a workflow with its public part (`front`) and our signature over it. Everything a person sees before
-paying is taken from there and from nowhere else. A run is one use and costs the price once:
+paying is taken from there and from nowhere else. A run is one use, from its start to its export, and costs the price once. What happens
+in between is free and not counted:
 
     prepare       the form, what has to be set up, the price the person agreed to, subscription and balance: no run yet, nothing paid
     paid.begin    the hidden first step: the encrypted file is fetched and compared with the catalogue, the run is paid for under its
@@ -9,7 +11,9 @@ paying is taken from there and from nowhere else. A run is one use and costs the
                   that was promised is given back at once
     every step    asks for the key again. Refused: the step does not start. No answer: the key it has is good for an hour at most
     a cloud step  is worked out on our server. From then on the credits do not come back by themselves
-    end, delete   before that the credits come back
+    export        the cloud is told before the first of the result leaves the run. That makes the charge final, too, and ends the
+                  making: no step is done again (`_closed`). What had not run yet, or was cut off, is still carried out
+    end, delete   as long as neither has happened the credits come back
 
 What a run keeps is `WorkflowDefinition.package`, plain and public: `asset`, `versionId`, `version`, `texts` (name and description by
 language), `front`, `files` (SHA-256 of `files.json`), `blob` (where the encrypted file is, its size and SHA-256). Nothing else of a
@@ -51,12 +55,12 @@ SEEN = "workflow_versions.json"  # in the folder of the presets: the highest ver
 KEY_S = 3600.0  # a key is good for so long when the cloud does not answer; the cloud says less when the subscription ends before
 SAME_STEP_S = 60.0  # one step opens the package several times, and asks once
 CLOUD_S = 600.0  # a step waits so long for our server
-BEGIN_S = 120.0
+BEGIN_S = 120.0  # and for everything it is asked around the payment and the export
 END_S = 45.0
 PAUSE_S = 5.0
-# Marks of a run, which going back does not take away: the cloud was asked for the payment; it has worked out a step; somebody wants
-# to end the use; it is ended.
-ASKED, USED, ENDING, ENDED = "paid.asked", "paid.used", "paid.ending", "paid.ended"
+# Marks of a run, which going back does not take away: the cloud was asked for the payment; it has worked out a step; it was told of an
+# export; it has noted it; somebody wants to end the use; it is ended.
+ASKED, USED, EXPORTING, EXPORTED, ENDING, ENDED = "paid.asked", "paid.used", "paid.exporting", "paid.exported", "paid.ending", "paid.ended"
 
 _lock = threading.Lock()
 _fetching = threading.Lock()
@@ -192,7 +196,7 @@ def definition(package: Mapping[str, Any]) -> WorkflowDefinition:
             package["front"], id=package["asset"], label=name, version=package["version"], opened=lambda: _open(package),
             summary=_text(package, "description"), before=build.Before([begin], {"_terms": dict}, _agreed), product=PRODUCT, shown=True)
         prepared = made.prepare
-        made = dataclasses.replace(made, package=package, on_delete=_on_delete, prepare=lambda store, given: _ready(package, store, prepared(store, given)))
+        made = dataclasses.replace(made, package=package, on_delete=_on_delete, closed=_closed, prepare=lambda store, given: _ready(package, store, prepared(store, given)))
         with _lock:
             found = _built.setdefault(key, made)
     return found
@@ -311,20 +315,22 @@ def _end(store: Any, run: str) -> dict[str, Any]:
 
 
 def use_of(store: Any, run: str) -> dict[str, Any]:
-    """The state of a use as the cloud has it: "unpaid", "paid", "computing", "used" or "refunded", with price, balance and dates."""
+    """The state of a use as the cloud has it: "unpaid", "paid", "computing", "used" (the credits do not come back by themselves) or
+    "refunded", with price, balance and dates."""
     return cloud_client.call(store, "GET", f"/cloud/workflows/runs/{run}")
 
 
 def _on_delete(store: Any, run: dict[str, Any]) -> None:
-    """The credits come back first, as long as the cloud has not worked out a key step. A number that never asked for anything, or
-    whose use is over, needs no cloud."""
+    """The credits come back first, as long as the cloud has not worked out a key step and nothing was exported. A number that never
+    asked for anything, or whose use is over, needs no cloud."""
     records = Records(store)
-    if run["parent_run_id"] or not records.once_get(run["run_id"], ASKED) or any(records.once_get(run["run_id"], key) for key in (USED, ENDED)):
+    if run["parent_run_id"] or not records.once_get(run["run_id"], ASKED) or any(
+            records.once_get(run["run_id"], key) for key in (USED, EXPORTED, ENDED)):
         return
     try:
         end(store, run["run_id"])
     except Problem as exc:
-        if exc.code == "KEY_STEP_DONE":
+        if exc.code in ("KEY_STEP_DONE", "RUN_EXPORTED"):
             return
         why = tr("这次制作的点数还没有退回，所以没有删除。{reason}", reason=str(exc))
         raise Problem(exc.status, why, code=exc.code, extra=exc.extra) from exc
@@ -468,3 +474,31 @@ def calculate(ctx: Any, step: str, calculation: str, values: Any) -> Any:
                       code="CLOUD_STEP_AWAY") from exc
     ctx.records.once_begin(ctx.root_run_id, USED, lasting=True)
     return done["answer"]
+
+
+# ---------------------------------------------------------------- handing the result over
+
+def export(ctx: Any) -> None:
+    """Every step that lets something of the result out of the run calls this first: when all that can go wrong with the content is
+    behind it, and nothing has left yet. Without a yes of the cloud nothing leaves. A run that was not paid for needs none. A kind or
+    an operation that calls this says so with `exports`, so that the reader sees what stands behind it."""
+    run = ctx.root_run_id
+    if ctx.records.run(run)["package"] is None or ctx.records.once_get(run, EXPORTED):
+        return
+    ctx.records.once_begin(run, EXPORTING, lasting=True)
+    try:
+        _until(ctx, BEGIN_S, lambda: cloud_client.call(ctx.store, "POST", f"/cloud/workflows/runs/{run}/export"))
+    except Passing as exc:
+        raise Problem(503, tr("我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数"),
+                      code="EXPORT_UNANSWERED") from exc
+    ctx.records.once_begin(run, EXPORTED, lasting=True)
+
+
+def _closed(store: Any, run: dict[str, Any], sure: bool) -> Problem | None:
+    """An export ends the making. When the app has not heard what became of one, the cloud knows it."""
+    records, number = Records(store), run["run_id"]
+    if sure and records.once_get(number, EXPORTING) and not records.once_get(number, EXPORTED) and use_of(store, number).get("exportedAt"):
+        records.once_begin(number, EXPORTED, lasting=True)
+    if not records.once_get(number, EXPORTED):
+        return None
+    return Problem(409, tr("这次制作已经导出，不能再重做；导出的文件可以用别的工具修改，要重新做请再开始一次"), code="WORKFLOW_EXPORTED")

@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from . import ai, input_checks, scenes, scene_runtime
-from .const import const
 from .engine_place import write_file
 from .formats import group
 from .i18n import tr
@@ -291,8 +290,9 @@ def _planned_patches(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any], frame: int | None, selection_ids: dict[str, str],
-                    *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The patches a model gives for a request in words or for `issues` of the checks. `sounds`: what the library has."""
+                    *, issues: list[dict[str, Any]], sounds: list[dict[str, Any]], sounds_not_listed: int = 0) -> list[dict[str, Any]]:
+    """The patches a model gives for a request in words or for `issues` of the checks. `sounds`: what the library has, without the
+    `sounds_not_listed` older ones."""
     if instruction:
         instruction = input_checks.validate_prompt(instruction)
 
@@ -324,7 +324,8 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
         "- Only target IDs that exist in scene_summary.\n"
         "- addSound: give audioIds when sound_library has a sound that is what the request describes; of several one is played. "
         "Otherwise give request: what is heard, in the words of the instruction, so that the sound can be made later. Never both.\n"
-        + f"Sound library:\n{json.dumps(sounds, ensure_ascii=False)}\n"
+        + (f"Sound library, without {sounds_not_listed} older ones you cannot see:\n" if sounds_not_listed else "Sound library:\n")
+        + f"{json.dumps(sounds, ensure_ascii=False)}\n"
         + f"Scene summary:\n{json.dumps(scene_summary, ensure_ascii=False)}\n"
         + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
         + f"Explicit selection IDs: {json.dumps(selection_ids, ensure_ascii=False)}\n"
@@ -333,7 +334,7 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
         + "Return strict JSON only."
     )
     try:
-        return ai.ask(ai.here(store), prompt_text, _planned_patches, seconds=const("wait.answer")).value
+        return ai.ask(ai.here(store), prompt_text, _planned_patches).value
     except Problem as exc:
         if exc.code != "ANSWER_REFUSED":
             raise
@@ -368,7 +369,8 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         for k in ("selectedItemId", "selectedActorId", "selectedAudioId")
         if payload.get(k)
     }
-    patches = plan_scene_edit(store, instruction, scene_summary, frame, selection_ids, issues=issue_list, sounds=library.described(store))
+    sounds, older = library.described(store)
+    patches = plan_scene_edit(store, instruction, scene_summary, frame, selection_ids, issues=issue_list, sounds=sounds, sounds_not_listed=older)
     return apply_scene_frame_patches(payload, frame, patches, store=store)
 
 

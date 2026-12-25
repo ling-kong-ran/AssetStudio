@@ -21,8 +21,6 @@ from .store import Problem, Store
 DRAFT_ID_RE = re.compile(r"^cd_[0-9a-f]{16}$")
 CANDIDATE_ID_RE = re.compile(r"^c[1-9][0-9]{0,2}$")
 DEFAULT_CANDIDATES = 1
-# Every drawn picture is paid for. An agent gets this many before the person has looked at them; the person may ask for more.
-MAX_DRAWN_PER_ROUND = 4
 
 
 def _root(store: Store) -> Path:
@@ -336,12 +334,8 @@ def propose(
     turn_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a concept draft or add candidates to an existing open draft. Never approves."""
-    if type(count) is not int or not 1 <= count <= MAX_DRAWN_PER_ROUND:
-        raise Problem(
-            422,
-            tr("每次最多生成 {max} 张候选图（默认 1 张）", max=MAX_DRAWN_PER_ROUND),
-            code="INVALID_CANDIDATE_COUNT",
-        )
+    if type(count) is not int or count < 1:
+        raise Problem(422, tr("候选图的数量要写成不小于 1 的整数"), code="INVALID_CANDIDATE_COUNT")
     if images is not None and not isinstance(images, list):
         raise Problem(422, tr("候选图要写成一组图片路径"), code="INVALID_CANDIDATE_COUNT")
     pictures = [local_file(raw, image=True) for raw in images or []]
@@ -354,8 +348,6 @@ def propose(
     with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("该概念图草稿已确认并开始建模，请新建草稿"))
-        if a_channel_draws and len(_round_candidates(state, _next_round(state))) + count > MAX_DRAWN_PER_ROUND:
-            raise Problem(409, tr("这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。", max=MAX_DRAWN_PER_ROUND), code="CANDIDATE_LIMIT")
         state.update({key: value for key, value in given.items() if value})
         _begin(store, folder, state, note=given["notes"],
                action="redraw" if state["sourceImage"] else "add_candidates" if draft_id else "propose")

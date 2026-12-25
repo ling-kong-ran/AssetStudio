@@ -26,8 +26,6 @@ DEFAULT_COMPLEXITY_THRESHOLDS: dict[str, Any] = {
     "detailWeightPerDetail": 1,
     "detailWeightPerInterface": 1,
     "detailWeightPerJoint": 2,
-    "defaultConcurrency": 3,
-    "maxConcurrency": 8,
 }
 
 _VALID_JOINT_TYPES = ("hinge", "spin", "slide", "fixed")

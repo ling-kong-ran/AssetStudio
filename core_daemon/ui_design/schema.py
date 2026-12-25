@@ -160,7 +160,7 @@ TYPES = dict(
                               cap=choice(("butt", "round", "square"), "", optional=True), join=choice(("miter", "round", "bevel"), "", optional=True)),
                          "drawn along the middle of the path", optional=True),
             evenodd=flag("what lies inside twice is a hole", optional=True),
-        ), 200, "later ones on top", optional=True),
+        ), None, "later ones on top", optional=True),
         ink=tone("color of paths that name none; the ink around it when left out", optional=True),
     ),
     control=dict(**ARRANGE, **PAINT, **CHILDREN),
@@ -170,7 +170,7 @@ TYPES = dict(
     ),
     repeat=dict(
         component=ref("component", "id of a component", "stands here once for every item"),
-        items=ref("items", "list of 1..500 {id of a node of the component: {field: value}}", "what is different in each, written like `set`; {} for none. The `place` of its root is set here in a stack"),
+        items=ref("items", "list of 1 or more {id of a node of the component: {field: value}}", "what is different in each, written like `set`; {} for none. The `place` of its root is set here in a stack"),
         **ARRANGE, **PAINT,
     ),
 )
@@ -503,8 +503,8 @@ def _patched(node, changes, path, ctx, beside):
 
 
 def _items(value, spec, path, ctx):
-    if not isinstance(value, list) or not 1 <= len(value) <= 500:
-        fail(path, "需要 1 到 500 项")
+    if not isinstance(value, list) or not value:
+        fail(path, "需要至少 1 项")
     for i, item in enumerate(value):
         with noting(ctx["found"]):
             _set(item, spec, f"{path}[{i}]", ctx)

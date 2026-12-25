@@ -60,7 +60,6 @@ export interface ParallelComponentRow {
   state: ParallelComponentState;
   currentStep?: string | null;
   attempts?: number;
-  maxAttempts?: number;
   error?: string | null;
   elapsedSec?: number | null;
 }
@@ -68,7 +67,7 @@ export interface ParallelComponentRow {
 export interface ParallelRunState {
   mode?: "parallel" | "serial";
   stage?: string;
-  concurrency?: number;
+  concurrency: number;
   runningCount?: number;
   decision?: ParallelDecision;
   order?: string[];
@@ -92,7 +91,6 @@ export interface AgentModelJob {
   componentWorkflow?: boolean;
   componentSetId?: string;
   parallelMode?: "auto" | "parallel" | "off";
-  parallelConcurrency?: number;
   parallelDecision?: ParallelDecision;
   parallel?: ParallelRunState;
   canResumeParallel?: boolean;
@@ -360,7 +358,6 @@ function ComponentSheets({
     .filter((id) => !partIds.has(id) && parallelMap[id])
     .map((id) => parallelMap[id]);
   const parallelRunning = parallel?.runningCount ?? 0;
-  const parallelLimit = parallel?.concurrency ?? job.parallelConcurrency ?? 3;
   const parallelActive =
     parallel?.stage === "building" ||
     parallel?.stage === "assembling" ||
@@ -402,7 +399,7 @@ function ComponentSheets({
         <span className="m3d-comp-head-meta">
           {parallel && parallelOrder.length > 0 ? (
             <>
-              <span>{t("运行中 {running}/{limit}", { running: parallelRunning, limit: parallelLimit })}</span>
+              <span>{t("运行中 {running}/{limit}", { running: parallelRunning, limit: parallel.concurrency })}</span>
               {parallelActive && onCancel && (
                 <button
                   type="button"

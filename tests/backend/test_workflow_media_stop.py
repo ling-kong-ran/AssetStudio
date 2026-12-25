@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 import pytest
 from image_channel import artist
+from limits_fixture import changed
 from scene_fixtures import actor, scene as whole_scene, shot, walker
 from sound_designs import PLATE
 
@@ -115,10 +116,10 @@ def test_a_program_of_a_workshop_ends_with_the_run(run, store, tmp_path, monkeyp
                          ids=["refuses the file", "crashes", "hangs"])
 def test_only_a_refusal_of_ffmpeg_says_something_about_the_file(store, tmp_path, monkeypatch, ends, status):
     monkeypatch.setenv("ASSET_STUDIO_FFMPEG", str(program(tmp_path / "program", ends)))
-    monkeypatch.setattr(files, "FFMPEG_SECONDS", 1)
-    with pytest.raises(Problem) as told:
+    minutes = 1 / 60 if "sleep" in ends else 10  # the others end by themselves, however slowly a busy computer starts them
+    with changed(tmp_path, wait__program=minutes), pytest.raises(Problem) as told:
         clips.keep(store, recording(tmp_path))
-    assert told.value.status == status, told.value
+    assert told.value.status == status and ("其他本地程序" in str(told.value)) == ("sleep" in ends), told.value
 
 
 @pytest.mark.parametrize("code, windows, crash", [
@@ -324,32 +325,32 @@ def test_a_browser_that_dies_while_it_opens_a_page_frees_the_turn_by_itself(brow
     assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
 
 
-def test_a_page_that_computes_without_a_pause_has_a_limit_for_each_answer(browser, monkeypatch):
-    monkeypatch.setattr(headless, "ANSWER", 2)
+def test_a_page_that_computes_without_a_pause_has_a_limit_for_each_answer(browser, monkeypatch, tmp_path):
+    monkeypatch.setattr(headless, "HEARD", 1)
+    page = browser.call(lambda: page_of(browser))  # with all the time a busy computer needs for it
     began = time.monotonic()
-    with pytest.raises(TimeoutError, match="2"):
-        browser.call(lambda: headless.ask(page_of(browser), BUSY, None))
+    with changed(tmp_path, wait__page=1 / 60), pytest.raises(TimeoutError, match="后台画一组画面"):
+        browser.call(lambda: headless.ask(page, BUSY, None), page=page)
     assert time.monotonic() - began < SOON + headless.OPENS
 
 
-def test_the_page_says_itself_that_it_had_too_little_time(browser, monkeypatch):
+def test_the_page_says_itself_that_it_had_too_little_time(browser, tmp_path):
     from playwright.sync_api import Error
 
-    assert headless.ANSWER > headless.WAIT / 1000
     page = browser.call(lambda: page_of(browser))  # with all the time a busy computer needs for it
-    monkeypatch.setattr(headless, "WAIT", 500)
-    with pytest.raises(Error, match="No answer in time"):
+    with changed(tmp_path, wait__page=0.5 / 60), pytest.raises(Error, match="No answer in time"):
         browser.call(lambda: headless.ask(page, SILENT, None), page=page)
 
 
-def test_many_answers_may_take_longer_together_than_one(browser, monkeypatch):
-    monkeypatch.setattr(headless, "ANSWER", 1.5)
+def test_many_answers_may_take_longer_together_than_one(browser, monkeypatch, tmp_path):
+    monkeypatch.setattr(headless, "HEARD", 0.1)
+    page = browser.call(lambda: page_of(browser))
 
     def film():
-        page = page_of(browser)
         return [headless.ask(page, "k=>new Promise(done=>setTimeout(()=>done(k),500))", k) for k in range(5)]
 
-    assert browser.call(film) == list(range(5))
+    with changed(tmp_path, wait__page=1.4 / 60):
+        assert browser.call(film, page=page) == list(range(5))
 
 
 def test_a_thread_that_was_given_up_leaves_the_next_browser_alone(run, browser, monkeypatch):
@@ -416,11 +417,11 @@ def test_a_page_of_a_browser_that_is_gone_says_so(browser):
         browser.call(lambda: page.evaluate("6*7"), page=page)
 
 
-def test_a_time_limit_ends_what_a_page_is_doing(browser):
+def test_a_time_limit_ends_what_a_page_is_doing(browser, tmp_path):
     browser.call(lambda: page_of(browser))
     began = time.monotonic()
-    with pytest.raises(TimeoutError):
-        browser.call(lambda: page_of(browser).evaluate(BUSY), 0.5)
+    with changed(tmp_path, wait__page=0.5 / 60), pytest.raises(TimeoutError, match="后台画一组画面"):
+        browser.call(lambda: page_of(browser).evaluate(BUSY), "wait.page")
     assert time.monotonic() - began < SOON
 
 
@@ -458,12 +459,11 @@ def test_a_simulation_ends_with_the_run_and_the_next_one_starts(run, solver, mon
     assert time.monotonic() - stopped[0] < SOON and not gas._running.locked() and gas.missing([solver]) == [solver]
 
 
-def test_a_simulation_has_a_time_limit_that_holds(solver, monkeypatch):
-    monkeypatch.setattr(gas, "PATIENCE", 3)
+def test_a_simulation_has_a_time_limit_that_holds(solver, tmp_path):
     began = time.monotonic()
-    with pytest.raises(Problem) as told:
+    with changed(tmp_path, wait__program=3 / 60), pytest.raises(Problem) as told:
         gas.png(solver)
-    assert told.value.code == "VFX_GAS" and "3" in str(told.value) and time.monotonic() - began < SOON
+    assert told.value.code == "VFX_GAS" and "其他本地程序" in str(told.value) and time.monotonic() - began < SOON
     assert not isinstance(told.value, Passing), "it would take as long again"
 
 

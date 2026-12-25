@@ -10,7 +10,6 @@ import time
 from PIL import Image, ImageDraw, ImageFont
 
 from . import ai
-from .const import const
 from .i18n import tr
 from .quality_render import load_scene, orbit_frame
 from .store import Problem
@@ -114,7 +113,7 @@ def review(store, glb, concept):
     except Exception:
         return unavailable(tr("评审图渲染失败"))
     try:
-        answer = ai.ask(ctx, PROMPT, lambda reply: _scores(reply, code), files={"sheet.png": png.getvalue()}, review=True, seconds=const("wait.answer"))
+        answer = ai.ask(ctx, PROMPT, lambda reply: _scores(reply, code), files={"sheet.png": png.getvalue()}, review=True)
     except Exception as exc:
         return unavailable(tr("对话模型没有给出评审：{error}", error=str(exc) or type(exc).__name__))
     return {"available": True, **answer.value, "pass": answer.value["shape"] >= PASS, "bar": PASS,

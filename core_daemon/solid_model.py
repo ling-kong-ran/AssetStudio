@@ -14,10 +14,9 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from .const import const
+
 CONSTRUCTION_VERSION = 12
-# Arrays, radial copies and mirrors multiply, so a short row can ask for more than the memory holds. A face takes about
-# half a kilobyte here, which makes this 2 GB. LOD budgets apply after authoring.
-MAX_FACES = 4_000_000
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",
@@ -646,9 +645,9 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
     if type(smooth) is not bool:
         raise ValueError("smooth must be a boolean")
     frames, copies = list(solid_ops.distribution(opt, size, reference)), list(_copies(opt, size))
-    if (total := len(faces) * len(frames) * len(copies)) > MAX_FACES:
+    if (total := len(faces) * len(frames) * len(copies)) > const("model3d.faces"):
         raise ValueError(
-            f"the copies of this solid come to {total} faces and the safety limit is {MAX_FACES}. Reduce its array, radial or "
+            f"the copies of this solid come to {total} faces and the safety limit is {const('model3d.faces')}. Reduce its array, radial or "
             "scatter count"
         )
     for frame, origin, scale in frames:
@@ -900,9 +899,9 @@ def construct(
                     continue
                 seen.add(key)
                 faces += len(shell.faces)
-                if faces > MAX_FACES:
+                if faces > const("model3d.faces"):
                     raise ValueError(
-                        f"expanded face safety limit {MAX_FACES} reached at {faces} faces. Reuse repeated subassemblies as placements"
+                        f"expanded face safety limit {const('model3d.faces')} reached at {faces} faces. Reuse repeated subassemblies as placements"
                     )
                 shells.append(shell)
         except (ValueError, TypeError, IndexError, OverflowError) as exc:

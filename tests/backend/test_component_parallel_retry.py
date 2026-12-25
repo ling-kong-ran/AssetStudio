@@ -14,7 +14,7 @@ def test_failing_component_retried_alone_without_restarting_siblings(tmp_path: P
     job = ParallelJob(
         tmp_path, [{"id": f"comp_{i}", "centerYUp": [i * 0.6, 0.5, 0.0]} for i in range(3)], fail_once_id="comp_1"
     )
-    rows = job.run_components(concurrency=3)
+    rows = job.run_components()
 
     assert all(row["state"] == "done" for row in rows.values())
     assert {cid: row["attempts"] for cid, row in rows.items()} == {"comp_0": 1, "comp_1": 2, "comp_2": 1}
@@ -59,7 +59,7 @@ def test_data_driven_post_steps_fresh_review_retry_and_custom_material_step_slot
     steps_file.write_text(json.dumps({"version": 1, "steps": steps}), encoding="utf-8")
 
     row = job.run_components(
-        concurrency=1, run_post_steps=True,
+        run_post_steps=True,
         post_steps_fn=lambda **kw: component_steps.run_post_modeling_steps(**kw, steps_path=steps_file),
     )["core"]
 

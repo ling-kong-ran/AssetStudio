@@ -13,7 +13,6 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import ai
-from .const import const
 from .i18n import tr
 from .store import Problem
 
@@ -759,7 +758,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
     code = f"{secrets.randbelow(10**6):06d}"
     try:
         png = _vision_sheet(pil_image, code)
-        parsed = ai.ask(ctx, _VISION_PROMPT, lambda reply: _seen(reply, code), files={"concept.png": png}, review=True, seconds=const("wait.answer")).value
+        parsed = ai.ask(ctx, _VISION_PROMPT, lambda reply: _seen(reply, code), files={"concept.png": png}, review=True).value
     except Exception as exc:
         return [], {
             "used": False,

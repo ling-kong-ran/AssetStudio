@@ -15,6 +15,7 @@ from core_daemon.mcp_compact import MCP_CLIENT_INFO
 from core_daemon.store import Problem, Store
 
 from _component_parallel_helpers import ParallelJob
+from limits_fixture import changed
 
 
 def _parts(count: int) -> list[dict]:
@@ -39,7 +40,8 @@ def _max_overlap(job: ParallelJob) -> int:
 @pytest.mark.parametrize("limit, parts", [(1, 3), (2, 5)], ids=["serial", "two_at_once"])
 def test_concurrency_limit_queues_the_rest(tmp_path: Path, limit: int, parts: int) -> None:
     job = ParallelJob(tmp_path, _parts(parts), sleep_s=0.35)
-    rows = job.run_components(concurrency=limit)
+    with changed(tmp_path, together__agents=limit):
+        rows = job.run_components()
 
     assert all(row["state"] == "done" for row in rows.values())
     assert job.state["runningCount"] == 0
@@ -52,7 +54,7 @@ def test_concurrency_limit_queues_the_rest(tmp_path: Path, limit: int, parts: in
 
 def test_each_run_receives_only_its_own_contract_and_workdir(tmp_path: Path) -> None:
     job = ParallelJob(tmp_path, _parts(4))
-    rows = job.run_components(concurrency=2)
+    rows = job.run_components()
 
     assert all(row["state"] == "done" for row in rows.values())
     starts = job.events("component_start")
@@ -101,11 +103,12 @@ def test_unrestricted_cli_refused_unless_explicitly_allowed(tmp_path: Path, cli_
 def test_cancel_stops_active_runs_and_never_starts_queued_ones(tmp_path: Path) -> None:
     job = ParallelJob(tmp_path, _parts(4), sleep_s=15.0)
     job.write_job_json()
-    worker = threading.Thread(target=job.run_components, kwargs={"concurrency": 2}, daemon=True)
-    worker.start()
-    deadline = time.monotonic() + 8.0
-    while len(job.events("component_start")) < 2 and time.monotonic() < deadline:
-        time.sleep(0.05)
+    with changed(tmp_path, together__agents=2):
+        worker = threading.Thread(target=job.run_components, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + 8.0
+        while len(job.events("component_start")) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
 
     with TestClient(create_app(job.store, "tok")) as client:
         resp = client.post(

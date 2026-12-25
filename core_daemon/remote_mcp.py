@@ -26,6 +26,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import damaged_files
+from .const import const
 from .i18n import tr
 from .mcp_compact import MAX_BODY_BYTES, MCP_CLIENT_INFO
 from .store import Problem, Store
@@ -41,9 +42,6 @@ _PRIVATE_LAN_NETS = (
 )
 _NET_CACHE: tuple[float, dict[str, list[str]]] = (0.0, {"tailscaleIps": [], "lanIps": []})
 
-# One computer serves them all; what comes beyond is refused with this reason.
-REMOTE_MCP_MAX_SESSIONS = 16
-REMOTE_MCP_MAX_INFLIGHT = 32
 REMOTE_MCP_RECHECK_SECONDS = 15.0
 _PORT_SEARCH_SPAN = 32
 _EADDRINUSE_CODES = {errno.EADDRINUSE, 10048}  # POSIX EADDRINUSE + Windows WSAEADDRINUSE
@@ -260,11 +258,9 @@ def build_remote_mcp_app(
     bind_kind: Literal["tailscale", "lan"] = "tailscale",
     allowed_sources: frozenset[str] | None = None,
     max_body_bytes: int = MAX_BODY_BYTES,
-    max_inflight: int = REMOTE_MCP_MAX_INFLIGHT,
 ):
-    """Minimal ASGI app serving ONLY /mcp for remote clients: header Bearer token, origin & source checks, body/concurrency limits."""
+    """Minimal ASGI app serving ONLY /mcp for remote clients: header Bearer token, origin & source checks, body limit."""
     permitted = allowed_sources if allowed_sources is not None else frozenset({bind_kind})
-    inflight_sem = asyncio.Semaphore(max(1, int(max_inflight)))
 
     async def _remote_mcp_asgi(scope, receive, send):
         scope_type = scope.get("type")
@@ -376,33 +372,33 @@ def build_remote_mcp_app(
 
             forward_receive = _replayed_receive
 
-        if inflight_sem.locked():
-            resp = JSONResponse({"error": "Too many concurrent remote MCP requests"}, status_code=503)
-            await resp(scope, receive, send)
-            return
-
-        async with inflight_sem:
-            from .projects import use_project
-            raw_qs = scope.get("query_string") or b""
-            q_proj = (urllib.parse.parse_qs(raw_qs.decode("latin1")).get("project") or [""])[0].strip() if raw_qs else ""
-            req_project = (headers.get("x-studio-project", "").strip() or q_proj or "")[:64]
-            ctx_token = MCP_CLIENT_INFO.set({
-                "mcp": True,
-                "ip": clean_ip,
-                "isRemote": True,
-                "source": source_kind,
-                **({"projectId": req_project} if req_project else {}),
-            })
-            try:
-                if req_project:
-                    with use_project(req_project):
-                        await mcp_asgi_handler(scope, forward_receive, send)
-                else:
+        from .projects import use_project
+        raw_qs = scope.get("query_string") or b""
+        q_proj = (urllib.parse.parse_qs(raw_qs.decode("latin1")).get("project") or [""])[0].strip() if raw_qs else ""
+        req_project = (headers.get("x-studio-project", "").strip() or q_proj or "")[:64]
+        ctx_token = MCP_CLIENT_INFO.set({
+            "mcp": True,
+            "ip": clean_ip,
+            "isRemote": True,
+            "source": source_kind,
+            **({"projectId": req_project} if req_project else {}),
+        })
+        try:
+            if req_project:
+                with use_project(req_project):
                     await mcp_asgi_handler(scope, forward_receive, send)
-            finally:
-                MCP_CLIENT_INFO.reset(ctx_token)
+            else:
+                await mcp_asgi_handler(scope, forward_receive, send)
+        finally:
+            MCP_CLIENT_INFO.reset(ctx_token)
 
     return _remote_mcp_asgi
+
+
+class _Sessions(StreamableHTTPSessionManager):
+    """As many sessions at once as the settings allow, asked for whenever another one wants to begin."""
+
+    max_sessions = property(lambda self: const("together.remote"), lambda self, _: None)
 
 
 class _EmbeddedUvicornServer(uvicorn.Server):
@@ -472,8 +468,6 @@ class RemoteMcpManager:
         recheck_interval: float = REMOTE_MCP_RECHECK_SECONDS,
         interface_detector: Callable[[bool], dict[str, list[str]]] | None = None,
         max_body_bytes: int = MAX_BODY_BYTES,
-        max_sessions: int = REMOTE_MCP_MAX_SESSIONS,
-        max_inflight: int = REMOTE_MCP_MAX_INFLIGHT,
         bind_socket: Callable[[str, int], tuple[socket.socket, int]] | None = None,
         allowed_sources_for_kind: Callable[[str], frozenset[str]] | None = None,
     ):
@@ -484,8 +478,6 @@ class RemoteMcpManager:
         self._recheck_interval = float(recheck_interval)
         self._detect = interface_detector or detect_network_interfaces
         self._max_body_bytes = max_body_bytes
-        self._max_sessions = max_sessions
-        self._max_inflight = max_inflight
         self._bind_socket = bind_socket or _bind_remote_socket
         self._allowed_sources_for_kind = allowed_sources_for_kind
 
@@ -551,11 +543,10 @@ class RemoteMcpManager:
     async def _ensure_session_manager(self) -> StreamableHTTPSessionManager:
         if self._session_mgr is not None and self._session_task is not None and not self._session_task.done():
             return self._session_mgr
-        mgr = StreamableHTTPSessionManager(
+        mgr = _Sessions(
             app=self._compact_mcp._mcp_server,
             security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
             max_request_body_size=self._max_body_bytes,
-            max_sessions=self._max_sessions,
         )
         ready = asyncio.Event()
         stop_ev = asyncio.Event()
@@ -625,7 +616,6 @@ class RemoteMcpManager:
             bind_kind=kind,
             allowed_sources=allowed,
             max_body_bytes=self._max_body_bytes,
-            max_inflight=self._max_inflight,
         )
         config = uvicorn.Config(
             app=remote_app,

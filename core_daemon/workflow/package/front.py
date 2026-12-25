@@ -21,7 +21,7 @@ def front(package: Package) -> dict[str, Any]:
     - `graphs`: name -> `entry` (the steps it can begin with) and `steps`, each with `id`, `kind`, `stage`, `label`, `leads` (steps, null
       for the end), `stop` ("key", "every", "always", or null when it asks nobody), `reads` ("note", "items": what is said to it on
       the way back) and `runs` (the graphs it starts)
-    - `cloud`: `first` (steps before which nothing of worth is made) and `steps`: id -> `calculation`, `most`, `sends`, and in `values`
+    - `cloud`: `first` (steps before which nothing of worth is made) and `steps`: id -> `calculation`, `sends`, and in `values`
       for every value that is sent where it comes from ("input.<field>" or the id of a step)
     - `needs`: what has to be set up, for the choices of the form (`needs_for`)
     """
@@ -50,7 +50,7 @@ def _step(step: StepSpec) -> dict[str, Any]:
         said = {"note", "items"}
     return {"id": step.id, "kind": step.kind.name, "stage": step.stage, "label": dict(step.label), "leads": _targets(step.ways),
             "stop": step.kind.stop(step.written), "reads": sorted(said),
-            "runs": list(dict.fromkeys(name for name, _ in step.kind.runs(step.written) if name))}
+            "runs": list(dict.fromkeys(name for name in step.kind.runs(step.written) if name))}
 
 
 def _first(flow: Flow) -> list[str]:
@@ -61,8 +61,7 @@ def _first(flow: Flow) -> list[str]:
 
 def _sent(step: StepSpec) -> dict[str, Any]:
     fields = step.written.nodes["values"].fields
-    return {"calculation": step.written.plain("calculation"), "most": step.written.plain("most"),
-            "sends": dict(step.written.nodes["sends"].texts),
+    return {"calculation": step.written.plain("calculation"), "sends": dict(step.written.nodes["sends"].texts),
             "values": {name: sorted({".".join(path[:2]) if path[0] == "input" else path[0] for path in v.paths(v.nodes(node))})
                        for name, node in fields.items()}}
 
@@ -75,7 +74,7 @@ def _needs(package: Package, flow: Flow, places: Iterable[str]) -> Needs:
     for name in places:
         step = flow.graph.steps[name]
         found.update(dict.fromkeys(step.kind.needs(package.results.written(flow.graph.name, name))))
-        for child in {child for child, _ in step.kind.runs(step.written) if child}:
+        for child in {child for child in step.kind.runs(step.written) if child}:
             below = package.flows[child]
             found.update(dict.fromkeys(_needs(package, below, sorted(set().union(*below.places)))))
     return tuple(sorted(found))

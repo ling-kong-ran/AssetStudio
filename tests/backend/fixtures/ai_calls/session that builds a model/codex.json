@@ -36,6 +36,8 @@
   "mcp_servers.assetstudio.bearer_token_env_var=\"ASSETSTUDIO_MCP_TOKEN\"",
   "-c",
   "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
+  "-c",
+  "mcp_servers.assetstudio.tool_timeout_sec=3600",
   "-i",
   "<folder>/concept.png",
   "--",
@@ -84,5 +86,5 @@
    "name": "crate"
   }
  },
- "limit": 1500
+ "limit": 3600
 }

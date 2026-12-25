@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import Field
 
 from .. import input_checks, vfx_textures
-from ..formats import HEX
+from ..formats import HEX, plain
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
@@ -30,7 +30,7 @@ class DesignBody(RequestBody):
 
 class PictureBody(RequestBody):
     shows: Literal["reference", "current"]
-    seconds: float | None = Field(default=None, ge=0, le=3600)
+    seconds: float | None = Field(default=None, ge=0)
     image: str
 
 
@@ -111,8 +111,8 @@ async def effect_format() -> dict[str, Any]:
     """The definitions behind the format, from which the workshop builds its forms."""
     from . import native
 
-    return {"version": schema.VERSION, "fps": schema.FPS, "maxFrames": schema.MAX_FRAMES,
-            "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS,
+    return {"version": schema.VERSION, "fps": schema.FPS, "maxFrames": schema.longest(),
+            **plain({"eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS}),
             "targets": list(native.TARGETS), "compiled": native.compiled()}
 
 

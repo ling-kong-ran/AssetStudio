@@ -322,7 +322,6 @@ def _run_fresh_step(
     master_path: Path,
     prior_results: dict[str, Any],
     cli_name: str,
-    timeout_s: float,
     cancel_event: threading.Event,
 ) -> dict[str, Any]:
     """Run one post-modeling step in a fresh isolated scratch dir (obeying Binding Constraints #1-#3)."""
@@ -360,19 +359,16 @@ def _run_fresh_step(
             instruction = f"Run step `{sid}` for isolated component `{cid}` using `contract.json` and `checks.json` in cwd."
 
         log_path = out_dir / f"step_{sid}.log"
-        failure, output_text, timed_out = _run_isolated_cli_process(
+        failure, output_text = _run_isolated_cli_process(
             store,
             work_dir=work_dir,
             instruction=instruction,
             cli_name=cli_name,
-            timeout_s=min(float(timeout_s), 300.0),
             cancel_event=cancel_event,
             log_path=log_path,
         )
         if cancel_event.is_set():
             return {"ok": False, "cancelled": True, "issues": [tr("已取消")]}
-        if timed_out:
-            return {"ok": False, "issues": [tr("步骤 {sid} 执行超时", sid=sid)]}
         if failure:
             return {"ok": False, "issues": [failure]}
 
@@ -429,7 +425,6 @@ def run_post_modeling_steps(
     asset_id: str,
     master_path: Path,
     cli_name: str,
-    timeout_s: float,
     cancel_event: threading.Event,
     steps: list[dict[str, Any]] | None = None,
     steps_path: Path | None = None,
@@ -482,7 +477,6 @@ def run_post_modeling_steps(
                     master_path=Path(shared_ctx["master_path"]),
                     prior_results=step_results,
                     cli_name=cli_name,
-                    timeout_s=timeout_s,
                     cancel_event=cancel_event,
                 )
                 if res.get("assetId") and res.get("masterPath"):

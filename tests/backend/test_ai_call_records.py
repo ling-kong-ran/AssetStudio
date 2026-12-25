@@ -67,16 +67,16 @@ every = pytest.mark.parametrize("cli", PROGRAMS)
 @needs_programs
 @every
 def test_a_session_of_the_assistant(store, here, cli):
-    engines.assistant_session(store, BRIEF, cli=cli, talk="talk", limit=3600)
+    engines.assistant_session(store, BRIEF, cli=cli, talk="talk")
     here(f"assistant/{cli}")
 
 
 @needs_programs
 def test_the_next_message_to_the_assistant(store, here, place):
     """Claude Code goes on with its own conversation."""
-    engines.assistant_session(store, BRIEF, cli="claude", talk="talk", limit=3600)
+    engines.assistant_session(store, BRIEF, cli="claude", talk="talk")
     place.calls.clear()
-    engines.assistant_session(store, "Paint it.", cli="claude", talk="talk", limit=3600)
+    engines.assistant_session(store, "Paint it.", cli="claude", talk="talk")
     here("assistant/claude, the next message")
 
 
@@ -87,7 +87,7 @@ def turn_of(store, cli, **more):
 @needs_programs
 @every
 def test_a_session_in_a_workshop(store, here, cli, tmp_path):
-    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn_of(store, cli), limit=3600)
+    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn_of(store, cli))
     here(f"workshop/{cli}")
 
 
@@ -99,11 +99,11 @@ def test_a_session_in_a_workshop_that_is_tried_again(store, here, place, cli, tm
     place.answer = in_turn([["say", '{"type": "assistant", "message": {"content": [{"type": "text", "text": "Half of it stands."}]}}'],
                             ["leave", ["half.py", "cHJpbnQoMSk="]], ["exit", 3]], None)
     with pytest.raises(engines.Problem) as broken:
-        engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn, limit=3600)
+        engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn)
     live_turns.finish(turn, status="failed", error=str(broken.value))
     live_turns.reopen(store, turn)
     place.calls.clear()
-    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn, limit=3600)
+    engines.workshop_session(store, BRIEF, cli=cli, folder=tmp_path / "work", turn=turn)
     here(f"workshop/{cli}, tried again")
 
 
@@ -207,16 +207,16 @@ def test_a_session_on_a_website(runs, here, cli):
 @needs_programs
 @every
 def test_a_task_of_the_older_3d_family(store, here, cli, inputs):
-    engines.old_job(store, BRIEF, inputs["concept.png"], cli=cli, limit=900)
-    here(f"older 3D task/{cli}", limit=900)
+    engines.old_job(store, BRIEF, inputs["concept.png"], cli=cli)
+    here(f"older 3D task/{cli}", limit=3600)
 
 
 @needs_programs
 @every
 def test_a_part_of_a_task_of_the_older_3d_family(store, here, cli, tmp_path):
     (tmp_path / "work").mkdir()
-    engines.part_of_old_job(store, BRIEF, tmp_path / "work", here.programs[cli], cli=cli, cancel=engines.stop_event(), limit=900)
-    here(f"part of an older 3D task/{cli}", limit=900)
+    engines.part_of_old_job(store, BRIEF, tmp_path / "work", here.programs[cli], cli=cli, cancel=engines.stop_event())
+    here(f"part of an older 3D task/{cli}", limit=3600)
 
 
 @needs_programs
@@ -238,7 +238,7 @@ def test_a_picture_of_a_program(runs, here, place, cli, references, tmp_path):
 def test_a_program_as_critic_of_the_older_3d_family(store, here, place, cli, inputs):
     place.answer = lambda call: [["say", '{"criticScore": 88, "defects": [], "verdict": "good"}']]
     assert engines.critic(store, inputs["concept.png"], who=cli)["vlmRawScore"] == 88
-    here(f"critic/{cli}", limit=120)
+    here(f"critic/{cli}", limit=420)
 
 
 # ------------------------------------------------------------------------------------------------ requests to providers

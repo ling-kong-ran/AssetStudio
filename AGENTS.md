@@ -35,7 +35,7 @@
 ## 禁止没有必要的隐形限制
 
 - 不为“看起来整齐”加上限，例如一篇文档最多多少行、一段文字最多多少字、一次最多几个。只有现在就成立的原因才加：服务商或文件格式自己的限制、显卡、内存、磁盘、我们要付的钱、不加就停不下来。
-- 用户会碰到的上限和时限都写在 `core_daemon/data/const.json`，带名称、单位和原因，代码里用 `const("组.名称")` 取，不另写数字，不用环境变量覆盖。它们显示在「设置 → 运行限制」，用户可以改，改完下一次用到时生效，所以用到时再取，不在模块加载时取一次。随文件大小加长的时限用 `const.time_for`，报错里用 `const.shown` 写出这一项在设置里的名称。由文件格式或显卡决定的加 `"fixed": true`，只显示不能改。
+- 用户会碰到的上限和时限都写在 `core_daemon/data/const.json`，带名称、单位和原因，代码里用 `const("组.名称")` 取，不另写数字，不用环境变量覆盖。它们显示在「设置 → 运行限制」，用户可以改，改完下一次用到时生效，所以用到时再取，不在模块加载时取一次。随文件大小加长的时限用 `const.time_for`，等久了的报错用 `const.took_too_long`，别的报错用 `const.shown` 写出这一项在设置里的名称。由文件格式或显卡决定的加 `"fixed": true`，只显示不能改。
 - 到了上限时，报错写出上限是多少；能改的写出去哪里改。
 - 内容碰到一条没有必要的限制时，删掉限制，不压缩内容去迁就它。
 
@@ -55,7 +55,7 @@
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
 | 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，应用操作在 `workflow/operations/`；步骤做出的文件怎样进运行文件夹在 `package/made.py`。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 步骤改动用户打开的场景、特效或界面稿：记下改之前的样子，重做前退回，用户后来又改过就停下说明 | `core_daemon/workflow/open_work.py` |
-| 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、退回 | `core_daemon/workflow/package/paid.py`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
+| 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、导出、退回 | `core_daemon/workflow/package/paid.py`；会交出成品的步骤先调用它的 `export`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
 | 核对我们的签名（技能更新、付费工作流），读公钥清单 | `core_daemon/signed.py`；每种内容有自己的用途和前缀，一种内容的签名不能用在另一种上 |
 | 从加密的素材里读单个文件，不把整个文件放进内存 | `core_daemon/presets/crypto.py` 的 `Opened` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
@@ -81,7 +81,7 @@
 | 运行工作流包里的脚本 | `core_daemon/package_script.py` 的 `run`，在应用自己的 Python 或 Blender 里；读包时先过 `script_check.py` 的 `read_source` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |
 | 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`（模型里的贴图用它的 `open_texture`），请求里传来的文件用 `uploads.py` 的 `receive` 或 `staged` 边收边写进硬盘，写大文件前用 `storage.py` 的 `need_room` 看硬盘放不放得下，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
-| 上限和时限（等多久、占多少磁盘、同时几个、退回几次） | 数字都在 `core_daemon/data/const.json`，用 `core_daemon/const.py` 的 `const("组.名称")` 取，得到字节、秒或个数；接口在 `const_api.py`，设置页是 `src/settings/LimitsPane.tsx`。新增一项只在 JSON 里加一条，设置页自动出现 |
+| 上限和时限（等多久、占多少磁盘、同时几个、退回几次、作品多大、一次给模型多少） | 数字都在 `core_daemon/data/const.json`，用 `core_daemon/const.py` 的 `const("组.名称")` 取，得到字节、秒或个数；接口在 `const_api.py`，设置页是 `src/settings/LimitsPane.tsx`。新增一项只在 JSON 里加一条，设置页自动出现 |
 | 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
 | 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；过一会儿会好的失败用 `Passing`，工作流步骤遇到它自动再做；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |

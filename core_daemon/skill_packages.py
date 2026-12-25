@@ -14,7 +14,6 @@ from .signed import PackageError, canonical_json
 PACKAGE_PURPOSE = "skill_package"
 SIGNING_DOMAIN = b"assetstudio-skill-pkg-v1\n"
 # All texts of one package together. The cloud holds an upload and every answer with a package in memory.
-MAX_PACKAGE_BYTES = 1024 * 1024
 
 SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.md$")
@@ -109,7 +108,6 @@ def build_manifest(
         raise PackageError("INVALID_FILES", "Skill package must include markdown files")
     if "SKILL.md" not in files:
         raise PackageError("MISSING_SKILL_MD", "Skill package must include SKILL.md")
-    total_bytes = 0
     hashes: dict[str, str] = {}
     for fname, content in sorted(files.items()):
         if not isinstance(fname, str) or not FILE_NAME_RE.fullmatch(fname):
@@ -117,9 +115,6 @@ def build_manifest(
         if not isinstance(content, str):
             raise PackageError("INVALID_FILE_CONTENT", f"File {fname!r} must be UTF-8 text")
         raw_bytes = content.encode("utf-8")
-        total_bytes += len(raw_bytes)
-        if total_bytes > MAX_PACKAGE_BYTES:
-            raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
         hashes[fname] = hashlib.sha256(raw_bytes).hexdigest()
     return {
         "purpose": PACKAGE_PURPOSE,
@@ -206,7 +201,6 @@ def verify_signed_package(
     if not isinstance(files, dict) or set(files.keys()) != set(expected_files.keys()):
         raise PackageError("FILE_MISMATCH", "Downloaded file set does not match signed manifest")
 
-    total_bytes = 0
     for fname, expected_hash in expected_files.items():
         if not FILE_NAME_RE.fullmatch(fname):
             raise PackageError("INVALID_FILENAME", f"Unsafe file name: {fname!r}")
@@ -214,9 +208,6 @@ def verify_signed_package(
         if not isinstance(content, str):
             raise PackageError("INVALID_FILE_CONTENT", f"File {fname!r} is not text")
         raw = content.encode("utf-8")
-        total_bytes += len(raw)
-        if total_bytes > MAX_PACKAGE_BYTES:
-            raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
         actual_hash = hashlib.sha256(raw).hexdigest()
         if actual_hash != expected_hash:
             raise PackageError("TAMPERED_FILE", f"Hash mismatch for {fname}")

@@ -423,7 +423,7 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
         except Problem as exc:
             if not _broke_off(exc) or not _built(folder):
                 raise
-            ctx.log(tr("{part}：会话中断了（{reason}），用已经建好的最后一版", part=part_label(state), reason=str(exc)[:200]))
+            ctx.log(tr("{part}：会话中断了（{reason}），用已经建好的最后一版", part=part_label(state), reason=str(exc)))
             result = _last_build(ctx, folder)
         finally:
             gates.reset_context(token)
@@ -449,7 +449,7 @@ def shape(state: dict[str, Any]) -> dict[str, Any]:
             raise
         if not state.get("best") and attempt > _max_rework():
             raise  # nothing was built and no attempt is left: the run stops here, and running it again builds this part
-        result = {"error": str(exc)[:300]}
+        result = {"error": str(exc)}
     return {
         "shape": result,
         "backend": "blender",

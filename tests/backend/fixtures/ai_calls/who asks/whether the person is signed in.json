@@ -36,7 +36,7 @@
    }
   },
   "files": {},
-  "limit": 60
+  "limit": 420
  },
  "claude": {
   "command": [
@@ -61,7 +61,7 @@
   ],
   "input": "<text>",
   "files": {},
-  "limit": 60
+  "limit": 420
  },
  "codex": {
   "command": [
@@ -116,7 +116,7 @@
     "additionalProperties": false
    }
   },
-  "limit": 60
+  "limit": 420
  },
  "codex, and a dialogue channel": {
   "command": [
@@ -171,6 +171,6 @@
     "additionalProperties": false
    }
   },
-  "limit": 60
+  "limit": 420
  }
 }

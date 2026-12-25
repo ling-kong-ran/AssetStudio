@@ -27,7 +27,6 @@ from PIL import Image, ImageDraw
 
 from .ai import answer, channels, chat, net
 from .ai.work import here
-from .const import const
 from .i18n import tr
 from .store import Problem
 
@@ -1798,7 +1797,7 @@ def _call_byok_vlm_critic(
         return None, "no_byok_vision_channel_configured"
     reviewer = {**reviewer, "model": critic_model or reviewer["model"]}
     ctx = here(store)
-    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), const("wait.answer"), room=16_000), _CRITIC_PROMPT,
+    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), room=16_000), _CRITIC_PROMPT,
                    f"byok_{reviewer['protocol']}", f"{reviewer['id']}:{reviewer['model']}")
 
 
@@ -1807,7 +1806,6 @@ def _call_ollama_vlm_critic(
     *,
     store: Any = None,
     critic_model: str | None = None,
-    timeout_sec: float = 90.0,
 ) -> tuple[dict[str, Any] | None, str]:
     """Tier 2: Call 100% local, free, offline Ollama Vision model: `critic_model`, or the only one that is installed. Ollama itself
     says which models see pictures."""
@@ -1833,7 +1831,7 @@ def _call_ollama_vlm_critic(
     if len(seeing) > 1:
         return None, f"ollama_several_vision_models, name one in critic_model:{', '.join(seeing)}"
     channel = {"id": "ollama", "name": "Ollama", "protocol": "ollama", "baseUrl": f"{root}/v1", "model": seeing[0], "apiKey": ""}
-    return _scored(ctx, answer.Channel(ctx, channel, _unnamed(image_paths), timeout_sec), _CRITIC_PROMPT, "ollama_local_vlm", seeing[0])
+    return _scored(ctx, answer.Channel(ctx, channel, _unnamed(image_paths)), _CRITIC_PROMPT, "ollama_local_vlm", seeing[0])
 
 
 def _call_program_critic(
@@ -1843,11 +1841,10 @@ def _call_program_critic(
     *,
     store: Any = None,
     critic_model: str | None = None,
-    timeout_sec: float = 120.0,
 ) -> tuple[dict[str, Any] | None, str]:
     """Tiers 3 and 4: an agent program, which sees nothing but these pictures."""
     ctx = here(store)
-    asked = answer.Program(ctx, {f"audit_{n}{path.suffix}": path for n, path in enumerate(image_paths, 1)}, timeout_sec, program=program,
+    asked = answer.Program(ctx, {f"audit_{n}{path.suffix}": path for n, path in enumerate(image_paths, 1)}, program=program,
                            models={program: critic_model} if critic_model else None)
     return _scored(ctx, asked, _CRITIC_PROMPT, mode, critic_model or program)
 
@@ -1873,7 +1870,6 @@ def run_adversarial_critic_audit(
     dual_diff: dict[str, Any] | None = None,
     microscope: dict[str, Any] | None = None,
     interface_audit: dict[str, Any] | None = None,
-    timeout_sec: float = 120.0,
 ) -> dict[str, Any]:
     """Run AssetStudio's Zero-LLM Pure-Local Quantitative Critic Audit (default: `critic_provider="local_cv"`).
 
@@ -1911,12 +1907,12 @@ def run_adversarial_critic_audit(
         if tier == "byok":
             hit, msg = _call_byok_vlm_critic(images, store=store, critic_model=critic_model)
         elif tier == "ollama":
-            hit, msg = _call_ollama_vlm_critic(images, store=store, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
+            hit, msg = _call_ollama_vlm_critic(images, store=store, critic_model=critic_model)
         elif tier == "claude":
-            hit, msg = _call_program_critic(images, "claude", "claude_cli_vlm", store=store, critic_model=critic_model, timeout_sec=timeout_sec)
+            hit, msg = _call_program_critic(images, "claude", "claude_cli_vlm", store=store, critic_model=critic_model)
         else:
-            hit, msg = _call_program_critic(images, "codex", "codex_vlm", store=store, critic_model=critic_model or "gpt-6.2-astra", timeout_sec=timeout_sec)
-        provider_trace.append({"tier": tier, "status": msg[:200]})
+            hit, msg = _call_program_critic(images, "codex", "codex_vlm", store=store, critic_model=critic_model or "gpt-6.2-astra")
+        provider_trace.append({"tier": tier, "status": msg})
         if hit is not None:
             try:
                 raw_sc = hit["parsed"].get("criticScore")

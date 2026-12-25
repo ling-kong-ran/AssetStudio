@@ -127,8 +127,8 @@ def outside(store, ready, place, tmp_path):
     def part(i):
         folder = tmp_path / f"part-{i}"
         folder.mkdir()
-        failure, _, late = engines.part_of_old_job(store, f"part {i}", folder, ready["claude"], cli="claude", cancel=engines.stop_event())
-        assert failure is None and not late
+        failure, _ = engines.part_of_old_job(store, f"part {i}", folder, ready["claude"], cli="claude", cancel=engines.stop_event())
+        assert failure is None
 
     return {
         "a session in a workshop": lambda i: engines.workshop_session(store, f"session {i}", cli="claude", folder=tmp_path / f"work-{i}", turn=turn(store)),

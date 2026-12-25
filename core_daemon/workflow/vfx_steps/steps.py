@@ -349,7 +349,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     to_draw = sum(ai.drawn(ctx, task) is None for _, _, task in todo)
     if to_draw and (nobody := vfx_textures.nobody_draws(ctx, to_draw)):
         raise nobody
-    turns = threading.Semaphore(const("together.effect_pictures"))
+    turns = threading.Semaphore(const("together.pictures"))
 
     def draw(name, grid, task):
         with turns:

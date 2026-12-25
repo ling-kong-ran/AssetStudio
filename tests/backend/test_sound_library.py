@@ -10,11 +10,13 @@ import zipfile
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from limits_fixture import changed
 from scene_fixtures import scene
 from sound_designs import PLATE
 
 from core_daemon import projects, scenes
 from core_daemon.api import create_app
+from core_daemon.const import const
 from core_daemon.sound_design import files, library, make
 from core_daemon.sound_design.files import RATE
 from core_daemon.store import Problem, Store
@@ -216,7 +218,7 @@ def test_entries_of_older_versions_play_on_and_a_broken_one_harms_no_other(store
     assert web.delete(f"/production/sfx/{bad['id']}").json()["ok"] and web.get("/production/sfx/library").json()["unreadable"] == []
 
 
-def test_a_large_library_is_listed_whole(store, web):
+def test_a_large_library_is_listed_whole(store, web, tmp_path):
     entry = library.add_file(store, data=files.encode_wav(tone(), 44100), name="First", category="sfx")
     with store.write() as db:
         row = dict(db.execute("SELECT * FROM sfx_audio").fetchone())
@@ -225,7 +227,10 @@ def test_a_large_library_is_listed_whole(store, web):
             db.execute(f"INSERT INTO sfx_audio ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
     listed = web.get("/production/sfx/library").json()["items"]
     assert len(listed) == 301 and listed[-1]["id"] == entry["id"] and listed[0]["name"] == "Later 299"
-    assert len(library.described(store)) == library.TOLD
+    told, older = library.described(store)
+    assert len(told) == const("told.listed") and older == 301 - len(told), "what a model is not told of, it is told the number of"
+    with changed(tmp_path, told__listed=7):
+        assert [len(library.described(store)[0]), library.described(store)[1]] == [7, 294]
 
 
 def test_wav_files_of_every_width_are_read():

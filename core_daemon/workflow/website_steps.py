@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable, TypeVar
 
 from .. import agent_cli, agent_skills, provider_login, website_task
+from ..ai import limited
 from ..const import const
 from ..i18n import current_locale, tr
 from ..store import PROVIDER_SEEN_WINDOW_S, Problem
@@ -24,8 +25,6 @@ from .model3d import agent_step
 from .types import Cancelled, InterruptOption, ResumeDecision
 
 SKILL = "provider-browser-3d"
-# So many sessions run one after the other without a result before the person is asked. One that never got to work is not repeated.
-SESSIONS = 3
 
 INSTRUCTION = """\
 Get one 3D model from a website, as a GLB file. Work on the page of the site with the tool provider_browser, as a person would
@@ -140,9 +139,10 @@ def _session(ctx: Any, task: Task) -> tuple[Outcome, bool]:
             session.outcome = Outcome("needs_person", what=wall.what, reason=wall.reason)
         else:
             skill = agent_skills.files_in_effect(ctx.store, SKILL)["SKILL.md"].decode("utf-8")
-            said = agent_step.run_cli(
-                INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
-                work_dir, cli=None, scope="website", timeout=const("wait.website"), done=session.finished)
+            with limited("wait.website") as seconds:
+                said = agent_step.run_cli(
+                    INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
+                    work_dir, cli=None, scope="website", timeout=seconds, done=session.finished)
             if said.strip():
                 last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split()))
     except Cancelled:
@@ -157,7 +157,7 @@ def _session(ctx: Any, task: Task) -> tuple[Outcome, bool]:
 
 
 def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome] | _Question:
-    """Sessions until there is a model that `use` accepts, or something the person has to know."""
+    """Sessions until there is a model that `use` accepts, or something the person has to know. One that never got to work is not repeated."""
     site, task = _name(wanted.site), wanted
     # There is one when this step runs again after a crash, and when the person downloaded it.
     outcome, refused = website_task.delivered(ctx.store, task), False
@@ -175,7 +175,7 @@ def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome]
             ctx.log(tr("在 {site} 上的操作没有做完：{why}", site=site, why=last.why))
         elif outcome:
             return _Question(outcome.what if outcome.kind == "needs_person" else "failed", outcome.reason)
-        if refused or started == SESSIONS:
+        if refused or started > const("again.step"):
             return last
         if stop := _not_ready(ctx, wanted.site):
             return stop

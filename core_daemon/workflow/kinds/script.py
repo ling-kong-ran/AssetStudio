@@ -15,8 +15,6 @@ from ...i18n import tr
 from ..package import made, types as t
 from .base import Declares, Fixed, Packs, Setting, Step, StepKind, Worked
 
-LONGEST = 60  # minutes; longer work is cut into the entries of a `run` step
-
 
 def carried_out(step: Step, script: Any, values: dict[str, Any], files: dict[str, Any], *, inside: str = "python", minutes: float) -> tuple[Any, Any]:
     """What a script of the package returned, and the folder its files lie in."""
@@ -40,7 +38,7 @@ SCRIPT = StepKind(
         "values": Setting(Worked(t.named(t.DATA.or_null()), named=True), default={}),
         "files": Setting(Worked(t.named(t.handed(*t.FILES, "folder").or_null()), named=True), default={}),
         "result": Setting(Declares(files=True)),
-        "minutes": Setting(Fixed(t.Type("number", least=0.1, most=LONGEST)), default=5),
+        "minutes": Setting(Fixed(t.Type("number", least=0.1)), default=5),
     },
     result=lambda written: written.type("result"), rules=lambda written: made.no_effect(written, "result"), run=_run,
     needs=lambda written: (("blender",),) if written.plain("in") == "blender" else (),

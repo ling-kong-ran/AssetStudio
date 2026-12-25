@@ -186,7 +186,7 @@ AGENT = StepKind(
         "files": Setting(Worked(t.named(t.handed(*t.FILES, *made.IN_LIBRARY, "folder", entries=True)), named=True), default={}),
         "skills": Setting(Packs("skills"), default=()),
         # Left out, the limit in the settings of the app counts.
-        "minutes": Setting(Fixed(t.Type("number", least=1, most=240)), default=None),
+        "minutes": Setting(Fixed(t.Type("number", least=1)), default=None),
     },
     result=lambda written: written.type("makes"), rules=_rules, run=_run, needs=lambda written: (("agentCli",),),
 )

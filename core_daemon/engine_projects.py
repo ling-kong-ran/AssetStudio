@@ -17,7 +17,6 @@ from . import damaged_files
 from .store import Problem, Store
 
 _FILE = "engine_projects.json"
-_LIMIT = 64
 _LOCK = threading.Lock()
 
 
@@ -59,7 +58,7 @@ def approved(store: Store) -> list[Path]:
 
 
 def _write(store: Store, rows: list[dict[str, object]]) -> None:
-    rows = sorted(rows, key=lambda r: -float(r["lastUsed"]))[:_LIMIT]
+    rows = sorted(rows, key=lambda r: -float(r["lastUsed"]))
     tmp = (store.root / _FILE).with_suffix(".json.tmp")
     tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(store.root / _FILE)

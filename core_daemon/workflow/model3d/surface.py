@@ -197,7 +197,7 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
                     options["repackOnly"] = True
         except (Problem, ValueError, KeyError, IndexError) as exc:
             logger.warning("Input UV audit unavailable for %s, trying Blender: %s", source, exc)
-            ctx.log(f"uv: input UV audit unavailable ({str(exc)[:180]}), running Blender unwrap")
+            ctx.log(f"uv: input UV audit unavailable ({str(exc)}), running Blender unwrap")
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
     failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
@@ -661,7 +661,7 @@ def _uv_faults(glb: Path) -> list[dict[str, str]]:
     try:
         report = check_uvs(glb)
     except (Problem, ValueError) as exc:
-        return [fault("uv", tr("UV 无法检查：{reason}", reason=str(exc)[:160]), "uv")]
+        return [fault("uv", tr("UV 无法检查：{reason}", reason=str(exc)), "uv")]
     return [
         fault("uv", tr("UV 不合格：{detail}", detail=row["detail"]), "uv")
         for row in report.get("checks") or []
@@ -711,7 +711,7 @@ def _step_faults(ctx: Any, state: dict[str, Any], glb: Path, out: Path) -> tuple
         try:
             result = component_steps.get_step_handler(name)(shared)
         except Problem as exc:
-            return [fault(name, tr("模型文件无法检查：{reason}", reason=str(exc)[:160]), "shape")], steps
+            return [fault(name, tr("模型文件无法检查：{reason}", reason=str(exc)), "shape")], steps
         steps[name] = result
         faults += [fault(name, text, "uv" if text in (result.get("uvIssues") or ()) else fix)
                    for text in result.get("issues") or []]
@@ -772,7 +772,7 @@ def _earlier_faults(state: dict[str, Any]) -> list[dict[str, str]]:
     concept = (state.get("textured") or {}).get("concept") or {}
     if concept.get("skipped") or concept.get("unmeasured") or concept.get("approximateView"):
         reason = concept.get("skipped") or concept.get("unmeasured") or "approximate view"
-        faults.append(fault("concept_missing", tr("部分材质未能校准：{reason}", reason=str(reason)[:160]), "mat", "warning"))
+        faults.append(fault("concept_missing", tr("部分材质未能校准：{reason}", reason=str(reason)), "mat", "warning"))
     uncertain = concept.get("registration") == "extent_only" or concept.get("approximateView")
     for row in concept.get("failedParts") or []:
         de = (row.get("metrics") or {}).get("deltaE")

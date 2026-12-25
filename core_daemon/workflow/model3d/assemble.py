@@ -457,8 +457,8 @@ def _refine_camera(state, update, ctx):
         except cv2.error as exc:
             raise ValueError("unreliable reference image") from exc
     except (ValueError, ArithmeticError, OSError, Problem) as exc:
-        logger.warning("Camera check kept the prior lens: %s", str(exc)[:240])
-        ctx.log(f"iface: camera check kept prior lens ({str(exc)[:180]})")
+        logger.warning("Camera check kept the prior lens: %s", str(exc))
+        ctx.log(f"iface: camera check kept prior lens ({str(exc)})")
         return update
     if result:
         pose, evidence = result
@@ -469,8 +469,8 @@ def _refine_camera(state, update, ctx):
         try:
             return layout_recheck.recover(state, update, geo, ref, ctx) or update
         except (cv2.error, ValueError, ArithmeticError, OSError, Problem) as exc:
-            logger.warning("Original layout did not verify: %s", str(exc)[:240])
-            ctx.log(f"iface: original layout did not verify ({str(exc)[:180]})")
+            logger.warning("Original layout did not verify: %s", str(exc))
+            ctx.log(f"iface: original layout did not verify ({str(exc)})")
     return update
 
 
@@ -505,8 +505,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     if report.get("alignment"):
                         return improved
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
-                logger.warning("Assembly fit did not verify: %s",str(exc)[:240])
-                ctx.log(f"iface: assembly fit did not verify ({str(exc)[:180]})")
+                logger.warning("Assembly fit did not verify: %s",str(exc))
+                ctx.log(f"iface: assembly fit did not verify ({str(exc)})")
             if not report.get("ok") and report.get("bearingContacts"):
                 current = {**state, **update, "components": {**state["components"], **update.get("components", {})}}
                 try:
@@ -517,8 +517,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                                   "components": {**update.get("components", {}), **supports["components"]},
                                   "history": [*update.get("history", []), *supports["history"]]}
                 except (ValueError, ArithmeticError, OSError, Problem) as exc:
-                    logger.warning("Bearing support did not verify: %s",str(exc)[:240])
-                    ctx.log(f"iface: bearing support did not verify ({str(exc)[:180]})")
+                    logger.warning("Bearing support did not verify: %s",str(exc))
+                    ctx.log(f"iface: bearing support did not verify ({str(exc)})")
         if not report.get("ok") and _initial_alignment(state) and state.get("targetLength"):
             from . import span_fit
             current = {**state, **update, "components": {**state["components"], **update.get("components", {})}}
@@ -529,8 +529,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     update = divided
                     report = update["interfaces"]
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
-                logger.warning("Interrupted span did not verify: %s",str(exc)[:240])
-                ctx.log(f"iface: interrupted span did not verify ({str(exc)[:180]})")
+                logger.warning("Interrupted span did not verify: %s",str(exc))
+                ctx.log(f"iface: interrupted span did not verify ({str(exc)})")
         if not report.get("ok") and _initial_alignment(state) and state.get("targetLength"):
             from . import root_fit
             current = {**state, **update, "components": {**state["components"], **update.get("components", {})}}
@@ -541,8 +541,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     update = adjusted
                     report = adjusted["interfaces"]
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
-                logger.warning("Insert pose did not verify: %s", str(exc)[:240])
-                ctx.log(f"iface: insert pose did not verify ({str(exc)[:180]})")
+                logger.warning("Insert pose did not verify: %s", str(exc))
+                ctx.log(f"iface: insert pose did not verify ({str(exc)})")
         # Fit once after the first valid assembly. A later revision or a
         # manual adjustment must never be displaced by an automatic fit.
         if report.get("ok") and _initial_alignment(state) and state.get("conceptPath") and state.get("targetLength"):
@@ -561,8 +561,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     return aligned
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
                 # Only the unmodified, independently verified layout is eligible.
-                logger.warning("Reference alignment did not verify: %s",str(exc)[:240])
-                ctx.log(f"iface: reference alignment did not verify ({str(exc)[:180]})")
+                logger.warning("Reference alignment did not verify: %s",str(exc))
+                ctx.log(f"iface: reference alignment did not verify ({str(exc)})")
         if state.get("targetLength") and state.get("components") and not report.get("worldTransform"):
             from . import contour_fit
             current={**state,**update,"components":{**state["components"],**update.get("components",{})}}
@@ -573,8 +573,8 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
                     update=normalized
                     report=normalized["interfaces"]
             except (ValueError, ArithmeticError, OSError, Problem) as exc:
-                logger.warning("Scale and grounding did not verify: %s",str(exc)[:240])
-                ctx.log(f"iface: scale and grounding did not verify ({str(exc)[:180]})")
+                logger.warning("Scale and grounding did not verify: %s",str(exc))
+                ctx.log(f"iface: scale and grounding did not verify ({str(exc)})")
     for back in report.get("sendBacks") or []:
         ctx.doubt({"componentId": back["componentId"], "what": back["mismatch"], "nodeId": "iface"}) \
             if state.get("reviewRound", 0) >= _max_rework() else None
@@ -632,8 +632,8 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
             try:
                 hint = studio_light.estimate(inspector, Path(state["conceptPath"]), cam)
             except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
-                logger.info("Using standard studio lighting: %s", str(exc)[:120])
-                ctx.log(f"render: using standard studio lighting ({str(exc)[:120]})")
+                logger.info("Using standard studio lighting: %s", str(exc))
+                ctx.log(f"render: using standard studio lighting ({str(exc)})")
             else:
                 if hint:
                     opts["studioKey"] = hint
@@ -651,7 +651,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
             why = _unreadable(out / "studio_lit.png", out / "studio.png")
             if why:
                 ctx.doubt({"nodeId": "render", "what": tr(
-                    "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}", reason=str(failed or why)[:240])})
+                    "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}", reason=str(failed or why))})
             else:
                 paths["studioLight"] = str(out / "studio.png")
         if Path(state["conceptPath"]).is_file():

@@ -18,6 +18,7 @@ from typing import Any, BinaryIO
 
 import numpy as np
 
+from ..const import const
 from ..i18n import tr
 from ..storage import need_room
 from ..store import Problem, Store
@@ -25,7 +26,6 @@ from . import files
 
 CATEGORIES = ("sfx", "ambient", "voice")
 FORMATS = ("wav", "ogg")
-TOLD = 200  # entries a model is told of
 SHORTEST = 0.001  # seconds of a sound that is imported
 IDENT = re.compile(r"[0-9a-f]{12,32}")
 BARS, BANDS = 96, 32  # of the small pictures
@@ -131,10 +131,11 @@ def _row(store: Store, ident: str):
     return row
 
 
-def described(store: Store) -> list[dict[str, Any]]:
-    """The newest entries in the few words from which a model can choose one."""
+def described(store: Store) -> tuple[list[dict[str, Any]], int]:
+    """The newest entries in the few words from which a model can choose one, as many as the settings allow, and how many older ones there are."""
+    found, most = read(store)[0], const("told.listed")
     return [{"id": one["id"], "name": one["name"], "seconds": round(one["durationSec"], 2), **({"loop": True} if one["loop"] else {}),
-             "description": one["prompt"][:200]} for one in read(store)[0][:TOLD]]
+             "description": one["prompt"][:200]} for one in found[:most]], max(0, len(found) - most)
 
 
 def read(store: Store, *, project: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:

@@ -10,12 +10,14 @@ import json
 import re
 import threading
 import time
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Sequence, TypeVar
+from typing import Any, Callable, Iterator, Mapping, Sequence, TypeVar
 
 import httpx
 
+from .. import const
 from ..i18n import tr
 from ..store import PASSING_ANSWERS, Passing, Problem
 
@@ -30,6 +32,19 @@ SHORT_PAUSES = (5.0, 15.0)
 
 class TimeUp(Problem):
     """It took longer than it may."""
+
+
+@contextmanager
+def limited(limit: str, instead: float | None = None) -> Iterator[float]:
+    """The seconds that the entry `limit` of the limits (`const.py`) allows; when they are over in here, the error says where a person
+    can change them. `instead`: a time that is not one of the app, such as that of a step of a workflow package. Then it says nothing."""
+    try:
+        yield const.const(limit) if instead is None else instead
+    except TimeUp as exc:
+        if instead is not None:
+            raise
+        raise TimeUp(exc.status, tr("{reason}。可以在「设置 → 运行限制」里把「{limit}」改长", reason=str(exc), limit=const.shown(limit)),
+                     code=exc.code) from exc
 
 
 def without_key(text: str, key: str | None) -> str:
@@ -141,7 +156,7 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
             if pause is None or ends and time.monotonic() + pause >= ends:
                 exc.waited = True
                 raise
-            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason[:120], seconds=int(pause)))
+            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason, seconds=int(pause)))
             wait(ctx, pause)
         if ends and (left := ends - time.monotonic()) <= 0:
             failed.waited = True
@@ -214,7 +229,7 @@ def fetch_picture(ctx: Any, address: str) -> bytes:
                 break
         if pause is not None:
             wait(ctx, pause)
-    raise _not_fetched(reason[:200])
+    raise _not_fetched(reason)
 
 
 def _not_fetched(reason: str) -> Problem:

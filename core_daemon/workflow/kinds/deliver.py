@@ -1,7 +1,8 @@
 """Hands the result over: files, tables and assets under the names given here, as a folder and as an archive in the folder of the run.
 
-It goes through the one export gate (`presets/paid_export.authorize_export`), like every other export. A name without an ending gets the
-one of its file; an asset is a GLB."""
+It goes through the one export gate (`presets/paid_export.authorize_export`), like every other export. Everything is made in the folder of
+the step, and moved into that of the run when it is finished and `paid.export` has said yes, so half a delivery never lies there. A name
+without an ending gets the one of its file; an asset is a GLB."""
 
 import json
 import re
@@ -62,6 +63,8 @@ def _entries(step: Step) -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def _run(step: Step) -> dict[str, Any]:
+    from ..package import paid
+
     ctx, files, taken = step.ctx, list(_entries(step)), {NOTICE}
     for name, _ in files:
         if not FILE_NAME.fullmatch(name) or name.strip(". ") != name:
@@ -71,8 +74,8 @@ def _run(step: Step) -> dict[str, Any]:
         taken.add(name.lower())
     assets = [one["file"] for _, one in files if isinstance(one.get("file"), str)]
     grant = paid_export.authorize_export(ctx.store, target=f"workflow_{step.settings['target']}", asset_ids=assets, preset_ids=made.paid_origins(ctx))
-    folder = ctx.new_dir() / file_name(step.settings["name"])
-    folder.mkdir()
+    folder = step.folder / "delivery" / file_name(step.settings["name"])
+    folder.mkdir(parents=True)
     for name, one in files:
         ctx.check_cancelled()
         if "data" in one:
@@ -84,12 +87,16 @@ def _run(step: Step) -> dict[str, Any]:
     if grant.contains_paid:
         (folder / NOTICE).write_text(json.dumps({**grant.manifest_fields(), "licenceNotice": grant.report_line()}, ensure_ascii=False, indent=2),
                                      encoding="utf-8")
-    archive = shutil.make_archive(str(folder), "zip", folder)
-    return {"folder": str(folder), "archive": {"type": "file", "path": archive}}
+    archive = Path(shutil.make_archive(str(folder), "zip", folder))
+    paid.export(ctx)
+    there = ctx.new_dir()
+    for one in (folder, archive):
+        shutil.move(one, there)
+    return {"folder": str(there / folder.name), "archive": {"type": "file", "path": str(there / archive.name)}}
 
 
 DELIVER = StepKind(
-    name="deliver", version=1, by="program", delivers=True, label=lambda: tr("交付"), text=lambda: tr("把结果整理成一个文件夹和一个压缩包"),
+    name="deliver", version=1, by="program", delivers=True, exports=lambda written: True, label=lambda: tr("交付"), text=lambda: tr("把结果整理成一个文件夹和一个压缩包"),
     settings={
         "name": Setting(Worked(t.TEXT)),
         # What it is exported for, as every export says it.

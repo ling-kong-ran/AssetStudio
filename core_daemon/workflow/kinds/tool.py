@@ -38,6 +38,11 @@ def _needs(written: Written) -> Needs:
     return operation.needs if operation else ()
 
 
+def _exports(written: Written) -> bool:
+    operation = _operation(written)
+    return operation is not None and operation.exports
+
+
 def _run(step: Step) -> Any:
     operation, given = step.settings["operation"], step.settings["input"]
     if not isinstance(given, list):
@@ -50,5 +55,5 @@ TOOL = StepKind(
     name="tool", version=1, by="program", label=lambda: tr("应用操作"), text=lambda: tr("执行应用自带的一项操作"),
     settings={"operation": Setting(Refers("operation")), "input": Setting(Worked(_input, named=True))},
     # For a list, every field of the operation's result is a list in the same order.
-    result=_result, needs=_needs, run=_run,
+    result=_result, needs=_needs, exports=_exports, run=_run,
 )

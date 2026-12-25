@@ -140,11 +140,10 @@ def test_one_file_of_a_large_package_is_read_with_little_memory(tmp_path):
         assert package.read("programs/large.bin") == large
 
 
-def test_a_skill_may_have_long_chapters_and_many_and_the_size_in_memory_is_what_ends_it():
+def test_a_skill_may_have_long_chapters_and_many():
     files = {"SKILL.md": "# Title\n" + "A line.\n" * 1000, **{f"chapter-{n}.md": "# Chapter\n" for n in range(100)}}
     notes = "What is new. " * 100
     manifest = skill_packages.build_manifest(skill="one-skill", version=2, files=files, published_at=1, notes=notes)
     assert set(manifest["files"]) == set(files) and manifest["notes"] == notes.strip()
-    with pytest.raises(signed.PackageError) as refused:
-        skill_packages.build_manifest(skill="one-skill", version=2, files={"SKILL.md": "x" * (1 << 20) + "x"}, published_at=1)
-    assert refused.value.code == "PACKAGE_TOO_LARGE" and "1 MiB" in str(refused.value)
+    large = skill_packages.build_manifest(skill="one-skill", version=2, files={"SKILL.md": "x" * (2 << 20)}, published_at=1)
+    assert large["files"]["SKILL.md"]

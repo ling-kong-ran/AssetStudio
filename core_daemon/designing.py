@@ -163,7 +163,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
-        here(store), question, files={**({"study.png": study} if study else {}), **more}, seconds=const("wait.answer"), room=TOKENS))
+        here(store), question, files={**({"study.png": study} if study else {}), **more}, room=TOKENS))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 

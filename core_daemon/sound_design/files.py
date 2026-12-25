@@ -18,12 +18,12 @@ import numpy as np
 from scipy import signal
 
 from .. import run_program
+from ..const import time_for, took_too_long
 from ..i18n import tr
 from ..store import Problem
 
 RATE = 48000
 BLOCK = 1 << 20  # frames of a long sound that are in memory at once
-FFMPEG_SECONDS = 120
 MOST_BYTES = 2 ** 32 - 256  # a WAV counts its bytes in 32 bits
 TOO_LONG = "more than 4 GiB as a WAV, which is all that this format holds; cut it into shorter files first"
 
@@ -229,14 +229,14 @@ def ffmpeg_path() -> str | None:
 
 def _ffmpeg(source: Path, out: Path, *args: str) -> None:
     """RuntimeError: ffmpeg refused what it was given. Problem: it did not come to an end of its own, which says nothing about that."""
-    allowed = FFMPEG_SECONDS + 2 * source.stat().st_size / 2 ** 20  # a long recording takes as long as it is large
+    allowed = time_for("wait.program", source)
     try:
         code, _, err, late = run_program.run([str(ffmpeg_path()), "-hide_banner", "-loglevel", "error", "-y", "-i", str(source.resolve()), *args, str(out.resolve())],
                                              cwd=out.parent, timeout=allowed)
     except OSError as exc:
         raise Problem(503, tr("ffmpeg 没有运行完：{reason}", reason=exc), code="SOUND_FFMPEG") from exc
     if late or run_program.crashed(code):
-        raise Problem(502, tr("ffmpeg 没有运行完：{reason}", reason=f"{allowed:.0f} s" if late else f"exit {code}"), code="SOUND_FFMPEG")
+        raise Problem(502, tr("ffmpeg 没有运行完：{reason}", reason=took_too_long("wait.program", allowed) if late else f"exit {code}"), code="SOUND_FFMPEG")
     if code != 0:
         raise RuntimeError(f"ffmpeg failed (exit {code}): {err.decode('utf-8', errors='replace').strip() or 'no message'}")
 

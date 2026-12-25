@@ -22,6 +22,7 @@ from ai_stand_ins import in_place_of_the_network
 from core_daemon import ai, blueprint_vision, mcp_workflows, media, studio_agent
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
+from core_daemon.const import const
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
@@ -353,8 +354,9 @@ def test_a_model_that_still_wants_tools_at_the_end_has_not_finished(store, provi
     dialogue(store, name)
     provider.answer = lambda request, body: ASKS_FOR_A_TOOL[name]
     answer = studio_agent.run_studio_agent(store, message="put a spark on every anvil")
-    assert "没有做完" in answer["reply"] and "4" in answer["reply"]
-    assert len(placed) == len(provider.requests) == len(answer["workspaceCommands"]) == 4, "what was done is kept"
+    most = const("again.tools")
+    assert "没有做完" in answer["reply"] and str(most) in answer["reply"]
+    assert len(placed) == len(provider.requests) == len(answer["workspaceCommands"]) == most, "what was done is kept"
 
 
 def test_siliconflow_names_the_normal_end_eos(store, provider):
@@ -466,7 +468,7 @@ def test_a_channel_key_is_stored_for_its_owner_and_never_shown(store, monkeypatc
         assert OWN_KEY not in config_path.read_text(encoding="utf-8")
     else:
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
-    bad_key = OWN_KEY * 40
+    bad_key = OWN_KEY + "\n" + OWN_KEY
     invalid = configure(apiKey=bad_key)
     assert invalid.status_code == 422 and OWN_KEY not in invalid.text
     assert channel(client.get("/production/ai/keys")) == configured
@@ -489,6 +491,16 @@ def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
             channels.configure_ai_provider(store, "own", api_key="sk-test", **{field: "sculpture"})
         assert refused.value.status == 422 and "sculpture" in str(refused.value) and all(name in str(refused.value) for name in names)
     assert not channels._keys_file(store).exists()
+
+
+def test_a_key_may_be_as_long_as_the_provider_makes_it(store):
+    """The signed tokens that some gateways give out have more than a thousand characters."""
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol="openai", base_url="https://example.invalid/v1", model="m",
+                                   api_key="eyJ" + "a" * 1500 + "9f2c", enabled=True)
+    [kept] = [p for p in channels.list_ai_providers(store)["providers"] if p["id"] == "own"]
+    assert kept["configured"] and kept["maskedKey"].endswith("9f2c")
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", api_key="abc")
 
 
 @pytest.mark.parametrize("capability, protocol", [("image", "openai"), ("image", "ollama"), ("dialogue", "openai_image"), ("multimodal", "mcp_image")])
@@ -581,7 +593,7 @@ def test_the_picture_review_with_a_key_from_the_environment(store, provider, tmp
 
 
 @pytest.mark.parametrize("fails,reason", [
-    (httpx.ReadTimeout("timed out"), "180 秒内没有收到接口的答复"),
+    (httpx.ReadTimeout("timed out"), "420 秒内没有收到接口的答复"),
     (httpx.Response(400, text="this model takes no pictures"), "this model takes no pictures"),
 ], ids=["timeout", "refused"])
 @pytest.mark.parametrize("vision", [True, False])

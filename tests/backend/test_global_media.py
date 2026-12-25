@@ -125,7 +125,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     live_turns.finish(turn["id"], status="failed", error="the CLI ended")
     live_turns._TURNS.clear()  # the app was started again in between
     live_turns.reopen(store, turn["id"])
-    agent_cli.run_mcp_turn(store, "make them", timeout=30, cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
+    agent_cli.run_mcp_turn(store, "make them", cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
     finished, waiting = [line for line in told[0].splitlines() if "studio_media" in line and line.startswith("- ")][:2]
     assert finished.startswith("- Finished") and made["path"] in finished and "a jump" in finished
     assert waiting.startswith("- Unfinished")

@@ -66,5 +66,5 @@
   ".gemini/skills": "<all>",
   "session.log": ""
  },
- "limit": 900
+ "limit": 3600
 }

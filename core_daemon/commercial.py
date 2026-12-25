@@ -252,7 +252,7 @@ def _cloud_offer(state: dict[str, Any]) -> dict[str, Any]:
 def mark_offline(store: Store, reason: str) -> None:
     state = _read_state(store)
     sync = dict(state.get("cloudSync") or {})
-    sync.update(offline=True, error=str(reason)[:200], triedAt=int(time.time()))
+    sync.update(offline=True, error=str(reason), triedAt=int(time.time()))
     state["cloudSync"] = sync
     _write_state(store, state)
 

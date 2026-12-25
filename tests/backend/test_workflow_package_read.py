@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 import re
@@ -21,7 +22,6 @@ LABEL = {"zh-CN": "名称", "en": "Name"}
 def test_the_sample_is_accepted_and_uses_everything():
     doc, _ = fx.sample()
     package = fx.read_sample()
-    assert package.size == (484, 88)
     assert set(package.versions["kinds"]) == set(fx.PRODUCT.kinds) and set(doc) == set(reader.KEYS)
     steps = [one for graph in doc["graphs"].values() for one in graph["steps"]]
     ways = [way for one in steps if isinstance(one["next"], list) for way in one["next"]]
@@ -111,6 +111,20 @@ def itself_through_another(doc, files):
     step(doc, "look_at")["next"][1]["to"] = "again"
 
 
+def measured_behind_an_export(doc, files):
+    again = {**copy.deepcopy(step(doc, "measure")), "id": "weigh", "next": "hand"}
+    doc["graphs"]["main"]["steps"].append(again)
+    step(doc, "also")["next"] = "weigh"
+
+
+def saved_in_a_part(doc, files):
+    """The page keeps its model before it is looked at, and another page is painted again at that moment."""
+    doc["graphs"]["page"]["steps"].append({"id": "store", "kind": "tool", "stage": "pages", "label": LABEL, "next": "look_at", "settings": {
+        "operation": "save_asset", "input": {"file": F("frame.model"), "name": "Page", "category": "scene_prop"}}})
+    result("frame", model={"type": "string", "format": "model"})(doc, files)
+    step(doc, "frame")["next"] = "store"
+
+
 MAIN, PAGE = "graphs.main.steps", "graphs.page.steps"
 BROKEN = {
     # 1: keys, kinds, settings, words, comparisons, files, places
@@ -127,9 +141,10 @@ BROKEN = {
     "an unknown stage": (lambda doc, files: step(doc, "keep").update(stage="end"), f"{MAIN}.keep.stage", "one of pages, plan, result"),
     "a stage nobody uses": (lambda doc, files: doc["stages"].append({"id": "end", "label": LABEL}), "stages", "'end'"),
     "an unknown setting": (setting("plan", mood="calm"), f"{MAIN}.plan.settings", "no key mood here; there are answer"),
+    "a limit for calculations": (setting("measure", most=20), f"{MAIN}.measure.settings", "no key most here"),
     "a setting is missing": (without("plan", "answer"), f"{MAIN}.plan.settings", "lacks answer"),
     "a setting of another type": (setting("looks", count="3"), f"{MAIN}.looks.settings.count", "a whole number"),
-    "a setting out of its limits": (setting("looks", count=9), f"{MAIN}.looks.settings.count", "9 is above maximum 8"),
+    "a setting out of its limits": (setting("looks", count=1), f"{MAIN}.looks.settings.count", "1 is below minimum 2"),
     "an unknown shape": (setting("looks", shape="round"), f"{MAIN}.looks.settings.shape", "square, tall, wide"),
     "an unknown tool scope": (setting("build", scope="all"), f"{MAIN}.build.settings.scope", "model_3d"),
     "an unknown operation": (setting("keep", operation="send"), f"{MAIN}.keep.settings.operation", "save_asset"),
@@ -206,15 +221,11 @@ BROKEN = {
     "a graph nobody runs": (lambda doc, files: doc["graphs"].update(spare=json.loads(json.dumps(doc["graphs"]["cover"]).replace('"front', '"rear'))), "graphs.spare",
                             "no step that can be reached runs this graph"),
     "times without then": (on("sample", [{"to": "pages", "times": 1}]), f"{MAIN}.sample.next[0]", "stand together"),
-    "more rounds than anybody can ask for": (on("sample", [{"to": "pages", "times": 9, "then": "parts"}]), f"{MAIN}.sample.next[0].times", "from 1 to 5"),
+    "a way back that is never taken": (on("sample", [{"to": "pages", "times": 0, "then": "parts"}]), f"{MAIN}.sample.next[0].times", "1 or more"),
     "a last case with a condition": (on("order", [{"when": GIVEN("order.faults"), "to": "agree"}]), f"{MAIN}.order.next[0]", "last case has no \"when\""),
     "a case nobody comes past": (on("order", [{"to": "agree"}, {"to": "agree"}]), f"{MAIN}.order.next[0]", "only the last case"),
     "a way to nowhere": (on("order", "away"), f"{MAIN}.order.next", "a step of this graph, or null"),
-    # 6: size
-    "a run that is too long": (both(in_input("entries", maximum=100), lambda doc, files: [
-        one["settings"][key]["properties"]["entries"].update(maxItems=100) for one, key in ((step(doc, "plan"), "answer"), (step(doc, "order"), "result"))]),
-                               "graphs.main", "allowed are 5000 and 500"),
-    # 7: what a child graph gets
+    # 6: what a child graph gets
     "a child graph gets less": (lambda doc, files: step(doc, "back_page")["settings"]["input"].pop("ink"), f"{MAIN}.back_page.settings.input", "an object with ink, look, title"),
     "a child graph gets more": (lambda doc, files: step(doc, "back_page")["settings"]["input"].update(size=F("input.entries")), f"{MAIN}.back_page.settings.input",
                                 "this has ink, look, size, title"),
@@ -224,10 +235,8 @@ BROKEN = {
         title={"fill": "prompts/voice.md", "values": {"entries": F("input.request")}}), f"{MAIN}.back_page.settings.input.title", "references and null only"),
     "a filled text is said on a way": (on("arrange", [{"to": "judge", "say": {"note": {"fill": "prompts/voice.md", "values": {"entries": F("input.request")}}}}]),
                                        f"{MAIN}.arrange.next[0].say.note", "records of the run"),
-    "a list without a longest length": (lambda doc, files: step(doc, "order")["settings"]["result"]["properties"]["entries"].pop("maxItems"),
-                                        f"{MAIN}.pages.settings.each", "needs a list with maxItems and with unique: 'id'"),
     "a list without unique keys": (lambda doc, files: step(doc, "order")["settings"]["result"]["properties"]["entries"].pop("unique"),
-                                   f"{MAIN}.pages.settings.each", "needs a list with maxItems and with unique: 'id'"),
+                                   f"{MAIN}.pages.settings.each", "needs a list with unique: 'id'"),
     "another key": (setting("pages", key="name"), f"{MAIN}.pages.settings.each", "unique: 'name'"),
     "failures nobody reads": (lambda doc, files: (step(doc, "arrange")["settings"]["values"].pop("failed"), step(doc, "sample")["settings"].update(
         show={"items": F("order.entries"), "key": "id", "label": "name"})), f"{MAIN}.pages.settings", "or nobody learns of a failure"),
@@ -236,7 +245,7 @@ BROKEN = {
                                             f"{MAIN}.parts.settings", "'ask_first' below it waits for a person"),
     "a delivery in a child graph": (lambda doc, files: step(doc, "front").update(kind="deliver", settings={"name": "x", "target": "files", "files": [
         {"name": "x.json", "data": 1}]}), "graphs.cover.steps.front.kind", "stands only in \"main\""),
-    # 8: scripts, skills, programs, texts
+    # 7: scripts, skills, programs, texts
     "an import that is not allowed": (script("import requests"), "scripts/order.py", "line 1: requests cannot be imported"),
     "Blender in a Python script": (script("import bpy"), "scripts/order.py", "that runs in python"),
     "a relative import": (script("from . import shared"), "scripts/order.py", "cannot be imported"),
@@ -260,9 +269,8 @@ BROKEN = {
     "a title that is written once": (setting("back_page", title={"cases": [{"when": GIVEN("input.stand"), "use": "Back"}, {"use": F("agree.fields.title")}]}),
                                      f"{MAIN}.back_page.settings.title.cases[0].use", "needs en, zh-CN"),
     "a choice without a name": (lambda doc, files: doc["input"]["binding"].pop("names"), "input.binding.names", "every choice needs a name"),
-    "a long text inside the graph": (inner("arrange", "values", text="x" * 201), f"{MAIN}.arrange.settings.values.text", "put it into prompts/"),
-    "a type that is too large": (setting("arrange", result={"type": "object", "properties": {f"f{n}": {"type": "string"} for n in range(301)}}),
-                                 f"{MAIN}.arrange.settings.result", "at most 300 parts"),
+    "a type that is too large": (setting("arrange", result={"type": "object", "properties": {f"f{n}": {"type": "string"} for n in range(t.MOST_PARTS)}}),
+                                 f"{MAIN}.arrange.settings.result", f"at most {t.MOST_PARTS} can be compared"),
     # what else a kind demands
     "an ending without a reason": (lambda doc, files: step(doc, "agree")["next"][0].pop("why"), f"{MAIN}.agree.next[0]", "\"why\" has to say"),
     "a reason where nothing ends": (lambda doc, files: step(doc, "accept")["next"][2].update(why=LABEL), f"{MAIN}.accept.next[2]", "stands only where"),
@@ -302,6 +310,15 @@ BROKEN = {
     "an outcome that asks a step that may not have run": (lambda doc, files: doc["outcome"].update(passed={"value": F("accept.by"), "is": "person"}), "outcome.passed.value",
                                                           "has not run on every way"),
     "an outcome without an asset": (lambda doc, files: doc["outcome"].update(asset=F("build.book")), "outcome.asset", "an asset of the library or null"),
+    # 8: nothing is done again once something was exported
+    "a way back behind an export": (on("also", [{"when": GIVEN("input.paper"), "to": "arrange", "times": 1, "then": "hand"}, {"to": "hand"}]),
+                                    f"{MAIN}.also.next[0]", "leads back to a step that has run, but by then keep has exported something"),
+    "an export that comes round again": (on("keep", [{"when": GIVEN("input.paper"), "to": "keep", "times": 1, "then": "also"}, {"to": "also"}]),
+                                         f"{MAIN}.keep.next[0]", "by then keep has exported something"),
+    "a circle further behind an export": (on("also", [{"when": GIVEN("input.paper"), "to": "also", "times": 1, "then": "hand"}, {"to": "hand"}]),
+                                          f"{MAIN}.also.next[0]", "by then keep has exported something"),
+    "a calculation behind an export": (measured_behind_an_export, f"{MAIN}.weigh", "nothing is worked out on our server any more once keep has exported"),
+    "a part that exports beside one that is made again": (saved_in_a_part, f"{PAGE}.look_at.next[0]", "by then pages has exported something"),
     # 9: the cloud
     "free words from our server": (result("measure", advice={"type": "string"}), f"{MAIN}.measure.settings.result", "no free text"),
     "a file from our server": (result("measure", plan={"type": "string", "format": "file"}), f"{MAIN}.measure.settings.result", "holds no files"),
@@ -321,6 +338,12 @@ def test_a_broken_package_is_refused_with_its_place(name):
     change, place, text = BROKEN[name]
     found = faults(change)
     assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
+
+
+def test_a_way_back_behind_an_export_is_said_once():
+    """Every step between the two would run again because of it. Only the way itself has to be changed."""
+    change, place, _ = BROKEN["a way back behind an export"]
+    assert [fault.place for fault in faults(change)] == [place]
 
 
 # ---------------------------------------------------------------- one thing written wrong: where, what, and what the place is told
@@ -363,14 +386,14 @@ MISWRITTEN = [
     (ANSWER, {"type": "array", "items": TEXT, "unique": "id"}, f"{ANSWER_AT}.unique", "always a text"),
     (f"{PLAN}/answer", TEXT, f"{PLAN_AT}.answer", "an object with \"properties\""),
     # the form and what a person is asked
-    ("input", {}, "input", "1 to 40 fields"),
+    ("input", {}, "input", "name of a field -> type"),
     ("input/a b", {**TEXT, "label": LABEL}, "input.a b", "a field is named with"),
     ("input/more", "string", "input.more", "a type with a label"),
     ("input/expectedCredits", {"type": "integer", "label": LABEL}, "input.expectedCredits", "taken by the app"),
     ("input/input", {**TEXT, "label": LABEL}, "input.input", "taken by the app"),
     ("input/more", {"type": "string", "enum": F("plan.answer.title"), "label": LABEL}, "input.more", "write them down"),
     ("input/binding/names", {"folded": LABEL}, "input.binding.names", "exactly the choices of \"enum\": folded, ring"),
-    ("input/entries/label/en", "", "input.entries.label.en", "a text of 1 to"),
+    ("input/entries/label/en", "", "input.entries.label.en", "must be a text"),
     ("graphs/main/steps/accept/settings/show/warning", "output.*", f"{MAIN}.accept.settings.show.warning", "names a field of the entries"),
     ("graphs/main/steps/accept/settings/auto/picked", "1", f"{MAIN}.accept.settings.auto.picked", "nothing asks for it"),
     # stages, graphs, steps, ways
@@ -380,7 +403,7 @@ MISWRITTEN = [
     ("graphs", {"other": {}}, "graphs", "an object with \"main\""),
     ("graphs/cover/steps", {}, "graphs.cover.steps", "a list of steps"),
     ("graphs/cover/steps/0", "front", "graphs.cover.steps[0]", "an object with id, kind"),
-    ("graphs/main/steps/plan/next", [], f"{MAIN}.plan.next", "or a list of 1 to"),
+    ("graphs/main/steps/plan/next", [], f"{MAIN}.plan.next", "or a list of cases"),
     (f"{WAY}/say", {"text": "x"}, f"{WAY_AT}.say", "\"note\" (a text)"),
     (f"{WAY}/say", {"note": {"file": "files/border.png"}}, f"{WAY_AT}.say.note", "named where it is used"),
     ("outcome/values", {"from": "hand"}, "outcome.values", "for the places in \"summary\""),
@@ -394,14 +417,13 @@ MISWRITTEN = [
     # values
     (f"{ORDER}/a b", 1, f"{ORDER_AT}.a b", "a field is named with"),
     (f"{ORDER}/paper", {"join": [["a", 1], F("back.items")], "by": "key"}, f"{ORDER_AT}.paper.join[0]", "have to be of one type"),
-    (f"{ORDER}/paper", {"cases": [{"use": 1}]}, f"{ORDER_AT}.paper.cases", "a list of 2 to"),
+    (f"{ORDER}/paper", {"cases": [{"use": 1}]}, f"{ORDER_AT}.paper.cases", "a list of two cases or more"),
     (f"{ORDER}/paper", {"cases": [{"use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0]", "\"when\" and \"use\""),
     (f"{ORDER}/paper", {"cases": [{"when": GIVEN("input.paper"), "use": 1}, {"when": GIVEN("input.paper"), "use": 2}]}, f"{ORDER_AT}.paper.cases[1]", "only \"use\""),
-    (f"{ORDER}/paper", {"join": [F("back.items")], "by": "key"}, f"{ORDER_AT}.paper", "2 to 8 lists"),
+    (f"{ORDER}/paper", {"join": [F("back.items")], "by": "key"}, f"{ORDER_AT}.paper", "two lists or more"),
     (f"{ORDER}/paper", {"join": [F("back.items"), F("plan.answer.notes")], "by": "key"}, f"{ORDER_AT}.paper.join[1]", "the same fields"),
     (f"{ORDER}/paper", {"cases": [{"when": {"value": F("input.references"), "is": "x"}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when.value", "cannot be compared"),
     (f"{ORDER}/paper", {"cases": [{"when": {"value": F("input.request"), "atLeast": 1}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when.value", "atLeast: takes a number"),
-    (f"{ORDER}/paper", {"cases": [{"when": {"any": [GIVEN("input.paper")] * 70}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when", "let a script answer it"),
     (f"{PLAN}/instruction", {"fill": "prompts/plan.md", "values": []}, f"{PLAN_AT}.instruction", "{<place>: <value>}"),
     (f"{PLAN}/files/chart", {"file": 7}, f"{PLAN_AT}.files.chart.file", "the path of a file or a folder"),
 ]
@@ -418,26 +440,34 @@ def test_what_is_written_wrong_is_told_with_its_place(path, value, place, text):
     assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
-def many(count, one):
-    return {f"n{n}": one for n in range(count)}
-
-
-def ways(count, tests, **way):
-    """So many ways out of one step, the last of them without a condition."""
-    return [*({"when": {"any": [GIVEN("input.stand")] * tests}, "to": "also", **way} for _ in range(count - 1)), {"to": "also"}]
+def rounds(times):
+    """Four ways back, each over a good part of the graph, taken as often as said."""
+    return lambda doc, files: [step(doc, name).update(next=[{"when": GIVEN("input.stand"), "to": "keep", "times": times, "then": "hand"}, {"to": "also"}])
+                               for name in ("also", "build")]
 
 
 @pytest.mark.parametrize("change, place, text", [
-    (lambda doc, files: files.update({f"files/{n}.txt": b"x" for n in range(2100)}), "workflow.json", "at most 2,000 files"),
-    (lambda doc, files: files.update({"prompts/plan.md": b"x" * 1_100_000}), "prompts", "bytes together"),
-    (lambda doc, files: doc["graphs"].update(many(60, doc["graphs"]["cover"])), "graphs", "40 at most"),
-    (lambda doc, files: doc["graphs"]["cover"].update(steps=doc["graphs"]["cover"]["steps"] * 201), "graphs", "at most 200 steps"),
-    (lambda doc, files: [step(doc, name).update(next=ways(20, 60)) for name in ("keep", "build")], "graphs", "at most 2,000 comparisons"),
-    (lambda doc, files: [step(doc, name).update(next=ways(30, 1, times=5, then="hand")) for name in ("keep", "build")], "graphs.main", "steps in the worst case, at most 5,000"),
+    (rounds(2000), "graphs.main", f"the app ends a run that takes more than {reader.MOST_STEPS}"),
+    (file("files/" + "x" * reader.MOST_PATH + ".txt", "x"), "files/" + "x" * reader.MOST_PATH + ".txt", "Windows limits the length"),
+    (lambda doc, files: doc["graphs"]["cover"]["steps"].append({**step(doc, "front"), "id": "f" * 41}), f"graphs.cover.steps.{'f' * 41}", "at most 40 characters"),
+    (setting("arrange", values={"n": 2**53}), "workflow.json", "whole numbers are exact up to"),
 ])
-def test_what_is_too_much_is_told(change, place, text):
+def test_what_windows_the_page_or_the_base_cannot_take_is_told_with_the_reason(change, place, text):
     found = faults(change)
-    assert any(fault.place == place and text in re.sub("([25])000", r"\1,000", fault.text) for fault in found), "\n".join(map(str, found))
+    assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found))
+
+
+def test_a_package_may_be_as_large_as_the_work_needs():
+    def large(doc, files):
+        files.update({f"skills/plain-pages/more{n}.md": b"x" for n in range(2100)})
+        files["prompts/plan.md"] += b"x" * 1_100_000
+        step(doc, "arrange")["settings"]["values"]["text"] = {"cases": [
+            *({"when": {"any": [GIVEN(f"input.more{n}"), GIVEN(f"input.more{n + 100}")]}, "use": "x" * 1000} for n in range(100)), {"use": "x" * 100_000}]}
+        doc["graphs"].update({f"cover{n}": json.loads(json.dumps(doc["graphs"]["cover"]).replace('"front', f'"front{n}')) for n in range(60)})
+        step(doc, "parts")["settings"]["parts"].update({f"cover{n}": {**step(doc, "parts")["settings"]["parts"]["cover"], "graph": f"cover{n}"} for n in range(60)})
+        doc["input"].update({f"more{n}": {"type": ["string", "null"], "label": LABEL} for n in range(200)})
+
+    assert [str(one) for one in faults(large)] == []
 
 
 # ---------------------------------------------------------------- the ways round the rules that an earlier reader let through
@@ -486,7 +516,7 @@ def a_graph_that_runs_itself(doc, files):
 
 def an_endless_list(doc, files):
     entries = step(doc, "order")["settings"]["result"]["properties"]["entries"]
-    entries.pop("maxItems"), entries.pop("unique")
+    entries.pop("maxItems"), entries.pop("unique")  # as long as it likes, and nobody could tell its entries apart
 
 
 def only_asked_whether_it_is_there(doc, files):
@@ -508,7 +538,7 @@ ATTACKS = {
     then_leads_back: (f"{MAIN}", "this circle does not end"),
     then_leads_back_by_a_detour: (f"{MAIN}", "this circle does not end"),
     a_graph_that_runs_itself: ("graphs.cover", "runs itself: cover > cover"),
-    an_endless_list: (f"{MAIN}.pages.settings.each", "maxItems"),
+    an_endless_list: (f"{MAIN}.pages.settings.each", "unique"),
     only_asked_whether_it_is_there: (f"{MAIN}.hand", "without a step that uses a field of a cloud answer"),
 }
 
@@ -556,7 +586,7 @@ def shape(package, ids=None, graphs=None):
     public = front.front(package)
     found = {old_graph.get(name, name): [(old.get(one["id"], one["id"]), one["kind"], [old.get(there, there) for there in one["leads"]], one["stop"], one["reads"],
                                           [old_graph.get(child, child) for child in one["runs"]]) for one in graph["steps"]] for name, graph in public["graphs"].items()}
-    return package.size, found, public["needs"], [old.get(name, name) for name in public["cloud"]["first"]]
+    return found, public["needs"], [old.get(name, name) for name in public["cloud"]["first"]]
 
 
 def test_other_names_and_labels_change_nothing():
@@ -574,18 +604,10 @@ def test_other_names_and_labels_change_nothing():
 
 # ---------------------------------------------------------------- what is no package at all
 
-def nested(levels):
-    found = "x"
-    for _ in range(levels):
-        found = [found]
-    return found
-
-
 @pytest.mark.parametrize("content, text", [
     (None, "is missing"), (b"", "Expecting value"), (b"\xff{}", "utf-8"), (b"[]", "must be an object"), (b'{"format": 3, "format": 3}', "stands twice"),
     (b'{"format": NaN}', "NaN is no number"), (b'{"format": 1e400}', "too large"), (b'{"format": ' + b"9" * 5000 + b"}", "too large"),
-    (b'{"x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested"), (json.dumps({"x": nested(60)}).encode(), "nested more than 40 levels"),
-    (b" " * (reader.MOST_JSON + 1), "at most"),
+    (b'{"x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested"),
 ])
 def test_a_file_that_is_no_package(content, text):
     with pytest.raises(t.Refused) as refused:

@@ -36,6 +36,8 @@
   "mcp_servers.assetstudio.bearer_token_env_var=\"ASSETSTUDIO_MCP_TOKEN\"",
   "-c",
   "mcp_servers.assetstudio.default_tools_approval_mode=\"approve\"",
+  "-c",
+  "mcp_servers.assetstudio.tool_timeout_sec=3600",
   "-i",
   "<folder>/reference.png",
   "--",
@@ -89,7 +91,6 @@
    "componentWorkflow": true,
    "parallelMode": "off",
    "parallelModeExplicit": false,
-   "parallelConcurrency": 3,
    "input": {
     "kind": "image",
     "prompt": [
@@ -125,5 +126,5 @@
   },
   "reference.png": "<picture 64x64>"
  },
- "limit": 900
+ "limit": 3600
 }

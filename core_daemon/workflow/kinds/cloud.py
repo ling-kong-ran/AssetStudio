@@ -10,8 +10,8 @@ FEWEST_INPUTS = 10_000
 
 
 def _rules(written: Written) -> None:
-    """The answer is not signed, so it must not be able to steer anything that runs: numbers, colours and choices only. And it must
-    not be possible to collect all answers in a few runs."""
+    """The answer is not signed, so it must not be able to steer anything that runs: numbers, colours and choices only. And there must
+    be too many different answers to write them all down."""
     sent = [node.path for node in v.nodes(written.nodes["values"]) if isinstance(node, v.Reference)] if written.has("values") else []
     for one in written.type("result").inside():
         if one.choices:
@@ -23,8 +23,8 @@ def _rules(written: Written) -> None:
     if written.has("values"):
         found = _different(written)
         if found < FEWEST_INPUTS:
-            written.fault("values", f"only {found} different inputs are possible, counted from the types; it takes {FEWEST_INPUTS}, or a few "
-                                    "runs would give away every answer")
+            written.fault("values", f"only {found} different inputs are possible, counted from the types; it takes {FEWEST_INPUTS}, or "
+                                    "somebody could write down every answer")
 
 
 def _different(written: Written) -> int:
@@ -53,8 +53,6 @@ CLOUD = StepKind(
         # What is sent, in words.
         "sends": Setting(Said(limit=400)),
         "result": Setting(Declares(files=False)),
-        # How many different inputs one run may have: first tries, rework and going back together. This is what one payment is worth.
-        "most": Setting(Fixed(t.Type("integer", least=1)), default=20),
     },
     result=lambda written: written.type("result"), rules=_rules, needs=lambda written: (("signedIn",),), run=_run,
 )

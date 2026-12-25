@@ -195,7 +195,7 @@ PERSON = StepKind(
         "ask": Setting(Fixed(t.choice("confirm", "pick", "accept"))),
         # `key` stops when the person wants to be asked at the key steps, `every` only when at every step, `always` in any case.
         "stop": Setting(Fixed(t.choice("key", "every", "always"))),
-        "title": Setting(Said(limit=200)),
+        "title": Setting(Said()),
         "show": Setting(Group({
             "items": Setting(Worked(ENTRIES)),
             # Fields of the entries: what an answer names an entry by, what stands on its card.

@@ -77,7 +77,6 @@ export interface SoundFormat {
   /** Sources whose pitch can move, and filters that have a gain. */
   pitched: string[];
   withGain: string[];
-  maxTakes: number;
   presets: { id: string; assetId: string; category: SoundCategory; design: SoundDesign }[];
 }
 
