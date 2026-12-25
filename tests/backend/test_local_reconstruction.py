@@ -8,11 +8,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from image_channel import channel
+from image_channel import MINE, artist, channel
 from PIL import Image, ImageDraw
 from test_turnaround import _sheet
 
-from core_daemon import concept_views, media, production, reference_jobs
+from core_daemon import concept_views, production, reference_jobs
 from core_daemon.ai import channels
 from core_daemon.local_reconstruction import reconstruct
 from core_daemon.mcp_compact import create_compact_mcp
@@ -216,7 +216,7 @@ def test_concept_views_are_refused_without_an_image_channel(tmp_path):
     message = refused["error"]["message"]
     assert "「AI 渠道」" in message
     # Nobody hands drawings over to this job, and nothing else takes their place.
-    for word in ("轮廓", "本机", "本地", "四视图", "交给 Agent"):
+    for word in ("轮廓", "本机", "本地", "sheet_path", "交给 Agent"):
         assert word not in message
     # Before a job exists, so there is none to repair either.
     assert not list((store.root / "reference3d_jobs").glob("r3d_*"))
@@ -226,7 +226,7 @@ def test_concept_views_are_refused_without_an_image_channel(tmp_path):
     assert str(later.value) == message and later.value.code == "IMAGE_GEN_NOT_CONFIGURED"
 
 
-@pytest.mark.parametrize("failure", [Problem(402, "no credit left"), TimeoutError("no credit left")])
+@pytest.mark.parametrize("failure", [Problem(402, "no credit left"), Problem(504, "no credit left")])
 def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch, failure):
     store = Store(tmp_path / "catalog")
     server = create_compact_mcp(store)
@@ -264,23 +264,19 @@ def test_a_drawn_sheet_is_used_again_after_a_later_step_failed(tmp_path, monkeyp
 
 def test_views_name_the_channel_that_drew_them_and_not_the_one_of_the_failed_try(tmp_path, monkeypatch):
     server = create_compact_mcp(Store(tmp_path / "catalog"))
-    names, sheet = iter(["First", "Second"]), Path(_asymmetric_sheet(tmp_path / "drawn.png")).read_bytes()
-    chosen = {"name": "First"}
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *a: {
-        "id": "mine", "name": chosen["name"], "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"})
+    sheet = Path(_asymmetric_sheet(tmp_path / "drawn.png")).read_bytes()
 
-    def draws(store, prompt, refs=(), *, task=None):
-        name = next(names)
-        if name == "First":
-            raise TimeoutError("read timed out")
-        chosen["name"] = "Third"  # the person changes it while the picture is drawn
-        return {"source": "byok", "imageBytes": sheet, "channelName": name, "model": "m"}
+    def draws(prompt, task):
+        if settings.chosen["name"] == "First":
+            raise Problem(504, "read timed out")
+        settings.chosen = {**MINE, "name": "Third"}  # the person changes it while the picture is drawn
+        return sheet
 
-    monkeypatch.setattr(media, "configured_image", draws)
+    settings = artist(monkeypatch, draws, {**MINE, "name": "First"})
     jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
                                                 "material_plan": MAT})["data"]["id"]
     assert _settled(server, jid)["stage"] == "failed"
-    chosen["name"] = "Second"
+    settings.chosen = {**MINE, "name": "Second"}
     assert _call(server, "concept_views", job_id=jid)["ok"]
     job = _settled(server, jid)
     told = " ".join(job["conceptWarnings"])

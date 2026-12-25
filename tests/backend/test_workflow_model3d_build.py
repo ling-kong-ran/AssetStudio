@@ -637,7 +637,7 @@ def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness,
     monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
     with harness.node("picture") as ctx, pytest.raises(Problem) as err:
         build.picture({**site_state(tmp_path), "singlePath": None})
-    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "Tripo" in str(err.value) and "炮塔" in str(err.value)
+    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "生图渠道" in str(err.value)
     assert not sites.visits and harness.records.doubts(ctx.root_run_id) == []
 
 

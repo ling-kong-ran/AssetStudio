@@ -19,7 +19,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import ai, blueprint_vision, mcp_workflows, media, studio_agent
+from image_channel import one, shows
+from core_daemon import ai, blueprint_vision, mcp_workflows, studio_agent
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.const import const
@@ -406,9 +407,9 @@ def test_an_image_channel_draws_at_its_automatic_size(store, provider, tmp_path,
         paths.append(tmp_path / f"ref{index}.png")
         paths[-1].write_bytes(picture(40 + index))
 
-    result = media.configured_image(store, "a crate", paths)
+    result = one(store, paths)
 
-    assert result["imageBytes"] == DRAWN and "warning" not in result and result["model"] == channel["model"]
+    assert shows(result, DRAWN) and not result.warning and result.details["model"] == channel["model"]
     [request], [body] = provider.requests, provider.bodies
     if channel["protocol"] == "gemini_image":
         assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent"
@@ -435,14 +436,14 @@ def test_an_image_channel_draws_at_its_automatic_size(store, provider, tmp_path,
 def test_a_service_that_answers_with_an_address_is_read_too(store, provider):
     add(store, "builtin", "openai_image")
     provider.answer = lambda request, body: {"data": [{"url": "https://pictures.example.invalid/1.png"}]}
-    assert media.configured_image(store, "a crate")["imageBytes"] == DRAWN
+    assert shows(one(store), DRAWN)
 
 
 def test_an_image_channel_without_a_model_says_so_and_sends_nothing(store, provider):
     channels.configure_ai_provider(store, "own", name="Own", capability="image", protocol="openai_image", api_key="sk-test", enabled=True,
                                   base_url="https://images.example.invalid/v1")
     with pytest.raises(Problem) as stopped:
-        media.configured_image(store, "a crate")
+        one(store)
     assert stopped.value.status == 422 and "没有填模型" in str(stopped.value) and not provider.requests
 
 

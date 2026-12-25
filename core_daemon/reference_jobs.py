@@ -1,7 +1,8 @@
 """Background jobs that model from one concept picture (`model_3d` actions concept_views, concept_status, concept_approve).
 
 An image model draws the concept as front, right and top views. A job stops there for a person to look at them, and after the
-approval the views are reconstructed on this machine. One job runs at a time.
+approval the views are reconstructed on this machine. The jobs run side by side: each has a folder of its own, and the
+reconstruction is arithmetic on small arrays, without a graphics card or Blender.
 """
 from __future__ import annotations
 
@@ -17,13 +18,12 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from . import shared_files
+from . import ai, shared_files
 from .i18n import current_locale, tr, use_locale
 from .references import open_picture
 from .store import Problem, Store
 from .workflow.types import Cancelled
 
-_RUN_LOCK = threading.Lock()
 _JOB_ID_RE = re.compile(r"r3d_[a-f0-9]{12}")
 _MEDIA_RE = re.compile(r"[A-Za-z0-9._-]{3,96}\.(png|jpg|jpeg|webp)")
 ACTIVE_STAGES = ("queued", "preparing", "generating")  # besides them: review, completed, failed
@@ -117,7 +117,7 @@ def _launch(store: Store, job: dict[str, Any], lease: sqlite3.Connection, run_as
 
     def worker() -> None:
         with use_locale(locale), closing(lease):
-            _run_locked(store, job["id"])
+            _run(store, job["id"])
 
     try:
         _write(store, job)
@@ -164,8 +164,6 @@ def start_concept(store: Store, *, source_path: Path, name: str | None = None, t
                   run_async: bool = False, platform: str | None = None, category: str | None = None,
                   material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     """Copy the source before returning. Preparation always stops at review."""
-    from . import turnaround_draw
-    from .concept_views import nobody
     from .deliver import resolve_budget
     from .local_reconstruction import checked_material_plan
     checked_material_plan(material_plan)  # needed after the review; asked for before a picture is drawn
@@ -174,7 +172,7 @@ def start_concept(store: Store, *, source_path: Path, name: str | None = None, t
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
     source_path = Path(source_path)
     image, name = _load_image(source_path), name or source_path.stem
-    turnaround_draw.require(store, nobody)
+    ai.who(ai.here(store)).need("draws")
     job_id = f"r3d_{uuid.uuid4().hex[:12]}"
     jd = _job_dir(store, job_id)
     jd.mkdir(parents=True)
@@ -192,8 +190,7 @@ def start_concept(store: Store, *, source_path: Path, name: str | None = None, t
 
 def rerun_concept(store: Store, job_id: str, *, run_async: bool = False) -> dict[str, Any]:
     """Go on with a failed concept job. Views it already has go back to review instead of being drawn again."""
-    from . import turnaround_draw
-    from .concept_views import nobody, sheet_of
+    from .concept_views import sheet_of
 
     get_job(store, job_id)  # settles a job that a restart interrupted
     lease = _claim(_job_dir(store, job_id))
@@ -208,7 +205,7 @@ def rerun_concept(store: Store, job_id: str, *, run_async: bool = False) -> dict
             lease.close()
             return job
         if not sheet_of(_job_dir(store, job_id)).is_file():
-            turnaround_draw.require(store, nobody)
+            ai.who(ai.here(store)).need("draws")
         job["stage"] = "preparing"
     except BaseException:
         lease.close()
@@ -278,21 +275,20 @@ def _build(store: Store, job: dict[str, Any]) -> None:
     _write(store, job)
 
 
-def _run_locked(store: Store, job_id: str) -> None:
+def _run(store: Store, job_id: str) -> None:
     jd = _job_dir(store, job_id)
-    with _RUN_LOCK:
-        job = _read(jd)
-        try:
-            if job["stage"] == "preparing":
-                _prepare_views(store, job, jd)
-                return
-            if not job.get("approvedAt"):
-                raise RuntimeError(tr("请先确认建模视图"))
-            _build(store, job)
-        except Exception as exc:  # whoever asks for the job reads the message; the job stays inspectable
-            job.update(stage="failed", finishedAt=time.time(), error=str(exc), errorCode=getattr(exc, "code", None))
-            _write(store, job)
-        except Cancelled as stop:  # of the run that asked for the job
-            job.update(stage="failed", finishedAt=time.time(), error=str(stop) or tr("任务已取消"), errorCode="TURN_CANCELLED")
-            _write(store, job)
-            raise
+    job = _read(jd)
+    try:
+        if job["stage"] == "preparing":
+            _prepare_views(store, job, jd)
+            return
+        if not job.get("approvedAt"):
+            raise RuntimeError(tr("请先确认建模视图"))
+        _build(store, job)
+    except Exception as exc:  # whoever asks for the job reads the message; the job stays inspectable
+        job.update(stage="failed", finishedAt=time.time(), error=str(exc), errorCode=getattr(exc, "code", None))
+        _write(store, job)
+    except Cancelled as stop:  # of the run that asked for the job
+        job.update(stage="failed", finishedAt=time.time(), error=str(stop) or tr("任务已取消"), errorCode="TURN_CANCELLED")
+        _write(store, job)
+        raise

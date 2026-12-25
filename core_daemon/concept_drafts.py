@@ -17,6 +17,7 @@ from . import ai, concept_guide, damaged_files, projects, shared_files, turnarou
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
+from .workflow.pictures import drawer
 
 DRAFT_ID_RE = re.compile(r"^cd_[0-9a-f]{16}$")
 CANDIDATE_ID_RE = re.compile(r"^c[1-9][0-9]{0,2}$")
@@ -94,10 +95,8 @@ def _as_png(source: Path, dest: Path) -> None:
 
 def _a_channel_draws(store: Store) -> bool:
     """Without an image channel no program is asked here: the agent that proposes the draft draws it itself, or the person brings it."""
-    found = ai.who(ai.here(store))
-    if found.draws is None and found.missing["draws"].code != "IMAGE_GEN_NOT_CONFIGURED":
-        raise found.missing["draws"]
-    return found.draws is not None and found.draws.kind == "channel"
+    by = drawer(ai.here(store))
+    return by is not None and by.kind == "channel"
 
 
 def _checked(store: Store, picture: Path, warning: str | None) -> dict[str, Any]:
@@ -150,6 +149,7 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
             entry["path"] = str(folder / c["file"])
         cands_out.append(entry)
 
+    by = ai.who(ai.here(store)).draws
     out: dict[str, Any] = {
         "id": state["id"],
         "description": state.get("description") or "",
@@ -169,7 +169,7 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         "candidates": cands_out,
         "rounds": list(state.get("rounds") or []),
         "drawError": state.get("drawError") or "",  # why a picture is missing
-        "channelAvailable": turnaround_draw.available(store),
+        "channelAvailable": by is not None and by.kind == "channel",
         # Modelling starts with drawings of the approved picture: said before the approval, not after it.
         "viewsWarning": turnaround_draw.missing(store) if state["state"] != "approved" else None,
     }

@@ -6,10 +6,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import numpy as np
@@ -19,7 +19,8 @@ from PIL import Image
 from core_daemon import component_sheets, const
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, file_digest
-from image_channel import painter
+from core_daemon.workflow.types import Cancelled
+from image_channel import MINE, artist, drawn, painter
 
 
 @pytest.fixture
@@ -81,13 +82,13 @@ def whole(tmp_path):
 
 def _use_drawer(monkeypatch, draw):
     """Stand in for the user's configured image channel: `draw(src, out, prompt, seed, **options)` writes the sheet."""
-    backend = {"source": "channel_redraw", "model": "test-image-model"}
+    artist(monkeypatch, None, {**MINE, "model": "test-image-model"})
 
-    def channel(store, src, out, prompt, seed, **options):
-        return {**backend, "warning": draw(src, out, prompt, seed, **{k: v for k, v in options.items() if v is not None})}
+    def redraw(store, src, out, prompt, *, task, usage, **options):
+        warning = draw(src, out, prompt, int(task.rsplit(":", 1)[1]), **{k: v for k, v in options.items() if v is not None})
+        return drawn(out, warning=warning, model="test-image-model")
 
-    monkeypatch.setattr(component_sheets, "resolve_image_backend", lambda store: backend)
-    monkeypatch.setattr(component_sheets, "_redraw_via_channel", channel)
+    monkeypatch.setattr(component_sheets, "_redraw", redraw)
 
 
 def _rows(data):
@@ -220,14 +221,13 @@ def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp
     channels.configure_ai_provider(
         store, "mcp_image", base_url="http://127.0.0.1:8188/mcp", model="draw_component", enabled=True
     )
-    assert component_sheets.resolve_image_backend(store)["source"] == "mcp_redraw"
-    drawn = Path(_sheet(tmp_path / "part.png", color=(40, 140, 210))).read_bytes()
+    picture = Path(_sheet(tmp_path / "part.png", color=(40, 140, 210))).read_bytes()
     prompts = []
-    painter(monkeypatch, lambda prompt, refs: prompts.append(prompt) or drawn)
+    painter(monkeypatch, lambda prompt, refs: prompts.append(prompt) or picture)
     job = call(ref_4view_path=whole, components=[_spec("mcp_part")])
     assert job["stage"] == "review" and job["errors"] == [] and len(prompts) == 1
     row = job["components"][0]
-    assert row["source"] == "mcp_redraw" and row["generation"]["signature"]
+    assert row["source"] == "channel_redraw" and row["generation"]["model"] == "draw_component" and row["generation"]["signature"]
     component_sheets.verify_origin(row, job["sourceSha256"], store=store)
     forged = dict(row, generation={**row["generation"], "signature": "0" * 64})
     with pytest.raises(Problem) as error:
@@ -277,7 +277,7 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
 
 def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call, whole):
     plan = call(ref_4view_path=whole)
-    assert plan["imageRedrawAvailable"] is False and plan["imageProvider"] is None and plan["imageModel"] is None
+    assert plan["imageRedrawAvailable"] is False and plan["imageModel"] is None
     draft = call(ref_4view_path=whole, components=[_spec()])
     assert draft["stage"] == "incomplete" and draft["components"] == []
     assert draft["imageRedrawAvailable"] is False and "localRedrawAvailable" not in draft
@@ -289,26 +289,26 @@ def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call
     assert not list(Path(draft["manifestPath"]).parent.glob("parts/*/sheet.png"))
 
 
-def test_only_changed_units_cost_a_generation(call, whole, monkeypatch):
-    def record(src, out, prompt, seed):
-        _sheet(out, (158, seed, 110))
-        sample = '{"stage":"sampling"}\n'
-        out.with_name("redraw.log").write_text(
-            "unrelated\n{broken\n" + sample + sample + '{"stage":"complete","elapsed":5.33}', encoding="utf8"
-        )
-        out.with_name("rejected.log").write_text(sample + '{"stage":"complete","elapsed":3.31}', encoding="utf8")
+def test_only_changed_units_cost_a_generation(call, whole, monkeypatch, tmp_path):
+    now = [100.0]
+    monkeypatch.setattr(component_sheets, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def draw(prompt, task):
+        now[0] += 4.32
+        number = task.split(":")[2]
+        return Path(_sheet(tmp_path / "drawn.png", (158, int(number) + 60 * ("isolation" in task), 110))).read_bytes()
 
     def usage(sheets, total):
-        """Every sheet above costs three model calls."""
+        """Every sheet above costs two pictures: a close-up of the part and the sheet itself."""
         return {
-            "calls": 3 * sheets,
+            "calls": 2 * sheets,
             "seconds": round(8.64 * sheets, 2),
-            "totalCalls": 3 * total,
+            "totalCalls": 2 * total,
             "totalSeconds": round(8.64 * total, 2),
         }
 
-    _use_drawer(monkeypatch, record)
-    specs = [_spec("first"), _spec("second", seed=59), {"id": "copy", "mirror_of": "first"}]
+    artist(monkeypatch, draw)
+    specs = [_spec("first", isolate_first=True), _spec("second", seed=59, isolate_first=True), {"id": "copy", "mirror_of": "first"}]
     job = call(ref_4view_path=whole, components=specs)
     assert job["generationUsage"] == usage(2, 2)
     submitted = call(job["id"], components=specs)
@@ -320,13 +320,6 @@ def test_only_changed_units_cost_a_generation(call, whole, monkeypatch):
     assert updated["generationPlan"]["regenerate"] == ["second"]
     assert updated["generationUsage"] == usage(1, 3)
     assert _rows(updated)["copy"]["sheetSha256"] == _rows(job)["first"]["sheetSha256"]
-    # Reopening an old set after upgrading recovers each local log once.
-    for entry in (job, submitted, updated):
-        path = Path(entry["manifestPath"])
-        prior = json.loads(path.read_text(encoding="utf8"))
-        del prior["usageVersion"], prior["generationUsage"]
-        path.write_text(json.dumps(prior), encoding="utf8")
-    assert call(updated["id"], components=[])["generationUsage"] == usage(0, 3)
 
 
 def test_check_colour_landmarks_on_a_generated_sheet_without_inference(call, generated, whole):
@@ -547,13 +540,10 @@ def test_review_write_error_leaves_recoverable_async_job(call, generated, whole,
     def fail(*args, **kwargs):
         raise PermissionError("review.html busy")
 
-    with ThreadPoolExecutor(max_workers=1) as queue, monkeypatch.context() as patch:
-        patch.setattr(component_sheets, "_QUEUE", queue)
+    with monkeypatch.context() as patch:
         patch.setattr(component_sheets, "_review", fail)
-        job = call(ref_4view_path=whole, components=[_spec()], wait=False)
-        assert job["stage"] == "generating"
-        queue.shutdown(wait=True)
-    failed = call(job["id"])
+        failed = call(ref_4view_path=whole, components=[_spec()])
+    job = failed
     assert failed["stage"] == "incomplete" and failed["pendingReview"] == ["shell"]
     assert "review.html busy" in failed["errors"][0]["message"]
     fixed = call(job["id"], components=[])
@@ -562,25 +552,23 @@ def test_review_write_error_leaves_recoverable_async_job(call, generated, whole,
     assert len(generated) == 1
 
 
-@pytest.mark.parametrize("mode", ["closed", "cancelled", "broken"])
-def test_queue_failure_never_leaves_a_generating_job(call, generated, whole, monkeypatch, mode):
-    future = Future()
+@pytest.mark.parametrize("mode", ["no thread", "stopped"])
+def test_a_set_whose_drawing_breaks_off_is_never_left_generating(call, generated, whole, monkeypatch, mode):
+    def start(_thread):
+        raise RuntimeError("can't start new thread")
 
-    def submit(*_args):
-        if mode == "closed":
-            raise RuntimeError("closed")
-        return future
+    def stopped(*_args, **_kwargs):
+        raise Cancelled("the run was stopped")
 
-    monkeypatch.setattr(component_sheets._QUEUE, "submit", submit)
-    job = call(ref_4view_path=whole, components=[_spec()], wait=False)
-    if mode == "cancelled":
-        future.cancel()
-    elif mode == "broken":
-        future.set_exception(RuntimeError("executor unavailable"))
-    failed = call(job["id"])
+    if mode == "no thread":
+        monkeypatch.setattr(component_sheets, "Thread", type("NoThread", (Thread,), {"start": start}))
+    else:
+        monkeypatch.setattr(component_sheets, "_generate_rows", stopped)
+        monkeypatch.setattr(threading, "excepthook", lambda _args: None)  # the thread ends with it, as the run does
+    failed = call(ref_4view_path=whole, components=[_spec()])
     assert not generated and failed["stage"] == "incomplete"
     assert failed["errors"][0]["id"] == "shell"
-    assert "队列" in failed["errors"][0]["message"]
+    assert ("can't start new thread" if mode == "no thread" else "the run was stopped") in failed["errors"][0]["message"]
 
 
 def test_single_concept_redraw_is_async_and_pollable(call, tmp_path, monkeypatch):
@@ -599,20 +587,18 @@ def test_single_concept_redraw_is_async_and_pollable(call, tmp_path, monkeypatch
     _use_drawer(monkeypatch, mock_redraw)
     plan = call(ref_image_path=str(source))
     assert plan["inputKind"] == "concept" and set(plan["sourceViews"]) == {"iso"}
-    with ThreadPoolExecutor(max_workers=1) as queue:
-        monkeypatch.setattr(component_sheets, "_QUEUE", queue)
-        try:
-            job = call(
-                plan["id"],
-                components=[{"id": "shell", "description": "提取外壳", "details": ["开口"], "seed": 73}],
-                wait=False,
-            )
-            assert job["stage"] == "generating" and started.wait(5)
-            assert json.loads(Path(job["manifestPath"]).read_text("utf8"))["ownerPid"] == os.getpid()
-            assert call(job["id"], wait=False)["activeComponent"] == "shell"
-            call(job["id"], components=[], error="HTTP_422")
-        finally:
-            release.set()
+    try:
+        job = call(
+            plan["id"],
+            components=[{"id": "shell", "description": "提取外壳", "details": ["开口"], "seed": 73}],
+            wait=False,
+        )
+        assert job["stage"] == "generating" and started.wait(5)
+        assert json.loads(Path(job["manifestPath"]).read_text("utf8"))["ownerPid"] == os.getpid()
+        assert call(job["id"], wait=False)["activeComponent"] == "shell"
+        call(job["id"], components=[], error="HTTP_422")
+    finally:
+        release.set()
     done = call(job["id"])
     assert done["stage"] == "review" and "activeComponent" not in done, done["errors"]
     assert _rows(done)["shell"]["source"] == "channel_redraw"

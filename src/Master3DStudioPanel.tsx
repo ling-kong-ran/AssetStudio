@@ -209,7 +209,6 @@ const evidenceNames = {
   get agent_drawing() { return t("Agent 补绘"); },
   get agent_image() { return t("外部四视图"); },
   get channel_redraw() { return t("图像渠道"); },
-  get mcp_redraw() { return t("生图 MCP"); },
   get external_sheet() { return t("外部四视图"); },
 };
 
@@ -231,7 +230,7 @@ function JobLightbox({ route, onClose }: { route: string; onClose: () => void })
 interface ComponentSheet {
   id: string;
   label: string;
-  source: "channel_redraw" | "mcp_redraw" | "agent_image" | "mirror" | "instance" | "provided" | "regions" | "agent_drawing" | "external_sheet";
+  source: "channel_redraw" | "agent_image" | "mirror" | "instance" | "provided" | "regions" | "agent_drawing" | "external_sheet";
   sheetUrl: string;
   mirrorOf?: string;
   instanceOf?: string;
@@ -302,7 +301,6 @@ const sheetSource = {
   get agent_drawing() { return t("Agent 补绘 · 含推断"); },
   get agent_image() { return t("外部四视图"); },
   get channel_redraw() { return t("图像渠道 · 含推断"); },
-  get mcp_redraw() { return t("生图 MCP"); },
   get external_sheet() { return t("外部四视图"); },
 };
 

@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import answer, fake_sheet_png, install_cli, run_context
+from core_daemon import ai
 from core_daemon.ai import agent_pictures, channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
@@ -145,7 +146,7 @@ def test_an_agent_that_draws_gets_the_concept_the_crop_and_only_this_parts_feedb
     (prompt, refs), = calls
     assert "same scale" in prompt and "move door to left" in prompt and "remove pipes" not in prompt
     assert str(SIZE) in prompt and refs[0] == Path(concept) and len(refs) == 2
-    assert sheets.media.made(ctx, "sheet:tower:2:0") is not None and update["sheet"]["check"]["ok"] is True
+    assert ai.drawn(ctx, "sheet:tower:2") is not None and update["sheet"]["check"]["ok"] is True
     assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
     assert sheets.route_draw(update) is None
 

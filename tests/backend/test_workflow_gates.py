@@ -13,8 +13,8 @@ import pytest
 from PIL import Image
 
 import core_daemon
-from core_daemon import media
 from core_daemon import const
+from core_daemon.ai import channels
 from core_daemon.store import Passing, Problem
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import plan
@@ -359,19 +359,19 @@ def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt, m
 def test_an_answered_question_is_not_replaced_by_what_became_possible_meanwhile(mini, monkeypatch, tmp_path):
     """The person was asked for a picture because no image channel was set up. One that is set up before they answer must
     neither draw a picture nor win over the one they gave."""
-    routes = ["default"]
+    channel = [None]
 
     def ask(state):
         return {"size": Image.open(plan._concept_for_text(gates.context(), {"prompt": "a chair"}, tmp_path)).size[0]}
 
-    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
-    monkeypatch.setattr(media, "image", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))
+    monkeypatch.setattr(channels, "get_active_image_config", lambda _store: channel[0])
+    monkeypatch.setattr(plan.ai, "draw", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))
     given = tmp_path / "mine.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(given)
     mini.define(mini.step("ask", fn=ask))
     run_id = mini.start(mode="every")
     mini.question(run_id)
-    routes[0] = "image_channel"
+    channel[0] = {"id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"}
     mini.answer(run_id, formValues={"conceptPath": str(given)})
     assert mini.settled(run_id) == "completed"
     assert mini.state(run_id)["size"] == 8

@@ -14,10 +14,11 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from core_daemon import const, media
+from core_daemon import const
 from core_daemon.ai import agent_pictures, channels, commands, net, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store
+from image_channel import one, shows
 
 SESSION = "0199a213-81c0-7800-8aa1-bbab2a035a53"
 STREAMS = {  # how each kind of program says which session it is and what it answered
@@ -77,9 +78,8 @@ def leaves(name="picture.png", data=None):
 @pytest.mark.parametrize("cli", EVERY)
 def test_whichever_program_is_selected_is_asked_and_its_picture_counts(store, program, cli):
     starts = program(cli, leaves(), '{"picture": "picture.png"}')
-    assert media.image_route(store) == "agent"
-    drawn = media.configured_image(store, "a crate \"with\" 100% oak & <iron>")
-    assert drawn["imageBytes"] == png() and drawn["source"] == "agent" and drawn["channelName"] == programs.active_cli_label(store, cli)
+    drawn = one(store, prompt="a crate \"with\" 100% oak & <iron>")
+    assert shows(drawn, png()) and drawn.by == Helper("program", cli, programs.active_cli_label(store, cli))
     (start,) = starts()
     asked = start["read"] + " ".join(start["args"])
     assert json.dumps("a crate \"with\" 100% oak & <iron>") in asked and not os.path.exists(start["folder"])
@@ -90,7 +90,7 @@ def test_a_picture_that_the_program_keeps_in_its_own_folder_is_found_by_its_sess
     other = tmp_path / place / "another-session" / "drawn.png"
     other.parent.mkdir()
     program(cli, leaves(other, png(10)) + "\n" + leaves(tmp_path / place / SESSION / "drawn.png"), "The picture is saved.")
-    assert media.configured_image(store, "a crate")["imageBytes"] == png()
+    assert shows(one(store), png())
 
 
 @pytest.mark.parametrize("cli", ["claude", "antigravity", "gemini", "cursor"])
@@ -98,7 +98,7 @@ def test_one_that_cannot_draw_is_quoted_and_asked_again_by_the_next_try(store, p
     starts = program(cli, "", '{"problem": "I have no tool that makes pictures."}')
     for number in (1, 2):
         with pytest.raises(Problem, match="I have no tool that makes pictures.") as err:
-            media.configured_image(store, "a crate")
+            one(store)
         assert err.value.code == agent_pictures.NOT_DRAWN and "AI 渠道" in str(err.value) and len(starts()) == number
 
 
@@ -118,7 +118,7 @@ def test_nothing_else_is_taken_for_the_picture(store, program, tmp_path, code, s
     reference.write_bytes(png(200))
     program("claude", code, said)
     with pytest.raises(Problem, match=reason) as err:
-        media.configured_image(store, "a crate", [reference])
+        one(store, [reference])
     assert err.value.code == agent_pictures.NOT_DRAWN
 
 
@@ -128,7 +128,7 @@ def test_a_program_that_says_itself_why_there_is_no_picture_has_answered(store, 
     monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
     starts = program("claude", "", json.dumps({"problem": problem}))
     with pytest.raises(Problem) as err:
-        media.configured_image(store, "a crate")
+        one(store)
     assert problem in str(err.value) and err.value.code == agent_pictures.NOT_DRAWN and len(starts()) == 1
 
 
@@ -137,7 +137,7 @@ def test_a_service_that_hiccups_is_asked_again(store, program, tmp_path, monkeyp
     once = tmp_path / "once"
     first = "print(json.dumps({'type': 'result', 'is_error': True, 'result': 'API Error: 529 overloaded'})); sys.exit(1)"
     starts = program("claude", f"once = pathlib.Path({str(once)!r})\nif not once.exists():\n    once.touch(); {first}\n" + leaves(), '{"picture": "picture.png"}')
-    assert media.configured_image(store, "a crate")["imageBytes"] == png() and len(starts()) == 2
+    assert shows(one(store), png()) and len(starts()) == 2
 
 
 def test_references_reach_the_program_in_their_order(store, program, tmp_path):
@@ -149,7 +149,7 @@ def test_references_reach_the_program_in_their_order(store, program, tmp_path):
     look = (f"pathlib.Path({str(seen)!r}).write_text(json.dumps([p.read_bytes().hex() for p in sorted(pathlib.Path('references').iterdir())]))\n"
             + leaves())
     starts = program("codex", look, "done")
-    assert media.configured_image(store, "the same crate, open", references)["imageBytes"] == png()
+    assert shows(one(store, references, "the same crate, open"), png())
     assert json.loads(seen.read_text()) == [png(10).hex(), png(20).hex()]
     args = starts()[0]["args"]
     assert [os.path.basename(args[i + 1]) for i, arg in enumerate(args) if arg == "-i"] == ["1.png", "2.png"]
@@ -171,7 +171,7 @@ def test_a_stopped_run_ends_the_program_and_a_slow_one_ends_by_itself(store, pro
     assert err.value.code == "STOPPED" and time.monotonic() - began < 30
     monkeypatch.setitem(const.ENTRIES["wait.agent_picture"], "value", 1 / 60)
     with pytest.raises(Problem, match="没有画完") as err:
-        media.configured_image(store, "a crate")
+        one(store)
     assert err.value.status == 504
 
 
@@ -201,7 +201,6 @@ def test_without_a_program_that_may_start_nobody_draws(store, monkeypatch, agent
             raise Problem(422, "no", code=code)
 
         monkeypatch.setattr(programs, "resolve_cli", refuse)
-        assert media.image_route(store) == "default"
         with pytest.raises(Problem) as err:
-            media.configured_image(store, "a crate")
-        assert err.value.code == "MEDIA_SOURCE"
+            one(store)
+        assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED"

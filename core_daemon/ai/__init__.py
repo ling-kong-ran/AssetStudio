@@ -5,12 +5,12 @@ from .answer import Patch, Repair, ask, ask_once, produce
 from .channels import list_ai_providers as list_channels
 from .chat import Message, Tool, converse
 from .net import limited
-from .pictures import Look, cannot_draw, draw, drawn, film
+from .pictures import Look, cannot_draw, draw, drawn, film, refuse, task_for
 from .programs import list_cli_capabilities as list_programs
 from .programs import named_in_run
 from .reading import Unreadable, Unusable
 from .work import Outside, close, here, who
 
 __all__ = ["Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
-           "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "named_in_run", "own_files", "produce", "run_agent", "run_session",
-           "who"]
+           "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "named_in_run", "own_files", "produce", "refuse", "run_agent",
+           "run_session", "task_for", "who"]

@@ -1,6 +1,5 @@
 """What the person set up is what is used: the tool of a picture server, the model of a service, a channel that is switched on.
 Nothing else is taken because its name looks right or because it is the first one there."""
-import io
 import json
 import socket
 import subprocess
@@ -12,7 +11,8 @@ import pytest
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision, media
+from core_daemon import blueprint_vision
+from image_channel import one
 from core_daemon.ai import channels
 from core_daemon.store import Problem, Store
 
@@ -86,34 +86,34 @@ def reference(tmp_path):
 
 def test_the_chosen_tool_draws(store, painter, reference):
     log = painter("sketch")
-    assert Image.open(io.BytesIO(media.configured_image(store, "a crate", [reference])["imageBytes"])).size == (2048, 2048)
+    assert Image.open(one(store, [reference]).path).size == (2048, 2048)
     assert json.loads(log.read_text()) == {"tool": "sketch", "prompt": "a crate", "references": 1}
 
 
 def test_a_tool_that_is_not_there_is_not_replaced_by_one_that_sounds_right(store, painter):
     log = painter("generate_image")
     with pytest.raises(Problem, match="没有叫「generate_image」的工具.*render_image, sketch, broken"):
-        media.configured_image(store, "a crate")
+        one(store)
     assert not log.exists()
 
 
 def test_a_reference_is_not_dropped_when_the_tool_takes_none(store, painter, reference):
     log = painter("render_image")
     with pytest.raises(Problem, match="「render_image」不收参考图"):
-        media.configured_image(store, "a crate", [reference])
+        one(store, [reference])
     assert not log.exists()
-    assert media.configured_image(store, "a crate")["imageBytes"]
+    assert one(store).path.is_file()
 
 
 def test_a_tool_that_refuses_is_heard_and_so_is_a_server_that_is_not_there(store, painter):
     painter("broken")
     with pytest.raises(Problem, match="生图 MCP 工具返回错误.*4K is not possible"):
-        media.configured_image(store, "a crate")
+        one(store)
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
     channels.configure_ai_provider(store, "mcp_image", base_url=f"http://127.0.0.1:{port}/mcp")
     with pytest.raises(Problem, match="生图渠道出错（.+）"):
-        media.configured_image(store, "a crate")
+        one(store)
 
 
 def test_a_channel_that_is_switched_off_draws_nothing(store):

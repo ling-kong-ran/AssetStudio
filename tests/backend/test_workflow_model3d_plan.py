@@ -572,7 +572,7 @@ def test_text_without_image_channel_fails_readably_when_unattended(catalog, monk
     with run_context(catalog, mode="auto", receipts=True):
         with pytest.raises(Problem) as err:
             plan.intake(TEXT)
-    assert err.value.code == "WORKFLOW_NO_CONCEPT" and "生图渠道" in str(err.value)
+    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "生图渠道" in str(err.value)
 
 
 def test_a_person_is_asked_for_a_concept_file_until_there_is_one(catalog, concept, tmp_path, monkeypatch):
@@ -961,7 +961,7 @@ def test_a_field_written_wrong_in_every_part_is_asked_for_alone_and_the_plan_is_
     assert update["components"]["wall"]["placements"] == plan.check_split(good, FORTRESS)["parts"][0]["placements"]
     # The plan put together that way is kept like one that was right at once.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
-    with run_context(store) as ctx:
+    with run_context(store):
         plan.split({"conceptPath": concept, **RIGID})
     assert len(cli.calls) == 1
 

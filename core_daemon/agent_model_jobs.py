@@ -26,7 +26,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_files, damaged_files, live_turns, projects, shared_files
+from . import agent_cli, agent_files, ai, damaged_files, live_turns, projects, shared_files
 from .agent_cli import get_cli_settings, resolve_cli
 from .ai import Outside, agent
 from .const import const
@@ -457,20 +457,14 @@ def _tail_log(log_path: Path, n: int = 40) -> str:
 
 
 def capabilities(store: Store) -> dict[str, Any]:
-    from .component_sheets import resolve_image_backend
-
-    cli_caps = agent_cli.list_cli_capabilities(store)
-    img_backend = image_error = None
-    try:
-        img_backend = resolve_image_backend(store)
-    except Problem as exc:
-        image_error = str(exc)  # The selected image channel is gone or has no key. That says nothing about the agent itself.
+    found = ai.who(ai.Outside(store))
+    nobody = found.missing.get("draws")
     return {
-        **cli_caps,
-        "componentImageAvailable": img_backend is not None,
-        "componentImageModel": img_backend["model"] if img_backend else None,
-        "componentImageProvider": img_backend["source"] if img_backend else None,
-        "componentImageError": image_error,
+        **ai.list_programs(store),
+        "componentImageAvailable": found.draws is not None,
+        "componentImageModel": found.draws and (found.draws.model or found.draws.label),
+        # The selected image channel is gone or has no key. That says nothing about the agent itself.
+        "componentImageError": str(nobody) if nobody and nobody.code != "IMAGE_GEN_NOT_CONFIGURED" else None,
     }
 
 

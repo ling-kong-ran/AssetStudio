@@ -1,4 +1,4 @@
-"""Pictures and videos for the agent of a workshop, and for the callers that do not use `ai/pictures.py` themselves yet.
+"""Pictures and videos for the agent of a workshop: the tool `studio_media`.
 
 Provider credentials never enter a graph, agent prompt or MCP response.
 """
@@ -10,87 +10,12 @@ import shutil
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
 
-from . import live_turns, mcp_scopes, projects
-from .ai import Outside, here, pictures, who
+from . import ai, live_turns, mcp_scopes, projects
 from .i18n import tr
 from .references import workshop_images
 from .store import Problem
 
-
-def image_route(store, *, cli=None):
-    """Who draws pictures now: "google_flow" or "image_channel", the channel of the settings; without one "agent", the program `cli` or the
-    selected one; "default" when no program can be started either. Whether a program is able to draw turns out when it is asked."""
-    try:
-        return _route(who(Outside(store, program=cli)).need("draws"))
-    except Problem as exc:
-        if exc.code != "IMAGE_GEN_NOT_CONFIGURED":
-            raise
-        return "default"
-
-
-def _route(by):
-    return "agent" if by.kind == "program" else "google_flow" if by.id == "google_flow" else "image_channel"
-
-
-def _task(ctx, task):
-    """What Google Flow finds a request by: within a run its words are enough."""
-    return task or ("" if ctx.run_id else uuid4().hex)
-
-
-def configured_image(store, prompt, refs=(), *, task=None):
-    """One picture, for drawings, drafts and texture layers: from the channel of the settings, and without one from the agent program of
-    the run or the selected one.
-
-    A channel makes it at the size it is set to. `warning` in the answer: the provider drew it smaller.
-    `task` names what the picture is for: asked for it again, Google Flow first looks whether it has finished it by now.
-    """
-    ctx = here(store)
-    try:
-        by = who(ctx).need("draws")
-    except Problem as exc:
-        if exc.code != "IMAGE_GEN_NOT_CONFIGURED":
-            raise
-        raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE") from exc
-    made = pictures.raw(ctx, by, prompt, [Path(path) for path in refs], _task(ctx, task))
-    route = _route(by)
-    return {"source": "byok" if route == "image_channel" else route, "imageBytes": made.data, "model": made.details["model"],
-            "channelName": by.label, **({"media": made.details} if route == "google_flow" else {}),
-            **({"warning": made.warning} if made.warning else {})}
-
-
-def not_drawn(exc, said):
-    """`exc`, which stopped a picture, as the error a person reads. `said` words it around the reason."""
-    return Problem(getattr(exc, "status", 502), said(str(exc) or type(exc).__name__), code=getattr(exc, "code", None),
-                   extra=getattr(exc, "extra", None))
-
-
-def tell(ctx, task, warning, **where):
-    from .workflow.pictures import warn
-
-    warn(ctx, task, warning, **where)
-
-
-def made(ctx, task):
-    """The finished picture `task` as `image` gave it, whoever drew it; None when there is none."""
-    found = pictures.kept(ctx, task)
-    return _as_before(found) if found else None
-
-
-def _as_before(picture):
-    return {"path": str(picture.path), "channel": _route(picture.by), "warning": picture.warning, "media": picture.details}
-
-
-def image(ctx, prompt, refs, task):
-    """The picture `task`: the finished one when a run goes on, else a new one from whoever draws now (`image_route`).
-    In the answer, `channel` is who drew it; `warning`: see `configured_image`."""
-    if (finished := made(ctx, task)) is not None:
-        return finished
-    return _as_before(pictures.drawn_by(ctx, who(ctx).need("draws"), prompt, [Path(path) for path in refs], task))
-
-
-# ------------------------------------------------------------------------------------------------ the tool of the workshop agents
 
 _GUARD = threading.Lock()
 _ORDERS: dict[str, tuple[threading.Lock, int]] = {}  # the calls under way, with how many wait for each
@@ -98,7 +23,8 @@ _ORDERS: dict[str, tuple[threading.Lock, int]] = {}  # the calls under way, with
 
 @contextmanager
 def _the_only_one(ctx, key):
-    """The same call may come again while it is still under way. The second one waits, and other calls do not."""
+    """The same call may come again while it is still under way. The second one waits, because it gets what the first one makes instead
+    of having it made twice; other calls do not wait."""
     with _GUARD:
         lock, users = _ORDERS.get(key, (threading.Lock(), 0))
         _ORDERS[key] = lock, users + 1
@@ -132,8 +58,8 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     ref_ids = [p.name for p in refs]
     identity = [projects.current_project(), tid, scope, kind, prompt, seconds if kind == "video" else None, ref_ids]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    ctx = Outside(store, stopped=lambda: (live_turns.get(tid) or {}).get("status") != "running",
-                  say=lambda event: live_turns.append_event(tid, "status", event["text"]), program=turn.get("cli"))
+    ctx = ai.Outside(store, stopped=lambda: (live_turns.get(tid) or {}).get("status") != "running",
+                     say=lambda event: live_turns.append_event(tid, "status", event["text"]), program=turn.get("cli"))
     with _the_only_one(ctx, key):
         ctx.check_cancelled()
         # The same call again, such as after its answer was lost, gets the finished result.
@@ -144,10 +70,10 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                 **({"attachments": attachments} if attachments else {})}
         live_turns.note_media_call(tid, call)
         if kind == "video":
-            result = pictures.film(ctx, prompt, task=key, seconds=seconds)
+            result = ai.film(ctx, prompt, task=key, seconds=seconds)
             path, warning = result.path, None
         else:
-            result = pictures.draw(ctx, prompt, task=key, references=refs)
+            result = ai.draw(ctx, prompt, task=key, references=refs)
             path, warning = _keep(store, key, result.path), result.warning
         if warning:
             ctx.log(warning)

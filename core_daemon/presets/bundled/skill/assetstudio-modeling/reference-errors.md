@@ -35,9 +35,9 @@ The requested free cloud preset is not cached locally and the daemon cannot reac
 The local licence token has expired. Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
 
 ## IMAGE_GEN_NOT_CONFIGURED
-AssetStudio has no image channel, so it cannot draw. Nothing was drawn.
+AssetStudio has no image channel and no agent program that could draw instead. Nothing was drawn.
 - **`asset_views`**: the job stays at this step. If you have an image tool of your own, draw the sheet from `turnaround.prompt` with `conceptPath` attached and pass it as `params.sheet_path`. Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply four drawings. Once either exists, call `asset_views` again with the same `job_id`.
-- **`concept_views`**: this action only takes a channel, not drawings from you or the user. Stop and tell the user to set one up in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
+- **`concept_views`**: this action takes no drawings from you or the user. Stop and tell the user to set up an image channel in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
 - Do not go on without the drawings and do not make them from crops, outlines or renders.
 
 ## REVIEW_UNAVAILABLE

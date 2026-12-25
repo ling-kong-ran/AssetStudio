@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw, vfx_textures,
+    agent_cli, ai, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw, vfx_textures,
 )
 from core_daemon.ai import agent as sessions, channels, image_channels, net, pictures, programs
 from core_daemon.ai.agent import Said
@@ -22,10 +22,14 @@ from core_daemon.ai.work import Helper, Outside
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.pictures import warn
 
 from _workflow_model3d_helpers import fake_sheet_png
-from image_channel import step
+from image_channel import drawn, one, step
 from test_workflow_model3d_graph import _parts, _until, concept, flow, offline, runtime  # noqa: F401  (fixtures, from concept on)
+
+
+NOTHING = {"calls": 0, "seconds": 0, "totalCalls": 0, "totalSeconds": 0}
 
 
 def picture(*size):
@@ -103,14 +107,14 @@ def test_every_picture_is_asked_for_at_the_size_of_the_channel(store, provider, 
     monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
     ctx = step(store)
 
-    media.image(ctx, "a crate", (), "plain")
-    media.image(ctx, "a crate", (source,), "with a reference")
+    ai.draw(ctx, "a crate", task="plain")
+    ai.draw(ctx, "a crate", task="with a reference", references=(source,))
     vfx_textures.generate_vfx_texture(store, prompt="a crack")
     turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", task="job")
     draft = concept_drafts.propose(store, description="a crate")
     concept_drafts.another(store, draft["id"])
     before = len(provider.sizes)
-    component_sheets._redraw_via_channel(store, source, tmp_path / "part.png", "one part", 1, isolate="the lid")
+    component_sheets._redraw(store, source, tmp_path / "part.png", "one part", task="part", usage=dict(NOTHING), isolate="the lid")
     assert before == 6 and len(provider.sizes) - before == 2, "a part taken out of the whole is drawn alone first, then as a sheet"
     assert set(provider.sizes) == {size}
 
@@ -122,15 +126,15 @@ def test_a_size_the_provider_refuses_is_asked_for_once_and_the_retry_uses_the_ne
     said = []
     ctx = step(store, said.append)
     with pytest.raises(Problem) as stopped:
-        media.image(ctx, "a crate", (), "one")
+        ai.draw(ctx, "a crate", task="one")
     assert provider.sizes == ["2048x2048"], "no second request at another size"
     assert stopped.value.status == 400
     for part in ("2048 × 2048", "AI 模型与密钥", "size is not supported by this model"):
         assert part in str(stopped.value)
     channels.configure_ai_provider(store, "own", image_size="1024x1024")
-    drawn = media.image(ctx, "a crate", (), "one")
-    assert provider.sizes == ["2048x2048", "1024x1024"] and not drawn["warning"] and not said
-    with Image.open(drawn["path"]) as made:
+    drawn = ai.draw(ctx, "a crate", task="one")
+    assert provider.sizes == ["2048x2048", "1024x1024"] and not drawn.warning and not said
+    with Image.open(drawn.path) as made:
         assert made.size == (1024, 1024)
 
 
@@ -156,7 +160,7 @@ def test_the_size_is_not_blamed_for_a_missing_login(store, provider, monkeypatch
     provider.refuses, provider.status = ("2048x2048",), 401
     channel(store)
     with pytest.raises(Problem) as stopped:
-        media.configured_image(store, "a crate")
+        one(store)
     assert stopped.value.status == 401 and "2048" not in str(stopped.value)
 
 
@@ -169,13 +173,13 @@ def test_a_smaller_picture_than_asked_for_is_kept_and_said_once(store, provider,
     notes = []
     page = SimpleNamespace(root_run_id="run", records=SimpleNamespace(doubts=lambda run: notes), doubt=notes.append)
     for _ in range(2):
-        drawn = media.image(ctx, "a crate", (), "one")
-        media.tell(page, "one", drawn["warning"], componentId="crate")
+        drawn = ai.draw(ctx, "a crate", task="one")
+        warn(page, "one", drawn.warning, componentId="crate")
     said = [note["what"] for note in notes]
-    assert len(provider.sizes) == 1 and said == [drawn["warning"]] and notes[0]["componentId"] == "crate"
+    assert len(provider.sizes) == 1 and said == [drawn.warning] and notes[0]["componentId"] == "crate"
     assert "700 × 700" in said[0] and "2048 × 2048" in said[0] and "AI 模型与密钥" in said[0]
 
-    assert turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", task="job")["warning"] == said[0]
+    assert turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", task="job").warning == said[0]
     assert vfx_textures.generate_vfx_texture(store, prompt="a crack")["warning"] == said[0]
     found = concept_drafts.propose(store, description="a crate")["candidates"][0]["check"]
     assert not found["ok"] and found["findings"][0]["message"] == said[0]
@@ -192,7 +196,7 @@ def test_a_pattern_that_loses_nothing_is_not_reported(store, provider):
 def test_another_aspect_ratio_at_the_asked_resolution_is_no_smaller_picture(store, provider, drawn, enough):
     provider.draws = drawn
     channel(store)
-    assert ("warning" not in media.configured_image(store, "a crate")) == enough
+    assert (one(store).warning is None) == enough
 
 
 def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(store, monkeypatch, tmp_path):
@@ -203,7 +207,7 @@ def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(sto
     monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: {
         "id": "google_flow", "name": "Google Flow", "protocol": "google_flow", "model": "auto"})
     monkeypatch.setattr(flow, "image", lambda *a, **k: SimpleNamespace(path=made, details={"model": "m", "provider": "google_flow"}))
-    said = media.configured_image(store, "a crate")["warning"]
+    said = one(store).warning
     assert "Google Flow" in said and "1024 × 1024" in said and "2048 × 2048" in said and "模型" in said
     assert "图片尺寸" not in said
 
@@ -211,11 +215,11 @@ def test_for_google_flow_only_the_model_is_named_since_it_has_no_size_to_set(sto
 def test_a_part_drawn_from_a_smaller_close_up_says_so(store, monkeypatch, tmp_path):
     """The sheet of a part can be large and still be drawn from a close-up of the part that was not."""
     channel(store)
-    drawn = {"imageBytes": base64.b64decode(picture(64, 64))}
-    answers = [{**drawn, "warning": "the close-up is smaller"}, drawn]
-    monkeypatch.setattr(media, "configured_image", lambda *a, **k: answers.pop(0))
-    sheet = component_sheets._redraw_via_channel(store, tmp_path / "whole.png", tmp_path / "part.png", "one part", 1, isolate="the lid")
-    assert sheet["warning"] == "the close-up is smaller" and not answers
+    Image.new("RGB", (64, 64)).save(tmp_path / "drawn.png")
+    answers = [drawn(tmp_path / "drawn.png", warning="the close-up is smaller"), drawn(tmp_path / "drawn.png")]
+    monkeypatch.setattr(ai, "draw", lambda *a, **k: answers.pop(0))
+    sheet = component_sheets._redraw(store, tmp_path / "whole.png", tmp_path / "part.png", "one part", task="part", usage=dict(NOTHING), isolate="the lid")
+    assert sheet.warning == "the close-up is smaller" and not answers
 
 
 # ------------------------------------------------------------------------------------- an agent in a workshop asks for a picture
@@ -326,7 +330,7 @@ def test_after_a_change_of_channel_the_same_turn_draws_with_the_new_one(store, p
     workshop.run(turn, "a crate")
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
     monkeypatch.setattr(programs, "resolve_cli", lambda *_, **__: ("codex", "codex"))
-    assert media.image_route(store, cli="codex") == "agent"
+    assert ai.who(Outside(store, program="codex")).draws.kind == "program"
     (answer,), failed = workshop.run(turn, "a crate")
     assert failed is None and answer["data"]["provider"] == "Codex CLI" and len(painter.prompts) == 1 and asked == ["codex"]
 
@@ -388,7 +392,7 @@ def test_with_google_flow_the_turn_stays_open_as_well(store, monkeypatch, worksh
 
 def test_a_picture_of_the_asked_size_is_no_reason_for_a_warning(store, provider):
     channel(store)
-    assert "warning" not in media.configured_image(store, "a crate")
+    assert one(store).warning is None
 
 
 # ------------------------------------------------------------------------------------------------ a shape, and no ground

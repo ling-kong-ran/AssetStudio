@@ -15,7 +15,7 @@ from PIL import Image
 from ... import ai, component_assembly, solid_surfaces, stage_quality
 from ...solid_surfaces import export_glb
 from ...store import Problem
-from .. import gates, pictures
+from .. import gates
 from . import assemble, module_lods, plan, surface
 from .module_plan import compact
 
@@ -680,7 +680,7 @@ def module_shape(state):
     files = _sources_for_cli(state, active)
     if state.get("previews"):
         files["previous_preview.png"] = Path(state["previews"]["sheet"])
-    asked = pictures.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
+    asked = ai.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
     recipes = ctx.kept(asked, lambda: ai.ask(
         ctx,
         _instructions(state, active, previous),
@@ -692,7 +692,7 @@ def module_shape(state):
     try:
         built = _compile_stage(state, "shape", recipes)
     except (ValueError, Problem):
-        pictures.refuse(ctx, asked)
+        ai.refuse(ctx, asked)
         raise
     update: dict[str, Any] = {**built, "round": int(state.get("round") or 0) + 1}
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])

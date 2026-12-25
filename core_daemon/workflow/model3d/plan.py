@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 from PIL import Image
 
-from ... import ai, blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
+from ... import ai, blueprint_vision, component_assembly, component_contracts, joints, provider_login
 from ...const import const
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
@@ -169,25 +169,21 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     # Of this execution: running the step again is how the person gets another concept.
     task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
-    nobody = not pictures.somebody_draws(ctx) and media.made(ctx, pictures.task_for(ctx, task)) is None
     why = tr("没有配置生图渠道，请提供一张概念图的文件路径。")
     # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
-    if not ctx.marked(asked) and (ctx.unattended() or not nobody):
-        if nobody:
-            raise Problem(422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
-                          code="WORKFLOW_NO_CONCEPT")
+    if not ctx.marked(asked) and (ctx.unattended() or ai.drawn(ctx, task) or pictures.drawer(ctx)):
         try:
-            drawn = pictures.draw(ctx, (
+            drawn = ai.draw(ctx, (
                 f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
                 "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-            ), [], task)
+            ), task=task)
         except Problem as exc:
             if exc.code != "AGENT_NO_PICTURE" or ctx.unattended():
                 raise
             why = str(exc) + "\n" + tr("也可以提供一张概念图的文件路径。")
         else:
-            media.tell(ctx, pictures.task_for(ctx, task), drawn.get("warning"))
-            return save_concept(Path(drawn["path"]), folder)
+            pictures.warn(ctx, ai.task_for(ctx, task), drawn.warning)
+            return save_concept(drawn.path, folder)
     ctx.mark(asked)
     wrong = ""
     while True:

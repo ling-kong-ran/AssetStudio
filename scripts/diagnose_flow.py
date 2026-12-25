@@ -15,10 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core_daemon import installed_browser, media
-from core_daemon.ai import channels
+from core_daemon import ai, installed_browser
 from core_daemon.ai.flow import browser, config, provider
-from core_daemon.store import Problem, Store, default_root
+from core_daemon.store import Store, default_root
 
 
 def collect_report(store: Store | None, *, live: bool = False) -> dict:
@@ -51,22 +50,15 @@ def collect_report(store: Store | None, *, live: bool = False) -> dict:
 
     if store is not None:
         prefs = config.preferences(store)
-        image_error: str | None = None
-        try:
-            active_img = channels.get_active_image_config(store)
-            resolved_route = media.image_route(store)
-        except Problem as exc:
-            active_img = None
-            resolved_route = None
-            image_error = exc.code or "MEDIA_SOURCE"
+        found = ai.who(ai.Outside(store))
+        nobody = found.missing.get("draws")
         report["routing"] = {
             "imageSource": prefs.imageSource,
             "videoSource": prefs.videoSource,
             "imageModel": prefs.imageModel,
             "videoModel": prefs.videoModel,
-            "resolvedImageRoute": resolved_route,
-            "activeImageProvider": active_img.get("id") if active_img else None,
-            "imageSourceError": image_error,
+            "draws": found.draws and {"kind": found.draws.kind, "id": found.draws.id, "model": found.draws.model},
+            "nobodyDraws": nobody and nobody.code,
             "configuredImageChoices": [c["id"] for c in config.image_choices(store)],
             "flowStatus": config.status(store)["state"],
         }

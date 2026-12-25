@@ -63,7 +63,8 @@ QUESTIONS = {
     "how much room is left": (storage.shutil, "disk_usage", storage.storage_info),
     "is a component finished": (Store, "asset", _verified),
     "can a picture be drawn": (channels, "get_active_image_config", concept_drafts._a_channel_draws),
-    "can a view be redrawn": (channels, "get_active_image_config", turnaround_draw.available),
+    "can a view be redrawn": (channels, "get_active_image_config", lambda store: turnaround_draw.draw(
+        store, _concept(store), "four views", store.root / "views.png", task="views")),
     "which dialogue model answers": (channels, "get_decrypted_key", _dialogue_model),
     "which programs are there": (ai, "list_programs", lambda store: build.gather_facts(
         SimpleNamespace(store=store, cancel=None, program=None, log=lambda _line: None), {})),

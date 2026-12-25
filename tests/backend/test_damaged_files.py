@@ -265,7 +265,7 @@ RECORDS = {
     "interface count": (ui_vector._index_path, lambda s, f: projects._collect_counts(s, {"default"}, "default")),
     "component build": (lambda s: s.root / "parallel_state.json", lambda s, f: component_parallel.load_parallel_state(f.parent)),
     "component sheet": (lambda s: component_sheets._folder(s, "cs_" + "a" * 20) / "manifest.json",
-                        lambda s, f: component_sheets._inherited_usage(s, {"id": "cs_" + "b" * 20, "parentId": "cs_" + "a" * 20, "sourceSha256": "abc"})),
+                        lambda s, f: component_sheets.load_set(s, "cs_" + "a" * 20)),
     "construction": (lambda s: s.root / "construction.json", lambda s, f: fidelity.load_construction_record(f.parent)),
 }
 

@@ -104,11 +104,11 @@ def critic(store, sheet, *, who) -> dict[str, Any]:
 
 def picture_of_a_run(text, name, *, references=()) -> bytes:
     """In a step of a run, which keeps the picture `name`. Whoever draws there: the channel of the person, or an agent program."""
-    return Path(media.image(gates.context(), text, references, name)["path"]).read_bytes()
+    return ai.draw(gates.context(), text, task=name, references=references).path.read_bytes()
 
 
 def picture(store, text, *, references=()) -> bytes:
-    return media.configured_image(store, text, references)["imageBytes"]
+    return ai.draw(ai.here(store), text, task="picture", references=references).path.read_bytes()
 
 
 def picture_of_a_program(text, name="a picture of a program", *, cli, references=()) -> bytes:

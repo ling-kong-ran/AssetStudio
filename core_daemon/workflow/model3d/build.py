@@ -9,6 +9,7 @@ nobody watches: only their answer, or the agent's after two poor results, change
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import shutil
@@ -118,7 +119,7 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
         ctx.log(tr("这个零件不用建模网站：{why}", why=hindrance))
     # The changed part needs a new picture, which somebody has to draw.
     possible = hindrance is None and bool(_part_reference(state) or (
-        earlier_picture(state) and pictures.somebody_draws(ctx)))
+        earlier_picture(state) and pictures.drawer(ctx)))
     providers = {
         site: {
             "loggedIn": provider_login.check(store, site, cancel=ctx.cancel) if possible else None,
@@ -520,24 +521,21 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
         if earlier:
             refs.append(earlier)
             text += "\nThe last reference is the picture of this part so far. Keep everything the change does not mention."
-    nobody = pictures.not_configured(tr(
-        "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
-        provider=provider_login.SITES[state["backend"]]["label"], label=part_label(state)))
     # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
     name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
 
-    def check(drawn: Path) -> None:
+    def check(data: bytes) -> None:
         try:
-            with Image.open(drawn) as image:
+            with Image.open(io.BytesIO(data)) as image:
                 image.load()
-            if file_digest(drawn) in {file_digest(path) for path in refs}:
+            if hashlib.sha256(data).hexdigest() in {file_digest(path) for path in refs}:
                 raise ValueError("the image model returned a reference unchanged")
         except (OSError, ValueError) as exc:
             raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
                           code="WORKFLOW_DRAW_FAILED") from exc
 
-    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody, check)
-    return {"singlePath": str(drawn["path"])}
+    drawn = sheets.ask_picture(ctx, state, name, component_sheets.sheet_prompt(text, isolate_only=True), refs, check)
+    return {"singlePath": str(drawn.path)}
 
 
 def _fit_to_contract(src: Path, dst: Path, state: dict[str, Any]) -> None:

@@ -57,13 +57,9 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("blueprint_vision", "chat"),
     ("blueprint_vision", "net"),
     ("blueprint_vision", "work"),
-    ("component_sheets", "channels"),
     ("mcp_compact", "channels"),
-    ("media", "pictures"),
     ("production", "channels"),
     ("studio_agent", "channels"),
-    ("turnaround_draw", "channels"),
-    ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {
         "answer": ("agent_cli",),

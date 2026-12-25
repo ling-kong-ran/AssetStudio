@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import html
-import io
 import json
 import math
 import os
@@ -18,21 +17,23 @@ import re
 import shutil
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 from uuid import uuid4
 
 import numpy as np
 from PIL import Image
 
-from . import fidelity
+from . import ai, fidelity, projects
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .local_reconstruction import local_file
 from .reference_parts import _ReferenceFrame
 from .store import Problem, file_digest, read_token
+from .workflow import pictures
+from .workflow.types import Cancelled
 
 VIEWS = ("iso", "top", "front", "right")
 ORTHO_LABELS = {"top": "俯视图", "front": "正视图", "right": "右视图"}  # also used in prompts: stays Chinese
@@ -43,8 +44,8 @@ def _ortho_label(key):
 GENERATION_FIELDS = {"description", "details", "seed", "correction", "radial_counts", "view_notes",
                      "isolate_first", "sheet_path", "top_front"}
 WORKFLOW = "image_model_v1"
-SERVER_SOURCES = ("channel_redraw", "mcp_redraw")
-VALID_SHEET_SOURCES = (*SERVER_SOURCES, "agent_image")
+DRAWN = "channel_redraw"  # a sheet that AssetStudio had drawn; "agent_image": one the modelling agent drew and handed over
+VALID_SHEET_SOURCES = (DRAWN, "agent_image")
 
 
 _GUIDE = """Use the original whole concept or full reference sheet BEFORE making geometry.
@@ -170,26 +171,7 @@ def guide():
 
 
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
-_QUEUE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="component-sheets")
 _MANIFEST_LOCK = Lock()
-
-
-def resolve_image_backend(store):
-    """Use the global channel. A missing explicit provider must not silently select an agent."""
-    if store is not None:
-        from .ai import channels
-        cfg = channels.get_active_image_config(store)
-        if cfg is not None:
-            is_mcp = str(cfg.get("protocol") or "").lower() == "mcp_image"
-            return {
-                "source": "mcp_redraw" if is_mcp else "channel_redraw",
-                "model": (
-                    f"MCP · {cfg.get('name') or 'Image'} ({cfg.get('model') or 'auto'})"
-                    if is_mcp
-                    else str(cfg.get("model") or cfg.get("name") or "AI Channel Image")
-                ),
-            }
-    return None
 
 
 def validate_boxes(boxes, views):
@@ -251,58 +233,40 @@ def sheet_prompt(prompt, *, has_draft=False, isolate_only=False, top_front="left
     return prefix + prompt
 
 
-def _redraw_via_channel(store, src, out, prompt, seed, *, draft=None, redraw_views=None,
-                        redraw_boxes=None, isolate=None, top_front="left"):
-    """Draws the sheet into `out`. Returns the channel that drew it, with what `media` says about a picture that came out
-    smaller than asked for as `warning`."""
-    from .media import configured_image
-
-    t0 = time.monotonic()
-    calls = 0
+def _redraw(store, src, out, prompt, *, task, usage, draft=None, redraw_views=None, redraw_boxes=None, isolate=None, top_front="left"):
+    """Has the sheet drawn into `out`, and counts the pictures and their time in `usage`. Returns the picture as `ai.draw` does, with
+    what it says about one that came out smaller than asked for."""
+    ctx, started = ai.here(store), time.monotonic()
     refs, smaller = [Path(src)], None
     if isolate is not None:
         portrait = Path(out).with_name("isolation.png")
-        iso_res = configured_image(
-            store,
-            sheet_prompt(isolate, isolate_only=True),
-            [Path(src)],
-        )
-        calls += 1
-        smaller = iso_res.get("warning")
-        with Image.open(io.BytesIO(iso_res["imageBytes"])) as im:
+        closeup = ai.draw(ctx, sheet_prompt(isolate, isolate_only=True), task=f"{task}:isolation", references=refs)
+        smaller = closeup.warning
+        with Image.open(closeup.path) as im:
             im.convert("RGB").save(portrait)
         refs.append(portrait)
     elif draft is not None:
         refs.append(Path(draft))
 
-    backend = resolve_image_backend(store)  # it may have changed since the sheet was queued
-    res = configured_image(
-        store,
-        sheet_prompt(prompt, has_draft=draft is not None, top_front=top_front),
-        refs,
-    )
-    calls += 1
-    with Image.open(io.BytesIO(res["imageBytes"])) as im:
+    drawn = ai.draw(ctx, sheet_prompt(prompt, has_draft=draft is not None, top_front=top_front), task=task, references=refs)
+    with Image.open(drawn.path) as im:
         fresh = im.convert("RGB")
-        if draft is not None and redraw_views:
-            with Image.open(draft) as d_im:
-                base = d_im.convert("RGB")
-            if fresh.size != base.size:
-                fresh = fresh.resize(base.size, Image.Resampling.LANCZOS)
-            base_arr = np.asarray(base).copy()
-            fresh_arr = np.asarray(fresh)
-            mask = selected_views(*base_arr.shape[:2], redraw_views, redraw_boxes)
-            base_arr[mask] = fresh_arr[mask]
-            Image.fromarray(base_arr).save(out)
-        else:
-            fresh.save(out)
-
-    elapsed = round(time.monotonic() - t0, 2)
-    log_path = Path(out).with_name("redraw.log")
-    events = [json.dumps({"stage": "sampling"}) for _ in range(calls)]
-    events.append(json.dumps({"stage": "complete", "elapsed": elapsed, "model": backend["model"], "seed": seed}))
-    log_path.write_text("\n".join(events) + "\n", encoding="utf-8")
-    return {**backend, "warning": res.get("warning") or smaller}
+    if draft is not None and redraw_views:
+        with Image.open(draft) as d_im:
+            base = d_im.convert("RGB")
+        if fresh.size != base.size:
+            fresh = fresh.resize(base.size, Image.Resampling.LANCZOS)
+        base_arr = np.asarray(base).copy()
+        fresh_arr = np.asarray(fresh)
+        mask = selected_views(*base_arr.shape[:2], redraw_views, redraw_boxes)
+        base_arr[mask] = fresh_arr[mask]
+        fresh = Image.fromarray(base_arr)
+    fresh.save(out)
+    for fields, spent in ((("calls", "totalCalls"), 1 if isolate is None else 2),
+                          (("seconds", "totalSeconds"), time.monotonic() - started)):
+        for field in fields:
+            usage[field] = round(usage[field] + spent, 2)
+    return replace(drawn, warning=drawn.warning or smaller)
 
 
 def _vector(value, key):
@@ -593,7 +557,7 @@ def verify_origin(item, source_sha, store=None):
             409, tr("{id} 缺少整图生成记录，请重新生成或传入独立四视图", id=item["id"])
         )
     sig = g.get("signature")
-    if store is not None and (sig is not None or src_kind in ("channel_redraw", "mcp_redraw")):
+    if store is not None and (sig is not None or src_kind == DRAWN):
         expected_sig = _sign_provenance(store, source_sha, item["sheetSha256"], src_kind, model_name)
         if not isinstance(sig, str) or not hmac.compare_digest(sig, expected_sig):
             raise Problem(
@@ -896,13 +860,13 @@ def _check_locked_views(draft, out, selected, boxes=None):
     return issues
 
 
-def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=None):
+def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, usage, task, store=None):
     description, details, seed = (
         spec["description"],
         spec["details"],
         spec.get("seed", 42),
     )
-    if resolve_image_backend(store) is None:
+    if pictures.drawer(ai.here(store)) is None:
         raise Problem(422, tr("没有可用的图像模型。请在「AI 渠道」配置图像模型（图像 API Key 或生图 MCP 扩展），或由 Agent 用自己的出图工具画好每件的四视图，通过 sheet_path 传入。组件生成已停止，不会裁图或绕过生图通道。"))
     prompt = (
         description.strip() + "。逐项保留这些可见细节：" + "、".join(details) + "。"
@@ -945,29 +909,27 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             guidance["redrawBoxes"] = spec["redraw_boxes"]
     for attempt in range(2):
         edge_issues = []
+        order = {"task": f"{task}:{seed}", "usage": usage, **orientation}
         if draft is not None:
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("修订所依据的生成图已被外部修改，请从整图重新生成"))
             if selected:
-                drawn = _redraw_via_channel(
-                    store, source, out, prompt, seed,
-                    draft=draft, redraw_views=selected, redraw_boxes=spec.get("redraw_boxes"), **orientation,
-                )
+                drawn = _redraw(store, source, out, prompt, draft=draft, redraw_views=selected, redraw_boxes=spec.get("redraw_boxes"), **order)
                 edge_issues = _check_locked_views(draft, out, selected, spec.get("redraw_boxes"))
             else:
-                drawn = _redraw_via_channel(store, source, out, prompt, seed, draft=draft, **orientation)
+                drawn = _redraw(store, source, out, prompt, draft=draft, **order)
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("生成过程中上版参考被修改，请重新生成"))
         elif spec.get("isolate_first"):
             iso_desc = description.strip() + "，" + "、".join(details)
-            drawn = _redraw_via_channel(store, source, out, prompt, seed, isolate=iso_desc, **orientation)
+            drawn = _redraw(store, source, out, prompt, isolate=iso_desc, **order)
             portrait = out.with_name("isolation.png")
             if not portrait.is_file() or file_digest(portrait) in {source_sha, file_digest(out)}:
                 raise ValueError(tr("独立特写缺失或重复，请重新生成"))
             item["isolationPath"] = str(portrait)
             guidance["isolationSha256"] = file_digest(portrait)
         else:
-            drawn = _redraw_via_channel(store, source, out, prompt, seed, **orientation)
+            drawn = _redraw(store, source, out, prompt, **order)
         if file_digest(source) != source_sha:
             raise ValueError(tr("生成期间原图已变化，请重建参考集"))
         check = _sheet_check(out, views, radial, spec.get("size_y_up"), spec.get("landmarks"), top_front=top_front)
@@ -1005,15 +967,12 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             first_sha = file_digest(first)
             prior = {
                 "sheetSha256": first_sha,
-                "views": {k: {"source": drawn["source"], "seed": seed, "sheetSha256": first_sha} for k in VIEWS},
+                "views": {k: {"source": DRAWN, "seed": seed, "sheetSha256": first_sha} for k in VIEWS},
             }
             selected = retry_views
             guidance.update(draftSha256=first_sha, redrawViews=selected, autoCorrection=True)
         elif portrait.is_file():
             portrait.rename(out.with_name("rejected-isolation.png"))
-        log = out.with_name("redraw.log")
-        if log.exists():
-            log.rename(out.with_name("rejected.log"))
         seed = (seed + 1) % 2**31
         if check["projection"]["status"] == "mismatch":
             prompt = check["projection"]["correction"] + prompt
@@ -1031,8 +990,8 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             )
     if edge_issues:
         check["repairEdges"] = edge_issues
-    if drawn["warning"]:
-        item["warnings"].append(drawn["warning"])
+    if drawn.warning:
+        item["warnings"].append(drawn.warning)
     if check["requiresRegeneration"]:
         item["warnings"].append(tr("{reason}，需重新生成对应视角", reason=_failure_reason(check)))
     for key, row in check.get("radialCounts", {}).items():
@@ -1041,7 +1000,7 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
                 tr("{view}无法可靠计数，需核对是否有 {expected} 个重复单元", view=_ortho_label(key), expected=row["expected"])
             )
     digest = file_digest(out)
-    src_kind, model_name = drawn["source"], drawn["model"]
+    model_name = drawn.details["model"]
     gen_meta = dict(
         model=model_name,
         description=description,
@@ -1051,16 +1010,16 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
         **guidance,
     )
     if store is not None:
-        gen_meta["signature"] = _sign_provenance(store, source_sha, digest, src_kind, model_name)
+        gen_meta["signature"] = _sign_provenance(store, source_sha, digest, DRAWN, model_name)
     item.update(
         sheetPath=str(out),
         sheetSha256=digest,
         check=check,
-        source=src_kind,
+        source=DRAWN,
         details=details,
         views={
             k: (
-                {"source": src_kind, "seed": seed, "sheetSha256": digest}
+                {"source": DRAWN, "seed": seed, "sheetSha256": digest}
                 if not selected or k in selected
                 else {
                     **prior["views"][k],
@@ -1117,7 +1076,7 @@ def _ingest_agent_sheet(item, spec, source_sha, views, out):
     item["warnings"].append(tr("Agent 生图工具生成，遮挡面为推断。请逐件核对数量、方向、材质和细节"))
 
 
-def _make(folder, spec, views, source_sha, rows, prior, *, store=None):
+def _make(folder, spec, views, source_sha, rows, prior, *, usage, store=None):
     key = spec["id"]
     dest = folder / "parts" / key
     dest.mkdir(parents=True, exist_ok=False)
@@ -1179,7 +1138,7 @@ def _make(folder, spec, views, source_sha, rows, prior, *, store=None):
     elif "sheet_path" in spec:
         _ingest_agent_sheet(item, spec, source_sha, views, out)
     else:
-        _generate_sheet(item, spec, source, source_sha, views, out, prior, store=store)
+        _generate_sheet(item, spec, source, source_sha, views, out, prior, usage=usage, task=f"{folder.name}:{key}", store=store)
     for field, prop in (
         ("centerYUp", "center_y_up"),
         ("sizeYUp", "size_y_up"),
@@ -1259,70 +1218,6 @@ def _make(folder, spec, views, source_sha, rows, prior, *, store=None):
     return item
 
 
-def _record_generation_usage(folder, usage):
-    """Read only completed local worker logs. Copies and mirrors never cost a model call."""
-    for name in ("redraw.log", "rejected.log"):
-        path = folder / name
-        if not path.is_file():
-            continue
-        try:
-            with path.open(encoding="utf8", errors="replace") as log:
-                calls = 0
-                for line in log:
-                    if not line.startswith("{"):
-                        continue
-                    try:
-                        event = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(event, dict):
-                        continue
-                    if event.get("stage") == "sampling":
-                        calls += 1
-                    seconds = event.get("elapsed")
-                    if (event.get("stage") == "complete" and calls
-                            and type(seconds) in (int, float) and 0 <= seconds <= 86400):
-                        for field in ("calls", "totalCalls"):
-                            usage[field] += calls
-                        for field in ("seconds", "totalSeconds"):
-                            usage[field] = round(usage[field] + seconds, 2)
-                        break
-        except FileNotFoundError:
-            continue
-
-
-def _inherited_usage(store, parent):
-    """Resume a revision chain, including local jobs predating usage counters."""
-    result = {"calls": 0, "seconds": 0, "totalCalls": 0, "totalSeconds": 0}
-    seen = set()
-    while parent and parent["id"] not in seen:
-        seen.add(parent["id"])
-        if parent.get("usageVersion") == 1:
-            for field in ("totalCalls", "totalSeconds"):
-                result[field] = round(result[field] + parent["generationUsage"][field], 2)
-            break
-        folder = _folder(store, parent["id"])
-        for part in (folder / "parts").glob("*"):
-            if part.is_dir() and not part.is_symlink():
-                _record_generation_usage(part, result)
-        ancestor = parent.get("parentId")
-        if not ancestor:
-            break
-        try:
-            prior = _read_manifest(_folder(store, ancestor) / "manifest.json")
-        except FileNotFoundError:
-            break
-        except Problem as exc:
-            if exc.status == 404:
-                break
-            raise
-        if prior.get("id") != ancestor or prior.get("sourceSha256") != parent.get("sourceSha256"):
-            break
-        parent = prior
-    result.update(calls=0, seconds=0)
-    return result
-
-
 def _generate_rows(folder, data, views, keep, *, store=None):
     rows = data["components"]
     plan = data["generationPlan"]
@@ -1338,7 +1233,7 @@ def _generate_rows(folder, data, views, keep, *, store=None):
         try:
             row = _make(
                 folder, spec, views, data["sourceSha256"], rows, keep.get(spec["id"]),
-                store=store,
+                usage=data["generationUsage"], store=store,
             )
             is_alias = bool(row.get("mirrorOf") or row.get("instanceOf"))
             if (
@@ -1361,8 +1256,6 @@ def _generate_rows(folder, data, views, keep, *, store=None):
             rows.append(row)
         except Exception as exc:  # noqa: BLE001 - keep other independent components recoverable
             data["errors"].append({"id": spec["id"], "message": str(exc) or type(exc).__name__})
-        if spec["id"] in plan["regenerate"]:
-            _record_generation_usage(folder / "parts" / spec["id"], data["generationUsage"])
     # Include the last completed row even if the owner exits writing review.html.
     data.pop("activeComponent", None)
     _save(folder, data)
@@ -1407,24 +1300,11 @@ def _generate(folder, data, views, keep, store=None):
     try:
         _generate_rows(folder, data, views, keep, store=store)
         _finish(folder, data, review=True, store=store)
-    except Exception as exc:  # noqa: BLE001 - background exceptions must reach the polling client
+    except (Exception, Cancelled) as exc:  # noqa: BLE001 - background exceptions must reach the polling client
         _interrupt(folder, data, tr("生成任务中断，{reason}", reason=exc))
+        if isinstance(exc, Cancelled):  # of the run that asked for the sheets
+            raise
     return _summary(data)
-
-
-def _in_locale(locale, fn, *args):
-    # Queue workers outlive the request, so messages they write keep the requester's language.
-    with use_locale(locale):
-        return fn(*args)
-
-
-def _queue_done(future, folder, data):
-    # Cancellation or a broken executor can finish a future before _generate
-    # gets a chance to publish a terminal snapshot.
-    if future.cancelled():
-        _interrupt(folder, data, tr("生成队列任务已取消"))
-    elif error := future.exception():
-        _interrupt(folder, data, tr("生成队列异常，{reason}", reason=error))
 
 
 def _independent(specs):
@@ -1650,8 +1530,8 @@ def component_views(
             raise Problem(422, tr("镜像必须关联一个独立组件"))
     _check_kinds(specs, parent["specs"] if parent else [])
     plan = _plan(parent, specs, inventory, replan_reason)
-    plan["generationUsage"] = _inherited_usage(store, parent)
-    plan["usageVersion"] = 1
+    before = parent["generationUsage"] if parent else {"totalCalls": 0, "totalSeconds": 0}
+    plan["generationUsage"] = {**before, "calls": 0, "seconds": 0}
     independent = _independent(specs)
     deferred = [s["id"] for s in independent if s["id"] not in keep and s["id"] not in changes]
     redraw = [
@@ -1691,13 +1571,12 @@ def component_views(
                 "path": str(folder / name),
                 "size": [int(mask.shape[1]), int(mask.shape[0])],
             }
-        backend = resolve_image_backend(store)
+        drawer = pictures.drawer(ai.here(store))
         data = {
             **plan,
             "id": ident,
             "workflow": WORKFLOW,
-            "imageModel": backend["model"] if backend else None,
-            "imageProvider": backend["source"] if backend else None,
+            "imageModel": drawer and (drawer.model or drawer.label),
             "rejectedSheets": rejected_sheets,
             "pendingReview": [],
             "parentId": job_id,
@@ -1707,7 +1586,7 @@ def component_views(
             "sourceViews": sources,
             "stage": "generating" if specs else "planning",
             "targetLength": target_length,
-            "imageRedrawAvailable": backend is not None,
+            "imageRedrawAvailable": drawer is not None,
             "components": [],
             "errors": errors,
             "specs": specs,
@@ -1729,15 +1608,17 @@ def component_views(
             # Fail fast with a per-component diagnostic while keeping valid
             # items in a mixed revision immediately available for inspection.
             return _generate(folder, data, views, keep, store=store)
-        snapshot = deepcopy(_summary(data))
+        snapshot, locale = deepcopy(_summary(data)), current_locale()
+
+        def draw():
+            with use_locale(locale):  # it outlives the request
+                _generate(folder, data, views, keep, store)
+
         try:
-            from . import projects
-            locale = current_locale()
-            ctx = projects.copy_project_context(store)
-            future = _QUEUE.submit(ctx.run, _in_locale, locale, _generate, folder, data, views, keep, store)
+            # One thread for each set: the sets share nothing but the image channel, and its pictures may be made at the same time.
+            Thread(target=projects.copy_project_context(store).run, args=(draw,), name=f"component-sheets-{ident}", daemon=True).start()
         except RuntimeError as exc:
-            _interrupt(folder, data, tr("生成任务未能加入队列，{reason}", reason=exc))
+            _interrupt(folder, data, tr("生成任务中断，{reason}", reason=exc))
             return _summary(data)
-        future.add_done_callback(lambda done: _in_locale(locale, _queue_done, done, folder, data))
         return snapshot
     return _generate(folder, data, views, keep, store=store)
