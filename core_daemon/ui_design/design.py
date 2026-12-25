@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable
 
-from .. import designing, planner, vfx_model
+from .. import designing, planner
 from ..formats import SpecError
 from ..i18n import tr
 from ..store import Problem
@@ -193,7 +193,6 @@ def draw(store, request: str, screen: dict[str, Any], look: str, *, document: di
          pictures=(), invoke=None, on_call=None) -> dict[str, Any]:
     """A new screen. `document`: tables and components it draws with, without artboards. `parts`: rows of the layout this screen is made from; the ones the
     document lacks are made along with it. `others`: the other screens of the layout, as rows with id, name and purpose. `change`: what a person said."""
-    vfx_model.require_model()
     guidance, trace = designing.chapter(GUIDE, store)
     labels = [picture.label for picture in pictures]
     job = {"request": request, "look": look, "screen": screen, "parts": list(parts), "otherScreens": list(others), "languages": list(languages), "document": _known(document),
@@ -240,7 +239,6 @@ def alter(store, request: str, document: dict[str, Any], change: str, *, limits:
     """A change of the one artboard of `document`. `looking`: `change` was carried out already, or "" for a screen as it was first drawn; the model looks at the
     result and may keep it, there is no document in the answer then. `limits` are measured against `origin`, the state a person knows, or against `document`.
     `screen`: its layout, when it was drawn from one, with `without`, the elements taken away since, and `words`, whether its texts still hold."""
-    vfx_model.require_model()
     if not looking and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     said, origin = planner.validate_prompt(change) if change.strip() else "", origin or document
