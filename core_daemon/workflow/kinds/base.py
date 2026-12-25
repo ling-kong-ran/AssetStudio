@@ -293,6 +293,8 @@ class StepKind:
     on_server: bool = False
     # Hands the result over. Only in the graph `main`.
     delivers: bool = False
+    # Lets something of the result out of the run. It calls `paid.export` first, and that ends the making: nothing is done again after it.
+    exports: Callable[[Written], bool] = lambda written: False
     run: Callable[[Step], Any] | None = None
     question: Question | None = None
 
@@ -314,6 +316,7 @@ class Operation:
     result: Type
     many: bool = False
     needs: Needs = ()
+    exports: bool = False  # as `exports` of a kind
     run: Callable[[Step], Any] | None = None
 
 

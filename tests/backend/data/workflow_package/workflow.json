@@ -163,7 +163,6 @@
           "label": {"zh-CN": "计算版面", "en": "Work out the layout"},
           "settings": {
             "calculation": "layout-1",
-            "most": 30,
             "values": {
               "weights": {"from": "order.entries.*.weight"},
               "paper": {"from": "order.paper"},

@@ -26,13 +26,13 @@ def _root(runtime: WorkflowRuntime, run_id: str) -> str:
 def add_routes(router: APIRouter, runtime: WorkflowRuntime) -> None:
     @router.get("/packages/runs/{run_id}/use")
     def use(run_id: str) -> dict[str, Any]:
-        """As `GET /cloud/workflows/runs/{run}`: `state`, `price`, `credits` (the balance), `closesAt`, `calculations`."""
+        """As `GET /cloud/workflows/runs/{run}`: `state`, `price`, `credits` (the balance), `closesAt`, `exportedAt`."""
         return paid.use_of(runtime.store, _root(runtime, run_id))
 
     @router.post("/packages/runs/{run_id}/end")
     def end(run_id: str) -> dict[str, Any]:
-        """Stops the run for good, and the credits are back. 409 KEY_STEP_DONE when our server has worked out a step: then nothing
-        has happened, and the run goes on."""
+        """Stops the run for good, and the credits are back. 409 KEY_STEP_DONE when our server has worked out a step,
+        RUN_EXPORTED when something was exported: then nothing has happened, and the run goes on."""
         root = _root(runtime, run_id)
         told = paid.end(runtime.store, root)
         runtime.cancel(root)

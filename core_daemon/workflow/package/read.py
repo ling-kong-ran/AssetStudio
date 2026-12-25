@@ -268,6 +268,7 @@ class _Reader:
         self._outcome_at_the_ends(outcome, flows["main"])
         size = self._size()
         self._cloud(flows["main"])
+        self._after_an_export()
         self.faults.stop()
         return Package(
             files=self.files, domain=raw["domain"], prompt_field=prompt, versions={what: dict(raw.get(what, {})) for what in self.versions},
@@ -857,6 +858,41 @@ class _Reader:
                 todo += [there for way, _ in flow.ways(name, places[name], world) for there in way.leads()]
         return [flow.graph.steps[name] for name in seen]
 
+    def _after_an_export(self) -> None:
+        """What lets something out of a run ends the making (`paid.export`): behind it no step is done a second time, and our server
+        works nothing out. The runs a step starts go on beside each other, so when one of them exports, this holds for all of them."""
+        behind = {name: {step: _behind(graph, step) for step in graph.steps} for name, graph in self.graphs.items()}
+        letting_out: dict[str, bool] = {}
+        found: dict[str, str] = {}
+        whole: set[str] = set()
+
+        def lets_out(name: str) -> bool:
+            if name not in letting_out:
+                letting_out[name] = any(step.kind.exports(step.written) or any(map(lets_out, _runs(step))) for step in self.graphs[name].steps.values())
+            return letting_out[name]
+
+        def hold(graph: Graph, names: Iterable[str], by: str) -> None:
+            for step in (graph.steps[name] for name in names):
+                if step.kind.on_server:
+                    found.setdefault(step.place, f"nothing is worked out on our server any more once {by} has exported something")
+                for way in step.ways:
+                    if any(there == step.id or step.id in behind[graph.name][there] for there in way.leads() if there):
+                        found.setdefault(way.place, f"leads back to a step that has run, but by then {by} has exported something, which ends "
+                                                    "the making")
+                for name in _runs(step):
+                    if name not in whole:
+                        whole.add(name)
+                        hold(self.graphs[name], self.graphs[name].steps, by)
+
+        for graph in self.graphs.values():
+            for step in graph.steps.values():
+                if any(map(lets_out, _runs(step))):
+                    hold(graph, {step.id: None, **behind[graph.name][step.id]}, step.id)
+                elif step.kind.exports(step.written):
+                    hold(graph, behind[graph.name][step.id], step.id)
+        for place, text in found.items():
+            self.fault(place, text)
+
     # ------------------------------------------------------------ what a run came to
 
     def _outcome(self, raw: Any) -> Outcome:
@@ -892,6 +928,19 @@ class _Reader:
 def _runs(step: StepSpec) -> list[str]:
     """The graphs of the package this step runs."""
     return [name for name, _ in step.kind.runs(step.written) if name]
+
+
+def _behind(graph: Graph, start: str) -> dict[str, None]:
+    """The steps that can come after `start`, on any way. `start` is one of them when a way leads back to it."""
+    seen: dict[str, None] = {}
+    todo = [start]
+    while todo:
+        for way in graph.steps[todo.pop()].ways:
+            for there in way.leads():
+                if there is not None and there not in seen:
+                    seen[there] = None
+                    todo.append(there)
+    return seen
 
 
 def _uses(written: Written, clouds: set[str]) -> bool:
