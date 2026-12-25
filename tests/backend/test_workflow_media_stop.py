@@ -27,7 +27,7 @@ from core_daemon.presets import paid_export
 from core_daemon.scene_design import air, camera, cells, cover as cover_module, engines, grain, relief, schema, sets, skins, sky, terrain
 from core_daemon.scene_design.cover import Cover
 from core_daemon.scene_design.glb import Glb
-from core_daemon.sound_design import clips, files, library, make
+from core_daemon.sound_design import clips, library, make
 from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas, stage
 from core_daemon.workflow import procs

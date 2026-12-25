@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from core_daemon import designing, mcp_compact, motion_edit, motion_library, rig_linter, turn_work, ui_vector
+from core_daemon import designing, mcp_compact, motion_edit, motion_library, rig_linter, ui_vector
 from core_daemon.motion_design.rig import STANDARD, Motion, read_clip, write_clip
 from core_daemon.sound_design import make
 from core_daemon.vfx import schema
@@ -182,6 +182,8 @@ def _on_stage(page: FakePage, code: str, argument: Any) -> Any:
         return base64.b64encode(picture([argument["frame"], argument["only"]], size, (20, 20, 20))).decode()
     if "show(i)" in code:
         page.shown = argument
+    if "around(i)" in code:
+        return base64.b64encode(np.full((argument, 2 * argument, 4), 0.5, "<f4").tobytes()).decode()
     return None
 
 

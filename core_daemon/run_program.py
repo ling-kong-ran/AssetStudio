@@ -27,15 +27,15 @@ def kill_process_tree(proc: subprocess.Popen[Any]) -> None:
         procs.end_tree(proc.pid)
     except Exception:
         pass
-    try:
-        if proc.poll() is None:
-            proc.kill()
-    except Exception:
-        pass
+    # Wait before killing it by its handle: on Windows a second kill of a program that is still ending makes Python take it for ended.
     try:
         proc.wait(timeout=3.0)
     except Exception:
-        pass
+        try:
+            proc.kill()
+            proc.wait(timeout=3.0)
+        except Exception:
+            pass
 
 
 class _End:

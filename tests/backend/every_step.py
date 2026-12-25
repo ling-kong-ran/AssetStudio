@@ -44,7 +44,7 @@ from core_daemon.ai import channels, net, programs
 from core_daemon.motion_design import look as motion_look
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Passing, Problem, Store
-from core_daemon.vfx import gas
+from core_daemon.vfx import gas, stage
 from core_daemon.workflow import gates, procs
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
 from core_daemon.workflow.types import Cancelled
@@ -248,7 +248,7 @@ def picture(seed: Any, size: tuple[int, int] = (64, 64), fill: tuple[int, int, i
 SLEEPS = [sys.executable, "-S", "-c", "import time; time.sleep(3000)"]
 LISTENS = [sys.executable, "-S", "-c", "import sys; sys.stdin.read()"]  # ends with the app, as the browser does
 BREAKS = [sys.executable, "-S", "-c", f"import os, sys; sys.stderr.write({BROKE!r}); sys.stderr.flush(); os.kill(os.getpid(), 9)"
-          if os.name != "nt" else f"import os, sys; sys.stderr.write({BROKE!r}); sys.stderr.flush(); os._exit(0xC0000005)"]
+          if os.name != "nt" else f"import os, sys; sys.stderr.write({BROKE!r}); sys.stderr.flush(); os._exit(0xC0000005 - 2**32)"]  # a C int
 REFUSES = [sys.executable, "-S", "-c", f"import sys; sys.exit({REFUSED!r})"]
 
 
@@ -309,6 +309,7 @@ class World:
             patch.setattr(net, pauses, ())
         patch.setattr(gates, "PAUSES", (0.0, 0.0))
         patch.setattr(gas, "_card", [""])
+        patch.setattr(stage, "around", getattr(stage.around, "real", stage.around))  # conftest.py stands in for it; here `page` does
         # The app draws a motion by itself, which takes seconds and asks nobody.
         patch.setattr(motion_look, "picture", lambda motion, frame, view, *, size=(340, 340), **_: Image.open(io.BytesIO(picture([frame, view], size))))
         patch.setattr(programs, "_which_cli", lambda name: str(claude) if name == "claude" else None)
@@ -426,7 +427,8 @@ class World:
 
         def here(text: str) -> str:
             for old, new in sorted(zip(said["places"], places), key=lambda pair: -len(pair[0])):
-                text = text.replace(old, str(new))
+                for spelt in (lambda place: json.dumps(str(place))[1:-1], str, Path.as_posix):  # Windows has three
+                    text = text.replace(spelt(Path(old)), spelt(new))
             return text
 
         for at, (number, name) in enumerate(said["files"]):
@@ -580,9 +582,10 @@ _NOISE = (
     (re.compile(r"\b(?:[0-9a-f]{32}|[0-9a-f]{24}|[0-9a-f]{16})\b"), "<id>"),
     (re.compile(r"\bglb-[0-9a-f]{64}\b"), "<asset>"),  # the name of a file is its content, where the library lies among it
     (re.compile(r"_\d{8}_\d{6}_[0-9a-f]{6}\b"), "_<time>"),
-    (re.compile(r"(?<=-)[0-9a-f]{6}(?=/)"), "<id>"),
-    (re.compile(r"(?<=/workflow_open/)\d+-[\d.]+"), "<process>"),
+    (re.compile(r"(?<=-)[0-9a-f]{6}(?=[/\\])"), "<id>"),
+    (re.compile(r"(?<=[/\\]workflow_open[/\\])\d+-[\d.]+"), "<process>"),
     (re.compile(r"(?<=[/\\])tmp\w{8}(?=[/\\])"), "<folder>"),  # as Python names one
+    (re.compile(r"(?<=_)[0-9a-f]{8}(?=[/\\])"), "<id>"),  # the folder of a scene in a project, by the id of the scene
     (re.compile(r"(?<=[/\\])\d+\b"), "#"),
 )
 _TIMES = {"at", "seconds", "createdAt", "updatedAt", "created_at", "updated_at", "elapsed", "durationMs", "timeMet", "met", "group", "folder", "cached"}

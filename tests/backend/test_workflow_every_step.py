@@ -26,10 +26,12 @@ NOT_YET: dict[tuple[str, ...], str] = {}
 
 SIGNED_IN = "whether the person is signed in is only looked up to save a session, and remembered: the agent sees it on the website"
 ARCHIVED = "the archive of this very model is there already"
+LIT = "the light in the middle of a set is kept with the set"
 ON_PURPOSE = {
     **{(*step, "agent:question", check): SIGNED_IN for step in (WEBSITE[0], ("model_3d.standard", "build", "ready"))
        for check in ("fail", "refuse", "redo")},
     ("model_3d.standard", "main", "arc", "blender:assetstudio_master", "redo"): ARCHIVED,
+    ("scene.standard", "main", "export", "page:scene", "redo"): LIT,
 }
 
 
@@ -74,7 +76,7 @@ def _reference(name: str, shared: Path, tmp_path: Path) -> Reference:
         found = pickle.loads(made.read_bytes())
     else:
         try:
-            found = Reference.of(FLOWS[name], tmp_path / "reference", shared / "blender")
+            found = Reference.of(FLOWS[name], tmp_path / "r", shared / "blender")  # short: Windows ends a path at 259 characters
         except Exception as exc:
             found = f"{type(exc).__name__}: {exc}"
         half = made.with_suffix(".half")
@@ -87,8 +89,8 @@ def _reference(name: str, shared: Path, tmp_path: Path) -> Reference:
 def _new_places(name: str, shared: Path, tmp_path: Path) -> list[Place]:
     """Where this way asks the outside, without the places an earlier one through the same workflow has been to."""
     been: set[Place] = set()
-    for other in (flow.name for flow in FLOWS.values() if flow.workflow == FLOWS[name].workflow):
-        places = _reference(other, shared, tmp_path / other.replace(" ", "-")).places
+    for index, other in enumerate(flow.name for flow in FLOWS.values() if flow.workflow == FLOWS[name].workflow):
+        places = _reference(other, shared, tmp_path / str(index)).places
         if other == name:
             return [place for place in places if place not in been]
         been |= set(places)
@@ -98,8 +100,8 @@ def _new_places(name: str, shared: Path, tmp_path: Path) -> list[Place]:
 @pytest.mark.parametrize("workflow", _params(WORKFLOWS))
 def test_every_step_has_a_stand_in_for_what_it_asks(workflow, shared, tmp_path):
     been, met = set(), set()
-    for name in _of(workflow):
-        reference = _reference(name, shared, tmp_path / name.replace(" ", "-"))
+    for index, name in enumerate(_of(workflow)):
+        reference = _reference(name, shared, tmp_path / str(index))
         been |= reference.steps
         met |= reference.met
     assert not set(_steps(workflow)) - been
