@@ -17,7 +17,6 @@ from typing import Any
 
 import numpy as np
 
-from .. import turn_work
 from ..i18n import tr
 from ..store import Problem, Store
 from . import files
@@ -261,12 +260,8 @@ def _add(store: Store, wav: bytes, audio: np.ndarray, rate: int, *, name: str, p
     }
     with store.write() as db:
         _ensure_schema(db)
-        known = db.execute("SELECT 1 FROM sfx_audio WHERE id = ?", (ident,)).fetchone()
         db.execute(f"INSERT OR REPLACE INTO sfx_audio ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
-    if known:
-        turn_work.note(store, "audio", ident)
-    else:
-        projects.record_item(store, "audio", ident)
+    projects.record_item(store, "audio", ident)  # also for one that is known: the app may have ended between the two
     return get(store, ident)
 
 

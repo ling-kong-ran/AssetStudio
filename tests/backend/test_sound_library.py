@@ -13,9 +13,9 @@ from fastapi.testclient import TestClient
 from scene_fixtures import scene
 from sound_designs import PLATE
 
-from core_daemon import scenes
+from core_daemon import projects, scenes
 from core_daemon.api import create_app
-from core_daemon.sound_design import files, library
+from core_daemon.sound_design import files, library, make
 from core_daemon.store import Problem, Store
 
 TOKEN = "sound-library-token-0123456789abcdef"
@@ -119,6 +119,27 @@ def test_an_entry_is_renamed_exported_and_deleted(web):
     assert web.get(f"/production/sfx/file/{first['id']}").status_code == 404 == web.delete(f"/production/sfx/{first['id']}").status_code
     assert {row["id"] for row in web.get("/production/sfx/library").json()["items"]} == set(ids[1:])
     assert web.post("/production/sfx/export", json={"ids": ids, "target": "files"}).status_code == 404
+
+
+def test_a_sound_that_is_there_already_is_in_the_project_too(store, monkeypatch):
+    """The app can be killed between the entry and the project: doing it once more completes it."""
+    home = projects.create_project(store, name="Other game")["id"]
+    record = projects.record_item
+
+    def killed(*_):
+        raise SystemExit
+
+    def keep():
+        return make.save(store, PLATE, {}, name="Tray", category="sfx", takes=[0, 1], group="tray")
+
+    with projects.use_project(home):
+        monkeypatch.setattr(projects, "record_item", killed)
+        with pytest.raises(SystemExit):
+            keep()
+        assert library.count(store) == 1 and not library.read(store, project=home)[0]
+        monkeypatch.setattr(projects, "record_item", record)
+        ids = {one["id"] for one in keep()}
+    assert len(ids) == 2 and {one["id"] for one in library.read(store, project=home)[0]} == ids
 
 
 def test_who_plays_a_sound_is_known_before_it_goes(store, web):
