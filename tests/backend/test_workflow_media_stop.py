@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import os
+import socket
 import stat
 import sys
 import threading
@@ -208,32 +209,132 @@ def page_of(browser):
     return browser.page(lambda route: route.fulfill(content_type="text/html", body=""), Path(os.devnull))
 
 
+def drawing(browser):
+    """The programs behind a browser that is up."""
+    worker = browser.worker
+    return [worker.process, worker.node] if worker and worker.page is not None else None
+
+
+def gone(*programs):
+    end = time.monotonic() + SOON
+    while any(procs.same_process(*program) for program in programs) and time.monotonic() < end:
+        time.sleep(0.05)
+    return not any(procs.same_process(*program) for program in programs)
+
+
 @pytest.mark.parametrize("never", [BUSY, SILENT])
 def test_a_stop_ends_what_a_page_is_doing(run, browser, never):
     stop, _ = run
-    began = set_once(stop, lambda: browser.process is not None)
+    began = set_once(stop, lambda: drawing(browser))
     with pytest.raises(Cancelled):
         browser.call(lambda: page_of(browser).evaluate(never))
-    assert time.monotonic() - began[0] < SOON and browser.browser is None
+    assert time.monotonic() - began[0] < SOON and browser.worker is None
     stop.clear()
     assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42, "the next piece of work gets a browser of its own"
 
 
-def test_a_browser_whose_end_is_not_noticed_does_not_hold_up_the_stop(run, browser, monkeypatch):
-    """Playwright waits for ever when the browser goes while it opens a page. Here the end is left out, to the same effect."""
+@pytest.fixture
+def opens_for_ever(monkeypatch):
+    """The browser of the first page dies while it is opened, and Playwright does what it sometimes does then: it waits for an answer
+    that never comes, until its driver ends. Tells the programs that were up."""
+    real, seen = headless._Worker.open, []
+
+    def opening(worker, answer, script):
+        page = real(worker, answer, script)
+        if not seen:
+            seen.extend([worker.process, worker.node])
+            procs.kill_tree(*worker.process)
+            with socket.create_server(("127.0.0.1", 0)) as nobody:
+                worker.driver.request.new_context(timeout=0).get(f"http://127.0.0.1:{nobody.getsockname()[1]}/")
+        return page
+
+    monkeypatch.setattr(headless._Worker, "open", opening)
+    return seen
+
+
+def test_a_browser_that_dies_while_it_opens_a_page_frees_the_turn_by_itself(browser, opens_for_ever):
+    """No run stands behind a request of the app or of an agent, so that nobody could stop it."""
+    began = time.monotonic()
+    with pytest.raises(ConnectionError):
+        browser.call(lambda: page_of(browser))
+    assert time.monotonic() - began < headless.OPENS and gone(*opens_for_ever), "nothing it started stays behind"
+    assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
+
+
+def test_a_page_that_computes_without_a_pause_has_a_limit_for_each_answer(browser, monkeypatch):
+    monkeypatch.setattr(headless, "ANSWER", 2)
+    began = time.monotonic()
+    with pytest.raises(TimeoutError, match="2"):
+        browser.call(lambda: headless.ask(page_of(browser), BUSY, None))
+    assert time.monotonic() - began < SOON + headless.OPENS
+
+
+def test_the_page_says_itself_that_it_had_too_little_time(browser, monkeypatch):
+    from playwright.sync_api import Error
+
+    assert headless.ANSWER > headless.WAIT / 1000
+    monkeypatch.setattr(headless, "WAIT", 500)
+    with pytest.raises(Error, match="No answer in time"):
+        browser.call(lambda: headless.ask(page_of(browser), SILENT, None))
+
+
+def test_many_answers_may_take_longer_together_than_one(browser, monkeypatch):
+    monkeypatch.setattr(headless, "ANSWER", 1.5)
+
+    def film():
+        page = page_of(browser)
+        return [headless.ask(page, "k=>new Promise(done=>setTimeout(()=>done(k),500))", k) for k in range(5)]
+
+    assert browser.call(film) == list(range(5))
+
+
+def test_a_thread_that_was_given_up_leaves_the_next_browser_alone(run, browser, monkeypatch):
     stop, _ = run
+    monkeypatch.setattr(headless, "NOTICES", 0.2)
     browser.call(lambda: page_of(browser))
-    alive = browser.process
-    with monkeypatch.context() as patched:
-        patched.setattr(procs, "kill_tree", lambda *process: True)
-        patched.setattr(headless, "NOTICES", 0.5)
-        began = set_once(stop, lambda: True)
-        with pytest.raises(Cancelled):
-            browser.call(lambda: page_of(browser).evaluate(SILENT))
-        assert time.monotonic() - began[0] < SOON
+    first, held, goes_on = browser.worker, threading.Event(), threading.Event()
+
+    def still_busy():
+        held.set()
+        goes_on.wait(SOON)  # nothing ends this: not the end of its browser, not that of its driver
+
+    began = set_once(stop, held.is_set)
+    with pytest.raises(Cancelled):
+        browser.call(still_busy)
+    assert time.monotonic() - began[0] < SOON and browser.worker is None
     stop.clear()
-    assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42 and browser.process != alive
-    assert procs.kill_tree(*alive)
+    page = browser.call(lambda: page_of(browser))
+    second, programs = browser.worker, drawing(browser)
+    goes_on.set()
+    first.join(SOON)
+    assert not first.is_alive() and browser.worker is second is not first
+    assert browser.call(lambda: page.evaluate("6*7"), page=page) == 42 and all(procs.same_process(*program) for program in programs)
+
+
+def test_a_browser_that_died_while_nobody_drew_is_replaced(browser):
+    browser.call(lambda: page_of(browser))
+    dead = browser.worker.process
+    for _ in range(3):  # whether Playwright has noticed it by now is a matter of luck
+        before = browser.worker.process
+        procs.kill_tree(*before)
+        assert gone(before)
+        assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
+    assert browser.worker.process != dead
+
+
+def test_a_browser_that_crashes_at_work_is_named_as_the_reason(browser):
+    page, up = browser.call(lambda: page_of(browser)), threading.Event()
+    threading.Thread(target=lambda: up.wait(SOON) and procs.kill_tree(*browser.worker.process), daemon=True).start()
+    with pytest.raises(ConnectionError):
+        browser.call(lambda: up.set() or page.evaluate(SILENT), page=page)
+    assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
+
+
+def test_a_page_of_a_browser_that_is_gone_says_so(browser):
+    page = browser.call(lambda: page_of(browser))
+    browser.call(browser.close)
+    with pytest.raises(ConnectionError):
+        browser.call(lambda: page.evaluate("6*7"), page=page)
 
 
 def test_a_time_limit_ends_what_a_page_is_doing(browser):

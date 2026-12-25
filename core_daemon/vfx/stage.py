@@ -16,7 +16,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .. import headless, installed_browser
-from ..headless import ORIGIN, ask
+from ..headless import ORIGIN, ask, picture
 from ..i18n import tr
 from ..store import Problem
 from . import gas
@@ -150,13 +150,13 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
 
         def run(operation):
             check_cancelled()
-            return _viewport.call(lambda: operation(page))
+            return _viewport.call(lambda: operation(page), page=page)
 
         try:
             yield run
         finally:
             with suppress(Exception):
-                _viewport.call(close)
+                _viewport.call(close, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         reason = str(exc).splitlines()[0][:180]
         raise Problem(503, tr("画面没有渲染出来：{reason}", reason=reason), code="VFX_RENDER") from exc
@@ -184,7 +184,7 @@ def stage(*, effects=(), actors=(), eye=(0.0, 1.6, 6.0), target=(0.0, 1.0, 0.0),
 def _photograph(page, shot: dict[str, Any]) -> bytes:
     page.set_viewport_size({"width": shot["width"], "height": shot["height"]})
     ask(page, "i=>window.view.show(i)", shot)
-    return page.screenshot(type="png")
+    return picture(page)
 
 
 def _named(files) -> dict[str, tuple[bytes, str]]:

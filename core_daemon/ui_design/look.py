@@ -91,7 +91,7 @@ class View:
         return width, height
 
     def _picture(self, **k) -> bytes:
-        return self.page.screenshot(type="png", omit_background=True, **k)
+        return headless.picture(self.page, omit_background=True, **k)
 
     def draw(self, artboard_id, *, size=None, locale=None, states=None, letters=True) -> bytes:
         def run():
@@ -99,20 +99,20 @@ class View:
             if not letters:
                 self.page.evaluate("InterfacePage.letters(false)")
             return self._picture()
-        return _do(run)
+        return _do(run, self.page)
 
     def measure(self, artboard_id, *, size=None, locale=None, states=None, flat=True) -> dict[str, Any]:
         """Rectangles as the layout has them, or, not `flat`, around what the picture shows: turned, scaled and moved."""
         def run():
             self._shown(artboard_id, size, locale, states, flat=flat)
             return headless.ask(self.page, "()=>InterfacePage.measure()", None)
-        return _do(run)
+        return _do(run, self.page)
 
     def svg(self, artboard_id, *, size=None, locale=None, states=None) -> tuple[str, list[str]]:
         def run():
             self._shown(artboard_id, size, locale, states, flat=True)
             return headless.ask(self.page, "()=>InterfacePage.svg()", None)
-        out = _do(run)
+        out = _do(run, self.page)
         said = {"blur": tr("SVG 没有背景模糊，这一项没有带出")}
         text, notes = self._with_fonts(out["svg"], out["faces"])
         return text, [*(said[note] for note in out["notes"]), *notes]
@@ -154,7 +154,7 @@ class View:
                 self.page.set_viewport_size({"width": width, "height": height})
                 out[node_id] = Paint(png, tuple(place["rect"]), (x, y, w, h))
             return out
-        return _do(run)
+        return _do(run, self.page)
 
 
 def _states(document, board, states):
@@ -167,11 +167,11 @@ def _states(document, board, states):
             raise Problem(422, tr("控件 {id} 没有状态 {state}；可用 {known}", id=name, state=", ".join(unknown), known=", ".join(STATES[controls[name]]) or "-"), code="UI_STATE")
 
 
-def _do(operation):
+def _do(operation, page=None):
     from playwright.sync_api import Error as BrowserError
 
     try:
-        return _browser.call(operation)
+        return _browser.call(operation, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         raise Problem(503, tr("界面没有渲染出来：{reason}", reason=str(exc).splitlines()[0][:180]), code="UI_RENDER") from exc
 
@@ -205,7 +205,7 @@ def view(store: Store, document: dict[str, Any], *, check_cancelled: Callable[[]
             yield View(store, document, page, check_cancelled)
         finally:
             with suppress(Exception):
-                _browser.call(page.context.close)
+                _browser.call(page.context.close, page=page)
     finally:
         _browser.turn.release()
 

@@ -3359,5 +3359,6 @@
   "本地 {label} 没有答复": "Yerel {label} yanıt vermedi",
   "ffmpeg 没有运行完：{reason}": "ffmpeg sonuna kadar çalışmadı: {reason}",
   "画面渲染组件没有构建成功：{reason}": "Görüntüleri çizen bileşen derlenemedi: {reason}",
-  "超过 {seconds} 秒没有完成": "{seconds} saniyede tamamlanmadı"
+  "超过 {seconds} 秒没有完成": "{seconds} saniyede tamamlanmadı",
+  "浏览器意外退出": "Tarayıcı beklenmedik şekilde kapandı"
 }

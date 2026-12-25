@@ -14558,6 +14558,12 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "浏览器意外退出": {
+    "text": "浏览器意外退出",
+    "files": [
+      "core_daemon/headless.py"
+    ]
+  },
   "添加特效 {asset_id}": {
     "text": "添加特效 {asset_id}",
     "params": [

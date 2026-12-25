@@ -3091,5 +3091,6 @@
   "本地 {label} 没有答复": "本機 {label} 沒有答覆",
   "ffmpeg 没有运行完：{reason}": "ffmpeg 沒有執行完：{reason}",
   "画面渲染组件没有构建成功：{reason}": "畫面算繪元件沒有建置成功：{reason}",
-  "超过 {seconds} 秒没有完成": "超過 {seconds} 秒沒有完成"
+  "超过 {seconds} 秒没有完成": "超過 {seconds} 秒沒有完成",
+  "浏览器意外退出": "瀏覽器意外結束"
 }

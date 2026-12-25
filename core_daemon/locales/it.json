@@ -3434,5 +3434,6 @@
   "本地 {label} 没有答复": "{label} locale non ha risposto",
   "ffmpeg 没有运行完：{reason}": "ffmpeg non è arrivato alla fine: {reason}",
   "画面渲染组件没有构建成功：{reason}": "Non è stato possibile creare il componente che disegna le immagini: {reason}",
-  "超过 {seconds} 秒没有完成": "non terminato dopo {seconds} secondi"
+  "超过 {seconds} 秒没有完成": "non terminato dopo {seconds} secondi",
+  "浏览器意外退出": "Il browser si è chiuso in modo imprevisto"
 }

@@ -280,7 +280,7 @@ class World:
         patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda _transport, request: self._web(_transport, request))
         patch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: self._nobody("the address")(request.url))
         patch.setattr(Store, "submit", lambda store, ident, command, **k: self._command(store, ident, command, **k))
-        patch.setattr(headless.Browser, "page", lambda browser, _answer, script: self._opened(browser, script))
+        patch.setattr(headless._Worker, "open", lambda worker, _answer, script: self._opened(worker, script))
         patch.setattr(headless, "script", lambda page: folder / page / "page.js")
         for pauses in ("PAUSES", "SHORT_PAUSES"):  # a service that is down stays down until the person goes on
             patch.setattr(net, pauses, ())
@@ -473,12 +473,12 @@ class World:
             job = store.job(ident)
         return job
 
-    def _opened(self, browser: headless.Browser, script: Path) -> FakePage:
-        if browser.browser is None or not browser.browser.is_connected():
-            browser.browser = FakeBrowser(subprocess.Popen(LISTENS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-            self.browsers.append(browser.browser)
-        process = browser.browser.process
-        browser.process = (process.pid, procs.creation_time(process.pid))
+    def _opened(self, worker: headless._Worker, script: Path) -> FakePage:
+        if worker.browser is None or not worker.browser.is_connected():
+            worker.browser = FakeBrowser(subprocess.Popen(LISTENS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            self.browsers.append(worker.browser)
+        process = worker.browser.process
+        worker.process = (process.pid, procs.creation_time(process.pid))
         return FakePage(self, script, process)
 
 

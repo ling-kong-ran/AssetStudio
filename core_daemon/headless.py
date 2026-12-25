@@ -28,8 +28,10 @@ WAIT = 90_000  # milliseconds for one answer of a page, enough for a computer wi
 SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
 BUILDER = ROOT / "scripts/build-pages.mjs"
 BUILD_SECONDS = 60
-STARTS = 45  # seconds a browser may take to start
-NOTICES = 3  # seconds Playwright may take to notice that the browser was ended
+OPENS = 60  # seconds a browser may take to start and to open a page; it has 40 of them to start (`launch`)
+ANSWER = WAIT / 1000 + 10  # seconds a page may take for one answer: longer than the page allows itself, so that its own words are heard
+NOTICES = 1.5  # seconds Playwright may take to notice that the browser is gone
+CLOSES = 10  # seconds a browser may take to end by itself
 # Script of each page and the sources it is made of. scripts/build-pages.mjs has the same names.
 PAGES = {
     "vfx": ("review.js", ("src/coreApi.ts", "src/gltfNames.ts", "src/scene/lens.ts", "src/scene/picture/*.*", "src/vfx/*.ts", "src/vfxSim/**/*.*")),
@@ -67,119 +69,217 @@ def which() -> dict[str, Any]:
 
 def ask(page, code: str, argument):
     """Calls a function of the page and waits for it, but not for ever."""
-    return page.evaluate(
+    said = page.evaluate(
         f"input=>Promise.race([({code})(input),new Promise((_,n)=>setTimeout(()=>n(new Error('No answer in time')),{WAIT}))])", argument)
+    _here().next_answer()
+    return said
 
 
-class Browser:
-    """Keeps Playwright on one thread and the browser warm between the pictures of one piece of work, and for `rest` seconds after it.
+def picture(page, **how) -> bytes:
+    """A PNG of the page as it is."""
+    png = page.screenshot(type="png", **how)
+    _here().next_answer()
+    return png
 
-    `turn` is held from the first call of a piece of work to the last. No Playwright object leaves the thread."""
 
-    def __init__(self, name: str, *, launching: dict[str, Any] | None = None, rest: float = 160):
-        self.name, self.launching, self.rest = name, launching or {"headless": True}, rest
-        self.turn = threading.BoundedSemaphore(1)
-        self.jobs: queue.Queue = queue.Queue()
-        self.worker = self.driver = self.browser = None
+class _Worker(threading.Thread):
+    """A thread with the Playwright and the browser it has started. They are its own: when it was given up it can only close these, and
+    whoever draws next has another one."""
+
+    def __init__(self, owner: Browser):
+        super().__init__(daemon=True, name=owner.name)
+        self.owner, self.jobs = owner, queue.SimpleQueue()
+        self.driver = self.browser = None
         self.process: tuple[int, float] | None = None  # of the browser: its pid and when it was started
-        self.software = False  # a computer without a usable graphics card draws the same picture, only slower
+        self.node: tuple[int, float] | None = None  # of the driver, the program between Playwright and the browser
+        self.page: Any = None  # the one it opened last: a piece of work has one at a time
+        self.given_up = False
+        self.died = False  # the browser crashed under the last piece of work
+        self.ends: float | None = None  # when the whole piece of work has to be done
+        self.limit = (0.0, 0.0)  # when what it waits for is overdue, and how many seconds it had
 
-    def _run(self, jobs: queue.Queue):
-        while jobs is self.jobs:  # else `call` has given this thread up
+    def run(self):
+        while True:
             try:
-                future, scope, operation = jobs.get(timeout=self.rest)
+                future, scope, operation = self.jobs.get(timeout=self.owner.rest)
             except queue.Empty:
-                if not self.turn.acquire(blocking=False):
+                if not self.owner.turn.acquire(blocking=False):
                     continue
                 try:
-                    if not jobs.empty() or jobs is not self.jobs:
+                    if not self.jobs.empty():
                         continue
-                    self.close()
-                    self.worker = None
-                    return
+                    if self.owner.worker is self:
+                        self.owner.worker = None
                 finally:
-                    self.turn.release()
+                    self.owner.turn.release()
+                return self.close()
             try:
-                future.set_result(scope.run(operation))
+                result = scope.run(operation)
             except BaseException as error:
-                if jobs is self.jobs:
-                    self.close()
-                future.set_exception(error)
-            finally:
-                del future, scope, operation
+                self.died = self.crashed()
+                self.close()
+                if self.owner.worker is self:
+                    self.owner.worker = None
+                return future.set_exception(error)
+            if self.given_up:
+                return self.close()
+            future.set_result(result)
+            del future, scope, operation, result
 
-    def close(self):
-        with suppress(Exception):
-            if self.browser is not None:
-                self.browser.close()
-        with suppress(Exception):
-            if self.driver is not None:
-                self.driver.stop()
-        self.browser = self.driver = self.process = None
+    def next_answer(self):
+        """Something came from the page: the time for what is asked next begins."""
+        self.limit = (self.ends, 0.0) if self.ends is not None else (time.monotonic() + ANSWER, ANSWER)
 
-    def page(self, answer: Callable[[Any], None], script: Path):
-        """A new page that runs `script`; `answer(route)` answers everything it asks for. Closing its context ends it."""
-        from playwright.sync_api import sync_playwright
-
-        # Hidden from `call` until the page is open: when the browser goes before that, Playwright waits for ever.
-        process, self.process = self.process, None
-        if self.browser is None or not self.browser.is_connected():
+    def open(self, answer: Callable[[Any], None], script: Path):
+        opens = time.monotonic() + OPENS
+        if self.ends is None or opens < self.ends:
+            self.limit = opens, OPENS
+        # `is_connected` is what Playwright knew when it was last asked for something.
+        if self.browser is None or not self.browser.is_connected() or not procs.same_process(*self.process):
             self.close()
-            self.driver = sync_playwright().start()
-            # Drawing in software needs no display, and one that is named but gone (a closed X session) breaks it.
-            calm = dict(args=SOFTWARE, env={k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")})
-            self.browser = self.driver.chromium.launch(**which(), timeout=40000, **self.launching, **(calm if self.software else {}))
-            process = _process(self.browser)
+            self._launch()
         context = self.browser.new_context(service_workers="block", accept_downloads=False)
         context.set_default_timeout(WAIT)  # also for a screenshot, which waits until everything asked for before is drawn
         context.route("**/*", answer)
         page = context.new_page()
-        self.process = process
         page.goto(ORIGIN + "/")
         page.add_script_tag(path=str(script))
         return page
 
-    def call(self, operation: Callable[[], Any], seconds: float | None = None):
-        """What `operation` returns. Only with `turn` held.
+    def _launch(self):
+        from playwright.sync_api import sync_playwright
 
-        Nothing interrupts a page at work, and a time limit of Playwright does not hold for `evaluate`. So a stop of the run this is
-        called for, and the end of `seconds`, end the process of the browser: `Cancelled`, or TimeoutError. Should Playwright not
-        notice, its thread is left behind until the app ends and the next call has a new one."""
-        future: Future = Future()
-        self.jobs.put((future, copy_context(), operation))
-        if self.worker is None or not self.worker.is_alive():
-            self.worker = threading.Thread(target=self._run, args=(self.jobs,), daemon=True, name=self.name)
-            self.worker.start()
-        until, late = None if seconds is None else time.monotonic() + seconds, False
-        process = given_up = None
-        while not wait([future], timeout=0.2).done:
-            late = late or until is not None and time.monotonic() >= until
-            if not late and not procs.stopped():
-                continue
-            if process is None and (process := self.process):
+        manager = sync_playwright()
+        self.driver = manager.start()
+        self.node = _started(manager._client._transport._proc.pid)  # Playwright has no public name for it
+        self._go_on()
+        # Drawing in software needs no display, and one that is named but gone (a closed X session) breaks it.
+        calm = dict(args=SOFTWARE, env={k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")})
+        self.browser = self.driver.chromium.launch(**which(), timeout=40000, **self.owner.launching, **(calm if self.owner.software else {}))
+        self.process = _started(_pid(self.browser))
+        self._go_on()
+
+    def _go_on(self):
+        if self.given_up:  # before this program was known
+            self.end()
+            raise ConnectionError(tr("浏览器意外退出"))
+
+    def close(self):
+        """Ends the browser and the driver: by asking them, and when they do not listen, by force."""
+        browser, driver, force = self.browser, self.driver, threading.Timer(CLOSES, self.end, (self.process, self.node))
+        self.browser = self.driver = self.process = self.node = self.page = None  # first: it does not crash, it is closed
+        force.daemon = True
+        force.start()
+        try:
+            for end in (browser and browser.close, driver and driver.stop):
+                with suppress(Exception):
+                    if end:
+                        end()
+        finally:
+            force.cancel()
+
+    def crashed(self) -> bool:
+        process = self.process
+        return process is not None and not procs.same_process(*process) and self.process is process
+
+    def end(self, *processes: tuple[int, float] | None):
+        """Ends programs of this worker from another thread, all of them when none is named. Without its driver Playwright waits for
+        nothing any more, so that the thread comes to its end too."""
+        for process in processes or (self.process, self.node):
+            if process is not None:
                 procs.kill_tree(*process)
-                given_up = time.monotonic() + NOTICES
-            elif given_up is None:  # it is still starting or opens a page
-                given_up = time.monotonic() + STARTS
-            elif time.monotonic() >= given_up:
-                self.jobs, self.worker = queue.Queue(), None
-                self.browser = self.driver = self.process = None
+
+
+def _here() -> _Worker:
+    worker = threading.current_thread()
+    if not isinstance(worker, _Worker):
+        raise RuntimeError("pages are only used inside of Browser.call")
+    return worker
+
+
+class Browser:
+    """Keeps a browser warm between the pictures of one piece of work, and for `rest` seconds after it.
+
+    `turn` is held from the first call of a piece of work to the last. No Playwright object leaves the thread of its `_Worker`."""
+
+    def __init__(self, name: str, *, launching: dict[str, Any] | None = None, rest: float = 160):
+        self.name, self.launching, self.rest = name, launching or {"headless": True}, rest
+        self.turn = threading.BoundedSemaphore(1)
+        self.worker: _Worker | None = None
+        self.software = False  # a computer without a usable graphics card draws the same picture, only slower
+
+    def page(self, answer: Callable[[Any], None], script: Path):
+        """A new page that runs `script`; `answer(route)` answers everything it asks for. Closing its context ends it. Only inside of
+        `call`."""
+        worker = _here()
+        worker.page = worker.open(answer, script)
+        worker.next_answer()
+        return worker.page
+
+    def close(self):
+        """Ends the browser. Only inside of `call`; the next page has another one."""
+        _here().close()
+
+    def call(self, operation: Callable[[], Any], seconds: float | None = None, *, page: Any = None):
+        """What `operation` returns. Only with `turn` held. `page`: the one it uses, when an earlier call has opened it.
+
+        It has `seconds` for everything, or else OPENS for each page it opens and ANSWER for each answer of one (`ask`, `picture`): there
+        is always a limit, because `turn` is held meanwhile. Nothing interrupts a page at work, and a time limit of Playwright does not
+        hold for `evaluate`. So a stop of the run this is called for, and the end of the time, end the process of the browser:
+        `Cancelled`, or TimeoutError. Playwright does not always notice that, nor that a browser crashed: when it opens a page it waits
+        for ever. Then its driver is ended as well, and its thread closes what is left."""
+        worker = self.worker
+        if page is not None and (worker is None or worker.page is not page):
+            raise ConnectionError(tr("浏览器意外退出"))
+        if worker is None or not worker.is_alive():
+            worker = self.worker = _Worker(self)
+        began, future = time.monotonic(), Future()
+        worker.ends = None if seconds is None else began + seconds
+        worker.next_answer()
+        worker.jobs.put((future, copy_context(), operation))
+        if worker.ident is None:
+            worker.start()
+        late = ending = None
+        looked = began
+        while not wait([future], timeout=0.2).done:
+            now, (until, allowed) = time.monotonic(), worker.limit
+            if late is None and now >= until:
+                late = allowed or seconds
+            if ending is None and late is None and not procs.stopped():
+                if now - looked < 1:
+                    continue
+                looked = now
+                if not worker.crashed():
+                    continue
+            ending = ending or now
+            if process := worker.process:
+                worker.end(process)
+            if now >= ending + NOTICES:
+                self.worker, worker.given_up = None, True
+                worker.end()
                 break
-        failed = future.exception() if future.done() else TimeoutError("Playwright did not notice that its browser was ended")
-        if failed is not None:
-            procs.check_stop()
-            if late:
-                raise TimeoutError(tr("超过 {seconds} 秒没有完成", seconds=f"{seconds:g}")) from failed
-            raise failed
-        return future.result()
+        if future.done() and future.exception() is None:
+            return future.result()
+        failed = future.exception() if future.done() else None
+        procs.check_stop()
+        if late is not None:
+            raise TimeoutError(tr("超过 {seconds} 秒没有完成", seconds=f"{late:g}")) from failed
+        if ending is not None or worker.died:
+            raise ConnectionError(tr("浏览器意外退出")) from failed
+        raise failed
 
 
-def _process(browser) -> tuple[int, float] | None:
+def _started(pid: int) -> tuple[int, float]:
+    started = procs.creation_time(pid)
+    if started is None:
+        raise ConnectionError(tr("浏览器意外退出"))
+    return pid, started
+
+
+def _pid(browser) -> int:
     session = browser.new_browser_cdp_session()
     try:
         about = session.send("SystemInfo.getProcessInfo")["processInfo"]
     finally:
         session.detach()
-    pid = next(row["id"] for row in about if row["type"] == "browser")
-    started = procs.creation_time(pid)
-    return None if started is None else (pid, started)
+    return next(row["id"] for row in about if row["type"] == "browser")
