@@ -283,8 +283,6 @@ def _from_nothing(world: World) -> None:
         told = session.told
         if session.scope == "website":
             return site(session)
-        if "Is the visitor signed in" in told:
-            return {"signedIn": True}
         if "Build the 3D part" in told:
             given = _read(session, "contract.json")["bounds"]
             write_glb_parts(session.dir / "output.glb", [box_part("body", given["sizeYUp"], material=0)], materials=[{"name": "grey"}])
@@ -316,6 +314,12 @@ def _from_nothing(world: World) -> None:
         raise AssertionError(f"no stand-in for this question to the agent: {told[-3000:]}")
 
     world.agent = agent
+    world.model = _signed_in  # the one question of these ways that the person's own channel answers
+
+
+def _signed_in(question: str) -> dict[str, bool]:
+    assert "Is the visitor signed in" in question, f"no stand-in for this question to the model: {question[:300]}"
+    return {"signedIn": True}
 
 
 # ------------------------------------------------------------------ the scene, the check of a motion, a website

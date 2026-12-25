@@ -28,7 +28,7 @@ SIGNED_IN = "whether the person is signed in is only looked up to save a session
 ARCHIVED = "the archive of this very model is there already"
 LIT = "the light in the middle of a set is kept with the set"
 ON_PURPOSE = {
-    **{(*step, "agent:question", check): SIGNED_IN for step in (WEBSITE[0], ("model_3d.standard", "build", "ready"))
+    **{(*step, check): SIGNED_IN for step in ((*WEBSITE[0], "agent:question"), ("model_3d.standard", "build", "ready", "model"))
        for check in ("fail", "refuse", "redo")},
     ("model_3d.standard", "main", "arc", "blender:assetstudio_master", "redo"): ARCHIVED,
     ("scene.standard", "main", "export", "page:scene", "redo"): LIT,

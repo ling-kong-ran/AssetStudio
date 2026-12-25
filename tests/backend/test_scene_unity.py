@@ -125,7 +125,7 @@ def given_off(spot: str) -> float:
     half, inner = (math.radians(numbers(spot, key)[0]) / 2 for key in ("m_SpotAngle", "m_InnerSpotAngle"))
     angles = np.linspace(0, math.pi, 20001)
     share = np.clip((np.cos(angles) - math.cos(half)) / (math.cos(inner) - math.cos(half)), 0, 1) ** 2
-    return float(np.trapezoid(share * 2 * math.pi * np.sin(angles), angles)) * numbers(spot, "m_Intensity")[0]
+    return float(np.sum(share * 2 * math.pi * np.sin(angles)) * angles[1]) * numbers(spot, "m_Intensity")[0]  # nothing at both ends
 
 
 @needs_blender
