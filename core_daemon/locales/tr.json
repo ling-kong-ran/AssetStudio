@@ -3390,5 +3390,19 @@
   "要填大于 0 的数": "0'dan büyük bir sayı girin",
   "{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试": "{what} zaman aşımına uğradı: {minutes} dk içinde bitmedi. Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın veya karmaşıklığı azaltın, sonra tekrar deneyin.",
   "编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长": "Düzenleyici {minutes} dakikadan uzun sürdü ve durduruldu. Proje ilk açılışta tüm varlıkları içe aktarır: önce düzenleyicide bir kez açıp içe aktarmanın bitmesini bekleyin ve yeniden teslim edin ya da Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
-  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": "Açık olan Unity düzenleyicisi içe aktarmayı {minutes} dakika içinde onaylamadı. Derleme hatası olup olmadığına ve Play modunda kalıp kalmadığına bakın. Proje uzun derleniyorsa Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın"
+  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": "Açık olan Unity düzenleyicisi içe aktarmayı {minutes} dakika içinde onaylamadı. Derleme hatası olup olmadığına ve Play modunda kalıp kalmadığına bakın. Proje uzun derleniyorsa Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Referanstan farklı anlar: {found}. En büyük farklardan başlayarak katman katman bakılan: {looked}",
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Bu bilgisayar bir kare için {seconds} sn harcıyor; bu yüzden referans videoyla {total} karenin yalnızca {taken} tanesi karşılaştırıldı. Daha fazlası için Ayarlar → Sınırlar bölümünde “{limit}” değerini artırın",
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Referans videoya uzaklık: {now} (0 aynı, 100 tamamen farklı)",
+  "与参考视频的差距从 {before} 降到 {now}": "Referans videoya uzaklık {before} değerinden {now} değerine indi",
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": "Referans videoya uzaklık {before} değerinden {now} değerine geçti: yaklaşmadı",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": "Referans videoyla karşılaştırılan sürümler: {count}, uzaklıklar sırayla {all}. En yakın olan {kept}. sürüm tutuldu",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": "Referans videoyla karşılaştırılan sürümler: {count}, uzaklıklar sırayla {all}. {kept}. sürüm onaylandı",
+  "与参考视频的差距 {now}，上一版 {before}": "Referans videoya uzaklık {now}, önceki sürüm {before}",
+  "与参考视频的差距 {now}": "Referans videoya uzaklık {now}",
+  "回到第 {number} 版（差距 {distance}）": "{number}. sürüme dön (uzaklık {distance})",
+  "现在这一版就是最接近参考视频的": "Bu sürüm zaten referans videoya en yakın olanı",
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "{number}. sürüm referans videoya daha yakın (uzaklık {best}, bu sürüm {now}): {number}. sürüme dönülüyor",
+  "差别最大的时刻": "En farklı anlar",
+  "单个图层": "Tek tek katmanlar"
 }

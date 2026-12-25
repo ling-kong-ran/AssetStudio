@@ -158,5 +158,9 @@
   "游戏引擎的一个步骤": "One game engine step",
   "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "A stuck editor does not quit by itself. A project imports all its assets the first time it is opened, which takes much longer. Larger files automatically get more time",
   "等打开着的 Unity 导入": "Import by an open Unity editor",
-  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity does not answer while it has compile errors or is in Play mode. Larger files automatically get more time"
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity does not answer while it has compile errors or is in Play mode. Larger files automatically get more time",
+  "逐帧比较特效和参考视频": "Comparing an effect with its reference video",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": "A computer without a graphics card needs about a second per frame. When time runs short fewer frames are compared, and the run log says how many",
+  "没有人确认时，对照参考视频改特效": "Correcting an effect after its reference video when nobody confirms",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Each time costs a question to the model and a preview to render: a few minutes and some of your quota. It stops earlier when nothing gets closer, and keeps the closest version"
 }

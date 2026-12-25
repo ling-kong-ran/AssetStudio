@@ -8,7 +8,7 @@ import io
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from PIL import Image, ImageDraw
 
@@ -27,6 +27,11 @@ _ANSWER = "model-answer"  # what the envelope of a kept answer belongs to
 SHEET = 2048  # longest side of the sheet a model looks at
 LABEL = 22  # line above every picture
 LOOK = "Look at the picture that belongs to this request first. It is the one file you may open."
+
+
+def look(names) -> str:
+    """The same for several pictures, by the names of their files."""
+    return LOOK if len(names) < 2 else f"Look at the pictures that belong to this request first: {', '.join(names)}. They are the only files you may open."
 
 
 @dataclass
@@ -149,9 +154,10 @@ def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
     return sent
 
 
-def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: bytes | None, origin: str | None = None,
-        invoke=None, on_call=None) -> tuple[Any, int]:
-    """The checked answer and how many requests it took. `check` returns what the answer became and all that is wrong with
+def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: bytes | None, more: Mapping[str, bytes] = {},
+        origin: str | None = None, invoke=None, on_call=None) -> tuple[Any, int]:
+    """The checked answer and how many requests it took. `study` is the sheet the model looks at, `more` are further ones by the names
+    `text` has for them. `check` returns what the answer became and all that is wrong with
     it. `on_call` hears about every request to the model before it is sent. A step of a run keeps every answer: when it goes
     on after a stop it asks only for what is missing, and when it is tried again after a refused design it asks anew.
     `origin`: the paid preset whose design is in `text`. The answer is made from it, so the run keeps it sealed."""
@@ -160,7 +166,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
-        here(store), question, files={"study.png": study} if study else {}, seconds=const("wait.answer"), room=TOKENS,
+        here(store), question, files={**({"study.png": study} if study else {}), **more}, seconds=const("wait.answer"), room=TOKENS,
         models={"antigravity": vfx_model.design_model()}))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""

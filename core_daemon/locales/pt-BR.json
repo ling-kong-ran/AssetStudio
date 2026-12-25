@@ -3460,5 +3460,19 @@
   "要填大于 0 的数": "Digite um número maior que 0",
   "{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试": "{what}: tempo esgotado, não terminou em {minutes} min. Aumente “{limit}” em Configurações → Limites ou reduza a complexidade e tente novamente.",
   "编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长": "O editor levou mais de {minutes} min e foi interrompido. Na primeira abertura, o projeto importa todos os recursos: abra-o uma vez no editor, espere a importação terminar e entregue de novo, ou aumente “{limit}” em Configurações → Limites",
-  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": "O editor Unity aberto não confirmou a importação em {minutes} min. Verifique se há erros de compilação e se ele não está no modo Play. Se o projeto demora para compilar, aumente “{limit}” em Configurações → Limites"
+  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": "O editor Unity aberto não confirmou a importação em {minutes} min. Verifique se há erros de compilação e se ele não está no modo Play. Se o projeto demora para compilar, aumente “{limit}” em Configurações → Limites",
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Momentos diferentes da referência: {found}. Vistos camada por camada, as maiores diferenças primeiro: {looked}",
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Este computador precisa de {seconds} s por quadro, por isso só {taken} de {total} quadros foram comparados com o vídeo de referência. Para comparar mais, aumente “{limit}” em Configurações → Limites",
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Distância até o vídeo de referência: {now} (0 é igual, 100 é totalmente diferente)",
+  "与参考视频的差距从 {before} 降到 {now}": "A distância até o vídeo de referência caiu de {before} para {now}",
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": "A distância até o vídeo de referência foi de {before} para {now}: não ficou mais perto",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": "Versões comparadas com o vídeo de referência: {count}, a distâncias {all}. Mantida a versão {kept}, a mais próxima",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": "Versões comparadas com o vídeo de referência: {count}, a distâncias {all}. A versão {kept} foi confirmada",
+  "与参考视频的差距 {now}，上一版 {before}": "Distância até o vídeo de referência {now}, versão anterior {before}",
+  "与参考视频的差距 {now}": "Distância até o vídeo de referência {now}",
+  "回到第 {number} 版（差距 {distance}）": "Voltar à versão {number} (distância {distance})",
+  "现在这一版就是最接近参考视频的": "Esta versão já é a mais próxima do vídeo de referência",
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "A versão {number} está mais próxima do vídeo de referência (distância {best}, esta {now}): voltando à versão {number}",
+  "差别最大的时刻": "Momentos com maior diferença",
+  "单个图层": "Camadas isoladas"
 }

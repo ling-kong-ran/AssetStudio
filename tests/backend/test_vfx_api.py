@@ -92,7 +92,7 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
     assert out["ok"], out
     labels = [p.label for p in asked[0]["pictures"]]
     assert asked[0]["prompt"] == "" and len(labels) == 16 and labels[0] == "REFERENCE at 0 s" and all(label.startswith("REFERENCE at ") for label in labels)
-    counted = asked[0]["measured"]
+    counted = asked[0]["counted"]["measured"]
     assert [f"REFERENCE at {row['seconds']:g} s" for row in counted] == labels and all(set(row) == {"seconds", "reference"} for row in counted)
 
     # A picture of the present state says nothing about what is wanted, nor does a video that is named twice over.

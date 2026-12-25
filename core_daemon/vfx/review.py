@@ -8,6 +8,7 @@ judged by looking at the pictures.
 from __future__ import annotations
 
 import io
+import json
 import math
 import time
 
@@ -15,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 from ..i18n import tr
-from . import gas, measure, stage
+from . import against, gas, measure, stage
 from ..designing import Picture, sheet
 from .schema import FPS
 
@@ -124,45 +125,35 @@ def milliseconds(counted) -> float:
     return float(np.where(level <= 0.04045, level / 12.92, ((level + 0.055) / 1.055) ** 2.4).mean()) * READS * READ * GAME
 
 
-def wanted(path, view) -> Image.Image:
-    """The part of a reference picture that shows the effect, all of it while nobody has said which."""
-    with Image.open(path) as im:
-        im = im.convert("RGB")
-        left, top, right, bottom = view["part"] if view else (0, 0, 1, 1)
-        return im.crop((round(left * im.width), round(top * im.height), round(right * im.width), round(bottom * im.height)))
-
-
-def beside(above, png) -> bytes:
-    """A moment of the reference above the same moment of the effect."""
-    with Image.open(io.BytesIO(png)) as below:
-        below = below.convert("RGB")
-        above = above.resize((below.width, max(1, round(above.height * below.width / above.width))), Image.Resampling.LANCZOS)
-        both = Image.new("RGB", (below.width, above.height + 4 + below.height), (255, 255, 0))
-        both.paste(above, (0, 0))
-        both.paste(below, (0, above.height + 4))
-    data = io.BytesIO()
-    both.save(data, "PNG")
-    return data.getvalue()
-
-
-def _as_filmed(view, reference) -> tuple[tuple[int, int], dict]:
-    """Size and camera of a shot that shows the effect as a reference picture was filmed."""
-    aspect = reference.width / reference.height
-    size = tuple(max(2, round(side * WIDE[0] / max(aspect, 1))) for side in (aspect, 1))
-    away = view["width"] / 2 / (math.tan(math.radians(stage.FOV / 2)) * aspect)
-    down = math.radians(view["down"])
-    return size, dict(eye=(0.0, view["aim"] + away * math.sin(down), max(0.01, away * math.cos(down))), target=(0.0, view["aim"], 0.0))
-
-
 def _beside(extent) -> tuple[tuple[float, float], ...]:
     """Where the two people stand who show how large an effect is."""
     side = 0.75 * max(extent[0], 1.2) + 0.6
     return (side, 0.4), (-side, -0.4)
 
 
-def capture(compiled, folder, *, layers, beats=(), references=(), view=None, check_cancelled=lambda: None, log=lambda text: None) -> dict:
-    """`layers` are the visible layers of the design, `references` moments of a reference video as (seconds, path),
-    `view` how it was filmed (design.VIEW) if that is known.
+def _compared(held, save, private) -> dict:
+    """What came out against the reference videos, as `capture` returns it."""
+    telling = [Picture(f"{m.seconds:g} s", against.pair(m)) for one in held for m in one.moments if m.telling]
+    close = [Picture(f"{m.seconds:g} s", against.pair(m)) for one in held for m in one.moments if not m.telling]
+    marked, alone = [picture for one in held for picture in one.shown], [picture for one in held for picture in one.alone]
+    return {
+        "pairs": [{"seconds": m.seconds, "reference": measure.picture(m.reference), "current": measure.picture(m.current)}
+                  for one in held for m in one.moments if m.telling],
+        "comparePath": save("compare.png", sheet(telling, columns=6, across=2304)) if telling else None,
+        "closePath": save("close.png", sheet(close)) if close else None,
+        "differencePath": save("differences.png", sheet(marked, columns=1)) if marked else None,
+        "differences": [row for one in held for row in one.told],
+        "motion": [one.moved for one in held if one.moved],
+        "distance": against.together([one.distance for one in held if one.distance]),
+        "alonePath": private("alone.png", sheet(alone)) if alone else None,
+        "layersPath": private("layers.json", json.dumps([row for one in held for row in one.layers]).encode("ascii")) if alone else None,
+    }
+
+
+def capture(compiled, folder, *, layers, beats=(), films=(), view=None, closer=(), private=None, check_cancelled=lambda: None, log=lambda text: None) -> dict:
+    """`layers` are the visible layers of the design, `films` the reference videos (against.Film), `view` how they were filmed (design.VIEW)
+    if that is known, `closer` the stretches of them that whoever designs wants to see closely. `private(name, data)` keeps in place of a
+    plain file what shows single layers, and returns where.
     Writes the pictures into `folder` and returns their paths, the frames they show and the checks."""
     header = compiled.header
     total, extent = header["total"], header["extent"]
@@ -205,17 +196,15 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
         for frame in keys:
             look(frame)
         pace = (time.monotonic() - begun) / len(keys)
-        # After the effect has ended there is nothing left of it to compare: the empty stage.
-        at = {seconds: round(seconds * FPS) for seconds, _ in references}
-        pairs = []
-        for seconds, path in references:
-            frame, over, reference = at[seconds], at[seconds] >= total, wanted(path, view)
-            if view:
-                size, camera = _as_filmed(view, reference)
-                picture = shot(-1 if over else frame, *size, figures=front["figures"], **camera)
-            else:
-                picture = film(frame, WIDE, empty=over, **front)
-            pairs.append((seconds, beside(reference, picture), {"reference": measure.picture(reference), "current": measure.picture(Image.open(io.BytesIO(picture)))}))
+
+        def shoot(frame, size, camera, **options):
+            """After the effect has ended there is nothing left of it to compare: the empty stage."""
+            over = frame >= total
+            if camera is None:
+                return against.opened(film(frame, WIDE, empty=over, **front, **options))
+            return against.opened(shot(-1 if over else frame, *size, figures=front["figures"], **camera, **options))
+
+        held = [against.hold(one, view, header, shoot, asked=closer, check_cancelled=check_cancelled, log=log) for one in films]
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
         for frame in moving:
@@ -284,11 +273,9 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
     motion = io.BytesIO()
     frames[0].save(motion, "WEBP", save_all=True, append_images=frames[1:], duration=[round(1000 * g / FPS) for g in gaps],
                    loop=0, quality=88, method=2)
-    compared = [Picture(f"{seconds:g} s", pair) for seconds, pair, _ in pairs]
     return {
         "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in keys],
-        "pairs": [{"seconds": seconds, "path": save(f"pair-{i:02}.png", pair), "measured": measured} for i, (seconds, pair, measured) in enumerate(pairs)],
-        "comparePath": save("compare.png", sheet(compared, columns=6, across=2304)) if compared else None,
+        **_compared(held, save, private or save),
         "heroPath": save("stage.png", hero), "motionPath": save("sequence.webp", motion.getvalue()),
         "sheetPath": save("moments.png", sheet([Picture(f"{f / FPS:.2f} s  F{f}", shown[f]) for f in keys])),
         "anglesPath": save("angles.png", sheet(angles)),

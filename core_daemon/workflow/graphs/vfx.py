@@ -35,11 +35,11 @@ NODES = (
              reads=("graph", "sealed"), writes=("textures",)),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
              saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览"),
-             reads=("effect", "graph", "sealed", "plan", "textures"), writes=("preview",)),
-    NodeSpec(id="confirm", label=tr("效果确认"), stage="look", fn=steps.confirm, next="deliver", routes=("design", "deliver", "__end__"),
+             reads=("effect", "graph", "sealed", "plan", "textures"), writes=("preview", "looks", "best")),
+    NodeSpec(id="confirm", label=tr("效果确认"), stage="look", fn=steps.confirm, next="deliver", routes=("design", "confirm", "deliver", "__end__"),
              saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), review=steps.review_confirm, judge=steps.judge_confirm,
              apply=steps.apply_confirm, route=steps.route, validate_decision=steps.validate_confirm,
-             reads=("effect", "graph", "sealed", "plan", "preview"), writes=("approved",)),
+             reads=("effect", "graph", "sealed", "plan", "preview", "looks", "best"), writes=("approved",)),
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
              redo=tr("重新写出文件"),
              reads=("effect", "graph", "sealed", "textures", "approved"), writes=("delivered",)),
@@ -61,7 +61,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     origin = raw.get("originPreset")
     if origin is not None and (not isinstance(origin, str) or not origin.strip() or raw.get("graph") is None):
         raise _fail(tr("originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供"))
-    pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, raw.get("attachments"))
+    pictures = inputs.kept_pictures(store, raw["pictures"]) if completed else workshop_pictures(store, raw.get("attachments"), keep_videos=True)
     references = {"pictures": pictures, "referencesPath": inputs.overview(store, pictures)}
     try:
         # A reference says what is wanted as well as words do.
@@ -116,7 +116,7 @@ def digest(state: State) -> dict[str, Any]:
     return {
         "assetId": None, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,
-        "notices": (state.get("plan") or {}).get("notices") or [],
+        "notices": [*((state.get("plan") or {}).get("notices") or []), *(steps.compared(state) if passed else [])],
         **({"name": state["effect"]["name"], "category": state["effect"]["category"],
             "originPreset": state["effect"].get("originPreset"), "file": delivered["file"],
             "preview": preview["folder"], "native": [p["target"] for p in delivered["packages"]],
@@ -142,6 +142,7 @@ DEFINITION = WorkflowDefinition(
     every_stops=EVERY_STOPS,
     prepare=prepare,
     digest=digest,
+    on_delete=inputs.drop_films,
 )
 
 registry.register(DEFINITION)

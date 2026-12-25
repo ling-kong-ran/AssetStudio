@@ -6,6 +6,7 @@ state and names the next step, and `route` only reads that name.
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
 import json
@@ -18,12 +19,12 @@ from typing import Any
 
 from PIL import Image
 
-from ... import designing, media, vfx_textures
+from ... import designing, media, scenes, vfx_textures
 from ...const import const
 from ...i18n import tr
 from ...references import archive_once
 from ...store import Problem
-from ...vfx import api, design as planning, gas, item as effects, measure, review
+from ...vfx import against, api, design as planning, film, gas, item as effects, measure, review
 from ...vfx.compile import compile_design
 from .. import gates, inputs, pictures
 from ..types import InterruptRequest, ResumeDecision
@@ -31,7 +32,9 @@ from ..types import InterruptRequest, ResumeDecision
 
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
-ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
+ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
+WORTH = 0.05  # of the distance to the reference: a round that brings less is within what the measure itself wavers
+VERSION = ("effect", "graph", "sealed", "textures", "plan", "preview")  # what one version of a design is in the state
 
 
 def _side_by_side(tasks) -> list[Any]:
@@ -166,29 +169,74 @@ def _note(decision: ResumeDecision) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------- design
+def _films(state: dict[str, Any]) -> list[against.Film]:
+    """The reference videos with their telling moments."""
+    films: dict[str, against.Film] = {}
+    for row in state.get("pictures") or []:
+        if row["seconds"] is not None:
+            films.setdefault(row["film"], against.Film(row["film"], [])).moments.append((row["seconds"], row["path"]))
+    return list(films.values())
+
+
 def _pictures(state: dict[str, Any]) -> list[designing.Picture]:
-    """What the model sees: the references and, once there is one, the current state, next to the same moment of the
-    reference where a video gives one."""
+    """The sheet the model looks at first: the references and, once there is one, the current state. Next to a reference video that has a
+    sheet of its own (`_sheets`)."""
     seen = state.get("preview") or {}
-    pairs, out = seen.get("pairs") or [], []
+    out = []
     for i, row in enumerate(state.get("pictures") or [], 1):
         if row["seconds"] is None:
             out.append((f"REFERENCE {i}", row["path"]))
-        elif not pairs:
+        elif not seen:
             out.append((f"REFERENCE at {row['seconds']:g} s", row["path"]))
-    out += [(f"{row['seconds']:g} s: above REFERENCE, below CURRENT", row["path"]) for row in pairs]
-    if not pairs:
+    if not seen.get("pairs"):
         out += [(f"CURRENT at {row['seconds']:g} s", row["path"]) for row in seen.get("moments") or []]
     return [designing.Picture(label, Path(path).read_bytes()) for label, path in out]
 
 
-def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
-    """The moments of a reference video in numbers and, once there is a current state, the same moments of that."""
-    pairs = (state.get("preview") or {}).get("pairs")
-    if pairs:
-        return [{"seconds": row["seconds"], **row["measured"]} for row in pairs]
-    return [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
-            for row in state.get("pictures") or [] if row["seconds"] is not None]
+def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:
+    """The further sheets: before the first look at a design the busiest stretches of the reference videos, afterwards the two beside each other."""
+    seen, films = state.get("preview") or {}, _films(state)
+    if seen:
+        rows = [(name, seen.get(key)) for name, key in (("compare.png", "comparePath"), ("differences.png", "differencePath"), ("close.png", "closePath"), ("alone.png", "alonePath"))]
+        return [planning.Sheet(name, against.SHOWS[name], _kept(state, path)) for name, path in rows if path]
+    moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films))]
+    shown = [designing.Picture(f"{seconds:g} s", against.encoded(image)) for seconds, image in moments]
+    parts = [shown[at:at + ON_SHEET] for at in range(0, len(shown), ON_SHEET)]
+    return [planning.Sheet(f"close-{i}.png", "stretches of the reference video in which most changes, one picture after another", designing.sheet(part))
+            for i, part in enumerate(parts, 1)]
+
+
+def _seconds(state: dict[str, Any]) -> float:
+    """How long the reference video is, 0 without one."""
+    return max((row["seconds"] for row in state.get("pictures") or [] if row["seconds"] is not None), default=0.0)
+
+
+def _private(ctx, state: dict[str, Any], folder: Path, name: str, data: bytes) -> str:
+    """Keeps what shows single layers of a design: for a paid one sealed like the design itself."""
+    origin, path = state["effect"].get("originPreset"), folder / name
+    if origin is not None:
+        path = path.with_name(f"{name}.json")
+        data = json.dumps(scenes.seal_design({"data": base64.b64encode(data).decode("ascii")}, origin, name)).encode("ascii")
+    path.write_bytes(data)
+    return str(path)
+
+
+def _kept(state: dict[str, Any], path: str) -> bytes:
+    """What `_private` or the preview has written."""
+    data, origin = Path(path).read_bytes(), state["effect"].get("originPreset")
+    if origin is None or not path.endswith(".json"):
+        return data
+    return base64.b64decode(scenes.open_design(json.loads(data), origin, Path(path).stem)["data"])
+
+
+def _measured(state: dict[str, Any]) -> dict[str, Any]:
+    """The moments of a reference video in numbers and, once there is a current state, those of that and what differs."""
+    seen = state.get("preview") or {}
+    if not seen.get("pairs"):
+        return {"measured": [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
+                             for row in state.get("pictures") or [] if row["seconds"] is not None],
+                "motion": [against.motion(against.watched(film.frames(one.path))) for one in _films(state)]}
+    return {"measured": seen["pairs"], "distance": seen["distance"], "differences": seen["differences"], "motion": seen["motion"], "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
 
 
 def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
@@ -204,7 +252,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     if current and not change:
         whole(state, undrawn=True)
         return {**_hold(ctx, state["effect"], current, state.get("textures") or {}),
-                "plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
+                "plan": {"planner": "given", "notices": [], "beats": [], "view": None, "closer": []}, "goto": ""}
     references, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
@@ -228,7 +276,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
                          revision=change, previous=current, origin=origin, pictures=references,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
-                         measured=_measured(state), view=view, filmed=filmed, on_call=asked)
+                         sheets=_sheets(state), counted=_measured(state), view=view, filmed=filmed, film=_seconds(state), on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"]) if origin is None else (result["graph"], {})
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
@@ -239,7 +287,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
               "description": state["prompt"], **({} if origin is None else {"originPreset": origin})}
     return {
         **_hold(ctx, effect, graph, textures), "textures": textures, "effect": effect,
-        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")}, "view": view or result["view"]},
+        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls", "closer")}, "view": view or result["view"]},
         "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
@@ -376,14 +424,47 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     graph = whole(state)
     folder = ctx.new_dir()
-    timed = [(row["seconds"], row["path"]) for row in state.get("pictures") or [] if row["seconds"] is not None]
     evidence = review.capture(compile_design(graph, color=state["effect"]["color"]), folder, layers=_visible(graph),
-                              beats=state["plan"]["beats"], references=timed, view=state["plan"]["view"], check_cancelled=ctx.check_cancelled, log=ctx.log)
+                              beats=state["plan"]["beats"], films=_films(state), view=state["plan"]["view"], closer=state["plan"]["closer"],
+                              private=lambda name, data: _private(ctx, state, folder, name, data), check_cancelled=ctx.check_cancelled, log=ctx.log)
     ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}", frames=evidence["totalFrames"],
                calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"], spent=review.spending(evidence["cost"]["milliseconds"])))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
     evidence["folder"] = folder.relative_to(folder.parents[2]).as_posix()
-    return {"preview": evidence, "passed": False, "approved": "", "delivered": {}, "goto": ""}
+    return {"preview": evidence, **_nearest(ctx, state, evidence), "passed": False, "approved": "", "delivered": {}, "goto": ""}
+
+
+def _nearest(ctx, state: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """How far every version of the run was from the reference video, and the nearest one with all that belongs to it."""
+    if not evidence["distance"]:
+        return {}
+    looks, best, now = state.get("looks") or [], state.get("best"), evidence["distance"]["value"]
+    evidence["version"] = len(looks) + 1
+    if not looks:
+        ctx.log(tr("与参考视频的差距是 {now}（0 是一样，100 是完全不同）", now=now))
+    elif now < looks[-1]:
+        ctx.log(tr("与参考视频的差距从 {before} 降到 {now}", before=looks[-1], now=now))
+    else:
+        ctx.log(tr("与参考视频的差距从 {before} 变成 {now}，没有更接近", before=looks[-1], now=now))
+    if best is None or now < best["preview"]["distance"]["value"]:
+        best = {**{key: state[key] for key in VERSION if state.get(key) is not None}, "preview": evidence}
+    return {"looks": [*looks, now], "best": best}
+
+
+def _worse(state: dict[str, Any]) -> bool:
+    """Whether an earlier version is nearer to the reference video than the one at hand."""
+    best = state.get("best")
+    return bool(best) and best["preview"]["version"] != state["preview"].get("version")
+
+
+def compared(state: dict[str, Any]) -> list[str]:
+    """Which version is delivered after several were held against the reference video, and why."""
+    looks, kept = state.get("looks") or [], state["preview"].get("version")
+    if len(looks) < 2 or not kept:
+        return []
+    far = "、".join(f"{one:g}" for one in looks)
+    return [tr("对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近", count=str(len(looks)), all=far, kept=str(kept)) if not _worse(state) else
+            tr("对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版", count=str(len(looks)), all=far, kept=str(kept))]
 
 
 # ---------------------------------------------------------------------------------------------------------- confirm
@@ -395,16 +476,24 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     shown = state["preview"]
     blocked, issues = shown["blocked"], shown["issues"]
     views = (("motion", tr("动态预览"), shown["motionPath"]), ("before", tr("修改前"), state.get("previousMotionPath")),
-             ("compare", tr("与参考对照"), shown["comparePath"]),
+             ("compare", tr("与参考对照"), shown["comparePath"]), ("differences", tr("差别最大的时刻"), shown["differencePath"]),
+             ("alone", tr("单个图层"), None if state.get("sealed") else shown["alonePath"]),
              ("stage", tr("最强的一刻"), shown["heroPath"]), ("moments", tr("关键时刻"), shown["sheetPath"]),
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
     summary = tr("检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
     summary += " · " + review.spending(shown["cost"]["milliseconds"])
-    options = []
+    looks, options = state.get("looks") or [], []
+    if shown["distance"]:
+        others = looks[:shown["version"] - 1]
+        summary += " · " + (tr("与参考视频的差距 {now}，上一版 {before}", now=shown["distance"]["value"], before=others[-1]) if others else
+                            tr("与参考视频的差距 {now}", now=shown["distance"]["value"]))
     if not blocked:
         options.append({"action": "approve", "label": tr("效果满意，完成"), "style": "primary"})
     if shown["pairs"]:
         options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
+    if _worse(state):
+        nearest = state["best"]["preview"]
+        options.append({"action": "fallback", "label": tr("回到第 {number} 版（差距 {distance}）", number=str(nearest["version"]), distance=nearest["distance"]["value"]), "style": "secondary"})
     return {
         "kind": "viewport_review", "title": tr("效果确认"), "summary": summary, "assetId": None,
         "items": [{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],
@@ -427,14 +516,20 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
         if not state["preview"]["pairs"]:
             raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
         _check_rounds(state, "confirm")
+    if action == "fallback" and not _worse(state):
+        raise Problem(422, tr("现在这一版就是最接近参考视频的"), code="WORKFLOW_BAD_INPUT")
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    """Without a person a design made here is held against the reference video once: of three measured runs two came clearly
-    closer and one stayed as far away. One that was handed over stays as it is. Nobody asks for any further paid design.
-    What the checks found is left for the person as doubts."""
-    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
-    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and (state.get("rounds") or {}).get("confirm", 0) < limit:
+    """Without a person a design made here is held against the reference video as long as every round brings it clearly closer; a version
+    that is farther away gives way to the nearest one. One that was handed over stays as it is. What the checks found is left for the
+    person as doubts."""
+    if _worse(state):
+        return {"action": "fallback"}
+    looks, rounds = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0)
+    limit = min(const("again.effect_look"), int(gates.context().policy()["maxRework"]))
+    closer = len(looks) < 2 or len(looks) == state["preview"]["version"] and looks[-1] <= (1 - WORTH) * min(looks[:-1])
+    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (closer if looks else not rounds):
         return {"action": "review"}
     return {"action": "retain" if state["preview"]["blocked"] else "approve"}
 
@@ -444,7 +539,15 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
     if action in ("revise", "review"):
         return {"change": COMPARE if action == "review" else _note(decision), "goto": "design", "rounds": _rounds(state, "confirm"),
                 "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
+    if action == "fallback":
+        best = state["best"]
+        gates.context().log(tr("第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版", number=str(best["preview"]["version"]),
+                               best=best["preview"]["distance"]["value"], now=state["preview"]["distance"]["value"]))
+        return {**best, "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
+                "history": [{"node": "confirm", "decision": action}]}
     if action == "approve":
+        for text in compared(state):
+            gates.context().log(text)
         for issue in state["preview"]["issues"]:
             gates.context().doubt({"componentId": issue["layerId"], "what": issue["what"], "tried": 0, "nodeId": "confirm"})
         return {"passed": True, "draft": False, "approved": version(state), "goto": "deliver",

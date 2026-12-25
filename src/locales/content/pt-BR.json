@@ -158,5 +158,9 @@
   "游戏引擎的一个步骤": "Uma etapa do motor de jogo",
   "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "Um editor travado não fecha sozinho. Na primeira abertura, o projeto importa todos os recursos e demora bem mais. Arquivos maiores ganham mais tempo automaticamente",
   "等打开着的 Unity 导入": "Importação em um editor Unity aberto",
-  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "O Unity não responde quando tem erros de compilação ou está no modo Play. Arquivos maiores ganham mais tempo automaticamente"
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "O Unity não responde quando tem erros de compilação ou está no modo Play. Arquivos maiores ganham mais tempo automaticamente",
+  "逐帧比较特效和参考视频": "Comparar um efeito com o vídeo de referência",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧，运行日志会写明取了多少": "Um computador sem placa de vídeo precisa de cerca de um segundo por quadro. Se faltar tempo, menos quadros são comparados e o registro informa quantos",
+  "没有人确认时，对照参考视频改特效": "Corrigir um efeito pelo vídeo de referência sem confirmação",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Cada vez custa uma pergunta ao modelo e uma prévia a renderizar: alguns minutos e cota. Se não se aproximar mais, para antes e mantém a versão mais próxima"
 }
