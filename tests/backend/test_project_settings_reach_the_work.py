@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from core_daemon import agent_cli, projects, studio_agent
+from core_daemon import projects, studio_agent
 from core_daemon.store import Store
 from core_daemon.vfx import design, schema
+from core_daemon.workflow import workshop_instructions
+from core_daemon.workflow.workshop_steps import WORKSHOPS
 
 BRIEF = "Low-poly harbour town, one unit is one metre"
 
@@ -23,38 +25,29 @@ def _project(store: Store, **settings) -> str:
     return projects.create_project(store, name="Harbour", settings=settings)["id"]
 
 
-def _turn(store: Store, scope: str) -> None:
-    agent_cli.workshop_turn(store, scope=scope, prompt="a bell", turn_id="t", context={}, attachments=[],
-                            cancel_event=threading.Event(), work_dir=store.root)
+def _told(store: Store, domain: str) -> str:
+    """What the agent of a step in this workshop is told."""
+    ctx = SimpleNamespace(store=store, domain=domain, guidance=lambda: "Know this.")
+    return workshop_instructions.text(ctx, {"prompt": "a bell"}, {}, store.root, again=False, so_far=[])
 
 
-def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monkeypatch):
-    sent: list[tuple[str, str]] = []
-
-    def turn(_store, instruction, *, scope, **_):
-        sent.append((scope, instruction))
-        return {"cli": "claude", "label": "Claude", "reply": "ok", "toolLogs": []}
-
-    monkeypatch.setattr(agent_cli, "run_mcp_turn", turn)
-    workshops = list(agent_cli._WORKSHOP_SCOPE_INSTRUCTIONS)
+def test_agent_turns_carry_the_settings_of_their_own_project(store: Store):
     with projects.use_project(_project(store, brief=BRIEF, targetEngine="unity", platform="vr")):
-        for scope in workshops:
-            _turn(store, scope)
+        sent = {domain: _told(store, domain) for domain in WORKSHOPS}
         chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {})
         system = studio_agent._system_prompt(store, {})
-    assert [scope for scope, _ in sent] == workshops  # each workshop's turn has that workshop's tools
-    for text in (*(text for _, text in sent), chat, system):
+    for text in (*sent.values(), chat, system):
         assert BRIEF in text and "target engine: unity" in text and "target platform: vr" in text
-    for _, text in sent:
-        assert text.index(BRIEF) < text.index("User request: a bell")
+    for domain, text in sent.items():
+        assert text.startswith(workshop_instructions.TOOLS[domain]) and text.index(BRIEF) < text.index("Know this.") < text.index("User request: a bell")
 
     # Another project names only what is filled in there, and nothing at all when nothing is.
     with projects.use_project(_project(store, targetEngine="godot")):
         assert [line.strip() for line in projects.agent_lines(store)][1:] == ["target engine: godot"]
     with projects.use_project(_project(store)):
-        _turn(store, workshops[0])
+        plain = _told(store, "motion")
         assert projects.agent_lines(store) == []
-    assert BRIEF not in sent[-1][1] and "Project settings" not in sent[-1][1]
+    assert BRIEF not in plain and "Project settings" not in plain
 
 
 def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: Store, monkeypatch):

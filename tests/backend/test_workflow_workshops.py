@@ -20,8 +20,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, live_turns, motion_library, projects, provider_login, scenes, skill_store, turn_work, ui_vector,
+    ai, live_turns, motion_library, projects, provider_login, scenes, skill_store, turn_work, ui_vector,
 )
+from core_daemon.ai.agent import Reply
+from core_daemon.ai.programs import save_cli_settings
+from core_daemon.ai.work import Helper
 from core_daemon.api import create_app
 from core_daemon.motion_design.rig import STANDARD, read_clip, write_clip
 from core_daemon.sound_design import library as sounds, make
@@ -30,6 +33,7 @@ from core_daemon.workflow import api as workflow_api, gates, open_work, registry
 
 from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
+from other_programs import installed
 from scene_fixtures import FIGURE, actor, effect, scene as whole_scene
 from workflow_fixture import WORKFLOW as DEMO, counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
@@ -70,20 +74,21 @@ class Agent:
         self.sessions: list[Callable[..., str]] = []
         self.calls: list[dict[str, Any]] = []
 
-    def __call__(self, store, instruction, **kw):
+    def __call__(self, ctx, instruction, **kw):
+        """In place of `ai.run_agent`."""
+        kw |= {"cli": ctx.program, "cancel": ctx.cancel}
         self.calls.append({"instruction": instruction, **kw})
         act = self.sessions[min(len(self.calls), len(self.sessions)) - 1]
-        with turn_work.use(kw["turn_id"]):  # as mcp_compact does around every tool call of the turn
-            reply = act(store, kw)
-        return {"cli": kw["cli"], "label": "Agent", "reply": reply, "toolLogs": [], "media": 0}
+        with turn_work.use(kw["turn"]):  # as mcp_compact does around every tool call of the turn
+            reply = act(ctx.store, kw)
+        return Reply(reply, Helper("program", ctx.program or "claude", "Agent"), [])
 
 
 @pytest.fixture
 def agent(monkeypatch):
     fake = Agent()
-    monkeypatch.setattr(agent_cli, "run_mcp_turn", fake)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "claude", sys.executable))
-    monkeypatch.setattr(agent_cli, "active_cli_label", lambda _store, _cli=None: "Agent")
+    installed(monkeypatch, "claude", "codex")
+    monkeypatch.setattr(ai, "run_agent", fake)
     return fake
 
 
@@ -128,7 +133,7 @@ def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, a
     assert call["cli"] == "codex" and call["scope"] == "motion" and call["native_skills"] is False
     assert "createNew=True" in call["instruction"]
     assert 0 < call["instruction"].index("\n# Motion workshop") < call["instruction"].index("User request: 敲钟")  # the skill of the step
-    turn = live_turns.get(call["turn_id"], store=rt.store)
+    turn = live_turns.get(call["turn"], store=rt.store)
     assert turn["status"] == "completed" and turn["meta"]["runId"] == run["run_id"] and turn["assetId"] == ids["mine"]
     assert turn["meta"]["skills"] == list(workshop_steps.WORKSHOPS["motion"].skills)
     assert turn["canRetry"] is False
@@ -144,7 +149,7 @@ def test_what_the_check_finds_goes_back_to_the_agent_and_then_is_told(rt, agent,
     agent.sessions = [work]
     run = rt.start("motion.tools", {"prompt": "敲钟"}, policy={"mode": "auto", "maxRework": 1})
     done = _digest(finish(rt, run["run_id"]))
-    assert len(agent.calls) == 2 and len({c["turn_id"] for c in agent.calls}) == 2
+    assert len(agent.calls) == 2 and len({c["turn"] for c in agent.calls}) == 2
     second = agent.calls[1]["instruction"]
     assert f"assetId={made[0]}" in second and "previous result" in second and "Explicit intent" not in second
     assert done["passed"] is False and done["assetId"] == made[1] and len(done["reasons"]) == 1
@@ -244,34 +249,34 @@ def test_a_result_that_was_deleted_since_is_not_checked_and_can_be_made_again(rt
 
 def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one(rt, agent, save) -> None:
     def breaks(_store, kw):
-        (kw["work_dir_override"] / "half.txt").write_text("half")
+        (kw["folder"] / "half.txt").write_text("half")
         raise Problem(503, "断线了")
 
     def goes_on(store, kw):
-        assert (kw["work_dir_override"] / "half.txt").read_text() == "half"
+        assert (kw["folder"] / "half.txt").read_text() == "half"
         save(store, "bell")
         return "好了"
 
     def starts_over(store, kw):
-        assert not (kw["work_dir_override"] / "half.txt").exists()
+        assert not (kw["folder"] / "half.txt").exists()
         return save(store, "another bell") and "好了"
 
     agent.sessions = [breaks, goes_on, starts_over]
     run = rt.start("motion.tools", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
-    turn = live_turns.get(agent.calls[0]["turn_id"], store=rt.store)
+    turn = live_turns.get(agent.calls[0]["turn"], store=rt.store)
     assert turn["status"] == "failed" and turn["canRetry"] and "断线了" in turn["error"]
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     first, second = agent.calls
-    assert second["turn_id"] == first["turn_id"] and second["work_dir_override"] == first["work_dir_override"]
+    assert second["turn"] == first["turn"] and second["folder"] == first["folder"]
     assert "Retry notice" in second["instruction"]
 
     rt.rollback(run["run_id"], node_id="make")
     wait_for(lambda: len(agent.calls) == 3)
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     third = agent.calls[2]
-    assert third["turn_id"] != first["turn_id"] and third["work_dir_override"] != first["work_dir_override"]
+    assert third["turn"] != first["turn"] and third["folder"] != first["folder"]
 
 
 def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, agent, save, monkeypatch) -> None:
@@ -286,8 +291,8 @@ def test_a_session_whose_service_broke_off_in_the_middle_goes_on_by_itself(rt, a
     run = rt.start("motion.tools", {"prompt": "x"})
     assert _digest(finish(rt, run["run_id"]))["assetId"] == half[0]
     first, second = agent.calls
-    assert second["turn_id"] == first["turn_id"] and "Retry notice" in second["instruction"] and f"asset: {half[0]}" in second["instruction"]
-    assert live_turns.get(first["turn_id"], store=rt.store)["status"] == "completed"
+    assert second["turn"] == first["turn"] and "Retry notice" in second["instruction"] and f"asset: {half[0]}" in second["instruction"]
+    assert live_turns.get(first["turn"], store=rt.store)["status"] == "completed"
 
 
 def test_a_session_that_goes_on_is_told_what_it_already_made(rt, agent, save) -> None:
@@ -360,7 +365,7 @@ def test_stopping_the_run_stops_the_session(rt, agent) -> None:
 
     def long(_store, kw):
         started.set()
-        assert kw["cancel_event"].wait(20)
+        assert kw["cancel"].wait(20)
         raise Problem(409, "stopped", code="TURN_CANCELLED")
 
     agent.sessions = [long]
@@ -368,7 +373,7 @@ def test_stopping_the_run_stops_the_session(rt, agent) -> None:
     assert started.wait(20)
     rt.cancel(run["run_id"])
     assert finish(rt, run["run_id"], "cancelled")
-    wait_for(lambda: live_turns.get(agent.calls[0]["turn_id"], store=rt.store)["status"] == "cancelled")
+    wait_for(lambda: live_turns.get(agent.calls[0]["turn"], store=rt.store)["status"] == "cancelled")
 
 
 def test_a_person_can_pick_ask_for_changes_or_accept_what_the_check_dislikes(rt, agent, save) -> None:
@@ -497,7 +502,7 @@ def test_a_model_edit_hands_over_the_circled_pictures_and_again_when_started_aga
     seen = []
 
     def carves(store, kw):
-        seen.append({p.name: p.read_bytes() for p in kw["work_dir_override"].glob("*.png")})
+        seen.append({p.name: p.read_bytes() for p in kw["folder"].glob("*.png")})
         return store.import_path(chest(tmp_path / "b.glb", extra=True), source="mcp", name="Better")["id"]
 
     agent.sessions = [carves]
@@ -764,14 +769,14 @@ def test_the_session_list_continues_and_stops_the_run_itself(tmp_path, agent) ->
 
     def long(_store, kw):
         started.set()
-        kw["cancel_event"].wait(20)
+        kw["cancel"].wait(20)
         raise Problem(409, "stopped", code="TURN_CANCELLED")
 
     agent.sessions = [breaks, long]
     try:
         run_id = runtime.start("motion.tools", {"prompt": "x"})["run_id"]
         finish(runtime, run_id, "failed")
-        turn_id = agent.calls[0]["turn_id"]
+        turn_id = agent.calls[0]["turn"]
         again = client.post(f"/production/agent-cli/turns/{turn_id}/retry")
         assert again.status_code == 200 and again.json()["turn"]["status"] == "running" and again.json()["turn"]["retryCount"] == 1
         assert started.wait(20)
@@ -814,9 +819,8 @@ def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path) -> Non
         print(json.dumps({{"event": "tool_result", "tool": "model_3d", "ok": True}}), flush=True)
         print(json.dumps({{"event": "result", "response": "done"}}), flush=True)
         """), encoding="utf-8")
-    agent_cli.save_cli_settings(rt.store, preferred_cli="custom", allow_unrestricted={"custom": True},
-                                custom_cli_name="CLI", custom_cli_command=sys.executable,
-                                custom_cli_args=f'"{script}" --prompt {{prompt}}')
+    save_cli_settings(rt.store, preferred_cli="custom", allow_unrestricted={"custom": True},
+                      custom_cli_name="CLI", custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')
     run = rt.start("model_3d.edit", {"prompt": "x", "context": {"assetId": old["id"]},
                                      "snips": [{"label": "红圈1", "image": _picture()}]})
     finish(rt, run["run_id"], "failed", 60)

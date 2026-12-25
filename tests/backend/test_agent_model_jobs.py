@@ -630,7 +630,7 @@ def test_antigravity_step_updates_are_read() -> None:
 
 
 def test_the_budget_is_the_agents_estimate_or_an_error(store: Store, tmp_path: Path) -> None:
-    line = agent_model_jobs._format_budget_line({
+    line = agent_model_jobs.budget_text({
         "category": "medium_prop", "categoryLabel": "中型道具", "platform": "pc", "maxTriangles": 8000, "lodLevels": [1.0, 0.5, 0.25, 0.1]})
     assert "8,000" in line
 

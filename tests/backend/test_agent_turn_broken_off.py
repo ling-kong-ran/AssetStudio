@@ -11,8 +11,9 @@ import time
 
 import pytest
 
-from core_daemon import agent_cli, component_parallel, component_parallel_assembly, component_steps, run_program
+from core_daemon import ai, component_parallel, component_parallel_assembly, component_steps, run_program
 from core_daemon.ai.events import turn_failure
+from core_daemon.ai.programs import save_cli_settings
 from core_daemon.store import Problem, Store
 
 HALF = "The hull is built, the turret comes next."
@@ -82,8 +83,8 @@ def script(store, tmp_path, text):
     """Selects a local script as the agent CLI."""
     path = tmp_path / "cli.py"
     path.write_text(textwrap.dedent(text), encoding="utf-8")
-    agent_cli.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name="CLI",
-                                custom_cli_command=sys.executable, custom_cli_args=f'"{path}" --prompt {{prompt}}')
+    save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name="CLI",
+                      custom_cli_command=sys.executable, custom_cli_args=f'"{path}" --prompt {{prompt}}')
 
 
 HALF_TURN = """
@@ -100,11 +101,14 @@ HALF_TURN = """
 
 def test_a_workshop_turn_that_breaks_off_fails_and_the_retry_goes_on_in_the_same_folder(store, tmp_path):
     script(store, tmp_path, HALF_TURN)
-    work = tmp_path / "work"
+
+    def build():
+        return ai.run_agent(ai.Outside(store), "build a tank", scope="model_3d", native_skills=False, folder=tmp_path / "work")
+
     with pytest.raises(Problem) as broke:
-        agent_cli.run_mcp_turn(store, "build a tank", scope="model_3d", work_dir_override=work)
+        build()
     assert broke.value.status == 502 and HALF in str(broke.value)
-    assert agent_cli.run_mcp_turn(store, "build a tank", scope="model_3d", work_dir_override=work)["reply"] == "finished from the first half"
+    assert build().text == "finished from the first half"
 
 
 def test_a_single_answer_that_breaks_off_is_not_taken(store, tmp_path):
@@ -114,7 +118,7 @@ def test_a_single_answer_that_breaks_off_is_not_taken(store, tmp_path):
         sys.exit(1)
     """)
     with pytest.raises(Problem) as broke:
-        agent_cli.invoke_json("plan", store=store)
+        ai.ask(ai.Outside(store), "plan", dict)
     assert broke.value.status == 502 and "half a plan" in str(broke.value)
 
 

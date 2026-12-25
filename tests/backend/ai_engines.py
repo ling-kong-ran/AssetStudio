@@ -35,7 +35,8 @@ def _step_of(cli: str | None) -> Any:
 
 
 def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None) -> str:
-    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="vfx", work_dir_override=folder, turn_id=turn, cancel_event=cancel, native_skills=False)["reply"]
+    ctx = ai.Outside(store, program=cli, **({"stopped": cancel.is_set} if cancel else {}))
+    return ai.run_agent(ctx, text, scope="vfx", native_skills=False, folder=folder, turn=turn).text
 
 
 def assistant_session(store, text, *, cli=None, talk=None, cancel=None) -> str:

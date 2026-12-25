@@ -16,7 +16,7 @@ from PIL import Image
 import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, Work, draws, good, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import agent_cli, live_turns, media
+from core_daemon import live_turns, media
 from core_daemon.ai import image_channels, pictures
 from core_daemon.ai.flow import provider as flow
 from core_daemon.ai.work import Outside
@@ -243,13 +243,12 @@ def test_the_program_of_a_turn_draws_for_its_tool_and_the_person_reads_why_it_di
     no_painter.answer = lambda call: drawing(call) if draws(call) else order()
 
     def work():
-        return agent_cli.workshop_turn(store, prompt="a crate", turn_id=turn, scope="vfx", context={}, attachments=[], cli="gemini",
-                                       cancel_event=threading.Event(), work_dir=tmp_path / "job")
+        return engines.workshop_session(store, "a crate", cli="gemini", folder=tmp_path / "job", turn=turn)
 
     with pytest.raises(Problem) as failed:
         work()
     assert says_why(ordered[0]["error"]["message"], "Gemini CLI") and says_why(str(failed.value), "Gemini CLI")
-    assert work()["reply"] == "I have done what I could."
+    assert work() == "I have done what I could."
     made = ordered[1]["data"]
     assert made["provider"] == "Gemini CLI" and Path(made["path"]).is_file()
     assert [call.name for call in no_painter.of("program")] == ["gemini"] * 4

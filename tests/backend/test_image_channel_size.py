@@ -6,7 +6,6 @@ import asyncio
 import base64
 import io
 import json
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, ai, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw, vfx_textures,
+    ai, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw, vfx_textures,
 )
 from core_daemon.ai import agent as sessions, channels, image_channels, net, pictures, programs
 from core_daemon.ai.agent import Said
@@ -246,8 +245,7 @@ def workshop(store, monkeypatch, tmp_path):
 
         monkeypatch.setattr(sessions, "run_session", agent)
         try:
-            agent_cli.workshop_turn(store, prompt="draw", turn_id=turn["id"], scope="vfx", context={}, attachments=None,
-                                    cancel_event=threading.Event(), work_dir=tmp_path)
+            ai.run_agent(ai.Outside(store), "draw", scope="vfx", native_skills=False, folder=tmp_path, turn=turn["id"])
         except Problem as failed:
             return answers, str(failed)
         return answers, None

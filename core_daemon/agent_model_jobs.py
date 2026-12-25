@@ -19,14 +19,14 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from PIL import Image
 
-from . import agent_cli, agent_files, ai, damaged_files, live_turns, projects, shared_files
+from . import ai, damaged_files, live_turns, projects, shared_files
 from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
@@ -582,7 +582,7 @@ def _single_instruction(store, job, directory):
         create_params["triangle_budget"] = int(round(float(budget_cfg["maxTriangles"])))
     if not job.get("singleAssetId") or not reopen(store, job["singleAssetId"]):
         job["singleAssetId"] = create(store, create_params, job["name"])["id"]
-    budget_line = _format_budget_line(budget_cfg if isinstance(budget_cfg, dict) else job.get("budget"))
+    budget_line = budget_text(budget_cfg if isinstance(budget_cfg, dict) else job.get("budget"))
     extra = f" {budget_line}" if budget_line else ""
     return (f'Claim the job via AssetStudio MCP model_3d(action="asset_status", job_id="{job["singleAssetId"]}") '
             'and follow its suggestedStep: a job taken up again keeps its drawings and revisions. '
@@ -771,7 +771,7 @@ def _launch_in_locale(locale: str, **kwargs: Any) -> dict[str, Any]:
         return launch(**kwargs)
 
 
-def _format_budget_line(budget: dict[str, Any] | None) -> str | None:
+def budget_text(budget: dict[str, Any] | None) -> str | None:
     if not isinstance(budget, dict):
         return None
     max_tris = budget.get("maxTriangles")
@@ -939,8 +939,8 @@ def start_job(
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
-                f"{prompt_s}\n{_format_budget_line(budget)}" if (_format_budget_line(budget) and prompt_s)
-                else (_format_budget_line(budget) or prompt_s)
+                f"{prompt_s}\n{budget_text(budget)}" if (budget_text(budget) and prompt_s)
+                else (budget_text(budget) or prompt_s)
             ),
             "referenceFile": ref_dst.name,
             **({"budget": dict(budget)} if isinstance(budget, dict) else {}),
@@ -1070,7 +1070,7 @@ def retry_job(
         raise Problem(404, tr("原任务参考图已丢失，请重新上传参考图建模"))
     raw_prompt = str(inp.get("prompt") or "").strip()
     budget = inp.get("budget") if isinstance(inp.get("budget"), dict) else None
-    budget_line = _format_budget_line(budget)
+    budget_line = budget_text(budget)
     if budget_line and raw_prompt.endswith(budget_line):
         raw_prompt = raw_prompt[: -len(budget_line)].rstrip("\n ")
     cli_name = str((job.get("agent") or {}).get("cli") or "").strip() or None
@@ -1310,8 +1310,8 @@ def task_start(
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
-                f"{prompt_s}\n{_format_budget_line(budget)}" if (_format_budget_line(budget) and prompt_s)
-                else (_format_budget_line(budget) or prompt_s)
+                f"{prompt_s}\n{budget_text(budget)}" if (budget_text(budget) and prompt_s)
+                else (budget_text(budget) or prompt_s)
             ),
             "referenceFile": ref_dst.name,
             **({"budget": dict(budget)} if isinstance(budget, dict) else {}),
@@ -1945,90 +1945,3 @@ def run_component_parallel_job(
             with _STATE_LOCK:
                 _LIVE.discard(job_id)
                 _AT_WORK.discard(job_id)
-
-
-def model_turn(
-    store: Store,
-    *,
-    prompt: str,
-    turn_id: str,
-    asset_id: str | None,
-    attachments: list[dict[str, Any]],
-    cancel_event: threading.Event,
-    work_dir: Path,
-    parts: Sequence[str] = (),
-    snips: Sequence[dict[str, str]] = (),
-    reference_path: str | None = None,
-    job_id: str | None = None,
-    budget: dict[str, Any] | None = None,
-    cli: str | None = None,
-    guidance: str = "",
-    corrections: str = "",
-    is_retry: bool = False,
-    on_event: Callable[[dict[str, Any]], None] | None = None,
-) -> dict[str, Any]:
-    """The body of the 3D workshop's agent step: one CLI session on the current model, with the picked parts, the
-    circled snips, the reference picture and the skills of the step (`guidance`). What it made is recorded by the tools
-    themselves (`turn_work`)."""
-    instruction = prompt
-    record = store.asset(asset_id) if asset_id else None
-    glb_path = store.asset_path(asset_id) if asset_id else None
-    if asset_id and (record is None or glb_path is None or not glb_path.is_file()):
-        raise Problem(404, tr("当前 3D 模型文件不存在"))
-    # The CLI may read its own folder only.
-    snip_paths = []
-    for idx, snip in enumerate(snips, start=1):
-        target = work_dir / f"snip_{idx}.png"
-        shutil.copyfile(snip["image"], target)
-        snip_paths.append(f"- {snip['label']}: {target}")
-    reference = work_dir / "reference.png" if reference_path else None
-    if reference is not None:
-        shutil.copyfile(str(reference_path), reference)
-    att_lines = agent_files.attachment_lines(store, attachments)
-
-    lines = [
-        "You are working in AssetStudio's 3D workshop with the MCP tools model_3d, assets, studio_info and provider_browser.",
-        agent_cli.CHECKED_AFTERWARDS,
-        *projects.agent_lines(store),
-        guidance,
-    ]
-    if is_retry:
-        lines.append("- Retry notice: previous run was interrupted; cwd retains earlier snips, reference images, and scripts. Resume remaining work without redoing finished steps.")
-    if asset_id and record is not None and glb_path is not None:
-        lines.extend([
-            f"- Active viewport asset ID: {asset_id}",
-            f"- Active model name: {record.get('name') or asset_id}",
-            f"- Active GLB path: {glb_path}",
-        ])
-    else:
-        lines.append("- Active viewport: empty (no model loaded).")
-    if job_id:
-        lines.append(f"- Related job ID: {job_id}")
-    if parts:
-        lines.append(f"- Highlighted parts: {', '.join(parts)}")
-    if snip_paths:
-        lines.append("- Viewport red-circled snips (inspect first):\n" + "\n".join(snip_paths))
-    if reference is not None:
-        lines.append(f"- Attached reference image: {reference}")
-    if att_lines:
-        lines.extend(att_lines)
-    budget_line = _format_budget_line(budget)
-    if budget_line:
-        lines.append(budget_line)
-    default_inst = (
-        "Inspect and process the attached local file(s) in the 3D workshop."
-        if att_lines
-        else "Fix clipping, floating parts, or alignment shown in the circled snips."
-    )
-    if corrections:
-        lines.append("- The active model is your previous result for this request. Correct it, do not start over:\n" + corrections)
-    lines.append(f"- User request: {instruction or default_inst}")
-    lines.append(
-        "Change the model as the request says and keep the parts it does not name. A question is answered without changing "
-        "anything. Reply concisely in the user's language with the outcome and the new asset ID (if any)."
-    )
-    done = agent_cli.run_mcp_turn(
-        store, "\n".join(lines), cli=cli, scope="model_3d",
-        work_dir_override=work_dir, turn_id=turn_id, cancel_event=cancel_event, native_skills=False, on_event=on_event,
-    )
-    return {**done, "media": 0}  # a picture alone is no model

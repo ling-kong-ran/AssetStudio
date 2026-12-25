@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core_daemon import (
-    agent_cli, ai, agent_model_jobs, live_turns, media, run_program, turnaround_draw, vfx_textures,
+    ai, agent_model_jobs, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
 from core_daemon.ai import Outside, agent_pictures, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
@@ -127,7 +127,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     live_turns.finish(turn["id"], status="failed", error="the CLI ended")
     live_turns._TURNS.clear()  # the app was started again in between
     live_turns.reopen(store, turn["id"])
-    agent_cli.run_mcp_turn(store, "make them", cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
+    ai.run_agent(ai.Outside(store, program="codex"), "make them", scope="motion", native_skills=False, folder=tmp_path / "job", turn=turn["id"])
     finished, waiting = [line for line in told[0].splitlines() if "studio_media" in line and line.startswith("- ")][:2]
     assert finished.startswith("- Finished") and made["path"] in finished and "a jump" in finished
     assert waiting.startswith("- Unfinished")

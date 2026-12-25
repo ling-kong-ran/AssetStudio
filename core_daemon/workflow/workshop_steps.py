@@ -14,8 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, TypedDict
 
 from .. import (
-    agent_cli, agent_files, agent_model_jobs, agent_skills, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter,
-    scenes, turn_work,
+    agent_files, agent_model_jobs, ai, delivery_audit, live_turns, motion_quality, motion_tools, rig_linter, scenes, turn_work,
 )
 from ..i18n import tr
 from ..motion_design import clips as motion_clips
@@ -25,8 +24,7 @@ from ..motion_design.rig import STANDARD, write_clip
 from ..sound_design import library as sounds
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
-from . import gates, open_work
-from .model3d import agent_step
+from . import gates, open_work, workshop_instructions
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
 from .types import Cancelled, InterruptRequest, ResumeDecision, State
@@ -216,6 +214,8 @@ class Workshop:
     # The results are entries of the library: every version stays, and an edit's original can be checked afterwards. In the other
     # workshops the agent changes what is open in the window (open_work).
     library: bool = False
+    # A picture or a video the agent has ordered is something made, also when that is all.
+    media: bool = True
 
 
 WORKSHOPS: dict[str, Workshop] = {
@@ -238,7 +238,7 @@ WORKSHOPS: dict[str, Workshop] = {
     "model_3d": Workshop(
         skills=("assetstudio-modeling/edit-model", "assetstudio-modeling/geometry-and-forms"),
         made=lambda store, turn: _models(store, turn, "mesh_count"), check=_check_model, review="viewport_review",
-        edits=frozenset({"assetId"}), target="assetId", need=_need_asset, library=True),
+        edits=frozenset({"assetId"}), target="assetId", need=_need_asset, library=True, media=False),
 }
 
 
@@ -251,16 +251,6 @@ def look(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     open_work.put_back(ctx, None)
     return {"before": _scene_findings(ctx)}
-
-
-def _sink(ctx: Any) -> Callable[[dict[str, Any]], None]:
-    def sink(event: dict[str, Any]) -> None:
-        if event.get("kind") == "tool":
-            ctx.tool(str(event.get("tool") or "tool"), str(event.get("text") or ""), event.get("ok"))
-        elif event.get("text") and not event.get("append"):  # pieces of a sentence come again as a whole
-            ctx.log(str(event["text"])[:300])
-
-    return sink
 
 
 def make(state: State) -> dict[str, Any]:
@@ -277,7 +267,7 @@ def make(state: State) -> dict[str, Any]:
     if shop.target and not target:  # the scene director always works in the scene that is open
         context["createNew"] = True
 
-    known, chosen = live_turns.get(turn_id, store=store), agent_step.run_input(ctx).get("cli")
+    known = live_turns.get(turn_id, store=store)
     if known and known["status"] == "completed":
         result = known["result"]
     else:
@@ -288,41 +278,26 @@ def make(state: State) -> dict[str, Any]:
         if not shop.library:
             open_work.begin(ctx, turn_id, ctx.domain)
         if known:
-            _, raw, _ = live_turns.reopen(store, turn_id, cancel_event=ctx.cancel)
+            live_turns.reopen(store, turn_id, cancel_event=ctx.cancel)
         else:
-            cli, _ = agent_cli.resolve_cli(store, chosen)
+            by = ai.who(ctx).need("agent")
             live_turns.create(
-                state.get("prompt") or tr("处理已附加的文件"), store=store, scope=ctx.domain, cli=cli,
-                label=agent_cli.active_cli_label(store, cli), meta={**context, "runId": ctx.root_run_id, "skills": list(ctx.skills()[0])},
-                retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": cli}, allocate_work_dir=True,
+                state.get("prompt") or tr("处理已附加的文件"), store=store, scope=ctx.domain, cli=by.id, label=by.label,
+                meta={**context, "runId": ctx.root_run_id, "skills": list(ctx.skills()[0])},
+                retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": by.id}, allocate_work_dir=True,
                 turn_id=turn_id, cancel_event=ctx.cancel)
-            raw = {"cli": cli}
         work_dir = agent_files.turn_folder(store, turn_id) / "work"
         work_dir.mkdir(parents=True, exist_ok=True)
-        session = {
-            "prompt": state.get("prompt") or "", "turn_id": turn_id, "attachments": state.get("attachments") or [],
-            "cancel_event": ctx.cancel, "work_dir": work_dir, "cli": chosen or raw["cli"],
-            "guidance": agent_skills.workflow_guidance(store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id),
-            "corrections": state.get("corrections") or "", "is_retry": bool(known),
-            "on_event": _sink(ctx),
-        }
-
-        if known and (done := _so_far(store, turn_id)):
-            session["guidance"] += "\n- This session already made or changed the following (kind: id). Go on from there, do not make it again: " + (
-                ", ".join(done))
 
         def work() -> dict[str, Any]:
-            if ctx.domain == "model_3d":
-                done = agent_model_jobs.model_turn(
-                    store, asset_id=target, parts=state.get("parts") or (), snips=state.get("snips") or (),
-                    reference_path=state.get("referencePath"), job_id=state.get("jobId"), budget=state.get("budget"),
-                    **session)
-            else:
-                done = agent_cli.workshop_turn(store, scope=ctx.domain, context=context, **session)
+            instruction = workshop_instructions.text(
+                ctx, state, context, work_dir, again=bool(known), so_far=_so_far(store, turn_id) if known else [])
+            said = ai.run_agent(ctx, instruction, scope=ctx.domain, native_skills=False, folder=work_dir, turn=turn_id)
             made = shop.made(store, turn_id)
-            changed = bool(made or done["media"] or turn_work.of(store, turn_id, "workspace"))
-            return {**done, "made": made, "changed": changed, "assetId": made[0] if made and shop.library else None,
-                    "createdNewAsset": bool(made)}
+            changed = bool(made or shop.media and said.media or turn_work.of(store, turn_id, "workspace"))
+            return {"cli": said.by.id, "label": said.by.label, "toolLogs": said.tools, "media": said.media,
+                    "reply": said.text or tr("已通过 {label} 执行完毕，请在工作区查看效果。", label=said.by.label),
+                    "made": made, "changed": changed, "assetId": made[0] if made and shop.library else None, "createdNewAsset": bool(made)}
 
         try:
             result = live_turns.carry_out(turn_id, ctx.cancel, work)

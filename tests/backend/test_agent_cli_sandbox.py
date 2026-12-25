@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, agent_files, agent_model_jobs, live_turns, run_program
+from core_daemon import agent_files, agent_model_jobs, ai, live_turns, run_program
 from core_daemon.ai import agent, commands, programs
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
@@ -92,8 +92,8 @@ def test_restricted_cli_has_no_bypass_flag(tmp_path: Path, cli: str, run: str) -
 def test_every_job_gets_the_tools_and_the_untrusted_content_notice_before_the_task(tmp_path: Path, cli: str) -> None:
     made = commands.build(Store(tmp_path / "library"), cli, f"/bin/{cli}", "build the castle", tmp_path, tools=(MCP_URL, "tok"))
     prompt, = [said for said in (*made.argv, (made.stdin or b"").decode()) if "build the castle" in said]
-    assert prompt.count(agent_cli.UNTRUSTED_CONTENT_NOTICE) == 1
-    assert prompt.index(agent_cli.UNTRUSTED_CONTENT_NOTICE) < prompt.index("build the castle")
+    assert prompt.count(commands.UNTRUSTED_CONTENT_NOTICE) == 1
+    assert prompt.index(commands.UNTRUSTED_CONTENT_NOTICE) < prompt.index("build the castle")
     assert made.env["ASSETSTUDIO_MCP_URL"] == MCP_URL
     assert made.secret is None if cli == "codex" else made.secret.is_file()  # codex takes the server on its command line
 
@@ -350,23 +350,23 @@ def test_every_cli_says_whether_it_can_be_restricted(store: Store) -> None:
 @pytest.mark.parametrize("cli, label", [("cursor", "Cursor"), ("opencode", "OpenCode"), ("qwen", "Qwen")])
 def test_unrestricted_cli_needs_an_explicit_opt_in(store: Store, cli: str, label: str) -> None:
     for restricted in RESTRICTED:
-        assert agent_cli.resolve_cli(store, restricted)[0] == restricted
+        assert programs.resolve_cli(store, restricted)[0] == restricted
     with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, cli)
+        programs.resolve_cli(store, cli)
     assert err.value.status == 422 and err.value.code == "AGENT_CLI_UNRESTRICTED"
     assert label in str(err.value) and "AI" in str(err.value)
     with pytest.raises(Problem) as err:  # a single-turn text run goes through the same gate
-        agent_cli.invoke_json("{}", store=store, cli=cli)
-    assert (err.value.status, err.value.code) == (503, "AGENT_CLI_UNRESTRICTED")
+        ai.ask(ai.Outside(store, program=cli), "{}", dict)
+    assert (err.value.status, err.value.code) == (422, "AGENT_CLI_UNRESTRICTED")
 
-    saved = agent_cli.save_cli_settings(store, allow_unrestricted={cli: True})
+    saved = programs.save_cli_settings(store, allow_unrestricted={cli: True})
     assert saved["allowUnrestricted"] == {cli: True}  # the switch is per CLI
-    assert agent_cli.resolve_cli(store, cli)[0] == cli
+    assert programs.resolve_cli(store, cli)[0] == cli
     assert agent_model_jobs.capabilities(store)["clis"][cli]["unrestrictedAllowed"] is True
 
-    agent_cli.save_cli_settings(store, allow_unrestricted={cli: False})
+    programs.save_cli_settings(store, allow_unrestricted={cli: False})
     with pytest.raises(Problem):
-        agent_cli.resolve_cli(store, cli)
+        programs.resolve_cli(store, cli)
 
 
 def test_settings_reject_unknown_names_and_values(store: Store) -> None:
@@ -375,36 +375,36 @@ def test_settings_reject_unknown_names_and_values(store: Store) -> None:
         {"preferred_cli": "agy"}, {"preferred_cli": "custom"}, {"custom_cli_args": '--prompt "unclosed'},
     ):
         with pytest.raises(Problem) as err:
-            agent_cli.save_cli_settings(store, **bad)
+            programs.save_cli_settings(store, **bad)
         assert err.value.status == 422, bad
     settings = programs.get_cli_settings(store)
     assert settings["allowUnrestricted"] == {} and settings["preferredCli"] == "auto"
     with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, "agy")
+        programs.resolve_cli(store, "agy")
     assert err.value.status == 422 and err.value.code == "INVALID_AGENT_CLI"
 
 
 def test_custom_cli_runs_the_saved_command_once_allowed(store: Store, tmp_path: Path) -> None:
-    agent_cli.save_cli_settings(
+    programs.save_cli_settings(
         store, preferred_cli="custom", custom_cli_name="My Custom Agent", custom_cli_command=sys.executable,
         custom_cli_args='-c "import sys; print(sys.argv)" --cfg {mcp_config} --url {mcp_url} --prompt {prompt}')
     with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, None)
+        programs.resolve_cli(store, None)
     assert err.value.code == "AGENT_CLI_UNRESTRICTED"
-    agent_cli.save_cli_settings(store, allow_unrestricted={"custom": True})
-    assert agent_cli.resolve_cli(store, None)[0] == "custom"
-    caps = agent_cli.list_cli_capabilities(store)
+    programs.save_cli_settings(store, allow_unrestricted={"custom": True})
+    assert programs.resolve_cli(store, None)[0] == "custom"
+    caps = programs.list_cli_capabilities(store)
     assert (caps["activeCli"], caps["activeCliLabel"]) == ("custom", "My Custom Agent") and caps["clis"]["custom"]["installed"]
 
     cmd, env, cfg = command("custom", tmp_path / "job", "build lantern", store=store)
     assert cfg.is_file() and str(cfg) in cmd and MCP_URL in cmd and cmd[-1].endswith("build lantern")
     assert env["ASSETSTUDIO_MCP_TOKEN"] == "tok"
     prompt = Path(env["ASSETSTUDIO_PROMPT_FILE"]).read_text(encoding="utf-8")
-    assert prompt == f"{agent_cli.UNTRUSTED_CONTENT_NOTICE}\n\nbuild lantern"
+    assert prompt == f"{commands.UNTRUSTED_CONTENT_NOTICE}\n\nbuild lantern"
 
 
 def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(store: Store, monkeypatch) -> None:
-    agent_cli.save_cli_settings(store, preferred_cli="codex")
+    programs.save_cli_settings(store, preferred_cli="codex")
     installed = {"codex", "claude"}
     probes = []
 
@@ -413,38 +413,38 @@ def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(s
         return f"/bin/{name}" if name in installed else None
 
     monkeypatch.setattr(programs, "_which_cli", locate)
-    assert agent_cli.resolve_cli(store) == ("codex", "/bin/codex")
+    assert programs.resolve_cli(store) == ("codex", "/bin/codex")
     assert probes == ["codex"]
     probes.clear()
-    assert agent_cli.resolve_cli(store, "claude")[0] == "claude"
+    assert programs.resolve_cli(store, "claude")[0] == "claude"
     assert probes == ["claude"]
     installed.remove("codex")
     for asked in (None, "auto", "codex"):  # the person chose it, so nobody takes its place
         with pytest.raises(Problem, match="Codex CLI") as err:
-            agent_cli.resolve_cli(store, asked)
+            programs.resolve_cli(store, asked)
         assert err.value.code == "NO_AGENT_CLI"
-    agent_cli.save_cli_settings(store, preferred_cli="auto")
-    assert agent_cli.resolve_cli(store)[0] == "claude"
+    programs.save_cli_settings(store, preferred_cli="auto")
+    assert programs.resolve_cli(store)[0] == "claude"
 
 
 def test_automatic_choice_skips_a_cli_that_may_not_run(tmp_path: Path, monkeypatch) -> None:
     installed = {"agy", "cursor-agent", "qwen", "copilot"}
     monkeypatch.setattr(programs, "_which_cli", lambda name: f"/bin/{name}" if name in installed else None)
     store = Store(tmp_path / "data")
-    caps = agent_cli.list_cli_capabilities(store)
+    caps = programs.list_cli_capabilities(store)
     assert (caps["activeCli"], caps["activeCliLabel"]) == ("antigravity", "Antigravity CLI")
-    assert agent_cli.resolve_cli(store, None) == ("antigravity", "/bin/agy")
+    assert programs.resolve_cli(store, None) == ("antigravity", "/bin/agy")
 
     installed.discard("agy")
     # cursor and qwen come first in the order but are not switched on: copilot is the one that runs.
-    assert agent_cli.list_cli_capabilities(store)["activeCli"] == "copilot"
-    assert agent_cli.resolve_cli(store, None)[0] == "copilot"
+    assert programs.list_cli_capabilities(store)["activeCli"] == "copilot"
+    assert programs.resolve_cli(store, None)[0] == "copilot"
 
     installed.discard("copilot")
     # Nothing may run: the first installed one is named, so starting a job explains the opt-in.
-    assert agent_cli.list_cli_capabilities(store)["activeCli"] == "cursor"
+    assert programs.list_cli_capabilities(store)["activeCli"] == "cursor"
     with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, None)
+        programs.resolve_cli(store, None)
     assert err.value.code == "AGENT_CLI_UNRESTRICTED"
 
 
@@ -505,10 +505,10 @@ def test_codex_workshop_turn_preserves_multiline_mcp_input(store: Store, tmp_pat
 
     monkeypatch.setattr(run_program, "run", capture)
     with changed(tmp_path, wait__agent=15):
-        agent_cli.run_mcp_turn(store, task, scope="motion", cli="codex", turn_id=turn, work_dir_override=tmp_path / "job")
+        ai.run_agent(ai.Outside(store, program="codex"), task, scope="motion", native_skills=False, folder=tmp_path / "job", turn=turn)
     (cmd, opts), = calls
     prompt = opts["stdin_bytes"].decode("utf-8")
-    assert prompt.startswith(agent_cli.UNTRUSTED_CONTENT_NOTICE)
+    assert prompt.startswith(commands.UNTRUSTED_CONTENT_NOTICE)
     assert "studio_media" in prompt and prompt.endswith(task)
     assert cmd[-1] == "-" and not any("仅生成" in arg or "\n" in arg for arg in cmd)
     assert "mcp_servers.assetstudio.tool_timeout_sec=900" in _values(cmd, "-c")
@@ -520,20 +520,20 @@ def test_codex_workshop_turn_preserves_multiline_mcp_input(store: Store, tmp_pat
 
 def test_a_model_website_is_only_given_to_a_program_that_can_be_held_to_it(store: Store) -> None:
     for name in ON_WEBSITES:
-        assert agent_cli.website_cli(store, name)[0] == name
+        assert programs.website_cli(store, name)[0] == name
     # Switching on unrestricted runs does not help, so that is not what the person is told.
     for allowed in (False, True):
-        agent_cli.save_cli_settings(store, allow_unrestricted={"cursor": allowed})
+        programs.save_cli_settings(store, allow_unrestricted={"cursor": allowed})
         with pytest.raises(Problem) as err:
-            agent_cli.website_cli(store, "cursor")
+            programs.website_cli(store, "cursor")
         assert err.value.code == "AGENT_CLI_NOT_FOR_WEBSITES"
         assert all(name in str(err.value) for name in ("Cursor", "Claude Code", "Codex CLI", "Antigravity CLI"))
     # The person's own choice is refused as well, although another program would do.
-    agent_cli.save_cli_settings(store, preferred_cli="gemini")
+    programs.save_cli_settings(store, preferred_cli="gemini")
     with pytest.raises(Problem, match="Gemini CLI"):
-        agent_cli.website_cli(store)
+        programs.website_cli(store)
     with pytest.raises(Problem) as err:
-        agent_cli.website_cli(store, "no_such_program")
+        programs.website_cli(store, "no_such_program")
     assert err.value.code == "INVALID_AGENT_CLI"
 
 
