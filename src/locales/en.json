@@ -5353,5 +5353,12 @@
   "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Choose the step to start from. The other parts are kept, and later steps that use this one run again.",
   "逐个重做": "Redo one by one",
   "重做「{name}」": "Redo “{name}”",
-  "重试「{name}」": "Retry “{name}”"
+  "重试「{name}」": "Retry “{name}”",
+  "运行限制": "Limits",
+  "全部是默认值": "All at default",
+  "恢复默认（{value}）": "Restore default ({value})",
+  "改过 {n} 项": {
+    "one": "{n} changed",
+    "other": "{n} changed"
+  }
 }

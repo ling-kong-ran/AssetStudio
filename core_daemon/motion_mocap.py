@@ -25,6 +25,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from . import run_program
+from .const import const
 from .i18n import tr
 from .workflow import procs
 
@@ -517,7 +518,7 @@ class GVHMRBackend:
             raise NotSetUp(reason, backend=self.id)
 
         seconds = math.ceil(_video_seconds(video_path))
-        timeout_s = float(os.environ.get("ASSET_STUDIO_GVHMR_TIMEOUT") or max(300, 10 * seconds))
+        timeout_s = max(const("wait.mocap"), 10 * seconds)
         with tempfile.TemporaryDirectory(prefix="as_gvhmr_") as tmp_str:
             tmp = Path(tmp_str)
             out_path = tmp / "gvhmr_output.npz"

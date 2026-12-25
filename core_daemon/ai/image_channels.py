@@ -19,11 +19,11 @@ import httpx
 from PIL import Image
 
 from . import net
+from ..const import const
 from ..i18n import tr
 from ..store import Problem
 
 T = TypeVar("T")
-SECONDS = 300.0  # for one picture. OpenAI names up to two minutes for a complex one
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ def request(
     size: str,
     references: Sequence[bytes] = (),
     clear: bool = False,
-    seconds: float = SECONDS,
+    seconds: float | None = None,
 ) -> Drawn:
     """One picture, asked for once and at `size`. `references` are PNG files. `clear`: nothing around what it shows. The tool of an MCP
     server has no field for that, there the prompt has to say it.
@@ -57,7 +57,7 @@ def request(
         raise Problem(422, tr("生图渠道缺少接口地址或 API Key"))
     if not model and protocol != "mcp_image":  # there it is the name of the tool, and the error lists those of the server
         raise Problem(422, tr("这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。"))
-    return draw(ctx, address, key, model, prompt, size, references, clear, seconds)
+    return draw(ctx, address, key, model, prompt, size, references, clear, const("wait.picture") if seconds is None else seconds)
 
 
 def can_be_clear(protocol: str) -> bool:
@@ -147,7 +147,7 @@ def tool_names(address: str, key: str) -> list[str]:
     async def names(session: Any) -> list[str]:
         return [tool.name for tool in (await session.list_tools()).tools]
 
-    return _with_server(None, address, key, names, SECONDS)
+    return _with_server(None, address, key, names, const("wait.picture"))
 
 
 def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, references: Sequence[bytes], clear: bool, seconds: float) -> Drawn:

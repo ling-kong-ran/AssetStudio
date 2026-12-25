@@ -15,13 +15,12 @@ from PIL import Image, ImageDraw
 from . import agent_skills, input_checks
 from .ai import Unreadable, ask_once, here, who
 from .formats import SpecError
+from .const import const
 from .i18n import tr
 from .store import Problem
 
 RULES = "Answer with one JSON object and nothing else. Use no tools, files or commands."
 KEEP = {"keep": True}  # the answer when nothing has to be changed after a look
-CORRECTIONS = 2  # how often a design that breaks the format goes back to the model
-TIMEOUT = 420
 TOKENS = 24000
 _ANSWER = "model-answer"  # what the envelope of a kept answer belongs to
 SHEET = 2048  # longest side of the sheet a model looks at
@@ -158,7 +157,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
 
     ctx = gates.current()
     send = invoke or (lambda question: ask_once(
-        here(store), question, files={"study.png": study} if study else {}, seconds=TIMEOUT, room=TOKENS))
+        here(store), question, files={"study.png": study} if study else {}, seconds=const("wait.answer"), room=TOKENS))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 
@@ -169,8 +168,8 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
             return ctx.kept(f"{asked}:{attempt}", lambda: send(question))
         return scenes.open_design(ctx.kept(f"{asked}:{attempt}", lambda: scenes.seal_design(send(question), origin, _ANSWER)), origin, _ANSWER)
 
-    question, wrong = text, []
-    for attempt in range(1 + CORRECTIONS):
+    question, wrong, corrections = text, [], const("again.answer")
+    for attempt in range(1 + corrections):
         if on_call:
             on_call(attempt)
         raw = answered(attempt)
@@ -183,7 +182,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
     if ctx:
         pictures.refuse(ctx, asked)
     raise input_checks.InputError(
-        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS,
+        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=corrections,
            first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))
 

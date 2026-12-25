@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import ai, input_checks, scenes, scene_runtime
+from .const import const
 from .engine_place import write_file
 from .formats import group
 from .i18n import tr
@@ -332,7 +333,7 @@ def plan_scene_edit(store: Store, instruction: str, scene_summary: dict[str, Any
         + "Return strict JSON only."
     )
     try:
-        return ai.ask(ai.here(store), prompt_text, _planned_patches, seconds=120).value
+        return ai.ask(ai.here(store), prompt_text, _planned_patches, seconds=const("wait.answer")).value
     except Problem as exc:
         if exc.code != "ANSWER_REFUSED":
             raise

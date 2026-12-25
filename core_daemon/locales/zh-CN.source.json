@@ -3821,9 +3821,10 @@
       "core_daemon/package_script.py"
     ]
   },
-  "{what}超时，请降低复杂度后重试": {
-    "text": "{what}超时，请降低复杂度后重试",
+  "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试": {
+    "text": "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试",
     "params": [
+      "minutes",
       "what"
     ],
     "files": [
@@ -11142,6 +11143,16 @@
       "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
+  "改过的限制读不出来（{path}：{reason}），现在按默认值执行。改任意一项会重新建立这个文件，原文件留在旁边。": {
+    "text": "改过的限制读不出来（{path}：{reason}），现在按默认值执行。改任意一项会重新建立这个文件，原文件留在旁边。",
+    "params": [
+      "path",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/const_api.py"
+    ]
+  },
   "放弃": {
     "text": "放弃",
     "files": [
@@ -14518,6 +14529,15 @@
     "text": "没有达到质量门槛，详情见没把握清单",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "没有这一项限制：{name}": {
+    "text": "没有这一项限制：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/const_api.py"
     ]
   },
   "没有这个工作流：{workflow}": {
@@ -18054,6 +18074,28 @@
       "core_daemon/sound_design/engines.py"
     ]
   },
+  "要填 {least} 到 {most} 之间的数": {
+    "text": "要填 {least} 到 {most} 之间的数",
+    "params": [
+      "least",
+      "most"
+    ],
+    "files": [
+      "core_daemon/const_api.py"
+    ]
+  },
+  "要填大于 0 的数": {
+    "text": "要填大于 0 的数",
+    "files": [
+      "core_daemon/const_api.py"
+    ]
+  },
+  "要填大于 0 的整数": {
+    "text": "要填大于 0 的整数",
+    "files": [
+      "core_daemon/const_api.py"
+    ]
+  },
   "要有 asset；还没有图片时用 shows 写明画面内容": {
     "text": "要有 asset；还没有图片时用 shows 写明画面内容",
     "files": [
@@ -19702,6 +19744,12 @@
     "plural": true,
     "files": [
       "core_daemon/ai/chat.py"
+    ]
+  },
+  "这一项由文件格式或显卡决定，不能改": {
+    "text": "这一项由文件格式或显卡决定，不能改",
+    "files": [
+      "core_daemon/const_api.py"
     ]
   },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {

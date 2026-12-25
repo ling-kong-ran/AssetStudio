@@ -13,12 +13,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import ai
+from .const import const
 from .i18n import tr
 from .store import Problem
 
 MIN_SHORT_SIDE = 1024
 WARN_SHORT_SIDE = 512
-VISION_TIMEOUT = 120  # the models think before they answer
 
 # Rules as data: id, how it is checked, English prompt clause & agent summary.
 # User-facing titles and reasons are localized dynamically via rules() so X-Studio-Locale applies per request.
@@ -759,7 +759,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
     code = f"{secrets.randbelow(10**6):06d}"
     try:
         png = _vision_sheet(pil_image, code)
-        parsed = ai.ask(ctx, _VISION_PROMPT, lambda reply: _seen(reply, code), files={"concept.png": png}, review=True, seconds=VISION_TIMEOUT).value
+        parsed = ai.ask(ctx, _VISION_PROMPT, lambda reply: _seen(reply, code), files={"concept.png": png}, review=True, seconds=const("wait.answer")).value
     except Exception as exc:
         return [], {
             "used": False,

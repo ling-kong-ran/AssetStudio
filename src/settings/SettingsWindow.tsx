@@ -4,6 +4,7 @@ import {
   BookOpen,
   Coins,
   FolderKanban,
+  Gauge,
   HardDrive,
   History,
   KeyRound,
@@ -27,6 +28,7 @@ import AppearancePane from "./AppearancePane";
 import type { CommercialStatus, DropKind } from "./commercialTypes";
 import DropsPane from "./DropsPane";
 import EnvironmentPane from "./EnvironmentPane";
+import LimitsPane from "./LimitsPane";
 import McpPane from "./McpPane";
 import PlansPane from "./PlansPane";
 import ProjectsPane from "./ProjectsPane";
@@ -47,6 +49,7 @@ export type SettingsPaneId =
   | "agent_history"
   | "env"
   | "storage"
+  | "limits"
   | "updates"
   | "appearance";
 
@@ -62,6 +65,7 @@ const VALID_PANES = new Set<SettingsPaneId>([
   "agent_history",
   "env",
   "storage",
+  "limits",
   "updates",
   "appearance",
 ]);
@@ -392,6 +396,11 @@ export default function SettingsWindow({
           icon: <HardDrive className="i sm" />,
         },
         {
+          id: "limits",
+          label: t("运行限制"),
+          icon: <Gauge className="i sm" />,
+        },
+        {
           id: "updates",
           label: t("更新"),
           icon: <RefreshCw className="i sm" />,
@@ -554,6 +563,7 @@ export default function SettingsWindow({
               />
             )}
             {pane === "storage" && <StoragePane onBlockingChange={setCloseBlocked} />}
+            {pane === "limits" && <LimitsPane />}
             {pane === "updates" && (
               <UpdatesPane updateState={updateState} onUpdateState={setUpdateState} />
             )}

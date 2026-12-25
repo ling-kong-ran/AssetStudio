@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from test_engine_lods import _box
 
-from core_daemon import model_critic
+from core_daemon import const, model_critic
 from core_daemon.store import Problem
 from dialogue_channel import answers
 from other_programs import installed
@@ -30,7 +30,7 @@ def test_a_passing_review(model, monkeypatch):
     assert got["defects"] == ["handle is a flat slab, should be a round tube"]
     # The fixed sheet goes to the model with the validated prompt and a timeout that keeps a preview responsive.
     (seen,) = asked
-    assert seen.seconds == model_critic.TIMEOUT and seen.text.endswith(model_critic.PROMPT)
+    assert seen.seconds == const.const("wait.answer") and seen.text.endswith(model_critic.PROMPT)
     with Image.open(io.BytesIO(seen.files["sheet.png"])) as sheet:
         assert sheet.format == "PNG" and sheet.size == (1600, 584)
     # A low shape score fails whatever the other scores are.

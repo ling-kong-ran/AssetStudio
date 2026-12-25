@@ -4,10 +4,11 @@ from io import BytesIO
 
 from PIL import Image
 
+from .const import const
 from .i18n import tr
 
 # Direct3D, Vulkan and WebGL hold no larger texture on a desktop graphics card, so no engine and no viewer can show one.
-MAX_TEXTURE_SIDE = 16384
+MAX_TEXTURE_SIDE = const("format.texture_side")
 # Pillow takes twice this many pixels for a decompression bomb and refuses the picture before it decodes anything.
 Image.MAX_IMAGE_PIXELS = MAX_TEXTURE_SIDE ** 2 // 2
 

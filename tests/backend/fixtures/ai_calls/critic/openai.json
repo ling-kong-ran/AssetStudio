@@ -35,7 +35,7 @@
   ]
  },
  "limit": {
-  "connect": 180,
-  "read": 180
+  "connect": 420,
+  "read": 420
  }
 }
