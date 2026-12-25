@@ -367,6 +367,7 @@ MISWRITTEN = [
     ("input/a b", {**TEXT, "label": LABEL}, "input.a b", "a field is named with"),
     ("input/more", "string", "input.more", "a type with a label"),
     ("input/expectedCredits", {"type": "integer", "label": LABEL}, "input.expectedCredits", "taken by the app"),
+    ("input/input", {**TEXT, "label": LABEL}, "input.input", "taken by the app"),
     ("input/more", {"type": "string", "enum": F("plan.answer.title"), "label": LABEL}, "input.more", "write them down"),
     ("input/binding/names", {"folded": LABEL}, "input.binding.names", "exactly the choices of \"enum\": folded, ring"),
     ("input/entries/label/en", "", "input.entries.label.en", "a text of 1 to"),

@@ -32,7 +32,7 @@ from langgraph.types import Command
 from .. import agent_cli, projects
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
-from . import files, gates, packs, procs, registry
+from . import files, gates, procs, registry
 from . import policy as policy_rules
 from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
 from .records import RETURNING
@@ -344,7 +344,7 @@ class WorkflowRuntime:
         self._steps: dict[str, set[threading.Event]] = {}
         self._roots: dict[str, str] = {}
         self._flows: dict[str, tuple[tuple[Any, ...], tuple[list[Any], dict[str, int], set[str]]]] = {}
-        self._graphs: dict[tuple[str, str], tuple[WorkflowDefinition, Any]] = {}
+        self._graphs: dict[tuple[str, str | None, str], tuple[WorkflowDefinition, Any]] = {}
         self._listeners: set[tuple[str, asyncio.AbstractEventLoop, asyncio.Queue]] = set()
         self._queue = _TakeTurns()
         self._closing = False
@@ -470,26 +470,24 @@ class WorkflowRuntime:
 
     def _graph(self, run: dict[str, Any]):
         defn = registry.of_run(run)
-        workflow, name = run["workflow_id"], run["graph"]
-        cached = self._graphs.get((workflow, name))
+        name = run["graph"]
+        # Runs of several versions of one package can be at work beside each other.
+        key = (run["workflow_id"], run["package"] and run["package"]["versionId"], name)
+        cached = self._graphs.get(key)
         if cached is None or cached[0] is not defn:
             spec = defn.graphs[name]
             cached = (defn, gates.build(spec, defn).compile(checkpointer=self.saver))
-            self._graphs[(workflow, name)] = cached
+            self._graphs[key] = cached
         return cached[1]
 
     @staticmethod
     def _fits(run: dict[str, Any]) -> bool:
         """Whether this app still has the workflow, at the version the run was made with."""
-        if packs.is_pack(run["workflow_id"]):
-            return packs.may_continue(run["workflow_id"], run["workflow_version"])
-        defn = registry.find(run["workflow_id"])
-        return defn is not None and defn.version == run["workflow_version"]
-
-    def _need_fit(self, run: dict[str, Any]) -> None:
-        defn = registry.of_run(run, live=True)
-        if defn.version != run["workflow_version"]:
-            raise Problem(409, tr("这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次"), code="WORKFLOW_VERSION_CHANGED")
+        try:
+            registry.need_fit(run)
+        except Problem:
+            return False
+        return True
 
     def _config(self, run_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
@@ -829,7 +827,7 @@ class WorkflowRuntime:
             title=spec.get("title") or spec["key"], status="queued", parent_run_id=parent["run_id"], root_run_id=root,
             parent_interrupt_id=interrupt_id, child_key=spec["key"],
             component_id=(spec.get("input") or {}).get("componentId") or spec["key"],
-            policy=_json_field(parent, "policy", None), input=spec.get("input") or {}, locale=parent.get("locale"),
+            policy=_json_field(parent, "policy", None), input=spec.get("input") or {}, package=parent["package"], locale=parent.get("locale"),
             created_at=time.time(), updated_at=time.time(),
         )
         self._roots[run_id] = root
@@ -897,9 +895,10 @@ class WorkflowRuntime:
         return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
 
     @_tree_control
-    def start_again(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
+    def start_again(self, run_id: str, cli: str | None = None, input: dict[str, Any] | None = None) -> dict[str, Any]:
         """A new run of what this one was started with. The input is checked again as a new one is: files, the item to
-        change and the project may be gone by now. `cli`: see `recover`."""
+        change and the project may be gone by now. `cli`: see `recover`. `input`: what is handed in anew, over what the run was
+        started with."""
         run = self._need(run_id)
         if run["parent_run_id"]:
             raise Problem(409, tr("只能重新开始整个运行"), code="WORKFLOW_RUN_BUSY")
@@ -907,18 +906,19 @@ class WorkflowRuntime:
         if not defn.takes_input_of(run["workflow_version"]):
             raise Problem(409, tr("这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次"),
                           code="WORKFLOW_VERSION_CHANGED")
-        given = _handed_over(given, cli)
+        given = {**_handed_over(given, cli), **(input or {})}
         prepared = defn.prepare(self.store, given) if defn.prepare else given
         return self._begin(defn, prepared, policy_rules.clean_policy(_json_field(run, "policy", {}), defn),
                            run["title"], projects.resolve_write_project(self.store, run["project_id"]), run.get("locale"))
 
     def _begin(self, defn: Any, prepared: dict[str, Any], chosen: dict[str, Any], title: str, project_id: str | None, locale: str | None) -> dict[str, Any]:
-        run_id = f"{defn.domain}-{int(time.time())}-{os.urandom(3).hex()}"
+        # No other run may ever get this number, on no other computer either: a run is paid for by it.
+        run_id = f"{defn.domain}-{int(time.time())}-{os.urandom(10).hex()}"
         now = time.time()
         self.records.create_run(
             run_id=run_id, project_id=project_id, workflow_id=defn.id,
             workflow_version=defn.version, domain=defn.domain, graph=defn.main,
-            title=title, status="queued", root_run_id=run_id, policy=chosen, input=prepared,
+            title=title, status="queued", root_run_id=run_id, policy=chosen, input=prepared, package=defn.package,
             locale=locale, created_at=now, updated_at=now,
         )
         self._roots[run_id] = run_id
@@ -929,7 +929,7 @@ class WorkflowRuntime:
     @_tree_control
     def resume(self, run_id: str, decision: dict[str, Any], channel: str) -> dict[str, Any]:
         run = self._need(run_id)
-        self._need_fit(run)
+        registry.need_fit(run)
         interrupt_id = decision.get("interruptId")
         if not interrupt_id:
             pending = [r for r in self.records.pending_interrupts(self._root(run_id)) if r["run_id"] == run_id]
@@ -963,7 +963,7 @@ class WorkflowRuntime:
 
     def set_policy(self, run_id: str, policy: dict[str, Any]) -> dict[str, Any]:
         run = self._need(run_id)
-        self._need_fit(run)
+        registry.need_fit(run)
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)
         cleaned = policy_rules.clean_policy(policy, defn)
@@ -1033,7 +1033,7 @@ class WorkflowRuntime:
         """Goes on with a run that stopped. `cli` is the agent program selected now: a run that was started with another one
         goes on with this one, so that a person can change it when the first could not do the work."""
         run = self._need(run_id)
-        self._need_fit(run)
+        registry.need_fit(run)
         root = self._need(self._root(run_id))
         moves = self._parents_wait_again(run) if run["status"] in RECOVERABLE or self._stale(run) else []
         given = _json_field(root, "input", {})
@@ -1090,7 +1090,7 @@ class WorkflowRuntime:
         """Go back to a step and go on from there. `said`: see `ReopenFn`. Of a part, the runs above wait for its new result; the
         other parts keep theirs."""
         run = self._need(run_id)
-        self._need_fit(run)
+        registry.need_fit(run)
         if self._at_work(run):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
         lineage = self._lineage(self._graph(run), self._config(run_id))
@@ -1311,11 +1311,7 @@ class WorkflowRuntime:
             if not self._fits(fresh):
                 # Its steps are gone or changed. It stays in the list, where a person sees it cannot be continued.
                 continue
-            if not packs.is_pack(fresh["workflow_id"]):
-                self._continue_tree(fresh)
-            elif fresh["status"] in NON_TERMINAL:
-                # Opening a paid workflow asks the cloud, which must not hold up the start of the app.
-                self._submit(lambda run_id=run["run_id"]: self._continue_paid(run_id), run["run_id"])
+            self._continue_tree(fresh)
 
     def _continue_tree(self, run: dict[str, Any]) -> None:
         """Take up a run after a restart."""
@@ -1332,17 +1328,6 @@ class WorkflowRuntime:
         else:
             # Only what the shutdown cut off; a run the person stopped or one that failed waits for 「恢复」.
             self._recover_tree(run, ("interrupted",))
-
-    def _continue_paid(self, run_id: str) -> None:
-        run = self._need(run_id)
-        with use_locale(run.get("locale")):
-            try:
-                self._need_fit(run)
-            except Problem as exc:
-                # It stays interrupted, or waiting for the person; continuing by hand says the same.
-                self._emit(run_id, "log", {"text": str(exc), "level": "notice"})
-                return
-            self._continue_tree(self._need(run_id))
 
     def _recheck_waiting(self, run: dict[str, Any]) -> None:
         """A crash between the checkpoint and the interrupt record leaves a run waiting for nothing."""
@@ -1384,7 +1369,6 @@ class WorkflowRuntime:
     # ----------------------------------------------------------- read models
 
     def summary(self, run: dict[str, Any], *, tree: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        # A list must not fail over one run whose workflow this app does not have, nor open a paid one.
         defn = registry.known(run)
         fits = self._fits(run)
         root = run["root_run_id"] or run["run_id"]
@@ -1395,14 +1379,13 @@ class WorkflowRuntime:
         digest = (run.get("output") or {}).get("digest") if run["status"] == "completed" else None
         return {
             "id": run["run_id"], "workflow": run["workflow_id"], "workflowVersion": run["workflow_version"],
-            "workflowLabel": defn.label if defn else packs.name_of(run["workflow_id"]), "fits": fits,
+            "workflowLabel": defn.label if defn else None, "fits": fits,
             "domain": run["domain"], "title": run["title"], "status": status,
             "currentNode": run.get("current_node"), "currentLabel": node.label if node else None,
             "assetId": run.get("final_asset_id"), "error": run.get("error"), "createdAt": run["created_at"],
             "updatedAt": run["updated_at"], "mode": self._policy_of(root)["mode"],
             "recoverable": fits and status in RECOVERABLE,
-            # Of a paid one that is not open, opening it says whether it can.
-            "restartable": defn.takes_input_of(run["workflow_version"]) if defn else packs.name_of(run["workflow_id"]) is not None,
+            "restartable": defn is not None and defn.takes_input_of(run["workflow_version"]),
             "pending": len(self.records.pending_interrupts(root)),
             "passed": digest.get("passed") if digest else None,
         }

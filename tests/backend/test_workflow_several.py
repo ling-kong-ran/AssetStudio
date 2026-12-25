@@ -14,7 +14,7 @@ from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401
 from core_daemon.api import create_app
 from core_daemon.i18n import _catalog, use_locale
 from core_daemon.store import Problem, Store
-from core_daemon.workflow import api as workflow_api, policy, registry
+from core_daemon.workflow import api as workflow_api, gates, policy, registry
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import WorkflowRuntime
 
@@ -52,6 +52,24 @@ def test_ids_are_checked_and_a_workshop_has_one_default_per_way_of_starting(rt, 
     with pytest.raises(Problem) as exc:
         rt.start("demo", {})
     assert exc.value.code == "WORKFLOW_UNKNOWN" and SECOND in exc.value.extra["allowed"]
+
+
+@pytest.mark.parametrize("workflow", ["model_3d.standard", "motion.standard", "scene.standard", "sfx.make", "vfx.standard"])
+def test_every_built_in_workflow_fits_together(workflow):
+    """Its steps say truthfully what they read and write, lead somewhere, and stop where there is something to confirm."""
+    registry.load_builtin()
+    base = registry.get(workflow)
+    steps = [spec for graph in base.graphs.values() for spec in graph.nodes]
+    assert base.key_stops <= base.every_stops <= {s.id for s in steps if s.review and not s.hidden}
+    assert len({s.id for s in steps}) == len(steps) and {s.stage for s in steps} <= {stage.id for stage in base.stages}
+    assert all(s.label and s.saves and s.redo for s in steps if not s.hidden)
+    for graph in base.graphs.values():
+        gates.build(graph, base).compile()
+        ids, keys = {s.id for s in graph.nodes}, set(graph.state.__annotations__)
+        for spec in graph.nodes:
+            assert set(spec.reads) | set(spec.writes) <= keys, spec.id
+            assert {*spec.routes, spec.next} <= {*ids, "__end__", None}, spec.id
+            assert spec.routes or not spec.route, spec.id
 
 
 def test_a_built_in_workflow_says_what_it_is_in_the_language_of_the_request():

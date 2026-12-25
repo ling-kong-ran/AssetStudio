@@ -26,7 +26,7 @@ from langgraph.graph import END
 from ... import agent_files, references
 from ...i18n import current_locale, tr
 from ...store import Problem
-from .. import gates, procs
+from .. import gates, inputs, procs
 from ..kinds.base import Product, Step
 from ..types import GraphSpec, NodeSpec, ResumeDecision, StageSpec, State, WorkflowDefinition
 from . import forms as f, types as t, values as v
@@ -42,7 +42,8 @@ SILENCE = {"note": "", "items": []}
 @dataclass(frozen=True)
 class Before:
     """Steps the loader puts in front of the package's own, in this order. `state`: the keys of the state they use, name -> type; a
-    name begins with "_". `take` removes from what was handed in at the start what is theirs, and returns values for these keys."""
+    name begins with "_". `take` removes from what was handed in at the start what is theirs, and returns values for these keys. Of a
+    run that is started again that is also what `take` returned the first time."""
 
     steps: Sequence[NodeSpec]
     state: Mapping[str, type] = field(default_factory=dict)
@@ -51,15 +52,17 @@ class Before:
 
 def definition(
     front: Mapping[str, Any], *, id: str, label: str, version: int, opened: Callable[[], Package], summary: str = "",
-    before: Before = Before(()), product: Product = APP,
+    before: Before = Before(()), product: Product = APP, shown: bool = False,
 ) -> WorkflowDefinition:
     """The workflow of a package. `opened` is asked by every step for the package this run belongs to; it raises when the package may
-    not be opened now, and the run then stands at this step."""
-    _usable(front, product)
+    not be opened now, and the run then stands at this step. `shown`: for looking at a run that was made with it, also when this
+    version of the app can no longer carry it out."""
+    if not shown or front["format"] != FORMAT or set(front["kinds"]) - set(product.kinds):
+        usable(front, product)
     return _Builder(front, opened, before, product).definition(id, label, version, summary)
 
 
-def _usable(front: Mapping[str, Any], product: Product) -> None:
+def usable(front: Mapping[str, Any], product: Product = APP) -> None:
     """Refuse a package this version of the app cannot carry out, before anything of it runs."""
     there = {"kinds": product.kinds, "operations": product.operations, "workflows": product.parts}
     if front["format"] != FORMAT or any(front[what].get(name, 0) > (known[name].version if name in known else 0)
@@ -72,6 +75,12 @@ def _usable(front: Mapping[str, Any], product: Product) -> None:
     if lacking:
         raise Problem(409, tr("应用还执行不了这个工作流用到的步骤：{names}", names=", ".join(lacking)), code="WORKFLOW_KIND_WITHOUT_RUN",
                       extra={"lacking": lacking})
+
+
+def need_platform(front: Mapping[str, Any]) -> None:
+    """Refuse a package that has programs for other computers than this one only."""
+    if front["platforms"] and machine() not in front["platforms"]:
+        raise Problem(409, tr("这个工作流不支持这台电脑的系统：{platform}", platform=machine()), code="WORKFLOW_PLATFORM")
 
 
 def machine() -> str:
@@ -217,13 +226,16 @@ class _Builder:
 
     def _prepare(self, store: Any, given: dict[str, Any]) -> dict[str, Any]:
         own = self.before.take(store, given)
-        if self.front["platforms"] and machine() not in self.front["platforms"]:
-            raise Problem(409, tr("这个工作流不支持这台电脑的系统：{platform}", platform=machine()), code="WORKFLOW_PLATFORM")
+        # Of a run that is started again: what this returned for it. No field of a form has this name.
+        kept = given.pop("input") if isinstance(given.get("input"), dict) else {}
+        anew = set(given)
+        given = {**kept, **given}
+        need_platform(self.front)
         values, wrong = f.filled_in(self.form, given)
         if wrong:
             raise Problem(422, tr("表单没有填对：{fields}", fields="; ".join(f"{name}: {reason}" for name, reason in wrong)), code="WORKFLOW_FORM",
                           extra={"fields": dict(wrong)})
-        return {"input": {name: _taken_in(store, value, self.form[name].type) for name, value in values.items()}, **own}
+        return {"input": {name: _taken_in(store, value, self.form[name].type, name not in anew) for name, value in values.items()}, **own}
 
     def _digest(self, state: State) -> dict[str, Any]:
         now = _now(None, "main", state, list(state))
@@ -349,17 +361,19 @@ class _Unpacked:
 
 # ---------------------------------------------------------------- files of the person
 
-def _taken_in(store: Any, value: Any, kind: t.Type) -> Any:
+def _taken_in(store: Any, value: Any, kind: t.Type, kept: bool) -> Any:
     """A file that was handed in at the start is kept with the inputs of the workflows, because the one in the upload folder goes; an
-    asset has to be in the library."""
+    asset has to be in the library. `kept`: the value of an earlier run, whose files are there already."""
     if value is None:
         return None
     if kind.kind == "array" and kind.items:
-        return [_taken_in(store, one, kind.items) for one in value]
+        return [_taken_in(store, one, kind.items, kept) for one in value]
     if kind.format == "model-asset":
         store.asset(value)
     if kind.format not in t.FILES:
         return value
+    if kept:
+        return {**value, "path": str(inputs.kept_file(store, value["path"]))}
     (_, _, path), = agent_files.attachment_files(store, [value])
     if value["type"] == "picture":
         return {**value, "path": str(references.clean_image(store, path))}

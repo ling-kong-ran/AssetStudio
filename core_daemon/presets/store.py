@@ -111,6 +111,11 @@ def is_paid_tier(tier: Any) -> bool:
     return tier == "paid"
 
 
+class NotOffered(Problem):
+    """An asset this app cannot give to anybody as it is, for instance one that needs a newer version. A list leaves it out without a
+    word; whoever names it is told why."""
+
+
 class Unreadable(Problem):
     """A catalogue entry without what this app needs of it. A list leaves it out and counts it."""
 
@@ -250,12 +255,29 @@ def _mark(online: bool) -> None:
 # ---------------------------------------------------------------------------
 # Errors
 # ---------------------------------------------------------------------------
+def _passing(status: int, text: str, code: str, asset_id: str) -> Problem:
+    """A failure that goes away by itself: whoever works for a run may ask again."""
+    from ..ai.net import Passing
+
+    problem = Passing(status, text, code=code)
+    problem.extra["assetId"] = asset_id
+    return problem
+
+
+def _no_answer(asset_id: str, status: int) -> Problem:
+    """What an answer means that has nothing to do with the asset."""
+    text = tr("云端暂时无法提供这个预设（HTTP {status}）", status=status)
+    if status >= 500 or status == 429:
+        return _passing(502, text, "CLOUD_ERROR", asset_id)
+    return Problem(502, text, code="CLOUD_ERROR", extra={"assetId": asset_id})
+
+
 def _auth_required() -> Problem:
     return Problem(401, tr("预设需要登录账号后才能使用，登录后会自动下载"), code="AUTH_REQUIRED")
 
 
 def _online_required(asset_id: str) -> Problem:
-    return Problem(503, tr("付费内容需要联网使用"), code="ONLINE_REQUIRED", extra={"assetId": asset_id})
+    return _passing(503, tr("付费内容需要联网使用"), "ONLINE_REQUIRED", asset_id)
 
 
 def _not_entitled(entry: dict[str, Any]) -> Problem:
@@ -284,7 +306,7 @@ def _not_entitled(entry: dict[str, Any]) -> Problem:
 
 
 def _offline(asset_id: str) -> Problem:
-    return Problem(503, tr("当前离线，这个预设还没有下载到本机"), code="OFFLINE_NOT_CACHED", extra={"assetId": asset_id})
+    return _passing(503, tr("当前离线，这个预设还没有下载到本机"), "OFFLINE_NOT_CACHED", asset_id)
 
 
 def _licence_expired(reason: str) -> Problem:
@@ -298,7 +320,7 @@ def _integrity(asset_id: str) -> Problem:
 # ---------------------------------------------------------------------------
 # Small JSON files
 # ---------------------------------------------------------------------------
-def _read(name: str, default: Any) -> Any:
+def read_json(name: str, default: Any) -> Any:
     """A file of the preset cache. The cloud delivers its content again, and every way to refresh it reads it first, so a
     damaged one is set aside (and listed for the user) and the cache starts anew."""
     path = _root() / name
@@ -319,7 +341,7 @@ def _read_file(path: Path, name: str, default: Any) -> Any:
         raise Problem(500, tr("预设缓存文件 {name} 格式损坏：{exc}", name=name, exc=exc)) from exc
 
 
-def _write(name: str, doc: Any) -> None:
+def write_json(name: str, doc: Any) -> None:
     path = _root() / name
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
@@ -367,14 +389,6 @@ def _licensed(lic: dict[str, Any], entry: dict[str, Any]) -> bool:
         and (entry["id"] in unlocks or entry["slug"] in unlocks)
 
 
-def paid_offered() -> bool:
-    """`commercial.paid_offered` of the store this app runs on; false where none is attached."""
-    from .. import commercial
-
-    store = _store()
-    return store is not None and commercial.paid_offered(store)
-
-
 def _local_plan_lapsed() -> bool:
     """True when this device's stored licence was Commercial and its subscription period has passed."""
     from .. import commercial
@@ -411,7 +425,7 @@ def _headers(token: str) -> dict[str, str]:
 
 def _catalog_cache(session: str) -> dict[str, Any]:
     """The cached catalogue. Access in it is per account: a new session (new token) starts from an empty one."""
-    cache = _read("catalog.json", {})
+    cache = read_json("catalog.json", {})
     if cache.get("session") != session:
         cache = {"session": session, "families": {}}
         _fetched.clear()
@@ -459,7 +473,7 @@ def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str,
         _remember_tiers(current)
         cache = _catalog_cache(session)  # another family may have been saved during the request
         cache["families"][family] = current
-        _write("catalog.json", cache)
+        write_json("catalog.json", cache)
     _fetched[family] = now
     return current
 
@@ -479,15 +493,15 @@ def _remember_tiers(catalogue: dict[str, Any]) -> None:
     """Notes the tiers of a catalogue that is about to take the place of the last one. It says nothing of an asset that is
     no longer offered, but what was made of that asset is still here."""
     now = {**_known_tiers(), **_tiers(catalogue)}
-    if now != _read("tiers.json", {}):
-        _write("tiers.json", now)
+    if now != read_json("tiers.json", {}):
+        write_json("tiers.json", now)
 
 
 def _known_tiers() -> dict[str, str]:
     """The tier of every asset a catalogue ever listed here, as it was said last. One that an earlier version saved with a
     tier that is gone is not known: the cloud is asked."""
-    families = _read("catalog.json", {}).get("families") or {}
-    return {**_tiers(*families.values()), **_read("tiers.json", {})}
+    families = read_json("catalog.json", {}).get("families") or {}
+    return {**_tiers(*families.values()), **read_json("tiers.json", {})}
 
 
 def _index() -> dict[str, Any]:
@@ -496,12 +510,12 @@ def _index() -> dict[str, Any]:
     if dirty:
         with _lock:
             raw, _ = _stripped_index()  # as it is now: a download may have added a record
-            _write("index.json", raw)
+            write_json("index.json", raw)
     return raw
 
 
 def _stripped_index() -> tuple[dict[str, Any], bool]:
-    raw = _read("index.json", {})
+    raw = read_json("index.json", {})
     if not isinstance(raw, dict):
         return {}, False
     tiers = _known_tiers()
@@ -616,7 +630,7 @@ def signed_in() -> bool:
 
 
 def _public_cache() -> dict[str, Any]:
-    cache = _read("public_catalog.json", {})
+    cache = read_json("public_catalog.json", {})
     if not isinstance(cache, dict) or not isinstance(cache.get("families"), dict):
         return {"families": {}}
     return cache
@@ -653,7 +667,7 @@ def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]
         _remember_tiers(current)
         cache = _public_cache()  # another family may have been saved during the request
         cache["families"][family] = current
-        _write("public_catalog.json", cache)
+        write_json("public_catalog.json", cache)
     _public_fetched[family] = now
     return current
 
@@ -691,7 +705,7 @@ def remembered(family: str) -> list[dict[str, Any]]:
     viewport preview still goes through `open_preview`)."""
     if _store() is None:
         return []
-    items = _items(_read("catalog.json", {}).get("families", {}).get(family) or {})
+    items = _items(read_json("catalog.json", {}).get("families", {}).get(family) or {})
     return [{**item, "cached": False, "state": "locked", "access": "login"} for item in items]
 
 
@@ -708,7 +722,7 @@ def get(asset_id: str) -> dict[str, Any]:
             if _net["online"] is False:
                 raise _offline(asset_id)
             if _net["online"]:
-                raise Problem(502, tr("云端暂时无法提供素材目录，请稍后再试"), code="CLOUD_ERROR")
+                raise _passing(502, tr("云端暂时无法提供素材目录，请稍后再试"), "CLOUD_ERROR", asset_id)
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
     missing = [name for name in ("slug", "family") if not entry.get(name)]
     missing += [f"{name} ({', '.join(known)})" for name, known in (("tier", TIERS), ("access", ACCESS)) if entry.get(name) not in known]
@@ -824,7 +838,7 @@ def _grant(asset_id: str, token: str, *, version_id: str | None = None, entry: d
     if resp.status_code == 404:
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
     if resp.status_code != 200:
-        raise Problem(502, tr("云端暂时无法提供这个预设（HTTP {status}）", status=resp.status_code), code="CLOUD_ERROR")
+        raise _no_answer(asset_id, resp.status_code)
     return resp.json()
 
 
@@ -871,7 +885,7 @@ def _download(asset_id: str, grant: dict[str, Any], on_progress: Callable[[int, 
         elif resp.status_code == 416 and have == total:
             mode = None
         else:
-            raise Problem(502, tr("云端暂时无法提供这个预设（HTTP {status}）", status=resp.status_code), code="CLOUD_ERROR")
+            raise _no_answer(asset_id, resp.status_code)
         if mode:
             with part.open(mode) as out:
                 for chunk in resp.iter_bytes(1 << 20):
@@ -881,10 +895,11 @@ def _download(asset_id: str, grant: dict[str, Any], on_progress: Callable[[int, 
                     out.write(chunk)
                     if on_progress:
                         on_progress(have, total)
-    data = part.read_bytes()
     try:
-        ok = len(data) == total and hashlib.sha256(data).hexdigest() == grant["blobSha256"] and \
-            preset_crypto.blob_header(data)["versionId"] == grant["versionId"]
+        with part.open("rb") as stream:
+            ok = hashlib.file_digest(stream, "sha256").hexdigest() == grant["blobSha256"] and part.stat().st_size == total
+            stream.seek(0)
+            ok = ok and preset_crypto.blob_header(stream.read(1 << 17))["versionId"] == grant["versionId"]
     except preset_crypto.IntegrityError:
         ok = False
     if not ok:
@@ -903,10 +918,13 @@ def _evict(keep: str | None) -> None:
             break
         if ident == keep:
             continue
-        (blobs / f"{rec.get('versionId')}.blob").unlink(missing_ok=True)
+        try:
+            (blobs / f"{rec.get('versionId')}.blob").unlink(missing_ok=True)
+        except PermissionError:  # Windows keeps a file that is being read; it goes another time
+            continue
         used -= int(rec.get("size") or 0)
         index.pop(ident)
-    _write("index.json", index)
+    write_json("index.json", index)
 
 
 def _cached_record(asset_id: str) -> dict[str, Any] | None:
@@ -964,7 +982,7 @@ def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None)
             if old and old.get("versionId") != record["versionId"]:
                 (_root() / "blobs" / f"{old['versionId']}.blob").unlink(missing_ok=True)
             index[asset_id] = record
-            _write("index.json", index)
+            write_json("index.json", index)
             _evict(asset_id)
             _progress.pop(asset_id, None)
         if not path.is_file():
@@ -1006,12 +1024,71 @@ def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None)
         if old and old.get("versionId") != record["versionId"]:
             (_root() / "blobs" / f"{old['versionId']}.blob").unlink(missing_ok=True)
         index[asset_id] = record
-        _write("index.json", index)
+        write_json("index.json", index)
         _evict(asset_id)
         _progress.pop(asset_id, None)
     if not path.is_file():
         raise _integrity(asset_id)
     return record
+
+
+def fresh(asset_id: str) -> dict[str, Any]:
+    """The entry as the cloud has it at this moment, for what is paid at once. No answer is an error here, never the last list."""
+    asked = _now()
+    entry = next((e for e in catalog(family_of(asset_id), refresh=True) if e["id"] == asset_id), None)
+    if not _token():
+        raise _auth_required()
+    if _fetched.get(family_of(asset_id), -1.0) < asked:
+        raise _online_required(asset_id)
+    if entry is None:
+        raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
+    return entry
+
+
+def keep_version(asset_id: str, blob: dict[str, Any], on_progress: Callable[[int, int], None] | None = None) -> None:
+    """Makes the encrypted file of one version available locally: `blob` names it as the catalogue does (`versionId`, `version`,
+    `blobUrl`, `blobSha256`, `size`). Anybody may fetch it, so this asks for no key. Of what is charged for by use every version has a
+    record of its own, because a run goes on with the version it began with."""
+    name, path = f"{asset_id}@{blob['versionId']}", _root() / "blobs" / f"{blob['versionId']}.blob"
+    record = _index().get(name)
+    if record and path.is_file() and _now() - record["lastUsed"] < 3600:
+        return
+    if not (record and path.is_file()):
+        if _client() is None:
+            raise _online_required(asset_id)
+        try:
+            _download(asset_id, blob, on_progress)
+        except _offline_error():
+            _mark(False)
+            raise _online_required(asset_id) from None
+        _mark(True)
+        record = {"assetId": asset_id, "tier": "paid", **{key: blob[key] for key in ("versionId", "version", "blobSha256", "size")},
+                  "deviceId": _device_id(), "fetchedAt": _now()}
+    with _lock:
+        write_json("index.json", {**_index(), name: {**record, "lastUsed": _now()}})
+        _evict(name)
+
+
+def open_version(asset_id: str, version_id: str, wrapped_key: str) -> preset_crypto.Opened:
+    """The payload of a version that `keep_version` has fetched, to read single files out of it. One that does not open is fetched
+    again the next time."""
+    path = _root() / "blobs" / f"{version_id}.blob"
+    try:
+        key = preset_crypto.unwrap_for_device(wrapped_key, _device_private_key(), version_id)
+        sealed = path.open("rb")
+        try:
+            return preset_crypto.Opened(sealed, key, version_id)
+        except BaseException:
+            sealed.close()
+            raise
+    except (OSError, preset_crypto.IntegrityError):
+        drop_version(asset_id, version_id)
+        raise _integrity(asset_id) from None
+
+
+def drop_version(asset_id: str, version_id: str) -> None:
+    """Take away a kept version that turned out to be damaged, so that it is fetched again."""
+    _forget(f"{asset_id}@{version_id}")
 
 
 def check(asset_id: str) -> dict[str, Any]:
@@ -1093,7 +1170,7 @@ def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - 
             idx = _index()
             if asset_id in idx and "wrappedKey" in idx[asset_id]:
                 idx[asset_id].pop("wrappedKey", None)
-                _write("index.json", idx)
+                write_json("index.json", idx)
         rec = ensure(asset_id)
         wrapped_key = rec["wrappedKey"]
     else:
@@ -1120,7 +1197,7 @@ def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - 
             index[asset_id]["lastUsed"] = _now()
             if paid:
                 index[asset_id].pop("wrappedKey", None)
-            _write("index.json", index)
+            write_json("index.json", index)
     if paid and purpose in ("viewport", "export"):
         return apply_decrypted_bytes_hook(
             plain,
@@ -1219,7 +1296,7 @@ def _forget(asset_id: str) -> None:
         rec = index.pop(asset_id, None)
         if rec:
             (_root() / "blobs" / f"{rec.get('versionId')}.blob").unlink(missing_ok=True)
-        _write("index.json", index)
+        write_json("index.json", index)
 
 
 @contextlib.contextmanager

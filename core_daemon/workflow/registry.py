@@ -1,7 +1,7 @@
 """Registry of the workflows, keyed by workflow id. A workshop (domain) can offer any number of them.
 
-The built-in ones register themselves here. Paid ones (packs.py) are opened for the account when they are used, so they
-are not in `all` and `of`; `get` and `of_run` find both."""
+The built-in ones register themselves here. Paid ones (package/paid.py) belong to an account and are not in `all` and `of`;
+`get` finds one that is offered now, and `of_run` builds the one a run was made with from what the run keeps of it."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import threading
 from typing import Any
 
 from .. import store
+from ..presets import store as preset_store
 from ..i18n import SOURCE_LOCALE, current_locale, retranslate, tr, use_locale
 from .types import Starts, WorkflowDefinition
 
@@ -37,8 +38,8 @@ def register(defn: WorkflowDefinition) -> None:
     in the same workshop: which one a request without a choice gets must never depend on the import order."""
     if not _ID.fullmatch(defn.id):
         raise ValueError(f"workflow id {defn.id!r} must be dotted lower-case words, such as 'model_3d.standard'")
-    if packs.is_pack(defn.id):
-        raise ValueError(f"workflow id {defn.id!r}: names that start with {packs.FAMILY!r} are those of paid workflows")
+    if defn.package is not None or preset_store.family_of(defn.id) == "workflow":
+        raise ValueError(f"workflow {defn.id!r}: names that start with 'workflow.' are those of paid workflows, which are not registered")
     if defn.version < 1:
         raise ValueError(f"workflow {defn.id!r} needs a version of 1 or more")
     if not 1 <= defn.input_since <= defn.version:
@@ -82,28 +83,44 @@ def find(workflow: str) -> WorkflowDefinition | None:
 
 
 def get(workflow: str) -> WorkflowDefinition:
-    """The workflow to start. A paid one is opened, which checks the account's entitlement."""
-    if packs.is_pack(workflow):
-        return packs.definition(workflow)
-    defn = find(workflow)
+    """The workflow to start: a built-in one, or one that is offered to the account now."""
+    from .package import paid
+
+    defn = find(workflow) or paid.offered(workflow)
     if defn is None:
         raise unknown(workflow)
     return defn
 
 
-def of_run(run: dict[str, Any], *, live: bool = False) -> WorkflowDefinition:
-    """The workflow of a stored run. A paid one is the version the run was made with, opened when this process has not
-    opened it yet; `live` checks the entitlement again, for going on with a run."""
-    if packs.is_pack(run["workflow_id"]):
-        return packs.definition(run["workflow_id"], run["workflow_version"], live=live)
-    return get(run["workflow_id"])
+def of_run(run: dict[str, Any]) -> WorkflowDefinition:
+    """The workflow of a stored run, also of a part. One with a package is built from what the run keeps of it, so it is the version
+    the run began with, whatever is on sale now, and neither the cloud nor a subscription is asked for."""
+    if run["package"] is not None:
+        from .package import paid
+
+        return paid.definition(run["package"])
+    defn = find(run["workflow_id"])
+    if defn is None:
+        raise unknown(run["workflow_id"])
+    return defn
 
 
 def known(run: dict[str, Any]) -> WorkflowDefinition | None:
-    """What this process already has of a stored run's workflow, without opening anything: for lists and messages."""
-    if packs.is_pack(run["workflow_id"]):
-        return packs.opened(run["workflow_id"], run["workflow_version"])
-    return find(run["workflow_id"])
+    """`of_run`, or None when this version of the app does not have it: for lists and messages, which must not fail over one run."""
+    try:
+        return of_run(run)
+    except store.Problem:
+        return None
+
+
+def need_fit(run: dict[str, Any]) -> None:
+    """Refuse to go on with a run that this version of the app cannot carry out as it began."""
+    if run["package"] is not None:
+        from .package import paid
+
+        paid.need_fit(run["package"])
+    if of_run(run).version != run["workflow_version"]:
+        raise store.Problem(409, tr("这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次"), code="WORKFLOW_VERSION_CHANGED")
 
 
 def of(domain: str, starts: Starts | None = None) -> list[WorkflowDefinition]:
@@ -131,7 +148,3 @@ def load_builtin() -> None:
     with use_locale(SOURCE_LOCALE):  # what `_in_language` starts from, whoever asks first
         for info in pkgutil.iter_modules(graphs.__path__):
             importlib.import_module(f"{graphs.__name__}.{info.name}")
-
-
-# packs builds its definitions from the built-in ones above.
-from . import packs  # noqa: E402

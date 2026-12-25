@@ -13,15 +13,13 @@ from ..store import Problem
 
 @dataclass(frozen=True)
 class Family:
-    """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the
-    module that says whether the kind is offered. `cloud`: the cloud has assets of this kind too, else all of them ship
+    """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has; it raises `NotOffered` for one that this
+    app cannot use as it is. `cloud`: the cloud has assets of this kind too, else all of them ship
     with the app. `thumb`: every asset of this kind has a picture. `preview`: it can be tried in a viewport, and for that
     the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away.
-    `per_use`: a paid one is charged for each time it is used, so it cannot be unlocked for good. Nothing charges for a use
-    yet, so until something does nobody has a paid one and no list shows it."""
+    `per_use`: a paid one is charged for each time it is used, so it cannot be unlocked for good."""
 
     module: str
-    switch: str | None = None
     cloud: bool = True
     thumb: bool = True
     preview: bool = False
@@ -38,7 +36,7 @@ FAMILIES = {
     "sfx": Family("core_daemon.sound_design.clips", cloud=False),
     "ui": Family("core_daemon.ui_vector", cloud=False),
     "set": Family("core_daemon.scene_design.shipped", cloud=False),
-    "workflow": Family("core_daemon.workflow.packs", switch="enabled", per_use=True),
+    "workflow": Family("core_daemon.workflow.package.paid", per_use=True),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }
 
@@ -49,7 +47,7 @@ def charged_per_use(family: str, tier: str) -> bool:
     return kind is not None and kind.per_use and store.is_paid_tier(tier)
 
 
-Unreadable = store.Unreadable
+Unreadable, NotOffered = store.Unreadable, store.NotOffered
 
 
 def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
@@ -88,12 +86,10 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
 
 def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -> dict[str, Any]:
     """{"presets", "skipped"}: what ships with the app, then the account's catalogue, or signed out the public one.
-    `bundled_only` answers at once, without the cloud. `skipped` counts the entries that cannot be read. What is
-    charged for by use is neither listed nor counted: nobody could get it. Until the operator opens subscriptions the cloud
-    names no paid asset at all, except to an account that has one."""
+    `bundled_only` answers at once, without the cloud. `skipped` counts the entries that cannot be read. One that this app
+    cannot use as it is, is neither listed nor counted: nobody could get it here. Until the operator opens subscriptions the
+    cloud names no paid asset at all, except to an account that has one."""
     kind = _family(family)
-    if kind.switch and not getattr(kind.load(), kind.switch)():
-        return {"presets": [], "skipped": 0}
     if bundled_only or not kind.cloud:
         entries = list(store.bundled(family).values())
     else:
@@ -102,10 +98,10 @@ def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -
             entries = store.public_catalog(family, refresh=refresh)
     rows, skipped = [], 0
     for entry in entries:
-        if entry.get("tier") == "paid" and charged_per_use(family, "paid"):
-            continue
         try:
             rows.append(row(entry))
+        except NotOffered:
+            continue
         except Unreadable:
             skipped += 1
     return {"presets": rows, "skipped": skipped}

@@ -542,7 +542,7 @@ class Flow:
 
 
 _NOISE = (
-    (re.compile(r"\b[a-z0-9_]+-\d{10}-[0-9a-f]{6}\b"), "<run>"),
+    (re.compile(r"\b[a-z0-9_]+-\d{10}-[0-9a-f]{20}\b"), "<run>"),
     (re.compile(r"\b(turn|task|model|vfx|scene|ui)_[0-9a-f]{8,}(_\d+)?\b"), r"<\1>"),
     (re.compile(r"\b(?:[0-9a-f]{32}|[0-9a-f]{24}|[0-9a-f]{16})\b"), "<id>"),
     (re.compile(r"\bglb-[0-9a-f]{64}\b"), "<asset>"),  # the name of a file is its content, where the library lies among it

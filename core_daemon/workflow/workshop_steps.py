@@ -26,7 +26,7 @@ from ..motion_design.rig import STANDARD, write_clip
 from ..sound_design import library as sounds
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
-from . import gates, packs
+from . import gates
 from .model3d import agent_step
 from .motion_steps import steps as motion_steps
 from .scene_steps import steps as scene_steps
@@ -316,8 +316,7 @@ def make(state: State) -> dict[str, Any]:
         session = {
             "prompt": state.get("prompt") or "", "turn_id": turn_id, "attachments": state.get("attachments") or [],
             "cancel_event": ctx.cancel, "work_dir": work_dir, "cli": chosen or raw["cli"],
-            "guidance": packs.for_current_node(agent_skills.workflow_guidance(
-                store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id)),
+            "guidance": agent_skills.workflow_guidance(store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id),
             "corrections": state.get("corrections") or "", "is_retry": bool(known),
             "on_event": _sink(ctx),
         }

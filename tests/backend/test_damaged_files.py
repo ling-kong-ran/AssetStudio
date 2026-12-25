@@ -357,14 +357,14 @@ def presets(tmp_path, monkeypatch):
 
 def test_a_damaged_preset_cache_is_fetched_again_instead_of_blocking_presets(presets):
     _write(presets / "catalog.json", "{broken")
-    assert preset_store._read("catalog.json", {}) == {}
+    assert preset_store.read_json("catalog.json", {}) == {}
     kept, = _aside(presets / "catalog.json")
     assert kept.read_text(encoding="utf-8") == "{broken"
 
 
 def test_a_preset_cache_that_stays_in_use_reports_it_and_leaves_no_copy(presets, monkeypatch):
     monkeypatch.setattr(shared_files, "WAITS", (0, 0, 0))
-    preset_store._write("index.json", {"a": 1})
+    preset_store.write_json("index.json", {"a": 1})
     real, tries = os.replace, []
 
     def busy(source, target):
@@ -376,17 +376,17 @@ def test_a_preset_cache_that_stays_in_use_reports_it_and_leaves_no_copy(presets,
     monkeypatch.setattr(os, "replace", busy)
     limit = 99
     with pytest.raises(PermissionError):
-        preset_store._write("index.json", {"a": 2})
-    assert preset_store._read("index.json", {}) == {"a": 1} and list(presets.glob("*.tmp")) == []
+        preset_store.write_json("index.json", {"a": 2})
+    assert preset_store.read_json("index.json", {}) == {"a": 1} and list(presets.glob("*.tmp")) == []
     tries.clear()
     limit = 3
-    preset_store._write("index.json", {"a": 2})
-    assert preset_store._read("index.json", {}) == {"a": 2}
+    preset_store.write_json("index.json", {"a": 2})
+    assert preset_store.read_json("index.json", {}) == {"a": 2}
 
 
 def test_a_preset_cache_is_read_and_written_by_threads_at_once(presets):
     doc = {"families": {str(i): {"items": [{"id": "x" * 100}] * 50} for i in range(4)}}
-    preset_store._write("public_catalog.json", doc)
+    preset_store.write_json("public_catalog.json", doc)
     end, wrong = time.time() + 1.5, []
 
     def work(step):
@@ -398,9 +398,9 @@ def test_a_preset_cache_is_read_and_written_by_threads_at_once(presets):
             wrong.append(exc)
 
     def read():
-        assert preset_store._read("public_catalog.json", {}) == doc
+        assert preset_store.read_json("public_catalog.json", {}) == doc
 
-    threads = [threading.Thread(target=work, args=(step,)) for step in (read, read, lambda: preset_store._write("public_catalog.json", doc))]
+    threads = [threading.Thread(target=work, args=(step,)) for step in (read, read, lambda: preset_store.write_json("public_catalog.json", doc))]
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert wrong == [] and _aside(presets / "public_catalog.json") == []
@@ -419,4 +419,4 @@ def test_two_kinds_of_presets_fetched_at_once_are_both_kept(presets, monkeypatch
     threads = [threading.Thread(target=fetch, args=(family,)) for family in ("model", "motion")]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert set(preset_store._read(name, {})["families"]) == {"model", "motion"}
+    assert set(preset_store.read_json(name, {})["families"]) == {"model", "motion"}

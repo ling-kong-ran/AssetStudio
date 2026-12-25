@@ -35,6 +35,7 @@ from .channels.desktop_os import DesktopOSChannel
 from .channels.in_app import InAppChannel
 from .channels.webhook import WebhookChannel
 from .channels.webhook import verify as verify_signature
+from .package import api as package_api
 from .records import Records
 from .runtime import WorkflowRuntime
 
@@ -67,6 +68,12 @@ class GoBack(RequestBody):
     nodeId: str | None = None
     checkpointId: str | None = None
     said: Said | None = None
+
+
+class Again(RequestBody):
+    """`input`: what is handed in anew, over what the run was started with. A paid workflow needs its price there again."""
+
+    input: dict[str, Any] = {}
 
 
 class Services:
@@ -310,7 +317,7 @@ def create_router(store) -> APIRouter:
 
     @router.get("/definitions/{workflow}")
     def definition(workflow: str):
-        """One workflow by its id. A paid one is opened for it, which needs the account's entitlement."""
+        """One workflow by its id. Of a paid one it is what its public part says; nothing is opened."""
         return {"definition": _definition_shape(registry.get(workflow))}
 
     @router.get("/defaults")
@@ -408,8 +415,8 @@ def create_router(store) -> APIRouter:
         return detail(run["run_id"])
 
     @router.post("/runs/{run_id}/again")
-    def start_again(run_id: str):
-        return detail(runtime.start_again(run_id, selected_agent())["run_id"])
+    def start_again(run_id: str, body: Again | None = None):
+        return detail(runtime.start_again(run_id, selected_agent(), body.input if body else None)["run_id"])
 
     @router.get("/runs/{run_id}")
     def get_run(run_id: str):
@@ -474,6 +481,7 @@ def create_router(store) -> APIRouter:
         return await _long_poll(runtime, root, after, min(max(wait, 0.0), MAX_WAIT_S))
 
     _edit_routes(router, svc)
+    package_api.add_routes(router, runtime)
     return router
 
 

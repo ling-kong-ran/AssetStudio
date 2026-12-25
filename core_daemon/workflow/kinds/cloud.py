@@ -1,8 +1,10 @@
 """A calculation on our server. It never leaves it, and nothing can be delivered without its answer."""
 
+from typing import Any
+
 from ...i18n import tr
 from ..package import types as t, values as v
-from .base import Declares, Fixed, Said, Setting, StepKind, Worked, Written
+from .base import Declares, Fixed, Said, Setting, Step, StepKind, Worked, Written
 
 FEWEST_INPUTS = 10_000
 
@@ -35,6 +37,12 @@ def _different(written: Written) -> int:
     return found
 
 
+def _run(step: Step) -> Any:
+    from ..package import paid
+
+    return paid.calculate(step.ctx, step.id, step.settings["calculation"], step.settings["values"])
+
+
 CLOUD = StepKind(
     name="cloud", version=1, by="program", on_server=True, label=lambda: tr("云端计算"),
     text=lambda: tr("在我们的服务器上计算，只发送这里列出的内容"),
@@ -48,5 +56,5 @@ CLOUD = StepKind(
         # How many different inputs one run may have: first tries, rework and going back together. This is what one payment is worth.
         "most": Setting(Fixed(t.Type("integer", least=1)), default=20),
     },
-    result=lambda written: written.type("result"), rules=_rules, needs=lambda written: (("signedIn",),),
+    result=lambda written: written.type("result"), rules=_rules, needs=lambda written: (("signedIn",),), run=_run,
 )
