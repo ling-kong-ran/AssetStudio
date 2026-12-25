@@ -611,7 +611,8 @@ def website(state: dict[str, Any]) -> dict[str, Any]:
     if picture is None:
         raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
     wanted = website_steps.Task(
-        id=website_steps.task_id(ctx.run_id, component_id(state), attempt, len(tried)), site=site, picture=picture,
+        # Done again by the person, this step makes another model. After a crash or a question it goes on with the same one.
+        id=website_steps.task_id(ctx.run_id, component_id(state), f"{attempt} {gates.task_id()}", len(tried)), site=site, picture=picture,
         # What has to change comes before the description: a website may take only so many characters.
         description=". ".join(str(x) for x in (comp.get("label"), wishes(state), comp.get("description"), *(comp.get("details") or [])) if x),
         good=SHAPE_ONLY, label=part_label(state))
