@@ -381,7 +381,7 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
         out["passed"] = summary["passed"]
     digest = (record.get("output") or {}).get("digest") or {}
     # What the run's agent said, what the checks still object to, and what a later request can name as its target.
-    out.update({key: digest[key] for key in ("reply", "reasons", "resultId") if digest.get(key)})
+    out.update({key: digest[key] for key in ("reply", "reasons", "notices", "resultId") if digest.get(key)})
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
         # `problem`: why the last answer could not be used, when the question is still open because of it.

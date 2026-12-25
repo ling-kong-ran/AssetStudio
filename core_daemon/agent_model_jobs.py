@@ -28,6 +28,7 @@ from PIL import Image
 from . import agent_cli, agent_files, damaged_files, live_turns, projects, shared_files
 from .agent_cli import get_cli_settings, resolve_cli
 from .ai import Outside, agent
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
 
@@ -1269,6 +1270,7 @@ def task_get(store: Store, task_id: str) -> dict[str, Any]:
             "第一次调用还要在 params 里给 target_length：整个物体最长边的真实长度，单位米。"
             "已有 componentSetId 时续用该顶层 job_id。previousError 是上次停下的原因，其中列出的已完成组件按 asset_id 直接绑定，不要重做。首次提交和每次修订都带 params.task_id 和最新 job_id。"
             "多部件复杂资产（建筑/要塞/载具/机甲/角色/多模块武器或机械）应按功能拆分为 2 至 4 套核心总成并逐件生成独立四视图，对称同件用 mirror_of 复用；"
+            f"要单独画图的总成最多 {const('model3d.part_kinds')} 套，这个数只有用户能在「设置 → 运行限制」里改；"
             "仅当原图本身是极简单体道具（无明显可拆子总成）时才规划为 1 套总成。"
             "需要独立枢轴时让 Blender 保留网格节点，在 component_assets 对应项设 preserve_nodes=true。"
             "为每件写 description 描述外形、材质、遮挡和需排除的邻件，"

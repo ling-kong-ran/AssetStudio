@@ -158,5 +158,9 @@
   "游戏引擎的一个步骤": "Ein Schritt der Spiel-Engine",
   "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "Ein hängender Editor beendet sich nicht von selbst. Beim ersten Öffnen importiert ein Projekt alle Assets, das dauert viel länger. Größere Dateien bekommen automatisch mehr Zeit",
   "等打开着的 Unity 导入": "Import durch einen geöffneten Unity-Editor",
-  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Mit Kompilierfehlern oder im Play-Modus antwortet Unity nicht. Größere Dateien bekommen automatisch mehr Zeit"
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Mit Kompilierfehlern oder im Play-Modus antwortet Unity nicht. Größere Dateien bekommen automatisch mehr Zeit",
+  "3D 建模": "3D-Modellierung",
+  "每种零件都要单独画图、单独建模，种类越多，花的时间和额度越多。同一种零件放几个都只算一种。更细的部分会和所在的零件做成一体": "Jede Teileart wird einzeln gezeichnet und modelliert; mehr Arten kosten also mehr Zeit und Guthaben. Mehrere Exemplare desselben Teils zählen als eine Art. Kleinere Elemente werden mit dem Teil, an dem sie sitzen, aus einem Stück gebaut",
+  "一个模型的零件种类": "Teilearten in einem Modell",
+  "种": "Arten"
 }

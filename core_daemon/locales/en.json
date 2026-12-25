@@ -575,7 +575,6 @@
   "入库": "Save to library",
   "六个角度的图": "6-angle renders",
   "六维按可用证据加权，不代表真实还原率。": "The six scores are weighted by the evidence available and do not represent a true reconstruction rate.",
-  "共 {kinds} 种零件，{places} 处摆放": "{kinds} part type(s), {places} placement(s) total",
   "共 {n} 种零件": {
     "one": "{n} part type total",
     "other": "{n} part types total"
@@ -3354,5 +3353,8 @@
   "{fields} 需要是 true 或 false": "{fields} have to be true or false",
   "{field} 需要是 {values} 之一": "{field} has to be one of {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "Nobody can draw textures at the moment. The design is made as usual; if it needs drawn textures, the run stops at “Make textures and gas”: {reason}",
-  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Textures in this design for an image model to draw: {n}. They cannot be drawn now: {reason}"
+  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Textures in this design for an image model to draw: {n}. They cannot be drawn now: {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "All {n} part type(s) allowed are used. Smaller pieces may have been built as one with the part they sit on and then cannot move on their own. For a finer breakdown, raise the limit first in Settings → Limits",
+  "共 {kinds} 种零件，{places} 个": "{kinds} part type(s), {places} piece(s) in total",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "{count} kinds of components need a drawing of their own; at most {most} are allowed. Join neighboring fixed parts into one component and list them in its details, and use instance_of or mirror_of for equal or symmetric ones. The user changes the limit in Settings → Limits"
 }

@@ -617,7 +617,6 @@
   "入库": "Dodaj do biblioteki",
   "六个角度的图": "Obrazy z sześciu ujęć",
   "六维按可用证据加权，不代表真实还原率。": "Sześć ocen jest ważonych na podstawie dostępnych danych i nie odzwierciedla rzeczywistego stopnia wierności rekonstrukcji.",
-  "共 {kinds} 种零件，{places} 处摆放": "Łącznie {kinds} typów części, {places} rozmieszczeń",
   "共 {n} 种零件": {
     "few": "Łącznie {n} typy części",
     "many": "Łącznie {n} typów części",
@@ -3531,5 +3530,8 @@
   "{fields} 需要是 true 或 false": "{fields} muszą mieć wartość true lub false",
   "{field} 需要是 {values} 之一": "{field} musi być jedną z wartości: {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "Obecnie nic nie może narysować tekstur. Projekt powstaje jak zwykle; jeśli wymaga narysowania tekstur, proces zatrzyma się na kroku „Przygotuj tekstury i gaz”: {reason}",
-  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Tekstury w tym projekcie, które ma narysować model obrazów: {n}. Nie można ich teraz narysować: {reason}"
+  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Tekstury w tym projekcie, które ma narysować model obrazów: {n}. Nie można ich teraz narysować: {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "Wykorzystano wszystkie dozwolone typy części ({n}). Mniejsze elementy mogły powstać jako całość z częścią, na której się znajdują, i wtedy nie poruszają się osobno. Aby podzielić model drobniej, najpierw zwiększ limit w Ustawienia → Limity",
+  "共 {kinds} 种零件，{places} 个": "Typów części: {kinds}, łącznie sztuk: {places}",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "Osobnego rysunku wymagają komponenty w liczbie rodzajów: {count}; dozwolone maksimum to {most}. Połącz sąsiednie nieruchome części w jeden komponent i wypisz je w jego details, a dla takich samych lub symetrycznych użyj instance_of lub mirror_of. Limit zmienia użytkownik w Ustawienia → Limity"
 }

@@ -158,5 +158,9 @@
   "游戏引擎的一个步骤": "One game engine step",
   "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "A stuck editor does not quit by itself. A project imports all its assets the first time it is opened, which takes much longer. Larger files automatically get more time",
   "等打开着的 Unity 导入": "Import by an open Unity editor",
-  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity does not answer while it has compile errors or is in Play mode. Larger files automatically get more time"
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity does not answer while it has compile errors or is in Play mode. Larger files automatically get more time",
+  "3D 建模": "3D modeling",
+  "每种零件都要单独画图、单独建模，种类越多，花的时间和额度越多。同一种零件放几个都只算一种。更细的部分会和所在的零件做成一体": "Every part type is drawn and modeled on its own, so more types take more time and credits. Several copies of the same part count as one type. Smaller pieces are built as one with the part they sit on",
+  "一个模型的零件种类": "Part types in one model",
+  "种": "types"
 }

@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import component_sheets
+from core_daemon import component_sheets, const
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, file_digest
 from image_channel import painter
@@ -281,6 +281,7 @@ def test_no_image_channel_fails_with_what_to_configure_and_never_falls_back(call
     draft = call(ref_4view_path=whole, components=[_spec()])
     assert draft["stage"] == "incomplete" and draft["components"] == []
     assert draft["imageRedrawAvailable"] is False and "localRedrawAvailable" not in draft
+    call(ref_4view_path=whole, hint_contains="at most 6 units")  # an agent that draws the sheets itself knows before it draws
     message = draft["errors"][0]["message"]
     assert "「AI 渠道」" in message and "sheet_path" in message
     for word in ("Qwen", "ComfyUI", "本机", "本地"):
@@ -390,6 +391,20 @@ def test_invalid_requests_are_refused_before_anything_is_drawn(call, generated, 
     for fields in pasted:
         call(job["id"], components=[{"id": "shell", **fields}], error="HTTP_422")
     assert len(generated) == 1
+
+
+def test_a_set_has_as_many_drawings_as_the_person_allows(call, generated, whole, monkeypatch):
+    monkeypatch.setitem(const.ENTRIES["model3d.part_kinds"], "value", 2)
+    parts = [_spec("a", 41), _spec("b", 42), {"id": "c", "mirror_of": "b"}, {"id": "d", "instance_of": "a"}]
+    refused = call(ref_4view_path=whole, components=[*parts, _spec("e", 43)], error="HTTP_422")
+    assert "3" in refused["message"] and "最多 2 种" in refused["message"] and not generated
+    assert "at most 2 units" in component_sheets.guide()
+    draft = call(ref_4view_path=whole, components=parts)
+    assert draft["count"] == 4 and len(generated) == 2
+    monkeypatch.setitem(const.ENTRIES["model3d.part_kinds"], "value", 1)  # lowered: what is there can be revised, not added to
+    assert call(draft["id"], components=[_spec("a", 44)])["count"] == 4 and len(generated) == 3
+    call(draft["id"], components=[_spec("e", 45)], error="HTTP_422")
+    assert len(generated) == 3
 
 
 def test_regeneration_and_review_are_bound_to_sheet(call, generated, whole):

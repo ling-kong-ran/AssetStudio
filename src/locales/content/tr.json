@@ -158,5 +158,9 @@
   "游戏引擎的一个步骤": "Bir oyun motoru adımı",
   "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "Takılan düzenleyici kendiliğinden kapanmaz. Proje ilk açılışta tüm varlıkları içe aktarır, bu çok daha uzun sürer. Büyük dosyalara otomatik olarak daha fazla süre verilir",
   "等打开着的 Unity 导入": "Açık Unity düzenleyicisinin içe aktarması",
-  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Derleme hatası olan veya Play modundaki Unity yanıt vermez. Büyük dosyalara otomatik olarak daha fazla süre verilir"
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Derleme hatası olan veya Play modundaki Unity yanıt vermez. Büyük dosyalara otomatik olarak daha fazla süre verilir",
+  "3D 建模": "3D modelleme",
+  "每种零件都要单独画图、单独建模，种类越多，花的时间和额度越多。同一种零件放几个都只算一种。更细的部分会和所在的零件做成一体": "Her parça türü ayrı ayrı çizilip modellenir; tür sayısı arttıkça harcanan süre ve kredi de artar. Aynı parçadan kaç tane olursa olsun tek tür sayılır. Daha küçük bölümler bulundukları parçayla tek parça olarak yapılır",
+  "一个模型的零件种类": "Bir modeldeki parça türleri",
+  "种": "tür"
 }

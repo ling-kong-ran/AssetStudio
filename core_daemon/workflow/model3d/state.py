@@ -120,6 +120,7 @@ class Model3DState(TypedDict, total=False):
     camera: dict[str, Any]           # estimated camera of the concept image
     components: Annotated[dict[str, ComponentSpec], merge]
     order: list[str]
+    partLimit: int | None            # the limit of part types, when the plan uses all of them
     planNotes: str                   # the AI's own remarks on its plan
     modulePlan: dict[str, Any] | None  # shared palette and structural group titles
     planFeedback: str | None         # what a person wants changed in the plan

@@ -599,7 +599,6 @@
   "入库": "Guardar en biblioteca",
   "六个角度的图": "Imágenes desde seis ángulos",
   "六维按可用证据加权，不代表真实还原率。": "Las seis puntuaciones se ponderan según la evidencia disponible y no representan una tasa real de reconstrucción.",
-  "共 {kinds} 种零件，{places} 处摆放": "{kinds} tipos de piezas en total, {places} ubicaciones",
   "共 {n} 种零件": {
     "many": "{n} tipos de piezas en total",
     "one": "{n} tipo de pieza en total",
@@ -3461,5 +3460,8 @@
   "{fields} 需要是 true 或 false": "{fields} deben ser true o false",
   "{field} 需要是 {values} 之一": "{field} debe ser uno de estos valores: {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "Ahora no hay nada que pueda dibujar texturas. El diseño se hace como siempre; si necesita texturas dibujadas, el proceso se detiene en «Preparar texturas y gas»: {reason}",
-  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Texturas de este diseño que debe dibujar un modelo de imagen: {n}. Ahora no se pueden dibujar: {reason}"
+  "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Texturas de este diseño que debe dibujar un modelo de imagen: {n}. Ahora no se pueden dibujar: {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "Se han usado los {n} tipos de piezas permitidos. Es posible que los elementos más pequeños formen un solo cuerpo con la pieza que los lleva y no puedan moverse por separado. Para un desglose más fino, aumenta primero el límite en Ajustes → Límites",
+  "共 {kinds} 种零件，{places} 个": "{kinds} tipos de piezas, {places} unidades en total",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "{count} tipos de componentes necesitan su propio dibujo; se permiten {most} como máximo. Une las partes fijas contiguas en un solo componente e indícalas en sus details, y usa instance_of o mirror_of para las iguales o simétricas. El usuario cambia el límite en Ajustes → Límites"
 }

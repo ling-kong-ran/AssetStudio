@@ -335,9 +335,11 @@ def test_a_target_is_changed_and_without_one_something_new_is_made(entry, tmp_pa
 def test_a_finished_run_says_what_it_made_and_what_is_wrong_with_it(entry) -> None:
     _store, svc, _checks, call = entry
     svc.records.rows["ui-1"] = _row("ui-1", "ui", "completed", output={"digest": {
-        "reply": "背包做好了", "resultId": "ui_1/ab_2", "reasons": ["标题超出画板"], "summary": "背包做好了"}})
+        "reply": "背包做好了", "resultId": "ui_1/ab_2", "reasons": ["标题超出画板"], "notices": ["字体换过"],
+        "summary": "背包做好了"}})
     told = call(action="status", run_id="ui-1")["data"]
     assert (told["reply"], told["resultId"], told["reasons"]) == ("背包做好了", "ui_1/ab_2", ["标题超出画板"])
+    assert told["notices"] == ["字体换过"]
 
 
 def test_runs_lists_parallel_runs_of_every_kind_newest_first(entry) -> None:

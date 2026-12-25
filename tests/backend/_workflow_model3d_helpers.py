@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+from core_daemon import const
 from core_daemon.ai import agent
 from core_daemon.ai.work import Helper
 from core_daemon.motion_edit import _load_glb
@@ -151,6 +152,11 @@ def install_cli(monkeypatch: Any, replies: list[Any]) -> FakeCli:
 
 def answer(data: dict[str, Any]) -> str:
     return json.dumps(data)
+
+
+def allow_kinds(monkeypatch: Any, count: int) -> None:
+    """The person allows this many kinds of parts in Settings > Limits."""
+    monkeypatch.setitem(const.ENTRIES["model3d.part_kinds"], "value", count)
 
 
 def fortress_parts() -> dict[str, Any]:

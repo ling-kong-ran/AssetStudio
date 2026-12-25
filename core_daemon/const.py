@@ -24,7 +24,7 @@ from .i18n import tc
 GROUPS: dict[str, dict[str, Any]] = json.loads((Path(__file__).parent / "data" / "const.json").read_text(encoding="utf-8"))
 ENTRIES: dict[str, dict[str, Any]] = {f"{group}.{key}": entry for group, about in GROUPS.items() for key, entry in about["limits"].items()}
 _WORTH = {"MB": 1 << 20, "GB": 1 << 30, "分钟": 60}  # `const()` answers in bytes and seconds
-_WHOLE = {"次", "张", "像素"}  # there is no half of these
+_WHOLE = {"次", "张", "种", "像素"}  # there is no half of these
 
 _lock = threading.Lock()
 _mine: Path | None = None
