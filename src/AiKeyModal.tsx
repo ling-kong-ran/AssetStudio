@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -21,6 +21,7 @@ import {
 import { apiJson, post } from "./coreApi";
 import { t, tc, useT } from "./i18n";
 import EngineFoldersSection from "./settings/EngineFoldersSection";
+import ToolInputFields, { NO_TOOL_INPUTS, type ToolInputs, type ToolReading } from "./settings/ToolInputFields";
 
 export type AiCapability = "dialogue" | "image" | "multimodal";
 
@@ -57,6 +58,8 @@ export interface AiProviderItem {
   defaultModel: string;
   /** What an image channel draws at, "" for the default. */
   imageSize: string;
+  /** Of an image MCP channel, for the tool that is its model. */
+  toolInputs: ToolInputs;
   cachedModels: string[];
   placeholder: string;
   hint: string;
@@ -70,6 +73,16 @@ export interface AiKeysResponse {
   templates: AiChannelTemplate[];
   imageSizes: string[];
   providers: AiProviderItem[];
+}
+
+/** What a channel offers, and whether it answers. `tools`: of an image MCP channel. */
+interface ChannelAnswer {
+  ok: boolean;
+  message: string;
+  models: string[];
+  tools?: ToolReading[];
+  latencyMs?: number;
+  warnings?: string[];
 }
 
 function defaultGroups(): AiCapabilityGroup[] {
@@ -163,6 +176,11 @@ export default function AiKeyModal({
   const [baseUrlInput, setBaseUrlInput] = useState("");
   const [modelInput, setModelInput] = useState("");
   const [imageSizeInput, setImageSizeInput] = useState("");
+  const [toolInputs, setToolInputs] = useState<ToolInputs>(NO_TOOL_INPUTS);
+  const [tools, setTools] = useState<ToolReading[]>([]);
+  const [toolsProblem, setToolsProblem] = useState("");
+  const [readingTools, setReadingTools] = useState(false);
+  const toolsAsked = useRef(0); // only the newest question about the tools is answered
 
   // Live model discovery picker state
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
@@ -328,6 +346,7 @@ export default function AiKeyModal({
     setBaseUrlInput(p.baseUrl);
     setModelInput(p.model);
     setImageSizeInput(p.imageSize);
+    setToolInputs(p.toolInputs);
     setFetchedModels(p.cachedModels ?? []);
     setModelSearch("");
     setLastLatencyMs(null);
@@ -347,6 +366,7 @@ export default function AiKeyModal({
     setBaseUrlInput(defaultUrl);
     setModelInput("");
     setImageSizeInput("");
+    setToolInputs(NO_TOOL_INPUTS);
     setFetchedModels([]);
     setModelSearch("");
     setLastLatencyMs(null);
@@ -392,6 +412,30 @@ export default function AiKeyModal({
     [isCreating, providers, selectedId, filteredProviders],
   );
 
+  // The tools of a saved image MCP channel are read from its server when it is opened: what they take is not kept here.
+  const savedTools = open && currentProvider?.protocol === "mcp_image" && currentProvider.baseUrl ? currentProvider : null;
+  useEffect(() => {
+    const mine = ++toolsAsked.current;
+    setTools([]);
+    setToolsProblem("");
+    setReadingTools(savedTools !== null);
+    if (!savedTools) return;
+    apiJson<ChannelAnswer>("/production/ai/keys/models", post({ providerId: savedTools.id }))
+      .then((res) => {
+        if (toolsAsked.current !== mine) return;
+        setTools(res.tools ?? []);
+        if (res.models.length) setFetchedModels(res.models);
+        if (!res.ok) setToolsProblem(res.message);
+      })
+      .catch((err) => {
+        if (toolsAsked.current === mine) setToolsProblem(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (toolsAsked.current === mine) setReadingTools(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedTools?.id, savedTools?.baseUrl]);
+
   const visibleTemplates = useMemo(
     () => templates.filter((t) => t.capability === capability),
     [templates, capability],
@@ -414,44 +458,50 @@ export default function AiKeyModal({
     }
     setProtocolInput(tpl.protocol);
     setBaseUrlInput(tpl.baseUrl);
-    setModelInput(tpl.model);
+    chooseModel(tpl.model);
     setStatusMsg({ ok: true, text: t("已套用「{name}」连接模板，填入密钥后可一键拉取模型列表", { name: tc(tpl.label) }) });
   }
 
-  async function handleFetchModels() {
-    setFetchingModels(true);
+  /** What the inputs of a tool take belongs to that tool. */
+  function chooseModel(name: string) {
+    if (name.trim() !== modelInput.trim()) setToolInputs(NO_TOOL_INPUTS);
+    setModelInput(name);
+  }
+
+  /** Asks the channel as it stands in the form, saved or not. */
+  async function askChannel(what: "models" | "test") {
+    const setAsking = what === "models" ? setFetchingModels : setTesting;
+    const mine = ++toolsAsked.current;
+    setReadingTools(false);
+    setAsking(true);
     setStatusMsg(null);
     try {
-      const res = await apiJson<{
-        ok: boolean;
-        models: string[];
-        count: number;
-        latencyMs?: number;
-        message: string;
-      }>(
-        "/production/ai/keys/models",
+      const res = await apiJson<ChannelAnswer>(
+        `/production/ai/keys/${what}`,
         post({
           providerId: currentProvider?.id || undefined,
           apiKey: apiKeyInput.trim() || undefined,
           baseUrl: baseUrlInput.trim() || undefined,
           protocol: protocolInput,
+          ...(what === "test" && protocolInput === "mcp_image" ? { model: modelInput.trim(), toolInputs } : {}),
         }),
       );
+      if (toolsAsked.current !== mine) return;
       setLastLatencyMs(typeof res.latencyMs === "number" ? res.latencyMs : null);
-      if (res.ok) {
-        setFetchedModels(res.models ?? []);
-        setModelSearch("");
-        if (!modelInput.trim() && res.models?.length) {
-          setModelInput(res.models[0]);
-        }
-        setStatusMsg({ ok: true, text: res.message });
-      } else {
-        setStatusMsg({ ok: false, text: res.message });
+      if (res.tools) {
+        setTools(res.tools);
+        setToolsProblem("");
       }
+      if (res.models.length || (res.ok && what === "models")) {
+        setFetchedModels(res.models);
+        setModelSearch("");
+      }
+      if (res.models.length && !modelInput.trim() && (isCreating || what === "models")) chooseModel(res.models[0]);
+      setStatusMsg({ ok: res.ok, text: [res.message, ...(res.warnings ?? [])].join(" ") });
     } catch (err) {
       setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
-      setFetchingModels(false);
+      setAsking(false);
     }
   }
 
@@ -484,6 +534,7 @@ export default function AiKeyModal({
           model: modelInput.trim() || currentProvider?.defaultModel,
           cachedModels: fetchedModels.length ? fetchedModels : undefined,
           imageSize: capability === "image" ? imageSizeInput : undefined,
+          toolInputs: protocolInput === "mcp_image" ? toolInputs : undefined,
           enabled: true,
           setActive: setAsActive,
         }),
@@ -506,39 +557,6 @@ export default function AiKeyModal({
       setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleTest() {
-    if (!currentProvider && isCreating) {
-      await handleFetchModels();
-      return;
-    }
-    if (!currentProvider) return;
-    setTesting(true);
-    setStatusMsg(null);
-    try {
-      const res = await apiJson<{
-        ok: boolean;
-        message: string;
-        models?: string[];
-        latencyMs?: number;
-      }>(
-        "/production/ai/keys/test",
-        post({
-          providerId: currentProvider.id,
-          apiKey: apiKeyInput.trim() || undefined,
-          baseUrl: baseUrlInput.trim() || undefined,
-          protocol: protocolInput,
-        }),
-      );
-      if (typeof res.latencyMs === "number") setLastLatencyMs(res.latencyMs);
-      if (res.models?.length) setFetchedModels(res.models);
-      setStatusMsg({ ok: res.ok, text: res.message });
-    } catch (err) {
-      setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setTesting(false);
     }
   }
 
@@ -967,14 +985,14 @@ export default function AiKeyModal({
                 <input
                   type="text"
                   value={modelInput}
-                  onChange={(e) => setModelInput(e.target.value)}
+                  onChange={(e) => chooseModel(e.target.value)}
                   placeholder={currentProvider?.defaultModel || t("输入模型名或点击右侧一键获取")}
                 />
                 <button
                   type="button"
                   className="btn-secondary as-fetch-models-btn"
                   disabled={fetchingModels}
-                  onClick={() => void handleFetchModels()}
+                  onClick={() => void askChannel("models")}
                 >
                   {fetchingModels ? (
                     <Loader2 size={13} className="spin" />
@@ -1029,7 +1047,7 @@ export default function AiKeyModal({
                         key={m}
                         type="button"
                         className={`as-model-chip ${selected ? "selected" : ""}`}
-                        onClick={() => setModelInput(m)}
+                        onClick={() => chooseModel(m)}
                         title={m}
                       >
                         {selected && <Check size={11} />}
@@ -1042,6 +1060,17 @@ export default function AiKeyModal({
                   )}
                 </div>
               </div>
+            )}
+
+            {protocolInput === "mcp_image" && (
+              <ToolInputFields
+                name={modelInput.trim()}
+                tool={tools.find((tool) => tool.name === modelInput.trim()) ?? null}
+                reading={readingTools}
+                problem={toolsProblem}
+                value={toolInputs}
+                onChange={setToolInputs}
+              />
             )}
 
             {statusMsg && (
@@ -1089,7 +1118,7 @@ export default function AiKeyModal({
                 type="button"
                 className="btn-secondary"
                 disabled={testing || fetchingModels}
-                onClick={() => void handleTest()}
+                onClick={() => void askChannel("test")}
               >
                 {testing ? <Loader2 size={14} className="spin" /> : <PlugZap size={14} />}
                 {t("测试连通性")}

@@ -5540,5 +5540,21 @@
     "few": "Zmieniono {n} pozycje",
     "many": "Zmieniono {n} pozycji",
     "other": "Zmieniono {n} pozycji"
-  }
+  },
+  "画面描述填到": "Opis trafia do",
+  "尺寸填到": "Rozmiar trafia do",
+  "参考图填到": "Obrazy referencyjne trafiają do",
+  "参考图的传法": "Obrazy referencyjne są przekazywane jako",
+  "{input}（按类型已确定）": "{input} (wynika z typu)",
+  "不传尺寸": "Rozmiar nie jest przekazywany",
+  "不收参考图": "Nie przyjmuje obrazów referencyjnych",
+  "图片数据（Base64）": "Dane obrazu (Base64)",
+  "宽度和高度分开填": "Szerokość i wysokość osobno",
+  "宽度填到": "Szerokość trafia do",
+  "高度填到": "Wysokość trafia do",
+  "这个工具不收尺寸": "To narzędzie nie przyjmuje rozmiaru",
+  "工具「{name}」的哪个输入项收什么：按类型能确定的已经填好，其余的请按工具的说明选。": "Które pole narzędzia „{name}” co przyjmuje. To, co wynika z typów pól, jest już wypełnione; resztę wybierz według opisu narzędzia.",
+  "正在读取工具的输入项…": "Odczytywanie pól narzędzia…",
+  "没有读到这个工具的输入项：{reason}": "Nie udało się odczytać pól tego narzędzia: {reason}",
+  "点「一键获取模型列表」并选好工具后，在这里选它的哪个输入项收什么。": "Kliknij „Pobierz listę modeli” i wybierz narzędzie, a potem wskaż tutaj, które pole co przyjmuje."
 }

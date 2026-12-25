@@ -5410,5 +5410,21 @@
     "one": "{n} cambiado",
     "many": "{n} cambiados",
     "other": "{n} cambiados"
-  }
+  },
+  "画面描述填到": "La descripción va en",
+  "尺寸填到": "El tamaño va en",
+  "参考图填到": "Las imágenes de referencia van en",
+  "参考图的传法": "Las imágenes de referencia se envían como",
+  "{input}（按类型已确定）": "{input} (determinado por el tipo)",
+  "不传尺寸": "No se envía el tamaño",
+  "不收参考图": "No admite imágenes de referencia",
+  "图片数据（Base64）": "Datos de la imagen (Base64)",
+  "宽度和高度分开填": "Ancho y alto por separado",
+  "宽度填到": "El ancho va en",
+  "高度填到": "El alto va en",
+  "这个工具不收尺寸": "Esta herramienta no admite tamaño",
+  "工具「{name}」的哪个输入项收什么：按类型能确定的已经填好，其余的请按工具的说明选。": "Qué entrada de la herramienta «{name}» recibe qué. Lo que determinan los tipos de las entradas ya está puesto; elige el resto según la documentación de la herramienta.",
+  "正在读取工具的输入项…": "Leyendo las entradas de la herramienta…",
+  "没有读到这个工具的输入项：{reason}": "No se pudieron leer las entradas de esta herramienta: {reason}",
+  "点「一键获取模型列表」并选好工具后，在这里选它的哪个输入项收什么。": "Pulsa «Obtener lista de modelos» y elige una herramienta; después elige aquí qué entrada recibe qué."
 }
