@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AssetStudio Extensions: BYOK Key Hub, Right-Side AI Drawer,
+   AssetStudio Extensions: AI channels, Right-Side AI Drawer,
    Desktop Commercialization & Official Cloud Drops, Procedural 3D Models
    Works seamlessly in both Apple Pro Dark (default) and Light mode.
    ========================================================================== */
@@ -124,7 +124,7 @@
   color: var(--text-1);
 }
 
-/* BYOK Key Hub Layout */
+/* AI channels */
 .as-key-layout {
   display: grid;
   grid-template-columns: 248px 1fr;
