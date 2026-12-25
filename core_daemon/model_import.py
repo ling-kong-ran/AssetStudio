@@ -104,7 +104,7 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
             cwd=store.stage if store is not None else out_glb.parent,
             what=tr("转换 {ext} 模型", ext=ext.upper()),
             writes=[out_glb],
-            timeout=blender.time_for(src_path, base=180),
+            reads=[src_path],
             store=store,
         )
     except blender.NotInstalled as exc:
@@ -116,7 +116,7 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
             ),
         ) from exc
     except blender.TimedOut as exc:
-        raise Problem(504, tr("模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入")) from exc
+        raise Problem(504, exc.user_message) from exc
     except blender.BlenderError as exc:
         raise Problem(422, exc.user_message) from exc
     return out_glb

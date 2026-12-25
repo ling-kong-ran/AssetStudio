@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from glb_fixture import sample_glb
+from limits_fixture import changed
 
 from core_daemon import publish
 
@@ -25,7 +26,7 @@ class FakeUnity:
         self.project, self.jobs, self.logs, self.dies = project, [], [], False
         self.conversion = b""  # FBX files are not byte-identical from one conversion to the next
 
-    def run(self, args, *, env=None, timeout=180):
+    def run(self, args, *, env=None, reads=()):
         log = open(args[args.index("-logFile") + 1], "w", encoding="utf-8")  # closed by the test, long after the editor is gone
         self.logs.append(log)
         path = Path(env["ASSETSTUDIO_UNITY_JOB"])
@@ -125,6 +126,15 @@ def test_a_model_delivered_under_its_long_name_stays_there(unity, monkeypatch):
     assert publish.publish(unity.store, unity.asset, "unity", unity.project)["reused"] is True
     done = publish.publish(unity.store, v2, "unity", unity.project, replaces=unity.asset)
     assert done["updated"] is True and Path(done["path"]) == old
+
+
+@pytest.mark.parametrize("is_open, said", [(True, "0.01 分钟内没有确认导入.*把「等打开着的 Unity 导入」改长"), (False, "尚未确认导入")])
+def test_an_editor_that_does_not_answer_is_told(unity, tmp_path, monkeypatch, is_open, said):
+    monkeypatch.setattr(publish, "_unity_has_open", lambda project: is_open)
+    monkeypatch.setattr(publish, "run", lambda *_a, **_k: "")
+    with changed(tmp_path, wait__unity_open=0.01), pytest.raises(Problem, match=said) as failed:
+        publish.publish(unity.store, unity.asset, "unity", unity.project)
+    assert failed.value.status == 504
 
 
 def test_only_a_running_editor_counts_as_open(tmp_path: Path):
@@ -230,7 +240,7 @@ def test_a_failed_update_leaves_the_delivered_version_as_it_was(crate):
 def test_an_update_that_is_stopped_while_unity_works_puts_the_delivered_version_back(crate, monkeypatch):
     before, stop = _files(crate), threading.Event()
 
-    def goes_on(args, *, env=None, timeout=180):  # it is open already, or never says that it is done
+    def goes_on(args, *, env=None, reads=()):  # it is open already, or never says that it is done
         crate.imported = crate.fbx.read_bytes()
         stop.set()
 

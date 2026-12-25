@@ -557,7 +557,6 @@ def run_part_concept_check(
     *,
     concept_camera_dir: list[float] | tuple[float, float, float] | None = None,
     cal_res: int = 320,
-    timeout: float = 240.0,
     store: Any = None,
 ) -> dict[str, Any]:
     """Render each part under calibrated neutral light from the concept's direction and check against crops."""
@@ -571,7 +570,7 @@ def run_part_concept_check(
         "materialPlan": material_plan,
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else [0.0, -1.0, 0.0],
     }
-    render_lights(glb, out, opts, what=tr("单件检查"), timeout=timeout, store=store)
+    render_lights(glb, out, opts, what=tr("单件检查"), store=store)
     lrep = json.loads((out / "light_check.json").read_text(encoding="utf-8"))
     part_renders = lrep.get("partRenders") or {}
     c_paths = {
@@ -703,7 +702,7 @@ def measure_glb_texel_density(glb_path: str | Path) -> dict[str, Any]:
     }
 
 
-def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, timeout: float, store: Any = None) -> None:
+def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, store: Any = None) -> None:
     """Run `blender_light_check.py`, which writes its renders into `out`, and `light_check.json` unless it only renders."""
     from .bake_backend import render_device
 
@@ -712,7 +711,7 @@ def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, t
     blender.run(
         SCRIPTS_DIR / "blender_light_check.py",
         [glb, out, json.dumps({**options, "renderDevice": device}, ensure_ascii=False)],
-        cwd=out, what=what, timeout=blender.time_for(glb, base=timeout), store=store,
+        cwd=out, what=what, reads=[glb], store=store,
         writes=[out / ("concept_lit.png" if options["mode"] == "concept_preview" else "light_check.json")],
     )
 
@@ -723,7 +722,6 @@ def bake_glb_materials_for_delivery(
     *,
     materials: dict[str, Any],
     budget: dict[str, Any] | None = None,
-    timeout: float | None = None,
     store: Any = None,
 ) -> dict[str, Any]:
     """Run Stages 1-4 at full delivery texel density on `in_glb` using explicit authored `materials`."""
@@ -732,7 +730,6 @@ def bake_glb_materials_for_delivery(
     out_path = Path(out_glb).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     eff_budget = dict(budget or {"texelDensity": 1024, "texMax": 2048})
-    eff_timeout = float(timeout) if timeout is not None else (900.0 if int(eff_budget.get("texMax") or 2048) >= 4096 else 360.0)
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="mat_deliver_", dir=out_path.parent, ignore_cleanup_errors=True) as td:
         meta_path = Path(td) / "material_meta.json"
@@ -750,7 +747,8 @@ def bake_glb_materials_for_delivery(
             cwd=Path(td),
             what=tr("烘焙贴图"),
             writes=[out_path, meta_path],
-            timeout=blender.time_for(in_path, base=eff_timeout),
+            limit="wait.blender_bake",
+            reads=[in_path],
             store=store,
         )
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -792,7 +790,6 @@ def run_light_check(
     concept_projection: dict[str, Any] | None = None,
     max_seam_step_8bit: float = 28.0,
     inspected_surfaces=None,
-    timeout: float = 360.0,
     store: Any = None,
 ) -> dict[str, Any]:
     """Stage 6: Check under light — render under neutral studio & warm low sun, check untextured parts,
@@ -812,7 +809,7 @@ def run_light_check(
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else None,
         "conceptProjection": concept_projection,
     }
-    render_lights(glb, out, opts, what=tr("灯光渲染"), timeout=timeout, store=store)
+    render_lights(glb, out, opts, what=tr("灯光渲染"), store=store)
     report_path = out / "light_check.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
 

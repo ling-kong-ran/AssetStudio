@@ -332,8 +332,7 @@ def pack_engine_textures(
     return packed
 
 
-def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_dir: Path, tag: str,
-                        timeout: float = 240.0) -> dict[str, Any]:
+def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_dir: Path, tag: str) -> dict[str, Any]:
     spec_p = tmp_dir / f"deliver_spec_{tag}.json"
     meta_p = tmp_dir / f"deliver_meta_{tag}.json"
     spec_p.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -343,7 +342,7 @@ def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_
         cwd=tmp_dir,
         what=tr("Blender 资产交付({tag})", tag=tag),
         writes=[meta_p],
-        timeout=blender.time_for(src_path, base=timeout),
+        reads=[src_path],
         store=store,
     )
     return json.loads(meta_p.read_text(encoding="utf-8"))
@@ -393,7 +392,7 @@ def _score_iso_blend(
         cwd=tmp_dir,
         what=tr("重拓扑后评分({tag})", tag=tag),
         writes=[meta_p],
-        timeout=blender.time_for(blend_path, base=120),
+        reads=[blend_path],
         store=store,
     )
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -484,7 +483,6 @@ def deliver_session(
             },
             tmp_dir,
             "prepare",
-            timeout=180.0,
         )
         lod0 = prep["lod0"]
         final_longest = float(prep["finalLongest"])
@@ -553,7 +551,8 @@ def deliver_session(
                         cwd=tmp_dir,
                         what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                         writes=[cand_raw_blend],
-                        timeout=blender.time_for(preview_glb, base=480),
+                        limit="wait.blender_retopo",
+                        reads=[preview_glb],
                         store=store,
                     )
                     cand_prep = _run_deliver_bridge(
@@ -568,7 +567,6 @@ def deliver_session(
                         },
                         tmp_dir,
                         f"prep_a{attempt}",
-                        timeout=180.0,
                     )
                     cand_lod0 = cand_prep["lod0"]
                     cand_iso = None
@@ -576,7 +574,9 @@ def deliver_session(
                         cand_iso = _score_iso_blend(store, cand_blend, ref_4view_path, iso_camera, sess_dir, tmp_dir, f"a{attempt}")
                     drop = (baseline_iso - cand_iso) if (baseline_iso is not None and cand_iso is not None) else 0.0
                 except Exception as exc:
-                    retopo_log["attempts"].append({"attempt": attempt, "targetFaces": target_quads, "error": str(exc)[:400]})
+                    retopo_log["attempts"].append({"attempt": attempt, "targetFaces": target_quads, "error": str(exc)})
+                    if isinstance(exc, blender.TimedOut):  # more faces take longer still
+                        break
                     target_tris = int(round(target_tris * budget["retopoBudgetBumpFactor"]))
                     continue
 
@@ -653,7 +653,6 @@ def deliver_session(
             },
             tmp_dir,
             "export",
-            timeout=300.0,
         )
 
         files_out = list(exp.get("files") or [])

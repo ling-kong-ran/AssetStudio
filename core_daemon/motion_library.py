@@ -231,7 +231,7 @@ def import_mocap_file(store: Store, src_path: Path, name: str | None = None) -> 
             cwd=out_glb.parent,
             what=tr("外部动捕导入"),
             writes=[out_glb],
-            timeout=blender.time_for(src_path),
+            reads=[src_path],
             store=store,
         )
         out_name = (name or f"{src_path.stem}.glb")

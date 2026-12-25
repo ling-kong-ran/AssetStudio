@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 from ... import blender, component_steps, deliver, material_process, provider_login
-from ...const import const
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
@@ -148,14 +147,14 @@ def _atlas_size(state: dict[str, Any]) -> int:
 
 
 def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
-                 timeout: float) -> dict[str, str | None] | None:
+                 limit: str) -> dict[str, str | None] | None:
     """`args` starts with the model. None when the script ran, otherwise what is wrong with the part, with the code the script
     gave it. A part that is not done within the time limit is too heavy: that is a fault of the part, and trying the same one
     again would end the same way. A Blender that is missing or crashed has said nothing about the part: the step fails, and
     taking up the run repeats it."""
     try:
         blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes,
-                    timeout=blender.time_for(args[0], base=timeout), store=ctx.store)
+                    limit=limit, reads=[args[0]], store=ctx.store)
     except (blender.NotInstalled, blender.Crashed):
         raise
     except blender.BlenderError as exc:
@@ -202,7 +201,7 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
     failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
-                          what=tr("UV 展开"), writes=[target, report], timeout=const("wait.blender_unwrap"))
+                          what=tr("UV 展开"), writes=[target, report], limit="wait.blender_unwrap")
     if failed:
         return {"unwrapped": _or_stop(state, failed)}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
@@ -547,8 +546,7 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         folder = out / "concept_check"
         folder.mkdir(parents=True, exist_ok=True)
         opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
-        material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=const("wait.blender_lights"),
-                                       store=store)
+        material_process.render_lights(glb, folder, opts, what=tr("单件检查"), store=store)
         report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
         with np.load(folder / "domains.npz", allow_pickle=False) as archive:
             gate = _domain_metrics(dict(archive), report, recipe, Path(crop))
@@ -566,7 +564,6 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         {parts[0]: crop},
         out / "concept_check",
         concept_camera_dir=camera,
-        timeout=const("wait.blender_lights"),
         store=store,
     )
     if not gate.get("parts"):
@@ -597,7 +594,7 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
     target, meta = out / "textured.glb", out / "material_meta.json"
     options = {"budget": _bake_budget(state), "materials": recipe, "autoUnwrap": False}
     failed = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
-                          what=tr("生成贴图"), writes=[target, meta], timeout=const("wait.blender_bake"))
+                          what=tr("生成贴图"), writes=[target, meta], limit="wait.blender_bake")
     if failed:
         return {"textured": _or_stop(state, failed)}
     return {

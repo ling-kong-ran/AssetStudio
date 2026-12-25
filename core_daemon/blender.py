@@ -16,8 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from . import run_program
-from .const import const
+from . import const, run_program
 from .editors import discover_editor
 from .i18n import tr
 from .store import ProductionError
@@ -33,11 +32,6 @@ _ARGS_FILE_SCRIPT = Path(__file__).resolve().parent / "scripts" / "blender_args_
 _TRACEBACK = "Traceback (most recent call last):"
 _REASON_CHARS = 500
 _LOG_CHARS = 1000
-
-
-def time_for(*files: Path, base: float | None = None) -> float:
-    """A time limit for work that grows with the size of these files; `base` is enough for small ones."""
-    return (const("wait.blender") if base is None else base) + 3 * sum(Path(file).stat().st_size for file in files) / 2**20
 
 
 class BlenderError(ProductionError):
@@ -67,7 +61,7 @@ class NotInstalled(BlenderError):
 
 
 class TimedOut(BlenderError):
-    """Ended at the caller's time limit."""
+    """Ended at its time limit."""
 
     status = 504
 
@@ -125,6 +119,8 @@ def run(
     what: str,
     writes: Sequence[Path] = (),
     changes: Sequence[Path] = (),
+    limit: str = "wait.blender",
+    reads: Sequence[Path] = (),
     timeout: float | None = None,
     store: Any = None,
     private: bool = False,
@@ -138,18 +134,23 @@ def run(
 
     `private`: what the script prints is nobody's business. It is not returned, and stands neither in the error nor in the log.
 
-    Without `timeout` it has the time of `wait.blender`. A Blender that crashed is started once more, with the whole time; only
-    what is not in `writes` or `changes` can still lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
+    `limit` is the entry of the limits (`const.py`) that says how long it may take, and with big files in `reads` it may take
+    longer. The message of a run that took too long names that entry. `timeout`, in seconds, is for a time that is not one of the
+    app: a script of a workflow package comes with its own.
+
+    A Blender that crashed is started once more, with the whole time; only what is not in `writes` or `changes` can still lie there
+    from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
     """
     script = Path(script).absolute()
     if not script.is_file():
         raise BlenderError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script.name))
     program = executable(store)
-    timeout = const("wait.blender") if timeout is None else timeout
+    seconds = const.time_for(limit, *reads) if timeout is None else timeout
 
     def start() -> str:
         with _as_before_unless_done(changes, Path(cwd)):
-            return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=timeout, private=private)
+            return _start(program, script, [str(arg) for arg in args], cwd=Path(cwd), what=what, writes=writes, timeout=seconds,
+                          limit=limit if timeout is None else None, private=private)
 
     try:
         return start()
@@ -180,7 +181,8 @@ def _as_before_unless_done(files: Sequence[Path], folder: Path) -> Iterator[None
             raise
 
 
-def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str, writes: Sequence[Path], timeout: float, private: bool) -> str:
+def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str, writes: Sequence[Path], timeout: float,
+           limit: str | None, private: bool) -> str:
     try:
         for path in writes:
             path.unlink(missing_ok=True)
@@ -210,7 +212,10 @@ def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str
         return output
     log = f"{output[-_LOG_CHARS:]}\n{errors[-_LOG_CHARS:]}".strip()
     if timed_out:
-        message = tr("{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试", what=what, minutes=f"{timeout / 60:.3g}")
+        minutes = f"{timeout / 60:.3g}"
+        message = (tr("{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试", what=what, minutes=minutes) if limit is None else
+                   tr("{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试",
+                      what=what, minutes=minutes, limit=const.shown(limit)))
         error = TimedOut(message, f"{message}\n{log}".strip())
     else:
         reported = _reported(output) or {}
@@ -235,6 +240,8 @@ def run_source(
     cwd: Path,
     what: str,
     writes: Sequence[Path] = (),
+    limit: str = "wait.blender",
+    reads: Sequence[Path] = (),
     timeout: float | None = None,
     store: Any = None,
 ) -> str:
@@ -243,7 +250,7 @@ def run_source(
         script, config_file = Path(folder) / "script.py", Path(folder) / "config.json"
         script.write_text(source, encoding="utf-8")
         config_file.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-        return run(script, [config_file], cwd=cwd, what=what, writes=writes, timeout=timeout, store=store)
+        return run(script, [config_file], cwd=cwd, what=what, writes=writes, limit=limit, reads=reads, timeout=timeout, store=store)
 
 
 def result(output: str) -> dict[str, Any]:

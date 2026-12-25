@@ -1513,7 +1513,6 @@
   "模型未入库": "Este modelo não está na biblioteca",
   "模型未达到交付标准，没有交付": "O modelo não atingiu o padrão de entrega, portanto nada foi entregue",
   "模型未达标，未送交编辑器验证": "O modelo não atendeu aos requisitos e não foi enviado ao editor para verificação.",
-  "模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入": "Tempo esgotado na conversão do modelo. Verifique o tamanho do arquivo ou converta antes para GLB.",
   "模型的骨架里没有「{joint}」这个关节": "O esqueleto do modelo não contém a articulação \"{joint}\"",
   "模型规划结果必须是 JSON 对象": "O plano do modelo deve ser um objeto JSON",
   "模型规划结果缺少有效的 objects 列表": "O plano do modelo não contém uma lista objects válida",
@@ -3367,7 +3366,6 @@
   "变体参数 {key} 需要在 {least} 到 {most} 之间，这里是 {value}": "O parâmetro de variante {key} deve estar entre {least} e {most}; aqui é {value}",
   "帧率需要在每秒 1 到 240 帧之间，这里是 {fps}": "A taxa de quadros deve estar entre 1 e 240 por segundo; aqui é {fps}",
   "整段对话每次都会发给模型。如果是内容太长它收不下，请清空对话后重新发送。": "A conversa inteira é enviada ao modelo a cada vez. Se ela ficou longa demais para ele, limpe a conversa e envie a mensagem de novo.",
-  "编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付": "O editor levou mais de {timeout} segundos e foi interrompido. Na primeira vez que um projeto é aberto, todos os recursos são importados. Abra-o uma vez no editor, aguarde o fim da importação e entregue de novo",
   "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "A nuvem não retornou o código da conta necessário para exportar conteúdo pago. Nada foi exportado. Tente novamente mais tarde",
   "素材的档位 {tier} 不认识，可用 {names}": "Categoria de recurso desconhecida: {tier}. Disponíveis: {names}",
   "这个素材按次收费，不能一次解锁后一直使用": "Este recurso é cobrado a cada uso, por isso não pode ser desbloqueado de forma permanente",
@@ -3459,5 +3457,8 @@
   "这一项由文件格式或显卡决定，不能改": "Este valor é definido pelo formato do arquivo ou pela placa de vídeo e não pode ser alterado",
   "要填 {least} 到 {most} 之间的数": "Digite um número entre {least} e {most}",
   "要填大于 0 的整数": "Digite um número inteiro maior que 0",
-  "要填大于 0 的数": "Digite um número maior que 0"
+  "要填大于 0 的数": "Digite um número maior que 0",
+  "{what}超时：{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{limit}」改长，或降低复杂度，再重试": "{what}: tempo esgotado, não terminou em {minutes} min. Aumente “{limit}” em Configurações → Limites ou reduza a complexidade e tente novamente.",
+  "编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长": "O editor levou mais de {minutes} min e foi interrompido. Na primeira abertura, o projeto importa todos os recursos: abra-o uma vez no editor, espere a importação terminar e entregue de novo, ou aumente “{limit}” em Configurações → Limites",
+  "打开着的 Unity 在 {minutes} 分钟内没有确认导入。请看编辑器有没有编译错误、是不是停在播放状态；工程编译得久时，可以在「设置 → 运行限制」里把「{limit}」改长": "O editor Unity aberto não confirmou a importação em {minutes} min. Verifique se há erros de compilação e se ele não está no modo Play. Se o projeto demora para compilar, aumente “{limit}” em Configurações → Limites"
 }

@@ -13,11 +13,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import engine_place, engine_projects, ui_vector
+from core_daemon import engine_place, engine_projects, run_program, ui_vector
 from core_daemon.presets import paid_export
 from core_daemon.api import create_app
 from core_daemon.engine_place import KINDS, NAME, RECORD, ROOT, Shared, godot_uid, unity_guid
 from core_daemon.store import Problem, Store
+from limits_fixture import changed
 from ui_documents import ALL
 from vfx_designs import synthetic
 
@@ -26,6 +27,16 @@ MARKS = {"godot": "project.godot", "unity": "ProjectSettings/ProjectVersion.txt"
 PLAYS = {"play.gd": b"extends Node\n", "look.gdshader": b"shader_type spatial;\n"}
 FIRST = {NAME + ".wav": b"RIFF\0one", "set.tres": b'[gd_resource type="Resource" format=3]\n\n[resource]\n', "old/notes.txt": b"one\n"}
 SECOND = {NAME + ".wav": b"RIFF\0two", "set.tres": b'[gd_resource type="Resource" format=3]\n\n[resource]\nn = 2\n', "new.txt": b"two\n"}
+
+
+def test_an_editor_that_hangs_ends_after_the_time_of_the_settings_and_the_error_says_where_it_is(tmp_path, monkeypatch):
+    given = []
+    monkeypatch.setattr(run_program, "run", lambda *_a, timeout, **_k: given.append(timeout) or (0, b"", b"", True))
+    (tmp_path / "big.glb").write_bytes(bytes(20 << 20))
+    for minutes in (10, 3):
+        with changed(tmp_path, wait__engine=minutes), pytest.raises(Problem, match=f"超过 {minutes + 1} 分钟，已停止.*把「游戏引擎的一个步骤」改长") as failed:
+            engine_place.run(["Godot"], reads=[tmp_path / "big.glb"])
+        assert failed.value.status == 504 and given.pop() == 60 * minutes + 60
 
 
 class Killed(BaseException):
@@ -44,7 +55,7 @@ class Game:
         monkeypatch.setattr(engine_place, "editor_path", lambda kind, store=None: kind)
         monkeypatch.setattr(engine_place.run_in_unreal, "__kwdefaults__", {**engine_place.run_in_unreal.__kwdefaults__, "run": self.run})
 
-    def run(self, args, *, env=None, timeout=0):
+    def run(self, args, *, env=None, reads=()):
         """What bridges/unreal/import_files.py does in the editor."""
         self.starts += 1
         job, made = json.loads(Path(env["ASSETSTUDIO_JOB"]).read_text(encoding="utf-8")), []

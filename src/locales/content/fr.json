@@ -118,8 +118,6 @@
   "Blender 的一个步骤": "Une étape Blender",
   "重新布线": "Retopologie",
   "展开 UV": "Dépliage UV",
-  "生成贴图": "Création des textures",
-  "打光出检查图": "Rendus de contrôle éclairés",
   "模型回答一次": "Une réponse du modèle",
   "生图渠道画一张图": "Une image via le canal d'images",
   "Agent 程序画一张图": "Une image par un programme agent",
@@ -139,8 +137,6 @@
   "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些": "Bloqué, Blender ne se ferme pas tout seul : une fois le délai écoulé, il est arrêté avec une erreur. Plus le fichier est gros, plus l'attente est automatiquement longue",
   "要解好几次网格，再烘焙六张贴图，比其他步骤久得多": "Le maillage est calculé plusieurs fois, puis six textures sont bakées : c'est bien plus long que les autres étapes",
   "面数多的模型要算很久，卡住时同样不会自己退出": "Les modèles à nombreux polygones sont longs à calculer, et ici aussi un calcul bloqué ne s'arrête pas tout seul",
-  "没有显卡的电脑全靠处理器烘焙，时间最长": "Sans carte graphique, le processeur fait tout le baking : c'est le plus long",
-  "要从几个方向各渲染一张": "Une image est rendue depuis chacune de plusieurs directions",
   "模型要先思考再回答；连接断了却没有报错时，靠这个时间停下来": "Le modèle réfléchit avant de répondre ; si la connexion est coupée sans erreur, ce délai met fin à l'attente",
   "复杂的图服务商自己说要两分钟左右，超过这个时间一般不会再有结果": "Selon les fournisseurs, une image complexe prend environ deux minutes ; au-delà de ce délai, le résultat n'arrive généralement plus",
   "程序要先启动、再画，比直接请求渠道慢": "Le programme doit d'abord démarrer avant de dessiner : c'est plus lent qu'une requête directe au canal",
@@ -156,5 +152,11 @@
   "不能用的图重新画": "Redessiner une image inutilisable",
   "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Chaque fois coûte du temps et du quota d’images ; si plusieurs de suite sont inutilisables, il faut en général changer la demande",
   "步骤遇到临时故障自动再做": "Refaire une étape après une panne passagère",
-  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Service surchargé, connexion coupée ou navigateur planté : quelques secondes plus tard, cela remarche en général ; sinon l’étape s’arrête et attend que vous réessayiez"
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Service surchargé, connexion coupée ou navigateur planté : quelques secondes plus tard, cela remarche en général ; sinon l’étape s’arrête et attend que vous réessayiez",
+  "烘焙贴图，或没有显卡时出图": "Baking des textures, ou rendu sans carte graphique",
+  "没有显卡的电脑全靠处理器计算，时间最长": "Sans carte graphique, le processeur fait tout le calcul : c'est le plus long",
+  "游戏引擎的一个步骤": "Une étape du moteur de jeu",
+  "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "Un éditeur bloqué ne se ferme pas tout seul. À la première ouverture, un projet importe toutes ses ressources, ce qui est bien plus long. Les gros fichiers ont automatiquement plus de temps",
+  "等打开着的 Unity 导入": "Import par un éditeur Unity ouvert",
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Unity ne répond pas s'il a des erreurs de compilation ou s'il est en mode Play. Les gros fichiers ont automatiquement plus de temps"
 }

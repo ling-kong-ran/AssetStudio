@@ -118,8 +118,6 @@
   "Blender 的一个步骤": "Ein Blender-Schritt",
   "重新布线": "Retopologie",
   "展开 UV": "UV abwickeln",
-  "生成贴图": "Texturen erzeugen",
-  "打光出检查图": "Beleuchtete Prüfbilder",
   "模型回答一次": "Eine Modellantwort",
   "生图渠道画一张图": "Ein Bild über den Bildkanal",
   "Agent 程序画一张图": "Ein Bild durch ein Agent-Programm",
@@ -139,8 +137,6 @@
   "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些": "Hängt Blender, beendet es sich nicht selbst. Nach Ablauf der Zeit wird es mit einer Fehlermeldung gestoppt. Bei größeren Dateien wird automatisch länger gewartet",
   "要解好几次网格，再烘焙六张贴图，比其他步骤久得多": "Das Netz wird mehrmals berechnet, dann werden sechs Texturen gebacken. Das dauert viel länger als andere Schritte",
   "面数多的模型要算很久，卡住时同样不会自己退出": "Modelle mit vielen Polygonen rechnen lange, und auch hier beendet sich ein hängender Lauf nicht selbst",
-  "没有显卡的电脑全靠处理器烘焙，时间最长": "Ohne Grafikkarte backt allein der Prozessor, das dauert am längsten",
-  "要从几个方向各渲染一张": "Aus mehreren Richtungen wird je ein Bild gerendert",
   "模型要先思考再回答；连接断了却没有报错时，靠这个时间停下来": "Das Modell denkt vor dem Antworten nach. Bricht die Verbindung ohne Fehlermeldung ab, wird nach dieser Zeit gestoppt",
   "复杂的图服务商自己说要两分钟左右，超过这个时间一般不会再有结果": "Laut Anbietern dauert ein komplexes Bild etwa zwei Minuten. Nach Ablauf dieser Zeit kommt meist nichts mehr",
   "程序要先启动、再画，比直接请求渠道慢": "Das Programm muss erst starten und dann zeichnen, das ist langsamer als eine direkte Anfrage an den Kanal",
@@ -156,5 +152,11 @@
   "不能用的图重新画": "Unbrauchbares Bild neu zeichnen",
   "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": "Jedes Mal kostet Zeit und Bildkontingent; sind mehrere hintereinander unbrauchbar, muss meist die Vorgabe geändert werden",
   "步骤遇到临时故障自动再做": "Schritt nach vorübergehender Störung wiederholen",
-  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Ein überlasteter Dienst, eine getrennte Verbindung oder ein abgestürzter Browser läuft nach ein paar Sekunden meist wieder; sonst hält der Schritt an und wartet, bis Sie es erneut versuchen"
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": "Ein überlasteter Dienst, eine getrennte Verbindung oder ein abgestürzter Browser läuft nach ein paar Sekunden meist wieder; sonst hält der Schritt an und wartet, bis Sie es erneut versuchen",
+  "烘焙贴图，或没有显卡时出图": "Texturen backen oder ohne Grafikkarte rendern",
+  "没有显卡的电脑全靠处理器计算，时间最长": "Ohne Grafikkarte rechnet allein der Prozessor, das dauert am längsten",
+  "游戏引擎的一个步骤": "Ein Schritt der Spiel-Engine",
+  "编辑器卡住时不会自己退出。工程第一次打开时要导入全部资源，会久很多。文件越大，程序会自动多等一些": "Ein hängender Editor beendet sich nicht von selbst. Beim ersten Öffnen importiert ein Projekt alle Assets, das dauert viel länger. Größere Dateien bekommen automatisch mehr Zeit",
+  "等打开着的 Unity 导入": "Import durch einen geöffneten Unity-Editor",
+  "有编译错误或停在播放状态的 Unity 不会回应。文件越大，程序会自动多等一些": "Mit Kompilierfehlern oder im Play-Modus antwortet Unity nicht. Größere Dateien bekommen automatisch mehr Zeit"
 }

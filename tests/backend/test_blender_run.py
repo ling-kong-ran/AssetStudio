@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import logging
@@ -17,6 +18,7 @@ import pytest
 from blender_env import install_stand_in
 from fastapi.testclient import TestClient
 from glb_fixture import sample_glb
+from limits_fixture import changed
 
 from core_daemon import blender, mcp_compact, run_program
 from core_daemon.api import create_app
@@ -453,7 +455,7 @@ def test_a_step_shows_the_reason_without_the_log(stand_in, job):
 
     model = job / "part.glb"
     model.write_bytes(b"")
-    failed = surface._run_blender(SimpleNamespace(store=None), "blender_unwrap.py", [model], cwd=job, what="UV 展开", writes=[], timeout=60)
+    failed = surface._run_blender(SimpleNamespace(store=None), "blender_unwrap.py", [model], cwd=job, what="UV 展开", writes=[], limit="wait.blender_unwrap")
     error = "UV 展开失败：ModuleNotFoundError: No module named 'bpy'"
     assert failed["error"] == error
     long = f"生成贴图失败：ValueError: layer 'rust' of material 'Hull' has no mask: {'x' * 300}"
@@ -461,13 +463,15 @@ def test_a_step_shows_the_reason_without_the_log(stand_in, job):
     assert [f["text"] for f in faults] == ["建外形失败：no model", error, long]
 
 
-@pytest.mark.parametrize("action, params, what, minutes", [
-    ("blender_build", {"name": "Crate", "category": "scene_prop", "script": "import bpy"}, "Blender build", 4),
-    ("blender_session", {"op": "init", "session_id": "crate", "script": "import bpy"}, "Blender session (init)", 2),
-    ("assemble_components", {"name": "Two", "category": "scene_prop", "components": [{"asset_id": "ID"}, {"asset_id": "ID"}]}, "Assembly", 4),
-    ("refine", {"asset_id": "ID", "operation": "decimate", "targetTriangles": 200}, "Refining", 5),
+@pytest.mark.parametrize("action, params, what, minutes, limit", [
+    ("blender_build", {"name": "Crate", "category": "scene_prop", "script": "import bpy"}, "Blender build", 10, "One Blender step"),
+    ("blender_session", {"op": "init", "session_id": "crate", "script": "import bpy"}, "Blender session (init)", 10, "One Blender step"),
+    ("assemble_components", {"name": "Two", "category": "scene_prop", "components": [{"asset_id": "ID"}, {"asset_id": "ID"}]}, "Assembly", 10,
+     "One Blender step"),
+    ("refine", {"asset_id": "ID", "operation": "decimate", "targetTriangles": 200}, "Refining", 10, "One Blender step"),
+    ("refine", {"asset_id": "ID", "operation": "quad_retopo", "targetFaces": 900}, "Refining", 30, "Retopology"),
 ])
-def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params, what, minutes):
+def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params, what, minutes, limit):
     store = Store(tmp_path / "library")
     model = tmp_path / "box.glb"
     model.write_bytes(sample_glb())
@@ -482,7 +486,70 @@ def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params,
     answer = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": action, "params": params, **top}))
     answer = json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)
     assert answer["ok"] is False
-    assert answer["error"]["message"] == f"{what} timed out: it did not finish within {minutes} min. Reduce the complexity and try again.\npart 7 of 9"
+    assert answer["error"]["message"] == (
+        f"{what} timed out: it did not finish within {minutes} min. Raise “{limit}” in Settings → Limits or reduce the complexity, then try again."
+        "\npart 7 of 9")
+
+
+@pytest.mark.parametrize("limit, name", [("wait.blender", "Blender 的一个步骤"), ("wait.blender_unwrap", "展开 UV"),
+                                         ("wait.blender_retopo", "重新布线"), ("wait.blender_bake", "烘焙贴图，或没有显卡时出图")])
+def test_a_time_changed_in_the_settings_counts_at_once_and_the_error_says_where_it_is(stand_in, tmp_path, monkeypatch, limit, name):
+    from core_daemon import const, material_process, production
+
+    model, given = tmp_path / "box.glb", []
+    model.write_bytes(sample_glb())
+
+    def slow(*_args, timeout, **_kwargs):
+        given.append(timeout)
+        return -15, b"", b"", True
+
+    monkeypatch.setattr(run_program, "run", slow)
+    ctx = SimpleNamespace(store=None)
+    layers = [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal", "color": "#8a5a32",
+               "roughness": 0.6, "metallic": 0, "height_strength": 0.0}]
+
+    def step() -> str:
+        if limit == "wait.blender_unwrap":
+            return surface._run_blender(ctx, "blender_unwrap.py", [model], cwd=tmp_path, what="这一步", writes=[], limit=limit)["error"]
+        with pytest.raises(blender.TimedOut) as caught:
+            if limit == "wait.blender_bake":
+                material_process.bake_glb_materials_for_delivery(model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}})
+            else:
+                op = "quad_retopo" if limit == "wait.blender_retopo" else "decimate"
+                blender.run(ROOT / "bridges/blender_refine.py", [model], cwd=tmp_path, what="这一步", limit=production._refine_limit({"op": op}))
+        return str(caught.value)
+
+    def check(minutes):
+        assert f"{minutes} 分钟内没有做完，可以在「设置 → 运行限制」里把「{name}」改长，或降低复杂度，再重试" in step()
+        assert given.pop() == pytest.approx(60 * minutes, abs=1) and not given
+
+    check(const.ENTRIES[limit]["value"])
+    with changed(tmp_path, **{limit.replace(".", "__"): 42}):
+        check(42)
+
+
+def test_a_big_file_gets_more_time(stand_in, job, monkeypatch):
+    from core_daemon import const
+
+    big, given = job / "big.glb", []
+    with big.open("wb") as file:
+        file.truncate(100 << 20)
+    monkeypatch.setattr(run_program, "run", lambda *_args, timeout, **_kwargs: given.append(timeout) or (0, b"", b"", False))
+    for reads in ([], [big], [big, big], [job / "not there"]):
+        blender.run(_script(job, ""), [], cwd=job, what=WHAT, reads=reads)
+    assert [round(one - const.const("wait.blender")) for one in given] == [0, 300, 600, 0]
+
+
+def test_nobody_gives_blender_a_time_of_its_own():
+    """It is an entry of the limits, which a person can change. A workflow package says itself how long its scripts take, and the
+    benchmark is started by hand."""
+    own = {}
+    for path in (ROOT / "core_daemon").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in ("run", "run_source", "_run_blender")
+                    and ast.unparse(node.func) in ("blender.run", "blender.run_source", "_run_blender")):
+                own.setdefault(path.name, []).extend(key.arg for key in node.keywords if key.arg == "timeout")
+    assert {name for name, given in own.items() if given} == {"package_script.py", "fidelity_benchmark.py"} and len(own) > 15
 
 
 @pytest.mark.parametrize("site", ["decompress", "mocap", "variant", "audit", "diagnose", "repair", "materials", "project", "round_trip"])
@@ -533,7 +600,7 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
 
 @pytest.mark.parametrize("error, imported, published", [
     (blender.NotInstalled("没有找到 Blender"), (422, "需要本机安装 Blender"), (503, "没有找到 Blender")),
-    (blender.TimedOut("太慢"), (504, "模型格式转换超时"), (504, "太慢")),
+    (blender.TimedOut("太慢"), (504, "太慢"), (504, "太慢")),
     (blender.BlenderError("转换失败：坏文件"), (422, "坏文件"), (502, "坏文件")),
 ])
 def test_import_and_publishing_keep_the_reason_and_the_kind(tmp_path, monkeypatch, error, imported, published):
