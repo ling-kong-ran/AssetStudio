@@ -1909,7 +1909,7 @@ export default function App() {
               }
             />
           </aside>
-          <WorkflowLayer domain="vfx" note={vfxPrompt} onClearSelection={() => setVfxPrompt("")} onReview={showReviewed}
+          <WorkflowLayer domain="vfx" note={vfxPrompt} onClearSelection={() => setVfxPrompt("")} onNote={setVfxPrompt} onReview={showReviewed}
             onFinished={(run) => {
               window.dispatchEvent(new Event(FINISHED_VFX_EVENT));
               const file = run.digest?.file;

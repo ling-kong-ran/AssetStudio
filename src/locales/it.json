@@ -1198,7 +1198,6 @@
   "名称": "Nome",
   "名称须为 1 至 80 个字符。": "Il nome deve contenere da 1 a 80 caratteri.",
   "后移 1 帧 (→ 第 {frame} 帧)": "Avanza di 1 fotogramma (→ fotogramma {frame})",
-  "后面的结果会留在历史里，可以随时切回来。": "I risultati successivi restano nella cronologia: puoi tornarci in qualsiasi momento.",
   "向 3D 建模 Agent 发送新建或修改指令": "Invia un'istruzione di creazione o modifica all'Agent 3D",
   "向下拖拽到 Sequencer 音效轨，或右键快捷操作": "Trascina in basso su una traccia SFX del Sequencer o fai clic destro per azioni",
   "含蒙皮": "con skinning",
@@ -5412,5 +5411,14 @@
     "one": "{n} risorsa ha informazioni incomplete e non è in elenco",
     "many": "{n} risorse hanno informazioni incomplete e non sono in elenco",
     "other": "{n} risorse hanno informazioni incomplete e non sono in elenco"
-  }
+  },
+  "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。": "Se rifai una sola parte, le altre restano. I passaggi successivi che la usano vengono rieseguiti.",
+  "各部分": "Parti",
+  "接着做「{name}」": "Riprendi “{name}”",
+  "正在停止…": "Arresto in corso…",
+  "这一步和后面的步骤会重跑，前面的结果保留。": "Questo passaggio e quelli successivi vengono rieseguiti. I risultati precedenti restano.",
+  "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Scegli da quale passaggio iniziare. Le altre parti restano e i passaggi successivi che usano questa vengono rieseguiti.",
+  "逐个重做": "Rifai una alla volta",
+  "重做「{name}」": "Rifai “{name}”",
+  "重试「{name}」": "Riprova “{name}”"
 }

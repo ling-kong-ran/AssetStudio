@@ -553,7 +553,7 @@ class WorkflowRuntime:
                 if not jobs or self._closing:
                     self._pending.pop(run_id, None)
                     self._active.discard(run_id)
-                    return
+                    break
                 job = jobs.pop(0)
             try:
                 self._run_job(run_id, job)
@@ -567,6 +567,8 @@ class WorkflowRuntime:
                             self._child_finished(failed_run)
                         else:
                             self._bus("finished", failed_run, "failed")
+        if not self._closing and (run := self.records.run(run_id)) and run["status"] == "cancelled":
+            self._emit(run_id, "run_status", {"status": "cancelled"})  # its last step has ended: it is not stopping any more
 
     def _run_job(self, run_id: str, job: _Job) -> None:
         run = self.records.run(run_id)
@@ -1101,7 +1103,20 @@ class WorkflowRuntime:
 
     def _at_work(self, run: dict[str, Any]) -> bool:
         """Whether a step of the run can still write. An executor that has set a settled status only has bookkeeping left."""
-        return run["status"] in LIVE_STATUSES or (run["status"] == "cancelled" and run["run_id"] in self._active)
+        return run["status"] in LIVE_STATUSES or self._stopping(run)
+
+    def _stopping(self, run: dict[str, Any]) -> bool:
+        """Whether the run was stopped and its step has not ended yet."""
+        return run["status"] == "cancelled" and run["run_id"] in self._active
+
+    def _can_wait_again(self, part: dict[str, Any]) -> bool:
+        """Whether the runs above a part can take a new result of it now; `_parents_wait_again` says what they have to do."""
+        while part["parent_run_id"]:
+            run = self._need(part["parent_run_id"])
+            if part["parent_interrupt_id"] is None or (self._at_work(run) and not self._returning(part)):
+                return False
+            part = run
+        return True
 
     @staticmethod
     def _own_step(run: dict[str, Any], node_id: str | None) -> str | None:
@@ -1560,6 +1575,9 @@ class WorkflowRuntime:
                     "progress": {"done": states.count("done"), "total": len(states) - states.count("skipped")} if component else None,
                 })
         hidden = {spec.id for graph in defn.graphs.values() for spec in graph.nodes if spec.hidden}
+        again = {item["run_id"]: self._steps_to_do_again(item, flows[item["run_id"]][0]) for item in tree}
+        for node in nodes:
+            node["canRedo"] = node["id"] in again[run["run_id"]]
         reached = {key for snap in lineage for key in snap.next}
         stage_targets: dict[str, str] = {}
         for spec in defn.graphs[run["graph"]].nodes:
@@ -1575,11 +1593,17 @@ class WorkflowRuntime:
         children = []
         for child in tree[1:]:
             node = defn.node(child.get("current_node") or "")
+            _, ran, ahead, _ = flows[child["run_id"]]
             children.append({
                 "id": child["run_id"], "graph": child["graph"], "componentId": child.get("component_id"),
                 "title": child["title"], "status": child["status"], "currentNode": child.get("current_node"),
                 "currentLabel": node.label if node else None, "error": child.get("error"),
                 "updatedAt": child["updated_at"],
+                "stopping": self._stopping(child),
+                "recoverable": self._fits(child) and child["status"] in RECOVERABLE and self._can_wait_again(child),
+                "steps": [{"id": spec.id, "label": spec.label, "status": self._node_state(child, spec.id, ran, ahead),
+                           "canRedo": spec.id in again[child["run_id"]]}
+                          for spec in defn.graphs[child["graph"]].nodes if not spec.hidden],
                 **files.part_pictures(child.get("input"), child.get("output"), folder),
             })
         # A run that failed over it says so itself.
@@ -1587,6 +1611,7 @@ class WorkflowRuntime:
         output = run.get("output") or {}
         return {
             **self.summary(run, tree=tree),
+            "stopping": any(self._stopping(item) for item in tree),
             "input": run.get("input") or {},
             "inputPicture": files.input_picture(run.get("input"), folder),
             "stages": [{"id": stage.id, "label": stage.label, "rerunNodeId": stage_targets.get(stage.id),
@@ -1600,6 +1625,12 @@ class WorkflowRuntime:
             "history": history, "doubts": [*self.records.doubts(root_id), *unread], "spent": self.records.spent(root_id),
             "policy": policy, "digest": output.get("digest"), "lastSeq": cursor,
         }
+
+    def _steps_to_do_again(self, run: dict[str, Any], lineage: list[Any]) -> set[str]:
+        """The steps `rollback` would go back to now, in this run itself."""
+        if not self._fits(run) or self._at_work(run) or not self._can_wait_again(run):
+            return set()
+        return {name for snap in lineage for name in snap.next}
 
     @staticmethod
     def _aggregate(states: list[str]) -> str:

@@ -1274,7 +1274,6 @@
   "名称": "Nazwa",
   "名称须为 1 至 80 个字符。": "Nazwa musi mieć od 1 do 80 znaków.",
   "后移 1 帧 (→ 第 {frame} 帧)": "Przesuń o 1 klatkę do przodu (→ klatka {frame})",
-  "后面的结果会留在历史里，可以随时切回来。": "Późniejsze wyniki pozostaną w historii — możesz do nich wrócić w dowolnym momencie.",
   "向 3D 建模 Agent 发送新建或修改指令": "Wyślij instrukcję utworzenia lub edycji do Agenta 3D",
   "向下拖拽到 Sequencer 音效轨，或右键快捷操作": "Przeciągnij w dół na ścieżkę SFX sekwencera lub kliknij PPM, aby otworzyć akcje",
   "含蒙皮": "ze skinningiem",
@@ -5542,5 +5541,14 @@
     "few": "{n} zasoby mają niepełne informacje i nie są wyświetlane",
     "many": "{n} zasobów ma niepełne informacje i nie jest wyświetlanych",
     "other": "{n} zasobu ma niepełne informacje i nie jest wyświetlane"
-  }
+  },
+  "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。": "Ponowne wykonanie jednej części zachowuje pozostałe. Późniejsze kroki, które jej używają, zostaną uruchomione ponownie.",
+  "各部分": "Części",
+  "接着做「{name}」": "Kontynuuj „{name}”",
+  "正在停止…": "Zatrzymywanie…",
+  "这一步和后面的步骤会重跑，前面的结果保留。": "Ten krok i następne zostaną uruchomione ponownie. Wcześniejsze wyniki zostają.",
+  "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Wybierz krok, od którego zacząć. Pozostałe części zostają, a późniejsze kroki używające tej zostaną uruchomione ponownie.",
+  "逐个重做": "Wykonaj ponownie pojedynczo",
+  "重做「{name}」": "Wykonaj ponownie „{name}”",
+  "重试「{name}」": "Ponów „{name}”"
 }

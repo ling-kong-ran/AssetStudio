@@ -638,6 +638,7 @@ export default function ModelStudio({
       clearViewportPicks();
       setQuickPrompt("");
     },
+    onNote: setQuickPrompt,
     onFinished: (done) => {
       window.dispatchEvent(new CustomEvent("studio-assets-changed"));
       prod.setNotice(runNotice(done, t("模型已完成")));
@@ -679,12 +680,6 @@ export default function ModelStudio({
   useEffect(() => {
     if (showingParent) estimateRequest.current?.abort();
   }, [showingParent]);
-  const workflowError = surface.wf.error;
-  useEffect(() => {
-    if (!workflowError) return;
-    prod.setError(workflowError);
-    surface.wf.clearError();
-  }, [workflowError]);
 
   /** A new model from a concept image or text. */
   async function startWorkflowModel(txt: string) {

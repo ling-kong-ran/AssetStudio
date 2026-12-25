@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type {
-  InterruptRequest, OutputFile, WorkflowEvent, WorkflowNode, WorkflowPolicy, WorkflowRunDetail,
+  InterruptRequest, OutputFile, PartStep, WorkflowChild, WorkflowEvent, WorkflowNode, WorkflowPolicy, WorkflowRunDetail,
 } from "../src/workflow/types";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -56,8 +56,18 @@ function interrupt(kind: InterruptRequest["kind"], extra: Partial<InterruptReque
   };
 }
 
+/** A part of the run; without more, one that nothing can be done with now. */
+function child(given: Pick<WorkflowChild, "id" | "title" | "status"> & Partial<WorkflowChild>): WorkflowChild {
+  return { graph: "c", componentId: given.id.split(":").at(-1)!, currentNode: null, currentLabel: null, error: null, updatedAt: 1,
+    stopping: false, recoverable: false, steps: [], ...given };
+}
+const stepsOf = (status: PartStep["status"], canRedo: boolean): PartStep[] =>
+  [["draw", "画四视图"], ["blueprint", "核对图纸"]].map(([id, label]) => ({ id, label, status, canRedo }));
+
 class Daemon {
   run: WorkflowRunDetail;
+  /** What the next change is refused with. */
+  refuses = "";
   events: WorkflowEvent[] = [];
   /** What the step "budget" has made. */
   files: OutputFile[] = [];
@@ -84,11 +94,12 @@ class Daemon {
       status: idx < 0 ? "done" : i < idx ? "done" : i === idx ? (interrupts.length ? "waiting" : status === "failed" ? "failed" : "running") : "pending",
       startedAt: 1, seconds: i < idx ? 5 + i : null,
       progress: id === "draw" ? { done: 3, total: 3 } : null,
+      canRedo: id !== "draw" && i < idx && status !== "running",
     }));
     const policy: WorkflowPolicy = { mode: "key", stops: {}, maxRework: 2, spendCap: {} };
     return {
       id: "r1", domain: "model_3d", workflow: "model_3d.standard", workflowVersion: 1, workflowLabel: "3D 建模", fits: true, title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
-      assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key",
+      assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key", stopping: false,
       recoverable: status !== "completed", restartable: true, pending: interrupts.length, passed: status === "completed" ? true : null,
       input: { prompt: "塔" }, stages: STAGES, nodes, children: [], interrupts, history: [], doubts: [], spent: {}, policy, digest: null, lastSeq: 0,
     };
@@ -137,6 +148,7 @@ class Daemon {
     const m = path.match(/^\/workflow\/runs\/([^/]+)(?:\/(\w+))?$/);
     if (!m) return route.fallback();
     const action = m[2];
+    if (this.refuses && method === "POST") return route.fulfill({ status: 409, json: { detail: this.refuses, error: { message: this.refuses } } });
     if (!action) return json({ run: this.run });
     if (action === "outputs") {
       const nodes = (url.searchParams.get("nodes") ?? "").split(",").filter(Boolean);
@@ -298,6 +310,29 @@ for (const kind of ["gallery_review", "viewport_review", "manual_action"] as con
     await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
   });
 
+test("回答用不上而重新问时，之前写的意见还在，改一处就能再发", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  const overlay = page.getByRole("dialog", { name: "审核 3 个组件的四视图" });
+  await overlay.getByRole("radio", { name: /打回重做/ }).nth(2).click();
+  await overlay.getByLabel("冰晶基座 的修改意见").fill("第 90 帧再亮一点");
+  await overlay.getByLabel("冰晶基座 的做法").selectOption("tripo");
+  await overlay.getByRole("button", { name: /仅重画打回项/ }).click();
+  await expect(overlay).toHaveCount(0);
+  Object.assign(d.run, { status: "waiting_human", pending: 1, interrupts: [interrupt("gallery_review", { interruptId: "i1~2", problem: "第 90 帧不存在" })] });
+  d.push("interrupt", {});
+  await expect(overlay).toContainText("第 90 帧不存在");
+  await expect(overlay.getByLabel("冰晶基座 的修改意见")).toHaveValue("第 90 帧再亮一点");
+  await expect(overlay.getByLabel("冰晶基座 的做法")).toHaveValue("tripo");
+  await expect(overlay.getByRole("radio", { name: /合格/ }).nth(0)).toBeChecked();
+  // Another question of the same step starts empty.
+  await overlay.getByRole("button", { name: /仅重画打回项/ }).click();
+  await expect(overlay).toHaveCount(0);
+  Object.assign(d.run, { status: "waiting_human", pending: 1, interrupts: [interrupt("gallery_review", { interruptId: "i2" })] });
+  d.push("interrupt", {});
+  await expect(overlay.getByRole("radio", { name: /打回重做/ }).nth(2)).not.toBeChecked();
+});
+
 test("停在确认处时切到无人托管，确认层消失", async ({ page }) => {
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
   await open(page, d);
@@ -333,7 +368,7 @@ test("从已完成的阶段重新运行会回退到该阶段的第一个节点",
 
 test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => {
   const d = new Daemon("interrupted", "shape");
-  d.run.children = [{ id: "r1:c:a", graph: "c", componentId: "a", title: "指挥塔", status: "interrupted", currentNode: "shape", currentLabel: "停在建外形", error: null, updatedAt: 1 }];
+  d.run.children = [child({ id: "r1:c:a", title: "指挥塔", status: "interrupted", currentNode: "shape", currentLabel: "停在建外形" })];
   await open(page, d);
   const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
   await expect(bar).toContainText("指挥塔 · 停在建外形");
@@ -376,7 +411,7 @@ test("自己下载了几个模型时选一个用", async ({ page }) => {
 // A fortress split into two dozen parts: the part list scrolls inside the feed instead of spilling over the input.
 test("零件很多时运行进度的零件列表在面板里滚动，不压住输入框", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
-  d.run.children = Array.from({ length: 24 }, (_, i) => ({ id: `r1:c:${i}`, graph: "c", componentId: `p${i}`, title: `零件 ${i + 1}`, status: "queued", currentNode: null, currentLabel: null, error: null, updatedAt: 1 }));
+  d.run.children = Array.from({ length: 24 }, (_, i) => child({ id: `r1:c:${i}`, title: `零件 ${i + 1}`, status: "queued" }));
   await open(page, d);
   await page.getByRole("button", { name: "展开日志" }).click();
   const lanes = page.locator(".wf-lanes");
@@ -393,10 +428,10 @@ test("零件很多时运行进度的零件列表在面板里滚动，不压住�
 test("有一件没做成而停下时，写出是哪一件、停在哪一步和原因", async ({ page }) => {
   const d = new Daemon("failed", "draw");
   d.run.error = "必要的任务没有完成（部件甲），重试时保留已完成的部分";
-  const child = { graph: "sheet", currentNode: "draw", currentLabel: "画四视图", error: null, updatedAt: 1 };
+  const at = { graph: "sheet", currentNode: "draw", currentLabel: "画四视图" };
   d.run.children = [
-    { ...child, id: "r1:sheet:a", componentId: "a", title: "部件甲", status: "failed", error: "生图渠道拒绝了请求：额度已经用完" },
-    { ...child, id: "r1:sheet:b", componentId: "b", title: "部件乙", status: "completed" },
+    child({ ...at, id: "r1:sheet:a", title: "部件甲", status: "failed", error: "生图渠道拒绝了请求：额度已经用完" }),
+    child({ ...at, id: "r1:sheet:b", title: "部件乙", status: "completed" }),
   ];
   await open(page, d);
   const bar = page.locator(".wf-bar.is-bad");
@@ -408,9 +443,8 @@ test("有一件没做成而停下时，写出是哪一件、停在哪一步和�
 test("高模进度：没做成的模块标记失败、不算成功，运行中的数量和并发上限分开写", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   d.run.workerCapacity = 6;
-  d.run.children = (["failed", "completed", "running", "running", "queued"] as const).map((status, i) => ({
-    id: `r1:module:m${i}`, componentId: `m${i}`, title: `模块 ${i}`, graph: "module", status,
-    currentNode: "module_shape", currentLabel: "高模", error: null, updatedAt: 1,
+  d.run.children = (["failed", "completed", "running", "running", "queued"] as const).map((status, i) => child({
+    id: `r1:module:m${i}`, title: `模块 ${i}`, graph: "module", status, currentNode: "module_shape", currentLabel: "高模",
   }));
   await open(page, d);
   const panel = page.getByRole("region", { name: "运行进度" });
@@ -423,13 +457,13 @@ test("高模进度：没做成的模块标记失败、不算成功，运行中�
 // drawn shimmering over its crop of the concept, a queued one dimmed. It can be put away and brought back.
 test("画四视图时舞台上每个零件一张卡片，画好的显示图，正在画的带生成动效", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
-  const part = (n: number, status: string, extra: Record<string, unknown>) => ({ id: `r1:sheet:p${n}`, graph: "sheet", componentId: `p${n}`, title: ["指挥塔", "城墙与角炮", "冰晶基座"][n], status, currentNode: status === "running" ? "draw" : null, currentLabel: status === "running" ? "画四视图" : null, error: null, updatedAt: 1, ...extra });
+  const part = (n: number, status: WorkflowChild["status"], extra: Partial<WorkflowChild>) => child({ id: `r1:sheet:p${n}`, graph: "sheet", title: ["指挥塔", "城墙与角炮", "冰晶基座"][n], status, currentNode: status === "running" ? "draw" : null, currentLabel: status === "running" ? "画四视图" : null, ...extra });
   d.run.inputPicture = "intake/concept.png";
   d.run.children = [
     part(0, "completed", { preview: "refs/abc_sheet.png", hint: { src: "intake/concept.png", box: [0.1, 0.1, 0.4, 0.5] } }),
     part(1, "running", { preview: null, hint: { src: "intake/concept.png", box: [0.4, 0.2, 0.9, 0.6] } }),
     part(2, "queued", { preview: null, hint: { src: "draw/p2/1/crop.png", box: null } }),
-  ] as any;
+  ];
   await open(page, d);
   const panel = page.getByRole("region", { name: "运行进度" });
   await expect(panel).toBeVisible();
@@ -872,3 +906,122 @@ for (const assembled of [true, false]) {
     if (assembled) await expect(apply).toBeEnabled(); else await expect(apply).toBeDisabled();
   });
 }
+
+// ---------- stop, go on and do again: a run, one of its steps, one of its parts ----------
+
+/** Four sheets in every state a part can have, as cards over the stage. */
+function sheets(d: Daemon) {
+  const at = { graph: "sheet", currentNode: "draw", currentLabel: "画四视图" };
+  d.run.children = [
+    child({ ...at, id: "r1:sheet:tower", title: "指挥塔", status: "completed", preview: "refs/a.png", steps: stepsOf("done", true) }),
+    child({ ...at, id: "r1:sheet:wall", title: "城墙与角炮", status: "running", steps: stepsOf("running", false) }),
+    child({ ...at, id: "r1:sheet:ice", title: "冰晶基座", status: "failed", error: "生图渠道拒绝了请求", recoverable: true, steps: stepsOf("failed", true).slice(0, 1) }),
+    child({ ...at, id: "r1:sheet:flag", title: "旗帜", status: "cancelled", recoverable: true, steps: stepsOf("pending", true).slice(0, 1) }),
+  ];
+}
+const shot = async (page: Page, name: string) => { if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/${name}.png` }); };
+
+test("每个零件可以单独停止、重试、从选的一步重做，发出的是它自己的编号", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  sheets(d);
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel.getByRole("listitem", { name: "旗帜 · 已停止" }).locator(".spinner")).toHaveCount(0);
+  await shot(page, "part-cards");
+  await expect(panel.getByRole("button", { name: "停止「指挥塔」" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "停止「城墙与角炮」" }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1%3Asheet%3Awall/cancel");
+  await panel.getByRole("button", { name: "重试「冰晶基座」" }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1%3Asheet%3Aice/recover");
+  sheets(d);
+  d.run.status = "waiting_children";
+  d.push("child", {});
+  await panel.getByRole("button", { name: "重做「指挥塔」" }).click();
+  const pick = page.getByRole("dialog", { name: "重做「指挥塔」" });
+  await expect(pick.getByRole("listitem")).toHaveText(["画四视图", "核对图纸"]);
+  await shot(page, "part-redo");
+  await pick.getByRole("button", { name: "核对图纸" }).click();
+  await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1%3Asheet%3Atower/rollback", body: { nodeId: "blueprint" } });
+  await expect(pick).toHaveCount(0);
+});
+
+test("流程图里：做完的步骤可以重跑，没通过的可以重试，零件的步骤逐个重做", async ({ page }) => {
+  const d = new Daemon("failed", "join");
+  sheets(d);
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  const graph = page.getByRole("region", { name: "流程图" });
+  await shot(page, "chart-failed");
+  await graph.getByRole("button", { name: "重试", exact: true }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/recover");
+  d.run.status = "failed";
+  d.push("run_status", {});
+  await graph.getByRole("button", { name: /^预算评估/ }).click();
+  await graph.getByRole("button", { name: "从这一步重新运行" }).click();
+  await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1/rollback", body: { nodeId: "budget" } });
+  await graph.getByRole("button", { name: /^画四视图/ }).click();
+  await graph.getByRole("button", { name: "逐个重做" }).click();
+  const parts = page.getByRole("dialog", { name: "画四视图" });
+  await expect(parts.getByRole("listitem")).toHaveCount(4);
+  await shot(page, "chart-parts");
+  await parts.getByRole("button", { name: "重做「指挥塔」" }).click();
+  await expect.poll(() => d.calls.at(-1)).toMatchObject({ path: "/workflow/runs/r1%3Asheet%3Atower/rollback", body: { nodeId: "draw" } });
+});
+
+test("流程图开着时也能停止；正在运行时做完的步骤不能重跑，并写明原因", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  const graph = page.getByRole("region", { name: "流程图" });
+  await graph.getByRole("button", { name: /^预算评估/ }).click();
+  const again = graph.getByRole("button", { name: "从这一步重新运行" });
+  await expect(again).toBeDisabled();
+  await expect(again).toHaveAttribute("title", /正在运行时不能回退/);
+  await shot(page, "chart-running");
+  await graph.getByRole("button", { name: "停止", exact: true }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/cancel");
+});
+
+test("停止后先显示正在停止，步骤真正结束后才说已停止", async ({ page }) => {
+  const d = new Daemon("cancelled", "shape");
+  d.run.stopping = true;
+  await open(page, d);
+  await expect(page.getByRole("group", { name: "正在停止…" })).toBeVisible();
+  await shot(page, "stopping");
+  d.run.stopping = false;
+  d.push("run_status", { status: "cancelled" });
+  await expect(page.getByRole("group", { name: "已停止，进度都在" })).toBeVisible();
+});
+
+test("阶段的弹层里列出它的零件，没通过的阶段可以重试", async ({ page }) => {
+  const d = new Daemon("failed", "join");
+  sheets(d);
+  await open(page, d);
+  await step(page, 1).click();
+  const stage = page.getByRole("dialog", { name: "四视图" });
+  await expect(stage.getByRole("listitem")).toHaveCount(4);
+  await shot(page, "stage-parts");
+  await stage.getByRole("button", { name: "接着做「旗帜」" }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1%3Asheet%3Aflag/recover");
+  d.run.status = "failed";
+  d.push("run_status", {});
+  await page.keyboard.press("Escape");
+  await step(page, 2).click();
+  await page.getByRole("dialog", { name: "高模" }).getByRole("button", { name: "重试" }).click();
+  await expect.poll(() => d.calls.at(-1)?.path).toBe("/workflow/runs/r1/recover");
+});
+
+for (const [domain, tab] of [["model_3d", "3D 模型"], ["sfx", "音效工坊"]] as const)
+  test(`被拒绝的操作写出原因，可以关掉（${tab}）`, async ({ page }) => {
+    const d = new Daemon("cancelled", "shape");
+    d.run.domain = domain;
+    d.refuses = "整个运行正在做后面的步骤，先停止它才能重做这个部分";
+    await open(page, d);
+    if (domain !== "model_3d") await page.getByRole("button", { name: tab, exact: true }).click();
+    await page.getByRole("group", { name: "已停止，进度都在" }).getByRole("button", { name: "接着做" }).click();
+    const why = page.getByRole("alert").filter({ hasText: d.refuses });
+    await expect(why).toBeVisible();
+    await shot(page, `refused-${domain}`);
+    await why.getByRole("button", { name: "关闭提示" }).click();
+    await expect(why).toHaveCount(0);
+  });

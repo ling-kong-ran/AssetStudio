@@ -99,7 +99,12 @@ export interface WorkflowNode {
   times: number;
   /** Component nodes: how many components are through, out of how many. */
   progress: { done: number; total: number } | null;
+  /** The run can go back to it now. Of a step of the parts, each part says so itself. */
+  canRedo?: boolean;
 }
+
+/** A step of one part. */
+export interface PartStep { id: string; label: string; status: NodeStatus; canRedo: boolean }
 
 export interface WorkflowRunSummary {
   id: string;
@@ -138,6 +143,11 @@ export interface WorkflowChild {
   currentLabel: string | null;
   error: string | null;
   updatedAt: number;
+  /** It was stopped, and its step has not ended yet. */
+  stopping: boolean;
+  /** It stopped or failed, and can go on by itself now. */
+  recoverable: boolean;
+  steps: PartStep[];
   /** Picture the child made (a part's four-view sheet), as a path in the run's folder. */
   preview?: string | null;
   /** Until then: the part's crop of the concept, as its own file or the concept plus a crop box (0..1, x0 y0 x1 y1). */
@@ -145,6 +155,8 @@ export interface WorkflowChild {
 }
 
 export interface WorkflowRunDetail extends WorkflowRunSummary {
+  /** It was stopped, and a step of it or of a part has not ended yet. */
+  stopping: boolean;
   input: Record<string, unknown>;
   /** The picture the run started from (concept, reference), as a path in the run's folder. */
   inputPicture?: string | null;

@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Check, CircleAlert, CircleDashed, Hand, LayoutGrid, Pause, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, Hand, LayoutGrid, Pause, Play, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
 import { useT } from "../i18n";
 import { Popover } from "./Popover";
 import { clock, ModePicker, modeLabel } from "./ui";
 import { StageOutputs } from "./NodeOutputs";
+import { PartList, partsWith } from "./PartActions";
 import { whoOf } from "./WorkflowChart";
 import type { WorkflowFlow } from "./flow";
 import type { WorkflowController } from "./useWorkflow";
@@ -144,7 +145,7 @@ export default function WorkflowStepper({ flow, wf, name, error, graphOpen, onTo
           {pop.kind === "gates"
             ? <GatesBody flow={flow} onGraph={() => { setPop(null); if (!graphOpen) onToggleGraph(); }} />
             : picked?.state === "todo" ? <AheadBody info={picked} />
-            : picked && <StageBody info={picked} disabled={running || wf.busy}
+            : picked && <StageBody wf={wf} info={picked} disabled={running || wf.busy}
                 onOutputs={() => { setOutputs(picked); setPop(null); }}
                 onRerun={() => {
                   setPop(null);
@@ -183,16 +184,21 @@ function AheadBody({ info }: { info: StepInfo }) {
   );
 }
 
-function StageBody({ info, onRerun, onOutputs, disabled }: { info: StepInfo; onRerun: () => void; onOutputs: () => void; disabled: boolean }) {
+function StageBody({ wf, info, onRerun, onOutputs, disabled }: { wf: WorkflowController; info: StepInfo; onRerun: () => void; onOutputs: () => void; disabled: boolean }) {
   const t = useT();
   const done = info.state === "done" && info.stage.rerunNodeId !== null;
+  const steps = info.nodes.map((n) => n.id);
+  const parts = partsWith(wf, steps).length > 0;
   return (
     <>
       <div className="wf-pop-head">{info.stage.label}<span className="spacer" /><span className="num dim">{clock(info.seconds)}</span></div>
       <p>{t("{done}/{total} 个步骤已完成", { done: info.done, total: info.nodes.length })}</p>
       <button type="button" className="btn btn-primary has-icon" onClick={onOutputs}><LayoutGrid className="i" />{t("查看产出")}</button>
+      {info.state === "fail" && wf.run?.recoverable && <button type="button" className="btn btn-secondary has-icon" disabled={wf.busy} onClick={() => void wf.recover()}><Play className="i" />{t("重试")}</button>}
       {done && <button type="button" className="btn btn-secondary has-icon" disabled={disabled} onClick={onRerun}><RotateCcw className="i" />{t("从这一步重新运行")}</button>}
-      {done && <div className="wf-fine">{disabled ? t("正在运行时不能回退，先停止或等它停下来。") : t("后面的结果会留在历史里，可以随时切回来。")}</div>}
+      {done && <div className="wf-fine">{disabled ? t("正在运行时不能回退，先停止或等它停下来。") : t("这一步和后面的步骤会重跑，前面的结果保留。")}</div>}
+      {parts && <><PartList wf={wf} steps={steps} />
+        <div className="wf-fine">{t("只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。")}</div></>}
     </>
   );
 }

@@ -1137,7 +1137,6 @@
   "名称": "Name",
   "名称须为 1 至 80 个字符。": "The name must be 1 to 80 characters.",
   "后移 1 帧 (→ 第 {frame} 帧)": "Move forward 1 frame (→ frame {frame})",
-  "后面的结果会留在历史里，可以随时切回来。": "Later results stay in history so you can switch back anytime.",
   "向 3D 建模 Agent 发送新建或修改指令": "Send a create or edit instruction to the 3D modeling Agent",
   "向下拖拽到 Sequencer 音效轨，或右键快捷操作": "Drag down to a sequencer SFX track, or right-click for actions",
   "含蒙皮": "skinned",
@@ -5350,5 +5349,14 @@
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} asset has incomplete information and is not listed",
     "other": "{n} assets have incomplete information and are not listed"
-  }
+  },
+  "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。": "Redoing one part keeps the others. Later steps that use it run again.",
+  "各部分": "Parts",
+  "接着做「{name}」": "Resume “{name}”",
+  "正在停止…": "Stopping…",
+  "这一步和后面的步骤会重跑，前面的结果保留。": "This step and the ones after it run again. Earlier results are kept.",
+  "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Choose the step to start from. The other parts are kept, and later steps that use this one run again.",
+  "逐个重做": "Redo one by one",
+  "重做「{name}」": "Redo “{name}”",
+  "重试「{name}」": "Retry “{name}”"
 }

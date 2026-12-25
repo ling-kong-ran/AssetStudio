@@ -3901,6 +3901,7 @@
   "从这一步重新运行": {
     "text": "从这一步重新运行",
     "files": [
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
@@ -4803,7 +4804,7 @@
       "src/settings/AgentHistoryPane.tsx",
       "src/sfx/SfxStage.tsx",
       "src/workflow/AudioReview.tsx",
-      "src/workflow/LiveFeed.tsx"
+      "src/workflow/PartActions.tsx"
     ]
   },
   "停止「{name}」": {
@@ -4812,7 +4813,8 @@
       "name"
     ],
     "files": [
-      "src/workflow/AudioReview.tsx"
+      "src/workflow/AudioReview.tsx",
+      "src/workflow/PartActions.tsx"
     ]
   },
   "停止同步": {
@@ -5473,7 +5475,8 @@
       "src/ModelStudio.tsx",
       "src/MotionStudio.tsx",
       "src/WorkshopComposer.tsx",
-      "src/settings/shared.tsx"
+      "src/settings/shared.tsx",
+      "src/workflow/useWorkflowSurface.tsx"
     ]
   },
   "关闭标注特写预览": {
@@ -7929,6 +7932,13 @@
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
+  "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。": {
+    "text": "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。",
+    "files": [
+      "src/workflow/PartActions.tsx",
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "可以，永久有效": {
     "text": "可以，永久有效",
     "files": [
@@ -8239,6 +8249,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "各部分": {
+    "text": "各部分",
+    "files": [
+      "src/workflow/PartActions.tsx"
+    ]
+  },
   "各频段的强弱，播放时实时变化": {
     "text": "各频段的强弱，播放时实时变化",
     "files": [
@@ -8372,12 +8388,6 @@
     ],
     "files": [
       "src/DopeSheet.tsx"
-    ]
-  },
-  "后面的结果会留在历史里，可以随时切回来。": {
-    "text": "后面的结果会留在历史里，可以随时切回来。",
-    "files": [
-      "src/workflow/WorkflowStepper.tsx"
     ]
   },
   "向 3D 建模 Agent 发送新建或修改指令": {
@@ -10435,7 +10445,7 @@
     "files": [
       "src/AssetLibraryPanel.tsx",
       "src/uivector/UiInspector.tsx",
-      "src/workflow/WorkflowProgress.tsx"
+      "src/workflow/PartActions.tsx"
     ]
   },
   "完成：{step}": {
@@ -11686,6 +11696,7 @@
   "已中断": {
     "text": "已中断",
     "files": [
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
@@ -11789,6 +11800,7 @@
     "files": [
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
@@ -15903,7 +15915,7 @@
     "text": "排队中",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/workflow/WorkflowProgress.tsx",
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
@@ -15959,6 +15971,15 @@
     "text": "接着做",
     "files": [
       "src/workflow/RecoverBar.tsx"
+    ]
+  },
+  "接着做「{name}」": {
+    "text": "接着做「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/PartActions.tsx"
     ]
   },
   "接续重复": {
@@ -19793,6 +19814,13 @@
       "src/director/SoundFields.tsx"
     ]
   },
+  "正在停止…": {
+    "text": "正在停止…",
+    "files": [
+      "src/workflow/PartActions.tsx",
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "正在停止本地服务…": {
     "text": "正在停止本地服务…",
     "files": [
@@ -20139,6 +20167,7 @@
   "正在运行时不能回退，先停止或等它停下来。": {
     "text": "正在运行时不能回退，先停止或等它停下来。",
     "files": [
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
@@ -20453,7 +20482,7 @@
   "没成功": {
     "text": "没成功",
     "files": [
-      "src/workflow/WorkflowProgress.tsx"
+      "src/workflow/PartActions.tsx"
     ]
   },
   "没有": {
@@ -23291,8 +23320,8 @@
   "等你确认": {
     "text": "等你确认",
     "files": [
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowGraph.tsx",
-      "src/workflow/WorkflowProgress.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
@@ -26833,6 +26862,13 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "这一步和后面的步骤会重跑，前面的结果保留。": {
+    "text": "这一步和后面的步骤会重跑，前面的结果保留。",
+    "files": [
+      "src/workflow/PartActions.tsx",
+      "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
   "这一步没有改动数据": {
     "text": "这一步没有改动数据",
     "files": [
@@ -27198,8 +27234,8 @@
   "进行中": {
     "text": "进行中",
     "files": [
+      "src/workflow/PartActions.tsx",
       "src/workflow/WorkflowGraph.tsx",
-      "src/workflow/WorkflowProgress.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
@@ -27404,6 +27440,12 @@
       "src/Timeline.tsx"
     ]
   },
+  "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": {
+    "text": "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。",
+    "files": [
+      "src/workflow/PartActions.tsx"
+    ]
+  },
   "选区合成": {
     "text": "选区合成",
     "files": [
@@ -27578,6 +27620,12 @@
     "text": "逐个泛音",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "逐个重做": {
+    "text": "逐个重做",
+    "files": [
+      "src/workflow/PartActions.tsx"
     ]
   },
   "逐帧 AI 审片与批注面板": {
@@ -27844,6 +27892,15 @@
     "files": [
       "src/director/DirectorStage.tsx",
       "src/shell/DocRow.tsx"
+    ]
+  },
+  "重做「{name}」": {
+    "text": "重做「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/PartActions.tsx"
     ]
   },
   "重做姿态修改": {
@@ -28129,8 +28186,19 @@
       "src/settings/DropsPane.tsx",
       "src/viewport/stageContent.ts",
       "src/workflow/GetWorkflow.tsx",
+      "src/workflow/PartActions.tsx",
       "src/workflow/RecoverBar.tsx",
+      "src/workflow/WorkflowStepper.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "重试「{name}」": {
+    "text": "重试「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/PartActions.tsx"
     ]
   },
   "重试中": {

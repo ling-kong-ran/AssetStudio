@@ -149,6 +149,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 步骤的结果里用 `{"type": "sound", "path": "…"}` 写明一个文件是什么：`picture`、`model`、`sound`、`video`、`table`、`file`。只写路径的按扩展名归类，认不出的不列。运行页按这个显示图片、播放声音和视频。
 - 回退可以带一句话：`POST /workflow/runs/{id}/rollback` 的 `said` 写 `note` 和逐项的 `items`（`key`、`note`），由图的 `GraphSpec.reopen` 转成这一步要读的状态。没有 `reopen` 的图只能指定步骤，带了 `said` 会被拒绝。
 - 一个部分（`wait_children` 开的子运行，也可以是子运行的子运行）能单独停止、接着做、重试和重做：对它自己的运行编号调用 `cancel`、`recover`、`rollback`。上面的运行回到等它的那一步，拿到新结果后把后面的步骤再做一遍；其他部分的编号、状态和结果不变。上面的运行正在做后面的步骤时要先停止它；已经被后来的一轮取代的部分不能单独重做。对上面的运行指定部分里的步骤，会把那一步等的部分全部重做。
+- 现在能做什么由运行详情说明，界面不另外判断：每个步骤的 `canRedo`（现在能从它重做），每个部分的 `steps`、`recoverable`，以及 `stopping`（已经要求停止，但步骤还没结束；真正结束时再发一次 `run_status`）。界面的按钮都来自 `src/workflow/PartActions.tsx`。
 - 后端重启时，没跑完的运行标为 `interrupted`，进度保留。确认方式是 `auto` 的随后自己接着跑，其他方式的等用户点「接着做」。用户停下的和失败的运行不会自己接着跑。连续两次自己接着跑、应用都在它做完一步之前退出的，第三次不再自动继续，原因写在运行的 `error` 里。
 
 ## 手工微调

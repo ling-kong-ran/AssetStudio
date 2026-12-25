@@ -1122,7 +1122,6 @@
   "名称": "Ad",
   "名称须为 1 至 80 个字符。": "Ad 1 ile 80 karakter arasında olmalıdır.",
   "后移 1 帧 (→ 第 {frame} 帧)": "1 kare ileri taşı (→ {frame}. kare)",
-  "后面的结果会留在历史里，可以随时切回来。": "Sonraki sonuçlar geçmişte kalır, istediğiniz zaman geri dönebilirsiniz.",
   "向 3D 建模 Agent 发送新建或修改指令": "3D modelleme Agent'ına oluşturma veya düzenleme talimatı gönder",
   "向下拖拽到 Sequencer 音效轨，或右键快捷操作": "Aşağıdaki Sequencer SFX kanalına sürükleyin veya işlemler için sağ tıklayın",
   "含蒙皮": "deri giydirmeli",
@@ -5284,5 +5283,14 @@
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} varlığın bilgileri eksik, listelenmedi",
     "other": "{n} varlığın bilgileri eksik, listelenmedi"
-  }
+  },
+  "只重做其中一个时，其他部分保留，后面用到它的步骤会重跑。": "Yalnızca bir parça yeniden yapılırsa diğerleri korunur. Onu kullanan sonraki adımlar yeniden çalışır.",
+  "各部分": "Parçalar",
+  "接着做「{name}」": "“{name}” için devam et",
+  "正在停止…": "Durduruluyor…",
+  "这一步和后面的步骤会重跑，前面的结果保留。": "Bu adım ve sonrakiler yeniden çalışır. Önceki sonuçlar korunur.",
+  "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Hangi adımdan başlanacağını seçin. Diğer parçalar korunur, bunu kullanan sonraki adımlar yeniden çalışır.",
+  "逐个重做": "Tek tek yeniden yap",
+  "重做「{name}」": "“{name}” parçasını yeniden yap",
+  "重试「{name}」": "“{name}” için yeniden dene"
 }
