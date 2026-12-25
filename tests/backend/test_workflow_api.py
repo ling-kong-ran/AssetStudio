@@ -176,10 +176,9 @@ def test_resume_stores_snips_as_png_and_conflicts_on_second_answer(env):
             "interruptId": interrupt_id, "action": "approve", "viewportSnips": snips}).status_code
 
     assert answer(["data:text/plain;base64,AA=="]) == 422
-    assert answer([snip] * 9) == 422
-    assert answer([snip, snip]) == 200
+    assert answer([snip] * 12) == 200
     saved = env.svc.records.interrupt(interrupt_id)["decision"]["viewportSnips"]
-    assert len(saved) == 2 and all(Path(p).read_bytes() == PNG for p in saved)
+    assert len(saved) == 12 and all(Path(p).read_bytes() == PNG for p in saved)
     assert answer([snip, snip]) == 409
 
 

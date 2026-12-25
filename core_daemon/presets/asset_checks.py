@@ -78,8 +78,8 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
     if meta["category"] not in vfx_library.CATEGORIES:
         raise ValueError(f"category must be one of {list(vfx_library.CATEGORIES)}")
     tags = meta["tags"]
-    if not isinstance(tags, list) or len(tags) > 8 or not all(isinstance(t, str) and 0 < len(t) <= 20 for t in tags):
-        raise ValueError("tags must be a list of up to 8 short texts")
+    if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
+        raise ValueError("tags must be a list of non-empty texts")
     for locale in ("zh-CN", "en"):
         if not (i18n.get(locale) or {}).get("name") or not i18n[locale].get("description"):
             raise ValueError(f"i18n[{locale!r}] needs a name and a description")

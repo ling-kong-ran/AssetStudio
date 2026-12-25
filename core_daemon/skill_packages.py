@@ -13,9 +13,8 @@ from .signed import PackageError, canonical_json
 
 PACKAGE_PURPOSE = "skill_package"
 SIGNING_DOMAIN = b"assetstudio-skill-pkg-v1\n"
-MAX_SKILL_FILE_LINES = 150
-MAX_PACKAGE_FILES = 64
-MAX_PACKAGE_BYTES = 1024 * 1024  # 1 MiB total text across one skill package
+# All texts of one package together. The cloud holds an upload and every answer with a package in memory.
+MAX_PACKAGE_BYTES = 1024 * 1024
 
 SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 FILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.md$")
@@ -106,8 +105,8 @@ def build_manifest(
     parse_semver(max_app_version)
     if parse_semver(min_app_version) > parse_semver(max_app_version):
         raise PackageError("INVALID_VERSION_RANGE", "minAppVersion cannot exceed maxAppVersion")
-    if not isinstance(files, dict) or not files or len(files) > MAX_PACKAGE_FILES:
-        raise PackageError("INVALID_FILES", "Skill package must include between 1 and 64 markdown files")
+    if not isinstance(files, dict) or not files:
+        raise PackageError("INVALID_FILES", "Skill package must include markdown files")
     if "SKILL.md" not in files:
         raise PackageError("MISSING_SKILL_MD", "Skill package must include SKILL.md")
     total_bytes = 0
@@ -121,8 +120,6 @@ def build_manifest(
         total_bytes += len(raw_bytes)
         if total_bytes > MAX_PACKAGE_BYTES:
             raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
-        if len(content.splitlines()) > MAX_SKILL_FILE_LINES:
-            raise PackageError("FILE_TOO_LONG", f"{fname} exceeds {MAX_SKILL_FILE_LINES} lines")
         hashes[fname] = hashlib.sha256(raw_bytes).hexdigest()
     return {
         "purpose": PACKAGE_PURPOSE,
@@ -133,7 +130,7 @@ def build_manifest(
         "maxAppVersion": max_app_version,
         "files": hashes,
         "publishedAt": int(published_at),
-        "notes": str(notes or "").strip()[:400],
+        "notes": str(notes or "").strip(),
     }
 
 
@@ -220,8 +217,6 @@ def verify_signed_package(
         total_bytes += len(raw)
         if total_bytes > MAX_PACKAGE_BYTES:
             raise PackageError("PACKAGE_TOO_LARGE", "Skill package exceeds 1 MiB limit")
-        if len(content.splitlines()) > MAX_SKILL_FILE_LINES:
-            raise PackageError("FILE_TOO_LONG", f"{fname} exceeds {MAX_SKILL_FILE_LINES} lines")
         actual_hash = hashlib.sha256(raw).hexdigest()
         if actual_hash != expected_hash:
             raise PackageError("TAMPERED_FILE", f"Hash mismatch for {fname}")
@@ -230,7 +225,7 @@ def verify_signed_package(
     if bad_calls:
         raise PackageError(
             "UNKNOWN_TOOL_CALL",
-            "Skill references unsupported tool call(s): " + ", ".join(bad_calls[:5]),
+            "Skill references unsupported tool call(s): " + ", ".join(bad_calls),
         )
 
     return manifest

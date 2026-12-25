@@ -45,8 +45,8 @@ CLOUD = StepKind(
         # What is sent, in words.
         "sends": Setting(Said(limit=400)),
         "result": Setting(Declares(files=False)),
-        # How many different inputs one run may have: first tries, rework and going back together.
-        "most": Setting(Fixed(t.Type("integer", least=1, most=200)), default=20),
+        # How many different inputs one run may have: first tries, rework and going back together. This is what one payment is worth.
+        "most": Setting(Fixed(t.Type("integer", least=1)), default=20),
     },
     result=lambda written: written.type("result"), rules=_rules, needs=lambda written: (("signedIn",),),
 )

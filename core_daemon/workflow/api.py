@@ -18,10 +18,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Callable, Iterator
 
-from fastapi import APIRouter, Body, Request
+from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .. import agent_cli, projects, provider_login
+from .. import agent_cli, image_limits, projects, provider_login
 from ..ai import Outside
 from ..i18n import tr
 from ..request_body import RequestBody
@@ -40,8 +40,6 @@ from .runtime import WorkflowRuntime
 
 logger = logging.getLogger(__name__)
 
-MAX_SNIPS = 8
-MAX_SNIP_BYTES = 8 * 1024 * 1024
 MAX_CALLBACK_BYTES = 256 * 1024
 MAX_WAIT_S = 25.0
 KEEPALIVE_S = 15.0
@@ -145,16 +143,18 @@ def _decode_png(data_url: Any) -> bytes:
         raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
     except (binascii.Error, ValueError) as exc:
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP") from exc
-    if not raw.startswith(PNG_MAGIC) or len(raw) > MAX_SNIP_BYTES:
+    if not raw.startswith(PNG_MAGIC):
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP")
+    if len(raw) > image_limits.MAX_FILE_BYTES:  # nothing that reads a picture here would take it
+        raise Problem(413, tr("一张截图最大 {limit} MB", limit=image_limits.MAX_FILE_BYTES >> 20), code="WORKFLOW_BAD_SNIP")
     return raw
 
 
 def _store_snips(svc: Services, run_id: str, snips: Any) -> list[str]:
     if not snips:
         return []
-    if not isinstance(snips, list) or len(snips) > MAX_SNIPS:
-        raise Problem(422, tr("最多附带 {n} 张截图", n=MAX_SNIPS), code="WORKFLOW_BAD_SNIP")
+    if not isinstance(snips, list):
+        raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP")
     target = svc.runtime.tree_dir(run_id) / "snips"
     target.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -384,9 +384,9 @@ def create_router(store) -> APIRouter:
         return finished(store, records, projects.resolve_read_project(store))
 
     @router.get("/runs")
-    def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = 50):
+    def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = Query(50, ge=1, le=200)):
         project = projects.resolve_read_project(store)
-        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=max(1, min(limit, 200)))
+        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=limit)
         return {"runs": [runtime.summary(run) for run in runs]}
 
     @router.post("/runs")
@@ -453,7 +453,7 @@ def create_router(store) -> APIRouter:
 
     @router.get("/runs/{run_id}/outputs")
     def run_outputs(run_id: str, nodes: str = ""):
-        wanted = [n for n in nodes.split(",") if n.strip()][:40]
+        wanted = [n for n in nodes.split(",") if n.strip()]
         return {"outputs": runtime.node_outputs(run_id, [n.strip() for n in wanted])}
 
     @router.get("/runs/{run_id}/files/{path:path}")
