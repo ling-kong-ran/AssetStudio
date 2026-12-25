@@ -15,7 +15,7 @@ MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
 
 def installed(monkeypatch, *names: str) -> None:
     """These programs and no others are on this computer. Nothing can be started where they are said to lie."""
-    found = {programs.PROGRAMS[name].binaries[0]: f"/programs/{name}" for name in names}
+    found = {binary: f"/programs/{name}" for name in names for binary in programs.PROGRAMS[name].binaries[:1]}
     monkeypatch.setattr(programs, "_which_cli", found.get)
 
 

@@ -50,7 +50,6 @@ STAYS = {
 }
 # These use what core_daemon.ai exports, or go. The list only gets shorter.
 REACH_INSIDE = {  # (module, the file of the package it uses)
-    ("agent_model_jobs", "channels"),
     ("api", "flow"),
     ("blueprint_vision", "answer"),
     ("blueprint_vision", "channels"),
@@ -64,11 +63,9 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     *((module, file) for file, modules_ in {
         "answer": ("agent_cli",),
         "work": ("agent_cli",),
-        "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production"),
+        "agent": ("agent_cli", "api", "production"),
         "commands": ("agent_cli", "provider_login"),
-        "events": ("agent_cli", "component_parallel_assembly", "component_steps"),
-        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows",
-                     "production", "studio_agent", "workflow/website_steps", "workflow/workshop_steps"),
+        "programs": ("agent_cli", "mcp_workflows", "production", "studio_agent", "workflow/website_steps", "workflow/workshop_steps"),
     }.items() for module in modules_),
 }
 

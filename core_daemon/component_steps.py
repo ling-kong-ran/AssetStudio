@@ -27,7 +27,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from . import agent_cli, agent_files
+from . import agent_files
 from .component_contracts import isolated_contract_payload
 from .component_inspection import inspect_component
 from .component_parallel import (
@@ -285,7 +285,7 @@ register_step_handler("uv_material_check", _handle_uv_material_check)
 # Fresh-run agent step execution (e.g. component_review or future material step)
 # ---------------------------------------------------------------------------
 
-def _parse_review_json(work_dir: Path, output_text: str) -> dict[str, Any]:
+def _parse_review_json(work_dir: Path, said: str) -> dict[str, Any]:
     review_file = work_dir / "review.json"
     if review_file.is_file():
         try:
@@ -295,20 +295,14 @@ def _parse_review_json(work_dir: Path, output_text: str) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise Problem(422, tr("独立复核结果文件 review.json 格式无效"))
         return data
-    reply_text, _logs, _err = agent_cli.extract_output_text(output_text)
-    for blob in (reply_text, output_text):
-        text = str(blob or "").strip()
-        if not text:
-            continue
-        start = text.find("{")
-        end = text.rfind("}")
-        if 0 <= start < end:
-            try:
-                data = json.loads(text[start : end + 1])
-                if isinstance(data, dict) and "accept" in data:
-                    return data
-            except ValueError:
-                continue
+    start, end = said.find("{"), said.rfind("}")
+    if 0 <= start < end:
+        try:
+            data = json.loads(said[start : end + 1])
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and "accept" in data:
+            return data
     raise Problem(422, tr("独立复核未返回有效的 review.json 决策结果"))
 
 
@@ -359,7 +353,7 @@ def _run_fresh_step(
             instruction = f"Run step `{sid}` for isolated component `{cid}` using `contract.json` and `checks.json` in cwd."
 
         log_path = out_dir / f"step_{sid}.log"
-        failure, output_text = _run_isolated_cli_process(
+        failure, said = _run_isolated_cli_process(
             store,
             work_dir=work_dir,
             instruction=instruction,
@@ -373,7 +367,7 @@ def _run_fresh_step(
             return {"ok": False, "issues": [failure]}
 
         # Read output BEFORE deleting scratch dir (Binding Constraint #2)
-        parsed = _parse_review_json(work_dir, output_text)
+        parsed = _parse_review_json(work_dir, said)
         # Optional updated GLB/asset hand-over for generative post-steps (e.g. material-first texture baking)
         updated_asset: dict[str, Any] = {}
         if step.get("collectOutput"):
@@ -383,7 +377,6 @@ def _run_fresh_step(
                     job_id=job_id,
                     component_id=cid,
                     work_dir=work_dir,
-                    output_text=output_text,
                 )
                 updated_asset = {
                     "assetId": new_aid,

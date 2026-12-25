@@ -646,3 +646,17 @@ def test_the_budget_is_the_agents_estimate_or_an_error(store: Store, tmp_path: P
     _use_script(store, tmp_path, "BrokenEstimator", "raise SystemExit(1)")
     with pytest.raises(Problem):
         agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
+
+
+@pytest.mark.parametrize("wrong", [{"category": "castle"}, {"maxTriangles": 20}, {"lodLevels": [1.0, "half"]}, {"lodLevels": []}])
+def test_a_budget_that_cannot_be_used_goes_back_with_the_reason(store: Store, tmp_path: Path, wrong: dict) -> None:
+    field, = wrong
+    good = {"maxTriangles": 1500, "category": "architecture", "lodLevels": [1.0, 0.5]}
+    _use_script(store, tmp_path, "Corrected", f"""\
+        import json, sys
+        good = {good!r}
+        told = '"{field}" must be' in " ".join(sys.argv)
+        print(json.dumps(good if told else {{**good, **{wrong!r}}}))
+        """)
+    estimate = agent_model_jobs.estimate_modeling_budget(store, prompt="a tower")
+    assert {name: estimate[name] for name in good} == good

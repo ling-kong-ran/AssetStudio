@@ -309,7 +309,7 @@ class ParallelJob:
     def run_components(self, **kwargs: Any) -> dict[str, dict[str, Any]]:
         options = {**self._common(), "state": self.state, "run_post_steps": False, **kwargs}
         with pytest.MonkeyPatch.context() as patch:
-            started_instead(patch, "claude", self.fake)
+            started_instead(patch, options["cli_name"], self.fake)
             component_parallel.run_components_parallel(self.store, **options)
         return self.state["components"]
 

@@ -341,7 +341,7 @@ def daemon(store, place, programs):
     for name in ("slow", "quick"):
         engines.channel(store, name, place.at(name), protocol="anthropic")
         engines.channel(store, f"{name}-pictures", place.at(f"{name}-pictures", "/v1"), protocol="openai_image", capability="image")
-    place.answer = lambda call: '{"maxTriangles": 9000, "category": "small_prop", "lodLevels": [0.5]}' if call.kind == "program" else None
+    place.answer = lambda call: '{"triangles": 9000}' if call.kind == "program" else None
     with TestClient(create_app(store, read_token(store.root)), base_url="http://127.0.0.1:4178",
                     headers={"Authorization": f"Bearer {read_token(store.root)}"}) as client:
         yield client
@@ -374,8 +374,7 @@ ASKED = {
     "a dialogue channel": (8, talked),
     "the models of a provider": (8, lambda store, client, who, i: client.post(
         "/production/ai/keys/models", json={"providerId": who, "baseUrl": None}).json()["models"]),
-    "a program": (4, lambda store, client, who, i: client.post(
-        "/production/agent-model/estimate-budget", json={"prompt": f"{who} {i}", "cli": "claude" if who == "slow" else "codex"}).json()["maxTriangles"]),
+    "a program": (4, lambda store, client, who, i: engines.program_question(store, f"{who} {i}", cli="claude" if who == "slow" else "codex")),
     # Two orders may have to wait for each other today (test_ai_side_by_side.py), so only one is sure to arrive.
     "a picture an agent orders": (1, lambda store, client, who, i: ordered_over_mcp(store, client, f"{who} {i}")),
 }
