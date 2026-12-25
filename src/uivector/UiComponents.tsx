@@ -69,7 +69,7 @@ export function ComponentsDrawer({ document, icons, picture, sample, uses, opene
                 <Thumb document={document} node={sample(one.id) ?? expand(document, one.root)} icons={icons} picture={picture} />
               </button>
               <div className="uiv-component-text">
-                <Words late value={one.name} spec={{ type: "text", most: 80 }} label={t("组件 {name} 的名称", { name: one.name })} onChange={(name) => onRename(one.id, name as string)} />
+                <Words late value={one.name} spec={{ type: "text" }} label={t("组件 {name} 的名称", { name: one.name })} onChange={(name) => onRename(one.id, name as string)} />
                 <div className="drawer-row">
                   <span className="uiv-uses">{t("用了 {n} 处", { n: count })}</span>
                   <span className="btn-group">

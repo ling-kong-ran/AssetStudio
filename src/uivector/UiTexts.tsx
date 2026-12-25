@@ -8,7 +8,7 @@ import { translated } from "./edits";
 import type { UiDocument, UiOperation } from "./model";
 import { wordingsOf, type Wording } from "./places";
 
-const LONGEST = { type: "string", most: 4000 };
+const WORDS = { type: "string", long: true };
 
 /** Every text of the document in one list: the original, or one of its languages beside it. */
 export function TextsDrawer({ document, locale, refused, onLocale, onAssign, onAdd, onRemove, onSelect, onClose }: {
@@ -65,8 +65,8 @@ export function TextsDrawer({ document, locale, refused, onLocale, onAssign, onA
               {first && <div className="drawer-block-title">{one.home.kind === "artboard" ? one.home.name : t("组件「{name}」", { name: one.home.name })}</div>}
               {locale && <button type="button" className="uiv-original" title={t("在画布上选中")} onClick={() => onSelect(one)}>{one.text}</button>}
               {locale
-                ? <Words key={`${locale} ${one.key}`} late value={one.key && document.texts[locale][one.key]} spec={LONGEST} label={t("「{text}」的 {language} 译文", { text: one.text, language: locale })} onChange={(text) => onAssign(translated(document, one, locale, text as string))} />
-                : <Words value={one.text} spec={LONGEST} label={t("{id} 的文字", { id: one.id })} onChange={(text) => onAssign(one.put({ [one.field]: text }))} />}
+                ? <Words key={`${locale} ${one.key}`} late value={one.key && document.texts[locale][one.key]} spec={WORDS} label={t("「{text}」的 {language} 译文", { text: one.text, language: locale })} onChange={(text) => onAssign(translated(document, one, locale, text as string))} />
+                : <Words value={one.text} spec={WORDS} label={t("{id} 的文字", { id: one.id })} onChange={(text) => onAssign(one.put({ [one.field]: text }))} />}
               {said && <p className="ff-said" role="alert">{said}</p>}
             </div>
           );

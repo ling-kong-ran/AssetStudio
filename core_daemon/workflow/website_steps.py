@@ -142,7 +142,7 @@ def _session(ctx: Any, task: Task) -> Outcome:
                 INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
                 work_dir, cli=None, scope="website", timeout=website_task.SESSION_S, done=session.finished)
             if said.strip():
-                last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split())[:300])
+                last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split()))
     except Cancelled:
         last = tr("任务被停止了")
         raise Cancelled(tr("{site} 上已经开始的生成会接着做完，可以在网站上找到。", site=_name(task.site))) from None
@@ -163,7 +163,7 @@ def _model(ctx: Any, wanted: Task, use: Callable[[str], T]) -> tuple[T, Outcome]
             try:
                 return use(str(outcome.asset_id)), outcome
             except (Problem, ValueError, KeyError) as exc:
-                last = _Question("unusable", str(exc)[:300])
+                last = _Question("unusable", str(exc))
             ctx.log(tr("从 {site} 下载的模型不能用：{why}", site=site, why=last.why))
             task = dataclasses.replace(
                 wanted, good=f"{wanted.good}\nThe model made before could not be used, make another: {last.why}".strip())

@@ -29,7 +29,8 @@ def blender_worker(source, output, report, ident, *, store, verify_fbx=False):
     try:
         blender.run(bridge_scripts()/"blender"/"import_glb.py",
                     [source, output, report, ident, *(["--verify-fbx"] if verify_fbx else [])],
-                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report], timeout=180, store=store)
+                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report],
+                    timeout=blender.time_for(source, base=180), store=store)
         return json.loads(report.read_text(encoding="utf-8"))
     except blender.BlenderError as exc:
         raise Problem(exc.status, exc.user_message, code=exc.code) from exc
@@ -119,7 +120,7 @@ def _read_glb_json(path: Path) -> dict:
                 raise Problem(500, tr("无法读取 GLB 元数据：{name}", name=Path(path).name))
             chunk_len = int.from_bytes(header[12:16], "little")
             chunk_type = header[16:20]
-            if chunk_type != b"JSON" or chunk_len <= 0 or chunk_len > 32 * 1024 * 1024:
+            if chunk_type != b"JSON" or not 0 < chunk_len <= Path(path).stat().st_size - 20:
                 raise Problem(500, tr("无法读取 GLB 元数据：{name}", name=Path(path).name))
             raw = f.read(chunk_len)
         doc = json.loads(raw.decode("utf-8"))
@@ -230,15 +231,15 @@ def export_godot(source, project, tmp, ident, folder, external, *, store, operat
         raise Problem(409, tr("同名 Godot 场景已有内容，请核对后重新发布"))
     copy_managed(source, model)
     copy_managed(_godot_manifest(Path(source), operation, ident, fields, tmp), manifest)
-    base = [program, "--headless", "--path", str(project)]
-    run([*base, "--editor", "--import"])
+    base, limit = [program, "--headless", "--path", str(project)], blender.time_for(source, base=180)
+    run([*base, "--editor", "--import"], timeout=limit)
     report = tmp / "godot.json"
     # Stage the scene within the same resource directory so relative dependencies stay valid.
     candidate = package / ("build-" + uuid.uuid4().hex + ".tscn")
     try:
         run([*base, "--script", str(bridge_scripts()/"godot"/"import_model.gd"), "--",
              "res://" + model.relative_to(project).as_posix(), "res://" + candidate.relative_to(project).as_posix(),
-             str(report), ident])
+             str(report), ident], timeout=limit)
         if not report.is_file() or not candidate.is_file():
             raise Problem(502, tr("Godot 未确认场景可以加载"))
         info = json.loads(report.read_text(encoding="utf-8"))
@@ -291,19 +292,19 @@ def update_godot(source, project, tmp, ident, scene: Path, *, store, delivered: 
     model, manifest = scene.with_name("model.glb"), scene.with_name("asset_manifest.json")
     candidate = scene.with_name("build-" + uuid.uuid4().hex + ".tscn")
     state, report = tmp / "godot-before.json", tmp / "godot.json"
-    base = [program, "--headless", "--path", str(project)]
+    base, limit = [program, "--headless", "--path", str(project)], blender.time_for(source, model, base=180)
     package = scene.parent
 
     def script(phase: str, *more: str) -> None:
         run([*base, "--script", str(bridge_scripts()/"godot"/"update_model.gd"), "--", phase,
-             *("res://" + f.relative_to(project).as_posix() for f in (model, scene)), str(state), *more])
+             *("res://" + f.relative_to(project).as_posix() for f in (model, scene)), str(state), *more], timeout=limit)
 
     journal = _godot_journal(scene, project)
     _put_back(project, journal)
     try:
         with _undo_on_failure(project, journal, [f for f in package.iterdir() if f.is_file()], package):
             before, had = _read_glb_json(model), _character_states(model)
-            run([*base, "--editor", "--import"])  # the clips to compare with are those of the GLB there now
+            run([*base, "--editor", "--import"], timeout=limit)  # the clips to compare with are those of the GLB there now
             script("before")
             # The new version's own are there already when an update was cut short after Godot had unpacked them.
             known = {*delivered["files"].values(), *_embedded_images(model), *_embedded_images(Path(source))}
@@ -312,12 +313,12 @@ def update_godot(source, project, tmp, ident, scene: Path, *, store, delivered: 
                 shutil.copyfile(f, copy)
             write_file(Path(source), model)
             write_file(_godot_manifest(Path(source), operation, ident, fields, tmp), manifest)
-            run([*base, "--editor", "--import"])
+            run([*base, "--editor", "--import"], timeout=limit)
             lost = [f for f, copy in painted.items() if file_digest(f) != file_digest(copy)]
             for f in lost:
                 write_file(painted[f], f)
             if lost:
-                run([*base, "--editor", "--import"])
+                run([*base, "--editor", "--import"], timeout=limit)
             script("after", str(report), "res://" + candidate.relative_to(project).as_posix())
             if not report.is_file():
                 raise Problem(502, tr("Godot 未确认场景可以加载"))
@@ -396,17 +397,20 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
     staging_job.write_text(json.dumps(payload), encoding="utf-8")
     os.replace(staging_job, job)
     receipt = job.with_name(job.name + ".result")
+    is_open, wait = _unity_has_open(project), 40.0
+    if is_open:  # the import itself runs while we wait
+        wait = blender.time_for(project / payload["model"], base=wait)
     try:
-        if not _unity_has_open(project):
+        if not is_open:
             log = tmp / "unity.log"
             try:
                 run([str(program), "-batchmode", "-nographics", "-quit", "-projectPath", str(project),
                      "-executeMethod", "AssetStudio.AssetBridge.ImportFromQueue", "-logFile", str(log)],
-                    env={**os.environ,"ASSETSTUDIO_UNITY_JOB":str(job)}, timeout=360)
+                    env={**os.environ,"ASSETSTUDIO_UNITY_JOB":str(job)}, timeout=blender.time_for(project / payload["model"], base=360))
             except Problem as exc:
                 detail = log.read_text(encoding="utf-8", errors="replace")[-1800:] if log.exists() else ""
                 raise Problem(exc.status, f"{exc} {detail}") from exc
-        deadline, stopped = time.monotonic()+40, procs.stop_event() or threading.Event()
+        deadline, stopped = time.monotonic()+wait, procs.stop_event() or threading.Event()
         while not receipt.exists() and time.monotonic()<deadline:
             if stopped.wait(.15):
                 raise Cancelled()
@@ -692,7 +696,8 @@ def _unreal_run(editor, descriptor: Path, tmp: Path, package: Path, update: dict
         spec.write_text(json.dumps(update), encoding="utf-8")
         env["ASSETSTUDIO_UE_UPDATE"] = str(spec)
     try:
-        run_in_unreal(editor, descriptor, bridge_scripts() / "unreal" / "import_asset.py", env, run=run)
+        run_in_unreal(editor, descriptor, bridge_scripts() / "unreal" / "import_asset.py", env, run=run,
+                      timeout=blender.time_for(package / "model.fbx", base=420))
         return check(json.loads(response.read_text(encoding="utf-8")))
     except (Problem, KeyError, TypeError, ValueError, OSError) as exc:
         detail = str(exc)

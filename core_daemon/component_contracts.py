@@ -173,7 +173,7 @@ def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, A
         "source": str(raw.get("source") or "declared"),
     }
     if raw.get("notes"):
-        entry["notes"] = str(raw["notes"]).strip()[:240]
+        entry["notes"] = str(raw["notes"]).strip()
     joint = _normalize_joint(raw.get("joint"))
     if joint is not None:
         entry["joint"] = joint

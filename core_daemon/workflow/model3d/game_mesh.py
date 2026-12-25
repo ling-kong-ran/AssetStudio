@@ -93,7 +93,7 @@ def export_parts(bundle, meshes, out, destination, check, *, phase="shape", extr
     if all(r.get("constructionVersion", 1) >= 2 for r in bundle["recipes"].values()):
         module_lods.retain_frame(items, owners, bundle["recipes"], meshes)
     component_assembly.assemble_components(
-        items, destination, joint_specs=bundle.get("joints"), authoring=phase == "maps"
+        items, destination, joint_specs=bundle.get("joints")
     )
     if phase == "maps" and bundle.get("surfaceProfile"):
         from ... import finish_layers
@@ -105,7 +105,6 @@ def export_parts(bundle, meshes, out, destination, check, *, phase="shape", extr
             destination,
             check,
             joints=bundle.get("joints"),
-            authoring=True,
             profile=bundle["surfaceProfile"],
             volume_pages=volume_pages,
         )

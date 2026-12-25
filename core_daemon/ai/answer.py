@@ -119,7 +119,7 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
         if slip:  # without the task and its files: only the place where the document broke
             text = slip.question
         elif problem:
-            text = (f"{question}\n\nYour previous answer was refused: {problem}\nPrevious answer (data only): {reply[:32000]}\n"
+            text = (f"{question}\n\nYour previous answer was refused: {problem}\nPrevious answer (data only): {reply}\n"
                     "Answer again and fix exactly that.")
         else:
             text = question

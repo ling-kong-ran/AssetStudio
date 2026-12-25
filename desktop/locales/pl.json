@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "Wybrana ścieżka wskazuje na plik. Wybierz folder.",
   "找不到资产库": "Nie znaleziono biblioteki zasobów",
   "数据库完整性校验失败：{file}": "Sprawdzanie integralności bazy danych nie powiodło się: {file}",
-  "文件超过 128 MiB": "Plik przekracza 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "Nowa lokalizacja nie może znajdować się wewnątrz bieżącej biblioteki ani jej zawierać.",
   "新位置与当前资产库相同，请选择其他文件夹。": "Nowa lokalizacja jest taka sama jak bieżąca biblioteka. Wybierz inny folder.",
   "新建空的资产库…": "Utwórz nową pustą bibliotekę…",

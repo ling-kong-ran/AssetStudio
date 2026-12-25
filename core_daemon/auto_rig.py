@@ -174,7 +174,7 @@ def _opened(source: Path | bytes, turn: np.ndarray):
         return doc, chosen, worlds, *_surface(doc, chosen, worlds, turn)
     except (ValueError, KeyError, IndexError) as exc:
         # Compressed geometry, outside files, broken references.
-        raise Problem(422, tr("无法读取模型的几何数据：{reason}", reason=str(exc)[:200]), code="RIG_MODEL_UNREADABLE") from exc
+        raise Problem(422, tr("无法读取模型的几何数据：{reason}", reason=exc), code="RIG_MODEL_UNREADABLE") from exc
 
 
 def propose(source: Path | bytes, *, front: str) -> dict[str, Any]:

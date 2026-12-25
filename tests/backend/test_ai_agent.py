@@ -283,7 +283,7 @@ def test_a_retry_is_told_what_the_session_before_did_and_only_a_retry(store, rea
     live_turns.finish(record, status="failed", error=str(broken.value))
     live_turns.reopen(store, record)
     work(store, turn=record, folder=folder)
-    first, again = (" ".join(call.argv) for call in place.of("program"))
+    first, again = (call.stdin for call in place.of("program"))
     assert "Preserved work_dir" not in first and "half.py" in again and "Preserved work_dir" in again
 
 

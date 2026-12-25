@@ -17,7 +17,7 @@ def measured():
 
 def assess(frames):
     return quality.assess([i/30 for i in range(len(frames))],frames,[.9]*len(frames),
-                          source_fps=30.,limited=False,foot_lock=True)
+                          source_fps=30.,foot_lock=True)
 
 
 def without(joints, frames=range(40), count=40):

@@ -10,8 +10,6 @@ import numpy as np
 
 from . import curves
 
-MAX_VERTICES = 60_000
-
 
 def _faceted(p, faces, uv=None):
     """Split vertices so that every triangle keeps its own flat normal."""
@@ -204,10 +202,6 @@ def build(shape, seed, load=None):
     else:
         mesh = _cached(json.dumps(shape, sort_keys=True), seed)
     p, n, uv, idx = mesh
-    if len(p) > MAX_VERTICES:
-        from .schema import SpecError
-
-        raise SpecError("shape", f"网格有 {len(p)} 个顶点，上限 {MAX_VERTICES}")
     return (np.asarray(p, "<f4"), np.asarray(n, "<f4"), np.asarray(uv, "<f4"), np.asarray(idx, "<u4"))
 
 

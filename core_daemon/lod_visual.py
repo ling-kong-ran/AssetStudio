@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from .delivery_audit import _instances, _mapping
-from .draft_views import _sample, _texture
+from .draft_views import Pictures, _sample
 from .inspection_rays import Inspector
 from .motion_edit import _load_glb, _read_accessor
 from .quality_render import _unit
@@ -34,7 +34,8 @@ class _Channels:
     def __init__(self, path, scene, side):
         doc = _load_glb(path)
         g = doc.gltf
-        images = {}
+        images = Pictures(doc, side)
+        slots = []
         self.parts = []
         for _, node, world, _ in _instances(g):
             linear = world[:3, :3]
@@ -51,17 +52,16 @@ class _Channels:
                         return None
                     tex = g["textures"][info["index"]]
                     src = tex["source"]
-                    if src not in images:
-                        images[src] = _texture(doc, src, max_side=side)
-                        if sum(x.nbytes for x in images.values()) > 256 * 1024**2:
-                            raise ValueError("LOD material samples exceed memory limit")
+                    images.add(src)
                     uv, _, scale, offset, rotation = _mapping(
                         doc, raw, len(part.points), part.indices, info, channels
                     )
                     c, s = np.cos(rotation), np.sin(rotation)
                     uv = (uv * scale) @ [[c, s], [-s, c]] + offset
                     sampler = g["samplers"][tex["sampler"]] if "sampler" in tex else {}
-                    return SimpleNamespace(image=images[src], sampler=sampler, uv=uv.astype(np.float32))
+                    slot = SimpleNamespace(image=None, sampler=sampler, uv=uv.astype(np.float32))
+                    slots.append((slot, src))
+                    return slot
 
                 normal = binding(mat.get("normalTexture"))
                 tangent = None
@@ -87,6 +87,8 @@ class _Channels:
                         binding(mat.get("emissiveTexture")),
                     )
                 )
+        for slot, src in slots:
+            slot.image = images[src]
         if len(self.parts) != len(scene.parts):
             raise ValueError("LOD primitive inventory differs from the visible scene")
 
@@ -162,7 +164,7 @@ def compare(paths, settings, check=lambda: None, *, size=192, output=None):
         # Inspection mips sample the delivery file at four times the test
         # viewport width. Only the read-only observer uses these mips.
         side = min(1024, 4 * size)
-        scene = Inspector(path, authoring=True, texture_side=side)
+        scene = Inspector(path, texture_side=side)
         surface = _Channels(path, scene, side)
         current = {}
         for name, az, el in VIEWS:

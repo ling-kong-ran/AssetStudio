@@ -162,7 +162,7 @@ export function useActions({ document, selection, stageRef, mutate, onWrite, not
     const made = some.length > 1 ? together() : { id: some[0].own!, operations: [], home: some[0].home };
     if (!made) return;
     const taken = new Set(document!.components.map((one) => one.id)), component = taken.has(made.id) ? free(made.id.replace(/-\d+$/, ""), taken) : made.id;
-    const name = some.length > 1 ? t("组件 {index}", { index: String(document!.components.length + 1) }) : placeLabel(some[0].place).slice(0, 80);
+    const name = some.length > 1 ? t("组件 {index}", { index: String(document!.components.length + 1) }) : placeLabel(some[0].place);
     const reply = await mutate([...made.operations, { on: "node", op: "extract", ...homeOf(made.home), id: made.id, component, name }], t("已做成组件。以后改组件，用到它的地方一起变"));
     if (reply) select(board!, [seenAs(made.home, made.id)]);
   };

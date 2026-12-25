@@ -40,9 +40,7 @@ from .runtime import WorkflowRuntime
 
 logger = logging.getLogger(__name__)
 
-MAX_SNIPS = 8
-MAX_SNIP_BYTES = 8 * 1024 * 1024
-MAX_CALLBACK_BYTES = 256 * 1024
+MAX_CALLBACK_BYTES = 256 * 1024  # read before the signature is known to be right; an answer to a question is far smaller
 MAX_WAIT_S = 25.0
 KEEPALIVE_S = 15.0
 CALLBACK_WINDOW_S = 300.0
@@ -145,7 +143,7 @@ def _decode_png(data_url: Any) -> bytes:
         raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
     except (binascii.Error, ValueError) as exc:
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP") from exc
-    if not raw.startswith(PNG_MAGIC) or len(raw) > MAX_SNIP_BYTES:
+    if not raw.startswith(PNG_MAGIC):
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP")
     return raw
 
@@ -153,8 +151,8 @@ def _decode_png(data_url: Any) -> bytes:
 def _store_snips(svc: Services, run_id: str, snips: Any) -> list[str]:
     if not snips:
         return []
-    if not isinstance(snips, list) or len(snips) > MAX_SNIPS:
-        raise Problem(422, tr("最多附带 {n} 张截图", n=MAX_SNIPS), code="WORKFLOW_BAD_SNIP")
+    if not isinstance(snips, list):
+        raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP")
     target = svc.runtime.tree_dir(run_id) / "snips"
     target.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -386,7 +384,7 @@ def create_router(store) -> APIRouter:
     @router.get("/runs")
     def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = 50):
         project = projects.resolve_read_project(store)
-        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=max(1, min(limit, 200)))
+        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=max(1, min(limit, 200)), open_first=True)
         return {"runs": [runtime.summary(run) for run in runs]}
 
     @router.post("/runs")
@@ -453,7 +451,7 @@ def create_router(store) -> APIRouter:
 
     @router.get("/runs/{run_id}/outputs")
     def run_outputs(run_id: str, nodes: str = ""):
-        wanted = [n for n in nodes.split(",") if n.strip()][:40]
+        wanted = [n for n in nodes.split(",") if n.strip()]
         return {"outputs": runtime.node_outputs(run_id, [n.strip() for n in wanted])}
 
     @router.get("/runs/{run_id}/files/{path:path}")

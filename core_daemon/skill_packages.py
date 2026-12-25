@@ -147,7 +147,7 @@ def build_manifest(
         "maxAppVersion": max_app_version,
         "files": hashes,
         "publishedAt": int(published_at),
-        "notes": str(notes or "").strip()[:400],
+        "notes": str(notes or "").strip(),
     }
 
 

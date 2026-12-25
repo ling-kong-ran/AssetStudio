@@ -27,6 +27,7 @@ from core_daemon.workflow.vfx_steps import library
 DRAW = media.image  # the real one; `world` replaces it
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
+TITLE = "很长的名字 " * 60 + "end"  # longer than a file name can be
 CATEGORY = planner.VFX_PRIMARY_CATEGORIES[0]
 
 
@@ -64,7 +65,7 @@ class World:
         self.sheets.append(options["files"].get("study.png"))
         phase = self.graph["design"]["phases"][0]["id"]
         filmed = {"view": FILMED} if '"view": {"part"' in instruction else {}
-        return {**filmed, "title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
+        return {**filmed, "title": TITLE, "category": CATEGORY, "graph": copy.deepcopy(self.graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
     def image(self, ctx, prompt, refs, task, *, cli=None):
@@ -210,7 +211,7 @@ def test_unattended_run_delivers_the_effect_and_its_packages(runtime, store, wor
     (row,) = library.finished(store, runtime.records, None)["items"]
     folder = store.root / "workflow_runs" / row["runId"]
     item = json.loads((folder / row["file"]).read_text(encoding="utf-8"))
-    assert item["graph"] == world.graph and item["name"] == "Title" and (folder / row["preview"] / "stage.png").is_file()
+    assert item["graph"] == world.graph and item["name"] == TITLE and (folder / row["preview"] / "stage.png").is_file()
     with zipfile.ZipFile(folder / Path(row["file"]).parent / digest["packages"][0]) as files:
         assert any(n.endswith("/effect.tscn") for n in files.namelist())
 

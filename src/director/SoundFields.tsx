@@ -9,7 +9,7 @@ import { NumField, Prop, RangeField, Section } from "./controls";
 import { fNum } from "./model";
 import { useDirectorContext } from "./useDirector";
 
-const MOST_SOUNDS = 16, WORDS = 500, SPREAD = 24; // as in core_daemon/scene_design/schema.py
+const SPREAD = 24; // as in core_daemon/scene_design/schema.py
 /** The model has to say where its feet are: the motion workshop does that. */
 const NEEDS_FEET = ["RIG_MAP_REQUIRED", "FEET_MISSING"];
 const newSeed = () => Math.floor(Math.random() * 1e6);
@@ -88,15 +88,15 @@ function Wanted({ goal, words, taken, again, onWords, onPick, before }: {
   const making = sounds.makingOf(goal), busy = starting || (making && making.state !== "failed");
   return (
     <>
-      <textarea className="input textarea" rows={2} maxLength={WORDS} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？例如：靴子踩在湿石板上，一步一声")} onChange={(e) => onWords(e.target.value)} />
+      <textarea className="input textarea" rows={2} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？例如：靴子踩在湿石板上，一步一声")} onChange={(e) => onWords(e.target.value)} />
       {!busy && (
         <div className="btn-row">
-          <button type="button" className={`btn has-icon ${again ? "btn-quiet" : "btn-secondary"}`} disabled={!words.trim() || taken.length >= MOST_SOUNDS} onClick={() => {
+          <button type="button" className={`btn has-icon ${again ? "btn-quiet" : "btn-secondary"}`} disabled={!words.trim()} onClick={() => {
             before?.();
             setStarting(true);
             void sounds.make(goal, words).finally(() => setStarting(false));
           }}><Sparkles className="i" aria-hidden />{again ? t("再做几条") : t("做这个声音")}</button>
-          <button type="button" className="btn btn-quiet has-icon" aria-expanded={picking} disabled={taken.length >= MOST_SOUNDS} onClick={() => setPicking((v) => !v)}><Plus className="i" aria-hidden />{t("从音效库选")}</button>
+          <button type="button" className="btn btn-quiet has-icon" aria-expanded={picking} onClick={() => setPicking((v) => !v)}><Plus className="i" aria-hidden />{t("从音效库选")}</button>
         </div>
       )}
       <MakingState goal={goal} />
@@ -126,7 +126,7 @@ function SoundCard({ row, sound, moments, contacts, open, onOpen, onChange, onRe
   const title = sound.name ?? (known.map(({ entry }) => entry && tcName(entry.name)).find(Boolean) || sound.request || t("新的声音"));
   const when = sound.when.type === "marker" ? `marker ${sound.when.name}` : sound.when.type;
   const add = (one: LibrarySound) => {
-    if (!sound.audioIds.includes(one.id)) onChange({ ...sound, audioIds: [...sound.audioIds, one.id].slice(0, MOST_SOUNDS) });
+    if (!sound.audioIds.includes(one.id)) onChange({ ...sound, audioIds: [...sound.audioIds, one.id] });
     d.audition(one.url, sound.volume);
   };
   const state: [string, string] | null = making ? (making.state === "failed" ? ["bad", t("没有做成")] : making.state === "waiting" ? ["warn", t("等你试听")] : ["", t("正在做")])
@@ -244,7 +244,7 @@ export function RowSounds({ id, row, moments, contacts = false, hint }: { id: st
   });
   return (
     <Section id={id} title={t("声音")} count={kept.length || undefined} collapsed={Boolean(d.collapsedSections[id])} onToggle={d.toggleSection}
-      actions={<button type="button" className="ibtn cmp" aria-label={t("加一个声音")} title={t("加一个声音")} disabled={all.length >= MOST_SOUNDS}
+      actions={<button type="button" className="ibtn cmp" aria-label={t("加一个声音")} title={t("加一个声音")}
         onClick={() => { if (d.collapsedSections[id]) d.toggleSection(id); begin(); }}><Plus className="i" aria-hidden /></button>}>
       <div className="snd-list" ref={list}>
         {!all.length && <p className="note">{hint}</p>}

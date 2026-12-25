@@ -104,9 +104,9 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
         pref = "auto"
     timeout_m = int(data.get("timeoutMinutes") or DEFAULT_TIMEOUT_MINUTES)
     timeout_m = max(1, min(240, timeout_m))
-    custom_name = str(data.get("customCliName") or "").strip()[:48]
-    custom_cmd = str(data.get("customCliCommand") or "").strip()[:260]
-    custom_args = str(data.get("customCliArgs") or "").strip()[:600]
+    custom_name = str(data.get("customCliName") or "").strip()
+    custom_cmd = str(data.get("customCliCommand") or "").strip()
+    custom_args = str(data.get("customCliArgs") or "").strip()
     raw_allow = data.get("allowUnrestricted")
     allow = {
         cid: True
@@ -167,18 +167,18 @@ def save_cli_settings(
         name_val = str(custom_cli_name).strip()
         if "\x00" in name_val or "\n" in name_val or "\r" in name_val:
             raise Problem(422, tr("自定义 Agent 名称不能包含换行符"))
-        cur["customCliName"] = name_val[:48]
+        cur["customCliName"] = name_val
     if custom_cli_command is not None:
         cmd_val = str(custom_cli_command).strip()
         if "\x00" in cmd_val or "\n" in cmd_val or "\r" in cmd_val:
             raise Problem(422, tr("自定义 Agent 命令不能包含换行符"))
-        cur["customCliCommand"] = cmd_val[:260]
+        cur["customCliCommand"] = cmd_val
     if custom_cli_args is not None:
         args_val = str(custom_cli_args).strip()
         if "\x00" in args_val or "\n" in args_val or "\r" in args_val:
             raise Problem(422, tr("自定义 Agent 参数不能包含换行符"))
         split_custom_args(args_val)
-        cur["customCliArgs"] = args_val[:600]
+        cur["customCliArgs"] = args_val
     if preferred_cli is not None:
         v = str(preferred_cli).strip().lower()
         if v not in VALID_CLIS:

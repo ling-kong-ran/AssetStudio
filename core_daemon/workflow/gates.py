@@ -174,7 +174,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
         except GraphBubbleUp:
             raise
         except Exception as exc:
-            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
+            ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__}, spec.id)
             raise
         ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
         return update
@@ -193,7 +193,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         except GraphBubbleUp:
             raise
         except Exception as exc:
-            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__, "gate": True}, spec.id)
+            ctx.emit("node_error", {"message": str(exc), "type": type(exc).__name__, "gate": True}, spec.id)
             raise
 
     def decide(ctx: Any, state: State) -> Any:

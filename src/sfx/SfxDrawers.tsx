@@ -4,7 +4,7 @@ import { contentIncludes, formatFixed, formatNumber, tcName, useT } from "../i18
 import { PresetMeter, PresetPrice, presetBlockLabel, presetDescription, presetName, presetStateHint, presetTagLabels } from "../presets";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { PlateHead, Prop, Select } from "../shell/Plate";
-import { CATEGORIES, categoryLabel, ENTRY_NAME, grouped, shorten, type SfxRecord, type SoundCategory, type SoundPreset, type UnreadableSfx } from "./model";
+import { CATEGORIES, categoryLabel, grouped, type SfxRecord, type SoundCategory, type SoundPreset, type UnreadableSfx } from "./model";
 
 const GLYPHS = { sfx: AudioWaveform, ambient: CloudRain, voice: Bird };
 function Glyph({ category }: { category: SoundCategory }) {
@@ -204,7 +204,7 @@ export function ImportDrawer({ busy, status, onImport, onClose }: { busy: boolea
   const [over, setOver] = useState(false);
   const take = (next: File) => {
     setFile(next);
-    setName(shorten(next.name.replace(/\.[^.]+$/, ""), ENTRY_NAME));
+    setName(next.name.replace(/\.[^.]+$/, ""));
   };
   return (
     <>
@@ -232,7 +232,7 @@ export function ImportDrawer({ busy, status, onImport, onClose }: { busy: boolea
         </div>
         {file && (
           <div className="sfx-import">
-            <Prop label={t("名称")}><label className="input fill"><input type="text" aria-label={t("名称")} maxLength={ENTRY_NAME} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label></Prop>
+            <Prop label={t("名称")}><label className="input fill"><input type="text" aria-label={t("名称")} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label></Prop>
             <Prop label={t("种类")}><CategorySelect value={category} disabled={busy} onChange={setCategory} /></Prop>
             <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !category} title={category ? undefined : t("先选声音的种类")}
               onClick={() => void onImport({ file, name: name.trim(), category: category! }).then((done) => { if (done) { setFile(null); setCategory(null); } })}>{t("导入")}</button>

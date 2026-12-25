@@ -128,7 +128,7 @@ def test_split_recovers_record_locally_and_rechecks_every_member(tmp_path, monke
     assert original != broken
     cli = install_cli(monkeypatch, [broken])
     with run_context(FakeStore(tmp_path)):
-        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, "")
+        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image})
     assert recovered["parts"] == plan.check_split(module_plan.expand(module_plan.grouped(raw))[0])["parts"]
     assert len(cli.calls) == 1
 
@@ -145,7 +145,7 @@ def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monke
         json.dumps(raw), json.dumps({"replacements": {row[0]: row for row in fixed}})
     ])
     with run_context(FakeStore(tmp_path)):
-        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, "")
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image})
     assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0])["parts"]
     assert len(cli.calls) == 2
     retry = cli.calls[1]["instruction"]

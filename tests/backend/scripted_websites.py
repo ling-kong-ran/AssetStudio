@@ -113,11 +113,11 @@ class Websites:
     def _run_session(self, ctx, instruction, work_dir, *, scope, **options) -> agent.Said:
         return (self._session if scope == "website" else self.others)(ctx, instruction, work_dir, scope=scope, **options)
 
-    def _run(self, argv, *, cwd=None, timeout=None, done_event=None, on_stdout_line=None, **options):
+    def _run(self, argv, *, cwd=None, stdin_bytes=None, timeout=None, done_event=None, on_stdout_line=None, **options):
         """In place of the process of Claude Code on a website. Any other program is started."""
         if argv[0] != "/programs/claude":
-            return self._start(argv, cwd=cwd, timeout=timeout, done_event=done_event, on_stdout_line=on_stdout_line, **options)
-        instruction = argv[argv.index("-p") + 1].removeprefix(UNTRUSTED_CONTENT_NOTICE + "\n\n")
+            return self._start(argv, cwd=cwd, stdin_bytes=stdin_bytes, timeout=timeout, done_event=done_event, on_stdout_line=on_stdout_line, **options)
+        instruction = stdin_bytes.decode().removeprefix(UNTRUSTED_CONTENT_NOTICE + "\n\n")
         self.told.append({"instruction": instruction, "timeout": timeout})
         visit = Visit(agent_step.gates.context().store, Path(cwd), instruction)
         self.visits.append(visit)

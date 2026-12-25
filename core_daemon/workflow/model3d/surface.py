@@ -151,12 +151,13 @@ def _atlas_size(state: dict[str, Any]) -> int:
 
 def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
                  timeout: float) -> dict[str, str | None] | None:
-    """None when the script ran, otherwise what is wrong with the part, with the code the script gave it. A part that is not done
-    within the time limit is too heavy: that is a fault of the part, and trying the same one again would end the same way. A
-    Blender that is missing or crashed has said nothing about the part: the step fails, and taking up the run repeats it."""
+    """`args` starts with the model. None when the script ran, otherwise what is wrong with the part, with the code the script
+    gave it. A part that is not done within the time limit is too heavy: that is a fault of the part, and trying the same one
+    again would end the same way. A Blender that is missing or crashed has said nothing about the part: the step fails, and
+    taking up the run repeats it."""
     try:
-        blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes, timeout=timeout,
-                    store=ctx.store)
+        blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes,
+                    timeout=blender.time_for(args[0], base=timeout), store=ctx.store)
     except (blender.NotInstalled, blender.Crashed):
         raise
     except blender.BlenderError as exc:
@@ -427,26 +428,23 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
         covered = {i for group in groups for i in group["indices"]}
         missing = [i for i in range(len(parts)) if i not in covered]
         palette.write_text(json.dumps({"groups": groups, "unassigned": missing}, ensure_ascii=False), encoding="utf-8")
-        if palette.stat().st_size <= 256_000:
-            files["palette.json"] = palette
-            lit = (prior.get("renders") or {}).get("lit")
-            if lit and Path(lit).is_file():
-                files["previous_lit.png"] = Path(lit)
+        files["palette.json"] = palette
+        lit = (prior.get("renders") or {}).get("lit")
+        if lit and Path(lit).is_file():
+            files["previous_lit.png"] = Path(lit)
+        instruction += (
+            '\nFor this revision prefer a short delta on palette.json instead of repeating groups. '
+            'Return {"edits":[{"group":0,"layer":0,"set":{"roughness":0.4}}]} using zero-based indices. '
+            'Edit only existing fields, once per layer. Each edit affects all surfaces in its group. '
+            'If existing group membership or layer types must change, return the complete groups as above.'
+        )
+        if missing:
             instruction += (
-                '\nFor this revision prefer a short delta on palette.json instead of repeating groups. '
-                'Return {"edits":[{"group":0,"layer":0,"set":{"roughness":0.4}}]} using zero-based indices. '
-                'Edit only existing fields, once per layer. Each edit affects all surfaces in its group. '
-                'If existing group membership or layer types must change, return the complete groups as above.'
+                '\nFor a delta also assign EVERY unassigned index exactly once via "additions". '
+                'Use a new group with indices and layers or {"indices":[3],"copyGroup":0} to reuse '
+                'a matching group after edits. Omit edits if only adding surfaces. Check original '
+                'materials against the concept and feedback before retaining them.'
             )
-            if missing:
-                instruction += (
-                    '\nFor a delta also assign EVERY unassigned index exactly once via "additions". '
-                    'Use a new group with indices and layers or {"indices":[3],"copyGroup":0} to reuse '
-                    'a matching group after edits. Omit edits if only adding surfaces. Check original '
-                    'materials against the concept and feedback before retaining them.'
-                )
-        else:
-            groups = []
     recipe = agent_step.ask_json(
         f"mat_{component_id(state)}",
         instruction,
@@ -966,7 +964,7 @@ def judge_partcheck(state: dict[str, Any]) -> ResumeDecision:
 
 
 def _remaining_doubt(ctx: Any, state: dict[str, Any], best: dict[str, Any], texts: list[str], node: str) -> None:
-    label, issues = part_label(state), "；".join(texts)[:300]
+    label, issues = part_label(state), "；".join(texts)
     ctx.doubt(
         {
             "componentId": component_id(state),
@@ -1085,7 +1083,7 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
                 "text": item["text"],
                 "kind": kind,
                 "present": row["present"],
-                "note": str(row.get("note") or "")[:300],
+                "note": str(row.get("note") or ""),
             }
         )
     try:
@@ -1100,9 +1098,9 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
         if isinstance(issue, dict):
             if issue.get("from") not in ("mat", "shape", "placement") or not str(issue.get("what") or "").strip():
                 raise ValueError('each issue needs "from" (mat, shape or placement) and a concrete "what"')
-            corrections.append({"from": issue["from"], "what": str(issue["what"])[:300]})
+            corrections.append({"from": issue["from"], "what": str(issue["what"])})
         else:
-            notes.append(str(issue)[:300])
+            notes.append(str(issue))
     accept = score >= REVIEW_GATE and all(r["present"] != "no" for r in out) and not corrections
     return {
         "accept": accept,
@@ -1262,7 +1260,7 @@ def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[st
                 "what": tr(
                     "{label} 的这些细节复核时看不清，请过目：{items}",
                     label=part_label(state),
-                    items="；".join(unsure)[:300],
+                    items="；".join(unsure),
                 ),
             }
         )

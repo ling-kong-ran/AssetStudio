@@ -89,7 +89,7 @@ def _openai(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
         reply = net.send(ctx, "POST", address if address.endswith("/images/generations") else f"{address}/images/generations", key=key,
                          headers=headers, body={"model": model, "prompt": prompt, "n": 1, "size": size}, timeout=seconds)
     if not reply.ok:
-        raise _refused(reply, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
+        raise _refused(reply, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said))
     body = reply.body
     made = body.get("data") if isinstance(body, dict) else None
     if not isinstance(made, list) or not made:
@@ -112,7 +112,7 @@ def _gemini(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
         "generationConfig": {"responseModalities": ["IMAGE", "TEXT"], **({"imageConfig": {"imageSize": tier}} if tier else {})}},
         timeout=seconds)
     if not reply.ok:
-        raise _refused(reply, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
+        raise _refused(reply, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said))
     body = reply.body
     for answer in (body.get("candidates") or () if isinstance(body, dict) else ()):
         for part in (answer.get("content") or {}).get("parts") or () if isinstance(answer, dict) else ():
@@ -165,7 +165,7 @@ def _failed(exc: Exception, key: str, seconds: float) -> Problem:
         return exc
     if isinstance(exc, httpx.HTTPStatusError):
         reply = net.Reply(exc.response.status_code, exc.response.content, key)
-        return _refused(reply, tr("生图 MCP 服务失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
+        return _refused(reply, tr("生图 MCP 服务失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said))
     if isinstance(exc, (httpx.HTTPError, httpx.InvalidURL, TimeoutError)):
         return net.no_answer(exc, key, seconds)
     # It refuses in its protocol, or does not keep to it.
@@ -326,7 +326,7 @@ def _picture_in(answer: Any, key: str) -> bytes | str:
     blocks = answer.content or ()
     texts = [block.text for block in blocks if block.type == "text"]
     if answer.isError:
-        raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=net.without_key("".join(texts), key)[:200] or "unknown"), code="IMAGE_REFUSED")
+        raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=net.without_key("".join(texts), key) or "unknown"), code="IMAGE_REFUSED")
     values = [block.data for block in blocks if block.type == "image"]
     values += [block.resource.blob for block in blocks if block.type == "resource" and hasattr(block.resource, "blob")]
     values += [str(block.uri) for block in blocks if block.type == "resource_link"]

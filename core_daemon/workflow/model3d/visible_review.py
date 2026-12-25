@@ -107,7 +107,7 @@ def measure(state, image):
     assembly = state.get("assembly") or {}
     camera = state.get("camera") or {}
     if (not assembly.get("owners") or not assembly.get("procedural")
-            or not 0 < (assembly.get("triangles") or 0) <= 2_000_000
+            or not assembly.get("triangles")
             or camera.get("ambiguous") or camera.get("roll") or not blockout.concept_projection(camera)):
         return {}
     try:

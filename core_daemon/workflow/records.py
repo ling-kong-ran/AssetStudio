@@ -391,7 +391,10 @@ class Records:
         workflow: str | None = None,
         limit: int = 50,
         parents_only: bool = True,
+        open_first: bool = False,
+        final_asset: str | None = None,
     ) -> list[dict[str, Any]]:
+        """The newest runs. `open_first`: before them those that are not over, so that none is out of sight because of its age."""
         clauses: list[str] = []
         params: list[Any] = []
         if project is not None:
@@ -403,13 +406,20 @@ class Records:
         if workflow is not None:
             clauses.append("workflow_id = ?")
             params.append(workflow)
+        if final_asset is not None:
+            clauses.append("final_asset_id = ?")
+            params.append(final_asset)
         if parents_only:
             clauses.append("parent_run_id IS NULL")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = "updated_at DESC, created_at DESC"
+        if open_first:
+            order = f"status IN ({', '.join('?' * len(TERMINAL_STATUSES))}), {order}"
+            params.extend(TERMINAL_STATUSES)
         params.append(int(limit))
         with closing(self.connect()) as db:
             rows = db.execute(
-                f"SELECT * FROM workflow_runs {where} ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+                f"SELECT * FROM workflow_runs {where} ORDER BY {order} LIMIT ?",
                 params,
             ).fetchall()
         return [_decode_run(row) for row in rows]

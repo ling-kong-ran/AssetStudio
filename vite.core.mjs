@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { Readable } from 'node:stream';
 
 const require = createRequire(import.meta.url);
 const { createGateway, validRoute } = require('./desktop/service.cjs');
@@ -87,21 +88,11 @@ function configure(server, watchBackend = false) {
         res.end();
         return;
       }
-      const chunks = [];
-      let size = 0;
-      for await (const b of req) {
-        size += b.length;
-        if (size > 134217728) {
-          res.writeHead(413);
-          res.end();
-          return;
-        }
-        chunks.push(b);
-      }
+      const size = Number(req.headers['content-length'] ?? 0);
       const response = await gateway.request(
         route,
         method,
-        chunks.length ? Buffer.concat(chunks) : undefined,
+        size ? { stream: Readable.toWeb(req), size } : undefined,
         req.headers['content-type'],
         undefined,
         req.headers['x-ops-token'],

@@ -66,7 +66,7 @@ def _rows(params, key, ids, ref, prefix, length, single=None):
 def _base(row, default_name):
     # The fields of the format that nothing is worked out for go in as they are.
     return {**{key: value for key, value in row.items() if value is not None and key not in _NOT_SENT},
-            "id": row["id"], "name": _text(row.get("name") or default_name, "name")[:80],
+            "id": row["id"], "name": _text(row.get("name") or default_name, "name"),
             "startFrame": row["startFrame"]}
 
 
@@ -146,7 +146,7 @@ def _handing_back(rows, kept):
         made = {**kept, **({"items": rows} if rows != given else {})}
         if not made:
             raise
-        problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}"[:400])
+        problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}")
         problem.extra = {**problem.extra, **made}
         raise problem from exc.__cause__ if problem is exc else exc
 
@@ -328,8 +328,6 @@ def _check_words(row) -> None:
     points, markers = _names(row)
     if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not vfx_schema.ID.fullmatch(name)]:
         raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
-    if len(points) > vfx_schema.MAX_POINTS:
-        raise Problem(422, tr("一个特效最多 {limit} 个外部点，这里绑定了 {count} 个", limit=vfx_schema.MAX_POINTS, count=len(points)), code="VFX_INPUT")
 
 
 def _effects(store, rows, shown, scene, target, leave_out, keep):
@@ -415,7 +413,7 @@ def _audio(store, row):
         **_base(row, clip["name"]), "audioId": aid, "url": clip["url"], "durationSec": clip["durationSec"],
         "category": category,
         "volume": _number(row.get("volume", 1), "volume", 0, 1.5), "muted": row.get("muted", False),
-        "waveform": clip.get("waveform", [])[:96], "prompt": clip.get("prompt", "")[:240],
+        "waveform": clip.get("waveform", [])[:96], "prompt": clip.get("prompt", ""),
     }
 
 
@@ -427,7 +425,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))
     scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
-    title = _text(name or params.get("name") or tr("新建场景"), "name")[:80]
+    title = _text(name or params.get("name") or tr("新建场景"), "name")
     scene = schema.blank(name=title, **{key: params[key] for key in (*GIVEN, "customAssets") if params.get(key) is not None})
     for key in ("fps", "frames"):
         _number(scene[key], key, schema.FORMAT[key]["min"], schema.FORMAT[key]["max"], integer=True)

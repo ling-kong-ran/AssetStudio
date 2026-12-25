@@ -139,7 +139,7 @@ def test_a_missing_attachment_is_named_and_nothing_is_sent(store, model, client,
     files = [staged(store, "box.png"), {"name": "my sketch", "path": str(path), "kind": "image"}]
     said = client.post("/production/ai/agent/turn", json={"message": "build this", "context": {"attachments": files}})
     assert said.status_code == 422 and "my sketch" in said.text and "box.png" not in said.text
-    for given in (files, [{"name": "no path"}], "box.png", files[:1] * 13):
+    for given in (files, [{"name": "no path"}], "box.png"):
         with pytest.raises(Problem) as refused:
             agent_files.attachment_lines(store, given)
         assert refused.value.status == 422
@@ -191,11 +191,11 @@ def test_a_picture_that_is_attached_again_is_sent_once(store, model):
 @pytest.mark.parametrize("why", ["many", "gone", "other model"])
 def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model, client, why):
     sent = model("openai", DONE["openai"])
-    history = before(store, *(f"p{i}.png" for i in range(agent_files.MAX_ATTACHMENTS)))
+    history = before(store, *(f"p{i}.png" for i in range(studio_agent._SHOWN_PICTURES)))
     new = []
     if why == "many":
         new = [staged(store, "new.png")]
-        left, words = ["p11.png"], "一次最多给模型看 12 张图片"
+        left, words = ["p11.png"], "之前的图片最多带上 12 张"
     elif why == "gone":
         (store.exports / "agent_attachments" / "p3.png").unlink()
         left, words = ["p3.png"], "打不开，这一轮没有发送"
@@ -215,7 +215,7 @@ def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model,
     assert not note["ok"] and words in note["summary"] and all(name in note["summary"] for name in left)
     assert "p0.png" not in note["summary"] and note["summary"] in [event["text"] for event in turn["events"]]
     text, pictures = everything("openai", sent[0])
-    assert len(pictures) == agent_files.MAX_ATTACHMENTS - (why == "gone")
+    assert len(pictures) == studio_agent._SHOWN_PICTURES - (why == "gone")
     assert "not shown now: " + ", ".join(left) in text, "the model knows as well that it does not see them"
 
 

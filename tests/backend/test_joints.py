@@ -110,6 +110,14 @@ def test_hinge_that_collides_partway_reports_its_clear_range(tmp_path):
     assert not any("probably wrong" in w for w in block["warnings"])
 
 
+def test_every_joint_of_a_large_model_is_checked_and_the_picture_says_what_it_leaves_out(tmp_path):
+    keys = {f"Key_{i}": (box((.1 * i, 0, 0), (.1 * i + .05, .1, .1)), (.1 * i, 0, 0)) for i in range(60)}
+    block = _check(write_glb(tmp_path / "keys.glb", keys), {name: {"type": "slide", "axis": "Y", "range": [0, .05]} for name in keys},
+                   poses=tmp_path / "poses.jpg")
+    assert len(block["joints"]) == 60 and block["ready"]
+    assert ["6 of the 60 moving joints" in w for w in block["warnings"]] == [True]
+
+
 def test_slide_and_spin(tmp_path):
     clear = _by_name(_check(chest(tmp_path / "chest.glb", extra=True), {
         # The drawer sits inside the solid body: overlap at rest is not a collision.

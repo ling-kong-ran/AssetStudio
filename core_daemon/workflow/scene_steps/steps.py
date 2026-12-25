@@ -156,7 +156,7 @@ def compose(state: State) -> dict[str, Any]:
     ctx.check_cancelled()
     out_dir = ctx.new_dir()
     mode = state.get("sourceMode") or "compose"
-    name = str(state.get("name") or tr("新建场景")).strip()[:80] or tr("新建场景")
+    name = str(state.get("name") or "").strip() or tr("新建场景")
     description = str(state.get("description") or "")
     compose_warnings: list[str] = []
     effect_notes: list[dict[str, Any]] = []
@@ -166,7 +166,7 @@ def compose(state: State) -> dict[str, Any]:
         scene_id = str(state.get("sceneId") or "").strip()
         saved = scenes.get_scene(ctx.store, scene_id, reveal=True)
         scene_data = copy.deepcopy(saved["scene"])
-        final_name = str(state.get("name") or saved["name"]).strip()[:80] or saved["name"]
+        final_name = str(state.get("name") or saved["name"]).strip() or saved["name"]
         final_desc = description if description else str(saved.get("description") or "")
         scene_data["name"] = final_name
         full = saved
@@ -710,7 +710,7 @@ def apply_review(state: State, decision: ResumeDecision) -> dict[str, Any]:
                 "what": tr(
                     "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}",
                     max_rework=max_rework,
-                    detail=detail[:240],
+                    detail=detail,
                 ),
                 "tried": rework_count,
                 "tool": "scene",
@@ -857,7 +857,7 @@ def edit_frames(state: State) -> dict[str, Any]:
 
     scene_path = state.get("scenePath")
     if any_changed:
-        scene_name = str(state.get("name") or scene.get("name") or tr("新建场景")).strip()[:80]
+        scene_name = str(state.get("name") or scene.get("name") or tr("新建场景")).strip()
         scenes.save_scene(
             ctx.store,
             name=scene_name,

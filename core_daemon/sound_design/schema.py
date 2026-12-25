@@ -7,8 +7,8 @@ from typing import Any
 from ..formats import (SpecError, check_fields, choice, curve, fail, fields_in_words, flag, group, integer, noting, number, real, ref, rows,
                        text, variant)
 
-LONGEST = 30.0
-LAYERS = 16
+LONGEST = 120.0  # rendering holds the whole sound; this much takes 3 GB
+LAYERS = 16  # of one sound; told to the model, which gets a design with more of them back at once
 SILENT = -80.0  # dB; nothing is left at this gain
 TOP = 20000.0  # Hz
 PITCHED = ("tone", "hits", "clip")  # sources whose pitch can move
@@ -40,7 +40,7 @@ FORMAT = dict(
                      "the sound comes back as a distinct echo, again and again", optional=True),
     ), "the place all layers sound in", optional=True),
     layers=rows(dict(
-        name=text(40, "what is heard here; every layer has a name of its own"),
+        name=text(None, "what is heard here in one or two words; every layer has a name of its own"),
         start=number(0, LONGEST, "when it begins, 0 when left out", "s", optional=True),
         seconds=number(0.001, LONGEST, "its length; left out it lasts to the end of the sound. Noise, tones and recordings stop at its end, so let `gain` "
                        "fall before; hits ring on. In a loop a layer as long as the loop never stops, and its curves run from their last key "
@@ -92,7 +92,7 @@ FORMAT = dict(
                 ), "how the strikes differ from each other", optional=True)),
             clip=dict(
                 clip=ref("clip", "id from the list of clips", ""),
-                **{"from": number(0, 600, "first second taken", "s"), "to": number(0, 600, "last second taken", "s")},
+                **{"from": number(0, 86_400, "first second taken", "s"), "to": number(0, 86_400, "last second taken", "s")},
                 speed=curve(0.05, 16, "how fast it plays, like a tape: 2 is twice as high and half as long. 1 when left out", "times", optional=True),
                 reverse=flag("plays it backwards", optional=True),
                 repeat=flag("starts it again at its end, crossfaded, for as long as the layer lasts", optional=True)),
@@ -257,7 +257,7 @@ def _closed(layer, path):
 def contract() -> str:
     """The format as text for the model that designs."""
     return "\n".join([
-        "Times are seconds from the start of the sound unless a unit is given; levels are dB. A curve is one number, or a list of up to 12 keys "
+        "Times are seconds from the start of the sound unless a unit is given; levels are dB. A curve is one number, or a list of keys "
         "[[u, value], ...] with u from 0 to 1 over the length of its layer; between two keys it runs straight, in octaves for frequencies.",
         "A layer is worked out in this order: source, resonances, filters, drive, gain, pan, space.",
         "A field marked ? may be left out.",

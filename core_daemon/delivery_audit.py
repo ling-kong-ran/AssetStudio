@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import struct
 from functools import lru_cache, partial
-from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NamedTuple
@@ -14,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .draft_views import _SIZE, _matrix, _pixels, _sample
+from .image_limits import open_texture
 from .fidelity import _fit_canvas, score_geometry_masks
 from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor
 from .i18n import tr
@@ -96,7 +96,7 @@ def _geometry(doc, prim, world):
 
 
 def _image(doc, index, *, sample=False):
-    """Decode bounded, embedded raster data. Retain only a small sampling image."""
+    """Decode embedded raster data. Retain only a small sampling image."""
     gltf = doc.gltf
     descriptor = _get(gltf["images"], index)
     if "bufferView" in descriptor:
@@ -113,9 +113,7 @@ def _image(doc, index, *, sample=False):
         if not header.startswith("data:image/") or not header.endswith(";base64"):
             raise ValueError(tr("GLB 贴图需要内嵌图像"))
         raw = base64.b64decode(payload, validate=True)
-    with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP", "AVIF")) as im:
-        if im.width * im.height > 67_108_864 or max(im.size) > 32_768:
-            raise ValueError(tr("GLB 贴图超过解码尺寸上限"))
+    with open_texture(raw, ("PNG", "JPEG", "WEBP", "AVIF")) as im:
         im.load()
         if sample:
             # Drop unused alpha *before* filtering. Otherwise transparent atlas
@@ -610,7 +608,7 @@ def _audit(path, masks, expected_parts, top_orientation, flip_top, iso_mask, dir
            any_heading=False, *, surfaces_only=False, authoring_geometry=False):
     from .delivery_diagnostics import run_color_audits
 
-    inspect_glb_meta(path, authoring=authoring_geometry)
+    inspect_glb_meta(path)
     doc = _load_glb(path)
     geometry, nodes, prim_records = [], [], []
     shading, materials = _SurfaceMaterials(doc), set()
@@ -632,8 +630,6 @@ def _audit(path, masks, expected_parts, top_orientation, flip_top, iso_mask, dir
                 continue
             points, faces = _geometry(doc, prim, world)
             total += len(faces)
-            if total > 2_000_000:
-                raise ValueError(tr("网格超过本地验收的 200 万三角面上限"))
             a, b, c = points[faces].transpose(1, 0, 2)
             areas = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
             if not np.isfinite(areas).all():
@@ -659,7 +655,7 @@ def _audit(path, masks, expected_parts, top_orientation, flip_top, iso_mask, dir
                 continue
             triangles += len(valid)
             normals = None
-            if "NORMAL" in prim["attributes"] and triangles <= 100_000:
+            if "NORMAL" in prim["attributes"]:
                 values = _read_accessor(doc, prim["attributes"]["NORMAL"], "VEC3")
                 if len(values) == len(points):
                     normals = values @ np.linalg.pinv(world[:3, :3])
@@ -670,26 +666,24 @@ def _audit(path, masks, expected_parts, top_orientation, flip_top, iso_mask, dir
                 textured_prims += 1
                 if "TANGENT" in prim["attributes"]:
                     tangent_prims += 1
-                if triangles <= 100_000:
-                    cand_uv = _read_accessor(doc, prim["attributes"][coordinate], "VEC2")
-                    if len(cand_uv) == len(points):
-                        uv0 = cand_uv
-                        # Tangent discontinuities affect the normal texture.
-                        # A repeating albedo can legitimately cross a hard edge.
-                        normal_uv = shading.normal_binding[1] if shading.normal_binding else uv0
-                        hard_edges_inside_uv += _count_hard_edges_inside_uv_islands(points, valid, normals, normal_uv)
-            if total <= 250_000:
-                prim_records.append({
-                    "points": points,
-                    "faces": valid,
-                    "areas": areas[valid_mask],
-                    "normals": normals,
-                    "uv": uv0,
-                    "normal_binding": shading.normal_binding,
-                    "prim": prim,
-                    "node_extras": node.get("extras") if isinstance(node.get("extras"), dict) else {},
-                    "mesh_extras": mesh.get("extras") if isinstance(mesh.get("extras"), dict) else {},
-                })
+                cand_uv = _read_accessor(doc, prim["attributes"][coordinate], "VEC2")
+                if len(cand_uv) == len(points):
+                    uv0 = cand_uv
+                    # Tangent discontinuities affect the normal texture.
+                    # A repeating albedo can legitimately cross a hard edge.
+                    normal_uv = shading.normal_binding[1] if shading.normal_binding else uv0
+                    hard_edges_inside_uv += _count_hard_edges_inside_uv_islands(points, valid, normals, normal_uv)
+            prim_records.append({
+                "points": points,
+                "faces": valid,
+                "areas": areas[valid_mask],
+                "normals": normals,
+                "uv": uv0,
+                "normal_binding": shading.normal_binding,
+                "prim": prim,
+                "node_extras": node.get("extras") if isinstance(node.get("extras"), dict) else {},
+                "mesh_extras": mesh.get("extras") if isinstance(mesh.get("extras"), dict) else {},
+            })
             seams.add(points, valid, normals, shading.color_sampler, material=prim.get("material"))
             used, reindexed = np.unique(valid, return_inverse=True)
             referenced = points[used]

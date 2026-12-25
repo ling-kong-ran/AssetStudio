@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import logging
 import os
 import re
@@ -42,7 +43,7 @@ from .types import (
 
 logger = logging.getLogger(__name__)
 
-RECURSION_LIMIT = 2000
+RECURSION_LIMIT = 2000  # steps of one run; it ends a graph that goes round for ever
 # So often an unattended run is taken up by itself at a start of the app, without a step having been finished in between.
 STARTS_IN_VAIN = 2
 RECOVERABLE = ("interrupted", "failed", "cancelled")
@@ -105,6 +106,19 @@ def total_memory_gb() -> float | None:
 
 def available_memory_gb() -> float | None:
     return _memory_gb(available=True)
+
+
+def _shortage(exc: BaseException | None, folder: Path) -> str | None:
+    """What this computer did not have enough of when a step failed, or None when that was not the reason."""
+    while exc is not None:
+        if isinstance(exc, MemoryError):
+            free = available_memory_gb()
+            return tr("内存不够，现在空闲 {free} GB。请关闭其他占用内存的程序，再点重试", free="?" if free is None else f"{free:.1f}")
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            free = shutil.disk_usage(folder).free / 1024**3
+            return tr("磁盘写满了，现在剩余 {free} GB。请清理出空间，再点重试", free=f"{free:.1f}")
+        exc = exc.__cause__
+    return None
 
 
 def _elapsed(intervals: list[tuple[float, float]]) -> float:
@@ -560,7 +574,7 @@ class WorkflowRuntime:
             except BaseException as exc:  # else the run would count as being worked on for ever
                 logger.exception("workflow run %s crashed outside its node", run_id)
                 err_text = str(exc).strip() or type(exc).__name__
-                if self._set(run_id, "failed", expect=["running", "queued"], error=err_text[:500]):
+                if self._set(run_id, "failed", expect=["running", "queued"], error=err_text):
                     failed_run = self.records.run(run_id)
                     if failed_run is not None:
                         if failed_run.get("parent_run_id"):
@@ -678,9 +692,9 @@ class WorkflowRuntime:
         defn = registry.known(run)
         node = defn.node(node_id) if defn else None
         # Errors of the production code carry what a person should read apart from the technical detail, which is in the log.
-        text = (getattr(exc, "user_message", "") or str(exc)).strip() or type(exc).__name__
+        text = _shortage(exc, self.store.root) or (getattr(exc, "user_message", "") or str(exc)).strip() or type(exc).__name__
         if not isinstance(exc, Problem):  # a Problem says what to do and is shown whole, any other text can be a log
-            text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text.splitlines()[0][:300])
+            text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text.splitlines()[0])
         if not self._set(run_id, "failed", expect=["running"], error=text):
             return
         run = self._need(run_id)
@@ -1001,7 +1015,7 @@ class WorkflowRuntime:
             logger.exception("autopilot judge for %s failed", record["interrupt_id"])
             with use_locale(run.get("locale")):
                 what = tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
-                          reason=str(exc)[:240] or type(exc).__name__)
+                          reason=str(exc) or type(exc).__name__)
             self.records.note_problem(record["interrupt_id"], what)
             ctx.doubt({"what": what})  # its event makes the page read the question again
 

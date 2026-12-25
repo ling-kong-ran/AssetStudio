@@ -169,7 +169,7 @@ function TrackKeys({ keys, spec, label, onChange }: { keys: TrackKey[]; spec: Ex
             : <Vec label={label} size={spec.size} min={spec.min} max={spec.max} value={key[1]} onChange={(v) => put(i, [key[0], v, key[2]].slice(0, key.length) as TrackKey)} />}
         </div>
       ))}
-      <button type="button" className="btn btn-quiet has-icon" disabled={disabled || keys.length >= 12}
+      <button type="button" className="btn btn-quiet has-icon" disabled={disabled}
         onClick={() => {
           // Between the last two points, or after the only one: always a time that is still free.
           const last = keys[keys.length - 1];
@@ -198,7 +198,7 @@ function Gradient({ value, label, onChange }: { value: unknown; label: string; o
             onClick={() => onChange(stops.filter((_, j) => j !== i))}><X className="i" /></button>
         </div>
       ))}
-      <button type="button" className="btn btn-quiet has-icon" disabled={disabled || stops.length >= 8}
+      <button type="button" className="btn btn-quiet has-icon" disabled={disabled}
         onClick={() => {
           const last = stops[stops.length - 1];
           if (!last) return onChange([[0, color]]);
@@ -405,13 +405,13 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
 }
 
 export function TextInput({ value, label, most, onChange, wrong, placeholder }: {
-  value: string; label: string; most: number; onChange: (value: string) => void; wrong?: boolean; placeholder?: string;
+  value: string; label: string; most?: number | null; onChange: (value: string) => void; wrong?: boolean; placeholder?: string;
 }) {
   const { disabled } = useForm();
   const [text, setText] = useState<string | null>(null);
   return (
     <span className={"input fill" + (wrong ? " is-invalid" : "")}>
-      <input aria-label={label} maxLength={most} disabled={disabled} value={text ?? value} placeholder={placeholder}
+      <input aria-label={label} maxLength={most ?? undefined} disabled={disabled} value={text ?? value} placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
           if (text !== null && text !== value) onChange(text);

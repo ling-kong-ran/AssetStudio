@@ -13,11 +13,12 @@ from typing import Any
 from PIL import Image
 
 from ..i18n import tr
+from ..image_limits import MAX_TEXTURE_SIDE
+from ..references import open_picture
 from ..store import Problem, Store
 from .schema import DATA, FACES, FILE
 
 FONTS = DATA / "fonts"
-LARGEST = 40 << 20
 PICTURE_ENDS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
 FONT_ENDS = {b"\x00\x01\x00\x00": ".ttf", b"true": ".ttf", b"OTTO": ".otf"}
 # Faces of the default font, by weight. They have the Latin letters; what they lack is drawn with a font of the system.
@@ -41,8 +42,6 @@ def shipped() -> dict[str, Path]:
 
 def keep(store: Store, data: bytes) -> dict[str, Any]:
     """Stores a picture or font and describes it."""
-    if len(data) > LARGEST:
-        raise Problem(413, tr("文件太大：最多 {n} MB", n=LARGEST >> 20), code="UI_FILE")
     end = FONT_ENDS.get(data[:4]) or _picture_end(data)
     file_id = _id(data, end)
     about = describe(data, end)
@@ -57,11 +56,16 @@ def keep(store: Store, data: bytes) -> dict[str, Any]:
 
 def _picture_end(data: bytes) -> str:
     try:
-        with Image.open(io.BytesIO(data)) as picture:
+        with open_picture(io.BytesIO(data), list(PICTURE_ENDS)) as picture:
+            size = picture.size
             picture.verify()
-            return PICTURE_ENDS[picture.format]
-    except (OSError, SyntaxError, ValueError, KeyError, Image.DecompressionBombError) as exc:
+            end = PICTURE_ENDS[picture.format]
+    except (OSError, SyntaxError, ValueError, KeyError) as exc:
         raise Problem(422, tr("只能添加 PNG、JPEG、WebP 图片和 TTF、OTF 字体"), code="UI_FILE") from exc
+    if max(size) > MAX_TEXTURE_SIDE:
+        raise Problem(422, tr("这张图片是 {width}×{height}，游戏引擎的贴图边长最多 {limit}，请先缩小", width=size[0], height=size[1],
+                              limit=MAX_TEXTURE_SIDE), code="UI_FILE")
+    return end
 
 
 def find(store: Store, file_id: str) -> Path | None:

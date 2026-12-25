@@ -1918,7 +1918,6 @@ def check_joints(
     *,
     expected_children: dict[str, list[str]] | None = None,
     thresholds: dict[str, Any] | None = None,
-    authoring: bool = False,
 ) -> dict[str, Any]:
     """Stage 6: Joint quality checks using existing clearance sweep + pivot-on-axis, limits, and child-follow checks."""
     from . import joints as _joints
@@ -1938,8 +1937,8 @@ def check_joints(
     from .quality_render import load_scene
 
     owners: list[str] = []
-    scene = load_scene(glb, owners=owners, authoring=authoring,geometry_only=True)[0]
-    block = _joints.check(glb,specs,geometry=(scene,owners),**({"seconds":25.} if authoring else {}))
+    scene = load_scene(glb, owners=owners, geometry_only=True)[0]
+    block = _joints.check(glb, specs, geometry=(scene, owners), seconds=25.0)
     records = block["joints"]
     part_pts: dict[str, list[np.ndarray]] = {}
     for (prim, _), owner in zip(scene, owners, strict=True):

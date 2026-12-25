@@ -14,7 +14,7 @@ from typing import Any, Iterator
 from ..i18n import tr
 
 _FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
-_LONGEST = 512_000
+_LONGEST = 512_000  # characters of an answer whose commas are still put right; a longer one is asked for again
 
 
 class Unreadable(ValueError):

@@ -35,6 +35,11 @@ _REASON_CHARS = 500
 _LOG_CHARS = 1000
 
 
+def time_for(*files: Path, base: float = TIMEOUT_SECONDS) -> float:
+    """A time limit for work that grows with the size of these files; `base` is enough for small ones."""
+    return base + 3 * sum(Path(file).stat().st_size for file in files) / 2**20
+
+
 class BlenderError(ProductionError):
     """`user_message` names the action and the reason, `detail` is the reason followed by the end of Blender's log.
 

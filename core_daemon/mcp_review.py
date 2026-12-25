@@ -13,7 +13,6 @@ KINDS = ("approve", "reject", "option")
 # Used when the agent sends no options. Stored and returned as written: agents may compare
 # selectedOption with these exact strings; the app shows them in the interface language.
 DEFAULT_OPTIONS = (("确认并继续", "approve"), ("打回重做", "reject"))
-MAX_OPTIONS = 5
 
 
 def review_options(raw: Any) -> tuple[list[str], list[str]]:
@@ -47,4 +46,4 @@ def review_options(raw: Any) -> tuple[list[str], list[str]]:
             )
         labels.append(label)
         kinds.append(kind)
-    return labels[:MAX_OPTIONS], kinds[:MAX_OPTIONS]
+    return labels, kinds

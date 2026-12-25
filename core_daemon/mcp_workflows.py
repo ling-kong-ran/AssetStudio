@@ -38,24 +38,23 @@ FEED_LINES = 40
 
 # Each workshop's input box. The workflows a request can start come from the registry (`_flows`), with their own
 # options and needs: those that make something new, or, with a target, those that change it.
-_ANY_FILES = {"max": 6, "kinds": "any"}
 WORKSHOPS: dict[str, dict[str, Any]] = {
-    "model_3d": {"name": "3D models", "image": True, "attachments": _ANY_FILES},
+    "model_3d": {"name": "3D models", "image": True, "attachments": "any"},
     "vfx": {
-        "name": "Visual effects", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "name": "Visual effects", "image": False, "attachments": ("image", "video"),
         "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
     },
-    "motion": {"name": "Motion", "image": False, "attachments": _ANY_FILES},
+    "motion": {"name": "Motion", "image": False, "attachments": "any"},
     "sfx": {
-        "name": "Sound effects", "image": False, "attachments": {"max": 8, "kinds": ("image", "video", "audio")},
+        "name": "Sound effects", "image": False, "attachments": ("image", "video", "audio"),
         "prompt": "What is heard. May be left out when an attached recording, picture or video shows it.",
     },
     "ui": {
-        "name": "Game UI", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "name": "Game UI", "image": False, "attachments": ("image", "video"),
         "prompt": "Which screens, what a player does on them and what they look like. May be left out when an attached picture or video shows it. "
                   "A picture that is to stand on a screen, such as a logo, is attached too.",
     },
-    "scene": {"name": "Scene director", "image": False, "attachments": _ANY_FILES},
+    "scene": {"name": "Scene director", "image": False, "attachments": "any"},
 }
 
 
@@ -175,9 +174,8 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
         accepts: dict[str, str] = {"prompt": spec.get("prompt") or "What to make or change, as typed into the input box."}
         if spec["image"]:
             accepts["image"] = "Path of a concept image on this machine (the box's picture slot)."
-        limit = spec["attachments"]
-        accepts["attachments"] = (f"Up to {limit['max']} paths of files on this machine dropped onto the box"
-                                  + ("." if limit["kinds"] == "any" else f" ({' or '.join(limit['kinds'])} files only)."))
+        kinds = spec["attachments"]
+        accepts["attachments"] = "Paths of files on this machine dropped onto the box" + ("." if kinds == "any" else f" ({' or '.join(kinds)} files only).")
         bought = [row for row in paid_rows or [] if row["domain"] == key]
         accepts["workflow"] = "Optional id of one of this workshop's workflows; without it the default one runs."
         accepts["options"] = "The options of the workflow that runs, as listed under workflows."
@@ -198,18 +196,16 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
 
 # ------------------------------------------------------------------ run
 
-def _stage(store, paths: list[str] | None, limit: dict[str, Any]) -> list[dict[str, Any]]:
+def _stage(store, paths: list[str] | None, kinds: str | tuple[str, ...]) -> list[dict[str, Any]]:
     from .production import stage_attachment
 
     if not paths:
         return []
     if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
         raise ValueError("attachments must be a list of file paths")
-    if len(paths) > limit["max"]:
-        raise ValueError(f"at most {limit['max']} attachments")
     staged = [stage_attachment(store, Path(p).expanduser()) for p in paths]
-    if limit["kinds"] != "any" and any(item["kind"] not in limit["kinds"] for item in staged):
-        raise ValueError(f"this workshop's input box takes {' or '.join(limit['kinds'])} files only")
+    if kinds != "any" and any(item["kind"] not in kinds for item in staged):
+        raise ValueError(f"this workshop's input box takes {' or '.join(kinds)} files only")
     return staged
 
 

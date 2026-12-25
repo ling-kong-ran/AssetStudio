@@ -41,6 +41,7 @@ from .ui_design import files as ui_files, look as ui_look, measure as ui_measure
 
 
 SCHEMA_VERSION = "1"
+MAX_BODY_BYTES = 64 << 20  # of one call, which is held in memory; larger files are given by their path
 DEFAULT_PAGE_LIMIT = 25
 MAX_PAGE_LIMIT = 100
 
@@ -89,11 +90,14 @@ def _as_int(val: Any, default: int, field: str, lo: int | None = None, hi: int |
             out = int(val)
         except (TypeError, ValueError) as exc:
             raise Problem(422, f"Invalid integer for {field}: {val!r}") from exc
-    if lo is not None and out < lo:
-        out = lo
-    if hi is not None and out > hi:
-        out = hi
+        _in_range(out, field, lo, hi)
     return out
+
+
+def _in_range(value: float, field: str, lo: float | None, hi: float | None) -> None:
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        allowed = " and ".join(f"at {word} {end:g}" for word, end in (("least", lo), ("most", hi)) if end is not None)
+        raise Problem(422, f"{field} must be {allowed}, got {value:g}")
 
 
 def _as_float(val: Any, default: float, field: str, lo: float | None = None, hi: float | None = None) -> float:
@@ -108,10 +112,8 @@ def _as_float(val: Any, default: float, field: str, lo: float | None = None, hi:
             raise Problem(422, f"Invalid number for {field}: {val!r}") from exc
     if not math.isfinite(out):
         raise Problem(422, f"Non-finite number for {field}: {val!r}")
-    if lo is not None and out < lo:
-        out = lo
-    if hi is not None and out > hi:
-        out = hi
+    if val is not None:
+        _in_range(out, field, lo, hi)
     return out
 
 
@@ -713,8 +715,8 @@ class McpActivityLog:
         rec: dict[str, Any] = {
             "id": rid,
             "status": "pending",
-            "title": title[:140],
-            "description": description[:600],
+            "title": title,
+            "description": description,
             "images": images,
             "options": clean_opts,
             "optionKinds": option_kinds,
@@ -754,7 +756,7 @@ class McpActivityLog:
             rec["status"] = "responded"
             rec["decision"] = decision
             rec["selectedOption"] = selected_option
-            rec["note"] = (note or "").strip()[:500]
+            rec["note"] = (note or "").strip()
             rec["respondedAt"] = round(time.time(), 3)
             if self._pending_review_id == review_id:
                 self._pending_review_id = None
@@ -1269,6 +1271,7 @@ def create_compact_mcp(
         instructions=instructions,
         streamable_http_path=streamable_http_path,
         stateless_http=stateless_http,
+        max_request_body_size=MAX_BODY_BYTES,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     server._activity_log = telemetry  # type: ignore[attr-defined]
@@ -1809,16 +1812,13 @@ def create_compact_mcp(
                 batch_key = uuid.uuid4().hex[:10]
                 batch_dir = review_root / batch_key
                 batch_dir.mkdir(parents=True, exist_ok=True)
-                for idx, item in enumerate(raw_images[:6]):
-                    if not isinstance(item, dict):
-                        continue
-                    src = str(item.get("path") or "").strip()
-                    label = str(item.get("label") or f"视图 {idx + 1}")[:80]
-                    if not src:
-                        continue
-                    fp = Path(src).expanduser().resolve()
+                for idx, item in enumerate(raw_images):
+                    if not isinstance(item, dict) or not str(item.get("path") or "").strip():
+                        raise Problem(422, f"images[{idx}] must be an object with a 'path' and a 'label'")
+                    label = str(item.get("label") or f"视图 {idx + 1}")
+                    fp = Path(str(item["path"]).strip()).expanduser().resolve()
                     if not fp.is_file():
-                        continue
+                        raise Problem(422, f"images[{idx}]: there is no file {item['path']}")
                     ext = fp.suffix.lower() if fp.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
                     fn = f"img_{idx + 1}{ext}"
                     dst = batch_dir / fn
@@ -2714,8 +2714,8 @@ def create_compact_mcp(
                 )
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
                 raw_tl = p.get("target_length")
-                target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=1000.0) if raw_tl is not None else None
-                max_parts = _as_int(p.get("max_parts"), 24, "max_parts", lo=1, hi=128)
+                target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=10_000.0) if raw_tl is not None else None
+                max_parts = _as_int(p.get("max_parts"), 24, "max_parts", lo=1)
                 try:
                     res = await asyncio.to_thread(
                         _rp.extract_reference_parts,
@@ -2730,7 +2730,7 @@ def create_compact_mcp(
                     "model_3d",
                     action,
                     res,
-                    next_hint="These are measurements only. For assemblies use component_views to prepare an isolated four-view drawing for each semantic component before geometry.",
+                    next_hint="These are measurements only. smallerPartsLeftOut counts the parts beyond max_parts. For assemblies use component_views to prepare an isolated four-view drawing for each semantic component before geometry.",
                 )
             if action == "reference_outline":
                 from . import reference_parts as _rp
@@ -2747,7 +2747,7 @@ def create_compact_mcp(
                     raise Problem(422, "Provide params.bbox in view world units")
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
                 raw_tl = p.get("target_length")
-                target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=1000.0) if raw_tl is not None else None
+                target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=10_000.0) if raw_tl is not None else None
                 try:
                     res = await asyncio.to_thread(
                         _rp.extract_reference_outline,
@@ -2773,15 +2773,15 @@ def create_compact_mcp(
                 )
                 samples_n = _as_int(p.get("samples"), 33, "samples", lo=9, hi=65)
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
-                target_len_a = _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0)
+                target_len_a = _as_float(p.get("target_length"), 2.0, "target_length", lo=0.001, hi=10_000.0)
                 raw_axis_a = p.get("forward_axis") if "forward_axis" in p else "+y"
                 try:
                     forward_axis_a = _validate_forward_axis(raw_axis_a)
                 except ValueError as exc:
                     raise Problem(422, str(exc)) from exc
                 raw_origin_a = p.get("forward_origin")
-                forward_origin_a = _as_float(raw_origin_a, -0.5 * target_len_a, "forward_origin", lo=-500.0, hi=500.0)
-                z_origin_a = _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0)
+                forward_origin_a = _as_float(raw_origin_a, -0.5 * target_len_a, "forward_origin", lo=-10_000.0, hi=10_000.0)
+                z_origin_a = _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-10_000.0, hi=10_000.0)
                 do_rectify = _as_bool(p.get("rectify_reference"), False)
                 cap_dir = store.root / "captures"
                 cap_dir.mkdir(parents=True, exist_ok=True)
@@ -3321,7 +3321,7 @@ def create_compact_mcp(
                                 from .blueprint_vision import _validate_forward_axis
                                 from .delivery_audit import longest_side
                                 if p.get("target_length") is not None:
-                                    target_len_b = _as_float(p["target_length"], 0.0, "target_length", lo=0.05, hi=500.0)
+                                    target_len_b = _as_float(p["target_length"], 0.0, "target_length", lo=0.001, hi=10_000.0)
                                     lengths = {"targetLength": target_len_b, "exportLength": target_len_b}
                                 elif op == "init":  # opened as it is: without an exportLength the export has the model's own size
                                     lengths = {"targetLength": longest_side(resolved_base_glb)}
@@ -3330,7 +3330,7 @@ def create_compact_mcp(
                                 spec: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
                                     **lengths,
-                                    "zOrigin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                    "zOrigin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-10_000.0, hi=10_000.0),
                                     "autoAlign": _as_bool(p.get("base_auto_align"), True),
                                     "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine"), True),
                                     "symmetryX": _as_bool(p.get("base_symmetry_x"), False),
@@ -3419,7 +3419,7 @@ def create_compact_mcp(
                                 raw_fmts = p.get("formats")
                                 fmt_list = [str(f) for f in raw_fmts] if isinstance(raw_fmts, list) else None
                                 raw_tl_d = p.get("target_length")
-                                tl_val = _as_float(raw_tl_d, 0.0, "target_length", lo=0.01, hi=500.0) if raw_tl_d is not None else None
+                                tl_val = _as_float(raw_tl_d, 0.0, "target_length", lo=0.001, hi=10_000.0) if raw_tl_d is not None else None
                                 src_override = Path(resolved_base_glb) if resolved_base_glb else None
                                 return deliver_session(
                                     store,
@@ -3538,7 +3538,7 @@ def create_compact_mcp(
                                 if not resolved_base_glb:
                                     raise Problem(422, "reference_to_3d requires params.base_glb_path or base_asset_id: the generated model "
                                                        "(Tripo / Meshy GLB) to align to the sheet and score")
-                                budget_r = _as_float(p.get("total_timeout_s"), 900.0, "total_timeout_s", lo=120.0, hi=1800.0)
+                                budget_r = _as_float(p.get("total_timeout_s"), 900.0, "total_timeout_s", lo=120.0)
                                 deadline_r = time.monotonic() + budget_r
 
                                 def _left(cap_s: float, label: str) -> float:
@@ -3661,7 +3661,7 @@ def create_compact_mcp(
                                 rw_pipe = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
                                 rh_pipe = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_pipe = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s"), 360.0, "total_timeout_s", lo=60.0, hi=900.0)
+                                total_budget = _as_float(p.get("total_timeout_s"), 360.0, "total_timeout_s", lo=60.0)
                                 deadline_ts = time.monotonic() + total_budget
 
                                 def _stage_timeout(cap_s: float, stage_label: str) -> float:
@@ -3685,7 +3685,7 @@ def create_compact_mcp(
                                         ref_img_str,
                                         rect_p_pipe,
                                         quadrants=quads_arg,
-                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.001, hi=10_000.0),
                                     )
                                     if rect_res_pipe.get("ok") and rect_res_pipe.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_pipe["rectifiedPath"])
@@ -4159,7 +4159,7 @@ def create_compact_mcp(
                                         ref_img_str,
                                         rect_p_loop,
                                         quadrants=quads_arg,
-                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.001, hi=10_000.0),
                                     )
                                     if rect_res_loop.get("ok") and rect_res_loop.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_loop["rectifiedPath"])
@@ -4187,7 +4187,7 @@ def create_compact_mcp(
                                 rw_loop = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
                                 rh_loop = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_loop = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s"), 600.0, "total_timeout_s", lo=90.0, hi=1200.0)
+                                total_budget = _as_float(p.get("total_timeout_s"), 600.0, "total_timeout_s", lo=90.0)
                                 deadline_ts = time.monotonic() + total_budget
 
                                 def _loop_timeout(cap_s: float, label: str) -> float:
@@ -4723,8 +4723,8 @@ def create_compact_mcp(
                                         ref_4view_path=ref_diff_img,
                                         quadrants=quads_arg,
                                         resolution=_as_int(p.get("resolution"), 96, "resolution", lo=24, hi=192),
-                                        target_extent=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
-                                        z_origin=_as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                        target_extent=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.001, hi=10_000.0),
+                                        z_origin=_as_float(p.get("z_origin"), 0.0, "z_origin", lo=-10_000.0, hi=10_000.0),
                                         sdf_smooth_sigma=_as_float(p.get("sdf_smooth_sigma"), 0.85, "sdf_smooth_sigma", lo=0.0, hi=4.0),
                                         taubin_iters=(_as_int(raw_taubin, 3, "taubin_iters", lo=0, hi=12) if raw_taubin is not None else None),
                                         top_orientation=str(p.get("top_orientation") or "auto"),
@@ -5072,8 +5072,8 @@ def create_compact_mcp(
                                 "iso_camera_spec": iso_camera_spec,
                                 "autofit_spec": autofit_spec,
                                 "triview_proj_spec": triview_proj_spec,
-                                "target_length": _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
-                                "z_origin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                "target_length": _as_float(p.get("target_length"), 2.0, "target_length", lo=0.001, hi=10_000.0),
+                                "z_origin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-10_000.0, hi=10_000.0),
                             }
                             meta = _invoke_runner(
                                 req_payload,
@@ -5273,7 +5273,7 @@ def create_compact_mcp(
                             cwd=tmp_dir,
                             what="Assembly",
                             writes=[out_glb, out_meta],
-                            timeout=240.0,
+                            timeout=blender.time_for(*(row["glb_path"] for row in resolved_comps), base=240),
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8"))
                         rec = _import_asset(
@@ -5389,7 +5389,7 @@ def create_compact_mcp(
                             cwd=tmp_dir,
                             what="Refining",
                             writes=[out_path],
-                            **_refine_timeout(payload),
+                            timeout=_refine_timeout(payload, source_path),
                         )
                         revision = {"kind": "refine", "parentId": aid, "params": payload, **_bake_revision_metadata(stdout)}
                         out_name = name or (
@@ -5502,7 +5502,7 @@ def create_compact_mcp(
                     raise Problem(422, 'params.clips maps an id of design.clips to {"assetId": ...} or {"presetId": ...}', code="MOTION_DESIGN")
                 if action == "design" and p.get("category") not in MOTION_CATEGORIES:
                     raise Problem(422, f"params.category must be one of {', '.join(MOTION_CATEGORIES)}", code="MOTION_DESIGN")
-                title = sanitize_name(_require_str(name, "name"), "Motion", max_len=48) if action == "design" else ""
+                title = sanitize_name(_require_str(name, "name"), "Motion") if action == "design" else ""
 
                 def _design():
                     solved, found = motion_make.checked(p.get("design"), sources, store)
@@ -6240,11 +6240,8 @@ def create_compact_mcp(
                 kind = _require_str(category, "category")
                 file = _validate_local_file(p.get("filePath"), "params.filePath")
 
-                def _import():
-                    with file.open("rb") as source:
-                        data = source.read(sound_library.MOST_BYTES + 1)
-                    return sound_library.add_file(store, data=data, name=name or file.stem, category=kind)
-                return _ok("sfx", action, {"audio": _summarize_audio(await asyncio.to_thread(_import), detail)})
+                entry = await asyncio.to_thread(sound_library.add_file, store, data=file, name=name or file.stem, category=kind)
+                return _ok("sfx", action, {"audio": _summarize_audio(entry, detail)})
             if action == "rename":
                 _check_params(p)
                 return _ok("sfx", action, {"audio": _summarize_audio(sound_library.rename(store, _require_str(audio_id, "audio_id"), _require_str(name, "name")), detail)})
@@ -6264,11 +6261,15 @@ def create_compact_mcp(
                     raise Problem(422, "params.replaces needs params.projectPath")
 
                 def _export():
-                    data = sound_engines.packed(store, idents, target, p.get("format"))
                     made = Path(store.exports) / "sounds" / f"{uuid.uuid4().hex[:12]}.zip"
                     made.parent.mkdir(parents=True, exist_ok=True)
-                    made.write_bytes(data)
-                    return {"path": str(made), "size": len(data)}
+                    try:
+                        with made.open("wb") as out:
+                            sound_engines.packed(store, idents, target, out, p.get("format"))
+                    except BaseException:
+                        made.unlink(missing_ok=True)
+                        raise
+                    return {"path": str(made), "size": made.stat().st_size}
                 return _ok("sfx", action, await asyncio.to_thread(_export))
             return _err("sfx", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 

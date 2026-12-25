@@ -18,9 +18,7 @@ from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fai
 
 FPS = 30
 VERSION = 2
-MAX_LAYERS = 32
-MAX_FRAMES = 600
-MAX_POINTS = 8
+MAX_FRAMES = 3600  # of a phase: two minutes that are played once or repeated
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 LAYER_ID = "id of a layer of the same phase"
 
@@ -407,8 +405,8 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             check(design[key], spec, f"design.{key}", dict(null=True))
     before = len(found or ())
     phases = design["phases"]
-    if not isinstance(phases, list) or not 1 <= len(phases) <= 8:
-        fail("design.phases", "需要 1 到 8 个阶段")
+    if not isinstance(phases, list) or not phases:
+        fail("design.phases", "需要至少 1 个阶段")
     names = []
     for i, phase in enumerate(phases):
         path = f"design.phases[{i}]"
@@ -425,11 +423,9 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             fail(f"{path}.fade", "只播一次的阶段 fade 为 0，淡入淡出写在图层的 opacity 里")
     if len(found or ()) > before:
         return graph  # Layers are measured against the phases, which have to be right first.
-    if length_of(design) > 1800:
-        fail("design.phases", "全部阶段合计不能超过 1800 帧")
     markers = design["markers"]
-    if not isinstance(markers, dict) or len(markers) > 12:
-        fail("design.markers", "需要对象，最多 12 个触发点")
+    if not isinstance(markers, dict):
+        fail("design.markers", "需要对象")
     for name, marker in markers.items():
         path = f"design.markers.{name}"
         if not ID.fullmatch(name):
@@ -439,8 +435,8 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             fail(f"{path}.phase", f"没有阶段 {marker['phase']}")
         real(marker["frame"], 0, phase_of(design, marker["phase"])["frames"] - 1, f"{path}.frame", True)
     points = design.get("points", {})
-    if not isinstance(points, dict) or len(points) > MAX_POINTS:
-        fail("design.points", f"需要对象，最多 {MAX_POINTS} 个外部点")
+    if not isinstance(points, dict):
+        fail("design.points", "需要对象")
     for name, point in points.items():
         path = f"design.points.{name}"
         if not ID.fullmatch(name):
@@ -452,8 +448,8 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
     if not isinstance(locks, list) or any(k not in (*DESIGN, *LISTS) for k in locks):
         fail("design.locks", f"只能锁定 {', '.join((*DESIGN, *LISTS))}")
     textures = graph.get("textures") or {}
-    if not isinstance(textures, dict) or len(textures) > 12:
-        fail("textures", "需要对象，最多 12 张贴图")
+    if not isinstance(textures, dict):
+        fail("textures", "需要对象")
     from .images import check_texture
 
     for name, entry in textures.items():
@@ -461,8 +457,8 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             fail(f"textures.{name}", "名称用小写字母、数字和下划线")
         check_texture(entry, f"textures.{name}")
     layers = graph["layers"]
-    if not isinstance(layers, list) or not 1 <= len(layers) <= MAX_LAYERS:
-        fail("layers", f"需要 1 到 {MAX_LAYERS} 个图层")
+    if not isinstance(layers, list) or not layers:
+        fail("layers", "需要至少 1 个图层")
     ids = [layer.get("id") if isinstance(layer, dict) else None for layer in layers]
     for i, ident in enumerate(ids):
         if not isinstance(ident, str) or not ID.fullmatch(ident) or ids.index(ident) != i:
@@ -493,7 +489,7 @@ def _layer(layer, layers, fields, path, ctx, design):
     with noting(found):
         keys_of(layer, ("id", "name", "kind", *SWITCHES, *fields),
                 ("id", "name", "kind", *(k for k, s in fields.items() if not s.get("optional") and s["type"] != "marker")), path)
-    for key, spec in dict(fields, name=text(60, "")).items():
+    for key, spec in dict(fields, name=text(None, "")).items():
         if key in layer:
             with noting(found):
                 check(layer[key], spec, f"{path}.{key}", ctx)
@@ -641,30 +637,30 @@ def contract() -> str:
         for name, fields in KINDS.items())
     return f"""Values
 number, integer: a JSON number inside the range.
-curve: a number, or 1 to 12 [time, value] pairs with rising times 0..1 over the life.
+curve: a number, or [time, value] pairs with rising times 0..1 over the life.
 span: a number, or [low, high] for a random value between them.
-track, track3: a value, or 1 to 12 [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
+track, track3: a value, or [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
 vector2, vector3: a list of that many numbers. points2, points3: a list of such lists.
-gradient: 1 to 12 [time, "#RRGGBB"] pairs.
+gradient: [time, "#RRGGBB"] pairs.
 A field marked ? may be left out or null. Every other field is needed. Unknown fields are refused.
 All lengths are metres, +Y is up, the ground is y = 0, the effect sits at the origin. {FPS} frames are one second.
 
 Design
-{{"version": {VERSION}, "design": DESIGN, "layers": [1 to {MAX_LAYERS} LAYER, drawn in this order], "textures": {{name: {{"prompt": what the picture shows, white on black}}, up to 12, only when a mask of type image uses them}}}}
+{{"version": {VERSION}, "design": DESIGN, "layers": [LAYER, ... drawn in this order], "textures": {{name: {{"prompt": what the picture shows, white on black}}, only when a mask of type image uses them}}}}
 DESIGN
 {fields_in_words(DESIGN, 1)}
-  phases: list of 1..8, one after another, 1800 frames at most in total {{
+  phases: list of 1 or more, one after another {{
     id: lower case letters, digits and _, unique
 {fields_in_words(PHASE, 2)}
   }}
-  markers: object of up to 12 named moments, each {{"phase": id, "frame": integer}}, may be {{}}
-  points?: object of up to {MAX_POINTS} named places outside the effect that the game moves, such as a bone, a target or the tip of something, only for ribbons with heldBy, each {{
+  markers: object of named moments, each {{"phase": id, "frame": integer}}, may be {{}}
+  points?: object of named places outside the effect that the game moves, such as a bone, a target or the tip of something, only for ribbons with heldBy, each {{
 {fields_in_words(POINT, 2)}
   }}
 
 LAYER
   id: lower case letters, digits and _, unique
-  name: text up to 60 characters in the language of the request
+  name: a few words in the language of the request
   kind: one of the kinds below
 {fields_in_words(COMMON, 1)}
 {kinds}

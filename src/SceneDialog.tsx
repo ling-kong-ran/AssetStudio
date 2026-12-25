@@ -102,7 +102,6 @@ export function SceneDocumentDialog({
             id="combo-name"
             autoFocus
             required
-            maxLength={80}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onFocus={(e) => e.currentTarget.select()}

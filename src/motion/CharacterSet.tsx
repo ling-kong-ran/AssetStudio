@@ -132,7 +132,7 @@ export default function CharacterSetPanel({ set, library, motions, busy, onBake,
           )}
           <Prop label={t("名称")}>
             <label className="input fill">
-              <input type="text" aria-label={t("角色名称")} placeholder={t("角色名称")} maxLength={120} value={draft.name} onChange={(e) => set.edit({ name: e.target.value })} />
+              <input type="text" aria-label={t("角色名称")} placeholder={t("角色名称")} value={draft.name} onChange={(e) => set.edit({ name: e.target.value })} />
             </label>
           </Prop>
           <Prop label={t("角色")}>

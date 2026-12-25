@@ -219,7 +219,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
     assert fallback["turn_2"]["parent"] == "right_1"
     assert fallback["turn_2"]["origin"] == pytest.approx([2, 1, 0])
     report = component_parallel_assembly.check_assembly_interfaces(
-        path, assemble.interface_manifest(state), owners, authoring=True
+        path, assemble.interface_manifest(state), owners
     )
     assert report["ok"], report["sendBacks"]
     state["interfaces"] = report
@@ -235,7 +235,7 @@ def test_repeated_motion_uses_independent_supports_in_preview_and_delivery(tmp_p
     del c["placements"][1]["jointParent"]
     state["assembly"]["glbPath"] = str(path)
     report = component_parallel_assembly.check_assembly_interfaces(
-        path, assemble.interface_manifest(state), owners, authoring=True
+        path, assemble.interface_manifest(state), owners
     )
     assert not report["ok"]
     ctx = SimpleNamespace(check_cancelled=lambda: None)

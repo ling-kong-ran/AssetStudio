@@ -50,9 +50,7 @@ JOINTS: dict[str, dict[str, Any]] = {
 _Q_ID = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
 _HIPS_REST = np.asarray(JOINTS["Hips"]["offset"], dtype=np.float64)
 _FOOT_SOLE_H = 0.05
-_MAX_VIDEO_SECONDS = 30.0
 _MAX_VIDEO_FPS = 30.0
-_MAX_VIDEO_FRAMES = 900
 _MAX_VIDEO_DIM = 640
 
 
@@ -479,9 +477,7 @@ def video_motion_glb(
     mocap_backend = motion_mocap.resolve_backend(backend, mode_norm)
     mocap_res = mocap_backend.extract(
         os.path.abspath(video_path) if isinstance(video_path, str) else video_path,
-        max_seconds=_MAX_VIDEO_SECONDS,
         max_fps=_MAX_VIDEO_FPS,
-        max_frames=_MAX_VIDEO_FRAMES,
         max_dim=_MAX_VIDEO_DIM,
         foot_lock=foot_lock,
     )
@@ -489,7 +485,6 @@ def video_motion_glb(
     raw_frames = mocap_res.frames
     confidence = mocap_res.confidence
     src_fps = mocap_res.source_fps
-    limited = mocap_res.limited
     support = mocap_res.screen_support or [None] * len(raw_frames)
 
     has_world_roots = (
@@ -506,7 +501,6 @@ def video_motion_glb(
         raw_frames,
         confidence,
         source_fps=src_fps,
-        limited=limited,
         foot_lock=foot_lock,
         engine=mocap_res.engine,
         correction=default_corr,

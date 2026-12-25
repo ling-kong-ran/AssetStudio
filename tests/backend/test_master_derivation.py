@@ -10,7 +10,6 @@ from _workflow_model3d_helpers import run_context
 from PIL import Image
 
 from core_daemon import blender, delivery_audit, finish_layers, model_masters, solid_surfaces, stage_quality
-from core_daemon import store as limits
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.model3d import (
@@ -107,15 +106,9 @@ def test_rejected_remesh_retains_proven_game_derivative_and_gate_errors(tmp_path
         assert retry["low"]["sha256"] == low["sha256"] == file_digest(Path(low["path"]))
         assert retry["low"]["path"] != str(source)
         assert ds.judge_qa({**state, **retry})["formValues"]["passed"] is False
-    fallback = {**state, "low": {"rejected": True}}
-    assert ds._internal_joint_mesh(fallback, source)
-    other = tmp_path / "unrelated.glb"
-    other.write_bytes(b"other")
-    assert not ds._internal_joint_mesh(fallback, other)
-    assert not ds._internal_joint_mesh({"low": {"rejected": True}}, source)
 
 
-def test_internal_repair_accepts_large_bound_master_only(tmp_path, monkeypatch):
+def test_a_clean_master_is_counted_like_any_model_and_not_repaired(tmp_path, monkeypatch):
     store, state = _build(tmp_path, monkeypatch)
     master = state["master"]
     path = Path(master["path"])
@@ -125,19 +118,11 @@ def test_internal_repair_accepts_large_bound_master_only(tmp_path, monkeypatch):
     assert normal["triangles"] == high["triangles"]
     assert [(r["name"], r["pivot"]) for r in normal["nodes"]] == [(r["name"], r["pivot"]) for r in high["nodes"]]
     assert high["topology"]["metrics"]["triangleBudget"] is None
-    monkeypatch.setattr(limits, "MAX_GLB_BYTES", path.stat().st_size - 1)
-    with pytest.raises(Problem):
-        delivery_audit.audit_delivery(path)
     with run_context(store) as ctx:
         ctx.node_id = "repair"
         result = ds.repair(state)
         assert result["repaired"]["skipped"]
         assert Path(result["repaired"]["path"]) == path
-        with pytest.raises(Problem):
-            ds.repair({"master": {k: master[k] for k in ("path", "sha256")}})
-        monkeypatch.setattr(limits, "MAX_AUTHORING_BYTES", path.stat().st_size - 1)
-        with pytest.raises(Problem):
-            ds.repair(state)
     assert file_digest(path) == master["sha256"]
 
 
@@ -237,7 +222,7 @@ def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_fa
         state.update(assemble.join(state))
         surfaced = tmp_path / "surface.glb"
         stats = finish_layers.write(Path(state["assembly"]["glbPath"]), surfaced, ctx.check_cancelled,
-                                    authoring=True, joints=[], profile=finish_layers.PROFILE)
+                                    joints=[], profile=finish_layers.PROFILE)
         state["assembly"] = {**state["assembly"], "glbPath": str(surfaced), "surfaceLayers": stats}
         ctx.node_id = "archive"
         state.update(ds.arc(state))

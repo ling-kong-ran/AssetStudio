@@ -183,7 +183,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     raw_scene = data.get("scene")
     if raw_scene is not None and not isinstance(raw_scene, dict):
         raise _fail(tr("场景数据必须为对象"))
-    name = str(data.get("name") or "").strip()[:80]
+    name = str(data.get("name") or "").strip()
     if raw_scene is not None:
         raw_scene = {**raw_scene, **({"name": name} if name else {})}
         try:
@@ -222,7 +222,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             sample_frames.append(_positive_int(value, "sampleFrames", 0, frames - 1))
         sample_frames = sorted(set(sample_frames))
 
-    description = str(data.get("description") or "").strip()[:300]
+    description = str(data.get("description") or "").strip()
     leave_out = scene_director.leave_out(data.get("leaveOut"))
     # The error names what the package goes without like that of an export: the app asks about it. Of a new scene only the
     # effects can be told now; the export asks a person about the rest.

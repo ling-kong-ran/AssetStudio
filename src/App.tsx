@@ -60,14 +60,14 @@ import type { ActorRole, EffectSource, SceneAudioClip, SceneItem } from "./types
 import { apiJson, errorCode } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
 import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
-import { FPS, LAST_FRAME } from "./sceneLimits";
+import { FPS } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
 import { emptyDraft, skippedRowsText } from "./commandBus";
 import { clipOf, readSound } from "./scene/sounds";
 import { useSceneSounds } from "./scene/useSceneSounds";
 import { useStudio } from "./useStudio";
-import { previewLength, withoutPictures, type VfxGraph } from "./vfx";
+import { previewLength, withoutPictures, workshopEnd, type VfxGraph } from "./vfx";
 import { withDrawnTextures } from "./vfxTextures";
 import type { InterruptRequest } from "./workflow/types";
 import Viewport, { type CaptureViewport } from "./Viewport";
@@ -165,8 +165,9 @@ export default function App() {
   const isDirectorFull = directorMode === "fullscreen";
   const tab = isDirectorFull ? "scene" : assetTab;
   const activeStudio = isDirectorVisible ? sceneStudio : studio;
-  // A scene has its own rate and length; the time line of the effect workshop is always the same.
-  const fps = isDirectorVisible ? sceneStudio.fps : FPS, lastFrame = isDirectorVisible ? sceneStudio.frames - 1 : LAST_FRAME;
+  // A scene has its own rate and length; the time line of the effect workshop is as long as what is on it.
+  const effectsEnd = workshopEnd(studio.items);
+  const fps = isDirectorVisible ? sceneStudio.fps : FPS, lastFrame = isDirectorVisible ? sceneStudio.frames - 1 : effectsEnd;
   const timing = useRef({ last: lastFrame });
   timing.current.last = lastFrame;
   const sceneAssetTotal =
@@ -1342,7 +1343,7 @@ export default function App() {
     setReplay({ id, frame: 0, seq: ++seq.current });
     // Once it has played, the stage rests on the moment that shows most of it, unless the user went elsewhere.
     void effectPicture(source.graph, source.color).then(
-      (picture) => frameRef.current === 0 && showFrame(Math.min(LAST_FRAME, picture.frame)),
+      (picture) => frameRef.current === 0 && showFrame(picture.frame),
       () => undefined, // The stage itself says why an effect cannot be drawn.
     );
     setMobilePane(null);
@@ -2209,6 +2210,7 @@ export default function App() {
               onUpdatePreview={studio.updatePreview}
               onCommitEdit={studio.commitEdit}
               onNotify={notify}
+              lastFrame={effectsEnd}
               notes={vfxFrameNotes}
               notesOpen={notesOpen}
               onToggleNotes={() => setNotesOpen((v) => !v)}
@@ -2239,6 +2241,7 @@ export default function App() {
                 )
               }
               currentFrame={frame}
+              lastFrame={effectsEnd}
               onSeekFrame={seek}
               onUpdate={studio.update}
               onUpdateActor={studio.updateActor}

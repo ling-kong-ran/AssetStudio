@@ -1,7 +1,7 @@
 # Directing Cues, Sockets, Shots & Export (`direct-and-export`)
 
 ## 1. Timeline cues & socket binding
-- Place an actor: `scene(action="add_actor", asset_id="<glb_id>", frame=0, params={"role": "character", "x": 0, "y": 0, "z": 0, "rotation": 0, "scale": 1.0, "pivot": [0, 0, 0], "speed": 1.0, "loop": true, "clipIndex": 0})`. Frames count from 0 to the `frames` of the scene, at its `fps`. A scene is 1 to 36000 frames long.
+- Place an actor: `scene(action="add_actor", asset_id="<glb_id>", frame=0, params={"role": "character", "x": 0, "y": 0, "z": 0, "rotation": 0, "scale": 1.0, "pivot": [0, 0, 0], "speed": 1.0, "loop": true, "clipIndex": 0})`. Frames count from 0 to the `frames` of the scene, at its `fps`. A scene is as long as it needs to be.
 - A sound that belongs to nothing in the scene goes on the time line: `scene(action="add_audio", audio_id="<aud_id>", frame=24, params={"volume": 0.85})`. What an actor or effect causes belongs to its `sounds`, section 2.
 - Attach a VFX item to an actor bone (or pass empty `actorId` to unbind):
   ```json

@@ -136,7 +136,7 @@ Review every inventory entry. The drawings are inferred views, so never report t
 
 def compact_textures(path):
     """Avoid duplicate Unreal texture assets for identical glTF sampler/image pairs."""
-    from .motion_edit import _dump_glb, _load_glb
+    from .motion_edit import _load_glb, _save_glb
 
     doc = _load_glb(path)
     gltf = doc.gltf
@@ -179,7 +179,7 @@ def compact_textures(path):
                 ):
                     info["index"] = remap[info["index"]]
     gltf["textures"] = unique
-    path.write_bytes(_dump_glb(doc))
+    _save_glb(doc, path)
 
 
 def _folder(store, key):
@@ -463,16 +463,16 @@ def _keys(p, allowed):
 def _descriptions(p):
     if (
         not isinstance(p, dict)
-        or not 1 <= len(p) <= 40
+        or not p
         or not all(
             isinstance(k, str)
             and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", k)
             and isinstance(v, str)
-            and 3 <= len(v.strip()) <= 1000
+            and len(v.strip()) >= 3
             for k, v in p.items()
         )
     ):
-        raise Problem(422, "Use {NodeName:'specific observation'} for 1..40 items")
+        raise Problem(422, "Use {NodeName:'specific observation'} for one or more items")
     return p
 
 
@@ -502,9 +502,9 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
         type(seconds) is not int
         or not 30 <= seconds <= 7200
         or type(budget) is not int
-        or not 256 <= budget <= 2000000
+        or budget < 256
     ):
-        raise Problem(422, "Invalid budget. Use 30..7200 s and 256..2000000 triangles")
+        raise Problem(422, "Invalid budget. Use 30..7200 s and 256 or more triangles")
     if type(p.get("articulated", False)) is not bool or not isinstance(
         p.get("usage", ""), str
     ):
@@ -583,8 +583,8 @@ def _views(store, root, state, p):
     if len(sources) != 1:
         raise Problem(422, "Pass exactly one of sheet_path, images, generate:true or swap_front_rear:true")
     notes = p.get("notes", "")
-    if not isinstance(notes, str) or len(notes) > 600:
-        raise Problem(422, "notes is up to 600 characters of design guidance for the image model")
+    if not isinstance(notes, str):
+        raise Problem(422, "notes is design guidance for the image model, as text")
     sheet, images, crops, source, warning = None, None, None, "provided", None
     usage = state["usage"]
     block = state["turnaround"]
@@ -757,8 +757,8 @@ def _preview(store, root, state, p, build):
         script = (root / previous["scriptFile"]).read_text(encoding="utf8")
     else:
         raise Problem(422, "Provide params.script_path or params.script")
-    if not isinstance(script, str) or not script.strip() or len(script) > 400000:
-        raise Problem(422, "Expected a nonempty Blender program up to 400k characters")
+    if not isinstance(script, str) or not script.strip():
+        raise Problem(422, "Expected a nonempty Blender program")
     script = script.replace("\r\n", "\n").replace("\r", "\n")
     from .script_check import check_blender_script
 
@@ -1196,7 +1196,7 @@ def accept(store, key, revision):
                             *(["without an independent review"] if "review" in below and not _has_review(row) else [])])
         try:
             _deliver(store, root, state, {"revision": revision, "review": {
-                name: (f"Accepted by the user {how}, not reviewed by the agent. Built as: " + text)[:1000]
+                name: (f"Accepted by the user {how}, not reviewed by the agent. Built as: " + text)
                 for name, text in row["inventory"].items()}})
         except Problem:
             # Nothing shipped, so nothing was accepted.

@@ -114,7 +114,7 @@ def _put(store: Any, design: dict[str, Any], sources: dict[str, library.Source],
         # Hips and feet fit the proportions of the character, arms keep clear of its body.
         with store.open_asset_path(model_id) as path:
             data = motion_edit.retarget_motion(data, path, store=store, target_asset_id=model_id, source_skeleton_standard=STANDARD)
-        standard, own_name = target.get("skeletonStandard"), planner.sanitize_name(f"{Path(target['name']).stem[:32]}_{name}", name, max_len=60)
+        standard, own_name = target.get("skeletonStandard"), planner.sanitize_name(f"{Path(target['name']).stem}_{name}", name)
     origins = store.combined_origin_presets(model_id, *(row["assetId"] for row in made["clips"].values() if "assetId" in row))
     record = store.import_bytes(
         data, f"{own_name}.glb", source=source, parent_id=parent_id or model_id, operation=made,
@@ -144,4 +144,4 @@ def of_asset(store: Any, ident: str) -> dict[str, Any] | None:
 
 def filmed(store: Any, video: Path, name: str) -> dict[str, Any]:
     """The movement of the person in a video as a clip of the library."""
-    return production.import_video_motion(store, video, name=planner.sanitize_name(name, "video_motion", max_len=60), foot_lock=True)
+    return production.import_video_motion(store, video, name=planner.sanitize_name(name, "video_motion"), foot_lock=True)

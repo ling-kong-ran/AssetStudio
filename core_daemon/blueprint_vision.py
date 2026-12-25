@@ -1371,7 +1371,7 @@ def compute_dual_layer_diff(
             "recommendedAlbedoScaleRGB": auto_tone_mult,
         },
         "perView": per_view,
-        "actionableFixes": actionable[:28],
+        "actionableFixes": actionable,
     }
 
 
@@ -1742,7 +1742,7 @@ def _build_local_cv_critic_report(
         "worstViewSilhouetteIoU": round(min_sil, 1),
         "worstViewEdgeScore": round(min_edge, 1),
         "interfaceDefectCount": len(ia.get("defects") or []),
-        "defects": defects[:24],
+        "defects": defects,
     }
 
 
@@ -1817,7 +1817,7 @@ def _call_ollama_vlm_critic(
     def told(method: str, path: str, seconds: float, **more: Any) -> dict[str, Any]:
         reply = net.send(ctx, method, root + path, timeout=seconds, **more)
         if not reply.ok or not isinstance(reply.body, dict):
-            raise Problem(503, f"HTTP {reply.status}: {reply.said[:160]}", code="CHANNEL_UNUSABLE")
+            raise Problem(503, f"HTTP {reply.status}: {reply.said}", code="CHANNEL_UNUSABLE")
         return reply.body
 
     try:

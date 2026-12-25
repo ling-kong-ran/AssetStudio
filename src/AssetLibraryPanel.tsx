@@ -222,10 +222,10 @@ export default function AssetLibraryPanel({
   }
 
   function addDraftTag(raw: string) {
-    const cleaned = raw.trim().slice(0, 32);
+    const cleaned = raw.trim();
     if (!cleaned) return;
     if (!draftTags.some((tag) => tag.toLowerCase() === cleaned.toLowerCase())) {
-      setDraftTags((prev) => [...prev.slice(0, 15), cleaned]);
+      setDraftTags((prev) => [...prev, cleaned]);
     }
     setNewTag("");
   }

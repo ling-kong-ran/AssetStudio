@@ -18,7 +18,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import HalfspaceIntersection, QhullError
 
 from .delivery_audit import _geometry, _get, _instances
-from .motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
+from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor, _save_glb
 from .multiview_glb import _GLB
 from .i18n import tr
 from .store import Problem
@@ -346,7 +346,7 @@ class _Mesh:
             prim["indices"] = writer.array(indices.ravel(), "SCALAR")
 
 
-def _encode(doc, meshes):
+def _encode(doc, meshes, path):
     result = deepcopy(doc)
     # Do not expose stale vertex/face and projection counts as LOD measurements.
     extras = result.gltf.get("extras")
@@ -369,7 +369,7 @@ def _encode(doc, meshes):
     result.gltf.update(
         buffers=[{"byteLength": len(writer.data)}], bufferViews=writer.views, accessors=writer.accessors
     )
-    return _dump_glb(result)
+    _save_glb(result, path)
 
 
 def _editor_compatible(gltf, visible_count):
@@ -566,7 +566,7 @@ def _build(source, folder, budget, include_colliders):
         name = f"lod{level}.glb"
         path = folder / name
         if original == triangles and stripped:
-            path.write_bytes(_dump_glb(doc))
+            _save_glb(doc, path)
         elif original == triangles:
             shutil.copyfile(source, path)
         else:
@@ -577,7 +577,7 @@ def _build(source, folder, budget, include_colliders):
                     and len(mesh.faces) < face_counts[i]
                     and any("TANGENT" in a for a in mesh.attributes)
                 )
-            path.write_bytes(_encode(doc, meshes))
+            _encode(doc, meshes, path)
         check = _load_glb(path)
         if check.gltf["nodes"] != gltf["nodes"] or check.gltf.get("materials") != gltf.get("materials"):
             raise ValueError(tr("LOD 读回时节点或 PBR 材质出现变化"))

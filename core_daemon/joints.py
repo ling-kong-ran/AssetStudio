@@ -25,7 +25,7 @@ SLIDE_STEPS = 24
 # a 36k-triangle chest with three hinges, 3.5 s for a 39k-triangle cannon with four spinning wheels, under load 10 on
 # 8 cores. Past the budget a joint is unverified, not failed.
 SECONDS = 10.0
-MAX_POSES = 6
+MAX_POSES = 6  # one picture that a model can still read; every joint is checked, drawn or not
 # Modelling frame of the single-concept scripts (X right, Y rear, Z up) to glTF world: (x, y, z) -> (x, z, -y).
 _FRAME = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])
 _LETTERS = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
@@ -44,13 +44,13 @@ def _numbers(value, count):
 def declare(raw, names, *, modelling=False, spin_axes=None):
     """Validated joints in glTF world, parents before children. origin is absent when it defaults to the pivot."""
     names = list(names)
-    if not isinstance(raw, dict) or len(raw) > 40:
-        raise Problem(422, "joints maps part names to {type, axis, range, origin, parent}, at most 40 parts")
+    if not isinstance(raw, dict):
+        raise Problem(422, "joints maps part names to {type, axis, range, origin, parent}")
     frame = _FRAME if modelling else np.eye(3)
     specs = {}
     for name, spec in raw.items():
         if name not in names:
-            raise Problem(422, f"joints names {name!r}, which is not a part. Parts: {', '.join(names[:40])}")
+            raise Problem(422, f"joints names {name!r}, which is not a part. Parts: {', '.join(names)}")
         if not isinstance(spec, dict) or spec.get("type") not in TYPES:
             raise Problem(422, f"{name}: type is hinge, spin, slide or fixed")
         if unknown := set(spec) - {"type", "axis", "range", "origin", "parent"}:
@@ -479,15 +479,17 @@ def resized(raw, factors, before, after, pivots):
 
 def check(glb, specs, *, seconds=SECONDS, articulated=False, poses=None, geometry=None, margins=None):
     """Sweep each moving joint alone, all other joints at rest. The block that check.joints holds."""
+    from .mesh_clearance import time_for
     from .quality_render import load_scene
 
     start = time.monotonic()
-    deadline = start + seconds
     if geometry is not None and poses is None:
         scene, owners = geometry
     else:
         owners = []
         scene = load_scene(glb, owners=owners)[0]
+    moving = sum(spec["type"] != "fixed" for spec in specs)
+    deadline = start + time_for(scene, seconds) * max(1.0, moving / 40)
     pivots = _pivots(glb)
     grouped = {}
     for (prim, _), owner in zip(scene, owners, strict=True):
@@ -565,6 +567,9 @@ def check(glb, specs, *, seconds=SECONDS, articulated=False, poses=None, geometr
     if poses is not None and moving:
         try:
             block["posesPath"] = str(_poses(scene, owners, records, Path(poses)))
+            if len(moving) > MAX_POSES:
+                warnings.append(f"The poses image shows {MAX_POSES} of the {len(moving)} moving joints, the ones with hits first. "
+                                "All of them were checked.")
         except ValueError as exc:
             warnings.append(f"The poses image could not be drawn: {exc}")
     block["seconds"] = round(time.monotonic() - start, 3)

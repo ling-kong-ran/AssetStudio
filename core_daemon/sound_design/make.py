@@ -18,12 +18,11 @@ from .files import RATE, encode_wav
 from .render import Sound, render
 from .schema import FORMAT, LONGEST, problems
 
-TAKES = 8  # of one sound at most
+TAKES = 8  # of one sound at most: they are all rendered and kept together
 SEED = 2 ** 31  # seeds lie below
-NAME = 48  # characters of a sound that is made here; its takes get a number behind it
 
 
-def checked(design: Any, sources: dict[str, material.Source], store: Any) -> dict[str, np.ndarray]:
+def checked(design: Any, sources: dict[str, material.Source], store: Any) -> dict[str, Any]:
     """The recordings a design uses. One that breaks the format is refused with every place."""
     clips = material.open_all(store, design, sources)
     wrong = problems(design, {name: {"seconds": len(samples) / RATE} for name, samples in clips.items()})
@@ -33,7 +32,7 @@ def checked(design: Any, sources: dict[str, material.Source], store: Any) -> dic
     return clips
 
 
-def take(design: dict[str, Any], clips: dict[str, np.ndarray], *, seed: int, number: int = 0) -> tuple[Sound, list[measure.Finding]]:
+def take(design: dict[str, Any], clips: dict[str, Any], *, seed: int, number: int = 0) -> tuple[Sound, list[measure.Finding]]:
     """One take of a checked design and what is wrong with it."""
     sound = render(design, clips, seed=seed, take=number)
     return sound, measure.findings(design, sound)
@@ -90,7 +89,7 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source]
     for i, (number, (sound, found)) in enumerate(zip(numbers, rendered), 1):
         entry = name if len(numbers) == 1 else f"{name} #{i}"
         made = {"prompt": prompt, "title": name, "entry": entry, "design": design, "clips": lasting, "seed": seed, "take": number, **(made_by or {})}
-        out.append(library.add_designed(store, wav=file(sound), audio=sound.audio, name=entry, prompt=prompt, category=category, made=made,
+        out.append(library.add_designed(store, wav=file(sound), name=entry, prompt=prompt, category=category, made=made,
                                         group=group, warnings=[str(one) for one in found]))
     return out
 
@@ -109,7 +108,7 @@ def to_change(store: Any, ident: str) -> dict[str, Any]:
     samples = material.opened(store, clip)
     taken, low, high = min(len(samples) / RATE, LONGEST), FORMAT["loudness"]["min"], FORMAT["loudness"]["max"]
     seconds = max(taken, FORMAT["seconds"]["min"])
-    loudness = min(high, max(low, round(finish.loudness(samples, RATE, entry["loop"]), 1)))
-    layer = {"name": entry["name"].strip()[:40].strip(), "gain": 0, "width": 1, "source": {"type": "clip", "clip": "current", "from": 0, "to": taken}}
+    loudness = min(high, max(low, round(finish.loudness(samples[:round(taken * RATE)], RATE, entry["loop"]), 1)))
+    layer = {"name": entry["name"].strip(), "gain": 0, "width": 1, "source": {"type": "clip", "clip": "current", "from": 0, "to": taken}}
     return {"prompt": entry["prompt"], "title": entry["name"], "category": entry["category"], "clips": {"current": clip}, "seed": 0, "take": 0,
             "design": {"seconds": seconds, "loop": entry["loop"], "loudness": loudness, "layers": [layer]}}

@@ -27,7 +27,6 @@ WORKFLOW_RUNS_DIR = "workflow_runs"
 # Prefixes of the working directories the app used to create in the system temp directory.
 LEGACY_TEMP_PREFIXES = ("assetstudio_session_", "assetstudio_assistant_", "assetstudio_cli_plan_", "assetstudio_model_turn_")
 TURN_ID = re.compile(r"^turn_[0-9a-f]{8,24}$")
-MAX_ATTACHMENTS = 12
 
 
 def turns_root(store: Store) -> Path:
@@ -267,9 +266,8 @@ def attachment_files(store: Store, attachments: Any, gone: list[str] | None = No
     or its name goes to `gone` when the caller gives one."""
     if attachments is None:
         return []
-    if (not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS
-            or not all(isinstance(row, dict) and str(row.get("path") or "").strip() for row in attachments)):
-        raise Problem(422, tr("附件最多 {n} 个，每个都要有文件路径", n=MAX_ATTACHMENTS), code="ATTACHMENTS")
+    if not isinstance(attachments, list) or not all(isinstance(row, dict) and str(row.get("path") or "").strip() for row in attachments):
+        raise Problem(422, tr("每个附件都要有文件路径"), code="ATTACHMENTS")
     roots = [(store.exports / "agent_attachments").resolve(), (store.root / "agent_attachments").resolve()]
     found, missing = [], []
     for row in attachments:
