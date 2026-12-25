@@ -132,7 +132,7 @@ def test_the_layers_at_the_largest_difference_are_measured_one_by_one(tmp_path, 
     (row,) = opened(seen, "layersPath")
     assert row["mark"] == 1 and list(row["layers"]) == ["foot"] and "dome" in row["unseen"]
     foot = row["layers"]["foot"]
-    assert foot["covers"][0] == pytest.approx(0.25 - 0.0625, abs=0.01) and foot["covers"][1] == pytest.approx(0.75, abs=0.03), "more of the place that differs"
+    assert foot["covers"][0] == pytest.approx(0.25 - 0.0625, abs=0.01) and foot["covers"][1] == pytest.approx(0.1875 / (6 / 12 * 4 / 7), abs=0.01), "the place that differs is six cells wide and four high"
     assert foot["adds"][0] > 0 and "burnsOut" not in foot
     assert Path(seen["differencePath"]).is_file() and Path(seen["alonePath"]).is_file()
 

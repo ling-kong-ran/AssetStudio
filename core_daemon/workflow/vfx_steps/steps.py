@@ -526,7 +526,7 @@ def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
     if _worse(state):
         return {"action": "fallback"}
     looks, rounds = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0)
-    limit = min(const("again.effect_look"), int(gates.context().policy()["maxRework"]))
+    limit = const("again.effect_look") if int(gates.context().policy()["maxRework"]) else 0  # a run without any rework has none of this either
     closer = len(looks) < 2 or len(looks) == state["preview"]["version"] and looks[-1] <= (1 - WORTH) * min(looks[:-1])
     if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (closer if looks else not rounds):
         return {"action": "review"}

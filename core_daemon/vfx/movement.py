@@ -211,21 +211,10 @@ def _stretches(track: Track, edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     return speed, seen
 
 
-def _edges(track: Track, pictures: int) -> np.ndarray:
-    """The film cut into stretches of a few pictures each."""
-    return np.linspace(0, float(track.seconds[-1]) + 1e-3, max(2, min(WINDOWS + 1, 1 + pictures // TOGETHER)))
-
-
-def distance(reference: Track, current: Track) -> tuple[float, float]:
-    """`compare.far` for how two films move. What cannot be followed stands still."""
-    edges = _edges(reference, min(len(reference.seconds), len(current.seconds)))
-    films = [speed * np.minimum(seen / FOLLOWED, 1)[..., None] for speed, seen in (_stretches(track, edges) for track in (reference, current))]
-    return compare.far(*films, np.zeros(2), np.ones(len(edges) - 1), FAST)
-
-
 def moves(reference: Track, current: Track | None = None, *, most: int) -> list[dict]:
     """The largest movements of a film or, held against the film `current`, the parts that move most differently, the largest first."""
-    edges = _edges(reference, len(reference.seconds))
+    lasts = float(reference.seconds[-1]) + 1e-3
+    edges = np.linspace(0, lasts, max(2, min(WINDOWS + 1, 1 + len(reference.seconds) // TOGETHER)))
     speed, seen = _stretches(reference, edges)
     films = [("reference", speed)]
     value, known = speed, seen >= FOLLOWED

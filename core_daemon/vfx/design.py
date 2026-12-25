@@ -252,7 +252,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
-    prompt = input_checks.validate_prompt(prompt) if prompt or not pictures else ""
+    prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or sheets) else ""
     if category not in (None, *CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(CATEGORIES)))
     if previous is not None and not revision.strip():

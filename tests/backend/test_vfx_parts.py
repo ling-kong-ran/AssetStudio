@@ -65,10 +65,11 @@ def test_a_problem_names_the_part_and_not_its_number(before):
 
 
 def test_the_change_between_two_designs_leads_from_one_to_the_other(before):
+    before["design"]["markers"] = {"hit": {"phase": "impact", "frame": 1}}
     after = copy.deepcopy(before)
     after["layers"][0]["name"], after["design"]["radius"] = "other", 9
     after["layers"] = [*after["layers"][:0:-1], after["layers"][0], {**before["layers"][0], "id": "fresh"}]
-    del after["design"]["markers"][next(iter(after["design"]["markers"]))]
+    del after["design"]["markers"]["hit"]
     for a, b in ((before, after), (after, before), (before, before)):
         assert parts.put(parts.between(a, b), a) == (b, [])
     assert parts.between(before, before) == {}

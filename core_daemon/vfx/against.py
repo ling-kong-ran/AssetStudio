@@ -35,7 +35,8 @@ ALONE = 0.3  # light of the stage on which a layer is shown alone: dark ones and
 
 HELP = {  # what the numbers mean, by the name they have in the task
     "distance": (
-        "`distance` says how far CURRENT is from the reference, 0 is the same and 100 has nothing in common; `parts` how much of it comes from what."),
+        "`distance` says how far CURRENT is from the reference, 0 is the same and 100 has nothing in common; `parts` how much of it comes from what, "
+        "`change` from how the brightness goes up and down from one moment to the next."),
     "differences": (
         "`differences` were counted on all pictures of both, the largest first: `what` CURRENT is, compared with the reference, from the first to the last of its `seconds`, "
         "in the part of the picture `across` and `up`. `darkest` and `brightest` are the ends of the brightness in that part. One that lasts from the first to the last "
@@ -196,8 +197,7 @@ def motion(reference: Seen, current: Seen | None = None) -> dict[str, Any]:
 def distance(reference: Seen, current: Seen, chosen: list[int], empty: Image.Image) -> dict[str, Any]:
     """How far apart two films are, from 0 to 100, and how much of that comes from what. `chosen`: which pictures of the reference `current`
     has; `empty`: its stage with nothing on it."""
-    found = {**compare.distances([reference.cells[at] for at in chosen], current.cells, compare.cells(empty), current.seconds),
-             "movement": movement.distance(reference.track, current.track)}
+    found = compare.distances([reference.cells[at] for at in chosen], current.cells, compare.cells(empty), current.seconds)
     there = sum(most for _, most in found.values())
     parts = {name: 100 * apart / there if there else 0.0 for name, (apart, _) in found.items()}
     return {"value": round(sum(parts.values()), 1), "parts": {name: round(part, 1) for name, part in parts.items()}}

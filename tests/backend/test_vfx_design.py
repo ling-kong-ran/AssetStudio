@@ -20,7 +20,7 @@ def fixture(name):
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
 
 
-def answer(graph, **changes):
+def answer(graph, /, **changes):
     phase = graph["design"]["phases"][0]["id"]
     beats = [{"phase": phase, "frame": 0, "shows": "begins"}, {"phase": phase, "frame": 2, "shows": "peaks"}]
     return {"title": "Title", "category": schema.CATEGORIES[0], "beats": beats, "graph": design.without_pictures(graph), **changes}
@@ -255,6 +255,15 @@ def test_what_is_wrong_in_a_change_is_named_by_the_part_and_goes_back():
     assert design.plan(None, "x", previous=before, revision="wider", invoke=model)["calls"] == 2 and f"layers.{second['id']}.start" in model.questions[1]
     model = Model(unknown, good)
     assert design.plan(None, "x", previous=before, revision="wider", invoke=model)["calls"] == 2 and "nobody" in model.questions[1].split("# Correction")[1]
+
+
+def test_a_reference_on_a_further_sheet_is_enough_without_words():
+    sheet = design.Sheet("compare.png", "the reference above the current state", b"png")
+    g = fixture("shield")
+    out = design.plan(None, "", previous=g, revision="closer", sheets=[sheet], invoke=(model := Model(change(g, g))))
+    assert out["graph"] == g and '"morePictures": {"compare.png"' in model.questions[0].replace('":{"', '": {"') and "marked REFERENCE show" in model.questions[0]
+    with pytest.raises(input_checks.InputError):
+        design.plan(None, "", previous=g, revision="closer", invoke=Model(change(g, g)))
 
 
 def test_no_model_no_design(monkeypatch):

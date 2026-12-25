@@ -22,6 +22,7 @@ WORDS = {("brightness", 1): "brighter", ("brightness", -1): "darker", ("contrast
          ("colour", 1): "other colour"}
 ALIKE = 0.5  # two differences that share so much of their boxes are told as one
 SCALES = (1, 2, 4)  # cells to a side that are taken together for the distance between two films
+STEP = 0.1  # seconds within which something changes, for that distance
 SMALL = 0.02  # of the largest one of its kind: what is smaller is not worth finding
 
 
@@ -186,29 +187,35 @@ def _coarser(value: np.ndarray, by: int) -> np.ndarray:
     return value
 
 
-def far(a: np.ndarray, b: np.ndarray, still: np.ndarray, weights: np.ndarray, counts: float) -> tuple[float, float]:
-    """How far two films, [moment, row, column, ...], are apart, and how much there is to see in both against `still`, which nothing goes
-    beyond. Measured in what counts. In small cells and in larger ones: something at the wrong place is nearer than something that is missing."""
+def far(a: np.ndarray, b: np.ndarray, still, weights: np.ndarray, counts: float) -> tuple[float, float]:
+    """How far two films, [moment, row, column, ...], are apart, and how far both together are from `still`, which nothing goes beyond.
+    Measured in what counts. A large difference at one place counts for more than a small one everywhere. In small cells and in larger ones:
+    something at the wrong place is nearer than something that is missing."""
     apart = there = 0.0
     for by in SCALES:
-        films = [_coarser(value - still, by).reshape(len(value), -1, *value.shape[3:]) for value in (a, b)]
-        size = lambda value: float(np.average((np.sqrt((value ** 2).mean(-1)) if value.ndim == 3 else np.abs(value)).mean(1), weights=weights))
-        apart += size(films[1] - films[0]) / counts / len(SCALES)
-        there += (size(films[0]) + size(films[1])) / counts / len(SCALES)
+        films = [_coarser(value - still, by).reshape(len(value), -1) for value in (a, b)]
+        size = lambda value: float(np.sqrt(np.average((value ** 2).mean(1), weights=weights))) / counts / len(SCALES)
+        apart += size(films[1] - films[0])
+        there += size(films[0]) + size(films[1])
     return apart, there
 
 
 def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float]) -> dict[str, tuple[float, float]]:
-    """`far` for every kind of difference. `empty`: the place of the current film with nothing in it."""
-    weights = lasts(seconds)
+    """`far` for the three kinds of difference and for how the brightness changes from one moment to the next. `empty`: the place of the
+    current film with nothing in it."""
+    weights, at = lasts(seconds), np.asarray(seconds)
     mean = [np.stack([one.mean for one in film]) for film in (reference, current)]
     spread = [np.stack([one.bright - one.dark for one in film]) for film in (reference, current)]
     # Colours count as much as the darker of the two shows them.
     dimmer, still = np.minimum(*mean)[..., None], _tint(empty.colour, empty.mean)
     tint = [dimmer * (_tint(np.stack([one.colour for one in film]), value) - still) for film, value in zip((reference, current), mean)]
+    after = np.searchsorted(at, at + STEP - 1e-6)
+    before = np.flatnonzero(after < len(at))
+    change = [value[after[before]] - value[before] for value in mean]
     return {"brightness": far(*mean, empty.mean, weights, COUNTS["brightness"]),
             "contrast": far(*spread, empty.bright - empty.dark, weights, COUNTS["contrast"]),
-            "colour": far(*tint, np.zeros(1), weights, COUNTS["colour"])}
+            "colour": far(*tint, 0.0, weights, COUNTS["colour"]),
+            "change": far(*change, 0.0, weights[before], COUNTS["brightness"]) if len(before) else (0.0, 0.0)}
 
 
 def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = ()) -> Image.Image:
