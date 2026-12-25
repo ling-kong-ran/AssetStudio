@@ -116,7 +116,8 @@ def test_a_program_of_a_workshop_ends_with_the_run(run, store, tmp_path, monkeyp
                          ids=["refuses the file", "crashes", "hangs"])
 def test_only_a_refusal_of_ffmpeg_says_something_about_the_file(store, tmp_path, monkeypatch, ends, status):
     monkeypatch.setenv("ASSET_STUDIO_FFMPEG", str(program(tmp_path / "program", ends)))
-    with changed(tmp_path, wait__program=1 / 60), pytest.raises(Problem) as told:
+    minutes = 1 / 60 if "sleep" in ends else 10  # the others end by themselves, however slowly a busy computer starts them
+    with changed(tmp_path, wait__program=minutes), pytest.raises(Problem) as told:
         clips.keep(store, recording(tmp_path))
     assert told.value.status == status and ("其他本地程序" in str(told.value)) == ("sleep" in ends), told.value
 
