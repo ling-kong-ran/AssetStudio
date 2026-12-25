@@ -173,5 +173,6 @@ python -m core_daemon.workflow.packs model_3d.standard
 4. 会把技能交给 Agent 或模型的节点在 `skills` 里写明用哪些：整个技能写 `技能名`，一章写 `技能名/章节`，一节写 `技能名/章节#小节`。这些文字用 `agent_skills.workflow_guidance` 取，请模型做设计的步骤用 `designing.chapter`；取的是当前生效的版本，包括用户改过的章节和云端发布的更新，少了哪一节就停在那里并说明。同一次运行里，这里写明的技能文字在第一次用到时固定下来，中途修改技能不影响它；整个技能的其他章节不固定，Agent 读到时是当时在用的版本。
 5. 前端通过 `/workflow/definitions` 取得工作流、节点和节点用的技能，不需要另写一份清单。
 6. 回归检查见 `.github/workflows/workflow-review.yml`。
+   `tests/backend/test_workflow_every_step.py` 从注册表取每个工作流的每个步骤，逐个停止、强制结束应用、让外部出错或拒绝、重做，再和没受打扰的运行比较。新步骤要在 `tests/backend/every_step_flows.py` 里有一条走得到它的路，它向外部提的问题要在那里有回答，否则测试失败。还做不到的写进测试的 `NOT_YET`，写明原因；做到以后测试会要求把它删掉。
 7. 改动让旧运行或基于这些步骤的付费工作流不能用时，把 `version` 加 1；旧运行存下的输入也不再合用时，同时把 `input_since` 设为这个版本。
 8. `prepare` 检查并补全输入，也要接受它自己的结果：从头重建时，存下的输入会再交给它一次，照新请求检查，附件或要修改的对象已经不在就报错。
