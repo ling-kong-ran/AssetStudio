@@ -474,7 +474,8 @@ class World:
         return job
 
     def _opened(self, worker: headless._Worker, script: Path) -> FakePage:
-        if worker.browser is None or not worker.browser.is_connected():
+        if not isinstance(worker.browser, FakeBrowser) or not worker.browser.is_connected():
+            worker.close()  # an earlier test has left a real one, which stays open for a while
             worker.browser = FakeBrowser(subprocess.Popen(LISTENS, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             self.browsers.append(worker.browser)
         process = worker.browser.process
