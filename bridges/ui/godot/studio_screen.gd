@@ -38,7 +38,13 @@ func _ready() -> void:
 	for button: BaseButton in find_children("*", "BaseButton", true, false):
 		if button.button_group:
 			button.button_group = groups.get_or_add(button.button_group, button.button_group.duplicate())
-	if not first.is_empty() and is_visible_in_tree():
+	if not first.is_empty():
+		visibility_changed.connect(_open)
+		_open()
+
+
+func _open() -> void:
+	if is_visible_in_tree():
 		get_node(first).grab_focus.call_deferred()
 
 

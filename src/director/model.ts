@@ -14,19 +14,19 @@ export type DrawerId = "outline" | "assets";
 /** What the stage looks through. Only the shots are part of the scene. */
 export type StageView = "shots" | "free" | "top";
 
-export interface ExportBundleResponse {
-  warnings?: string[];
-  counts?: { models: number; audio: number; vfx: number };
-  projectPath?: string;
-  ok?: boolean;
-  bundlePath?: string;
-  path?: string;
-  outputDir?: string;
-  target?: string;
-  sceneName?: string;
-  summary?: string;
-  manifest?: Record<string, unknown>;
-  files?: string[];
+/** How a scene gets into an engine. */
+export type SceneWay = "project" | "package" | "send";
+/** What an export or a delivery of a scene answers (core_daemon/scene_design/engines). */
+export interface SceneExported {
+  target: PublishTarget;
+  path: string;
+  /** What to open. A delivery has none. */
+  open?: string;
+  /** What the engine does differently, and what stayed out. */
+  notes: string[];
+  counts: { models: number; vfx: number; audio: number; interfaces: number; shots: number };
+  updated?: boolean;
+  reused?: boolean;
 }
 
 export interface AiFrameEditResponse {
@@ -96,10 +96,10 @@ export const ENGINE_EXPORT_TARGETS: ReadonlyArray<{
   label: string;
   sub: string;
 }> = [
-  { id: "godot", label: "Godot 4", get sub() { return t("可运行工程 · 场景与音轨"); } },
-  { id: "blender", label: "Blender", get sub() { return t("模型、动作与声音装配脚本"); } },
-  { id: "unity", label: "Unity", get sub() { return t("模型、动作、特效与声音装配脚本"); } },
-  { id: "unreal", label: "Unreal UE5", get sub() { return t("模型、动作、特效与声音装配脚本"); } },
+  { id: "godot", label: "Godot 4", get sub() { return t("场景和 AnimationPlayer 时间轴"); } },
+  { id: "blender", label: "Blender", get sub() { return t("场景文件和时间线"); } },
+  { id: "unity", label: "Unity", get sub() { return t("场景和 Timeline"); } },
+  { id: "unreal", label: "Unreal UE5", get sub() { return t("关卡和 Level Sequence"); } },
 ];
 
 export function aiDirectorSuggestions(): string[] {

@@ -1613,8 +1613,8 @@ def create_compact_mcp(
             "- vfx: plan designs an effect from a brief, add_to_scene places it.\n"
             "- sfx: contract, render and save make a sound from a design, get gives the design of one to change.\n"
             "- ui: format says how a document is written, create_project and edit make a screen, draw and measure show what it looks like and what is wrong, export writes it.\n"
-            "- scene: compose builds a scene without the app window; deal_sounds places the sounds that its actors and effects ask for; the other actions work in the open window; export_bundle writes one project "
-            "or bundle for Godot, Unity or Unreal.\n\n"
+            "- scene: compose builds a scene without the app window; deal_sounds places the sounds that its actors and effects ask for; the other actions work in the open window; export writes one project "
+            "or a package for a game engine.\n\n"
             "Presets come from the account's catalogue. One that is refused with AUTH_REQUIRED, NOT_ENTITLED, CHARGED_PER_USE, PRESET_WITHDRAWN, "
             "ONLINE_REQUIRED or OFFLINE_NOT_CACHED stays closed: tell the user and do not try again.\n"
         )
@@ -6280,7 +6280,7 @@ def create_compact_mcp(
             "check_shots",
             "ai_frame_edit",
             "apply_patches",
-            "export_bundle",
+            "export",
         ] = "list_saved",
         scene_id: str | None = None,
         asset_id: str | None = None,
@@ -6295,8 +6295,8 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Compose, direct, preview and export 3D scenes of models, effects, sounds and camera shots.
-        Use for saved scenes (compose/export_bundle) or the scene open in the app (staging, timeline, socket binding, capture). Not for making models, motions, effects or sounds (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export_bundle (package for Unity, Godot, Unreal or Blender; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without them, if the user agreed).
+        Use for saved scenes (compose/export) or the scene open in the app (staging, timeline, socket binding, capture). Not for making models, motions, effects or sounds (use model_3d, motion, vfx, or sfx first).
+        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export (params.target: engine; params.format: project, or package for one; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without, if the user agreed).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6514,14 +6514,16 @@ def create_compact_mcp(
                         store=store,
                     ),
                 )
-            if action == "export_bundle":
-                from . import scene_director
-                payload = dict(p)
-                if scene_id:
-                    payload["sceneId"] = scene_id
-                if name:
-                    payload["name"] = name
-                return _ok("scene", action, await asyncio.to_thread(scene_director.export_scene_bundle, store, payload))
+            if action == "export":
+                from .scene_design import engines
+                _check_params(p, "scene", "target", "format", "leaveOut")
+
+                def exported() -> dict[str, Any]:
+                    engines.engine(p.get("target"))
+                    scene, ident, title = engines.given(store, scene=p.get("scene"), scene_id=scene_id, name=name)
+                    return engines.export(store, scene, p["target"], p.get("format", "project"), title=title, ident=ident, allowed=p.get("leaveOut"))
+
+                return _ok("scene", action, await asyncio.to_thread(exported))
             return _err("scene", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 
         return await _dispatch("scene", action, _run)

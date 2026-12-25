@@ -26,6 +26,9 @@ func answer(job: Dictionary) -> Dictionary:
 	var screen: Control = load(job.scene).instantiate()
 	place.add_child(screen)
 	await frames(6)
+	for shown: bool in [false, true]:  # a screen that opens later has the focus just as well
+		screen.visible = shown
+		await frames(2)
 	var first := place.gui_get_focus_owner()
 	var nodes := {}
 	for id: String in job.nodes:

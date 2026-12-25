@@ -17,10 +17,11 @@ import pytest
 from PIL import Image
 
 from glb_fixture import sample_glb
-from scene_fixtures import actor, scene as whole_scene
+from scene_fixtures import actor, bare_engine, scene as whole_scene
 from vfx_designs import synthetic
 
 from core_daemon import scene_director, scenes
+from core_daemon.scene_design import schema
 from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
@@ -191,25 +192,25 @@ def test_prepare_validates_and_normalizes_inputs(library):
         name="已存场景",
         scene=whole_scene([actor("a1", model["id"])], frames=80),
     )
-    existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "unity", "sampleFrames": [0, 40, 79]})
+    existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "godot", "sampleFrames": [0, 40, 79]})
     assert existing["sourceMode"] == "existing" and existing["sceneId"] == saved["id"]
 
     raw_ok = DEFN.prepare(store, {
         "name": "直接场景",
         "scene": whole_scene([actor("a1", model["id"])]),
+        "target": "godot",
     })
-    assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "unity" and raw_ok["scene"]["name"] == "直接场景"
+    assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "godot" and raw_ok["scene"]["name"] == "直接场景"
 
     bad_cases = (
         {},
-        {"assetIds": [model["id"]], "target": "quake"},
         {"sceneId": "scene-missing"},
         {"sceneId": "   "},
         {"scene": {}},
         {"scene": "not-a-dict"},
         # The app could not open this scene again: refused now, not by the save after the first step.
         {"scene": {**whole_scene(), "actors": [actor("a1", model["id"], role="hero")]}},
-        {"scene": whole_scene()},
+        {"scene": schema.blank(name="Nothing")},
         {"scene": whole_scene([actor("a1", model["id"])]), "sceneId": saved["id"]},
         {"scene": whole_scene([actor("a1", model["id"])]), "assetIds": [model["id"]]},
         {"sceneId": saved["id"], "fps": 60},
@@ -222,9 +223,14 @@ def test_prepare_validates_and_normalizes_inputs(library):
     )
     for bad in bad_cases:
         with pytest.raises(Problem) as exc:
-            DEFN.prepare(store, bad)
+            DEFN.prepare(store, {"target": "godot", **bad})
         assert exc.value.status == 422, bad
         assert exc.value.code == "WORKFLOW_BAD_INPUT", bad
+    # No engine is chosen for the person, and one that a scene cannot go to is said before anything is made.
+    for target, status, says in ((None, 422, "godot"), ("quake", 400, "quake")):
+        with pytest.raises(Problem, match=says) as exc:
+            DEFN.prepare(store, _sample_input(model, audio, target=target))
+        assert exc.value.status == status
 
 
 def test_digest_passed_and_unpassed():
@@ -233,7 +239,7 @@ def test_digest_passed_and_unpassed():
         "name": "祭坛",
         "target": "godot",
         "passed": True,
-        "bundle": {"target": "godot", "bundleDir": "/tmp/b", "manifestPath": "/tmp/b/scene_timeline.json",
+        "bundle": {"target": "godot", "path": "/tmp/b", "manifestPath": "/tmp/b/scene.json",
                    "counts": {"models": 1, "vfx": 1, "audio": 1}},
     })
     assert passed["assetId"] == "scene-1"
@@ -304,20 +310,18 @@ def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library, drawn, 
     digest = final["output"]["digest"]
     assert digest["passed"] is True
     assert digest["assetId"] == final["final_asset_id"]
-    assert digest["counts"] == {"models": 1, "vfx": 1, "audio": 1}
+    assert digest["counts"] == {"models": 1, "vfx": 1, "audio": 1, "interfaces": 0, "shots": 1}
 
     saved = scenes.get_scene(store, digest["sceneId"])
     assert saved["name"] == "星环祭坛"
     assert saved["actorCount"] == 1 and saved["vfxCount"] == 1 and saved["audioCount"] == 1
 
-    bundle_dir = Path(digest["bundleDir"])
+    bundle_dir = Path(digest["path"])
     manifest_path = Path(digest["manifestPath"])
     assert bundle_dir.is_dir() and manifest_path.is_file()
     assert (bundle_dir / "project.godot").is_file() and (bundle_dir / "main.tscn").is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["schema"] == "assetstudio.scene_bundle.v2"
-    for key, field in (("actors", "bundlePath"), ("vfxItems", "scene"), ("audioClips", "bundlePath")):
-        assert (bundle_dir / manifest[key][0][field]).is_file()
+    assert (manifest["schema"], manifest["id"], manifest["name"]) == ("assetstudio.scene.v2", digest["sceneId"], "星环祭坛")
     assert detail["doubts"] == []
     pictures = [Image.open(io.BytesIO(data)).convert("L") for data in taken[0].values()]
     assert len(taken) == 1 and [picture.size for picture in pictures] == [(640, 360)] * 3
@@ -389,8 +393,9 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatc
     assert saved["items"][0]["color"] == "#ffab31"
 
     manifest = json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))
-    assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.4)
-    assert manifest["vfxItems"][0]["color"] == "#ffab31"
+    assert manifest["effects"][0]["scale"] == pytest.approx(1.4)
+    (design,) = Path(digest["manifestPath"]).parent.glob("effects/*/source.json")
+    assert json.loads(design.read_text(encoding="utf-8"))["color"] == "#ffab31"
 
     by_id = {n["id"]: n for n in detail["nodes"]}
     assert by_id["sample"]["times"] == 2
@@ -435,10 +440,11 @@ def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monke
     assert any(d.get("nodeId") == "review" for d in detail["doubts"])
 
     # First two reworks were genuinely applied; the third was blocked by maxRework=2.
+    saved = scenes.get_scene(store, digest["sceneId"])["scene"]
     manifest = json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))
-    assert manifest["actors"][0]["speed"] == pytest.approx(1.25)
-    assert manifest["audioClips"][0]["volume"] == pytest.approx(0.8)
-    assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.0)
+    assert saved["actors"][0]["speed"] == pytest.approx(1.25)
+    assert manifest["sounds"][0]["volume"] == saved["audioClips"][0]["volume"] == pytest.approx(0.8)
+    assert manifest["effects"][0]["scale"] == saved["items"][0]["scale"] == pytest.approx(1.0)
 
 
 def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
@@ -495,7 +501,7 @@ def test_existing_saved_scene_and_raw_scene_inputs(library):
         "volume": 1, "muted": False}])
     raw_final, _, raw_interrupts = _drive(
         store,
-        {"name": "原始场景", "scene": raw_scene, "target": "unity"},
+        {"name": "原始场景", "scene": raw_scene, "target": "godot"},
         {"mode": "auto"},
     )
     assert raw_final["status"] == "completed", raw_final.get("error")
@@ -504,13 +510,25 @@ def test_existing_saved_scene_and_raw_scene_inputs(library):
     assert raw_final["output"]["digest"]["passed"] is True
     assert Path(raw_final["output"]["digest"]["manifestPath"]).is_file()
 
-    # Now re-run starting from that saved `sceneId` and exporting to Blender.
-    existing_final, _, existing_interrupts = _drive(store, {"sceneId": raw_sid, "target": "blender"}, {"mode": "auto"})
+    # Now re-run starting from that saved `sceneId`.
+    existing_final, _, existing_interrupts = _drive(store, {"sceneId": raw_sid, "target": "godot"}, {"mode": "auto"})
     assert existing_final["status"] == "completed", existing_final.get("error")
     assert existing_interrupts == []
     assert existing_final["output"]["digest"]["sceneId"] == raw_sid
-    assert existing_final["output"]["digest"]["target"] == "blender"
     assert Path(existing_final["output"]["digest"]["manifestPath"]).is_file()
+
+
+def test_a_place_with_nothing_in_it_is_a_scene_and_nothing_at_all_is_none(library):
+    store = library[0]
+    place = {**schema.blank()["set"], "lights": [{**schema.blank()["set"]["lights"][0], "strength": 777}]}
+    final, _, _ = _drive(store, {"set": place, "target": "godot"}, {"mode": "auto"})
+    assert final["status"] == "completed", final.get("error")
+    digest = final["output"]["digest"]
+    assert json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))["set"]["lights"][0]["strength"] == 777
+    assert scenes.get_scene(store, digest["sceneId"])["scene"]["set"] == place
+    with pytest.raises(Problem) as refused:
+        scene_graph.prepare(store, {"scene": schema.blank(name="Empty"), "target": "godot"})
+    assert refused.value.status == 422
 
 
 def test_every_mode_stops_at_compose_review_and_export(library):
@@ -591,7 +609,7 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
         raise Problem(500, "the page could not draw", code="VFX_STAGE")
 
     monkeypatch.setattr(stage, "scene", broken_stage)
-    final, _, _ = _drive(store, {"name": "RenderFail", "actors": [{"id": "a1", "assetId": model["id"]}]}, {"mode": "auto"})
+    final, _, _ = _drive(store, {"name": "RenderFail", "target": "godot", "actors": [{"id": "a1", "assetId": model["id"]}]}, {"mode": "auto"})
     assert final["status"] == "failed" and "the page could not draw" in str(final["error"])
 
 
@@ -616,7 +634,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         return runtime.records.run(run_id)
 
     try:
-        run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
+        run_id = runtime.start("scene.standard", {"name": "Words", "target": "godot", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
         images.chosen = MINE
@@ -662,7 +680,7 @@ def test_an_effect_that_cannot_be_opened_stops_before_the_review_and_the_retry_o
         return runtime.records.run(run_id)
 
     try:
-        run_id = runtime.start("scene.standard", {"name": "Glade", "assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "sampleFrames": [0]},
+        run_id = runtime.start("scene.standard", {"name": "Glade", "assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "sampleFrames": [0], "target": "godot"},
                                policy={"mode": "auto"})["run_id"]
         run = settled(run_id)
         assert run["status"] == "failed" and "forest_fireflies" in run["error"], run
@@ -673,14 +691,15 @@ def test_an_effect_that_cannot_be_opened_stops_before_the_review_and_the_retry_o
         runtime.recover(run_id)
         run = settled(run_id)
         assert run["status"] == "completed", run["error"]
-        manifest = json.loads(Path(run["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8"))
-        assert [effect["color"] for effect in manifest["vfxItems"]] == [synthetic("shield")["color"]] and len(scenes.list_scenes(store)) == 1
+        (design,) = Path(run["output"]["digest"]["manifestPath"]).parent.glob("effects/*/source.json")
+        assert json.loads(design.read_text(encoding="utf-8"))["color"] == synthetic("shield")["color"] and len(scenes.list_scenes(store)) == 1
     finally:
         runtime.close()
 
 
 def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit_adds_to_it(library, monkeypatch):
     store, model, audio = library
+    bare_engine(monkeypatch)
     registry.register(DEFN)
     runtime = WorkflowRuntime(store)
     try:
@@ -835,4 +854,4 @@ def test_the_export_looks_anew_at_what_is_missing(library, stopping, monkeypatch
         assert not [path for path in (store.root / "exports/scenes").iterdir() if path.is_dir()]
     else:
         manifest = json.loads(Path(run["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8"))
-        assert list(manifest["leftOut"]) == left and len(manifest["audioClips"]) == 2
+        assert list(manifest["leftOut"]) == left and len(manifest["sounds"]) == 2

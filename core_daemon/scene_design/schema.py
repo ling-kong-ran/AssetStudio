@@ -500,3 +500,8 @@ def _blank() -> dict[str, Any]:
 def blank(**given: Any) -> dict[str, Any]:
     """A scene with nothing in it: a neutral studio and one shot of whatever will be there. It still needs a name."""
     return {**copy.deepcopy(_blank()), **given}
+
+
+def bare(scene: dict[str, Any]) -> bool:
+    """Whether nothing was put into it yet: no thing, sound or interface, and still the studio of a blank one."""
+    return not any(scene[key] for key in ("actors", "items", "audioClips", "ui")) and scene["set"] == _blank()["set"]

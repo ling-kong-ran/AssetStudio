@@ -9,7 +9,7 @@ public class AssetStudioVfxEditor : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "UnrealEd", "AssetStudioVfx", "AssetRegistry", "ImageWrapper", "Json", "JsonUtilities",
 			"MeshDescription", "StaticMeshDescription", "MaterialEditor", "RenderCore", "RHI",
-			"AssetStudioUi", "BlueprintGraph", "ImageCore", "Kismet", "Slate", "SlateCore", "UMG", "UMGEditor"
+			"AssetStudioUi", "BlueprintGraph", "ImageCore", "Kismet", "LevelEditor", "Slate", "SlateCore", "UMG", "UMGEditor"
 		});
 	}
 }

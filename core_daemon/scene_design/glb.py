@@ -1,4 +1,4 @@
-"""Writes the model file of a set: arrays, pictures, materials and nodes of one GLB."""
+"""Writes the model file of a set: arrays, pictures, materials and nodes of one GLB. And what engines need in every model."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from typing import Any
 
 import numpy as np
 
-from ..workflow.edits import _GlbDoc, write_glb_bytes
+from ..workflow import shape
+from ..workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
 
 COMPONENT = {"i1": 5120, "u1": 5121, "i2": 5122, "u2": 5123, "u4": 5125, "f4": 5126}
 KIND = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}
@@ -74,3 +75,29 @@ class Glb:
 
     def bytes(self) -> bytes:
         return write_glb_bytes(_GlbDoc({**self.doc, "buffers": [{"byteLength": len(self.data) + -len(self.data) % 4}]}, bytes(self.data), True, []))
+
+
+def with_normals(raw: bytes) -> bytes:
+    """The model with normals on the triangles that come without: flat ones, as the format says and the app draws them. Engines make round
+    ones of their own."""
+    doc = read_glb_bytes(raw)
+    bare = [part for mesh in doc.gltf.get("meshes", []) for part in mesh["primitives"] if part.get("mode", 4) == 4 and "NORMAL" not in part["attributes"]]
+    for part in bare:
+        points = shape._read_accessor(doc, part["attributes"]["POSITION"], "VEC3")
+        order = shape._read_accessor_raw(doc, part.pop("indices"), "SCALAR")[0] if "indices" in part else np.arange(len(points))
+        order = order[:len(order) // 3 * 3]
+
+        def add(rows: np.ndarray, **about: Any) -> int:
+            doc.gltf["accessors"].append({**about, "bufferView": shape._append_buffer_view(doc, np.ascontiguousarray(rows).tobytes(), target=VERTICES), "count": len(rows)})
+            return len(doc.gltf["accessors"]) - 1
+
+        # Every triangle gets corners of its own.
+        for rows in (part["attributes"], *part.get("targets", [])):
+            for name, index in rows.items():
+                values, about = shape._read_accessor_raw(doc, index)
+                rows[name] = add(values[order], **{key: value for key, value in about.items() if key != "byteOffset"})
+        a, b, c = np.moveaxis(points[order].reshape(-1, 3, 3), 1, 0)
+        across = np.cross(b - a, c - a)
+        across /= np.maximum(np.linalg.norm(across, axis=1, keepdims=True), 1e-30)
+        part["attributes"]["NORMAL"] = add(np.repeat(across, 3, 0).astype("<f4"), componentType=COMPONENT["f4"], type="VEC3")
+    return write_glb_bytes(doc) if bare else raw

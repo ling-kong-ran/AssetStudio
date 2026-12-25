@@ -243,7 +243,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
             if (any(av_key_color > 0.0)) {
                 float near = av_gas_at(AV_GAS_PASS, p + key * 0.09 * finest, n, reach).g;
                 float far = av_gas_at(AV_GAS_PASS, p + key * 0.28 * finest, n, reach).g;
-                arrive += av_key_color * (0.15 + exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * lerp(0.35, 1.0, gas.b));
+                arrive += av_key_color * exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * lerp(0.35, 1.0, gas.b);
             }
             float3 to_lamp = lamp_box - (p - 0.5) * metres;
             // What shines is a body, not a point: gas beside it must not burn out in a bright ball.

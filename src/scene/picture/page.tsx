@@ -58,6 +58,13 @@ export async function open({ set: { about, glb, sky }, fps, over, ...things }: O
       await cover(shot);
     },
     cost: () => stills.picture.cost,
+    /** `around` of picture.ts as the bytes of its numbers. */
+    around(height: number) {
+      const data = new Uint8Array(stills.picture.around(height).buffer);
+      let text = "";
+      for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+      return btoa(text);
+    },
     dispose: () => stills.dispose(),
   };
 }

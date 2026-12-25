@@ -45,6 +45,16 @@ const FACES: ((x: number, y: number) => Vec3)[] = [(x, y) => [1, -y, -x], (x, y)
 /** What light from a direction adds to the terms that `lightOn` in surface.ts sums up: spherical harmonics up to the second degree, each
  * times the square of its factor and what a matt surface keeps of its degree. */
 const lightTerms = ([x, y, z]: Vec3) => [1 / 4, x / 2, y / 2, z / 2, (15 / 16) * x * y, (15 / 16) * y * z, (15 / 16) * x * z, (5 / 64) * (3 * z * z - 1), (15 / 64) * (x * x - y * y)];
+/** The picture of `surround` laid out like the picture of the sky. */
+const ALL_WAYS = /* glsl */ `
+#include <common>
+#include <cube_uv_reflection_fragment>
+uniform sampler2D light;
+varying vec2 vUv;
+void main() {
+  float turn = (vUv.x - .5) * PI2, rise = (vUv.y - .5) * PI;
+  gl_FragColor = vec4(textureCubeUV(light, vec3(cos(turn) * cos(rise), sin(rise), sin(turn) * cos(rise)), 0.).rgb, 1.);
+}`;
 const dark = () => Array.from({ length: 9 }, () => new THREE.Vector3());
 
 export interface Shot {
@@ -330,6 +340,22 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
       renderer.render(things, camera);
       renderer.autoClear = clear;
       renderer.shadowMap.autoUpdate = shadows;
+    },
+    /** Light from all around as `surround` found it, red, green, blue and 1 for every pixel of a picture twice as wide as high, from below
+     * upwards. For engines, which have nothing that finds the same. */
+    around(height: number): Float32Array {
+      if (!around) throw new Error("No set");
+      // As three.js itself tells its shaders how such a picture is laid out (WebGLProgram.js).
+      const most = Math.log2(around.height) - 2, width = 2 * height;
+      const into = lightTarget({ type: THREE.FloatType }), all = passes.make({ light: { value: around.texture } }, ALL_WAYS, {
+        defines: { ENVMAP_TYPE_CUBE_UV: "", CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** most, 112)), CUBEUV_TEXEL_HEIGHT: 1 / around.height, CUBEUV_MAX_MIP: most.toFixed(1) },
+      });
+      into.setSize(width, height);
+      passes.run(all, into);
+      const seen = new Float32Array(width * height * 4);
+      renderer.readRenderTargetPixels(into, 0, 0, width, height, seen);
+      into.dispose();
+      return seen;
     },
     get layers() {
       return layer;

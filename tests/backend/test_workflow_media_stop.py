@@ -21,10 +21,10 @@ from limits_fixture import changed
 from scene_fixtures import actor, scene as whole_scene, shot, walker
 from sound_designs import PLATE
 
-from core_daemon import headless, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scene_director, scenes, vfx_textures
+from core_daemon import headless, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scenes, vfx_textures
 from core_daemon.motion_design import clips as motions, look
 from core_daemon.presets import paid_export
-from core_daemon.scene_design import air, camera, cells, cover as cover_module, grain, relief, schema, sets, skins, sky, terrain
+from core_daemon.scene_design import air, camera, cells, cover as cover_module, engines, grain, relief, schema, sets, skins, sky, terrain
 from core_daemon.scene_design.cover import Cover
 from core_daemon.scene_design.glb import Glb
 from core_daemon.sound_design import clips, files, library, make
@@ -254,7 +254,7 @@ def test_a_stop_before_a_package_counts_ends_the_export(run, store, tmp_path, mo
     stops_after_one(monkeypatch, run[0], camera, "bake")
     monkeypatch.setattr(paid_export, "authorize_export", lambda *args, **options: pytest.fail("counted"))
     with pytest.raises(Cancelled):
-        scene_director.export_scene_bundle(store, {"scene": scene, "target": "godot"})
+        engines.export(store, scene, "godot", "project", title="Glade", ident=made["sceneId"])
 
 
 # ------------------------------------------------------------------------------------------------------ the page

@@ -75,3 +75,23 @@ test("a sound that arrives after the play was stopped stays silent, and the inst
     globalThis.window = origWindow;
   }
 });
+
+test("a sound ends where its row of the scene ends, from wherever it is played", async () => {
+  const origWindow = globalThis.window, given = [];
+  class Heard extends FakeAudioContext {
+    createBufferSource() { return { ...super.createBufferSource(), start(...how) { given.push(how.map((n) => Math.round(n * 1000) / 1000)); } }; }
+  }
+  globalThis.window = { AudioContext: Heard, assetStudio: { request: async () => ({ status: 200, type: "audio/wav", body: new Uint8Array(8) }) } };
+  sceneAudioEngine.ctx = null;
+  const clip = [{ id: "c", audioId: "a", name: "wind", url: "/__studio/api/production/sfx/file/a9", startFrame: 3, durationSec: 0.4, volume: 1, muted: false }];
+  try {
+    for (const frame of [0, 6, 20]) {
+      sceneAudioEngine.scheduleFromFrame(frame, 30, clip);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.deepEqual(given, [[0.1, 0, 0.4], [0, 0.1, 0.3]]);
+  } finally {
+    globalThis.window = origWindow;
+    sceneAudioEngine.ctx = null;
+  }
+});

@@ -76,13 +76,13 @@ def main():
         parser.error(f"{args.engine} is no engine: {version} is missing")
     number = json.loads(version.read_text(encoding="utf-8-sig"))
     engine = f"{number['MajorVersion']}.{number['MinorVersion']}"
-    work = args.work or Path(args.engine.resolve().anchor) / "assetstudio_vfx_build"
+    work = (args.work or Path(args.engine.resolve().anchor) / "assetstudio_vfx_build").resolve()  # the engine starts elsewhere
     if work.exists():
         parser.error(f"{work} exists already. Remove it, or name another folder with --work")
     # Before the long part: a change while it runs has to show.
     source = unreal_build.fingerprint(BRIDGES)
     made = compile_player(args.engine.resolve(), work)
-    libraries = {name: forget((made / name).read_bytes(), (args.engine.resolve(), work.resolve())) for name in unreal_build.FILES}
+    libraries = {name: forget((made / name).read_bytes(), (args.engine.resolve(), work)) for name in unreal_build.FILES}
     for name, data in libraries.items():
         places = personal(data)
         if places:

@@ -62,7 +62,7 @@
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 把做出来的画面和参考视频对照：密集地取帧、按区域找差别、量运动、逐个图层看它的作用、算出差距 | `core_daemon/vfx/film.py`、`compare.py`、`movement.py` 只看画面，不认内容；特效的对照在 `vfx/against.py` |
 | 界面稿的格式、校验、修改、绘制、测量和引擎导出 | `core_daemon/ui_design/`：格式只在 `schema.py` 声明一次，改动都经过 `operations.py`，出图和测量用 `look.py`，引擎包用 `engines/`。画面只由 `src/uivector/ArtboardContent.tsx` 画，工坊、导演台和后台出图用的是同一份 |
-| 场景的布景：天空、灯、地面、背景、摆放和散布的物体、雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。布景里的简单形体（墙、柱、石头、树干）由 `scene_design/solids.py` 按字段算出来。随软件附带的布景（`scene_design/shipped.py`）只是这套字段的一组取值，由人或模型选用，程序里不出现它们的编号。天空和材质用的图片由 `scene_design/pictures.py` 保存 |
+| 场景的布景：天空、灯、地面、背景、摆放和散布的物体、雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。布景里从四周来的光（天空加上地面、墙壁反射回来的）给引擎用时由 `sets.around` 算成一张图。布景里的简单形体（墙、柱、石头、树干）由 `scene_design/solids.py` 按字段算出来。随软件附带的布景（`scene_design/shipped.py`）只是这套字段的一组取值，由人或模型选用，程序里不出现它们的编号。天空和材质用的图片由 `scene_design/pictures.py` 保存 |
 | 场景的画面：布景、灯和影子、角色和特效站在哪、镜头、曝光和成像、盖在上面的界面 | `src/scene/picture/`。导演台（`src/Viewport.tsx`）、后台出的图（`core_daemon/scene_design/look.py`）和缩略图都由它画，不另写灯光和后期 |
 | 场景的镜头：每一帧相机在哪、看哪，以及镜头检查（被挡住、出画、相机或脚埋进地面、相机进到物体里） | `core_daemon/scene_design/camera.py` 的 `bake`；界面用 `src/scene/useTrack.ts`，Agent 用 `check_shots`，引擎包带的也是它算出的轨迹。要问布景在哪里挡住视线、某处地面多高，用 `scene_design/obstacles.py` 和 `sets.land_of` |
 | 动作里脚落地的时刻和轻重；把音效库的声音排到角色和特效的这些时刻上 | `core_daemon/scene_design/steps.py` 测量，`core_daemon/sound_design/deal.py` 排成时间轴上的声音 |
@@ -72,6 +72,7 @@
 | 按格式声明显示和编辑设计的表单：数值、曲线、区间、选项、分组、列表、多选一 | `src/shell/FormatFields.tsx`；工坊只给字段名称、哪些字段能并存和自己格式独有的编辑器（`FieldForm`），可拖动的曲线在 `src/shell/CurvePlot.tsx` |
 | 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
+| 整个场景放进游戏引擎：模型、动作、特效、声音、界面、灯、天空和镜头都是引擎自己的对象，排在引擎自己的时间轴上 | `core_daemon/scene_design/engines/`。`manifest.py` 把场景一次读成一份各引擎共用的描述，单位、坐标轴和时间只在它的开头写一次；`__init__.py` 负责检查、授权、导出和发送；每个引擎一个模块，只写怎样在那个引擎里造出来。各部分的导出仍由各自的模块做，这里只引用 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
 | Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
 | 读写 GLB 文件：格式放得下多少、读取、写出、把很多零件一边写盘一边拼成一个大模型 | `core_daemon/glb_file.py` 的 `read`、`write`、`Spool`，放不下时抛 `TooLarge`。模型的大小只受文件格式、内存和硬盘限制，别处不再设上限 |

@@ -21,7 +21,7 @@ from core_daemon import api, cloud_client, i18n, scene_compose, scenes, studio_a
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import asset_checks, library, store as preset_store
 from core_daemon.store import Problem, Store
-from scene_fixtures import effect, scene as whole_scene
+from scene_fixtures import effect, exported, scene as whole_scene
 from vfx_designs import synthetic, textured
 
 import seed_cloud_assets
@@ -362,7 +362,7 @@ def test_compose_keeps_an_explicit_reference_it_cannot_open_and_marks_it(client,
 
 
 def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_account_may_open_it(client, subscriber, designs):
-    from core_daemon import scene_director, scenes
+    from core_daemon import scenes
 
     _use(client)
     with pytest.raises(Problem) as err:
@@ -375,9 +375,8 @@ def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_acco
     # The same scene with an account that has the licence: the design is fetched, though the scene says it is unavailable.
     _use(subscriber)
     assert scene["items"][1]["unavailable"]["code"] == "NOT_ENTITLED"
-    done = scene_director.export_scene_bundle(subscriber, {"scene": scene, "target": "godot"})
-    manifest = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))
-    assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.paid_rain"]
+    said = exported(subscriber, scene)["said"]
+    assert [row["name"] for row in said["effects"]] == [row["name"] for row in scene["items"]] and len(said["designs"]) == 2 and said["accountCode"]
 
 
 def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_from_the_store(subscriber, designs, monkeypatch):

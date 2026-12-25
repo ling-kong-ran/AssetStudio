@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+import { ASIDE } from "../../vfx/behind";
 import type { KeyShadow } from "../../vfx/player";
 import type { SetLight } from "./set";
 
@@ -113,6 +114,7 @@ export function createLamps(rows: readonly SetLight[], exposure: number, edge: n
       const own = Array.from({ length: LOOKS[row.type] }, (_, i): LampView => {
         const camera = row.type === "sun" ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera();
         camera.position.copy(at);
+        if (row.type !== "sun") camera.position.add(ASIDE);
         if (row.type === "point") {
           camera.up.copy(SIDES[i][1]);
           camera.lookAt(at.clone().add(SIDES[i][0]));

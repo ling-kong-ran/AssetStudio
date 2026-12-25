@@ -13,14 +13,16 @@ Identities. Every file gets the GUID or uid that `unity_guid(kind, ident, path)`
 refer to another one of the delivery, or to a shared one, which has the kind "shared" and its folder as ident. In Godot a path
 relative to the file will do: `[ext_resource path="hit.wav" ...]`. Where the project already has another identity, that one is
 kept and written into the files instead. Import settings can come along as `hit.wav.meta` or `hit.wav.import`, with the
-identity in them; they are written only when the project has none.
+identity in them. Those of Unity follow every version like the files, and only while they are as we wrote them last. Godot
+writes them anew itself when it imports, so there they are written only when the project has none.
 
 Unreal. The files themselves lie beside Content. What a game uses is made of them by `import_with(run_script, destination,
 receipt)`: it starts a Python script in the editor with `run_script(script, job)` and returns the assets that now are below
 `destination`, a folder like /Game/AssetStudioAssets/Door_1a2b3c4d, as [{"path": object path, "class": name}]. One with
 "filled": true is for people to complete: a change in it is none that stops an update, and the script has to keep what they
-put there. The script reads `job` from the file named in ASSETSTUDIO_JOB and writes its answer, an object, or {"error": text},
-to the file named in ASSETSTUDIO_ANSWER. `unreal_import` is such a step for files that the editor can import by itself.
+put there. `receipt["assets"]` are the assets of the last version. The script reads `job` from the file named in
+ASSETSTUDIO_JOB and writes its answer, an object, or {"error": text}, to the file named in ASSETSTUDIO_ANSWER.
+`unreal_import` is such a step for files that the editor can import by itself.
 
 Shared files, such as a player, are given as `Shared`, in Unity below Assets and in Unreal below Plugins. They are placed once
 per project, never replaced by those of an older version of the app, and removed with the last delivery that needs them.
@@ -32,6 +34,7 @@ checks and the undo of this module.
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -42,7 +45,7 @@ import tempfile
 import time
 import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -59,12 +62,13 @@ NAME = "{name}"
 RECORD = ".assetstudio.json"  # Unity and Godot do not look at names that start with a dot
 UNDO = ".assetstudio-undo"
 SHARED = "shared"
+STAGED = len(".12345678.tmp")  # the name of a file while `write_file` writes it
 
 GODOT_TEXTS = (".tscn", ".tres")  # carry their identity themselves
 GODOT_SCRIPTS = (".gd", ".cs", ".gdshader", ".gdshaderinc")  # have it in a .uid file
 GODOT_IMPORTERS = {  # have it in an .import file, which must name the importer
     ".png": "texture", ".jpg": "texture", ".jpeg": "texture", ".webp": "texture", ".svg": "texture",
-    ".wav": "wav", ".ogg": "oggvorbisstr", ".mp3": "mp3", ".glb": "scene", ".gltf": "scene",
+    ".hdr": "texture", ".wav": "wav", ".ogg": "oggvorbisstr", ".mp3": "mp3", ".glb": "scene", ".gltf": "scene",
     ".ttf": "font_data_dynamic", ".otf": "font_data_dynamic", ".woff": "font_data_dynamic", ".woff2": "font_data_dynamic",
 }
 
@@ -115,11 +119,15 @@ def run(args, *, env=None, reads=()):
     return output
 
 
+def plain_name(title: str) -> str:
+    """The letters and digits of a title, which every engine and file system takes. "" when it has none."""
+    text = unicodedata.normalize("NFC", title.strip())
+    return "_".join("".join(c if c.isalnum() else " " for c in text).split())[:40].strip("_")
+
+
 def folder_name(title: str, key: str) -> str:
     """Readable for the user, and unique by its end. Nothing is read back from it."""
-    text = unicodedata.normalize("NFC", title.strip())
-    words = "_".join("".join(c if c.isalnum() else " " for c in text).split())[:40].strip("_")
-    return "_".join(filter(None, (words, key[:8])))
+    return "_".join(filter(None, (plain_name(title), key[:8])))
 
 
 def first_name(kind: str, ident: str, title: str) -> str:
@@ -167,15 +175,16 @@ def unreal_has_open(descriptor: Path) -> bool:
         return True
 
 
-def unreal_file(root: Path, object_path: str) -> Path:
-    return root / "Content" / (object_path.rpartition(".")[0][len("/Game/"):] + ".uasset")
+def unreal_file(root: Path, object_path: str, kind: str = "") -> Path:
+    """Where the editor saves an asset of the class `kind`."""
+    return root / "Content" / (object_path.rpartition(".")[0][len("/Game/"):] + (".umap" if kind == "World" else ".uasset"))
 
 
 def run_in_unreal(editor, descriptor: Path, script: Path, env: dict[str, str], *, run=run, reads=()) -> None:
     """Runs a Python script inside the project, without a window; it gets `env` as environment variables."""
     # UE's commandlet tokenizes -script again. A constant expression also handles spaced project paths.
     launch = "__import__('runpy').run_path(__import__('os').environ['ASSETSTUDIO_UE_SCRIPT'],run_name='__main__')"
-    run([editor, str(descriptor), "-run=pythonscript", "-script=" + launch, "-EnablePlugins=PythonScriptPlugin",
+    run([editor, str(descriptor), "-run=pythonscript", "-script=" + launch, "-EnablePlugins=PythonScriptPlugin,SequencerScripting",
          "-unattended", "-nop4", "-nosplash", "-nullrhi", "-nosound"],
         env={**os.environ, **env, "ASSETSTUDIO_UE_SCRIPT": str(script)}, reads=reads)
 
@@ -215,10 +224,28 @@ def release(store: Store, project: Path, target: str, owner: str) -> None:
         db.execute("DELETE FROM publications WHERE asset_id=? AND owner=?", (json.dumps([str(project), target]), owner))
 
 
+def longest_path() -> int | None:
+    """Characters a whole path may have here. Windows allows more only where that was turned on for the computer."""
+    if os.name != "nt":
+        return None
+    more = ctypes.WinDLL("ntdll").RtlAreLongPathsEnabled
+    more.restype = ctypes.c_ubyte
+    return None if more() else 259
+
+
+def check_paths(files: Iterable[Path]) -> None:
+    """Before anything is written: a file beyond the limit cannot be written, and in a folder that is moved there nothing can open it."""
+    most = longest_path()
+    count, path = max(((max(len(str(file)), len(str(file.parent)) + 1 + STAGED), str(file)) for file in files), default=(0, ""))
+    if most is not None and count > most:
+        raise Problem(422, tr("没有写入：有的文件路径会有 {count} 个字符，这台电脑最多允许 {most} 个。请把名称改短，或者把目标文件夹移到路径更短的地方。最长的是 {path}", count=count, most=most, path=path),
+                      code="PATH_TOO_LONG")
+
+
 def write_file(content: Content, destination: Path) -> None:
     """Puts a file in its place in one step: whoever reads it sees the old one or the new one."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    staged = destination.with_name("." + uuid.uuid4().hex + ".tmp")
+    staged = destination.with_name("." + uuid.uuid4().hex[:8] + ".tmp")
     try:
         if isinstance(content, bytes):
             staged.write_bytes(content)
@@ -284,6 +311,11 @@ def unity_guid(kind: str, ident: str, path: str) -> str:
     return f"{_number(kind, ident, path):032x}"
 
 
+def unity_text(value: str) -> str:
+    """A text in a YAML file of Unity, which stops reading at the halves that JSON writes for a character beyond 16 bits."""
+    return "".join(json.dumps(char)[1:-1] if char <= "\uffff" else f"\\U{ord(char):08x}" for char in value).join('""')
+
+
 def godot_uid(kind: str, ident: str, path: str) -> str:
     """As Godot writes a uid: 63 bits to the base of 34."""
     number, text = _number(kind, ident, path) & (2 ** 63 - 1), ""
@@ -322,6 +354,18 @@ def unpacked(target: str, kind: str, ident: str, files: dict[str, Content]) -> d
     return {path: content if isinstance(content, Path) else _with_those(content, there) for path, content in {**files, **sides}.items()}
 
 
+def as_part(target: str, files: dict[str, Content | str], name: str, was: tuple[str, str], home: tuple[str, str], folder: str) -> dict[str, Content]:
+    """The files of a delivery `was` (kind, ident) as a part of the delivery `home`, in a folder of its own there: by their paths
+    in it, called `name`, and with the identities they have there wherever a file names one."""
+    if target == "unreal":
+        there = {}
+    else:
+        identity = unity_guid if target == "unity" else godot_uid
+        there = {identity(*was, path): identity(*home, f"{folder}/{path.replace(NAME, name)}") for path in files if not path.endswith((".meta", ".import"))}
+    return {f"{folder}/{path.replace(NAME, name)}": content if isinstance(content, Path) else _with_those(content, there)
+            for path, content in with_name(files, name).items()}
+
+
 def _identity_in(text: bytes) -> str | None:
     found = re.search(rb"^guid: *([0-9a-f]{32})|(uid://[a-y0-8]+)", text, re.MULTILINE)
     return (found[1] or found[2]).decode() if found else None
@@ -332,9 +376,30 @@ def _bytes(content: Content) -> bytes:
 
 
 def digest(content: Content) -> str:
-    """SHA-256 of a file. Line ends do not count in text: version control may change them."""
+    """SHA-256 of a file. Line ends do not count in text: version control may change them. Nor does how a material of Unity is
+    written: the editor saves one again when somebody has only looked at it."""
     data = _bytes(content)
-    return hashlib.sha256(data if b"\0" in data else data.replace(b"\r\n", b"\n")).hexdigest()
+    if b"\0" not in data:
+        data = data.replace(b"\r\n", b"\n")
+        data = _as_values(data) if data.startswith(UNITY_MATERIAL) else data
+    return hashlib.sha256(data).hexdigest()
+
+
+UNITY_MATERIAL = b"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 "
+
+
+def _as_values(material: bytes) -> bytes:
+    """The values of a material, however Unity writes them: numbers of 32 bits, text without its marks, nothing about where the file
+    comes from, and without the copy of the base colour that URP makes."""
+    text = re.sub(rb"^ *(?:m_(?:Name|EditorClassIdentifier|CorrespondingSourceObject|PrefabInstance|PrefabAsset):.*)\n", b"", material, flags=re.MULTILINE)
+    if b"\n    - _BaseColor: " in text:
+        text = re.sub(rb"\n    - _Color: .*", b"", text)
+
+    def number(found) -> bytes:
+        value = ctypes.c_float(float(found[0])).value
+        return (b"%d" % value) if value.is_integer() else repr(value).encode()
+
+    return re.sub(rb"(?<=: )-?\d+(?:\.\d+(?:e[-+]\d+)?|e[-+]\d+)(?=[,}\n])", number, text.replace(b'"', b""))
 
 
 @dataclass
@@ -345,6 +410,8 @@ class _Part:
     files: dict[str, Content] = field(default_factory=dict)
     sides: dict[str, bytes] = field(default_factory=dict)  # .meta, .uid and .import files the project does not have yet
     known: dict[str, str] = field(default_factory=dict)  # what we wrote before: path -> digest
+    settings: dict[str, bytes] = field(default_factory=dict)  # import settings that came along and follow every version
+    known_settings: dict[str, str] = field(default_factory=dict)
     record: bytes | None = None  # to write
     write: list[str] = field(default_factory=list)
     remove: list[str] = field(default_factory=list)
@@ -365,13 +432,32 @@ class _Part:
             if now == self.digests.get(path):
                 continue
             (self.changed if now != self.known.get(path) else self.write if path in self.files else self.remove).append(path)
+        for path, text in self.settings.items():
+            there, new, was = self.folder / path, _how(text), self.known_settings.get(path)
+            # With nothing new, or when nobody knows whose they are, they stay.
+            if not there.is_file() or was in (None, new) or (now := _how(there)) == new:
+                continue
+            if now == was:
+                self.sides[path] = text
+            else:
+                self.changed.append(path)
+
+    def said(self) -> dict[str, str]:
+        """The import settings as we know them after this version: path -> digest."""
+        return {path: new for path, text in sorted(self.settings.items())
+                if (new := _how(text)) == self.known_settings.get(path) or path in self.sides or _how(self.folder / path) == new}
 
 
-def _with_identities(target: str, kind: str, ident: str, folder: Path, files: dict[str, Content], name: str = "") -> tuple[dict, dict, dict]:
-    """The files by their real paths and with their identities, the files beside them that the project does not have, and
-    {identity as derived: the one it has there}."""
+def _how(settings: Content) -> str:
+    """SHA-256 of a .meta file without the identity in it."""
+    return digest(re.sub(rb"^guid: .*\r?\n", b"", _bytes(settings), flags=re.MULTILINE))
+
+
+def _with_identities(target: str, kind: str, ident: str, folder: Path, files: dict[str, Content], name: str = "") -> tuple[dict, dict, dict, dict]:
+    """The files by their real paths and with their identities, the files beside them that the project does not have, the import
+    settings that follow every version, and {identity as derived: the one it has there}."""
     sides_given = {path + side for path in files if (side := _side(target, path))} & files.keys()
-    own, sides, there = {}, {}, {}
+    own, sides, settings, there = {}, {}, {}, {}
     for given, content in files.items():
         if given in sides_given:
             continue
@@ -383,6 +469,8 @@ def _with_identities(target: str, kind: str, ident: str, folder: Path, files: di
             text = _bytes(files[given + side]) if given + side in files else _side_text(target, path, identity).encode()
             if identity.encode() not in text:
                 raise ValueError(f"{given + side} does not contain {identity}, the identity of {given}")
+            if target == "unity" and given + side in files:
+                settings[path + side] = text
             if (folder / (path + side)).is_file():
                 found = _identity_in((folder / (path + side)).read_bytes())
             else:
@@ -395,7 +483,7 @@ def _with_identities(target: str, kind: str, ident: str, folder: Path, files: di
                 found = _identity_in((folder / path).read_bytes().partition(b"\n")[0])
         if found and found != identity:
             there[identity] = found
-    return own, sides, there
+    return own, sides, settings, there
 
 
 # ------------------------------------------------------------------------------------------------------------- records
@@ -409,7 +497,7 @@ def _read_record(folder: Path) -> dict:
     """What a folder says about itself. Raises ValueError for something that is not one of our records."""
     record = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     if (not isinstance(record, dict) or any(not isinstance(record.get(key), str) for key in ("kind", "ident"))
-            or not isinstance(record.get("files"), dict) or not all(map(_inside, record["files"]))):
+            or not all(isinstance(rows, dict) and all(map(_inside, rows)) for rows in (record.get("files"), record.get("settings", {})))):
         raise ValueError("not a record of AssetStudio")
     if record["kind"] == SHARED:
         parse_semver(record.get("app"))
@@ -461,7 +549,7 @@ def _version(digests: dict[str, str]) -> str:
 def _shared_part(root: Path, target: str, shared: Shared, records: dict[str, dict], notes: list[str]) -> tuple[_Part, dict[str, str]]:
     where = _where(records, SHARED, shared.folder) or shared.folder
     record, folder = records.get(where), root / where
-    files, sides, there = _with_identities(target, SHARED, shared.folder, folder, shared.files)
+    files, sides, _, there = _with_identities(target, SHARED, shared.folder, folder, shared.files)
     if where != shared.folder:
         there[f"res://{shared.folder}/"] = f"res://{where}/"
     part = _Part(folder, files, sides)
@@ -553,25 +641,25 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
     folder = root / where
 
     notes, parts = [], []
-    own, sides, there = _with_identities(target, kind, ident, folder, with_name(files, name), name)
+    own, sides, settings, there = _with_identities(target, kind, ident, folder, with_name(files, name), name)
     for one in shared:
         part, more = _shared_part(root, target, one, records, notes)
         parts.append(part)
         there |= more
     if there:
-        own, sides = ({path: _with_those(content, there) for path, content in some.items()} for some in (own, sides))
-    mine = _Part(folder, own, sides, before.get("files", {}))
+        own, sides, settings = ({path: _with_those(content, there) for path, content in some.items()} for some in (own, sides, settings))
+    mine = _Part(folder, own, sides, before.get("files", {}), settings, before.get("settings", {}))
     mine.compare()
     parts += [mine, *_unneeded(root, where, before, shared, records, unreadable, notes)]
 
-    assets = {unreal_file(root, a["path"]): a for a in before.get("assets", [])}
+    assets = {unreal_file(root, a["path"], a["class"]): a for a in before.get("assets", [])}
     changed = [part.folder / path for part in parts for path in part.changed]
     changed += [file for file, a in assets.items() if file.is_file() and digest(file) != a["sha256"] and not a.get("filled")]
     if changed:
         raise _not_ours(root, changed)
 
     record = {"schemaVersion": 1, "kind": kind, "ident": ident, "title": title, "name": name, "target": target, **grant.manifest_fields(),
-              "files": mine.digests, "shared": sorted(s.folder for s in shared)}
+              "files": mine.digests, "shared": sorted(s.folder for s in shared), **({"settings": said} if (said := mine.said()) else {})}
     receipt = {**record, "status": "succeeded", "path": str(folder), "projectPath": str(root), "licenceNotice": grant.report_line(), "notes": notes}
     due = any(part.write or part.sides or part.remove or part.record for part in parts)
     if not due and record == {k: v for k, v in before.items() if k != "assets"} and all(f.is_file() for f in assets):
@@ -586,6 +674,7 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
     touched = [part.folder / path for part in parts for path in (
         *part.write, *part.sides, *part.remove, *(path + _side(target, path) for path in part.remove), RECORD)]
     folders = [content, *(part.folder for part in parts)]
+    check_paths([*touched, folder / RECORD])
     try:
         with undo_on_failure(root, root / UNDO, [*touched, *(f for f in content.rglob("*") if f.is_file())], *folders):
             for part in parts:
@@ -599,7 +688,7 @@ def _place(store, root, descriptor, kind, ident, title, target, files, grant, re
                 if part.record:
                     write_file(part.record, part.folder / RECORD)
             if import_with:
-                record["assets"] = receipt["assets"] = _imported(store, editor, descriptor, import_with, receipt, content, assets)
+                record["assets"] = receipt["assets"] = _imported(store, editor, descriptor, import_with, {**receipt, "assets": before.get("assets", [])}, content, assets)
             write_file(_as_json(record), folder / RECORD)
     finally:
         for some in folders:
@@ -659,7 +748,8 @@ def _imported(store: Store, editor, descriptor: Path, import_with: ImportWith, r
             answer.unlink(missing_ok=True)
             detail = tr("脚本没有写出结果")
             try:
-                run_in_unreal(editor, descriptor, script, {"ASSETSTUDIO_JOB": str(given), "ASSETSTUDIO_ANSWER": str(answer)})
+                run_in_unreal(editor, descriptor, script, {"ASSETSTUDIO_JOB": str(given), "ASSETSTUDIO_ANSWER": str(answer)},
+                              reads=[file for file in Path(receipt["path"]).rglob("*") if file.is_file()])
             except Problem as exc:
                 if not answer.is_file():
                     raise
@@ -677,13 +767,13 @@ def _imported(store: Store, editor, descriptor: Path, import_with: ImportWith, r
         raise Problem(502, tr("Unreal 没有完成导入：{detail}", detail=tr("没有生成任何资产")))
     assets = []
     for row in sorted(made, key=lambda row: row["path"]):
-        file = unreal_file(root, row["path"])
+        file = unreal_file(root, row["path"], row["class"])
         if not row["path"].startswith(destination + "/") or not _inside(row["path"][1:]) or not file.is_file():
             raise Problem(502, tr("UE5 资源文件校验失败 {name}", name=row["path"]))
         if file in foreign:
             raise _not_ours(root, [file])
         assets.append({"path": row["path"], "class": row["class"], "sha256": digest(file), **({"filled": True} if row.get("filled") else {})})
-    for file in {*before} - {unreal_file(root, a["path"]) for a in assets}:
+    for file in {*before} - {unreal_file(root, a["path"], a["class"]) for a in assets}:
         file.unlink(missing_ok=True)
     return assets
 

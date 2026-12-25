@@ -37,6 +37,14 @@ const FAR := AABB(Vector3(-4000, -4000, -4000), Vector3(8000, 8000, 8000))
 		_apply_quality()
 ## Direction toward the light that shades smoke, and its strength. Taken from the scene's main light when empty.
 @export var key_light: DirectionalLight3D
+## Goes where this node goes. Its own turn and size stay.
+@export var stays_at: Node3D
+## Seconds since the effect began, below 0 nothing is seen. For an AnimationPlayer that plays it in step with other things:
+## while a track moves this, `play()` and what goes on from it are not used.
+@export var moment := -1.0:
+	set(value):
+		moment = value
+		_led = true
 
 ## Why the effect cannot be shown, empty when it can.
 var problem := ""
@@ -55,6 +63,9 @@ var _flight := {}
 # Phases on stage: {index, clock (frames since it began), left (frames since it was left, -1 while running)}
 var _stage: Array[Dictionary] = []
 var _playing := false
+# `moment` says what is seen, and the one that is seen now.
+var _led := false
+var _led_to := -1.0
 var _fading := -1.0
 var _fade_from := 0.15
 var _clock := 0.0
@@ -74,6 +85,7 @@ func _ready() -> void:
 
 # ------------------------------------------------------------------------------------------------ what a game calls
 func play() -> void:
+	_led = false
 	_stage.clear()
 	_past.clear()
 	_fading = -1.0
@@ -295,6 +307,9 @@ func _fly(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if _led:
+		_lead()
+		return
 	if not _playing:
 		return
 	_follow()
@@ -338,7 +353,21 @@ func _passed(before: float, now: float, frame: float, phase: Dictionary) -> bool
 	return floorf((before - frame) / span) < floorf((now - frame) / span) or (before == 0.0 and frame == 0.0)
 
 
+# Shows the moment that is asked for, where the effect is now.
+func _lead() -> void:
+	_follow()
+	if _header.is_empty() or (_stage.is_empty() and moment == _led_to):
+		return
+	_led_to = moment
+	if moment < 0.0:
+		stop()
+	else:
+		seek(moment * float(_header.fps))
+
+
 func _follow() -> void:
+	if is_instance_valid(stays_at) and stays_at.is_inside_tree():
+		global_position = stays_at.global_position
 	if not _hand.is_empty() and _is_there(_hand):
 		global_transform = _where(_hand).orthonormalized()
 

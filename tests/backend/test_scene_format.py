@@ -13,14 +13,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from scene_fixtures import CORNERS, actor, box, effect, scene, shot, walker
+from scene_fixtures import CORNERS, PLAIN, actor, box, effect, scene, shot, walker
 
-from core_daemon import scene_compose, scene_director, scenes
+from core_daemon import scene_compose, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_design import bounds, camera, schema
 from core_daemon.sound_design import library as sounds
-from core_daemon.store import Problem, Store
+from core_daemon.store import Store
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "scene-format"
@@ -142,33 +142,30 @@ def test_everything_survives_every_way_through_the_program(library, everything):
     assert {k: composed[k] for k in given} == wanted
 
 
-def test_the_bundle_carries_size_place_and_camera_of_the_scene(library, everything):
+def test_a_package_goes_out_over_http_with_the_camera_of_the_scene(library, everything):
     store, _ = library
-    ask, request = app(store), {"scene": everything, "target": "godot"}
+    ask, request = app(store), {"scene": everything, "target": "godot", "format": "package"}
     # What stays behind is not left out behind the user's back.
-    refused = ask("post", "/production/scene/export-bundle", json=request)
-    assert refused.status_code == 422 and refused.json()["code"] == "SCENE_INCOMPLETE" and refused.json()["leaveOut"] == ["sounds", "interfaces"]
-    assert [row["startFrame"] for row in refused.json()["sounds"]] == [everything["audioCues"][0]["startFrame"]] and refused.json()["interfaces"][0]["id"] == "u"
-    done = ask("post", "/production/scene/export-bundle", json={**request, "leaveOut": refused.json()["leaveOut"]}).json()
-    manifest = json.loads(Path(done["manifestPath"]).read_text("utf8"))
-    track = camera.bake(store, everything)
-    assert {k: manifest[k] for k in ("fps", "frames", "camera")} == {"fps": 24, "frames": 120, "camera": {k: v for k, v in track.items() if k != "findings"}}
-    assert manifest["shotFindings"] == track["findings"] == done["shotFindings"]
-    for key in ("pivot", "x", "y", "z", "rotation", "scale", "startFrame", "speed", "loop", "visible"):
-        assert manifest["actors"][0][key] == everything["actors"][0][key]
-    assert any("1 个界面" in warning for warning in done["warnings"])
+    refused = ask("post", "/production/scene/export", json=request)
+    assert refused.status_code == 422 and refused.json()["code"] == "SCENE_INCOMPLETE" and refused.json()["leaveOut"] == ["sounds"]
+    assert [row["startFrame"] for row in refused.json()["sounds"]] == [everything["audioCues"][0]["startFrame"]]
+    # An interface that was deleted is named, whatever the person agreed to.
+    gone = ask("post", "/production/scene/export", json={**request, "leaveOut": ["sounds"]})
+    assert gone.status_code == 404
+    everything.update(ui=[], set=copy.deepcopy(PLAIN))  # its pictures are not in the library either
+    done = ask("post", "/production/scene/export", json={**request, "leaveOut": ["sounds"]}).json()
+    said, track = json.loads(Path(done["manifestPath"]).read_text("utf8")), camera.bake(store, everything)
+    assert (said["fps"], said["frames"], said["width"], said["height"]) == (24, 120, track["width"], track["height"])
+    assert all(said["camera"][key] == track[key] for key in ("position", "rotation", "fov", "focus")) and done["shotFindings"] == track["findings"]
+    assert Path(done["open"]).is_dir() and not Path(done["path"], "project.godot").exists()
     by_id = scenes.save_scene(store, name="Stored", scene=everything)["id"]
-    with pytest.raises(Problem) as refused:  # the same holds for a saved one
-        scene_director.export_scene_bundle(store, {"sceneId": by_id, "target": "blender"})
-    assert refused.value.extra["leaveOut"] == ["effects", "sounds", "interfaces"]
-    stored = json.loads(Path(scene_director.export_scene_bundle(store, {
-        "sceneId": by_id, "target": "blender", "leaveOut": refused.value.extra["leaveOut"]})["manifestPath"]).read_text("utf8"))
-    assert stored["sceneName"] == "Stored" and stored["camera"] == manifest["camera"]
-    for wrong, code in (({"target": "godot"}, "SCENE_NOT_GIVEN"), ({"target": "godot", "scene": everything, "sceneId": by_id}, "SCENE_NOT_GIVEN"),
-                        ({"target": "godot", "scene": {**everything, "camera": {}}}, "INVALID_SCENE")):
-        with pytest.raises(Problem) as refused:
-            scene_director.export_scene_bundle(store, wrong)
-        assert refused.value.code == code
+    stored = ask("post", "/production/scene/export", json={"sceneId": by_id, "target": "godot", "format": "project", "leaveOut": ["sounds"]}).json()
+    again = json.loads(Path(stored["manifestPath"]).read_text("utf8"))
+    assert (again["id"], again["name"], again["camera"]) == (by_id, "Stored", said["camera"]) and Path(stored["open"]).is_file()
+    for wrong, status, code in (({}, 422, "SCENE_NOT_GIVEN"), ({"scene": {**everything, "camera": {}}}, 422, "INVALID_SCENE"), ({"scene": everything, "format": "zip"}, 422, "SCENE_FORMAT"),
+                                ({"scene": everything, "target": "blender", "format": "package"}, 422, "SCENE_FORMAT"), ({"scene": everything, "target": "quake"}, 400, None)):
+        answer = ask("post", "/production/scene/export", json={"target": "godot", "format": "project", "leaveOut": ["sounds"], **wrong})
+        assert (answer.status_code, answer.json().get("code")) == (status, code), answer.text
 
 
 def _set(path, value):

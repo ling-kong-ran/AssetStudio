@@ -161,6 +161,37 @@ def test_a_side_gets_the_light_of_all_that_it_faces(store, crate, page_browser):
         assert seen == pytest.approx(np.array(same), abs=8), side
 
 
+def test_engines_get_the_light_that_the_middle_of_the_set_sees(store, page_browser, light_around):
+    grey = {"color": "#808080", "rough": 1, "metal": 0}
+    solid = {"shape": "box", "size": [1, 1, 1], "edge": 0, "uneven": 0, "material": {**grey, "glow": {"color": "#ff0000", "strength": 5000}}, "seed": 1}
+    made = {**scene()["set"], "sky": {"type": "colors", **dict.fromkeys(("top", "horizon", "ground"), "#ffffff"), "strength": 100}, "ground": {"material": grey, "size": 40},
+            "lights": [], "finish": {"exposure": 6}, "solids": [{"solid": solid, "places": [{"at": [4, 1, 0]}]}]}
+    seen, light = light_around(sets.build(store, made), 64), 1 / (1.2 * 2 ** 6)
+    assert seen.shape == (64, 128, 3) and seen[3].mean(0) == pytest.approx([100 * light] * 3, rel=.05)
+    assert abs((seen[28:36, :, 0] - seen[28:36, :, 1]).sum(0).argmax() - 64) < 6  # straight along x, as in the picture of the sky
+    assert .1 < seen[-3, :, 1].mean() / (100 * light) < .35  # the ground sends back what falls on it
+
+
+def test_a_lamp_over_a_corner_of_the_ground_shines_like_one_beside_it(store, page_browser):
+    """A renderer without a graphics card cuts a triangle wrongly that has a corner exactly beside the camera, here a look of the lamp."""
+    pose = {"position": [0, 6, 5], "target": [0, 0, 0]}
+    lamp = lambda **more: {"id": "key", "type": "point", "kelvin": 5000, "strength": 400, "at": [0, .5, 0], "size": .02, "shadow": True, **more}
+    set_ = lambda light: {**schema.blank()["set"], "lights": [light]}
+    changed = lambda a, b: (np.abs(a - b).max(2) > 6).mean()
+    over, beside = (drawn(store, scene([], [shot(pose=pose)], set=set_(lamp(at=at))), width=320)[1][0] for at in ([0, .5, 0], [.02, .5, .015]))
+    assert changed(over, beside) < .01
+
+    common = {"phase": "on", "marker": None, "start": 0, "length": 30}
+    look_ = {"blend": "lit", "color": [[0, "#808080"], [1, "#808080"]], "colorBy": "life", "glow": 0, "opacity": 1, "mask": {"type": "full"}, "roughness": 1, "metallic": 0}
+    body = {**common, "id": "body", "name": "body", "kind": "mesh", "position": [0, .5, 0], "scale": .4, "look": look_, "shape": {"type": "chunk", "detail": 1, "rough": 0, "stretch": [1, 1, 1], "taper": 0}}
+    light = {**common, "id": "lamp", "name": "lamp", "kind": "light", "position": [0, .5, 0], "color": [[0, "#ffffff"], [1, "#ffffff"]], "intensity": 12, "range": 14, "flicker": 0, "flickerRate": 0, "shadows": True}
+    phase = {"id": "on", "frames": 30, "loop": False, "repeats": 1, "fade": 0, "travel": [0, 0, 0]}
+    made = scene([], [shot(pose=pose)], [effect("glow", rotation=40)], frames=30, set=set_(lamp(type="area", at=[3, 5, 3], to=[0, 0, 0], size=1, strength=200, shadow=False)))
+    design = lambda *layers: compile_design({"version": 2, "design": {"radius": 2, "color": "#ffffff", "seed": 1, "phases": [phase], "markers": {}}, "layers": [*layers]}).pack()
+    without, inside, free = (drawn(store, made, (10,), {"glow": design(*layers)}, width=320)[1][0] for layers in ([body], [body, light], [light]))
+    assert changed(free, without) > .5 and changed(inside, without) < .01
+
+
 def test_gas_is_dark_where_the_set_keeps_the_sun_away(store, page_browser):
     """A roof ends above the middle of a cloud."""
     white = [[0, "#ffffff"], [1, "#ffffff"]]

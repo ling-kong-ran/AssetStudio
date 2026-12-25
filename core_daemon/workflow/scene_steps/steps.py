@@ -1,7 +1,7 @@
 """Nodes, reviews, pure judges, apply handlers, and routers for the Scene Director workflow.
 
 Wraps the existing scene pipeline (`scene_compose.compose_scene`, `scenes.save_scene` / `get_scene`,
-`scene_director.ai_edit_scene_frame`, `scene_director.export_scene_bundle`) plus existing checks and
+`scene_director.ai_edit_scene_frame`, `scene_design.engines.export`) plus existing checks and
 keyframes drawn by the workshop's own player (`vfx.stage`).
 """
 
@@ -18,7 +18,8 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from ... import scene_compose, scene_director, scenes
 from ...i18n import tr
-from ...scene_design import bounds, camera, look, schema
+from ...scene_design import bounds, camera, engines, look, schema
+from ...scene_design.engines import manifest
 from ...sound_design import deal, library
 from ...store import Problem, inspect_glb_bytes_meta
 from ...vfx import api as vfx_api, item as vfx_item
@@ -28,7 +29,6 @@ from ..types import InterruptItem, InterruptRequest, ResumeDecision, State
 
 logger = logging.getLogger(__name__)
 
-VALID_TARGETS: tuple[str, ...] = ("unity", "godot", "unreal", "blender")
 DEFAULT_MAX_REWORK = 2
 MAX_AUTO_SAMPLE_FRAMES = 6
 
@@ -323,7 +323,7 @@ def _run_existing_checks(
     warnings += deal.missing_text(deal.missing(scene))
     cast = bounds.Cast(store, scene)
 
-    # Actor GLB checks (matching `scene_director._assemble`) + static mesh preloading for rendering.
+    # Actor GLB checks (matching `engines.manifest`) + static mesh preloading for rendering.
     valid_actor_ids: set[str] = set()
     for actor in actors:
         aid = str(actor.get("assetId") or "").strip()
@@ -361,8 +361,7 @@ def _run_existing_checks(
         valid_actor_ids.add(actor["id"])
         drawn_actors.append((actor, raw_bytes))
 
-    # Audio WAV checks (matching `scene_director._assemble`): every sound once, however often it plays.
-    valid_audio_count = 0
+    # Audio WAV checks: every sound once, however often it plays.
     for cid, clip in {clip["audioId"]: clip for clip in reversed(audio_clips)}.items():
         start_f = clip["startFrame"]
         try:
@@ -371,13 +370,11 @@ def _run_existing_checks(
                 header = handle.read(12)
             if header[:4] != b"RIFF" or header[8:12] != b"WAVE" or wav.stat().st_size <= 44:
                 raise Problem(422, tr("音频「{id}」不是可用的 WAV 文件。", id=clip["id"]))
-            valid_audio_count += 1
         except Problem as exc:
             if exc.status >= 500:
                 raise
             add_issue("AUDIO_INVALID", str(exc), frame=start_f, target_id=clip["id"], kind="audio")
 
-    drawable_vfx_count = 0
     for item in items:
         start_f = int(item.get("startFrame") or 0)
         try:
@@ -387,22 +384,21 @@ def _run_existing_checks(
                     raise Problem(422, tr("「{name}」绑定的角色不存在。", name=item["name"]))
                 cast.bone(held["actorId"], held["boneName"], [start_f])
             effect = vfx_item.source(scenes.bake_item(item), item["id"])
-            loose = scene_director.check_point_bindings(item, effect["graph"], valid_actor_ids)
+            loose = manifest.check_point_bindings(item, effect["graph"], valid_actor_ids)
         except Problem as exc:
             if exc.status >= 500:
                 raise
             add_issue("VFX_CHECK_FAILED", str(exc), frame=start_f, target_id=item["id"], kind="vfx")
             continue
-        drawable_vfx_count += 1
         if loose:
-            warnings.append(scene_director.loose_points(effect["name"], loose))
+            warnings.append(manifest.loose_points(effect["name"], loose))
         compiled = compile_design(effect["graph"], color=effect["color"])
         warnings.extend(f"{effect['name']}：{note}" for note in compiled.header["notes"])
         if item.get("visible", True) and float(item.get("intensity", 1.0)) > 0:
             drawn_effects.append((item, compiled.pack()))
 
-    if not valid_actor_ids and drawable_vfx_count == 0 and valid_audio_count == 0:
-        add_issue("SCENE_EMPTY", tr("场景没有可导出的模型、特效或音频。请先添加素材。"), kind="scene")
+    if schema.bare({**scene, "items": items}):
+        add_issue("SCENE_EMPTY", tr("场景里什么都没有，请至少给出一个模型、特效、音频、界面或布景。"), kind="scene")
 
     return issues, warnings, drawn_actors, drawn_effects
 
@@ -413,7 +409,7 @@ def sample(state: State) -> dict[str, Any]:
     ctx.check_cancelled()
     scene = _opened(state)
     opened: list[str] = []
-    if "effects" in scene_director.without(scene, state["target"]):
+    if "effects" in engines.without(ctx.store, scene, state["target"]):
         items: list[dict[str, Any]] = []  # the pictures show what the package will hold
     else:
         # Nobody can put this right by changing the scene, so it is no finding of the check: the step stops, and running
@@ -882,15 +878,15 @@ def edit_frames(state: State) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Node 4: export — export engine scene bundle via `scene_director.export_scene_bundle`
+# Node 4: export — the scene for an engine, `scene_design.engines.export`
 # ---------------------------------------------------------------------------
 
 def export(state: State) -> dict[str, Any]:
-    """Export the finalized scene into an engine bundle using `scene_director.export_scene_bundle`."""
+    """Export the finalized scene for its engine."""
     ctx: Any = gates.context()
     ctx.check_cancelled()
     out_dir = ctx.new_dir()
-    target = str(state.get("target") or "unity").strip().lower()
+    target = state["target"]
     scene_id = state.get("sceneId")
     scene_name = state.get("name")
 
@@ -902,7 +898,7 @@ def export(state: State) -> dict[str, Any]:
         scene_data = copy.deepcopy(state.get("scene") or {})
 
     leave_out = list(state.get("leaveOut") or [])
-    missing = scene_director.without(scene_data, target)
+    missing = engines.without(ctx.store, scene_data, target)
     asked = f"export-without:{gates.task_id()}"
     if ctx.marked(asked) or not set(missing) <= set(leave_out):
         # The start asked about the scene as it was. An edit of a frame can have marked a sound that is still missing.
@@ -910,7 +906,7 @@ def export(state: State) -> dict[str, Any]:
         try:
             gates.ask_person({
                 "kind": "form_confirm", "title": tr("有些内容放不进场景包"), "personOnly": True, "items": [], "assetId": None,
-                "summary": " ".join(scene_director.without_text(missing, target)),
+                "summary": " ".join(engines.without_text(missing, target)),
                 "options": [{"action": "approve", "label": tr("不带这些，照样导出"), "style": "primary"},
                             {"action": "abort", "label": tr("停止"), "style": "danger"}],
             })
@@ -918,20 +914,19 @@ def export(state: State) -> dict[str, Any]:
             ctx.records.once_clear(ctx.run_id, asked)  # taken up again, the step looks anew at what is missing
             raise
         leave_out = list(missing)
-    payload: dict[str, Any] = {"scene": scene_data, "name": scene_name, "target": target, "leaveOut": leave_out}
-
-    bundle = scene_director.export_scene_bundle(ctx.store, payload)
-    ctx.tool("scene_director.export_scene_bundle", f"target={target} dir={bundle['bundleDir']}", ok=True)
+    scene, ident, title = engines.given(ctx.store, scene=scene_data, scene_id=scene_id, name=scene_name)
+    bundle = engines.export(ctx.store, scene, target, "project", title=title, ident=ident, allowed=leave_out)
+    ctx.tool("scene_design.engines.export", f"target={target} path={bundle['path']}", ok=True)
 
     summary_path = out_dir / "export_summary.json"
     summary_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
 
     passed = False if state.get("passed") is False else True
-    ctx.log(f"export: target={target} bundleDir={bundle['bundleDir']} passed={passed}")
+    ctx.log(f"export: target={target} path={bundle['path']} passed={passed}")
     return {
         "bundle": {**bundle, "summaryPath": str(summary_path)},
         "passed": passed,
-        "history": [{"node": "export", "target": target, "bundleDir": bundle["bundleDir"], "passed": passed}],
+        "history": [{"node": "export", "target": target, "path": bundle["path"], "passed": passed}],
     }
 
 
@@ -943,7 +938,7 @@ def review_export(state: State) -> InterruptRequest:
         "title": tr("确认导出场景包"),
         "summary": tr(
             "已导出 {target} 场景包（{models} 模型 / {vfx} 特效 / {audio} 音频）。",
-            target=str(bundle.get("target") or state.get("target") or "unity"),
+            target=bundle.get("target") or state["target"],
             models=counts.get("models", 0),
             vfx=counts.get("vfx", 0),
             audio=counts.get("audio", 0),

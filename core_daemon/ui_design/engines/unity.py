@@ -15,7 +15,7 @@ from typing import Any
 
 from PIL import Image
 
-from ...engine_place import SHARED, Shared, bridge_scripts, unity_guid
+from ...engine_place import SHARED, Shared, bridge_scripts, unity_guid, unity_text
 from ...editor_versions import series_of
 from ...i18n import tr
 from ...store import Problem
@@ -113,7 +113,7 @@ class _Package:
             self._prefab(stem, screen, nodes)
             screens.append({"id": screen.id, "name": screen.name, "path": f"{stem}.prefab", "nodes": nodes})
         if any(map(_is_sheer, abilities.spots(self.design))):
-            self._note(tr("工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}",
+            self._note(tr("工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅。工程里只有界面时，可以在 {place} 把它改成 {gamma}；有三维画面时不要改，那会让所有灯光和材质都变样",
                           place="`Project Settings › Player › Color Space`", gamma="`Gamma`"))
         names = {part.id: part.name for part in self.design.components}
         self.design.notes += [tr("这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}", component=names[name], nodes=", ".join(ids)) for name, ids in apart.items()]
@@ -201,11 +201,16 @@ class _Package:
         for (here, way), target in list(aims.items()):
             if way == "next":
                 aims.setdefault((target, "previous"), here)
-        links = "".join(f"\n  - from: {_said(nodes[here])}\n    way: {WAYS[way]}\n    to: {_said(nodes[target])}" for (here, way), target in aims.items())
+        links = "".join(f"\n  - from: {unity_text(nodes[here])}\n    way: {WAYS[way]}\n    to: {unity_text(nodes[target])}" for (here, way), target in aims.items())
         sizes = "".join(f"\n  - {{x: {round(width)}, y: {round(height)}}}" for width, height in screen.sizes)
         texts = f"{{fileID: 4900000, guid: {self._guid(TEXTS)}, type: 3}}" if self.design.texts else "{fileID: 0}"
-        self._file(f"{stem}.prefab", _PREFAB.format(name=_said(stem), panel=self._guid(PANEL), uxml=self._guid(f"{stem}.uxml"), script=self._shared("StudioScreen.cs"), sizes=sizes, texts=texts,
-                                                    focus=_said(nodes[screen.focus]) if screen.focus else "", links=links or " []"))
+        self._file(f"{stem}.prefab", _PREFAB.format(name=unity_text(stem), panel=self._guid(PANEL), uxml=self._guid(f"{stem}.uxml"), script=self._shared("StudioScreen.cs"), sizes=sizes, texts=texts,
+                                                    focus=unity_text(nodes[screen.focus]) if screen.focus else "", links=links or " []"))
+
+
+def panel_at(panel: bytes, name: str, above: int) -> bytes:
+    """The Panel.asset of a package under another name, for screens that lie over those of every panel with a lower `above`."""
+    return panel.replace(b"\n  m_Name: Panel\n", f"\n  m_Name: {name}\n".encode()).replace(b"\n  m_SortingOrder: 0\n", f"\n  m_SortingOrder: {above}\n".encode())
 
 
 def _reference(place: str, guid: str) -> str:
@@ -226,10 +231,6 @@ def _is_sheer(spot: abilities.Spot) -> bool:
 
     painted = ("fill", "stroke", "shadow", "color", "ink", "tint", "outline", "placeholderColor", "track", "bar", "thumb", "paths")
     return any(0 < value < 1 for value in spot.every("opacity")) or any(sheer(value) for field in painted for value in spot.every(field))
-
-
-def _said(text: str) -> str:
-    return json.dumps(text)
 
 
 def _word(name: str) -> str:
@@ -351,6 +352,7 @@ MonoBehaviour:
   m_FallbackDpi: 96
   m_ReferenceResolution: {{x: {width}, y: {height}}}
   m_ScreenMatchMode: 2
+  m_SortingOrder: 0
   m_ClearDepthStencil: 1
   m_AtlasBlitShader: {{fileID: 9101, guid: 0000000000000000f000000000000000, type: 0}}
   m_DefaultShader: {{fileID: 9100, guid: 0000000000000000f000000000000000, type: 0}}

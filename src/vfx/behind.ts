@@ -1,5 +1,12 @@
 import * as THREE from "three";
 
+/**
+ * Metres from a lamp to the place its shadows are looked for from, along the axes of the scene. Drawn without a graphics card, a
+ * triangle with a corner exactly beside the camera, or up to 5 mm in front of or behind that plane, gets the depth of one of its corners
+ * everywhere: with lamps and grounds at round places that is light where there is none.
+ */
+export const ASIDE = new THREE.Vector3(0.011, 0.007, 0.013);
+
 /** Layers that bend the picture behind them are drawn before all other layers, from what was there before the effects. */
 export const BEND_ORDER = 9.5;
 

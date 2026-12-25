@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from core_daemon import engine_place, engine_projects, run_program, ui_vector
 from core_daemon.presets import paid_export
 from core_daemon.api import create_app
-from core_daemon.engine_place import KINDS, NAME, RECORD, ROOT, Shared, godot_uid, unity_guid
+from core_daemon.engine_place import KINDS, NAME, RECORD, ROOT, Shared, digest, godot_uid, unity_guid
 from core_daemon.store import Problem, Store
 from limits_fixture import changed
 from ui_documents import ALL
@@ -153,6 +153,56 @@ def test_what_people_changed_is_named_and_stays(game):
             f.unlink()
     (folder / "old/notes.txt").write_bytes(b"one\r\n")
     assert game.send()["updated"] is True and game.identities(folder) == known
+
+
+@pytest.mark.parametrize("name, one, two", [("body.fbx", "m0: stone", "m0: stone\n  m1: moss"), ("sky.png", "sRGB: 1", "sRGB: 0")])
+def test_import_settings_of_unity_follow_every_version(tmp_path, monkeypatch, name, one, two):
+    game = Game(tmp_path, monkeypatch, "unity")
+    guid = unity_guid("sfx", "a1", name)
+
+    def files(settings, content=b"\0"):
+        return {name: content, name + ".meta": f"fileFormatVersion: 2\nguid: {guid}\nImporter:\n  {settings}\n".encode()}
+
+    meta = Path(game.send(files(one))["path"]) / (name + ".meta")
+    # The project gave it another identity, which stays while the settings go on.
+    mine = meta.read_text(encoding="utf-8").replace(guid, "ab" * 16)
+    meta.write_text(mine.replace("\n", "\r\n"), encoding="utf-8", newline="")
+    assert game.send(files(two))["updated"] and meta.read_text(encoding="utf-8") == mine.replace(one, two) and game.send(files(two))["reused"]
+    # What people set themselves stays as long as we have nothing new, and then it is named.
+    changed = meta.read_text(encoding="utf-8") + "  mine: 1\n"
+    meta.write_text(changed, encoding="utf-8")
+    assert game.send(files(two, b"\0more"))["updated"] and meta.read_text(encoding="utf-8") == changed
+    error = game.refused(409, files(one))
+    assert error.code == "FILES_CHANGED" and [Path(file).name for file in error.extra["files"]] == [meta.name]
+
+
+def test_a_material_that_unity_only_saved_again_is_the_same(tmp_path):
+    head = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n"
+    ours = """  m_Name: "Stone"
+  m_Shader: {fileID: 46, guid: 00000000000000000000000000000012, type: 0}
+  m_SavedProperties:
+    m_Floats:
+    - _Smoothness: 0.30000000000000004
+    m_Colors:
+    - _BaseColor: {r: 0.48452917, g: 1.0, b: 0, a: 1}
+"""
+    unity = """  m_CorrespondingSourceObject: {fileID: 0}
+  m_Name: Stone
+  m_Shader: {fileID: 46, guid: 00000000000000000000000000000012, type: 0}
+  m_SavedProperties:
+    m_Floats:
+    - _Smoothness: 0.3
+    m_Colors:
+    - _BaseColor: {r: 0.48452917, g: 1, b: 0, a: 1}
+    - _Color: {r: 0.48452914, g: 1, b: 0, a: 1}
+"""
+    file = tmp_path / "stone.mat"
+    file.write_bytes((head + unity).replace("\n", "\r\n").encode())
+    assert digest((head + ours).encode()) == digest(file)
+    for before, after in (("0.3\n", "0.31\n"), ("g: 1,", "g: 0.99,"), ("46,", "45,"), ("012,", "013,"), ("    m_Floats:\n", "    m_Floats:\n    - _Metallic: 0\n")):
+        assert unity.count(before) >= 1 and digest((head + unity.replace(before, after, 1)).encode()) != digest(file), before
+    # Of any other file every letter counts.
+    assert digest(ours.encode()) != digest(ours.replace("1.0", "1").encode())
 
 
 def test_files_that_were_there_before_are_not_ours(game):

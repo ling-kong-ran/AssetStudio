@@ -9,6 +9,7 @@ import math
 import shutil
 import tempfile
 import threading
+import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ import numpy as np
 from .. import shared_files
 from ..i18n import tr
 from ..store import Problem, Store
+from ..vfx import stage
 from ..workflow import procs
 from . import backdrop, below, clouds, grain, schema, skins, sky, spread, terrain
 from .color import LUMINANCE, of_luminance_one, temperature, written
@@ -27,8 +29,9 @@ from .cover import Cover
 from .glb import Glb
 from .relief import ENDS, Relief
 
-BUILDER = 31  # goes up when the same set gives other files
+BUILDER = 31  # goes up when the same set gives other files, or `surround` in src/scene/picture/picture.ts another light
 KEPT = 40  # sets that stay on disk
+AROUND, AROUND_HEIGHT = "around.hdr", 256
 FILES = {"set.glb": "model/gltf-binary", "sky.hdr": "image/vnd.radiance", "built.json": "application/json"}
 FAR = 1000.0  # metres to the sun in the list of lights
 # What a person is told about a set. Its file holds the name and the values, so that it reads the same in every language.
@@ -56,6 +59,19 @@ class Built:
 
     def file(self, name: str) -> Path:
         return self.folder / name
+
+
+def around(built: Built) -> Path:
+    """`around.hdr`, laid out like sky.hdr: the light from all around in the middle of a set, which is the sky and what the ground and
+    the walls send back of it and of the lamps, times the exposure. The picture of the app lights everything with it, and an engine
+    has nothing that finds the same. Made when it is asked for the first time."""
+    file = built.file(AROUND)
+    if not file.is_file():
+        seen = radiance(stage.around(built, AROUND_HEIGHT))
+        fresh = file.with_name(f".{uuid.uuid4().hex}")
+        fresh.write_bytes(seen)
+        fresh.replace(file)
+    return file
 
 
 def folder(store: Store) -> Path:
@@ -235,6 +251,11 @@ def radiance(picture: np.ndarray) -> bytes:
     if not done:
         raise Problem(500, tr("天空图片没有写成"), code="SCENE_SET")
     return raw.tobytes()
+
+
+def pixels(file: Path) -> np.ndarray:
+    """What `radiance` wrote."""
+    return cv2.imdecode(np.frombuffer(file.read_bytes(), "u1"), cv2.IMREAD_UNCHANGED)[..., ::-1]
 
 
 def _light(row: dict[str, Any]) -> dict[str, Any]:

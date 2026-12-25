@@ -46,3 +46,24 @@ def test_a_body_on_any_side_of_a_lamp_throws_one_shadow_behind_itself(page_brows
     # On the ground beside where the body itself is seen.
     under = [ground(1.05 * x + side * z, 1.05 * z + side * x) / open_ground(1.1) for x, z in sides for side in (0.33, -0.33)]
     assert max(behind) < 0.7 and min(under) > 0.85, (behind, under)
+
+
+def test_a_body_around_a_lamp_keeps_its_light_in_however_large_the_effect_stands_there(page_browser):
+    common = dict(phase="on", marker=None, start=0, length=30)
+    look = dict(blend="lit", color=[[0, "#808080"], [1, "#808080"]], colorBy="life", glow=0, opacity=1, mask=dict(type="full"), roughness=1, metallic=0)
+    lamp = dict(common, id="lamp", name="lamp", kind="light", position=[0, 1, 0], color=[[0, "#ffffff"], [1, "#ffffff"]], intensity=12, range=14,
+                flicker=0, flickerRate=0, shadows=True)
+    body = dict(common, id="body", name="body", kind="mesh", position=[0, 1, 0], scale=0.2, look=look, shape=dict(type="chunk", detail=1, rough=0, stretch=[1, 1, 1], taper=0))
+    phase = dict(id="on", frames=30, loop=False, repeats=1, fade=0, travel=[0, 0, 0])
+
+    def ground(layers, scale, intensity=1.0):
+        """How bright the ground beside the lamp is, where the light of the smaller one is as strong."""
+        design = dict(version=2, design=dict(radius=2, color="#ffffff", seed=1, phases=[phase], markers={}), layers=layers)
+        with stage.stage(effects=[stage.Effect(compile_design(design).pack(), {"scale": scale, "intensity": intensity * scale ** 2})], eye=tuple(EYE), target=(0, 0, 0)) as shot:
+            seen = np.asarray(Image.open(io.BytesIO(shot(10, *SIZE))).convert("L"), float)
+        column, row = pixel((1.5 * scale, 0))
+        return seen[row - 1 : row + 2, column - 1 : column + 2].mean()
+
+    for scale in (1, 0.2):
+        dark, free, kept = ground([lamp], scale, 0), ground([lamp], scale), ground([body, lamp], scale)
+        assert free - dark > 20 and kept - dark < 0.15 * (free - dark), (scale, dark, free, kept)

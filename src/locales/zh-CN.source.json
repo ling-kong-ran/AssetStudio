@@ -164,7 +164,7 @@
   "3D 角色": {
     "text": "3D 角色",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "3–32 个字符：字母、数字、_ . -": {
@@ -622,12 +622,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "Blender 装配脚本已生成。": {
-    "text": "Blender 装配脚本已生成。",
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
   "Cookie 已持久化（重启保留 · {count} 项）": {
     "text": "Cookie 已持久化（重启保留 · {count} 项）",
     "params": [
@@ -702,18 +696,6 @@
     "text": "Gemini 生图",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "Godot 工程已生成": {
-    "text": "Godot 工程已生成",
-    "files": [
-      "src/director/DirectorInspector.tsx"
-    ]
-  },
-  "Godot 工程已生成，导入项目后按 F5 播放。": {
-    "text": "Godot 工程已生成，导入项目后按 F5 播放。",
-    "files": [
-      "src/director/useDirector.tsx"
     ]
   },
   "Google AI Studio 原生协议": {
@@ -844,7 +826,7 @@
   "SFX 音轨": {
     "text": "SFX 音轨",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "Tailscale 地址 {ip}": {
@@ -927,7 +909,7 @@
   "VFX 特效": {
     "text": "VFX 特效",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/studioDragBridge.ts"
     ]
   },
@@ -1104,15 +1086,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "{engine} 场景包已生成，装配步骤见导出结果。": {
-    "text": "{engine} 场景包已生成，装配步骤见导出结果。",
-    "params": [
-      "engine"
-    ],
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
   "{engine} 工程": {
     "text": "{engine} 工程",
     "params": [
@@ -1120,6 +1093,15 @@
     ],
     "files": [
       "src/model/EngineDelivery.tsx"
+    ]
+  },
+  "{engine} 工程里已经是这个版本": {
+    "text": "{engine} 工程里已经是这个版本",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "{engine} 工程里已经是这个版本：{path}": {
@@ -2743,6 +2725,12 @@
       "src/uivector/UiTexts.tsx"
     ]
   },
+  "一个 .blend 文件，打开就能播放": {
+    "text": "一个 .blend 文件，打开就能播放",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "一句话说明适用情境": {
     "text": "一句话说明适用情境",
     "files": [
@@ -3184,6 +3172,7 @@
     "text": "不再使用这个工程目录",
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -4200,6 +4189,12 @@
       "src/settings/PlansPane.tsx"
     ]
   },
+  "作为新场景加入": {
+    "text": "作为新场景加入",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "作为新模型加入": {
     "text": "作为新模型加入",
     "files": [
@@ -4288,7 +4283,7 @@
   "例如：山谷小径": {
     "text": "例如：山谷小径",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "例如：第 18 帧加一声重剑破风音效，把剑气特效调亮一倍并提前 2 帧...": {
@@ -4359,6 +4354,7 @@
     "text": "保存场景",
     "files": [
       "src/SceneDialog.tsx",
+      "src/director/SceneExport.tsx",
       "src/shell/DocRow.tsx"
     ]
   },
@@ -4870,6 +4866,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "先保存场景，再发送。以后再发送时，才能认出工程里的是同一个场景。": {
+    "text": "先保存场景，再发送。以后再发送时，才能认出工程里的是同一个场景。",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "先占个位置": {
     "text": "先占个位置",
     "files": [
@@ -4909,7 +4911,7 @@
   "先审阅再导出": {
     "text": "先审阅再导出",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "先应用或放弃未保存的姿态修改，再做这一步": {
@@ -4945,7 +4947,7 @@
   "先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出": {
     "text": "先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "先改好标红的地方": {
@@ -5274,6 +5276,12 @@
     "text": "关",
     "files": [
       "src/vfxFields.tsx"
+    ]
+  },
+  "关卡和 Level Sequence": {
+    "text": "关卡和 Level Sequence",
+    "files": [
+      "src/director/model.ts"
     ]
   },
   "关节": {
@@ -5889,7 +5897,7 @@
   "分镜": {
     "text": "分镜",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/director/ShotTrack.tsx"
     ]
   },
@@ -7420,6 +7428,7 @@
     "text": "发送到工程",
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -8001,12 +8010,6 @@
       "src/Inspector.tsx"
     ]
   },
-  "可运行工程 · 场景与音轨": {
-    "text": "可运行工程 · 场景与音轨",
-    "files": [
-      "src/director/model.ts"
-    ]
-  },
   "可选依赖": {
     "text": "可选依赖",
     "files": [
@@ -8333,7 +8336,7 @@
     "text": "名称",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/director/ShotInspector.tsx",
       "src/motion/CharacterSet.tsx",
       "src/scene/setLabels.ts",
@@ -8541,6 +8544,12 @@
     "text": "和导出时一样，没有改动。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "和这里不一样的地方，README 里也有：": {
+    "text": "和这里不一样的地方，README 里也有：",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "响度": {
@@ -9347,7 +9356,7 @@
   "场景包名称": {
     "text": "场景包名称",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "场景只有 {n} 帧": {
@@ -9370,6 +9379,18 @@
     "text": "场景命名",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "场景和 AnimationPlayer 时间轴": {
+    "text": "场景和 AnimationPlayer 时间轴",
+    "files": [
+      "src/director/model.ts"
+    ]
+  },
+  "场景和 Timeline": {
+    "text": "场景和 Timeline",
+    "files": [
+      "src/director/model.ts"
     ]
   },
   "场景地编": {
@@ -9428,6 +9449,12 @@
     "text": "场景库里还没有场景。",
     "files": [
       "src/SceneDialog.tsx"
+    ]
+  },
+  "场景文件和时间线": {
+    "text": "场景文件和时间线",
+    "files": [
+      "src/director/model.ts"
     ]
   },
   "场景文档": {
@@ -9923,7 +9950,7 @@
   "复制路径": {
     "text": "复制路径",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/settings/StoragePane.tsx"
     ]
   },
@@ -10853,6 +10880,7 @@
     "files": [
       "src/VfxComposer.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/model/ModelInspector.tsx",
       "src/motion/MotionStage.tsx",
       "src/uivector/UiStage.tsx"
@@ -10926,16 +10954,17 @@
       "src/MotionExportModal.tsx"
     ]
   },
-  "导出可运行场景或交换包": {
-    "text": "导出可运行场景或交换包",
+  "导出场景": {
+    "text": "导出场景",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "导出失败": {
     "text": "导出失败",
     "files": [
-      "src/UiVectorStudio.tsx"
+      "src/UiVectorStudio.tsx",
+      "src/director/useDirector.tsx"
     ]
   },
   "导出失败：{message}": {
@@ -10967,6 +10996,12 @@
     "text": "导出文件",
     "files": [
       "src/SceneDialog.tsx"
+    ]
+  },
+  "导出方式": {
+    "text": "导出方式",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "导出此画板 PNG": {
@@ -11433,6 +11468,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "工程里已有的场景不会改变。": {
+    "text": "工程里已有的场景不会改变。",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "工程里已有的声音不会改变。": {
     "text": "工程里已有的声音不会改变。",
     "files": [
@@ -11464,6 +11505,7 @@
     ],
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -12084,6 +12126,15 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
+  "已发送到 {engine} 工程": {
+    "text": "已发送到 {engine} 工程",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "已发送到 {engine} 工程：{path}": {
     "text": "已发送到 {engine} 工程：{path}",
     "params": [
@@ -12175,7 +12226,7 @@
   "已复制": {
     "text": "已复制",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/settings/McpPane.tsx",
       "src/settings/shared.tsx",
       "src/uivector/UiDialogs.tsx"
@@ -12379,7 +12430,7 @@
   "已导出": {
     "text": "已导出",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "已导出 [{engine}]：{path}": {
@@ -12808,6 +12859,15 @@
     ],
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "已更新 {engine} 工程里的场景": {
+    "text": "已更新 {engine} 工程里的场景",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "已更新 {engine} 工程里的声音，对它的引用保持不变：{path}": {
@@ -13406,6 +13466,12 @@
       "src/director/SetFields.tsx"
     ]
   },
+  "布景、灯光、角色、特效、声音、界面和镜头都是引擎里独立的物体，名称和这里一样，由一条时间轴播放，可以在引擎里继续改。": {
+    "text": "布景、灯光、角色、特效、声音、界面和镜头都是引擎里独立的物体，名称和这里一样，由一条时间轴播放，可以在引擎里继续改。",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "布景、镜头或界面还没准备好，这张图可能不是场景现在的样子": {
     "text": "布景、镜头或界面还没准备好，这张图可能不是场景现在的样子",
     "files": [
@@ -13978,12 +14044,6 @@
     "text": "引擎里用这个名字触发它",
     "files": [
       "src/motion/CharacterSet.tsx"
-    ]
-  },
-  "引擎里的相机按时间轴上的镜头走，和镜头视图里看到的一样。": {
-    "text": "引擎里的相机按时间轴上的镜头走，和镜头视图里看到的一样。",
-    "files": [
-      "src/director/DirectorInspector.tsx"
     ]
   },
   "张角": {
@@ -16436,6 +16496,7 @@
     "text": "操作失败，请重试。",
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -16962,6 +17023,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "文件夹，解压到已有的工程里": {
+    "text": "文件夹，解压到已有的工程里",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "文件有外部引用，请检查资源是否齐全。": {
     "text": "文件有外部引用，请检查资源是否齐全。",
     "files": [
@@ -17258,6 +17325,12 @@
     "text": "方头",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "方式": {
+    "text": "方式",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "方案与点数": {
@@ -18189,6 +18262,12 @@
     "text": "替换图",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "替换工程里的这个场景，对它的引用都会保留。": {
+    "text": "替换工程里的这个场景，对它的引用都会保留。",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "替换工程里的这个声音，对它的引用都会保留。": {
@@ -19550,15 +19629,17 @@
       "src/settings/DropsPane.tsx"
     ]
   },
-  "模型 {models} · 特效 {vfx} · 音频 {audio}": {
-    "text": "模型 {models} · 特效 {vfx} · 音频 {audio}",
+  "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}": {
+    "text": "模型 {models} · 特效 {vfx} · 音频 {audio} · 界面 {interfaces} · 镜头 {shots}",
     "params": [
       "models",
       "vfx",
-      "audio"
+      "audio",
+      "interfaces",
+      "shots"
     ],
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/SceneExport.tsx"
     ]
   },
   "模型 · {name}": {
@@ -19568,18 +19649,6 @@
     ],
     "files": [
       "src/director/DirectorAssets.tsx"
-    ]
-  },
-  "模型、动作、特效与声音装配脚本": {
-    "text": "模型、动作、特效与声音装配脚本",
-    "files": [
-      "src/director/model.ts"
-    ]
-  },
-  "模型、动作与声音装配脚本": {
-    "text": "模型、动作与声音装配脚本",
-    "files": [
-      "src/director/model.ts"
     ]
   },
   "模型三维视口": {
@@ -20660,6 +20729,7 @@
     "text": "没有选择工程目录",
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/SceneExport.tsx",
       "src/sfx/SfxDialogs.tsx",
       "src/uivector/DeliverDialog.tsx"
     ]
@@ -21142,16 +21212,6 @@
     "text": "清单待核对",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "清单文件（{n} 项）：": {
-    "text": "清单文件（{n} 项）：",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/director/DirectorInspector.tsx"
     ]
   },
   "清晰": {
@@ -21930,6 +21990,12 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "独立工程，打开就能播放": {
+    "text": "独立工程，打开就能播放",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "独立放置（不绑定）": {
     "text": "独立放置（不绑定）",
     "files": [
@@ -22362,7 +22428,7 @@
   "画面": {
     "text": "画面",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/director/ShotInspector.tsx",
       "src/workflow/ItemPictures.tsx"
     ]
@@ -22421,6 +22487,7 @@
   "界面": {
     "text": "界面",
     "files": [
+      "src/director/SceneExport.tsx",
       "src/settings/AppearancePane.tsx",
       "src/settings/SettingsWindow.tsx"
     ]
@@ -22570,7 +22637,7 @@
   "目标引擎": {
     "text": "目标引擎",
     "files": [
-      "src/director/DirectorInspector.tsx",
+      "src/director/SceneExport.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
   },
@@ -22591,6 +22658,12 @@
     "text": "直接切换",
     "files": [
       "src/director/ShotInspector.tsx"
+    ]
+  },
+  "直接发送到工程": {
+    "text": "直接发送到工程",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "直接告诉 AI 要改什么，也可粘贴或拖入文件（{send} 发送，{newline} 换行）…": {
@@ -26922,6 +26995,12 @@
       "src/commandBus.ts"
     ]
   },
+  "这个场景已经在工程里，发送会更新它，对它的引用都会保留。": {
+    "text": "这个场景已经在工程里，发送会更新它，对它的引用都会保留。",
+    "files": [
+      "src/director/SceneExport.tsx"
+    ]
+  },
   "这个声音已经不在音效库里，放不出来，也不能导出。换一个，或把它删掉。": {
     "text": "这个声音已经不在音效库里，放不出来，也不能导出。换一个，或把它删掉。",
     "files": [
@@ -27461,6 +27540,12 @@
     "text": "选块",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "选好工程目录就能把场景直接发送进去，之后再发送会更新它": {
+    "text": "选好工程目录就能把场景直接发送进去，之后再发送会更新它",
+    "files": [
+      "src/director/SceneExport.tsx"
     ]
   },
   "选好工程目录就能把声音直接放进去，之后再发送会更新它": {

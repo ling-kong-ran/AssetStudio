@@ -316,6 +316,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "Blender 5.2 · 打开 {file} 就能看到整个场景，按空格播放：模型、灯光、天空、相机都是独立的物体，贴图和声音已经打包在文件里。": {
+    "text": "Blender 5.2 · 打开 {file} 就能看到整个场景，按空格播放：模型、灯光、天空、相机都是独立的物体，贴图和声音已经打包在文件里。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
+    ]
+  },
   "Blender AI 建模": {
     "text": "Blender AI 建模",
     "files": [
@@ -390,7 +399,8 @@
   "Blender 资产转换": {
     "text": "Blender 资产转换",
     "files": [
-      "core_daemon/publish.py"
+      "core_daemon/publish.py",
+      "core_daemon/scene_design/engines/unity_models.py"
     ]
   },
   "Claude 配置文件 {path} JSON 解析失败：{exc}": {
@@ -790,6 +800,15 @@
       "core_daemon/ui_design/engines/godot.py"
     ]
   },
+  "Godot 4.8 以上，Forward+ 渲染器 · 打开 {scene} 就能看到整个场景：模型、灯光、天空、相机、特效和界面都是独立的节点。": {
+    "text": "Godot 4.8 以上，Forward+ 渲染器 · 打开 {scene} 就能看到整个场景：模型、灯光、天空、相机、特效和界面都是独立的节点。",
+    "params": [
+      "scene"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
   "Godot 4：直接读取 GLB 与 ORM 贴图（OpenGL +Y 法线），导入时保留原始切线即可。": {
     "text": "Godot 4：直接读取 GLB 与 ORM 贴图（OpenGL +Y 法线），导入时保留原始切线即可。",
     "files": [
@@ -800,12 +819,6 @@
     "text": "Godot 4：直接读取 GLB 与 ORM 贴图（OpenGL +Y 法线）；StandardMaterial3D 支持折射/透明，但不原生计算体积吸收（KHR_materials_volume），如需深度体积衰减请用自定义 Spatial ShaderMaterial。",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "Godot 使用基础灯光。请在编辑器中首次导入 project.godot 后按 F5 播放。": {
-    "text": "Godot 使用基础灯光。请在编辑器中首次导入 project.godot 后按 F5 播放。",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "Godot 只有整像素的字号和字距，已取最近的整数，文字会略宽或略窄": {
@@ -834,6 +847,18 @@
     "text": "Godot 没能生成角色的状态机",
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "Godot 自带的雾只有一个颜色，这里取天边一圈的平均值，迎着光的方向会和应用里略有不同。": {
+    "text": "Godot 自带的雾只有一个颜色，这里取天边一圈的平均值，迎着光的方向会和应用里略有不同。",
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
+  "Godot 自带的雾高处和低处一样浓，这里按镜头的平均高度取浓度，高处和低处会和应用里略有不同。": {
+    "text": "Godot 自带的雾高处和低处一样浓，这里按镜头的平均高度取浓度，高处和低处会和应用里略有不同。",
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
     ]
   },
   "Godot 让每个部分各自变淡，重叠的地方会透出下面的部分": {
@@ -1302,12 +1327,6 @@
       "core_daemon/vfx/native.py"
     ]
   },
-  "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": {
-    "text": "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "Unity 6000.3 以上 · 每个画板是一个预制体，拖进场景就能用。画面按设计时的比例缩放，{screen} 组件的 {scaled} 可以关掉它。": {
     "text": "Unity 6000.3 以上 · 每个画板是一个预制体，拖进场景就能用。画面按设计时的比例缩放，{screen} 组件的 {scaled} 可以关掉它。",
     "params": [
@@ -1316,6 +1335,22 @@
     ],
     "files": [
       "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "Unity 6000.3 以上，{pipeline} · 打开场景 {scene}，按播放就开始：模型、灯光、天空、相机、特效和界面都是独立的物体。": {
+    "text": "Unity 6000.3 以上，{pipeline} · 打开场景 {scene}，按播放就开始：模型、灯光、天空、相机、特效和界面都是独立的物体。",
+    "params": [
+      "pipeline",
+      "scene"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "Unity 不能把声音放得比原来更响，音量超过 100% 的声音在这里是 100%。": {
+    "text": "Unity 不能把声音放得比原来更响，音量超过 100% 的声音在这里是 100%。",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
     ]
   },
   "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。": {
@@ -1388,13 +1423,22 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "Unity 里声音的音量最大是 100%，这些调得更高的声音会比这里轻：{names}。": {
-    "text": "Unity 里声音的音量最大是 100%，这些调得更高的声音会比这里轻：{names}。",
-    "params": [
-      "names"
-    ],
+  "Unity 的面光源只能烘焙，这里换成同样亮的宽角度聚光灯，影子的边缘不会随距离变软，光滑表面上的反光也更小。": {
+    "text": "Unity 的面光源只能烘焙，这里换成同样亮的宽角度聚光灯，影子的边缘不会随距离变软，光滑表面上的反光也更小。",
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "Unity 自带的雾只有一个颜色，这里取天边一圈的平均值，迎着光的方向会和应用里略有不同。": {
+    "text": "Unity 自带的雾只有一个颜色，这里取天边一圈的平均值，迎着光的方向会和应用里略有不同。",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "Unity 自带的雾高处和低处一样浓，这里按镜头的平均高度取浓度，高处和低处会和应用里略有不同。": {
+    "text": "Unity 自带的雾高处和低处一样浓，这里按镜头的平均高度取浓度，高处和低处会和应用里略有不同。",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
     ]
   },
   "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次": {
@@ -1445,6 +1489,15 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "Unreal Engine 5.8 · 打开关卡 {level} 就能看到整个场景：模型、灯光、天空、相机、特效和界面都是独立的 Actor，在大纲里按类别放在文件夹中。": {
+    "text": "Unreal Engine 5.8 · 打开关卡 {level} 就能看到整个场景：模型、灯光、天空、相机、特效和界面都是独立的 Actor，在大纲里按类别放在文件夹中。",
+    "params": [
+      "level"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
     ]
   },
   "Unreal Engine 5.8 · 每个画板是一个控件蓝图 {name}：用 Create Widget 创建它，再 Add to Viewport。画面按设计时的比例缩放，{scaled} 可以关掉它。": {
@@ -1513,21 +1566,6 @@
     "text": "Unreal 里每个字的宽度是整像素，所以一行字会比设计时略宽或略窄，每个字最多差 1 像素左右。",
     "files": [
       "core_daemon/ui_design/engines/unreal.py"
-    ]
-  },
-  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": {
-    "text": "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。",
-    "params": [
-      "script"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "Unreal：镜头会切换或移动，由 Level Sequence 播放；特效带来的相机震动在这种镜头里不起作用。": {
-    "text": "Unreal：镜头会切换或移动，由 Level Sequence 播放；特效带来的相机震动在这种镜头里不起作用。",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "Webhook 地址必须以 http:// 或 https:// 开头": {
@@ -2084,15 +2122,24 @@
       "core_daemon/ai/net.py"
     ]
   },
-  "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。": {
-    "text": "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。",
+  "{engine} 放不了这些特效：{names}。": {
+    "text": "{engine} 放不了这些特效：{names}。",
     "params": [
       "engine",
-      "names",
-      "targets"
+      "names"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/__init__.py"
+    ]
+  },
+  "{engine} 放不了这些界面：{names}。": {
+    "text": "{engine} 放不了这些界面：{names}。",
+    "params": [
+      "engine",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "{engine} 的界面导出还不能用。可以先导出 SVG、PNG 或 JSON": {
@@ -2291,7 +2338,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "{field}.count 需为白模实测的整数，预期 {expected} 个，数量不符请重建后复核": {
@@ -2908,6 +2955,16 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{model} 的这些材质用到了 Unity 标准材质没有的效果，看起来会和应用里不同：{names}。": {
+    "text": "{model} 的这些材质用到了 Unity 标准材质没有的效果，看起来会和应用里不同：{names}。",
+    "params": [
+      "model",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
     ]
   },
   "{names} 应该是半透明的，导出后变成了实心": {
@@ -4061,7 +4118,7 @@
       "id"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/manifest.py"
     ]
   },
   "「{id}」缺少可见网格，请先绑定角色并选择一个动作。": {
@@ -4461,6 +4518,18 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "下载的是工程时，第一次打开会自动建好关卡，需要等一会儿。下载的是资源包时，关闭编辑器，解到工程根目录，在插件里启用 {python} 和 {sequencer}，再用 {menu} 选 {script}。": {
+    "text": "下载的是工程时，第一次打开会自动建好关卡，需要等一会儿。下载的是资源包时，关闭编辑器，解到工程根目录，在插件里启用 {python} 和 {sequencer}，再用 {menu} 选 {script}。",
+    "params": [
+      "menu",
+      "python",
+      "script",
+      "sequencer"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "下载组件母版": {
     "text": "下载组件母版",
     "files": [
@@ -4576,15 +4645,6 @@
       "core_daemon/workflow/policy.py"
     ]
   },
-  "不支持的导出引擎：{target}": {
-    "text": "不支持的导出引擎：{target}",
-    "params": [
-      "target"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
   "不支持的导出引擎：{target}。可选：{allowed}。": {
     "text": "不支持的导出引擎：{target}。可选：{allowed}。",
     "params": [
@@ -4592,7 +4652,7 @@
       "target"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "不支持的导出格式：{fmt}": {
@@ -4714,6 +4774,16 @@
     "files": [
       "core_daemon/motion_export.py",
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "不支持的格式 {format}，可用 {names}": {
+    "text": "不支持的格式 {format}，可用 {names}",
+    "params": [
+      "format",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "不支持的棱角样式：{style}": {
@@ -6453,6 +6523,21 @@
       "core_daemon/ai/skill_files.py"
     ]
   },
+  "内置渲染管线没有这些镜头效果，画面里不会出现：{names}。": {
+    "text": "内置渲染管线没有这些镜头效果，画面里不会出现：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "内置渲染管线里灯光随距离变暗的方式不同，这里让灯在它照向的地方和应用里一样亮，更近和更远处会有出入。": {
+    "text": "内置渲染管线里灯光随距离变暗的方式不同，这里让灯在它照向的地方和应用里一样亮，更近和更远处会有出入。",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
   "内置默认渠道不可删除，可使用「清除密钥」重置": {
     "text": "内置默认渠道不可删除，可使用「清除密钥」重置",
     "files": [
@@ -7095,6 +7180,15 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "双击 {sequence} 打开时间轴：动作、特效、声音、镜头和界面各有一条轨道，可以拖动、移动和修改。": {
+    "text": "双击 {sequence} 打开时间轴：动作、特效、声音、镜头和界面各有一条轨道，可以拖动、移动和修改。",
+    "params": [
+      "sequence"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "发现 {degenerate} 个退化三角形，{zero_uv} 个基础色贴图三角形 UV 面积为零。": {
     "text": "发现 {degenerate} 个退化三角形，{zero_uv} 个基础色贴图三角形 UV 面积为零。",
     "params": [
@@ -7547,6 +7641,12 @@
       "core_daemon/ui_design/engines/__init__.py"
     ]
   },
+  "和应用里不一样的地方": {
+    "text": "和应用里不一样的地方",
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
+    ]
+  },
   "和把手一样粗，Godot 的滑轨粗细是固定的": {
     "text": "和把手一样粗，Godot 的滑轨粗细是固定的",
     "files": [
@@ -7834,12 +7934,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "在 Blender 的空场景中运行装配脚本。舞台灯光和环境需自行设置。": {
-    "text": "在 Blender 的空场景中运行装配脚本。舞台灯光和环境需自行设置。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "在 F{startFrame} 标出「{name}」音效空位": {
     "text": "在 F{startFrame} 标出「{name}」音效空位",
     "params": [
@@ -7889,6 +7983,16 @@
     "text": "在单独的进程里运行工作流自带的脚本",
     "files": [
       "core_daemon/workflow/kinds/script.py"
+    ]
+  },
+  "在层级窗口选中 {root}，打开 {window}，就能拖动时间：角色、特效、声音、镜头和界面各有自己的轨道，可以移动、拉长、替换。": {
+    "text": "在层级窗口选中 {root}，打开 {window}，就能拖动时间：角色、特效、声音、镜头和界面各有自己的轨道，可以移动、拉长、替换。",
+    "params": [
+      "root",
+      "window"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
     ]
   },
   "在建模网站上生成": {
@@ -8010,6 +8114,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "场景可以放进用 URP 或内置渲染管线的工程，这个工程用的是另一种渲染管线，材质和灯光在那里都不能用。": {
+    "text": "场景可以放进用 URP 或内置渲染管线的工程，这个工程用的是另一种渲染管线，材质和灯光在那里都不能用。",
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
+    ]
+  },
   "场景审阅与导出": {
     "text": "场景审阅与导出",
     "files": [
@@ -8038,21 +8148,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "场景数据无效，无法导出：{exc}": {
-    "text": "场景数据无效，无法导出：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "场景数据至少需要包含一个模型、特效或音频": {
-    "text": "场景数据至少需要包含一个模型、特效或音频",
-    "files": [
-      "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
   "场景有 {n} 处不符合格式：{list}": {
     "text": "场景有 {n} 处不符合格式：{list}",
     "params": [
@@ -8070,13 +8165,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "场景没有可导出的模型、特效或音频。请先添加素材。": {
-    "text": "场景没有可导出的模型、特效或音频。请先添加素材。",
-    "files": [
-      "core_daemon/scene_director.py",
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
   "场景没有非退化的三角面": {
     "text": "场景没有非退化的三角面",
     "files": [
@@ -8089,7 +8177,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/manifest.py"
     ]
   },
   "场景编号必须是非空字符串": {
@@ -8104,6 +8192,27 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "场景里什么都没有，请至少给出一个模型、特效、音频、界面或布景。": {
+    "text": "场景里什么都没有，请至少给出一个模型、特效、音频、界面或布景。",
+    "files": [
+      "core_daemon/scene_compose.py",
+      "core_daemon/workflow/graphs/scene.py",
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "场景里有 {n} 盏灯，超过了 URP 资源里每个物体能接受的数量。请把渲染器的 {path} 改成 {plus}，或者提高 {limit}。": {
+    "text": "场景里有 {n} 盏灯，超过了 URP 资源里每个物体能接受的数量。请把渲染器的 {path} 改成 {plus}，或者提高 {limit}。",
+    "params": [
+      "limit",
+      "n",
+      "path",
+      "plus"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
+    ]
+  },
   "场景里没有 {id}": {
     "text": "场景里没有 {id}",
     "params": [
@@ -8113,22 +8222,13 @@
       "core_daemon/sound_design/deal.py"
     ]
   },
-  "场景里的 {n} 个界面还不会打进引擎包。": {
-    "text": "场景里的 {n} 个界面还不会打进引擎包。",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "场景里的界面 {id} 不在它的界面工程里": {
     "text": "场景里的界面 {id} 不在它的界面工程里",
     "params": [
       "id"
     ],
     "files": [
+      "core_daemon/scene_design/engines/manifest.py",
       "core_daemon/scene_design/look.py"
     ]
   },
@@ -8141,6 +8241,26 @@
     "plural": true,
     "files": [
       "core_daemon/sound_design/deal.py"
+    ]
+  },
+  "场景需要 Godot {oldest} 或更新的版本，这个工程是 {version} 的。请先用新版本打开并保存一次工程。": {
+    "text": "场景需要 Godot {oldest} 或更新的版本，这个工程是 {version} 的。请先用新版本打开并保存一次工程。",
+    "params": [
+      "oldest",
+      "version"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
+  "场景需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的。请先升级工程。": {
+    "text": "场景需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的。请先升级工程。",
+    "params": [
+      "oldest",
+      "version"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
     ]
   },
   "均匀柔和照明，避免强烈单侧光与死黑阴影": {
@@ -8369,6 +8489,35 @@
     "text": "大腿向后",
     "files": [
       "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里。在 Godot 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时可以打开环境里的 SDFGI，或自己烘焙光照。": {
+    "text": "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里。在 Godot 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时可以打开环境里的 SDFGI，或自己烘焙光照。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
+  "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里。在 Unity 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时可以自己烘焙光照。": {
+    "text": "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里。在 Unity 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时可以自己烘焙光照。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里，场景里的后期处理因此关掉了 Lumen。在 Unreal 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时在 {volume} 里打开 Lumen，再把 {light} 调暗。": {
+    "text": "天空、地面和墙壁反射过来的光已经在应用里算好，放在 {file} 里，场景里的后期处理因此关掉了 Lumen。在 Unreal 里移动灯、墙或屋顶后，这部分光不会跟着变；需要时在 {volume} 里打开 Lumen，再把 {light} 调暗。",
+    "params": [
+      "file",
+      "light",
+      "volume"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
     ]
   },
   "天空图片没有写成": {
@@ -8900,7 +9049,7 @@
       "destination"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "导出网格的轮廓、轴心或拓扑验收未通过": {
@@ -8924,7 +9073,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "就用这个": {
@@ -9002,6 +9151,13 @@
       "core_daemon/component_build.py"
     ]
   },
+  "屋顶下面和角落里照不到天空的地方，在这里会比应用里略亮。": {
+    "text": "屋顶下面和角落里照不到天空的地方，在这里会比应用里略亮。",
+    "files": [
+      "core_daemon/scene_design/engines/godot.py",
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
   "展 UV": {
     "text": "展 UV",
     "files": [
@@ -9070,14 +9226,55 @@
       "core_daemon/workflow/policy.py"
     ]
   },
-  "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}": {
-    "text": "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}",
+  "工程的 URP 资源里要打开这些选项，灯光、影子和亮处才会和应用里一样：{names}。": {
+    "text": "工程的 URP 资源里要打开这些选项，灯光、影子和亮处才会和应用里一样：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
+    ]
+  },
+  "工程的 {file} 是二进制的，读不出它用哪种渲染管线。请在 {place} 把 {option} 改成 {value}，保存工程后再发送。": {
+    "text": "工程的 {file} 是二进制的，读不出它用哪种渲染管线。请在 {place} 把 {option} 改成 {value}，保存工程后再发送。",
+    "params": [
+      "file",
+      "option",
+      "place",
+      "value"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
+    ]
+  },
+  "工程的 {file} 读不出来，请先修好它。": {
+    "text": "工程的 {file} 读不出来，请先修好它。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
+    ]
+  },
+  "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅。工程里只有界面时，可以在 {place} 把它改成 {gamma}；有三维画面时不要改，那会让所有灯光和材质都变样": {
+    "text": "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅。工程里只有界面时，可以在 {place} 把它改成 {gamma}；有三维画面时不要改，那会让所有灯光和材质都变样",
     "params": [
       "gamma",
       "place"
     ],
     "files": [
       "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "工程的颜色空间是 {gamma}，明暗会和应用里差很多。请在 {place} 改成 {linear}。": {
+    "text": "工程的颜色空间是 {gamma}，明暗会和应用里差很多。请在 {place} 改成 {linear}。",
+    "params": [
+      "gamma",
+      "linear",
+      "place"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
     ]
   },
   "工程里可编辑的画板，可以一步撤销": {
@@ -9108,6 +9305,16 @@
     ],
     "files": [
       "core_daemon/engine_place.py"
+    ]
+  },
+  "工程里没有 {package} 这个包，场景的时间轴需要它。请在 {window} 里安装后再发送。": {
+    "text": "工程里没有 {package} 这个包，场景的时间轴需要它。请在 {window} 里安装后再发送。",
+    "params": [
+      "package",
+      "window"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_project.py"
     ]
   },
   "工程里没有要更新的模型 {id} 的交付记录": {
@@ -9147,6 +9354,15 @@
     ],
     "files": [
       "core_daemon/engine_place.py"
+    ]
+  },
+  "工程里这个场景的 {file} 读不出来，物体的名称按现在的场景重新取了。": {
+    "text": "工程里这个场景的 {file} 读不出来，物体的名称按现在的场景重新取了。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": {
@@ -10217,6 +10433,24 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "想让别的东西跟着骨骼，在 {cast} 下面的角色里找到那根骨骼，把东西放到它下面。换成自己的角色时，把角色放进 {cast}，再把时间轴上那条轨道的对象换成它。": {
+    "text": "想让别的东西跟着骨骼，在 {cast} 下面的角色里找到那根骨骼，把东西放到它下面。换成自己的角色时，把角色放进 {cast}，再把时间轴上那条轨道的对象换成它。",
+    "params": [
+      "cast"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "想让别的东西跟着骨骼，给角色加一个节点，挂上脚本 {hold}，选好模型和骨骼，再把东西放到它下面。": {
+    "text": "想让别的东西跟着骨骼，给角色加一个节点，挂上脚本 {hold}，选好模型和骨骼，再把东西放到它下面。",
+    "params": [
+      "hold"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
   "成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）": {
     "text": "成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）",
     "params": [
@@ -10232,6 +10466,12 @@
     "text": "成品表面检查未通过",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "成片的光由 Cycles 逐条追踪：露天的地方和应用里一样，屋顶下面、角落和离窗远的墙会比应用里暗。实时预览里，四周的光取自应用里算好的一张图，移动灯或墙以后这部分光不会跟着变。": {
+    "text": "成片的光由 Cycles 逐条追踪：露天的地方和应用里一样，屋顶下面、角落和离窗远的墙会比应用里暗。实时预览里，四周的光取自应用里算好的一张图，移动灯或墙以后这部分光不会跟着变。",
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
     ]
   },
   "我们的服务器没有回答，所以还没有交付任何东西。已经做好的都保留着，联网后可以接着做，不再扣点数": {
@@ -10279,7 +10519,7 @@
       "index"
     ],
     "files": [
-      "core_daemon/scene_director.py",
+      "core_daemon/scene_design/engines/manifest.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
@@ -10341,6 +10581,12 @@
     ],
     "files": [
       "core_daemon/website_task.py"
+    ]
+  },
+  "打开时是实时预览。渲染成片用的是 Cycles：没有合适的显卡时比较慢，可以在渲染属性里减少采样，或换成 EEVEE。": {
+    "text": "打开时是实时预览。渲染成片用的是 Cycles：没有合适的显卡时比较慢，可以在渲染属性里减少采样，或换成 EEVEE。",
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
     ]
   },
   "打开的内容已退回上一次做这一步之前的样子": {
@@ -10724,6 +10970,26 @@
     "text": "把工作分成几个部分，能同时做的同时做",
     "files": [
       "core_daemon/workflow/kinds/run.py"
+    ]
+  },
+  "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。": {
+    "text": "把模型 {id} 转换成 FBX 后，这些部件不在原来的位置：{names}。没有导出。",
+    "params": [
+      "id",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_models.py"
+    ]
+  },
+  "把模型 {id} 转换成 FBX 时丢了这些部件：{names}。没有导出。": {
+    "text": "把模型 {id} 转换成 FBX 时丢了这些部件：{names}。没有导出。",
+    "params": [
+      "id",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_models.py"
     ]
   },
   "把结果整理成一个文件夹和一个压缩包": {
@@ -11391,6 +11657,53 @@
       "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
+  "放进自己的关卡时，在 {levels} 窗口里把 {level} 加为子关卡，得到角色、特效、镜头和时间轴；要连天空、灯光和地面一起用，再加上 {set}。": {
+    "text": "放进自己的关卡时，在 {levels} 窗口里把 {level} 加为子关卡，得到角色、特效、镜头和时间轴；要连天空、灯光和地面一起用，再加上 {set}。",
+    "params": [
+      "level",
+      "levels",
+      "set"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
+  "放进自己的关卡时，实例化这个场景，再调用 {play}；播完会发出 {finished}，{stop} 会收起它的镜头、特效、声音和界面。要用关卡自己的天空和灯光，关掉根节点的 {set}。": {
+    "text": "放进自己的关卡时，实例化这个场景，再调用 {play}；播完会发出 {finished}，{stop} 会收起它的镜头、特效、声音和界面。要用关卡自己的天空和灯光，关掉根节点的 {set}。",
+    "params": [
+      "finished",
+      "play",
+      "set",
+      "stop"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
+    ]
+  },
+  "放进自己的关卡时，把预制体 {prefab} 拖进去，由游戏调用 {play}；播完或停下时会发出 {stopped}，它的镜头、特效、声音和界面随之收起，画面回到你的相机。要用关卡自己的天空和灯光，关掉它下面的 {set}。": {
+    "text": "放进自己的关卡时，把预制体 {prefab} 拖进去，由游戏调用 {play}；播完或停下时会发出 {stopped}，它的镜头、特效、声音和界面随之收起，画面回到你的相机。要用关卡自己的天空和灯光，关掉它下面的 {set}。",
+    "params": [
+      "play",
+      "prefab",
+      "set",
+      "stopped"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "放进自己的文件时，用 {append} 选这个文件里的集合 {cast}、{cameras} 或 {set}。要把角色或布景单独给游戏用，选中它们再导出 glTF，材质会跟着走；FBX 带不走和颜色混合过的贴图。": {
+    "text": "放进自己的文件时，用 {append} 选这个文件里的集合 {cast}、{cameras} 或 {set}。要把角色或布景单独给游戏用，选中它们再导出 glTF，材质会跟着走；FBX 带不走和颜色混合过的贴图。",
+    "params": [
+      "append",
+      "cameras",
+      "cast",
+      "set"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
+    ]
+  },
   "效果满意，完成": {
     "text": "效果满意，完成",
     "files": [
@@ -11411,6 +11724,16 @@
     ],
     "files": [
       "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "整个场景需要 Blender {oldest} 或更新的版本，这台电脑上的是 {version}。请先升级 Blender。": {
+    "text": "整个场景需要 Blender {oldest} 或更新的版本，这台电脑上的是 {version}。请先升级 Blender。",
+    "params": [
+      "oldest",
+      "version"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
     ]
   },
   "整个声音是静音": {
@@ -12482,6 +12805,15 @@
     "plural": true,
     "files": [
       "core_daemon/ui_design/convert.py"
+    ]
+  },
+  "时间就是 Blender 的时间轴，第 0 帧是场景的开头。角色的动作是非线性动画（{nla}）里的片段，可以移动、拉长、替换；没用到的动作也在文件里。": {
+    "text": "时间就是 Blender 的时间轴，第 0 帧是场景的开头。角色的动作是非线性动画（{nla}）里的片段，可以移动、拉长、替换；没用到的动作也在文件里。",
+    "params": [
+      "nla"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
     ]
   },
   "时间必须递增": {
@@ -13572,6 +13904,15 @@
       "core_daemon/scene_design/spread.py"
     ]
   },
+  "模型 {name} 里有部件跟着被拉长或压扁的部件一起转动。Unreal 的骨骼不能让部件歪斜，动起来以后这些部件的形状会和应用里不完全一样。": {
+    "text": "模型 {name} 里有部件跟着被拉长或压扁的部件一起转动。Unreal 的骨骼不能让部件歪斜，动起来以后这些部件的形状会和应用里不完全一样。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "模型.glb": {
     "text": "模型.glb",
     "files": [
@@ -13586,6 +13927,15 @@
     ],
     "files": [
       "core_daemon/scene_design/bounds.py"
+    ]
+  },
+  "模型「{name}」里有一张贴图的格式 Unity 用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。": {
+    "text": "模型「{name}」里有一张贴图的格式 Unity 用不了，也没法转换。请先把它的贴图转成 PNG 或 JPEG。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity_materials.py"
     ]
   },
   "模型中没有可见的部件，无法生成碰撞体": {
@@ -14169,6 +14519,15 @@
       "core_daemon/ui_design/engines/unreal.py"
     ]
   },
+  "每个 Actor 都有和它同名的标签，蓝图里可以用 {call} 找到它。": {
+    "text": "每个 Actor 都有和它同名的标签，蓝图里可以用 {call} 找到它。",
+    "params": [
+      "call"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "每个 patch 必须是对象。": {
     "text": "每个 patch 必须是对象。",
     "files": [
@@ -14185,6 +14544,15 @@
     "text": "每个画笔落点必须是对象",
     "files": [
       "core_daemon/workflow/edits.py"
+    ]
+  },
+  "每个镜头是一台相机，绑定在时间轴的标记上，移动标记就是改剪辑点。声音在视频序列编辑器（{editor}）里。": {
+    "text": "每个镜头是一台相机，绑定在时间轴的标记上，移动标记就是改剪辑点。声音在视频序列编辑器（{editor}）里。",
+    "params": [
+      "editor"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
     ]
   },
   "每个附件都要有文件路径": {
@@ -14283,6 +14651,17 @@
     "text": "没有关键帧，也没有打开物理校正，没有可以保存的修改",
     "files": [
       "core_daemon/motion_layer.py"
+    ]
+  },
+  "没有写入：有的文件路径会有 {count} 个字符，这台电脑最多允许 {most} 个。请把名称改短，或者把目标文件夹移到路径更短的地方。最长的是 {path}": {
+    "text": "没有写入：有的文件路径会有 {count} 个字符，这台电脑最多允许 {most} 个。请把名称改短，或者把目标文件夹移到路径更短的地方。最长的是 {path}",
+    "params": [
+      "count",
+      "most",
+      "path"
+    ],
+    "files": [
+      "core_daemon/engine_place.py"
     ]
   },
   "没有参考视频可以对照。请写下修改意见": {
@@ -14810,6 +15189,22 @@
       "core_daemon/workflow/bend.py"
     ]
   },
+  "泛光": {
+    "text": "泛光",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
+  "泛光和四角变暗在合成器里，叫 {bloom} 和 {corners}，泛光的形状和应用里略有不同。": {
+    "text": "泛光和四角变暗在合成器里，叫 {bloom} 和 {corners}，泛光的形状和应用里略有不同。",
+    "params": [
+      "bloom",
+      "corners"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
+    ]
+  },
   "活动关节": {
     "text": "活动关节",
     "files": [
@@ -15101,7 +15496,7 @@
       "point"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/manifest.py"
     ]
   },
   "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": {
@@ -15111,7 +15506,7 @@
       "points"
     ],
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_design/engines/manifest.py"
     ]
   },
   "特效「{name}」的气体在这台电脑上还不能播放。{reason}": {
@@ -15138,6 +15533,14 @@
     "text": "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。",
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "特效带来的镜头震动只在游戏运行时出现，在编辑器里拖动时间时看不到。": {
+    "text": "特效带来的镜头震动只在游戏运行时出现，在编辑器里拖动时间时看不到。",
+    "files": [
+      "core_daemon/scene_design/engines/godot.py",
+      "core_daemon/scene_design/engines/unity.py",
+      "core_daemon/scene_design/engines/unreal.py"
     ]
   },
   "特效文件已损坏或被改动，无法打开": {
@@ -15194,6 +15597,12 @@
     ],
     "files": [
       "core_daemon/scenes.py"
+    ]
+  },
+  "特效的烟雾由最强的太阳照亮，但在 Unreal 里接受不到别的东西投下的影子。": {
+    "text": "特效的烟雾由最强的太阳照亮，但在 Unreal 里接受不到别的东西投下的影子。",
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
     ]
   },
   "特效触发事件配置必须是对象。": {
@@ -15534,6 +15943,12 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "生成 Blender 场景": {
+    "text": "生成 Blender 场景",
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
+    ]
+  },
   "生成 GLB 时检测到非法非有限数值": {
     "text": "生成 GLB 时检测到非法非有限数值",
     "files": [
@@ -15857,6 +16272,12 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "画面四角变暗的范围在 Unreal 里是圆形，在应用里随画面变宽；四个角一样暗，上下边会略亮，左右边会略暗。": {
+    "text": "画面四角变暗的范围在 Unreal 里是圆形，在应用里随画面变宽；四个角一样暗，上下边会略亮，左右边会略暗。",
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "画面存在明显的单侧强光与明暗梯度，这些光影会被烤进贴图，建议改为均匀柔和照明。": {
     "text": "画面存在明显的单侧强光与明暗梯度，这些光影会被烤进贴图，建议改为均匀柔和照明。",
     "files": [
@@ -15897,6 +16318,12 @@
     "text": "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。": {
+    "text": "界面一出现，它第一个可以操作的控件就有焦点，键盘和手柄直接能用，所以显示成有焦点的样子；应用里的画面没有焦点。",
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
     ]
   },
   "界面工程编号无效：{id}": {
@@ -17365,6 +17792,17 @@
       "core_daemon/editors.py"
     ]
   },
+  "编辑时关卡显示的还是自己的天空，运行后才换成场景的。想在编辑时就看到，在 {set} 上右键组件 {component}，选 {item}。": {
+    "text": "编辑时关卡显示的还是自己的天空，运行后才换成场景的。想在编辑时就看到，在 {set} 上右键组件 {component}，选 {item}。",
+    "params": [
+      "component",
+      "item",
+      "set"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
   "缩放": {
     "text": "缩放",
     "files": [
@@ -18068,6 +18506,12 @@
     "text": "蒙皮引用了不存在的关节",
     "files": [
       "core_daemon/workflow/bend.py"
+    ]
+  },
+  "虚化": {
+    "text": "虚化",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
     ]
   },
   "融合遮罩中包含目标骨架未映射的槽位：{slots}": {
@@ -18959,22 +19403,10 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "请提供已有场景编号、场景数据，或至少一个模型、特效或音频": {
-    "text": "请提供已有场景编号、场景数据，或至少一个模型、特效或音频",
-    "files": [
-      "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
   "请提供本地文件路径": {
     "text": "请提供本地文件路径",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "请提供至少一个模型、特效或音频 ID。": {
-    "text": "请提供至少一个模型、特效或音频 ID。",
-    "files": [
-      "core_daemon/scene_compose.py"
     ]
   },
   "请核对原图清单，组件 id 忽略大小写后须唯一": {
@@ -19046,10 +19478,21 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "请给出已有场景的编号、完整的场景数据，或至少一个模型、特效、音频、界面或布景": {
+    "text": "请给出已有场景的编号、完整的场景数据，或至少一个模型、特效、音频、界面或布景",
+    "files": [
+      "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID）。": {
+    "text": "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID）。",
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
+    ]
+  },
   "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID），二选一。": {
     "text": "请给出要导出的场景：scene（场景内容）或 sceneId（已保存场景的 ID），二选一。",
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
@@ -19180,6 +19623,15 @@
     "files": [
       "core_daemon/engine_place.py",
       "core_daemon/publish.py"
+    ]
+  },
+  "请选择要导出到哪个引擎：{names}。": {
+    "text": "请选择要导出到哪个引擎：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/scene.py"
     ]
   },
   "请选择要导出的画板：{known}": {
@@ -19764,6 +20216,18 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "运行时时间轴会自己开始。想由游戏来开始，选中 {sequence}，关掉 {auto}，再调用它的 {play}；播完会发出 {finished}。": {
+    "text": "运行时时间轴会自己开始。想由游戏来开始，选中 {sequence}，关掉 {auto}，再调用它的 {play}；播完会发出 {finished}。",
+    "params": [
+      "auto",
+      "finished",
+      "play",
+      "sequence"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "运行结束后才能删除": {
     "text": "运行结束后才能删除",
     "files": [
@@ -19999,6 +20463,17 @@
     ],
     "files": [
       "core_daemon/workflow/registry.py"
+    ]
+  },
+  "这个工程用的渲染器是 {used}，场景是按 {needed} 做的，灯光、雾和特效会和应用里不同，有的看不到。可以在 {place} 里换。": {
+    "text": "这个工程用的渲染器是 {used}，场景是按 {needed} 做的，灯光、雾和特效会和应用里不同，有的看不到。可以在 {place} 里换。",
+    "params": [
+      "needed",
+      "place",
+      "used"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
     ]
   },
   "这个模型没有动作，脚不会落地。先给它一个动作。": {
@@ -20420,6 +20895,18 @@
       "core_daemon/sound_design/engines.py"
     ]
   },
+  "这里的文件改过以后，再次发送时不会被覆盖，AssetStudio 会列出改过的是哪些。想加自己的东西，新建一个场景，把这个场景放进去再改，更新就不会受影响。": {
+    "text": "这里的文件改过以后，再次发送时不会被覆盖，AssetStudio 会列出改过的是哪些。想加自己的东西，新建一个场景，把这个场景放进去再改，更新就不会受影响。",
+    "files": [
+      "core_daemon/scene_design/engines/__init__.py"
+    ]
+  },
+  "这里的材质是给 URP 的。工程用的是内置渲染管线时，请在应用里直接发送到那个工程，材质和灯光会按它的管线来写。": {
+    "text": "这里的材质是给 URP 的。工程用的是内置渲染管线时，请在应用里直接发送到那个工程，材质和灯光会按它的管线来写。",
+    "files": [
+      "core_daemon/scene_design/engines/unity.py"
+    ]
+  },
   "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}": {
     "text": "这里的部件 {component} 和它的原件差别太大，直接写进了画面，改原件时它们不会跟着变：{nodes}",
     "params": [
@@ -20519,6 +21006,16 @@
     "text": "选中的零件无效",
     "files": [
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "选中节点 {timeline}，打开动画面板里的 {animation}，就能拖动时间：动作、特效、声音、镜头和界面各有一条轨道，可以移动和修改。": {
+    "text": "选中节点 {timeline}，打开动画面板里的 {animation}，就能拖动时间：动作、特效、声音、镜头和界面各有一条轨道，可以移动和修改。",
+    "params": [
+      "animation",
+      "timeline"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/godot.py"
     ]
   },
   "选建模方式": {
@@ -21113,6 +21610,15 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "雾写在材质里，节点组 {haze} 改一处，所有材质一起变。自己加的物体没有雾，要在它的材质里也接上这个节点组。": {
+    "text": "雾写在材质里，节点组 {haze} 改一处，所有材质一起变。自己加的物体没有雾，要在它的材质里也接上这个节点组。",
+    "params": [
+      "haze"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/blender.py"
+    ]
+  },
   "需要 1 到 {most} 个字符": {
     "text": "需要 1 到 {most} 个字符",
     "params": [
@@ -21267,6 +21773,15 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "面光只有在项目设置里打开 {setting} 以后才照亮半透明的表面，包括地面渐隐的边缘。下载的工程已经打开。": {
+    "text": "面光只有在项目设置里打开 {setting} 以后才照亮半透明的表面，包括地面渐隐的边缘。下载的工程已经打开。",
+    "params": [
+      "setting"
+    ],
+    "files": [
+      "core_daemon/scene_design/engines/unreal.py"
+    ]
+  },
   "面数上限": {
     "text": "面数上限",
     "files": [
@@ -21365,7 +21880,6 @@
       "id"
     ],
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },

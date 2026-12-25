@@ -6,14 +6,14 @@ from functools import partial
 from types import ModuleType
 from typing import Any, Callable
 
-from ... import scene_compose, scene_director, scenes
+from ... import scene_compose, scenes
 from ...i18n import tr
-from ...scene_design import schema
+from ...scene_design import engines, schema
 from ...sound_design import library as sounds
 from ...store import Problem
 from .. import registry
 from ..scene_steps import steps
-from ..scene_steps.steps import SceneState, VALID_TARGETS
+from ..scene_steps.steps import SceneState
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
 DOMAIN = "scene"
@@ -171,9 +171,10 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     except Problem as exc:
         raise _fail(str(exc)) from exc
 
-    target = str(data.get("target") or "unity").strip().lower()
-    if target not in VALID_TARGETS:
-        raise _fail(tr("不支持的导出引擎：{target}", target=target))
+    target = data.get("target")
+    if target is None:
+        raise _fail(tr("请选择要导出到哪个引擎：{names}。", names="、".join(engines.ENGINES)))
+    engines.engine(target)
 
     raw_scene_id = data.get("sceneId")
     scene_id = str(raw_scene_id).strip() if isinstance(raw_scene_id, str) and raw_scene_id.strip() else None
@@ -201,7 +202,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         if key in data and data[key] is not None and not isinstance(data[key], list):
             raise _fail(tr("{key} 必须是数组", key=key))
 
-    has_compose = any(bool(data.get(k)) for k in (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS))
+    has_compose = any(bool(data.get(k)) for k in (*_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, "ui", "set"))
 
     saved_existing: dict[str, Any] | None = None
     if raw_scene is None and scene_id is not None:
@@ -223,16 +224,16 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         sample_frames = sorted(set(sample_frames))
 
     description = str(data.get("description") or "").strip()
-    leave_out = scene_director.leave_out(data.get("leaveOut"))
+    leave_out = engines.leave_out(data.get("leaveOut"))
     # The error names what the package goes without like that of an export: the app asks about it. Of a new scene only the
     # effects can be told now; the export asks a person about the rest.
-    effects = [{"id": row.get("id"), "name": str(row.get("name") or row.get("prompt") or row.get("assetId"))} for row in data.get("items") or () if isinstance(row, dict)]
-    effects += [{"id": ident, "name": str(ident)} for ident in data.get("vfxIds") or ()]
-    scene_director.check_complete(known or {"actors": [], "items": effects, "ui": []}, target, leave_out)
+    effects = [{"id": row.get("id"), "visible": row.get("visible", True), "name": str(row.get("name") or row.get("prompt") or row.get("assetId"))} for row in data.get("items") or () if isinstance(row, dict)]
+    effects += [{"id": ident, "visible": True, "name": str(ident)} for ident in data.get("vfxIds") or ()]
+    engines.check_complete(store, known or {"actors": [], "items": effects, "ui": []}, target, leave_out)
     base = {"description": description, "target": target, "sampleFrames": sample_frames, "leaveOut": leave_out}
     if raw_scene is not None:
-        if not raw_scene["actors"] and not raw_scene["items"] and not raw_scene["audioClips"]:
-            raise _fail(tr("场景数据至少需要包含一个模型、特效或音频"))
+        if schema.bare(raw_scene):
+            raise _fail(tr("场景里什么都没有，请至少给出一个模型、特效、音频、界面或布景。"))
         return {**base, "sourceMode": "raw", "name": raw_scene["name"], "sceneId": None, "scene": scenes._protect_scene_for_storage(raw_scene)}
 
     if saved_existing is not None:
@@ -242,7 +243,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if data.get("fps") is not None:
         _positive_int(data["fps"], "fps", schema.FORMAT["fps"]["min"], schema.FORMAT["fps"]["max"])
     if not has_compose:
-        raise _fail(tr("请提供已有场景编号、场景数据，或至少一个模型、特效或音频"))
+        raise _fail(tr("请给出已有场景的编号、完整的场景数据，或至少一个模型、特效、音频、界面或布景"))
     _check_named(store, data)
 
     compose_params = scenes._protect_scene_for_storage(
@@ -279,7 +280,7 @@ def unmet_reasons(state: State) -> list[str]:
 def digest(state: State) -> dict[str, Any]:
     bundle = state.get("bundle") or {}
     counts = bundle.get("counts") or state.get("counts") or {"models": 0, "vfx": 0, "audio": 0}
-    target = str(bundle.get("target") or state.get("target") or "unity")
+    target = bundle.get("target") or state["target"]
     name = str(state.get("name") or tr("新建场景"))
     passed = bool(state.get("passed", True))
     summary = tr(
@@ -295,7 +296,7 @@ def digest(state: State) -> dict[str, Any]:
     return {
         "assetId": state.get("sceneId"),
         "sceneId": state.get("sceneId"),
-        "bundleDir": bundle.get("bundleDir"),
+        "path": bundle.get("path"),
         "manifestPath": bundle.get("manifestPath"),
         "target": target,
         "counts": counts,

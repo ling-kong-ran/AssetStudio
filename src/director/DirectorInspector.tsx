@@ -2,13 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AudioWaveform,
   Box,
-  Check,
   Copy,
   Link2,
   Loader2,
   Music,
   Package,
-  PackageCheck,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -17,16 +15,15 @@ import {
 } from "lucide-react";
 import { formatFixed, formatNumber, formatPercent, t, tcName, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
-import type { PublishTarget } from "../coreApi";
 import { useSceneFormat, type SceneField, type SceneParts } from "../scene/format";
 import { previewLength } from "../vfx";
-import { ENGINE_EXPORT_TARGETS, HOLD_MODES, aiDirectorSuggestions, fNum } from "./model";
+import { HOLD_MODES, aiDirectorSuggestions, fNum } from "./model";
+import SceneExport from "./SceneExport";
 import { SceneInspector, ShotInspector } from "./ShotInspector";
 import { NumField, Prop, RangeField, Section, Switch } from "./controls";
 import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import type { ActorRole, PointBinding, SceneActor, SceneAudioClip, SceneItem } from "../types";
-import WorkflowPicker from "../workflow/WorkflowPicker";
 
 function ObjHead({ icon, tone, title, sub }: { icon: ReactNode; tone: "motion" | "vfx" | "sfx"; title: string; sub: string }) {
   return (
@@ -508,93 +505,6 @@ function AiTab() {
   );
 }
 
-function ExportTab() {
-  const t = useT();
-  const d = useDirectorContext();
-  const { studio } = d;
-  const sec = (id: string) => Boolean(d.collapsedSections[id]);
-  const nothing = !(studio.actors.length || studio.audioClips.length || studio.items.length);
-  const r = d.exportResult;
-  const [target, setTarget] = useState<PublishTarget>("godot");
-  return (
-    <>
-      <Section id="export.scene" title={t("导出可运行场景或交换包")} collapsed={sec("export.scene")} onToggle={d.toggleSection}
-        actions={<span className="tag num">{`${d.time.fps} FPS`}</span>}>
-        <Prop label={t("名称")}>
-          <label className="input fill">
-            <input
-              type="text"
-              value={d.exportSceneName}
-              onChange={(e) => d.setExportSceneName(e.target.value)}
-              placeholder={t("例如：山谷小径")}
-              aria-label={t("场景包名称")}
-            />
-          </label>
-        </Prop>
-        <Prop label={t("3D 角色")}><span className="val">{studio.actors.length}</span></Prop>
-        <Prop label={t("VFX 特效")}><span className="val">{studio.items.length}</span></Prop>
-        <Prop label={t("SFX 音轨")}><span className="val">{studio.audioClips.length}</span></Prop>
-        <Prop label={t("分镜")}><span className="val">{studio.shots.length}</span></Prop>
-        <Prop label={t("画面")}><span className="val">{`${studio.frame.width} × ${studio.frame.height}`}</span></Prop>
-        <p className="note">{t("引擎里的相机按时间轴上的镜头走，和镜头视图里看到的一样。")}</p>
-      </Section>
-      <Section id="export.targets" title={t("目标引擎")} count={ENGINE_EXPORT_TARGETS.length} collapsed={sec("export.targets")} onToggle={d.toggleSection}>
-        <div className="list engines" role="radiogroup" aria-label={t("目标引擎")}>
-          {ENGINE_EXPORT_TARGETS.map((eng) => (
-            <button key={eng.id} type="button" role="radio" aria-checked={target === eng.id} className={`mode-opt${target === eng.id ? " is-on" : ""}`} onClick={() => setTarget(eng.id)}>
-              <span className={`rb${target === eng.id ? " is-on" : ""}`} aria-hidden="true" />
-              <span className="mode-text">
-                <span className="mode-title">{eng.label}</span>
-                <span className="mode-desc">{eng.sub}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="btn-row">
-          <button type="button" className="btn btn-secondary has-icon" disabled={Boolean(d.exportBusy) || nothing}
-            onClick={() => void d.handleExportBundle(target)}>
-            {d.exportBusy ? <Loader2 className="i spin" aria-hidden /> : <Package className="i" aria-hidden />}
-            {t("导出")}
-          </button>
-          <button type="button" className="btn btn-quiet" disabled={Boolean(d.exportBusy) || nothing}
-            title={t("先抽几帧给你看，可以逐帧写意见让 AI 改，确认后再导出")} onClick={() => void d.handleReviewThenExport(target)}>
-            {t("先审阅再导出")}
-          </button>
-        </div>
-        <WorkflowPicker domain="scene" starts="action" disabled={Boolean(d.exportBusy) || nothing} />
-        {r && (
-          <div className="banner success export-result">
-            <PackageCheck className="i" aria-hidden />
-            <div className="export-text">
-              <div className="export-head">
-                <strong>{r.projectPath ? t("Godot 工程已生成") : t("已导出")}</strong>
-                {d.exportPathText && (
-                  <button type="button" className="btn btn-quiet has-icon" onClick={() => void d.copyExportPath()}>
-                    {d.copiedPath ? <Check className="i sm" aria-hidden /> : <Copy className="i sm" aria-hidden />}
-                    {d.copiedPath ? t("已复制") : t("复制路径")}
-                  </button>
-                )}
-              </div>
-              {d.exportPathText && <div className="mono path">{d.exportPathText}</div>}
-              {r.counts && (
-                <div>{t("模型 {models} · 特效 {vfx} · 音频 {audio}", { models: r.counts.models, vfx: r.counts.vfx, audio: r.counts.audio })}</div>
-              )}
-              {r.warnings?.map((note) => <div key={note}>{note}</div>)}
-              {r.summary && <div>{r.summary}</div>}
-              {Array.isArray(r.files) && r.files.length > 0 && (
-                <div className="dim">
-                  {t("清单文件（{n} 项）：", { n: r.files.length })}
-                  {r.files.slice(0, 5).join(" · ")}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </Section>
-    </>
-  );
-}
-
 /** Inspector (SPEC §3, §7): tabs 属性 / AI 编导 / 导出, collapsible sections, actions pinned to the foot. */
 export default function DirectorInspector() {
   const t = useT();
@@ -639,7 +549,7 @@ export default function DirectorInspector() {
           </>
         )}
         {d.inspectorTab === "ai" && <AiTab />}
-        {d.inspectorTab === "export" && <ExportTab />}
+        {d.inspectorTab === "export" && <SceneExport />}
       </div>
       {d.inspectorTab === "inspector" && (item || actor || audio || cue || shot) && (
         <div className="plate-foot">

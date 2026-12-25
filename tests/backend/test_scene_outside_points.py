@@ -1,25 +1,19 @@
-"""Outside points of an effect that actors of a scene move: the contract, the exported scene and the pictures.
-The pictures need Edge or Chrome and Node; the exported scene needs Godot 4."""
+"""Outside points of an effect that actors of a scene move: the contract and the pictures, which need Edge or Chrome and Node."""
 
 import asyncio
 import io
 import json
-import subprocess
 from pathlib import Path
 
-import numpy as np
 import pytest
 from glb_fixture import sample_glb
-from PIL import Image
 from scene_fixtures import actor, effect, scene as whole_scene
 from vfx_designs import synthetic
 
-from core_daemon import motion_library, scene_compose, scene_director, scenes
-from core_daemon.editors import discover_editor
+from core_daemon import motion_library, scene_compose, scenes
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.scene_design.engines import manifest
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import stage
-from core_daemon.vfx.compile import compile_design
 
 FIXTURES = Path(__file__).parent.parent / "fixtures/vfx"
 MANNEQUIN = Path("bridges/mannequins/male_mannequin.glb").resolve()
@@ -59,16 +53,16 @@ def library(tmp_path):
 ])
 def test_a_binding_names_a_point_and_an_actor(rows, said):
     with pytest.raises(Problem, match=said) as err:
-        scene_director.check_point_bindings(item(pointBindings=rows), lines(), {"one"})
+        manifest.check_point_bindings(item(pointBindings=rows), lines(), {"one"})
     assert err.value.status == 422
 
 
 def test_points_that_nothing_moves_are_told():
-    check = lambda rows, graph=None: scene_director.check_point_bindings(item(pointBindings=rows), graph or lines(), {"one"})
+    check = lambda rows, graph=None: manifest.check_point_bindings(item(pointBindings=rows), graph or lines(), {"one"})
     assert check(None) == check([]) == ["a", "b"]
     assert check([bind("b")]) == ["a"] and check([bind("b"), bind("a", offset=[0, 1, 0.5])]) == []
     # The order of the actors and of the bindings does not matter, and an effect without outside points needs none.
-    assert scene_director.check_point_bindings(item(), synthetic("shield")["graph"], set()) == []
+    assert manifest.check_point_bindings(item(), synthetic("shield")["graph"], set()) == []
 
 
 def test_a_scene_that_saves_also_opens(tmp_path):
@@ -105,107 +99,3 @@ def test_the_agent_tool_checks_before_it_asks_the_app(tmp_path):
     for params, said in (({}, "pointBindings"), ({"pointBindings": [{"point": "a"}]}, "actorId"), ({"points": []}, "points")):
         out = call(params)
         assert out["ok"] is False and said in json.dumps(out["error"], ensure_ascii=False)
-
-
-def test_godot_scene_moves_the_points(library):
-    editor = discover_editor("godot", probe_version=False)
-    if not editor["available"]:
-        pytest.skip("Godot 4 is not installed")
-    store, rig = library
-    scene = whole_scene(
-        [actor("one", rig["id"], role="character", x=2, z=1, rotation=90, startFrame=3, loop=True), actor("two", rig["id"], role="character", x=-1, scale=0.5)],
-        items=[item(startFrame=10, x=5, rotation=30, scale=2, pointBindings=[bind("b", "one", "RightHand", offset=[0, 0.8, 0.1]), bind("a", "two", offset=[0, 1, 2])]),
-               item(id="loose", pointBindings=[bind("a", "one", "Head")])], frames=90)
-    made = scene_director.export_scene_bundle(store, {"scene": scene, "name": "Links", "target": "godot"})
-    assert sum("Link" in w and " b " in w for w in made["warnings"]) == 1, made["warnings"]
-    base = Path(made["bundleDir"])
-    (base / "verify.gd").write_text('''extends SceneTree
-func _initialize():
-    call_deferred("check")
-
-func at(v: Vector3) -> Array:
-    return [v.x, v.y, v.z]
-
-func check():
-    var stage = load("res://main.tscn").instantiate()
-    root.add_child(stage)
-    stage.set_process(false)
-    for f in [9, 10, 11, 12, 60]:
-        stage.play_at(f / 30.0)
-        var effect = stage.effects[0].effect
-        var row := {"frame": f, "failures": stage.failures, "shown": stage.effects[0].pivot.visible, "loose": effect.problem}
-        if row.shown:
-            for i in effect._ways.size():
-                row[effect._header.points[i].name] = at(effect._ways[i].past[0][1])
-            var hand: Dictionary = stage.effects[0].points[0]
-            var turn: Quaternion = (hand.skeleton.global_transform * hand.skeleton.get_bone_global_pose(hand.bone)).basis.get_rotation_quaternion()
-            row.hand = at((hand.skeleton.global_transform * hand.skeleton.get_bone_global_pose(hand.bone)).origin)
-            row.away = at(turn.inverse() * (effect._ways[1].past[0][1] - Vector3(row.hand[0], row.hand[1], row.hand[2])))
-            row.steps = effect._ways[1].past.size()
-        print("CHECK=" + JSON.stringify(row))
-    stage.queue_free()
-    await create_timer(0.35).timeout
-    quit()
-''', encoding="utf-8")
-    for args in (["--import"], ["--script", "res://verify.gd"]):
-        run = subprocess.run([editor["path"], "--headless", "--path", str(base), *args], timeout=90,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
-        assert run.returncode == 0 and "ERROR:" not in run.stdout, run.stdout
-    rows = {r["frame"]: r for r in (json.loads(s[6:]) for s in run.stdout.splitlines() if s.startswith("CHECK="))}
-    assert all(r["failures"] == [] and r["loose"] == "" for r in rows.values()) and not rows[9]["shown"]
-    for frame in (10, 11, 12, 60):
-        # Neither the place nor the size of the effect or of the actor changes where the point is.
-        assert rows[frame]["a"] == pytest.approx([-1, 1, 2], abs=1e-4)
-        assert rows[frame]["away"] == pytest.approx([0, 0.8, 0.1], abs=1e-4)
-    assert rows[12]["b"] != rows[10]["b"] and np.linalg.norm(np.subtract(rows[10]["hand"], [2, 1, 1])) < 1.2
-    assert rows[12]["steps"] > rows[10]["steps"] >= rows[60]["steps"], "frame after frame it leaves a way behind, a jump starts anew"
-
-
-def test_actors_move_the_points_in_the_picture(library, page_browser):
-    store, rig = library
-    body = store.asset_path(rig["id"]).read_bytes()
-
-    def person(ident, **row):
-        return stage.Actor(body, {"id": ident, "visible": False, **row})
-
-    still = lambda place: dict(phase="on", start=0, length=1, position=place)
-    drawn = lines()
-    drawn["design"]["points"] = dict(a=still([2, 1, -1]), b=still([-1.5, 2, 0.5]))
-    # The first actor looks along x, so what is ahead of it by 1 m lies 1 m along x.
-    actors = [person("one", x=1, z=-1, rotation=90, scale=2), person("two", x=-1.5, z=0.5)]
-    held = [bind("b", "two", offset=[0, 2, 0]), bind("a", "one", offset=[0, 1, 1])]
-    sweep = json.loads((FIXTURES / "swept_surface.json").read_text(encoding="utf-8"))["graph"]
-    near, far = sweep["layers"][0]["heldBy"]
-    hand = [bind(near, "three", "RightHand"), bind(far, "three", "RightHand", offset=[0, 1, 0])]
-    view = dict(eye=(0, 2, 7), target=(0, 1.2, 0))
-    walker = [actors[0], person("three")]
-
-    def shots(effects, actors, frames):
-        with stage.stage(effects=effects, actors=actors, **view) as shot:
-            return [np.asarray(Image.open(io.BytesIO(shot(f, 480, 270))).convert("L"), float) for f in frames]
-    empty, = shots([], actors, [12])
-    told, = shots([stage.Effect(compile_design(drawn).pack())], actors, [12])
-    # Its own place, turn and size do not matter once actors move all its points.
-    bound, = shots([stage.Effect(compile_design(lines()).pack(), {"pointBindings": held})], actors, [12])
-    assert np.abs(told - empty).max() > 60 and np.abs(told - bound).mean() < 0.1
-    packed = compile_design(sweep).pack()
-    jumped, = shots([stage.Effect(packed, {"pointBindings": hand})], walker, [14])
-    *_, played = shots([stage.Effect(packed, {"pointBindings": hand})], walker, range(15))
-    blank, = shots([], walker, [14])
-    assert (np.abs(played - blank) > 30).sum() > 60, "the hand sweeps a surface"
-    assert np.abs(jumped - played).max() < 3, "a jump shows the same as playing up to there"
-
-
-def test_an_actor_is_there_before_its_clip_begins_and_stays_as_the_clip_ends(page_browser):
-    """The picture shows what the director and the engines show: the first pose before, the last one after."""
-    body = sample_glb()  # moves 0.25 m along x within a second
-
-    def shots(frames, **row):
-        with stage.stage(actors=[stage.Actor(body, row)], effects=[], eye=(0, 1, 3), target=(0, 0.5, 0), daylight=1) as shot:
-            return [np.asarray(Image.open(io.BytesIO(shot(f, 320, 180))).convert("L"), float) for f in frames]
-
-    early, first, last = shots([0, 20, 90], startFrame=20, loop=False)
-    moved, = shots([0], startFrame=20, x=0.25)
-    halfway, = shots([65], startFrame=20)
-    assert np.abs(early - first).max() == 0 and np.abs(first - moved).max() > 30
-    assert np.abs(last - moved).max() < 3 and np.abs(halfway - moved).max() > 30

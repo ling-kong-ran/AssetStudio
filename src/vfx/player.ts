@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BEND_ORDER, bindScene } from "./behind";
+import { ASIDE, BEND_ORDER, bindScene } from "./behind";
 import {
   phasesAt,
   pointAt,
@@ -43,6 +43,8 @@ type Part = {
 
 /** Pictures that the shadow of the key may have, KEY_VIEWS in shaders.ts. */
 const KEY_VIEWS = 3;
+/** Metres around a lamp of an effect of its own size in which nothing throws a shadow. */
+const NEAR = 0.05;
 /** Where nothing throws a shadow. A texture that was never sent would keep the gas from being drawn at all. */
 const NO_SHADOW: THREE.DepthTexture = Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true });
 /** Light that gas catches from the scene, taken from the scene's own lamps by `readSceneLight`. */
@@ -487,7 +489,6 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         lamp.shadow.radius = 4;
         // For copies in a set (scene/picture/levels.ts): what is finer than the blur is not seen.
         lamp.shadow.camera.userData.pixels = 256;
-        lamp.shadow.camera.near = 0.05;
         group.add(lamp);
         return lamp;
       });
@@ -499,6 +500,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           let k = intensity;
           if (state && phase.fade)
             k *= Math.min(1, state.entered / phase.fade) * (state.left < 0 ? 1 : Math.max(0, 1 - state.left / phase.fade));
+          // In a small effect the lamp stays as near to its place as the body around it is thin.
+          const scale = group.getWorldScale(scratch).x, aside = ASIDE.clone().divideScalar(Math.max(1, scale)).applyQuaternion(group.getWorldQuaternion(new THREE.Quaternion()).invert());
           lamps.forEach((lamp, i) => {
             // Dark lamps stay in the scene: adding one would rebuild every material. Only their shadows are not drawn.
             lamp.intensity = 0;
@@ -509,8 +512,14 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             const mix = (o: number) => values[a + o] + (values[b + o] - values[a + o]) * at.f;
             const r = mix(4), g = mix(5), blue = mix(6), top = Math.max(r, g, blue);
             if (top <= 0) return;
-            lamp.position.set(mix(0), mix(1), mix(2));
-            lamp.distance = mix(3) * group.getWorldScale(scratch).x;
+            lamp.position.set(mix(0), mix(1), mix(2)).add(aside);
+            const view = lamp.shadow.camera;
+            lamp.distance = mix(3) * scale;
+            // A thin body around the lamp keeps its light in, however large the effect stands there.
+            if (view.near !== NEAR * scale) {
+              view.near = NEAR * scale;
+              view.updateProjectionMatrix();
+            }
             lamp.color.setRGB(r / top, g / top, blue / top);
             lamp.intensity = top * k;
             lamp.shadow.autoUpdate = lamp.intensity > 0;

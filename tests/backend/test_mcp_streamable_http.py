@@ -124,11 +124,10 @@ def test_compact_mcp_domain_actions_and_envelope(call, monkeypatch, tmp_path: Pa
     assert [row["id"] for row in data("sfx", "list")["items"]] == [made["id"]]
     assert "waveform" not in made  # a large array of numbers only costs the agent tokens
 
-    empty = refusal("scene", "export_bundle", params={"target": "unity", "scene": scene()})
-    assert empty["code"] == "HTTP_422"
-    bundle = data("scene", "export_bundle", name="Boss_Fight_Test", params={"target": "godot", "scene": scene(items=[effect("light1", "lightning")])})
-    assert bundle["counts"] == {"models": 0, "vfx": 1, "audio": 0}
-    assert "Boss_Fight_Test" in bundle["bundleDir"] and bundle["bundlePath"] == bundle["bundleDir"]
+    assert refusal("scene", "export", params={"target": "blender", "format": "package", "scene": scene()})["details"]["code"] == "SCENE_FORMAT"
+    bundle = data("scene", "export", name="Boss_Fight_Test", params={"target": "godot", "scene": scene(items=[effect("light1", "lightning")])})
+    assert bundle["counts"] == {"models": 0, "vfx": 1, "audio": 0, "interfaces": 0, "shots": 1}
+    assert "Boss_Fight_Test" in bundle["path"] and Path(bundle["open"]).is_file()
 
     saved = data("scene", "save", name="Demo Battle", params={"scene": scene()})["scene"]
     assert [s["id"] for s in data("scene", "list_saved")["items"]] == [saved["id"]]

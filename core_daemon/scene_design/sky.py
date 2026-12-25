@@ -52,8 +52,9 @@ def light_on_ground(picture: np.ndarray) -> np.ndarray:
 
 
 def mean_light(picture: np.ndarray) -> np.ndarray:
-    """Mean brightness of all directions."""
-    return np.cos(UP) @ picture.mean(1) / np.cos(UP).sum()
+    """Mean brightness of all directions, in a picture of any size."""
+    share = np.sin((np.arange(len(picture)) + 0.5) * np.pi / len(picture))
+    return share @ picture.mean(1) / share.sum()
 
 
 def horizon(picture: np.ndarray) -> np.ndarray:

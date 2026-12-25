@@ -9,11 +9,12 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai, input_checks, scene_director, scenes, vfx_textures
+from . import ai, input_checks, scenes, vfx_textures
 from .formats import HEX
 from .i18n import tr
 from .presets import library
-from .scene_design import bounds, schema
+from .scene_design import bounds, engines, schema
+from .scene_design.engines import manifest
 from .sound_design import deal, library as sound_library
 from .store import Problem, Store, inspect_glb_meta
 from .workflow import procs
@@ -351,7 +352,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
     def loose_points(item) -> list[str]:
         """Checks an item as far as its design is known. Returns the points that nothing in the scene moves."""
         graph = None if item["vfx"] is None else vfx_item.source(scenes.bake_item(item), item["id"])["graph"]
-        return scene_director.check_point_bindings(item, graph, known)
+        return manifest.check_point_bindings(item, graph, known)
 
     # Whatever is wrong with a row stops the request before anything is made.
     opened, placed, closed = [], [], []
@@ -383,7 +384,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
     for ident in dict.fromkeys(ident for row in (*scene["actors"], *placed) for rule in row.get("sounds") or () for ident in rule["audioIds"]):
         sound_library.path(store, ident)
     if target:
-        scene_director.check_complete(whole, target, leave_out)
+        engines.check_complete(store, whole, target, leave_out)
     if closed and any(_in_words(row) or _undrawn(row) for row in rows):
         raise vfx_library.closed(closed)
     items, notes = [], _make(store, rows, opened, target, keep)
@@ -397,7 +398,7 @@ def _effects(store, rows, shown, scene, target, leave_out, keep):
             notes.append({"assetId": item["assetId"], "status": "replaced", "code": "VFX_PREVIEW", "message": scenes.replaced_previews([item["name"]])})
         if loose := loose_points(item):
             notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
-                          "message": scene_director.loose_points(item["name"], loose)})
+                          "message": manifest.loose_points(item["name"], loose)})
     # A gas that this computer cannot show does not make the design worse: it is placed, and said.
     waiting = [item for item in items if item["vfx"] is not None and design.to_simulate(item["vfx"])]
     if waiting and (problem := gas.obstacle(again=True)):
@@ -438,13 +439,15 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     for key in ("fps", "frames"):
         _number(scene[key], key, schema.FORMAT[key]["min"], schema.FORMAT[key]["max"], integer=True)
     length = scene["frames"]
-    target = scene_director.export_target(params["target"]) if params.get("target") is not None else None
-    leave_out = scene_director.leave_out(params.get("leaveOut"))
+    target = params.get("target")
+    if target is not None:
+        engines.engine(target)
+    leave_out = engines.leave_out(params.get("leaveOut"))
     scene["actors"] = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
     scene["audioClips"] = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
     sent = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
-    if not scene["actors"] and not sent and not scene["audioClips"]:
-        raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。"))
+    if schema.bare({**scene, "items": sent}):
+        raise Problem(422, tr("场景里什么都没有，请至少给出一个模型、特效、音频、界面或布景。"))
     for row in sent:
         if row.get("vfx") is None and not row.get("originPreset"):
             for key in _PREVIEW:  # says something about a design that is not in the row
@@ -476,7 +479,8 @@ def _saved(store, params, scene, effect_notes, target, leave_out, kept) -> dict:
         raise
     kept["sceneId"] = ident
     if target:
-        result = scene_director.export_scene_bundle(store, {"scene": scene, "target": target, "leaveOut": leave_out})
+        result = engines.export(store, scene, target, "project", title=scene["name"], ident=ident, allowed=leave_out)
+        result["warnings"] = result.pop("notes")
     else:  # an export says itself which sounds are missing
         result = {"counts": {"models": len(actors), "vfx": len(items), "audio": len(audio)}, "warnings": deal.missing_text(deal.missing(scene))}
     result["warnings"] += [n["text"] for n in sounds["notes"]]
@@ -484,7 +488,7 @@ def _saved(store, params, scene, effect_notes, target, leave_out, kept) -> dict:
     result["effects"] = effect_notes
     # The export says some of it already.
     result["warnings"].extend(n["message"] for n in effect_notes if n["message"] not in result["warnings"])
-    if not items and not actors:
+    if schema.bare({**scene, "audioClips": []}):
         result["warnings"].append(tr("仅含声音，场景没有可见模型或特效。"))
     if params.get("shots") is None:
         result["warnings"].append(tr("没有给出镜头，场景先用一个对着全部内容的镜头。"))

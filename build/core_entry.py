@@ -36,7 +36,7 @@ def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
     from scipy import ndimage, signal
-    from core_daemon import deliver, headless, scene_runtime, vfx_library
+    from core_daemon import deliver, headless, vfx_library
     from core_daemon.presets import crypto as preset_crypto
     from core_daemon.scene_design import schema as scene_schema
     from core_daemon.sound_design import clips as sound_clips, files as sound_files, make as sound_make
@@ -77,15 +77,12 @@ def check_studio_runtime():
             ("get_motion_ai_engines_endpoint", "/production/motion/ai-engines"),
             ("sound_render", "/production/sfx/render"),
             ("scene_sounds", "/production/scene/sounds/deal"),
-            ("scene_export_bundle_endpoint", "/production/scene/export-bundle"),
         ):
             if str(app.url_path_for(route)) != expected:
                 raise RuntimeError(f"Missing production route: {expected}")
         if not app.state.mcp:
             raise RuntimeError("Missing MCP service")
 
-    if not scene_runtime.GODOT_SCRIPT:
-        raise RuntimeError("Scene export failed")
     from core_daemon.presets import library, store as preset_store
     shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
     if not all(shipped.get(family) for family in ("motion", "vfx", "sfx", "ui", "set", "skill")):
@@ -154,7 +151,7 @@ def smoke_test():
                                 enable_segmentation=False) as pose:
         result = pose.process(np.zeros((96, 96, 3), dtype=np.uint8))
     required = ["blender/import_glb.py", "godot/import_model.gd", "unity/AssetStudioBridge.cs",
-                "blender_deliver.py", "blender_session_runner.py", "ui/godot/studio_screen.gd", "ui/unity/StudioScreen.cs",
+                "blender_deliver.py", "blender_session_runner.py", "ui/godot/studio_screen.gd", "ui/unity/StudioScreen.cs", "scene/godot/studio_scene.gd",
                 "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb"]
     for relative in required:
         if not (Path(bridge_scripts()) / relative).is_file():

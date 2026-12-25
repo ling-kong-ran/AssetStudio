@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camera/CameraModifier.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
@@ -62,11 +63,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effect") EStudioEffectQuality Quality = EStudioEffectQuality::High;
 	/** The light that shades smoke. The strongest directional light of the level when empty. */
 	UPROPERTY(BlueprintReadWrite, Category = "Effect") TObjectPtr<UDirectionalLightComponent> KeyLight;
+	/** Light that smoke catches from all around, as bright as it is to be seen on the screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effect") FLinearColor Around = FLinearColor(0.02f, 0.02f, 0.025f);
+	/** Shakes the camera of the first player, where the design says so. Off: the game asks CameraShake and does it itself. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effect") bool bShakesCamera = false;
 	/** What moves each outside place of the effect in this level. A game can use BindPoint and SetPoint instead. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect", meta = (GetKeyOptions = "GetPoints")) TMap<FName, TObjectPtr<AActor>> PointActors;
 #if WITH_EDITORONLY_DATA
-	/** The frame shown in the level editor, 30 for each second. */
-	UPROPERTY(EditAnywhere, Category = "Preview", meta = (ClampMin = 0)) float PreviewFrame = 0;
+	/** The frame shown in the level editor, 30 for each second. -1 shows nothing. */
+	UPROPERTY(EditAnywhere, Category = "Preview", meta = (ClampMin = -1)) float PreviewFrame = 0;
 #endif
 
 	UFUNCTION(BlueprintCallable, Category = "Effect") void SetEffect(UStudioEffectData* NewEffect);
@@ -108,6 +113,11 @@ public:
 	 * pictures. Called frame after frame it remembers where the effect was, like playing does.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Effect") void Seek(float Frame);
+	/**
+	 * For a time line that moves the effect: it shows how it is these seconds after its start, where its bones and places are by
+	 * then, and does not play by itself. Below 0 it is over and nothing is seen.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Effect") void SetMoment(float Seconds);
 	/** Goes on by some seconds. Called every frame while playing; tools that keep their own time can call it as well. */
 	UFUNCTION(BlueprintCallable, Category = "Effect") void Step(float Seconds);
 	/** Removes everything the effect has put into the level. It is built again when it is next shown. */
@@ -130,6 +140,7 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void OnUpdateTransform(EUpdateTransformFlags Flags, ETeleportType Teleport) override;
 #endif
 
 private:
@@ -199,6 +210,7 @@ private:
 	void Track(FOutside& One, float Seconds) const;
 	FSpot Previewed(const FStudioEffectPoint& Point, float Frame) const;
 	void Show();
+	void Shake();
 	void ShowLamps(FPart& Part, const FRunning* State, bool bOn, const FBetween& At, float Power);
 	void FindKey(FLinearColor& Way, FLinearColor& Colour, FLinearColor& Base);
 	bool AtMoment(const FStudioEffectDraw& Draw, const FRunning& State, FBetween& Out) const;
@@ -227,6 +239,7 @@ private:
 	bool bBuilt = false;
 	bool bSettled = false;
 	float Sought = 0;
+	float Timed = -1; // what a time line has set
 	float Fading = -1;
 	float FadeFrom = 0.15f;
 	int32 NextId = 0;
@@ -250,4 +263,18 @@ class ASSETSTUDIOVFX_API AStudioEffect : public AActor
 public:
 	AStudioEffect();
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Effect") TObjectPtr<UStudioEffectComponent> Player;
+	/** The track of a time line: seconds since the effect began. Below 0 it is not to be seen. */
+	UPROPERTY(EditAnywhere, Interp, BlueprintReadWrite, BlueprintSetter = SetMoment, Category = "Effect") float Moment = -1;
+	UFUNCTION(BlueprintCallable, Category = "Effect") void SetMoment(float Seconds);
+};
+
+/** Lets the effects that want to shake the camera of a player. They add themselves. */
+UCLASS()
+class ASSETSTUDIOVFX_API UStudioEffectShake : public UCameraModifier
+{
+	GENERATED_BODY()
+
+public:
+	TArray<TWeakObjectPtr<const UStudioEffectComponent>> Effects;
+	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& View) override;
 };

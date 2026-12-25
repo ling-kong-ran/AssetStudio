@@ -61,7 +61,6 @@ import { useTrack } from "../scene/useTrack";
 import { startStudioRun } from "../workflow/start";
 import { chosenWorkflow } from "../workflow/definitions";
 import type { RowSound, SceneActor, SceneAudioClip, SceneAudioCue, SceneItem, Shot, VfxCategory } from "../types";
-import { ENGINE_LABELS } from "../model/EngineDelivery";
 import { askWhatToLeaveOut } from "./leaveOut";
 import type { UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
@@ -84,7 +83,8 @@ import {
   type DragPayload,
   type DraggingTimelineClip,
   type DrawerId,
-  type ExportBundleResponse,
+  type SceneExported,
+  type SceneWay,
   type FrameEditPopover,
   type HoldMode,
   type InspectorTab,
@@ -253,7 +253,7 @@ export function useDirector(input: DirectorInput) {
   /* ---------- async director & export ---------- */
   const [exportBusy, setExportBusy] = useState<PublishTarget | null>(null);
   const [exportSceneName, setExportSceneName] = useState(studio.sceneTitle);
-  const [exportResult, setExportResult] = useState<ExportBundleResponse | null>(null);
+  const [exportResult, setExportResult] = useState<(SceneExported & { way: SceneWay }) | null>(null);
   const [copiedPath, setCopiedPath] = useState(false);
 
   /* ---------- timeline desk ---------- */
@@ -1058,7 +1058,7 @@ export function useDirector(input: DirectorInput) {
     }
   }, [executeAiFrameEdit, frame, aiConsoleText, onError, t]);
 
-  /* ---------- engine bundle export ---------- */
+  /* ---------- export to engines ---------- */
   /** What an export or a review is given: the scene as it stands here, under the name typed for it. */
   const exported = useCallback(
     (target: PublishTarget) => ({
@@ -1068,32 +1068,39 @@ export function useDirector(input: DirectorInput) {
     }),
     [studio, exportSceneName],
   );
-  const handleExportBundle = useCallback(
-    async (target: PublishTarget) => {
+  /** `work` gets what the person agreed to go without; it answers what came of it, null when they said no. */
+  const runExport = useCallback(
+    async (target: PublishTarget, way: SceneWay, work: (agreed: { leaveOut?: unknown }) => Promise<SceneExported>) => {
       if (exportBusy) return;
       setExportResult(null);
       setExportBusy(target);
       try {
-        const res = await askWhatToLeaveOut((agreed) => apiJson<ExportBundleResponse>(
-          "/production/scene/export-bundle",
-          post({ ...exported(target), ...agreed }),
-        ));
-        if (!res) return;
-        setExportResult(res);
-        onNotice?.(target === "godot" ? t("Godot 工程已生成，导入项目后按 F5 播放。") :
-          target === "blender" ? t("Blender 装配脚本已生成。") :
-          t("{engine} 场景包已生成，装配步骤见导出结果。", { engine: ENGINE_LABELS[target] }));
+        const made = await askWhatToLeaveOut(work);
+        if (made) setExportResult({ ...made, way });
       } catch (err) {
-        onError?.(err instanceof Error ? err.message : t("整包导出失败"));
+        onError?.(err instanceof Error ? err.message : t("导出失败"));
       } finally {
         setExportBusy(null);
       }
     },
-    [exportBusy, exported, onNotice, onError, t],
+    [exportBusy, onError, t],
+  );
+  const exportScene = useCallback(
+    (target: PublishTarget, format: Exclude<SceneWay, "send">) => runExport(target, format, (agreed) => apiJson<SceneExported>(
+      "/production/scene/export", post({ ...exported(target), ...(studio.stored ? { sceneId: studio.stored.id } : {}), format, ...agreed }))),
+    [runExport, exported, studio],
+  );
+  /** `replaces` is asked again right before, so that one started early does not add a second copy. */
+  const sendScene = useCallback(
+    (target: PublishTarget, projectPath: string, replaces: () => Promise<string | null>) => runExport(target, "send", async (agreed) => {
+      const { target: _target, ...asked } = exported(target);
+      return apiJson<SceneExported>("/production/scene/send/" + target, post({ ...asked, sceneId: studio.stored!.id, projectPath, replaces: await replaces(), ...agreed }));
+    }),
+    [runExport, exported, studio],
   );
 
   /* The scene workflow samples frames of the current stage for review (frame notes go to the AI frame edit) and then
-     exports the same bundle. */
+     exports the same project. */
   const handleReviewThenExport = useCallback(
     async (target: PublishTarget) => {
       const asked = exported(target);
@@ -1107,23 +1114,15 @@ export function useDirector(input: DirectorInput) {
     [exported, onError, t],
   );
 
-  const exportPathText =
-    exportResult?.projectPath ||
-    (exportResult as { bundleDir?: string } | null)?.bundleDir ||
-    exportResult?.bundlePath ||
-    exportResult?.path ||
-    exportResult?.outputDir ||
-    "";
-
   const copyExportPath = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(exportPathText);
+      await navigator.clipboard.writeText(exportResult?.open ?? exportResult?.path ?? "");
       setCopiedPath(true);
       setTimeout(() => setCopiedPath(false), 1800);
     } catch {
       onError?.(t("复制失败，请手动选择下方路径。"));
     }
-  }, [exportPathText, onError, t]);
+  }, [exportResult, onError, t]);
 
   /* ---------- timeline scrubbing, clip dragging, resizing ---------- */
   const scrubFromClientX = useCallback(
@@ -1698,8 +1697,8 @@ export function useDirector(input: DirectorInput) {
     handleAudioLaneDragOver, handleAudioLaneDrop, handleOpenDragOver, handleOpenDragLeave, handleOpenDrop,
     executeAiFrameEdit, openFrameEditAt,
     // export
-    exportBusy, exportSceneName, setExportSceneName, exportResult, exportPathText, copiedPath, copyExportPath,
-    handleExportBundle, handleReviewThenExport,
+    exportBusy, exportSceneName, setExportSceneName, exportResult, copiedPath, copyExportPath,
+    exportScene, sendScene, handleReviewThenExport,
     // AI console & popovers
     aiConsoleText, setAiConsoleText, aiConsoleBusy, aiConsoleSummary, runAiConsole,
     frameEditPopover, setFrameEditPopover,

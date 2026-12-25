@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from core_daemon import scene_compose, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.scene_design import engines
 from core_daemon.sound_design import deal
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import item as effect_item
@@ -52,20 +53,20 @@ def test_every_scene_request_refuses_a_second_name(tmp_path, retired):
     row = retired[field][0] if isinstance(retired[field], list) and field in ("items", "actors", "audioClips") else None
     name = {"items": "graph", "actors": "playbackSpeed", "audioClips": "assetId"}[field] if row else field
     _refused(lambda: scenes.save_scene(store, name="Harbour", scene=scene), name)
-    _refused(lambda: scene_director.export_scene_bundle(store, {"scene": scene, "target": "godot"}), name)
+    _refused(lambda: engines.given(store, scene=scene), name)
     _refused(lambda: scene_director.ai_edit_scene_frame(store, {**scene, "instruction": "brighter"}), name)
     _refused(lambda: scene_director.apply_scene_frame_patches(scene, 0, [{"targetId": "a", "field": "speed", "op": "set", "value": 2}]), name)
     _refused(lambda: deal.dealt(store, scene), name)
     _refused(lambda: scene_compose.compose_scene(store, scene), name)
-    _refused(lambda: scene_graph.prepare(store, {"scene": scene}), name)
+    _refused(lambda: scene_graph.prepare(store, {"scene": scene, "target": "godot"}), name)
     assert not scenes.list_scenes(store)
 
 
 def test_scene_workflow_input_has_one_name_for_each_value(tmp_path):
     store = Store(tmp_path)
     for extra in ({"vfxItems": [EFFECT]}, {"sceneName": "Harbour"}, {"scene_id": "scene-1"}, {"cameraPreset": "top"}):
-        _refused(lambda extra=extra: scene_graph.prepare(store, {"items": [EFFECT], **extra}), next(iter(extra)))
-    ready = scene_graph.prepare(store, {"name": "Harbour", "items": [EFFECT], "prompt": "", "imageBase64": None})
+        _refused(lambda extra=extra: scene_graph.prepare(store, {"items": [EFFECT], "target": "godot", **extra}), next(iter(extra)))
+    ready = scene_graph.prepare(store, {"name": "Harbour", "items": [EFFECT], "target": "godot", "prompt": "", "imageBase64": None})
     assert ready["name"] == "Harbour" and "sceneName" not in ready and ready["composeParams"]["items"] == [EFFECT]
 
 
@@ -91,10 +92,11 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     for path, body in (("/production/motion/export", {"motionIds": ["m"], "format": "glb"}), ("/assets/a/publish/godot", {}),
                        ("/production/vfx/native/godot", {"item": {**EFFECT, "graph": GRAPH}}),
                        ("/production/vfx/send/godot", {"item": {**EFFECT, "graph": GRAPH}, "projectPath": "/nowhere"}),
-                       ("/production/scene/export-bundle", {"name": "Harbour", "target": "godot", "scene": whole_scene()})):
+                       ("/production/scene/export", {"name": "Harbour", "target": "godot", "format": "project", "scene": whole_scene()}),
+                       ("/production/scene/send/godot", {"sceneId": "s", "projectPath": "/nowhere", "scene": whole_scene()})):
         refused = post(path, {**body, "expectedCredits": 5})
         assert refused.status_code == 422 and "expectedCredits" in refused.text, path
-    assert post("/production/scene/export-bundle", {"sceneName": "Harbour", "target": "godot", "scene": whole_scene(items=[effect("spark")])}).status_code == 422
+    assert post("/production/scene/export", {"sceneName": "Harbour", "target": "godot", "format": "project", "scene": whole_scene(items=[effect("spark")])}).status_code == 422
 
 
 @pytest.mark.parametrize("tool, action, args, retired", [
@@ -116,7 +118,7 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     ("scene", "deal_sounds", {}, {"row": "a"}),
     ("scene", "bind_vfx_socket", {"item_id": "v"}, {"actor_id": "a"}),
     ("scene", "set_shots", {}, {"camera": "top"}),
-    ("scene", "export_bundle", {"name": "Harbour"}, {"vfxItems": [EFFECT]}),
+    ("scene", "export", {"name": "Harbour"}, {"vfxItems": [EFFECT]}),
 ])
 def test_mcp_params_have_one_name(tmp_path, tool, action, args, retired):
     server = create_compact_mcp(Store(tmp_path))

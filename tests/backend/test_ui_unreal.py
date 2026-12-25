@@ -298,10 +298,10 @@ def test_a_project_knows_an_interface_that_is_sent_again(store, tmp_path, monkey
     game.mkdir()
     (game / "Game.uproject").write_text('{"FileVersion": 3, "EngineAssociation": "5.8"}', encoding="utf-8")
 
-    def editor(editor, descriptor, script, env):
+    def editor(editor, descriptor, script, env, reads):
         """What bridges/ui/unreal/build_interface.py does with the plugin."""
         job = json.loads(Path(env["ASSETSTUDIO_JOB"]).read_text(encoding="utf-8"))
-        assert script.name == "build_interface.py"
+        assert script.name == "build_interface.py" and Path(job["file"]) in reads  # big files get more time
         answer = []
         for row in json.loads(Path(job["file"]).read_text(encoding="utf-8"))["assets"]:
             path = row["path"].replace("{root}", job["destination"])

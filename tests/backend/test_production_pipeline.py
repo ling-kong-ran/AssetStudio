@@ -91,12 +91,12 @@ def test_a_model_is_built_refined_and_exported_on_the_free_plan(tmp_path, monkey
 
     # Without a plan, a scene leaves as a project too, and may be used commercially.
     bundle = call_mcp("scene", "compose", assetIds=[coloured], target="godot")
-    assert Path(bundle["projectPath"]).is_file()
+    assert Path(bundle["open"]).is_file()
     manifest = json.loads(Path(bundle["manifestPath"]).read_text(encoding="utf-8"))
     assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
-    [actor] = manifest["actors"]
-    assert actor["assetId"] == coloured
-    assert licence_mark.read_glb_licence_until(Path(bundle["bundleDir"], actor["bundlePath"]).read_bytes()) == "perpetual"
+    [model] = manifest["models"]
+    assert model["id"] == coloured
+    assert licence_mark.read_glb_licence_until(Path(bundle["manifestPath"]).with_name("models").joinpath(f"{model['node']}.glb").read_bytes()) == "perpetual"
 
     if editors["godot"]["available"]:
         free = client.post(f"/assets/{coloured}/publish/godot", json={})

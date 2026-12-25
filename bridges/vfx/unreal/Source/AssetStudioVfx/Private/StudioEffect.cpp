@@ -1,11 +1,13 @@
 #include "StudioEffect.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/VolumeTexture.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "StudioEffectData.h"
 #include "StudioEffectParameters.h"
@@ -71,11 +73,18 @@ AStudioEffect::AStudioEffect()
 	RootComponent = Player;
 }
 
+void AStudioEffect::SetMoment(float Seconds)
+{
+	Moment = Seconds;
+	Player->SetMoment(Seconds);
+}
+
 UStudioEffectComponent::UStudioEffectComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	// After animation has moved the bones that effects are attached to.
 	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+	bTickInEditor = true; // a time line moves what the outside places are bound to
 }
 
 // ---------------------------------------------------------------------------------------------- what a game calls
@@ -337,6 +346,22 @@ void UStudioEffectComponent::Step(float Seconds)
 	if (bOver) OnFinished.Broadcast();
 }
 
+void UStudioEffectComponent::SetMoment(float Seconds)
+{
+	const bool bWas = Timed >= 0;
+	Timed = Seconds;
+#if WITH_EDITOR
+	const UWorld* World = GetWorld();
+	if (World && !World->IsGameWorld())
+	{
+		if (Effect && !IsRunningCommandlet()) Seek(Timed >= 0 ? Timed * Effect->Header.Fps : PreviewFrame);
+		return;
+	}
+#endif
+	// In a game the bones move after the time line, so the moment is shown when this component has its turn.
+	if (bWas && Timed < 0) Stop();
+}
+
 void UStudioEffectComponent::Release()
 {
 	bPlaying = false;
@@ -404,7 +429,43 @@ void UStudioEffectComponent::OnUnregister()
 void UStudioEffectComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	Step(DeltaTime);
+	const UWorld* World = GetWorld();
+	const bool bGame = World && World->IsGameWorld();
+	if (Timed >= 0 && Effect)
+	{
+		if (bGame || Outside.Num() > 0) Seek(Timed * Effect->Header.Fps);
+	}
+	else if (bGame) Step(DeltaTime);
+	if (bGame && bShakesCamera && Running.Num() > 0) Shake();
+}
+
+void UStudioEffectComponent::Shake()
+{
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	APlayerCameraManager* Camera = Player ? Player->PlayerCameraManager : nullptr;
+	if (!Camera) return;
+	UCameraModifier* Known = Camera->FindCameraModifierByClass(UStudioEffectShake::StaticClass());
+	UStudioEffectShake* Shaker = Cast<UStudioEffectShake>(Known ? Known : Camera->AddNewCameraModifier(UStudioEffectShake::StaticClass()));
+	if (Shaker) Shaker->Effects.AddUnique(this);
+}
+
+bool UStudioEffectShake::ModifyCamera(float DeltaTime, FMinimalViewInfo& View)
+{
+	Super::ModifyCamera(DeltaTime, View);
+	const FQuat Turn(View.Rotation);
+	const FVector Eye = View.Location;
+	float Tilt = 0;
+	Effects.RemoveAll([](const TWeakObjectPtr<const UStudioEffectComponent>& One) { return !One.IsValid(); });
+	for (const TWeakObjectPtr<const UStudioEffectComponent>& One : Effects)
+	{
+		FVector Offset;
+		float Roll;
+		One->CameraShake(Eye, Offset, Roll);
+		View.Location += Turn.RotateVector(Offset);
+		Tilt += Roll;
+	}
+	if (Tilt != 0) View.Rotation = (Turn * FQuat(FRotator(0, 0, Tilt))).Rotator();
+	return false; // others may change it as well
 }
 
 #if WITH_EDITOR
@@ -414,7 +475,15 @@ void UStudioEffectComponent::PostEditChangeProperty(FPropertyChangedEvent& Event
 	const UWorld* World = GetWorld();
 	if (!IsRegistered() || !World || World->IsGameWorld()) return;
 	if (Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UStudioEffectComponent, Effect)) Release();
-	if (Effect) Seek(PreviewFrame);
+	if (Effect) Seek(Timed >= 0 ? Timed * Effect->Header.Fps : PreviewFrame);
+}
+
+// A bone it is attached to, or somebody's hand, has moved it after its moment was set.
+void UStudioEffectComponent::OnUpdateTransform(EUpdateTransformFlags Flags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(Flags, Teleport);
+	const UWorld* World = GetWorld();
+	if (Timed >= 0 && Effect && bBuilt && World && !World->IsGameWorld()) Seek(Timed * Effect->Header.Fps);
 }
 #endif
 
@@ -524,6 +593,7 @@ void UStudioEffectComponent::Track(FOutside& One, float Seconds) const
 	for (FSpot& Spot : One.Past) Spot.Age += Seconds;
 	if (One.bFollows && One.Source.IsValid()) One.At = One.Source->GetSocketLocation(One.Socket);
 	TArray<FSpot>& Spots = One.Past;
+	if (Seconds == 0 && Spots.Num() > 0) Spots.RemoveAt(0); // the same moment again
 	if (Spots.Num() > 1 && Spots[0].At == One.At && Spots[1].At == One.At) Spots[0].Age = 0;
 	else
 	{
@@ -563,7 +633,8 @@ void UStudioEffectComponent::Remember(float Seconds, float Frame)
 	for (FMoment& Moment : Past) Moment.Age += Seconds;
 	const float Span = HistoryStep() * (History - 1);
 	const bool bStill = Past.Num() > 0 && Same(Past[0], Now);
-	if (bStill && Past.Num() > 1 && Same(Past[1], Now)) Past[0] = Now; // standing still needs only its first and last moment
+	const bool bAgain = Seconds == 0 && Past.Num() > 0; // the same moment, seen from another place
+	if (bAgain || (bStill && Past.Num() > 1 && Same(Past[1], Now))) Past[0] = Now; // standing still needs only its first and last moment
 	else Past.Insert(Now, 0);
 	while (Past.Num() > 2 && Past[Past.Num() - 2].Age > Span) Past.Pop();
 	const bool bRests = bStill && Outside.Num() == 0 && (Past.Num() == 1 || Past[1].Age >= Span);
@@ -743,7 +814,7 @@ void UStudioEffectComponent::ShowLamps(FPart& Part, const FRunning* State, bool 
 	}
 }
 
-// Light that smoke catches from the level: direction, colour, and what fills the shadows.
+// Light that smoke catches from the level: direction, colour as the level measures it, and what fills the shadows, as it is seen.
 void UStudioEffectComponent::FindKey(FLinearColor& Way, FLinearColor& Colour, FLinearColor& Base)
 {
 	UDirectionalLightComponent* Sun = KeyLight;
@@ -761,13 +832,13 @@ void UStudioEffectComponent::FindKey(FLinearColor& Way, FLinearColor& Colour, FL
 	{
 		Way = FLinearColor(-0.5f, 1, 0.6f, 0) * (1 / FMath::Sqrt(1.61f));
 		Colour = FLinearColor(0, 0, 0, 0);
-		Base = FLinearColor(0.05f, 0.05f, 0.06f, 0);
+		Base = Around;
 		return;
 	}
 	const FVector Towards = FromWorldAxes(-Sun->GetForwardVector());
 	Way = FLinearColor(Towards.X, Towards.Y, Towards.Z, 0);
 	Colour = Sun->GetColoredLightBrightness() * (1 / UE_PI);
-	Base = FLinearColor(0.02f, 0.02f, 0.025f, 0);
+	Base = Around;
 }
 
 // ---------------------------------------------------------------------------------------------- building

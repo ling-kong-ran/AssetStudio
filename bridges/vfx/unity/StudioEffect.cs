@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+#if ASSETSTUDIO_TIMELINE
+using UnityEngine.Playables;
+#endif
 
 namespace AssetStudio
 {
@@ -13,7 +16,11 @@ namespace AssetStudio
     /// </summary>
     [AddComponentMenu("AssetStudio/Studio Effect")]
     [DisallowMultipleComponent]
+    [ExecuteAlways]
     public sealed class StudioEffect : MonoBehaviour
+#if ASSETSTUDIO_TIMELINE
+        , UnityEngine.Timeline.ITimeControl
+#endif
     {
         public enum Quality { Low, Medium, High }
         internal const int History = 128;
@@ -84,6 +91,7 @@ namespace AssetStudio
         bool settled;
         Vector3 offset; // where the preview is on its way, before turning and scaling
         float sought, fading = -1, fadeFrom = .15f;
+        float led = -1; // seconds since it began, as a time line has it; below 0 no time line leads
         Transform hand;
         bool flying;
         Vector3 goal, goalNormal;
@@ -280,6 +288,44 @@ namespace AssetStudio
             Show();
         }
 
+#if ASSETSTUDIO_TIMELINE
+        // A clip of a Control Track leads the effect: it shows the moment that the time line is at, forward, back and standing still.
+        PlayableDirector line; // the one above it, if there is one
+        double lineAt;
+        bool rests;
+
+        void UnityEngine.Timeline.ITimeControl.OnControlTimeStart()
+        {
+            line = GetComponentInParent<PlayableDirector>(true);
+            rests = false;
+        }
+
+        void UnityEngine.Timeline.ITimeControl.SetTime(double time)
+        {
+            led = Mathf.Max(0, (float)time);
+            lineAt = line ? line.time : 0;
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
+#endif
+        }
+
+        // Unity says the same when the clip is over and when the time line pauses, where the picture has to stand still.
+        void UnityEngine.Timeline.ITimeControl.OnControlTimeStop()
+        {
+            rests = Paused;
+            if (!rests) Leave();
+        }
+
+        bool Paused { get { return line && line.state == PlayState.Paused && line.playableGraph.IsValid() && line.time == lineAt; } }
+
+        void Leave()
+        {
+            rests = false;
+            led = -1;
+            Stop();
+        }
+#endif
+
         /// <summary>Goes on by some seconds. Called every frame while playing; tools that keep their own time can call it as well.</summary>
         public void Tick(float seconds)
         {
@@ -341,17 +387,37 @@ namespace AssetStudio
         }
 
         // -------------------------------------------------------------------------------------- running
+        internal static readonly List<StudioEffect> Enabled = new List<StudioEffect>();
+
         void OnEnable()
         {
+            Enabled.Add(this);
             if (Application.isPlaying && autoPlay) Play();
         }
 
-        void OnDisable() { Stop(); }
+        // The editor forgets what is on stage when it loads scripts again, but keeps it in the scene.
+        void OnDisable()
+        {
+            Enabled.Remove(this);
+            if (Application.isPlaying) Stop();
+            else Release();
+        }
 
         void OnDestroy() { Release(); }
 
         // After animation has moved the bones that effects are attached to.
-        void LateUpdate() { Tick(Time.deltaTime); }
+        void LateUpdate()
+        {
+#if ASSETSTUDIO_TIMELINE
+            if (rests && !Paused) Leave();
+#endif
+            if (led >= 0 && data)
+            {
+                Follow();
+                Seek(led * data.header.fps);
+            }
+            else if (Application.isPlaying) Tick(Time.deltaTime);
+        }
 
         static void Discard(UnityEngine.Object thing)
         {
@@ -746,12 +812,18 @@ namespace AssetStudio
                 direction = new Vector4(-.5f, 1, .6f);
                 colour = Vector4.zero;
                 ambient = new Vector4(.05f, .05f, .06f);
-                return;
             }
-            Color c = GraphicsSettings.lightsUseLinearIntensity ? sun.color.linear * sun.intensity : (sun.color * sun.intensity).linear;
-            direction = Flip(-sun.transform.forward);
-            colour = c;
-            ambient = (Vector4)c * .15f + new Vector4(.02f, .02f, .025f);
+            else
+            {
+                Color c = GraphicsSettings.lightsUseLinearIntensity ? sun.color.linear * sun.intensity : (sun.color * sun.intensity).linear;
+                direction = Flip(-sun.transform.forward);
+                colour = c;
+                ambient = (Vector4)c * .15f + new Vector4(.02f, .02f, .025f);
+            }
+            if (RenderSettings.ambientMode != AmbientMode.Custom) return;
+            // Somebody has said what light comes from around; this is its mean.
+            var around = RenderSettings.ambientProbe;
+            ambient = new Vector4(around[0, 0], around[1, 0], around[2, 0]);
         }
 
         // -------------------------------------------------------------------------------------- building
@@ -803,6 +875,7 @@ namespace AssetStudio
             {
                 lamps[i] = Child(draw.layer).AddComponent<Light>();
                 lamps[i].type = LightType.Point;
+                lamps[i].shadowNearPlane = .05f; // of the app: a thin body around a lamp keeps its light in
                 lamps[i].enabled = false;
             }
             return new Part { phase = phase, draw = draw, lamps = lamps };

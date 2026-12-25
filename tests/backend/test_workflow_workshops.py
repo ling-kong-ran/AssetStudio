@@ -583,9 +583,9 @@ REQUESTS: list[tuple[str, Callable[[World], dict[str, Any]]]] = [
     ("ui.edit", lambda w: {"prompt": "a bag", "context": {**w.artboard(), "artboardName": "HUD"}}),
     ("scene.make", lambda w: {"prompt": "a square", "attachments": w.pictures()}),
     ("scene.standard", lambda w: {"actors": [{"assetId": w.model()}], "audioIds": [w.sound()], "target": "godot", "description": "a square", "fps": 24}),
-    ("scene.standard", lambda w: {"assetId": w.model(), "audioId": w.sound(), "sampleFrames": [4, 0]}),
-    ("scene.standard", lambda w: {"sceneId": w.scene(), "target": "blender"}),
-    ("scene.standard", lambda w: {"scene": whole_scene([actor("a", "m1")]), "name": "Square"}),
+    ("scene.standard", lambda w: {"assetId": w.model(), "audioId": w.sound(), "sampleFrames": [4, 0], "target": "godot"}),
+    ("scene.standard", lambda w: {"sceneId": w.scene(), "target": "godot"}),
+    ("scene.standard", lambda w: {"scene": whole_scene([actor("a", "m1")]), "name": "Square", "target": "godot"}),
 ]
 
 

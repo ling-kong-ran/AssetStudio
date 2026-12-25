@@ -2675,10 +2675,3 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
 
 
-@router.post("/production/scene/export-bundle")
-async def scene_export_bundle_endpoint(payload: dict[str, Any], request: Request) -> dict[str, Any]:
-    from . import scene_director
-
-    return await run_in_threadpool(scene_director.export_scene_bundle, _get_store(request), payload)
-
-

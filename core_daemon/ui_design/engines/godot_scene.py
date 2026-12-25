@@ -36,6 +36,8 @@ class Item:
     children: list[Item] = field(default_factory=list)
     id: str | None = None  # of the node of the document it stands for
     of: str | None = None  # component it is an instance of
+    scene: File | None = None  # scene of its own that it is an instance of, with these properties and children added
+    nodes: tuple[str, ...] = ()  # properties of a script that hold a node, given by its path
 
     def walk(self, path: str = ".") -> Iterator[tuple[str, Item]]:
         """Every item with its path as seen from this one."""
@@ -162,7 +164,9 @@ def scene(place: str, root: Item, components: dict[str, tuple[str, Item]]) -> by
                 body.extend([f"[node name={json.dumps(one.name, ensure_ascii=False)} parent={json.dumps(full, ensure_ascii=False)}]", *text.lines(changed), ""])
                 opened.extend(path for path in _instances(item, at, here) if path != "." and path not in opened)
             return
-        body.extend([f'[node name={json.dumps(item.name, ensure_ascii=False)} type="{item.type}"{where}]', *text.lines(item.props), ""])
+        kind = f"instance={text.value(item.scene)}" if item.scene else f'type="{item.type}"'
+        held = f' node_paths=PackedStringArray({", ".join(map(json.dumps, item.nodes))})' if item.nodes else ""
+        body.extend([f"[node name={json.dumps(item.name, ensure_ascii=False)} {kind}{where}{held}]", *text.lines(item.props), ""])
         for child in item.children:
             write(child, "." if parent is None else here)
 

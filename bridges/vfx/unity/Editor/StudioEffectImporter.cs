@@ -11,7 +11,7 @@ using UnityEngine.Experimental.Rendering;
 namespace AssetStudio
 {
     /// <summary>Turns an exported effect into a prefab. Its tables, pictures and meshes lie inside the same asset.</summary>
-    [ScriptedImporter(1, "studioeffect", 1000)]
+    [ScriptedImporter(2, "studioeffect")]
     public sealed class StudioEffectImporter : ScriptedImporter
     {
         static readonly string[] Shaders = { "EffectGlow", "EffectLit", "EffectBend", "EffectVolume" };
@@ -91,7 +91,8 @@ namespace AssetStudio
             string path = PathOf(file);
             context.DependsOnArtifact(path);
             var shader = AssetDatabase.LoadAssetAtPath<Shader>(path);
-            if (!shader) context.LogImportError("Missing " + path + ". Unpack the whole package, the player folder included.");
+            // One that is there and not ready brings this importer back when it is.
+            if (!File.Exists(path)) context.LogImportError("Missing " + path + ". Unpack the whole package, the player folder included.");
             return shader;
         }
 

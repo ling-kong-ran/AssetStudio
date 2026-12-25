@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+import numpy as np
+
 from .. import headless, installed_browser
 from ..headless import ORIGIN, ask, picture
 from ..i18n import tr
@@ -205,7 +207,15 @@ def scene(built, *, effects=(), actors=(), over=None, files=None, fps=30, check_
             return run(lambda page: _photograph(page, dict(frame=frame, width=width, height=height, camera=camera, **more)))
 
         capture.cost = lambda: run(lambda page: page.evaluate("window.view.cost()"))
+        capture.around = lambda height: run(lambda page: ask(page, "i=>window.view.around(i)", height))
         yield capture
+
+
+def around(built, height: int) -> np.ndarray:
+    """The light that arrives in the middle of a set from all around, as `scene` lights it: [height, 2 * height, 3], laid out like sky.hdr."""
+    with scene(built) as capture:
+        numbers = np.frombuffer(base64.b64decode(capture.around(height)), "<f4")
+    return numbers.reshape(height, 2 * height, 4)[::-1, :, :3]
 
 
 def covered(picture: bytes, frame: int, width: int, height: int, *, over, files) -> bytes:

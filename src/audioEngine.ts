@@ -124,11 +124,11 @@ class SceneAudioEngine {
         this.activeSources.add(src);
         if (startSec >= nowPlayhead) {
           const delay = startSec - nowPlayhead;
-          src.start(this.ctx.currentTime + delay, 0);
+          src.start(this.ctx.currentTime + delay, 0, clip.durationSec);
         } else {
           const offset = nowPlayhead - startSec;
-          if (offset < buf.duration - 0.02) {
-            src.start(this.ctx.currentTime, offset);
+          if (offset < Math.min(buf.duration, clip.durationSec) - 0.02) {
+            src.start(this.ctx.currentTime, offset, clip.durationSec - offset);
           } else {
             this.activeSources.delete(src);
           }

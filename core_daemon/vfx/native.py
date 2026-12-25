@@ -73,15 +73,19 @@ def check_can_send(store, target, project_path):
 
 def send(store, item, target, project_path, grant, *, ident, replaces=None) -> dict:
     """Puts an effect into a game project, or its new version where the last one is: `engine_place.place`."""
+    return place(store, kind="vfx", ident=ident, title=item["name"], target=target, project_path=project_path, files=delivery(item, target, grant), grant=grant,
+                 replaces=replaces, shared=(shared_player(target),),
+                 import_with=unreal_import({NAME + ENTRY[target]: NAME}) if target == "unreal" else None)
+
+
+def delivery(item, target, grant) -> dict:
+    """The files of an effect in a game project by their paths below its folder, for a grant that covers it."""
     # Unity ties what a scene changes on an effect to the name inside the file, so that one must not follow the title.
     files, header, _ = _effect(item, target, "effect" if target == "godot" else NAME, "effect", grant.account_code)
     files["README.txt"] = _readme(_open(target), header, target)
     # What marks paid content knows it as an archive.
     with zipfile.ZipFile(io.BytesIO(grant.apply_export_bytes(_zip(files), family="vfx"))) as marked:
-        files = {path: marked.read(path) for path in marked.namelist()}
-    return place(store, kind="vfx", ident=ident, title=item["name"], target=target, project_path=project_path, files=files, grant=grant,
-                 replaces=replaces, shared=(shared_player(target),),
-                 import_with=unreal_import({NAME + ENTRY[target]: NAME}) if target == "unreal" else None)
+        return {path: marked.read(path) for path in marked.namelist()}
 
 
 def _effect(item, target, stem, inside, account_code):

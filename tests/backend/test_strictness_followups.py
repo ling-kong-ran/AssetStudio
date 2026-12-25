@@ -13,7 +13,7 @@ from PIL import Image
 
 from core_daemon import (
     agent_skills, local_reconstruction, motion_doc, motion_edit, production, publish, reference_jobs, references,
-    scene_runtime, skill_store,
+    skill_store,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
@@ -139,14 +139,6 @@ def test_a_missing_material_is_refused_before_anything_is_drawn(plan):
         local_reconstruction.checked_material_plan(plan)
     assert err.value.status == 422 and "roughness" in str(err.value)
     local_reconstruction.checked_material_plan({"metallic": 0, "roughness": 0.6})
-
-
-# --- Godot -----------------------------------------------------------------------------------------------------------
-
-def test_godot_looks_for_a_bone_under_the_name_its_importer_gives_it():
-    script = Path(scene_runtime.__file__).read_text(encoding="utf-8")
-    assert "func imported_bone_name" in script
-    assert "wanted := imported_bone_name(" in script and script.count("find_bone(") == script.count("find_bone(wanted)") == 1
 
 
 # --- Skill packages --------------------------------------------------------------------------------------------------

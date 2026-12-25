@@ -1,3 +1,4 @@
+@tool
 class_name StudioEffectData
 extends Resource
 ## A compiled effect: the tables and pictures every AssetStudio player replays, and the gas recordings it needs.

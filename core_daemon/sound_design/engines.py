@@ -64,7 +64,7 @@ def _sound(store: Store, ident: str, chosen: set[str], target: str) -> Sound:
 def _take(store: Store, number: int, entry: dict[str, Any], target: str) -> Take:
     wav = files.wav_for_engine(library.path(store, entry["id"]).read_bytes(), loop=entry["loop"])
     channels, rate = files.shape(wav)
-    if channels > (most := ENGINES[target].channels):
+    if target in ENGINES and channels > (most := ENGINES[target].channels):
         raise Problem(422, tr("「{name}」有 {channels} 个声道，放进 {engine} 的声音最多 {most} 个。可以先在别处混成立体声再导入，或导出文件自己处理",
                               name=entry["name"], channels=channels, engine=target, most=most), code="SFX_CHANNELS")
     return Take(entry["id"], f"{NAME}_{number}.wav", entry["name"], entry["durationSec"], channels, rate, wav)

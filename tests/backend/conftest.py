@@ -130,6 +130,23 @@ def _no_agent_program_of_this_computer():
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def light_around():
+    """The light from all around in an exported scene is taken in a browser. Exports in tests get an even one; the value is what takes
+    the real one (test_scene_look.py)."""
+    import numpy as np
+
+    from core_daemon.vfx import stage
+
+    def even(built, height):
+        return np.full((height, 2 * height, 3), 0.5)
+
+    even.real = stage.around
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(stage, "around", even)
+        yield even.real
+
+
 @pytest.fixture(autouse=True)
 def _no_agent_draws():
     """Without an image channel the installed agent program is asked for pictures. That would use the account of whoever runs

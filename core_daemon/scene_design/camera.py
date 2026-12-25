@@ -461,7 +461,11 @@ def _in_front(others, stands, eye, points):
 
 def _shown(cast, baked, solver, span, shape, solid, stands, named, say):
     (a, b), shot = span, solver.shot
-    lost = lambda frame: 1 - float(_in(seen(baked.views[frame], _measured(cast, solver, baked.views[frame], frame)[0], shape)).mean())
+
+    def lost(frame):
+        points = _measured(cast, solver, baked.views[frame], frame)[0]
+        return 1 - float(_in(seen(baked.views[frame], points, shape)).mean()) if len(points) else 0.0
+
     frames = sorted({*np.linspace(a, b, min(b - a + 1, 2 + (b - a) * 4 // cast.scene["fps"])).astype(int)})
     blend = shot.get("blend") or 0
     shares = {}

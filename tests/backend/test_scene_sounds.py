@@ -4,20 +4,16 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
-import os
-import re
-import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
-from blender_env import has_blender
 from fastapi.testclient import TestClient
 from glb_fixture import GlbBuilder
-from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, scene
+from scene_fixtures import CORNERS, FIGURE, SIDES, actor, box, effect, exported, scene
 from sound_designs import PLATE
 
-from core_daemon import blender, motion_library, scene_director, scenes
+from core_daemon import motion_library, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import paid_export
@@ -30,7 +26,6 @@ from core_daemon.workflow.scene_steps.steps import choose_sample_frames
 TOKEN = "scene-sounds-token-0123456789abcdef"
 START = {"type": "start"}
 STEPS = {"type": "contacts"}
-GODOT = os.environ.get("ASSET_STUDIO_GODOT")
 
 
 # ------------------------------------------------------------------------------------------------------------------ cues
@@ -363,83 +358,27 @@ def test_a_scene_leaves_with_every_sound_once_and_says_which_are_missing(web, st
     made["audioClips"] = [{**clip, "muted": n == 0} for n, clip in enumerate(ask(web, made)["audioClips"])]
     assert len(made["audioClips"]) == 7
     with pytest.raises(Problem, match="Horn.*F003 Creak") as refused:
-        scene_director.export_scene_bundle(store, {"scene": made, "target": "blender"})
+        exported(store, made)
     assert refused.value.code == "SCENE_INCOMPLETE"
     assert refused.value.extra["sounds"] == [{"id": "horn", "row": "w", "name": "Horn"}, {"id": "q", "name": "Creak", "startFrame": 3}]
-    bundle = scene_director.export_scene_bundle(store, {"scene": made, "target": "blender", "leaveOut": ["sounds"]})
-    root, said = Path(bundle["bundleDir"]), json.loads(Path(bundle["manifestPath"]).read_text("utf-8"))
-    assert sorted(p.name for p in (root / "audio").iterdir()) == ["sound_1.wav", "sound_2.wav"]
-    for row, clip in zip(said["audioClips"], made["audioClips"]):
-        assert (root / row["bundlePath"]).read_bytes() == library.path(store, clip["audioId"]).read_bytes()
-        assert (row["startFrame"], row["volume"], row["muted"]) == (clip["startFrame"], clip["volume"], clip["muted"])
-    assert any("Horn" in warning and "Creak" in warning for warning in bundle["warnings"])
-    # Where sounds can be unpacked, whole ones come along and the scene plays their takes.
+    # Only the takes that are heard come along, and what one row brings for one reason is one voice.
     plates = make.save(store, PLATE, {}, name="Plate", category="sfx", takes=[0, 1, 2])
-    made["audioClips"].append(deal.clip(plates[1], "plate", 5, 1))
-    for target, plays in (("godot", ".tres"), ("unity", ".asset")):
-        bundle = scene_director.export_scene_bundle(store, {"scene": made, "target": target, "leaveOut": ["sounds"]})
-        root, said = Path(bundle["bundleDir"]), json.loads(Path(bundle["manifestPath"]).read_text("utf-8"))
-        for row, clip in zip(said["audioClips"], made["audioClips"]):
-            assert files.read_wav((root / row["bundlePath"]).read_bytes())[0].tolist() == files.read_wav(library.path(store, clip["audioId"]).read_bytes())[0].tolist()
-            assert (root / row["bundlePath"]).with_name((root / row["bundlePath"]).stem.rpartition("_")[0] + plays).is_file()
-        assert len({row["bundlePath"] for row in said["audioClips"]}) == 3 and len(list(root.rglob("*.wav"))) == 5
-        assert said["audioClips"][-1]["bundlePath"].endswith("_2.wav")
-    # What an engine cannot do is said: a source of Unity is not louder than the file.
-    made["audioClips"][-1]["volume"] = 1.4
-    said = {target: " ".join(scene_director.export_scene_bundle(store, {"scene": made, "target": target, "leaveOut": ["sounds"]})["warnings"]) for target in ("godot", "unity")}
-    assert "Plate #2" in said["unity"] and "Plate #2" not in said["godot"]
+    made["audioClips"].append(deal.clip(plates[1], "plate", 5, 1.4))
+    done = exported(store, made, allowed=["sounds"])
+    said, folder = done["said"], Path(done["manifestPath"]).parent
+    assert any("Horn" in note and "Creak" in note for note in done["notes"]) and len(said["takes"]) == 3
+    waves = {row["id"]: files.read_wav((folder / "sounds" / f"{row['node']}.wav").read_bytes())[0] for row in said["takes"]}
+    assert sorted(p.stem for p in (folder / "sounds").glob("*.wav")) == sorted(row["node"] for row in said["takes"])
+    for row, clip in zip(said["sounds"], made["audioClips"], strict=True):
+        assert (row["start"], row["volume"], row["muted"], row["take"]) == (clip["startFrame"], clip["volume"], clip["muted"], clip["audioId"])
+        assert np.abs(waves[row["take"]] - files.read_wav(library.path(store, clip["audioId"]).read_bytes())[0]).max() < 1e-4
+    assert len({row["node"] for row in said["sounds"]}) == 2
     # A sound that was deleted stops the export by its name, before anything in the scene is paid for.
     library.delete(store, three[0]["id"])
-    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("paid for a bundle that cannot be made"))
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("paid for a scene that cannot be made"))
     with pytest.raises(Problem, match="Low") as lost:
-        scene_director.export_scene_bundle(store, {"scene": made, "target": "blender", "leaveOut": ["sounds"]})
+        exported(store, made, allowed=["sounds"])
     assert lost.value.code == "SCENE_SOUND_GONE"
-
-
-GODOT_LISTENS = """extends Node
-var heard := {}
-func _process(_delta):
-	for player in get_tree().root.find_children("*", "AudioStreamPlayer", true, false):
-		if player.playing: heard[player.name] = true
-	if Time.get_ticks_msec() > 9000: get_tree().quit()
-func _exit_tree():
-	print("HEARD ", JSON.stringify(heard.keys()))
-"""
-
-
-@pytest.mark.skipif(not GODOT, reason="needs ASSET_STUDIO_GODOT, the path of a Godot 4.8 editor")
-def test_godot_moves_and_sounds_as_the_scene_does(figure):
-    store, moved, order = figure
-    plate = make.save(store, PLATE, {}, name="Plate / 1", category="sfx", takes=[0])[0]
-    made = scene([actor(slug, moved, clipIndex=n, x=n, loop=MOTIONS[slug]) for n, slug in enumerate(order)], fps=30, frames=60,
-                 audioClips=[deal.clip(plate, f"heard-{slug}", 5 * n, 1) for n, slug in enumerate(order)])
-    root = Path(scene_director.export_scene_bundle(store, {"scene": made, "target": "godot"})["bundleDir"])
-    (root / "listens.gd").write_text(GODOT_LISTENS, encoding="utf-8")
-    (root / "override.cfg").write_text('[autoload]\nListens="*res://listens.gd"\n', encoding="utf-8")
-    for args in (["--import"], []):
-        done = subprocess.run([GODOT, "--headless", "--path", str(root), *args], capture_output=True, text=True, encoding="utf-8", timeout=300)
-        wrong = [line for line in (done.stdout + done.stderr).splitlines() if "ERROR" in line and "still in use at exit" not in line]
-        assert not wrong, wrong  # one for every motion the timeline does not find
-    assert sorted(json.loads(re.search(r"HEARD (.+)", done.stdout)[1])) == sorted(f"heard-{slug}" for slug in order)
-
-
-@pytest.mark.blender
-@pytest.mark.skipif(not has_blender(), reason="needs Blender")
-def test_blender_takes_more_sounds_than_it_has_channels(store, three, tmp_path):
-    door = store.import_bytes(box((.9, 1.8, .3)), "door")["id"]
-    made = scene([actor("d", door)], fps=30, frames=400, audioClips=[deal.clip(three[n % 3], f"c{n}", 2 * n, .5) for n in range(150)])  # each lasts three frames
-    bundle = Path(scene_director.export_scene_bundle(store, {"scene": made, "target": "blender"})["bundleDir"])
-    look = """
-import bpy, json, runpy, sys
-runpy.run_path(json.load(open(sys.argv[-1], encoding="utf-8")), run_name="__main__")
-editor = bpy.context.scene.sequence_editor
-strips = editor.strips_all if hasattr(editor, "strips_all") else editor.sequences_all
-print("ASTUDIO_RESULT " + json.dumps({s.name: [s.frame_final_start, s.frame_final_end, s.channel, s.volume] for s in strips}))
-"""
-    placed = blender.result(blender.run_source(look, str(bundle / "assemble_in_blender.py"), cwd=tmp_path, what="test", store=store))
-    assert {name: row[0] for name, row in placed.items()} == {f"c{n}": 2 * n for n in range(150)} and {row[3] for row in placed.values()} == {.5}
-    lanes = sorted((row[2], row[0], row[1]) for row in placed.values())
-    assert max(lane for lane, *_ in lanes) == 2 and all(one[0] != other[0] or one[2] <= other[1] for one, other in zip(lanes, lanes[1:]))
 
 
 def test_a_scene_of_the_first_format_opens_and_says_which_settings_it_lost(store, three):

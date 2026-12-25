@@ -59,12 +59,13 @@ def engine(target: str):
     return ENGINES[target]
 
 
-def package(store: Store, document: dict[str, Any], target: str, *, board_id: str | None = None, check_cancelled: Callable[[], None] = lambda: None) -> Package:
-    """`board_id`: only this artboard, as a delivery of its own."""
+def package(store: Store, document: dict[str, Any], target: str, *, board_id: str | None = None, only: list[str] | None = None,
+            check_cancelled: Callable[[], None] = lambda: None) -> Package:
+    """`board_id`: only this artboard, as a delivery of its own. `only`: these artboards, as a part of another delivery."""
     maker = engine(target)
     if wrong := problems(document):
         raise Problem(422, tr("界面文档不符合格式：{problem}", problem=str(wrong[0])), code="UI_FORMAT")
-    design = describe(store, document, [board_id] if board_id else None)
+    design = describe(store, document, [board_id] if board_id else only)
     ident = "/".join(filter(None, (design.ident, board_id)))
     painter = Painter()
     built = maker.build(design, painter, ident)
@@ -103,9 +104,14 @@ def check_can_send(store: Store, target: str, project_path) -> None:
 def send(store: Store, made: Package, project_path, grant, *, replaces: str | None = None) -> dict[str, Any]:
     """Puts it into a game project, or its new version where the last one is."""
     receipt = place(store, kind="ui", ident=made.ident, title=made.design.name, target=made.target, project_path=project_path,
-                    files=_whole(made, grant.account_code), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else (),
+                    files=delivery(made, grant), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else (),
                     import_with=unreal.import_with(made) if made.target == "unreal" else None)
     return {**receipt, "notes": [*receipt["notes"], *made.notes]}
+
+
+def delivery(made: Package, grant) -> dict[str, bytes | Path]:
+    """The files of a package in a game project by their paths below its folder."""
+    return _whole(made, grant.account_code)
 
 
 def folder_name(made: Package) -> str:
