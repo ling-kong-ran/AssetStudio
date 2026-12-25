@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
+import wave
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TypedDict
 
-from core_daemon.store import Problem
 from core_daemon.workflow import gates
-from core_daemon.workflow.kinds.base import Part, Product, Question, Step
+from core_daemon.workflow.kinds.base import Part, Product, Step
 from core_daemon.workflow.package import read as reader, types as t
+from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
 FOLDER = Path(__file__).parent / "data" / "workflow_package"
 VOICE = Part(4, t.record(text=t.TEXT, aloud=t.BOOLEAN), t.record(sound=t.file("sound")), (("dialogueModel",),))
@@ -83,15 +83,14 @@ GOOD = {
 
 
 class Acting:
-    """Kinds that carry steps out with made-up results. `answers`: step id -> a function of the step, beside those in GOOD.
-    `calls`: every step that ran, with its settings."""
+    """The real `person` and `run`; every other kind makes its result up. `answers`: step id -> a function of the step, beside those in
+    GOOD. `calls`: every step with a made-up result that ran, with its settings."""
 
     def __init__(self, **answers: Callable[[Step], Any]):
         self.answers = {**GOOD, **answers}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         operations = {name: dataclasses.replace(one, run=self._run) for name, one in PRODUCT.operations.items()}
-        kinds = {name: dataclasses.replace(kind, question=ASKED) if kind.by == "person" else
-                 dataclasses.replace(kind, run=self._children if name == "run" else self._run) for name, kind in PRODUCT.kinds.items()}
+        kinds = {name: kind if name in ("person", "run") else dataclasses.replace(kind, run=self._run) for name, kind in PRODUCT.kinds.items()}
         self.product = Product(kinds, operations, PRODUCT.parts)
 
     def ran(self, name: str) -> list[dict[str, Any]]:
@@ -104,74 +103,25 @@ class Acting:
         self.calls.append((step.id, dict(step.settings)))
         return self.answers[step.id](step) if step.id in self.answers else made_up(step.result, step.id)
 
-    def _children(self, step: Step) -> Any:
-        """What the kind `run` is to do: only entries that are named or changed, only one before `first` is answered."""
-        settings = step.settings
-        if settings["parts"]:
-            made = {name: self._one(step, part, {}) for name, part in settings["parts"].items() if part["workflow"]}
-            wanted = {name: part for name, part in settings["parts"].items() if part["graph"]}
-            made.update(self._wait(step, [(name, part, {"note": "", "before": None}) for name, part in wanted.items()]))
-            return {name: {"output": made[name], "error": None} for name in settings["parts"]}
-        if settings["workflow"]:
-            return {"output": self._one(step, settings, {}), "error": None}
-        if settings["each"] is None:
-            return {"output": self._wait(step, [("one", settings, {})])["one"], "error": None}
-        named = {one["key"]: one["note"] for one in settings["again"]}
-        kept = {one["key"]: one for one in (step.last or {}).get("items", ())}
-        open_ = []
-        for entry in settings["each"]:
-            key = entry[settings["key"]]
-            words = {"item": entry, "note": named.get(key, ""), "before": kept.get(key, {}).get("output")}
-            digest = hashlib.sha256(json.dumps(settings["input"].value(item=entry, note="", before=None), sort_keys=True).encode()).hexdigest()
-            if key in named or key not in kept or step.memory.get(key) != digest:
-                open_.append((key, settings, words, digest))
-        first = settings["first"]
-        now = open_[:1] if first and (first.result or {}).get("action") != "approve" else open_
-        kept.update({key: {"key": key, "output": output, "error": None} for key, output in self._wait(step, [one[:3] for one in now]).items()})
-        step.memory.update({key: digest for key, _, _, digest in now})
-        items = [kept[entry[settings["key"]]] for entry in settings["each"] if entry[settings["key"]] in kept]
-        return {"items": items, "failed": [], "left": len(open_) - len(now)}
 
-    def _one(self, step: Step, part: dict[str, Any], words: dict[str, Any]) -> Any:
-        self.calls.append((step.id, {"workflow": part["workflow"], "input": part["input"].value(**words)}))
-        return made_up(VOICE.result)
+# ---------------------------------------------------------------- the built-in workflow that the sample uses
 
-    def _wait(self, step: Step, wanted: list[tuple[str, dict, dict]]) -> dict[str, Any]:
-        if not wanted:
-            return {}
-        results = gates.wait_children([{
-            "graph": one["graph"], "required": True, "key": f"{step.id}/{key}", "title": one["title"].value(**words), "input": {"input": one["input"].value(**words)}}
-            for key, one, words in wanted])
-        self.calls.append((step.id, {"made": [key for key, _, _ in wanted]}))
-        return {result["key"].partition("/")[2]: result["output"] for result in results}
+class Spoken(TypedDict, total=False):
+    text: str
+    aloud: bool
+    sound: dict[str, str]
 
 
-def _request(step: Step) -> dict[str, Any]:
-    show = step.settings["show"] or {"items": []}
-    return {"kind": "form_confirm", "title": step.settings["title"], "summary": "", "assetId": None, "items": [{"id": one[show["key"]]} for one in show["items"]],
-            "options": [{"action": "approve", "label": "ok"}, {"action": "revise", "label": "again"}]}
+def _speak(state: Spoken) -> dict[str, Any]:
+    """A tone that is as long as the text."""
+    path = gates.context().new_dir() / "spoken.wav"
+    with wave.open(str(path), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        file.writeframes(b"\x00\x20\x00\xe0" * (400 * max(1, len(state["text"]))))
+    return {"sound": {"type": "sound", "path": str(path)}}
 
 
-def _auto(step: Step) -> dict[str, Any]:
-    auto = step.settings["auto"]
-    return {"action": "approve" if auto["action"] == "approve" else "revise", "note": auto["note"], "formValues": auto["fields"],
-            "selectedParts": [auto["picked"]], "itemDecisions": {one["key"]: {"note": one["note"]} for one in auto["rejected"]}}
-
-
-def _refuse(step: Step, decision: dict[str, Any]) -> None:
-    if decision["action"] == "approve" and step.settings["fields"] and not decision.get("formValues"):
-        raise Problem(422, "the fields are empty")
-
-
-def _answered(step: Step, decision: dict[str, Any]) -> dict[str, Any]:
-    settings, approved = step.settings, decision["action"] == "approve"
-    result = {"action": "approve" if approved else "again", "note": decision.get("note") or "", "by": "auto" if decision["sourceChannel"] == "autopilot" else "person",
-              "rejected": [] if approved else [{"key": key, "note": one["note"]} for key, one in decision.get("itemDecisions", {}).items()]}
-    if settings["ask"] == "pick":
-        result["picked"] = next(one for one in settings["show"]["items"] if one[settings["show"]["key"]] == decision["selectedParts"][0]) if approved else None
-    if settings["fields"]:
-        result["fields"] = decision["formValues"] if approved else None
-    return result
-
-
-ASKED = Question(_request, _auto, _refuse, _answered)
+def voice() -> WorkflowDefinition:
+    graph = GraphSpec("main", Spoken, "speak", (NodeSpec("speak", "Speak", "all", fn=_speak),), output=lambda state: {"sound": state["sound"]})
+    return WorkflowDefinition(id="demo.voice", domain="sfx", label="Voice", graphs={"main": graph}, stages=(StageSpec("all", "All"),),
+                              version=VOICE.version, digest=lambda state: {"assetId": None, "passed": True, "summary": ""})

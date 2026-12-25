@@ -12,11 +12,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, get_args
 
+from ...script_check import ALSO, FREE, GUARDED, Source, read_source
 from ..kinds import KINDS
 from ..kinds.base import (
     REQUIRED, Asks, Declares, Fixed, Group, Packs, Product, Refers, Said, Setting, StepKind, Worked, Written,
 )
-from ..kinds.script import ALSO, FREE, GUARDED, Source, read_source
 from ..operations import OPERATIONS
 from ..types import WorkflowDomain
 from . import forms as f, types as t, values as v
@@ -513,6 +513,8 @@ class _Reader:
         else:
             allowed = self.people[graph] if takes.to == "person" else [name for name in self.graph_names if name != "main"]
         if isinstance(raw, str) and raw in allowed:
+            if takes.to == "operation":
+                return v.Meant(place, raw, self.product.operations[raw])
             return v.Named(place, raw) if takes.to == "person" else v.Plain(place, raw)
         self.fault(place, {
             "graph": f"must be a graph of the package other than \"main\"; there are {listed(allowed)}",

@@ -2998,6 +2998,15 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "{name} 既不是图片、声音，也不是 UTF-8 文本，不能交给模型": {
+    "text": "{name} 既不是图片、声音，也不是 UTF-8 文本，不能交给模型",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
+    ]
+  },
   "{name} 有贴图像素，但 {layers} 图层未生效。请检查遮罩目标、阈值和相减范围。": {
     "text": "{name} 有贴图像素，但 {layers} 图层未生效。请检查遮罩目标、阈值和相减范围。",
     "params": [
@@ -3006,6 +3015,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "{name} 画不出背景透明的图片。请在「设置 → AI 模型与密钥」里换一个能画的生图渠道。": {
+    "text": "{name} 画不出背景透明的图片。请在「设置 → AI 模型与密钥」里换一个能画的生图渠道。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/pictures.py"
     ]
   },
   "{name} 的平缓曲面接缝存在法线跳变，建议查看无贴图白模。": {
@@ -3723,6 +3741,28 @@
       "core_daemon/motion_design/measure.py"
     ]
   },
+  "{what}出错：{file} 第 {line} 行，{kind}": {
+    "text": "{what}出错：{file} 第 {line} 行，{kind}",
+    "params": [
+      "file",
+      "kind",
+      "line",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
+  "{what}出错：{kind}": {
+    "text": "{what}出错：{kind}",
+    "params": [
+      "kind",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
   "{what}失败：{reason}": {
     "text": "{what}失败：{reason}",
     "params": [
@@ -3732,6 +3772,26 @@
     "files": [
       "core_daemon/blender.py",
       "core_daemon/production.py"
+    ]
+  },
+  "{what}意外退出（{code}）": {
+    "text": "{what}意外退出（{code}）",
+    "params": [
+      "code",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
+  "{what}无法启动：{reason}": {
+    "text": "{what}无法启动：{reason}",
+    "params": [
+      "reason",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
     ]
   },
   "{what}无法读取：{reason}": {
@@ -3744,6 +3804,15 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "{what}没有给出结果就结束了": {
+    "text": "{what}没有给出结果就结束了",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
   "{what}超时，请降低复杂度后重试": {
     "text": "{what}超时，请降低复杂度后重试",
     "params": [
@@ -3751,6 +3820,16 @@
     ],
     "files": [
       "core_daemon/blender.py"
+    ]
+  },
+  "{what}超过 {minutes} 分钟还没有做完，已经结束": {
+    "text": "{what}超过 {minutes} 分钟还没有做完，已经结束",
+    "params": [
+      "minutes",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
     ]
   },
   "{what}：Blender 意外退出，再启动一次": {
@@ -5940,6 +6019,7 @@
     "text": "停止",
     "files": [
       "core_daemon/workflow/gates.py",
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
@@ -5972,6 +6052,12 @@
     "text": "全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯",
     "files": [
       "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "全部通过": {
+    "text": "全部通过",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "六个角度的图": {
@@ -7277,6 +7363,12 @@
       "core_daemon/workflow/kinds/ask.py"
     ]
   },
+  "否": {
+    "text": "否",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "含 {n} 类重复实例组件（一次建模多处复用）": {
     "text": "含 {n} 类重复实例组件（一次建模多处复用）",
     "params": [
@@ -7500,6 +7592,15 @@
     "text": "回执超过 8 MiB",
     "files": [
       "core_daemon/store.py"
+    ]
+  },
+  "回答不符合规定的格式：{reason}": {
+    "text": "回答不符合规定的格式：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "固定授权公钥配置格式无效：{exc}": {
@@ -8426,7 +8527,7 @@
   "存进素材库": {
     "text": "存进素材库",
     "files": [
-      "core_daemon/workflow/operations/__init__.py"
+      "core_daemon/workflow/operations/save_asset.py"
     ]
   },
   "它把参考图原样交了回来": {
@@ -8829,6 +8930,21 @@
     "text": "工作流执行出错",
     "files": [
       "core_daemon/workflow/channels/base.py"
+    ]
+  },
+  "工作流步骤：{name}": {
+    "text": "工作流步骤：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/agent.py"
+    ]
+  },
+  "工作流自带的检查没有接受这个回答": {
+    "text": "工作流自带的检查没有接受这个回答",
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": {
@@ -10441,7 +10557,7 @@
   "把做好的模型存成素材库里的素材": {
     "text": "把做好的模型存成素材库里的素材",
     "files": [
-      "core_daemon/workflow/operations/__init__.py"
+      "core_daemon/workflow/operations/save_asset.py"
     ]
   },
   "把工作分成几个部分，能同时做的同时做": {
@@ -10647,6 +10763,7 @@
   "按意见修改": {
     "text": "按意见修改",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/ui_steps/steps.py",
@@ -11145,6 +11262,12 @@
     "text": "整个运行正在做后面的步骤，先停止它才能重做这个部分",
     "files": [
       "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "整体": {
+    "text": "整体",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
@@ -12234,6 +12357,12 @@
       "core_daemon/formats.py"
     ]
   },
+  "是": {
+    "text": "是",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
     "text": "智能体返回了无效的资产分类：{cat}（可选：{allowed}）",
     "params": [
@@ -12477,6 +12606,12 @@
     "text": "有候选未通过生成或交付检查，详见逐轮记录。",
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "有打回的内容，不能同时全部通过": {
+    "text": "有打回的内容，不能同时全部通过",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "有附件已经不在了，请重新添加": {
@@ -13858,7 +13993,46 @@
       "step"
     ],
     "files": [
-      "core_daemon/workflow/package/build.py"
+      "core_daemon/workflow/package/made.py"
+    ]
+  },
+  "步骤 {step} 的脚本 {name}": {
+    "text": "步骤 {step} 的脚本 {name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/script.py"
+    ]
+  },
+  "步骤 {step} 要交付的两个文件同名：{name}": {
+    "text": "步骤 {step} 要交付的两个文件同名：{name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/deliver.py"
+    ]
+  },
+  "步骤 {step} 要交付的文件名不能用：{name}": {
+    "text": "步骤 {step} 要交付的文件名不能用：{name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/deliver.py"
+    ]
+  },
+  "步骤 {step} 要问的内容里有重复的编号": {
+    "text": "步骤 {step} 要问的内容里有重复的编号",
+    "params": [
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "步骤“{node}”出错：{error}": {
@@ -14444,6 +14618,15 @@
       "core_daemon/vfx_library.py"
     ]
   },
+  "没有这些内容：{names}": {
+    "text": "没有这些内容：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "没有通过交付检查的版本。{reasons}": {
     "text": "没有通过交付检查的版本。{reasons}",
     "params": [
@@ -14515,6 +14698,7 @@
   "没问题，继续": {
     "text": "没问题，继续",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
@@ -15319,6 +15503,12 @@
     "text": "用这个预算",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "用选中的": {
+    "text": "用选中的",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "用键盘或手柄到不了 {node}": {
@@ -17772,6 +17962,7 @@
       "fields"
     ],
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/package/build.py"
     ]
   },
@@ -17913,6 +18104,23 @@
     "text": "要有 asset；还没有图片时用 shows 写明画面内容",
     "files": [
       "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "要的是 {wanted} 的图片，画出来是 {width} × {height}": {
+    "text": "要的是 {wanted} 的图片，画出来是 {width} × {height}",
+    "params": [
+      "height",
+      "wanted",
+      "width"
+    ],
+    "files": [
+      "core_daemon/ai/pictures.py"
+    ]
+  },
+  "要的是背景透明的图片，画出来的没有透明的地方": {
+    "text": "要的是背景透明的图片，画出来的没有透明的地方",
+    "files": [
+      "core_daemon/ai/pictures.py"
     ]
   },
   "规划拆件": {
@@ -18343,6 +18551,7 @@
   "请从列出的结果里选一个": {
     "text": "请从列出的结果里选一个",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
@@ -18490,6 +18699,7 @@
   "请写下要改什么": {
     "text": "请写下要改什么",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -18851,7 +19061,8 @@
     ],
     "files": [
       "core_daemon/sound_design/clips.py",
-      "core_daemon/sound_design/library.py"
+      "core_daemon/sound_design/library.py",
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "读不到「{name}」的模型，不知道它原来显示多大，先按原始尺寸放着：{reason}": {
@@ -19730,6 +19941,12 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
+  "这个部分没有做完就停下了": {
+    "text": "这个部分没有做完就停下了",
+    "files": [
+      "core_daemon/workflow/kinds/run.py"
+    ]
+  },
   "这个零件不用建模网站：{why}": {
     "text": "这个零件不用建模网站：{why}",
     "params": [
@@ -19899,6 +20116,16 @@
     ],
     "files": [
       "core_daemon/motion_layer.py"
+    ]
+  },
+  "这里只能回答 {actions}，收到的是 {action}": {
+    "text": "这里只能回答 {actions}，收到的是 {action}",
+    "params": [
+      "action",
+      "actions"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住": {
@@ -20224,6 +20451,12 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "都不用，重新做": {
+    "text": "都不用，重新做",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "里面没有内容决定大小，写数字或 fill": {
     "text": "里面没有内容决定大小，写数字或 fill",
     "files": [
@@ -20243,6 +20476,12 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "重做打回的": {
+    "text": "重做打回的",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "重命名场景": {

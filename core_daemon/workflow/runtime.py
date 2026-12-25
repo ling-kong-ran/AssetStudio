@@ -192,6 +192,7 @@ class RunCtx:
         self.workflow_id: str = run["workflow_id"]
         self.domain: str = run["domain"]
         self.project_id: str | None = run.get("project_id")
+        self.never_asks: bool = (_json_field(run, "policy", None) or {}).get("asks") == "never"  # `ChildSpec.asks`
         self.component_id: str | None = run.get("component_id")
         self.node_id: str = run.get("current_node") or ""
         self.cancel = cancel
@@ -235,7 +236,8 @@ class RunCtx:
         self.emit("doubt", body)
 
     def policy(self) -> WorkflowPolicy:
-        return self.runtime._policy_of(self.root_run_id)
+        policy = self.runtime._policy_of(self.root_run_id)
+        return {**policy, "mode": "auto", "stops": {}} if self.never_asks else policy
 
     def unattended(self) -> bool:
         return self.policy()["mode"] == "auto"
@@ -823,13 +825,17 @@ class WorkflowRuntime:
             number += 1
             run_id = f"{base}.{number}"
         root = parent["root_run_id"] or parent["run_id"]
+        other = registry.get(spec["workflow"]) if spec.get("workflow") else None
+        policy = _json_field(parent, "policy", None)
         self.records.create_run(
-            run_id=run_id, project_id=parent.get("project_id"), workflow_id=parent["workflow_id"],
-            workflow_version=parent["workflow_version"], domain=parent["domain"], graph=spec["graph"],
+            run_id=run_id, project_id=parent.get("project_id"), workflow_id=other.id if other else parent["workflow_id"],
+            workflow_version=other.version if other else parent["workflow_version"], domain=other.domain if other else parent["domain"],
+            graph=spec["graph"],
             title=spec.get("title") or spec["key"], status="queued", parent_run_id=parent["run_id"], root_run_id=root,
             parent_interrupt_id=interrupt_id, child_key=spec["key"],
             component_id=(spec.get("input") or {}).get("componentId") or spec["key"],
-            policy=_json_field(parent, "policy", None), input=spec.get("input") or {}, locale=parent.get("locale"),
+            policy={**(policy or {}), "asks": "never"} if spec.get("asks") == "never" else policy,
+            input=spec.get("input") or {}, locale=parent.get("locale"),
             created_at=time.time(), updated_at=time.time(),
         )
         self._roots[run_id] = root
@@ -970,10 +976,11 @@ class WorkflowRuntime:
         self._save_policy(root_id, cleaned)
         for record in self.records.pending_interrupts(root_id):
             request = record.get("payload") or {}
-            node = defn.node(record.get("node_id") or request.get("nodeId") or "")
+            asking = registry.of_run(self._need(record["run_id"]))  # a part may be a run of another workflow
+            node = asking.node(record.get("node_id") or request.get("nodeId") or "")
             if (request.get("data") or {}).get("origin") != "gate" or request.get("personOnly") or node is None:
                 continue
-            if not policy_rules.stops_at(cleaned, defn, node.id):
+            if not policy_rules.stops_at(cleaned, asking, node.id):
                 self._submit(lambda r=record: self._autopilot(r), root_id)
         return self._need(run_id)
 

@@ -116,6 +116,8 @@ class ChildSpec(TypedDict, total=False):
     title: str
     input: dict[str, Any]
     required: bool
+    workflow: str  # another workflow that `graph` belongs to; left out: the one of the run
+    asks: Literal["same", "never"]  # "never": this run and all below it go on without a person, whatever is set for the whole run
 
 
 class ChildResult(TypedDict, total=False):
