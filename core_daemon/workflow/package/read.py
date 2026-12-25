@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, get_arg
 from ...script_check import ALSO, FREE, GUARDED, Source, read_source
 from ..kinds import KINDS
 from ..kinds.base import (
-    REQUIRED, Asks, Declares, Fixed, Group, Packs, Product, Refers, Said, Setting, StepKind, Worked, Written,
+    REQUIRED, Asks, Declares, Fixed, Group, Packs, Product, Refers, Said, Setting, Worked, Written,
 )
 from ..operations import OPERATIONS
 from ..types import WorkflowDomain

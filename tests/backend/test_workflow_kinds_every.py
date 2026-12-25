@@ -61,6 +61,12 @@ def _pixels(picture) -> tuple:
         return opened.size, opened.convert("RGBA").tobytes()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _gone_afterwards():
+    yield
+    flows.unregister()
+
+
 @pytest.fixture(scope="module")
 def shared(tmp_path_factory) -> Path:
     return tmp_path_factory.mktemp("shared")

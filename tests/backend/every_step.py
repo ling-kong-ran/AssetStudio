@@ -680,6 +680,12 @@ class Run:
         return Counter((*parts[event["run_id"]], event["node_id"]) for event in self.runtime.records.events(self.id, 0, 1_000_000)
                        if event["kind"] == "node_done")
 
+    def unsaved(self) -> Counter[tuple[str, str, str]]:
+        """Steps that said they are done, and whose result is not in the saved state yet."""
+        saved = Counter((row["graph"], row["child_key"] or "", before.next[0]) for row in self.tree() for lineage in [self.runtime._read_flow(row)[0]]
+                        for before, after in zip(lineage, lineage[1:]) if before.next and self.runtime._stepped(before, after))
+        return self.done() - saved
+
     def library(self) -> dict[str, int]:
         """How much the person has now."""
         return {"assets": len(self.world.store.list_assets()), "sounds": sounds.count(self.world.store)}
@@ -989,12 +995,36 @@ def wait_for_program(run: Run, place: Place) -> None:
 PROCESSES = multiprocessing.get_context("spawn" if os.name == "nt" else "forkserver")
 
 
+class _Ending:
+    """Whether the app is about to be killed. A step beside the place says that it is done a moment before it is saved. Killed in between, it
+    is rightly done again, which would look like a step that forgot what it did: from now on none gets as far as saying it."""
+
+    def __init__(self) -> None:
+        self.lock, self.over = threading.Lock(), False
+
+
+def _no_step_ends_after() -> _Ending:
+    ending, emit = _Ending(), RunCtx.emit
+
+    def told(ctx: RunCtx, kind: str, *rest: Any, **more: Any) -> Any:
+        if kind != "node_done":
+            return emit(ctx, kind, *rest, **more)
+        with ending.lock:
+            if not ending.over:
+                return emit(ctx, kind, *rest, **more)
+        threading.Event().wait()
+
+    RunCtx.emit = told  # type: ignore[method-assign]
+    return ending
+
+
 def _life(flows: str, flow_name: str, folder: Path, replays: Path, places: list[Place], passed: list[Place], run_id: str | None, link: Any) -> None:
     """One life of the app. It goes on with the run until that comes to a place where the app has not been killed yet."""
     flow = importlib.import_module(flows).FLOWS[flow_name]
     try:
         world = World(folder, pytest.MonkeyPatch(), replays)
         flow.answers(world)
+        ending = _no_step_ends_after()
         run = Run.start(world, flow, lambda place: place in places and place not in passed, taken_up=run_id)
         link.send(("run", run.id, []))
         while not run.over():
@@ -1003,6 +1033,9 @@ def _life(flows: str, flow_name: str, folder: Path, replays: Path, places: list[
             if visit:
                 world.trap.answer(visit, "hold")
                 wait_for_program(run, visit.place)
+                with ending.lock:
+                    ending.over = True
+                until(lambda: not run.unsaved(), 20, f"{visit.place}: a step beside it is not saved")
                 link.send(("at", visit.place, [(row["pid"], row["started"]) for row in run.runtime.records.procs()]))
                 threading.Event().wait()
             time.sleep(0.03)

@@ -14,7 +14,7 @@ from PIL import Image
 import workflow_package_fixture as fx
 from core_daemon.workflow import registry
 from core_daemon.workflow.kinds.base import Product, Step
-from core_daemon.workflow.package import build, front as fronts, read as reader
+from core_daemon.workflow.package import build, front as fronts
 from every_step import Flow, Session, World, picture
 from glb_fixture import sample_glb
 
@@ -31,8 +31,16 @@ KINDS = {name: dataclasses.replace(kind, run=_layout) if name == "cloud" else ki
 PRODUCT = Product(KINDS, fx.PRODUCT.operations, fx.PRODUCT.parts)
 PACKAGE = fx.read_sample(product=PRODUCT)
 
-registry.register(fx.voice())
-registry.register(build.definition(json.loads(json.dumps(fronts.front(PACKAGE))), id=ID, label="Guide", version=1, opened=lambda: PACKAGE, product=PRODUCT))
+
+def register() -> None:
+    """Not when this is imported: the other tests of the same worker look at everything that is registered."""
+    registry.register(fx.voice())
+    registry.register(build.definition(json.loads(json.dumps(fronts.front(PACKAGE))), id=ID, label="Guide", version=1, opened=lambda: PACKAGE, product=PRODUCT))
+
+
+def unregister() -> None:
+    registry.unregister(ID)
+    registry.unregister("demo.voice")
 
 
 def _answer(question: str) -> dict[str, Any]:
@@ -72,6 +80,7 @@ def _build(session: Session) -> dict[str, Any]:
 
 
 def answers(world: World) -> None:
+    register()
     world.channels()
     world.model, world.draw, world.agent = _answer, _drawn, _build
 
