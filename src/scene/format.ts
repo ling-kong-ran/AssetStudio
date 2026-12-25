@@ -14,9 +14,9 @@ export type SceneField = { optional?: boolean; nullable?: boolean; help?: string
   | { type: "choice"; options: string[] }
   | { type: "group"; fields: SceneFields }
   /** `kinds`: the fields a row has beside `fields` because of its `type`. */
-  | { type: "rows"; fields: SceneFields; kinds?: Record<string, SceneFields>; least?: number; most: number; once?: string }
+  | { type: "rows"; fields: SceneFields; kinds?: Record<string, SceneFields>; least?: number; most: number | null; once?: string }
   | { type: "variant"; options: Record<string, SceneFields> }
-  | { type: "text" | "words" | "names" | "numbers" | "frames" | "subjects"; most: number }
+  | { type: "text" | "words" | "names" | "numbers" | "frames" | "subjects"; most: number | null }
   | { type: "flag" | "color" | "haze" | "picture" | "model" | "focus" | "actor" | "design" | "designs" }
 );
 export type SceneFields = Record<string, SceneField>;
@@ -64,7 +64,9 @@ export type SceneProblem = { path: string; message: string };
 export type Named = { actors: ReadonlySet<string>; items: ReadonlySet<string> };
 type Say = (path: string, message: string) => void;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-const text = (value: unknown, most: number): boolean => typeof value === "string" && value.trim() !== "" && value.length <= most;
+/** `most` null: as many as wanted. */
+const within = (size: number, most: number | null) => most === null || size <= most;
+const text = (value: unknown, most: number | null): boolean => typeof value === "string" && value.trim() !== "" && within(value.length, most);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 function inRange(value: unknown, spec: { min: number; max: number }, path: string, say: Say, whole = false) {
@@ -89,16 +91,16 @@ const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { 
   focus: (value, _spec, path, say) => void (value === "subject" || inRange(value, { min: 0.01, max: 10000 }, path, say)),
   picture: (value, _spec, path, say) => void (text(value, 160) || say(path, t("需要素材的 id"))),
   model: (value, _spec, path, say) => void (text(value, 160) || say(path, t("需要素材的 id"))),
-  text: (value, spec, path, say) => void (text(value, spec.most) || say(path, t("需要 1 到 {n} 个字符", { n: spec.most }))),
-  words: (value, spec, path, say) => void ((typeof value === "string" && value.length <= spec.most) || say(path, t("最多 {n} 个字符", { n: spec.most }))),
+  text: (value, spec, path, say) => void (text(value, spec.most) || say(path, spec.most === null ? t("不能是空的") : t("需要 1 到 {n} 个字符", { n: spec.most }))),
+  words: (value, _spec, path, say) => void (typeof value === "string" || say(path, t("需要文字"))),
   names: (value, spec, path, say) => listed(value, spec.most, path, say, (one) => typeof one === "string"),
   numbers: (value, spec, path, say) => listed(value, spec.most, path, say, Number.isFinite),
   frames: (value, spec, path, say) => listed(value, spec.most, path, say, (one) => Number.isInteger(one) && (one as number) >= 0),
   design: (value, _spec, path, say) => void (object(value) || say(path, t("需要对象"))),
-  designs: (value, _spec, path, say) => listed(value, Infinity, path, say, (one) => object(one) && typeof one.id === "string"),
+  designs: (value, _spec, path, say) => listed(value, null, path, say, (one) => object(one) && typeof one.id === "string"),
   actor: (value, _spec, path, say, named) => void (!named || named.actors.has(value as string) || say(path, t("场景里没有角色 {id}", { id: String(value) }))),
-  subjects(value, spec, path, say, named) {
-    if (!Array.isArray(value) || !value.length || value.length > spec.most) return say(path, t("需要 {least} 到 {most} 项", { least: 1, most: spec.most }));
+  subjects(value, _spec, path, say, named) {
+    if (!Array.isArray(value) || !value.length) return say(path, t("需要至少 {least} 项", { least: 1 }));
     value.forEach((one, i) => {
       const id = object(one) ? one.actor : one;
       if (object(one) ? !text(one.bone, 160) || typeof id !== "string" : typeof id !== "string") say(`${path}[${i}]`, t("需要角色或特效的 id，或者 {actor, bone}"));
@@ -108,7 +110,8 @@ const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { 
   group: (value, spec, path, say, named) => checkFields(value, spec.fields, path, say, named),
   rows(value, spec, path, say, named) {
     const least = spec.least ?? 1;
-    if (!Array.isArray(value) || value.length < least || value.length > spec.most) return say(path, t("需要 {least} 到 {most} 项", { least, most: spec.most }));
+    if (!Array.isArray(value) || value.length < least || !within(value.length, spec.most))
+      return say(path, spec.most === null ? t("需要至少 {least} 项", { least }) : t("需要 {least} 到 {most} 项", { least, most: spec.most }));
     value.forEach((row, i) => checkFields(row, { ...spec.fields, ...spec.kinds?.[row?.type] }, `${path}[${i}]`, say, named));
     const once = spec.once;
     if (once) value.forEach((row, i) => value.findIndex((other) => other?.[once] === row?.[once]) < i && say(`${path}[${i}].${once}`, t("{id} 重复", { id: String(row?.[once]) })));
@@ -121,8 +124,8 @@ const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { 
   },
 };
 
-function listed(value: unknown, most: number, path: string, say: Say, fits: (one: unknown) => boolean) {
-  if (!Array.isArray(value) || value.length > most || !value.every(fits)) say(path, t("列表里有不能用的内容"));
+function listed(value: unknown, most: number | null, path: string, say: Say, fits: (one: unknown) => boolean) {
+  if (!Array.isArray(value) || !within(value.length, most) || !value.every(fits)) say(path, t("列表里有不能用的内容"));
 }
 
 function check(value: unknown, spec: SceneField, path: string, say: Say, named?: Named) {

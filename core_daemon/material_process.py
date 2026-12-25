@@ -712,7 +712,7 @@ def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, t
     blender.run(
         SCRIPTS_DIR / "blender_light_check.py",
         [glb, out, json.dumps({**options, "renderDevice": device}, ensure_ascii=False)],
-        cwd=out, what=what, timeout=timeout, store=store,
+        cwd=out, what=what, timeout=blender.time_for(glb, base=timeout), store=store,
         writes=[out / ("concept_lit.png" if options["mode"] == "concept_preview" else "light_check.json")],
     )
 
@@ -750,7 +750,7 @@ def bake_glb_materials_for_delivery(
             cwd=Path(td),
             what=tr("烘焙贴图"),
             writes=[out_path, meta_path],
-            timeout=eff_timeout,
+            timeout=blender.time_for(in_path, base=eff_timeout),
             store=store,
         )
         meta = json.loads(meta_path.read_text(encoding="utf-8"))

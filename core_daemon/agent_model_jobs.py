@@ -486,8 +486,6 @@ def _decode_image(image_base64: str) -> Image.Image:
         data = base64.b64decode(raw, validate=False)
     except (binascii.Error, ValueError) as exc:
         raise Problem(422, tr("参考图不是有效的 base64 图片")) from exc
-    if len(data) > 25 * 1024 * 1024:
-        raise Problem(413, tr("参考图超过 25 MB"))
     try:
         im = Image.open(io.BytesIO(data))
         im.load()
@@ -592,8 +590,7 @@ def _single_instruction(store, job, directory):
     if raw_prompt:
         create_params["usage"] = raw_prompt
     if isinstance(budget_cfg, dict) and isinstance(budget_cfg.get("maxTriangles"), (int, float)):
-        tris_cap = max(256, min(2_000_000, int(round(float(budget_cfg["maxTriangles"])))))
-        create_params["triangle_budget"] = tris_cap
+        create_params["triangle_budget"] = int(round(float(budget_cfg["maxTriangles"])))
     if not job.get("singleAssetId") or not reopen(store, job["singleAssetId"]):
         job["singleAssetId"] = create(store, create_params, job["name"])["id"]
     budget_line = _format_budget_line(budget_cfg if isinstance(budget_cfg, dict) else job.get("budget"))
@@ -836,7 +833,7 @@ def estimate_modeling_budget(
         *([asset_note] if asset_note else []),
         *([f"User request: {clean_prompt}"] if clean_prompt else []),
         "Account for visible geometry, instance counts, intended viewing distance and the target platform.",
-        f'Return ONLY valid JSON: {{"maxTriangles": <int 500..250000>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "<one concise sentence in {reason_lang}>"}}',
+        f'Return ONLY valid JSON: {{"maxTriangles": <int, 500 or more>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "<one concise sentence in {reason_lang}>"}}',
     ]
 
     try:
@@ -856,8 +853,8 @@ def estimate_modeling_budget(
         max_tris = int(round(float(raw.get("maxTriangles"))))
     except (TypeError, ValueError) as exc:
         raise Problem(502, tr("智能体预算估算缺少有效的 maxTriangles")) from exc
-    if max_tris < 500 or max_tris > 250000:
-        raise Problem(502, tr("智能体返回的 maxTriangles 超出范围（500..250000）：{val}", val=max_tris))
+    if max_tris < 500:
+        raise Problem(502, tr("智能体返回的 maxTriangles 少于 500：{val}", val=max_tris))
     cat = str(raw.get("category") or "").strip().lower()
     if cat not in valid_cats:
         raise Problem(
@@ -866,13 +863,13 @@ def estimate_modeling_budget(
         )
     raw_lods = raw.get("lodLevels")
     lods = (
-        [round(max(0.05, min(1.0, float(x))), 2) for x in raw_lods[:4] if isinstance(x, (int, float))]
+        [round(max(0.05, min(1.0, float(x))), 2) for x in raw_lods if isinstance(x, (int, float))]
         if isinstance(raw_lods, list)
         else []
     )
     if not lods:
         raise Problem(502, tr("智能体预算估算缺少有效的 lodLevels"))
-    reason = str(raw.get("reason") or "").strip()[:220]
+    reason = str(raw.get("reason") or "").strip()
     return {
         "ok": True,
         "source": "agent",
@@ -959,7 +956,7 @@ def start_job(
         shutil.rmtree(jd, ignore_errors=True)
         raise
 
-    clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("建模任务 {id}", id=job_id[-4:]))[:80]
+    clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("建模任务 {id}", id=job_id[-4:]))
     cli_cfg = get_cli_settings(store)
     eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
     eff_pconc = int(parallel_concurrency) if parallel_concurrency is not None else int(cli_cfg["componentParallelConcurrency"])
@@ -1339,7 +1336,7 @@ def task_start(
     is_sheet, ref_chk = _classify_four_view_sheet(ref_dst)
 
     prompt_s = str(prompt or "").strip()
-    clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("Agent 建模 {id}", id=job_id[-4:]))[:80]
+    clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("Agent 建模 {id}", id=job_id[-4:]))
     cli_cfg = get_cli_settings(store)
     eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
     eff_pconc = int(parallel_concurrency) if parallel_concurrency is not None else int(cli_cfg["componentParallelConcurrency"])
@@ -1492,7 +1489,7 @@ def task_update(
     if progress is not None:
         raw["progress"] = max(0, min(100, int(progress)))
     if message is not None:
-        raw["message"] = str(message)[:240]
+        raw["message"] = str(message)
     if isinstance(deliverables, dict) and deliverables:
         raw["deliverables"] = {**(raw.get("deliverables") or {}), **deliverables}
 
@@ -1526,6 +1523,8 @@ def task_update(
                 raise Problem(422, tr("渲染图只能来自本任务的建模会话或截图目录：{sp}", sp=sp))
             safe_k = re.sub(r"[^a-zA-Z0-9_-]", "", str(vk))[:20] or "view"
             dst_name = f"r{r_num}_{safe_k}{sp_res.suffix.lower()}"
+            if dst_name in renders_saved.values():
+                dst_name = f"r{r_num}_{safe_k}_{len(renders_saved)}{sp_res.suffix.lower()}"
             dst_p = jd / dst_name
             if sp_res != dst_p.resolve():
                 shutil.copy2(sp_res, dst_p)
@@ -1538,7 +1537,7 @@ def task_update(
             "scoreId": (srv or {}).get("scoreId"),
             "sessionId": sess_id,
             "renders": renders_saved,
-            "note": str(round_data.get("note") or "")[:400],
+            "note": str(round_data.get("note") or ""),
             "ts": round(time.time(), 3),
         }
         # Replace if same round number exists, else append
@@ -1728,8 +1727,8 @@ def _review_clay_counts(model: dict, evidence: Any) -> dict:
         if type(row["count"]) is not int or row["count"] != expected:
             raise Problem(422, tr("{field}.count 需为白模实测的整数，预期 {expected} 个，数量不符请重建后复核", field=field, expected=expected))
         note = row["observation"]
-        if not isinstance(note, str) or not note.strip() or len(note) > 600:
-            raise Problem(422, tr("{field}.observation 需描述该视角白模的计数依据，最多 600 字", field=field))
+        if not isinstance(note, str) or not note.strip():
+            raise Problem(422, tr("{field}.observation 需描述该视角白模的计数依据", field=field))
         confirmed[view] = {"count": row["count"], "observation": note.strip()}
     return confirmed
 
@@ -1881,7 +1880,7 @@ def task_fail(store: Store, task_id: str, *, reason: str) -> dict[str, Any]:
     msg = str(reason or tr("建模失败")).strip()
     raw["stage"] = "failed"
     raw["error"] = msg
-    raw["message"] = msg[:160]
+    raw["message"] = msg
     _write(store, raw)
     return _decorate_job(raw)
 

@@ -10,6 +10,14 @@ const onWorkflowOpen=fn=>{
 };
 contextBridge.exposeInMainWorld('assetStudio',{
   request:(request)=>ipcRenderer.invoke('studio:request',request),
+  body:{
+    open:size=>ipcRenderer.invoke('studio:request:open',size),
+    write:(id,piece)=>ipcRenderer.invoke('studio:request:write',id,piece),
+    end:id=>ipcRenderer.invoke('studio:request:end',id),
+    drop:id=>ipcRenderer.invoke('studio:request:drop',id),
+    next:id=>ipcRenderer.invoke('studio:request:next',id),
+    cancel:id=>ipcRenderer.invoke('studio:request:cancel',id),
+  },
   openProvider:kind=>ipcRenderer.invoke('studio:openProvider',kind),
   getProviderSession:kind=>ipcRenderer.invoke('studio:providerSession',kind),
   clearProviderSession:kind=>ipcRenderer.invoke('studio:clearProviderSession',kind),

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from io import BytesIO
 
 import numpy as np
 from PIL import Image
 
+from .image_limits import open_texture
 from .motion_edit import _get_buffer_bytes
 
 
@@ -55,12 +55,38 @@ def _texture(doc, index, *, max_side=None):
         raw = base64.b64decode(source["uri"].split(",", 1)[1], validate=True)
     else:
         raise ValueError("Draft views require embedded GLB textures")
-    with Image.open(BytesIO(raw)) as im:
-        if im.width*im.height > 67_108_864:
-            raise ValueError("Draft texture exceeds 64 megapixels")
+    with open_texture(raw) as im:
         if max_side is not None:
             im.thumbnail((max_side,max_side),Image.Resampling.BOX)
         return np.asarray(im.convert("RGBA"))
+
+
+class Pictures:
+    """The decoded pictures of one model, for measuring and previews.
+
+    Past `MEMORY` all of them are halved, as often as it takes: the whole model is looked at in a few hundred pixels.
+    """
+
+    MEMORY = 256*1024**2
+
+    def __init__(self, doc, max_side=None):
+        self.doc, self.max_side = doc, max_side
+        self.by_index = {}
+
+    def add(self, index):
+        if index in self.by_index:
+            return
+        self.by_index[index] = _texture(self.doc, index, max_side=self.max_side)
+        while sum(p.nbytes for p in self.by_index.values()) > self.MEMORY:
+            self.max_side = max(max(p.shape[:2]) for p in self.by_index.values())//2
+            for key, picture in self.by_index.items():
+                if max(picture.shape[:2]) > self.max_side:
+                    small = Image.fromarray(picture)
+                    small.thumbnail((self.max_side, self.max_side), Image.Resampling.BOX)
+                    self.by_index[key] = np.asarray(small)
+
+    def __getitem__(self, index):
+        return self.by_index[index]
 
 
 def _wrap(index, size, mode):

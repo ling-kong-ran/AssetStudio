@@ -72,4 +72,4 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
                                   invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {
-        **out, "name": input_checks.sanitize_name(result["title"], "Motion", max_len=48), "category": result["category"], "design": result["design"]}
+        **out, "name": input_checks.sanitize_name(result["title"], "Motion"), "category": result["category"], "design": result["design"]}

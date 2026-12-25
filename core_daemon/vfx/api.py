@@ -40,7 +40,7 @@ class PlanBody(RequestBody):
     color: str | None = None
     graph: dict[str, Any] | None = None
     revision: str = ""
-    pictures: list[PictureBody] = Field(default_factory=list, max_length=24)
+    pictures: list[PictureBody] = Field(default_factory=list)
 
 
 class TextureBody(RequestBody):
@@ -59,8 +59,8 @@ class PackageBody(RequestBody):
 
 
 class SendBody(PackageBody):
-    projectPath: str = Field(min_length=1, max_length=1024)
-    replaces: str | None = Field(default=None, min_length=1, max_length=160)
+    projectPath: str = Field(min_length=1)
+    replaces: str | None = Field(default=None, min_length=1)
 
 
 def refusal(exc: schema.SpecError) -> Problem:
@@ -111,7 +111,7 @@ async def effect_format() -> dict[str, Any]:
     """The definitions behind the format, from which the workshop builds its forms."""
     from . import native
 
-    return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES, "maxPoints": schema.MAX_POINTS,
+    return {"version": schema.VERSION, "fps": schema.FPS, "maxFrames": schema.MAX_FRAMES,
             "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS,
             "targets": list(native.TARGETS), "compiled": native.compiled()}
 
@@ -270,7 +270,7 @@ def vfx_gas_png(name: str) -> Response:
 def _gas(name: str) -> dict[str, Any]:
     entry = gas.known(name)
     if entry is None:
-        raise Problem(404, tr("没有名为 {name} 的气体录像", name=name[:60]), code="VFX_GAS_UNKNOWN")
+        raise Problem(404, tr("没有名为 {name} 的气体录像", name=name), code="VFX_GAS_UNKNOWN")
     return entry
 
 

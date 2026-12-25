@@ -17,7 +17,7 @@ from typing import Any, Callable, Mapping, Sequence
 from .workflow import procs
 from .workflow.types import Cancelled
 
-MAX_OUTPUT_BYTES = 4 * 1024 * 1024
+MAX_OUTPUT_BYTES = 4 * 1024 * 1024  # the end of what a program prints is kept, its results are files
 
 
 def kill_process_tree(proc: subprocess.Popen[Any]) -> None:

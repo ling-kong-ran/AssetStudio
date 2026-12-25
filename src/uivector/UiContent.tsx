@@ -132,7 +132,7 @@ export function Translations({ subject, document, locale, said, onText, onRename
       {locale && <p className="section-note">{t("画布显示的是 {language}，上面的文字是原文", { language: locale })}</p>}
       {languages.map((name) => (
         <div key={name} data-language={name}><Prop top label={<span className={"mono" + (name === locale ? " is-shown" : "")}>{name}</span>}>
-          <Words value={key && document.texts[name][key]} spec={{ type: "string", most: 4000 }} label={t("{language} 的译文", { language: name })} onChange={(text) => onText(subject, name, text as string)} />
+          <Words value={key && document.texts[name][key]} spec={{ type: "string", long: true }} label={t("{language} 的译文", { language: name })} onChange={(text) => onText(subject, name, text as string)} />
         </Prop></div>
       ))}
       {key && <Prop label={fieldLabel("text", "key")}><Words late value={key} spec={{ type: "text", most: 120 }} label={fieldLabel("text", "key")} onChange={(to) => onRename(key, to as string)} /></Prop>}

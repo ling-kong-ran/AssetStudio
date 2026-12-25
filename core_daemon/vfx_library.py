@@ -31,7 +31,7 @@ from .vfx.schema import CATEGORIES  # noqa: F401 - for the checks of a content p
 
 FAMILY = "vfx"
 DESIGN = "design.json"
-MAX_PAYLOAD = 24 << 20
+MAX_PAYLOAD = 24 << 20  # of an effect out of the catalog, unpacked in memory; it comes from outside
 META_KEYS = ("category", "tags", "color", "phases", "markers", "points")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")

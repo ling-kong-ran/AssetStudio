@@ -24,11 +24,10 @@ from . import agent_step, blockout, module_plan
 KINDS = ("concept", "sheet", "text", "edit", "model")
 ASSET_TYPES = ("rigid_assembly", "organic_character", "cutout_foliage")
 ENGINES = ("generic", "unity", "unreal", "godot")
-MAX_PART_TYPES = 24
-MAX_PLACEMENTS = 80
 PRIMITIVES = ("box", "cylinder", "sphere", "cone", "capsule", "torus")
 BOUNDS_FACTOR = 1.6
-MIN_TRIANGLES, MAX_TRIANGLES = 500, 250000
+# The remesher finds no surface with fewer.
+MIN_TRIANGLES = 500
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
 
 
@@ -291,9 +290,7 @@ def _run_state(ctx: Any, asset_id: str) -> dict[str, Any] | None:
     records = getattr(ctx, "records", None)
     if records is None:
         return None
-    for run in records.runs(domain=ctx.domain, limit=200):
-        if run.get("final_asset_id") != asset_id:
-            continue
+    for run in records.runs(domain=ctx.domain, final_asset=asset_id):
         saved = checkpointer.open_saver(ctx.store).get_tuple({"configurable": {"thread_id": run["run_id"]}})
         values = dict(saved.checkpoint["channel_values"]) if saved else {}
         built = values.get("built") or {}
@@ -333,7 +330,7 @@ def split_model_nodes(glb: Path, folder: Path) -> dict[str, Any]:
         components: dict[str, Any] = {}
         built: dict[str, Any] = {}
         for name in names:
-            _, low, high, _, _ = component_assembly._surfaces(doc, 0, 2_000_000, [name])
+            _, low, high, _, _ = component_assembly._surfaces(doc, 0, [name])
             center, size = ((low + high) / 2).tolist(), (high - low).tolist()
             cid = _node_id(name, taken)
             target = folder / f"{cid}.glb"
@@ -433,8 +430,7 @@ Part types, with the number of copies and the size of one copy in metres:
 {listing}
 For every id give the triangles of ONE copy: enough that the outline and the listed details read as real shapes at the \
 distance a player sees this model, and no more. Round and organic shapes need more than boxes, a hero part more than \
-background clutter, and a part with many copies should be economical, because every copy counts. The program adds the \
-copies up; together they must stay at or below {cap} triangles.
+background clutter, and a part with many copies should be economical, because every copy counts.
 "category" is one of: {categories}. "reason" is one short sentence in {language} for the person.
 Return a single JSON object with category, reason and parts. Map each input id to its integer triangle count in parts."""
 
@@ -457,16 +453,14 @@ def _check_budget(copies: dict[str, int]):
         if set(given) != set(copies):
             raise ValueError(f"missing part ids {sorted(set(copies) - set(given))}, unknown {sorted(set(given) - set(copies))}")
         for cid, value in given.items():
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 12 <= value <= MAX_TRIANGLES:
-                raise ValueError(f"the triangles of '{cid}' must be a number from 12 to {MAX_TRIANGLES}")
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 12 <= value < math.inf:
+                raise ValueError(f"the triangles of '{cid}' must be a number, 12 or more")
         if raw.get("category") not in CATEGORIES:
             raise ValueError(f'"category" must be one of {", ".join(CATEGORIES)}')
         parts = {cid: int(given[cid]) for cid in copies}
         total = sum(n * copies[cid] for cid, n in parts.items())
-        if total > MAX_TRIANGLES:
-            raise ValueError(f"all copies together need {total} triangles; the most is {MAX_TRIANGLES}")
         return {"parts": parts, "maxTriangles": max(MIN_TRIANGLES, total), "category": raw["category"],
-                "reason": str(raw.get("reason") or "")[:220], "source": "agent"}
+                "reason": str(raw.get("reason") or ""), "source": "agent"}
 
     return check
 
@@ -482,7 +476,7 @@ def _budget_schema(part_ids: list[str]) -> dict[str, Any]:
                 "type": "object",
                 "required": list(part_ids),
                 "properties": {
-                    cid: {"type": "integer", "minimum": 12, "maximum": MAX_TRIANGLES}
+                    cid: {"type": "integer", "minimum": 12}
                     for cid in part_ids
                 },
                 "additionalProperties": False,
@@ -509,7 +503,7 @@ def budget(state: State) -> dict[str, Any]:
     prompt_body = BUDGET_PROMPT.format(
         platform="mobile" if platform == "mobile" else "PC",
         request=user_prompt,
-        length=float(raw_length), listing=listing, cap=MAX_TRIANGLES,
+        length=float(raw_length), listing=listing,
         categories=", ".join(CATEGORIES), language=current_locale(),
     )
     if not user_prompt:
@@ -543,21 +537,23 @@ def judge_budget(state: State) -> ResumeDecision:
     return {"action": "approve"}
 
 
+def triangle_budget(value: Any) -> int:
+    """The number of triangles a person gave."""
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        raise Problem(422, tr("面数预算需要是数字"), code="WORKFLOW_BAD_INPUT") from None
+    if number < MIN_TRIANGLES:
+        raise Problem(422, tr("面数预算至少 {low} 面", low=MIN_TRIANGLES), code="WORKFLOW_BAD_INPUT")
+    return number
+
+
 def _budget_number(decision: ResumeDecision) -> int | None:
     fields = decision.get("formValues")
     if fields is not None and not isinstance(fields, dict):
         raise Problem(422, tr("面数预算需要是数字"), code="WORKFLOW_BAD_INPUT")
     value = (fields or {}).get("maxTriangles")
-    if value is None:
-        return None
-    try:
-        number = int(round(float(value)))
-    except (TypeError, ValueError, OverflowError):
-        raise Problem(422, tr("面数预算需要是数字"), code="WORKFLOW_BAD_INPUT") from None
-    if not MIN_TRIANGLES <= number <= MAX_TRIANGLES:
-        raise Problem(422, tr("面数预算需要在 {low} 到 {high} 之间", low=MIN_TRIANGLES, high=MAX_TRIANGLES),
-                      code="WORKFLOW_BAD_INPUT")
-    return number
+    return None if value is None else triangle_budget(value)
 
 
 def validate_budget(decision: ResumeDecision, state: State) -> None:
@@ -602,7 +598,8 @@ Omit it for uncertain or hidden copies. Bounds are [left,top,right,bottom] in 0.
 describe this part. For complex outlines, multiple shapes, hidden features or uncertainty use null. \
 Set "cropSufficient": true only for a simple static part whose silhouette, depth, orientation and all features \
 are unambiguous from one clear crop plus dimensions. Otherwise omit it.
-Rules: {limits}. Preserve each visible detail on its own host. Do not decide how a \
+Rules: list every part type and every copy the model has. Every part type is drawn and built on its own, so equal \
+parts are one type with several placements. Preserve each visible detail on its own host. Do not decide how a \
 part is built. Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
 "targetLength" is the longest side of the whole model in metres.
 {feedback}
@@ -621,8 +618,7 @@ part that does not move. A moving part's joint is {{"parent": part id, "type": "
 other motion in the description. placements is a list of {{"id", "centerYUp": [x, y, z], "sizeYUp": [x, y, z] \
 in metres, "rotationYDeg", "mirrorX", "imageBox": [left, top, right, bottom] in 0..1 for each clearly visible \
 instance}}, Y up, +Z front, ground y=0, centred on x=0 and z=0. \
-The model's longest side is {length} m. Remaining capacity: new part types <= {kinds}, new placements <= {copies} \
-in total. Prioritise the most important missing parts within both limits.
+The model's longest side is {length} m.
 Answer with ONE JSON object, no other text. Return a "missing" array, empty when complete."""
 
 
@@ -695,8 +691,8 @@ def normalise_part(raw: Any) -> dict[str, Any]:
     if not description or not details:
         raise ValueError(f"part '{pid}' needs a description and at least one detail")
     part: dict[str, Any] = {
-        "id": pid, "label": str(raw.get("label") or pid)[:120], "assembly": str(raw.get("assembly") or "main"),
-        "description": description[:600], "details": list(dict.fromkeys(details))[:24],
+        "id": pid, "label": str(raw.get("label") or pid), "assembly": str(raw.get("assembly") or "main"),
+        "description": description, "details": list(dict.fromkeys(details)),
         "material": str(raw.get("material") or ""),
         "placements": [_placement(p, pid, i) for i, p in enumerate(placements_raw)],
         "embedIn": _text_list(raw.get("embedIn"), f"embedIn of '{pid}'"), "thin": bool(raw.get("thin", False)),
@@ -751,14 +747,12 @@ def _check_bounds(parts: list[dict[str, Any]], length: float) -> None:
 
 
 def check_parts(parts: list[dict[str, Any]], length: float) -> None:
-    if not 1 <= len(parts) <= MAX_PART_TYPES:
-        raise ValueError(f"the plan has {len(parts)} part types; it must have 1 to {MAX_PART_TYPES}")
+    if not parts:
+        raise ValueError("the plan has no part types")
     ids = [p["id"] for p in parts]
     if len({i.casefold() for i in ids}) != len(ids):
         raise ValueError("part ids must be unique (ignoring case); group equal parts as placements of one part")
     places = [pl["id"] for p in parts for pl in p["placements"]]
-    if len(places) > MAX_PLACEMENTS:
-        raise ValueError(f"the plan has {len(places)} placements; at most {MAX_PLACEMENTS}")
     if len(set(places)) != len(places):
         raise ValueError("placement ids must be unique in the whole plan")
     known = set(ids)
@@ -793,7 +787,7 @@ def check_split(raw: dict[str, Any]) -> dict[str, Any]:
     if len(parts) < counted:
         raise ValueError(f"you counted {counted} visible kinds but listed only {len(parts)} part types; add the rest")
     check_parts(parts, float(length))
-    out: dict[str, Any] = {"parts": parts, "targetLength": float(length), "notes": str(raw.get("notes") or "")[:600]}
+    out: dict[str, Any] = {"parts": parts, "targetLength": float(length), "notes": str(raw.get("notes") or "")}
     if raw.get("assetType") is not None:
         if raw["assetType"] not in ASSET_TYPES:
             raise ValueError(f'"assetType" must be one of {", ".join(ASSET_TYPES)}')
@@ -831,20 +825,20 @@ def _check_missing(length: float, existing: list[dict[str, Any]]):
 def _feedback(state: State) -> str:
     notes: list[str] = []
     if state.get("prompt"):
-        notes.append("User's modelling brief: " + str(state["prompt"])[:4000])
+        notes.append("User's modelling brief: " + str(state["prompt"]))
     if state.get("planFeedback"):
         notes.append(f"The person asked: {state['planFeedback']}")
     issues = (state.get("blockout") or {}).get("issues") or []
     if issues:
         notes.append(
             "A rough model built from your previous plan did not match the image. Measured differences: "
-            + "; ".join(str(i) for i in issues[:12]) + ". Fix the sizes and positions."
+            + "; ".join(str(i) for i in issues) + ". Fix the sizes and positions."
         )
         previous = [
             {"id": cid, "placements": (state.get("components") or {}).get(cid, {}).get("placements")}
             for cid in state.get("order") or []
         ]
-        notes.append("Your previous placements: " + json.dumps(previous)[:6000])
+        notes.append("Your previous placements: " + json.dumps(previous))
     return "\n".join(notes)
 
 
@@ -915,7 +909,7 @@ PART_SCHEMA: dict[str, Any] = {
         "label": {"type": "string"},
         "assembly": {"type": "string"},
         "description": {"type": "string", "minLength": 1},
-        "details": {**_TEXTS, "minItems": 1, "maxItems": 24},
+        "details": {**_TEXTS, "minItems": 1},
         "material": {"type": "string"},
         "embedIn": {**_TEXTS, "description": "ids of other listed parts this part may intersect"},
         "mountOn": {**_TEXTS, "description": "ids of other listed parts this part rests on"},
@@ -1057,7 +1051,7 @@ def _plan_scope(state):
     return f"round{int(state.get('planRound') or 0)}"
 
 
-def _module_split(state, files, limits):
+def _module_split(state, files):
     from .camera_lines import camera_prior
 
     capacity = getattr(gates.context(), "parallel_capacity", lambda: module_plan.MAX_MODULES)()
@@ -1102,7 +1096,7 @@ def _module_split(state, files, limits):
         )
     return agent_step.ask_json(
         "split",
-        module_plan.lead_request(capacity, prior, outline) + extra_note + "\nLimits: " + limits + "\n" + _feedback(state),
+        module_plan.lead_request(capacity, prior, outline) + extra_note + "\n" + _feedback(state),
         files=files, check=check, cli=state.get("cli"),
         output_schema=MODULE_SPLIT_SCHEMA, reuse=_plan_scope(state),
     )
@@ -1121,12 +1115,11 @@ def _second_look_modules(state, files, parts, length, design):
         "split_second_look",
         module_plan.CHECK + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
         "[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],options?]. Y-up metres, +Z front. "
-        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"]),
-                               "maxMembers": MAX_PART_TYPES, "maxPlacements": MAX_PLACEMENTS}),
+        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"])}),
         files=files, check=check, cli=state.get("cli"),
         output_schema=MODULE_SECOND_LOOK_SCHEMA,
     )
-    return [{**p, "details": list(dict.fromkeys([*p["details"], *result["details"].get(p["id"], [])]))[:24]}
+    return [{**p, "details": list(dict.fromkeys([*p["details"], *result["details"].get(p["id"], [])]))}
             for p in parts] + result["extra"]
 
 
@@ -1136,7 +1129,6 @@ def split(state: State) -> dict[str, Any]:
     if not concept:
         raise Problem(422, tr("拆件需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
     files = {"concept.png": Path(concept)}
-    limits = f"{1} to {MAX_PART_TYPES} part types and at most {MAX_PLACEMENTS} placements in total"
     explicit_asset_type = _given_asset_type(state)
     correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback")
                       and (state.get("blockout") or {}).get("issues")
@@ -1147,7 +1139,7 @@ def split(state: State) -> dict[str, Any]:
     elif (explicit_asset_type != "organic_character"
           and state.get("inputKind") == "concept" and not state.get("sheetPath")
           and getattr(ctx, "unattended", lambda: False)()):
-        plan = _module_split(state, files, limits)
+        plan = _module_split(state, files)
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
         if not state.get("planRound"):
@@ -1171,7 +1163,7 @@ def split(state: State) -> dict[str, Any]:
             )
         plan = agent_step.ask_json(
             "split",
-            SPLIT_PROMPT.format(limits=limits, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
+            SPLIT_PROMPT.format(feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
             files=files, check=check_split if effective_for_prompt else _check_split_with_type, cli=state.get("cli"),
             output_schema=SPLIT_SCHEMA, reuse=_plan_scope(state),
         )
@@ -1184,8 +1176,6 @@ def split(state: State) -> dict[str, Any]:
     else:
         raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
-    kinds = MAX_PART_TYPES - len(parts)
-    copies = MAX_PLACEMENTS - sum(len(p["placements"]) for p in parts)
     old = state.get("components") or {}
     # A proportional correction with exactly the same inventory already had this coverage check.
     same_inventory = (
@@ -1206,10 +1196,10 @@ def split(state: State) -> dict[str, Any]:
         design["conceptSha256"] = _file_sha(Path(concept))
         design = finish_layers.prepare(design)
         ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
-    elif kinds and copies and not same_inventory:
+    elif not same_inventory:
         second = agent_step.ask_json(
             "split_second_look", SECOND_LOOK_PROMPT.format(
-                listing=_listing(parts), length=length, kinds=min(kinds, copies), copies=copies,
+                listing=_listing(parts), length=length,
             ), files=files, check=_check_missing(length, parts), cli=state.get("cli"),
             output_schema=SECOND_LOOK_SCHEMA,
         )

@@ -105,7 +105,7 @@ def run(args, *, env=None, timeout=180):
     except OSError as exc:
         raise Problem(503, tr("编辑器启动失败: {exc}", exc=exc)) from exc
     if timed_out:
-        raise Problem(504, tr("编辑器处理超过 {timeout} 秒", timeout=timeout))
+        raise Problem(504, tr("编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付", timeout=round(timeout)))
     output = said.decode("utf-8", errors="replace")
     if code:
         raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]))
@@ -168,13 +168,13 @@ def unreal_file(root: Path, object_path: str) -> Path:
     return root / "Content" / (object_path.rpartition(".")[0][len("/Game/"):] + ".uasset")
 
 
-def run_in_unreal(editor, descriptor: Path, script: Path, env: dict[str, str], *, run=run) -> None:
+def run_in_unreal(editor, descriptor: Path, script: Path, env: dict[str, str], *, run=run, timeout=420) -> None:
     """Runs a Python script inside the project, without a window; it gets `env` as environment variables."""
     # UE's commandlet tokenizes -script again. A constant expression also handles spaced project paths.
     launch = "__import__('runpy').run_path(__import__('os').environ['ASSETSTUDIO_UE_SCRIPT'],run_name='__main__')"
     run([editor, str(descriptor), "-run=pythonscript", "-script=" + launch, "-EnablePlugins=PythonScriptPlugin",
          "-unattended", "-nop4", "-nosplash", "-nullrhi", "-nosound"],
-        env={**os.environ, **env, "ASSETSTUDIO_UE_SCRIPT": str(script)}, timeout=420)
+        env={**os.environ, **env, "ASSETSTUDIO_UE_SCRIPT": str(script)}, timeout=timeout)
 
 
 def _game_project(store: Store, target: str, project_path) -> tuple[Path, Path | None]:

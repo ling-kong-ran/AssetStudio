@@ -67,7 +67,7 @@ class Asks:
 @dataclass(frozen=True)
 class Refers:
     """The name of something else: a graph of the package, a step of this graph that asks a person (the step gets a `values.Given`),
-    a built-in workflow, an operation of the product."""
+    a built-in workflow, an operation of the product (the step gets the `Operation`)."""
 
     to: Literal["graph", "person", "workflow", "operation"]
 
@@ -228,6 +228,8 @@ class Step:
     # What the kind wants to know the next time, beside its result: plain JSON that it may change. The package cannot read it.
     memory: dict[str, Any]
     unpacked: Unpacked = field(repr=False)
+    # The type of what stands in a setting: whether a text in it is an asset cannot be seen by the text.
+    type: Callable[[str], Type] = field(repr=False)
 
     @property
     def folder(self) -> Path:
@@ -302,7 +304,7 @@ class StepKind:
 @dataclass(frozen=True)
 class Operation:
     """One operation of the product for the kind `tool`, by name. `input` is an object; with `many` a list of them may be given, and
-    the result has a list for every field."""
+    the result has a list for every field. `run` gets the step with one `input` as its settings, and may be called for it again."""
 
     name: str
     version: int

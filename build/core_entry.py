@@ -16,6 +16,22 @@ def check_rays():
         raise RuntimeError("Ray casting failed")
 
 
+def check_package_scripts():
+    """A script of a workflow package runs in this program itself, with every module it may import."""
+    from importlib.util import find_spec
+    from core_daemon import package_script, script_check
+
+    names = sorted(name for name in script_check.FREE | script_check.GUARDED | script_check.ALSO["python"] if find_spec(name))
+    with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
+        script = Path(tmp, "probe.py")
+        script.write_text("import importlib\nfrom PIL import Image, ImageFilter\nfrom scipy import ndimage, optimize, stats\n\n\n"
+                          "def run(values, files, out):\n    for name in values['names']:\n        importlib.import_module(name)\n"
+                          "    Image.new('RGB', (8, 8)).filter(ImageFilter.BLUR).save(out / 'made.png')\n    return len(values['names'])\n", encoding="utf-8")
+        done, out = package_script.run(script, {"names": names}, {}, folder=Path(tmp), inside="python", minutes=5, what="Script of a workflow package")
+        if done != len(names) or not (out / "made.png").is_file():
+            raise RuntimeError("Scripts of workflow packages do not run")
+
+
 def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
@@ -39,8 +55,13 @@ def check_studio_runtime():
     hit = np.zeros((4800, 1))
     hit[10:400, 0] = np.exp(-np.arange(390) / 60.0) * np.sin(np.arange(390) * 0.3)
     # OGG export must not depend on a system ffmpeg: the packaged libsndfile has to load and round-trip.
-    if sound_files.soundfile_module() is None or len(sound_files.read_ogg(sound_files.encode_ogg(hit, 48000))[0]) != len(hit):
+    if sound_files.soundfile_module() is None:
         raise RuntimeError("Bundled OGG encoder failed")
+    with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
+        ogg = Path(tmp) / "hit.ogg"
+        ogg.write_bytes(sound_files.encode_ogg(sound_files.write_wav(Path(tmp) / "hit.wav", [hit], 1, 48000)))
+        if sound_files.opened(ogg, Path(tmp) / "back.wav").frames != len(hit):
+            raise RuntimeError("Bundled OGG encoder failed")
     # Model and motion presets come from the cloud; the decryption path has to work.
     if preset_crypto.decrypt_payload(preset_crypto.encrypt_payload(b"probe", bytes(32), "probe"), bytes(32), "probe") != b"probe":
         raise RuntimeError("Preset decryption failed")
@@ -48,6 +69,7 @@ def check_studio_runtime():
     if not np.isfinite(ndimage.gaussian_filter(filtered, 1)).all():
         raise RuntimeError("SciPy native filters failed")
     check_rays()
+    check_package_scripts()
 
     with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
         app = create_app(Store(Path(tmp)), "local-build-probe")

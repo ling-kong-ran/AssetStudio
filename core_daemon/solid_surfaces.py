@@ -113,8 +113,9 @@ def validate_palette(raw) -> dict:
     metallic, surface parameters, light emission, opacity, variation multiplier,
     and optional render flags ({alphaMode, alphaCutoff, doubleSided}).
     """
-    if not isinstance(raw, dict) or not 1 <= len(raw) <= 32:
-        raise ValueError("palette must be a map with 1 to 32 finishes")
+    # A baked map names the finish of each pixel with one byte, and 0 is none.
+    if not isinstance(raw, dict) or not 1 <= len(raw) <= 255:
+        raise ValueError("palette must be a map with 1 to 255 finishes")
     palette = {}
     for name, args in raw.items():
         if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,46}", name):

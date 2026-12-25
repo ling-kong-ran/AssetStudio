@@ -16,7 +16,7 @@ from ... import agent_files, agent_skills
 from ...ai import agent, answer, programs
 from ...i18n import tr
 from ...store import Problem
-from .. import gates, packs
+from .. import gates
 
 NOTES_FILE = "notes.md"
 
@@ -34,7 +34,7 @@ def _models(ctx: Any) -> dict[str, str] | None:
 
 def _guidance(ctx: Any) -> str:
     """What the step declares that whoever works on it has to know."""
-    return packs.for_current_node(agent_skills.workflow_guidance(ctx.store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id))
+    return agent_skills.workflow_guidance(ctx.store, *ctx.skills(), ctx.run_dir, project_id=ctx.project_id)
 
 
 def run_cli(
@@ -179,10 +179,10 @@ def build_glb(
             if src.is_file() and not src.is_symlink():
                 shutil.copyfile(src, previous / src.name)
         if (previous / "build.py").is_file():
-            text += "\nPrevious script (reference only):\n" + (previous / "build.py").read_text(encoding="utf-8")[:24000]
+            text += "\nPrevious script (reference only):\n" + (previous / "build.py").read_text(encoding="utf-8")
         text = f"{_handoff(Path(resume_dir))}\n\n{text}"
     if (work_dir / "previous_build.py").is_file() and resume_dir is None:
-        text += "\nPrevious script (reference only):\n" + (work_dir / "previous_build.py").read_text(encoding="utf-8")[:24000]
+        text += "\nPrevious script (reference only):\n" + (work_dir / "previous_build.py").read_text(encoding="utf-8")
     text += (
         "\n\nCall model_3d(action=\"blender_build\", params={\"script\": \"<inline Blender Python>\", "
         "\"preserve_parts\": true, \"render_4view\": false, \"bake_ao\": false, \"bake_pbr\": false}). "

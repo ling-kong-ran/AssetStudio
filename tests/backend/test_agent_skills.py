@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, production
+from core_daemon import agent_skills, mcp_scopes, motion_edit, motion_library, production, script_check
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 from core_daemon.vfx import api as effects
@@ -237,12 +237,17 @@ def test_the_installer_packs_the_modules_that_only_compiled_ones_load_and_its_se
     hidden = next(word.value for node in ast.walk(tree) if isinstance(node, ast.Call)
                   for word in node.keywords if word.arg == "hiddenimports")
 
-    def modules(package):
-        places = importlib.util.find_spec(package).submodule_search_locations
+    scripts = next(node.value for node in tree.body if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "script_modules")
+
+    def modules(package, **_how):
+        places = importlib.util.find_spec(package).submodule_search_locations or []
         return [package, *(f"{package}.{found.name}" for found in pkgutil.iter_modules(places))]
 
-    packed = eval(compile(ast.Expression(hidden), "core.spec", "eval"),  # noqa: S307 - the build's own line
-                  {"collect_submodules": modules, "sys": sys})
+    names = {"collect_submodules": modules, "sys": sys, "importlib": importlib, **{name: getattr(script_check, name) for name in ("FREE", "GUARDED", "ALSO")}}
+    for name, line in (("script_modules", scripts), ("packed", hidden)):
+        names[name] = eval(compile(ast.Expression(line), "core.spec", "eval"), names)  # noqa: S307 - the build's own lines
+    packed = names["packed"]
+    assert {"numpy", "scipy.ndimage", "PIL.Image", "wave", "subprocess"} <= set(packed)  # what a script of a workflow package may import
     cast = ("import json, sys; import numpy as np; from core_daemon.solid_bake import _Scene; _Scene(np.zeros((1, 3, 3)));"
             "print(json.dumps([name for name in sys.modules if name.partition('.')[0] == 'embreex']))")
     loaded = json.loads(subprocess.run([sys.executable, "-c", cast], cwd=ROOT, capture_output=True, text=True, check=True).stdout)

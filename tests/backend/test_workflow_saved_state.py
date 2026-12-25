@@ -49,6 +49,15 @@ def test_an_object_is_neither_saved_nor_read_as_something_else(value, name):
     assert unread.value.code == "WORKFLOW_STATE_UNREADABLE"
 
 
+def test_measured_numbers_are_saved_as_the_plain_numbers_they_are(rt, mini):  # noqa: F811
+    measured = {"passed": np.bool_(True), "views": {"front": np.float64(98.25)}, "counts": [np.int64(3), (np.float32(0.5), "x")]}
+    mini.define(mini.step("first", fn=lambda state: {"note": measured}, next="second"), mini.step("second"))
+    run_id = mini.start()
+    assert mini.settled(run_id) == "completed"
+    saved = rt._graph(rt.records.run(run_id)).get_state(rt._config(run_id)).values["note"]
+    assert repr(saved) == "{'passed': True, 'views': {'front': 98.25}, 'counts': [3, [0.5, 'x']]}"
+
+
 def test_a_step_that_returns_an_object_fails_there_and_goes_on_once_it_returns_data(rt, mini):  # noqa: F811
     made = [Plan("x"), "x"]
     mini.define(mini.step("first", next="second"), mini.step("second", fn=lambda state: {"note": made.pop(0)}, next="third"), mini.step("third"))

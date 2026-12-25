@@ -221,7 +221,7 @@ def test_only_the_user_decides_and_an_approval_starts_the_job(store, tmp_path):
         assert client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": chosen["id"]}).status_code == 409
 
 
-def test_the_channel_draws_one_candidate_at_a_time_up_to_a_limit(store, tmp_path, monkeypatch):
+def test_an_agent_gets_four_drawn_candidates_a_round_and_the_person_as_many_as_they_ask_for(store, tmp_path, monkeypatch):
     calls = []
     config = {"id": "img-test", "name": "TestImg", "protocol": "openai_image", "baseUrl": "https://example.invalid/v1", "apiKey": "sk-test", "model": "img-1"}
 
@@ -237,10 +237,10 @@ def test_the_channel_draws_one_candidate_at_a_time_up_to_a_limit(store, tmp_path
     assert error.value.status == 422 and not calls
     draft = concept_drafts.propose(store, description="wooden crate")
     assert [c["source"] for c in draft["candidates"]] == ["image_channel"] and calls == ["direct"]
-    assert [len(concept_drafts.another(store, draft["id"])["candidates"]) for _ in range(3)] == [2, 3, 4]
+    assert [len(concept_drafts.another(store, draft["id"])["candidates"]) for _ in range(4)] == [2, 3, 4, 5]
     with pytest.raises(Problem) as error:
-        concept_drafts.another(store, draft["id"])
-    assert (error.value.status, error.value.code) == (409, "CANDIDATE_LIMIT") and calls == ["direct"] * 4
+        concept_drafts.propose(store, draft_id=draft["id"])
+    assert (error.value.status, error.value.code) == (409, "CANDIDATE_LIMIT") and calls == ["direct"] * 5
 
     # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
     calls.clear()

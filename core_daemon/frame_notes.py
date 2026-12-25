@@ -13,7 +13,7 @@ from typing import Literal, get_args
 
 from .i18n import tr
 from .scene_design.schema import LONGEST
-from .store import MAX_CAPTURE_BASE64_CHARS, MAX_CAPTURE_BYTES, Problem, Store
+from .store import Problem, Store
 from .vfx.schema import ID
 
 
@@ -134,8 +134,8 @@ def create_note(store: Store, *, frame: int, comment: str, item_id: str | None =
                 scope: NoteScope = "vfx") -> dict:
     _validate_frame(frame)
     _validate_scope(scope)
-    if not isinstance(comment, str) or not 1 <= len(comment.strip()) <= 1000:
-        raise Problem(422, tr("批注内容须为 1 至 1000 个字符"))
+    if not isinstance(comment, str) or not comment.strip():
+        raise Problem(422, tr("批注内容不能为空"))
     if layer_id is not None and not ID.fullmatch(layer_id):
         raise Problem(422, tr("无效的特效图层"))
     with _changes_lock:
@@ -165,7 +165,7 @@ def update_note(store: Store, note_id: str, *, status: NoteStatus | None = None,
     _validate_scope(scope)
     if step_message is not None and not isinstance(step_message, str):
         raise Problem(422, tr("步骤消息必须是文本"))
-    message = step_message.strip()[:240] if step_message else ""
+    message = step_message.strip() if step_message else ""
     with _changes_lock:
         with store.write() as db:
             _ensure_schema(db)
@@ -184,7 +184,7 @@ def update_note(store: Store, note_id: str, *, status: NoteStatus | None = None,
                     after_revision = coalesce(?, after_revision), steps_json = ?, updated_at = ?
                 WHERE id = ?
             """, (status, progress, reply, before_revision, after_revision,
-                  json.dumps(steps[-40:], ensure_ascii=False), now, note_id))
+                  json.dumps(steps, ensure_ascii=False), now, note_id))
             note = _get_note(db, note_id)
         publish_event("note.updated", note, root=store.root)
     return note
@@ -213,11 +213,7 @@ def save_viewport_capture(store: Store, image_data_url: str, *, frame: int) -> P
     _validate_frame(frame)
     if not isinstance(image_data_url, str) or not image_data_url.startswith(PNG_DATA_URL):
         raise Problem(422, tr("视口截帧需要 PNG 的 base64 data URL"))
-    if len(image_data_url) - len(PNG_DATA_URL) > MAX_CAPTURE_BASE64_CHARS:
-        raise Problem(413, tr("视口截帧超过 8 MiB"))
     png = decode_image_base64(image_data_url)
-    if len(png) > MAX_CAPTURE_BYTES:
-        raise Problem(413, tr("视口截帧超过 8 MiB"))
     read_texture_image(png, formats=("PNG",)).close()
 
     captures = store.root / "captures"

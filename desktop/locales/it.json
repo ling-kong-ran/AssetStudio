@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "Il percorso selezionato è un file. Scegli una cartella.",
   "找不到资产库": "Libreria di asset non trovata",
   "数据库完整性校验失败：{file}": "Verifica dell'integrità del database non riuscita: {file}",
-  "文件超过 128 MiB": "Il file supera i 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "La nuova posizione non può trovarsi all'interno della libreria attuale né contenerla.",
   "新位置与当前资产库相同，请选择其他文件夹。": "La nuova posizione coincide con la libreria attuale. Scegli un'altra cartella.",
   "新建空的资产库…": "Crea nuova libreria vuota…",

@@ -14,18 +14,14 @@ from uuid import uuid4
 from PIL import Image, ImageOps
 
 from . import ai
-from .image_limits import MAX_FILE_BYTES, MAX_PIXELS
 from .i18n import tr
-from .references import archive_once
+from .references import archive_once, open_picture
 from .store import Problem, Store, default_root
 
 
 ENTRY_FIELDS = ("textureId", "prompt", "url")
 PATTERN_SIDE = 1024  # the longest side of a pattern in an effect
 PNG_DATA_URL = "data:image/png;base64,"
-# A picture inside a request. A file on this computer may be as large as what the app archives (image_limits).
-MAX_TEXTURE_BYTES = 16 * 1024 * 1024
-MAX_BASE64_LENGTH = 4 * ((MAX_TEXTURE_BYTES + 2) // 3)
 
 
 def texture_directory(store: Store | None) -> Path:
@@ -38,34 +34,29 @@ def decode_image_base64(value: str) -> bytes:
         if not sep or header.lower() not in {
             "data:image/png;base64", "data:image/jpeg;base64", "data:image/webp;base64"
         }:
-            raise Problem(422, "需要 PNG、JPEG 或 WebP 图像的 base64 data URL")
-    if not value or len(value) > MAX_BASE64_LENGTH:
-        raise Problem(422, "图像为空或超过 16 MiB")
+            raise Problem(422, tr("需要 PNG、JPEG 或 WebP 图像的 base64 data URL"))
+    if not value:
+        raise Problem(422, tr("图片是空的"))
     try:
-        raw = base64.b64decode(value, validate=True)
+        return base64.b64decode(value, validate=True)
     except ValueError as exc:
-        raise Problem(422, "图像 base64 编码无效") from exc
-    if len(raw) > MAX_TEXTURE_BYTES:
-        raise Problem(422, "图像超过 16 MiB")
-    return raw
+        raise Problem(422, tr("图像 base64 编码无效")) from exc
 
 
 def read_texture_image(raw_bytes: bytes, formats=("PNG", "JPEG", "WEBP")) -> Image.Image:
-    """Verify the container, then decode the first frame within a pixel budget."""
-    if not raw_bytes or len(raw_bytes) > MAX_FILE_BYTES:
-        raise Problem(422, "图像为空或过大")
+    """Verify the container, then decode the first frame."""
+    if not raw_bytes:
+        raise Problem(422, tr("图片是空的"))
     try:
-        with io.BytesIO(raw_bytes) as stream, Image.open(stream, formats=formats) as header:
-            if header.width * header.height > MAX_PIXELS:
-                raise Problem(422, "贴图像素数过大")
+        with io.BytesIO(raw_bytes) as stream, open_picture(stream, list(formats)) as header:
             header.verify()
             # Pillow verifies PNG chunks up to IEND but accepts a missing final checksum.
             if header.format == "PNG" and not raw_bytes.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"):
-                raise Problem(422, "PNG 结束块损坏")
+                raise Problem(422, tr("这张 PNG 不完整，缺少结尾，请重新导出"))
         with Image.open(io.BytesIO(raw_bytes), formats=formats) as image:
             return image.copy()
-    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError, EOFError, struct.error) as exc:
-        raise Problem(422, "图像损坏或格式不受支持") from exc
+    except (OSError, SyntaxError, ValueError, EOFError, struct.error) as exc:
+        raise Problem(422, tr("这张图片读不出来：它已经损坏，或者不是 {formats}", formats="、".join(formats))) from exc
 
 
 def _encode_png(image: Image.Image) -> bytes:
@@ -112,20 +103,19 @@ def import_vfx_texture(store: Store, *, image_path: str | None = None, image_bas
     if not isinstance(prompt, str) or not prompt.strip():
         raise Problem(422, tr("请写一句话说明贴图画的是什么"), code="VFX_TEXTURE")
     if (image_path is None) == (image_base64 is None):
-        raise Problem(422, "请提供 imagePath 或 imageBase64 其中之一")
+        raise Problem(422, tr("请提供 imagePath 或 imageBase64 其中之一"))
     if image_path is not None:
         path = Path(image_path)
+        if not path.is_file():
+            raise Problem(422, tr("找不到图片文件：{path}", path=image_path))
         try:
-            if not path.is_file():
-                raise Problem(422, "指定的图像文件不存在")
-            with path.open("rb") as stream:
-                raw = stream.read(MAX_FILE_BYTES + 1)
-        except (OSError, ValueError) as exc:
-            raise Problem(422, "无法读取指定的图像文件") from exc
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise Problem(422, tr("读不出图片文件：{path}（{reason}）", path=image_path, reason=exc)) from exc
     else:
         raw = decode_image_base64(image_base64)
     png, _, _ = process_texture_bytes(raw)
-    return archive_texture_png(store, png, source=source, prompt=prompt.strip()[:300])
+    return archive_texture_png(store, png, source=source, prompt=prompt.strip())
 
 
 def texture_prompt(prompt: str, grid: list[int]) -> str:

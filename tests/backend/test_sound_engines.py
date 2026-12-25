@@ -3,7 +3,6 @@ The editor of Unreal is played by `Game.run`. The last tests need a real one: AS
 ASSET_STUDIO_UNREAL with its path."""
 
 import asyncio
-import base64
 import hashlib
 import io
 import json
@@ -68,7 +67,7 @@ class Game(Project):
         return [entry["id"] for entry in answer.json()["audio"]]
 
     def brought(self, data: bytes, name: str) -> str:
-        return self.web.post("/production/sfx/import", json={"name": name, "category": "sfx", "audioBase64": base64.b64encode(data).decode()}).json()["audio"]["id"]
+        return self.web.post("/production/sfx/import", params={"name": name, "category": "sfx"}, content=data).json()["audio"]["id"]
 
     def give(self, ids, status=200, **more):
         answer = self.web.post(f"/production/sfx/send/{self.target}", json={"ids": ids, "projectPath": str(self.project), **more})
@@ -220,7 +219,7 @@ class Real(Game):
     def __init__(self, tmp_path, monkeypatch, target, editor, project):
         super().__init__(tmp_path, monkeypatch, target)
         monkeypatch.setattr(engine_place, "editor_path", lambda kind, store=None: editor)
-        monkeypatch.setattr(engine_place.run_in_unreal, "__kwdefaults__", {"run": engine_place.run})
+        monkeypatch.setattr(engine_place.run_in_unreal, "__kwdefaults__", {**engine_place.run_in_unreal.__kwdefaults__, "run": engine_place.run})
         for path, text in project.items():
             (self.project / path).parent.mkdir(parents=True, exist_ok=True)
             (self.project / path).write_text(text, encoding="utf-8")
@@ -288,7 +287,7 @@ def test_godot_plays_what_is_sent_and_sent_again(tmp_path, monkeypatch):
     first = look()
     assert first["sounds"] == game.sent() and (first["plays"], first["takes"]) == (True, 3)
     # Over the seam the loop goes on as if there were none. Godot leaves out one frame there.
-    wave, heard = files.read_wav(Path(fan["path"]) / f"{fan['name']}_1.wav")[0][:, 0], np.array(first["seam"])
+    wave, heard = files.read_wav((Path(fan["path"]) / f"{fan['name']}_1.wav").read_bytes())[0][:, 0], np.array(first["seam"])
     after = max(np.corrcoef(heard[2500 + shift:4500 + shift], wave[100:2100])[0, 1] for shift in range(-4, 5))
     assert after > .95 and np.abs(np.diff(heard[2300:2500])).max() < 1.5 * np.abs(np.diff(wave)).max()
 

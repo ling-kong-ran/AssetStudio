@@ -1,16 +1,33 @@
 'use strict';
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
 const {spawn} = require('node:child_process');
+const {Readable, pipeline} = require('node:stream');
 const {t, setLocale} = require('./i18n.cjs');
 
+// Anything long goes into the body; Node refuses a request whose first lines pass 16 KiB.
 function validRoute(route, method) {
   if (!['GET','POST','PUT','PATCH','DELETE'].includes(method) || typeof route !== 'string' || !route.startsWith('/') ||
       route.startsWith('//') || /[\\#\x00-\x1f]/.test(route) || route.length > 12000) return false;
   const url = new URL(route, 'http://localhost');
   return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
+}
+// How long an answer takes is up to the service: sending a large model to an engine takes many minutes. `fetch` gives up
+// after five without one. The connection is used once, but the service may not close it while it still refuses a body.
+function ask(url, {method, headers, body, signal}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(url, {method, headers: {...headers, connection: 'keep-alive'}, signal, agent: false}, answer => {
+      const empty = [204, 304].includes(answer.statusCode);
+      if (empty) answer.resume();
+      resolve(new Response(empty ? null : Readable.toWeb(answer), {status: answer.statusCode, headers: Object.entries(answer.headers).map(([name, value]) => [name, String(value)])}));
+    });
+    request.on('error', reject);
+    if (body?.stream) pipeline(Readable.fromWeb(body.stream), request, error => { if (error) reject(error); });
+    else request.end(body);
+  });
 }
 function preferredPort(desired) {
   return new Promise((resolve,reject) => {
@@ -134,23 +151,25 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     setDataDir(nextDir) { data = nextDir; },
     async ensureStarted() { return starting ??= start().catch(e => { starting = undefined; throw e; }); },
     stop,
+    // `body`: bytes, text, or {stream, size} for one that is too large to hold.
     request:async function(route,method='GET',body,contentType='application/json',signal,opsToken,locale,project){
     // The renderer reports its interface language with every request; the shell follows it.
     const validLocale=typeof locale==='string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(locale);
     const validProject=typeof project==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(project);
     if(validLocale) setLocale(locale);
     if(!validRoute(route,method)) throw Error(t('不支持的资产请求'));
-    if(body?.byteLength>134217728) throw Error(t('文件超过 128 MiB'));
     const serving=starting??=start().catch(e=>{starting=undefined;throw e;});
     const {base,token}=await serving;
-    const timeout=AbortSignal.timeout(900000);
     const headers={authorization:'Bearer '+token,'content-type':contentType};
     if(opsToken) headers['x-ops-token']=String(opsToken);
     // Interface language of the app; the daemon writes user-facing messages in it.
     if(validLocale) headers['x-studio-locale']=locale;
     if(validProject) headers['x-studio-project']=project;
-    return fetch(base+route,{method,body:method==='GET'||method==='DELETE'?undefined:body,headers,signal:signal?AbortSignal.any([signal,timeout]):timeout}).catch(e=>{
-      if(!(e instanceof TypeError && e.cause)) throw e;
+    const sent=method==='GET'||method==='DELETE'?undefined:body;
+    // With the size the daemon can say at once that the disk has no room for the file.
+    if(sent?.stream) headers['content-length']=String(sent.size);
+    return ask(base+route,{method,body:sent,headers,signal}).catch(e=>{
+      if(signal?.aborted) throw e;
       // The connection broke. A daemon found running is nobody's child here, so its end is noticed only now.
       if(!child && starting===serving) starting=undefined;
       throw Error(t('资产服务中断了，没有收到这次请求的结果。请检查后重试。'),{cause:e});

@@ -10,7 +10,7 @@ from ...ai import Repair
 from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
 
-MAX_MODULES = 8
+MAX_MODULES = 8  # agents that build one part side by side; told to the model, each may hold any number of shapes
 
 REQUEST = """You are the lead 3D modeller. Inspect concept.png. Plan the actual complete asset in world space.
 Keep total complexity appropriate for the image. Use 4 to {capacity} balanced structural modules for a complex asset.
@@ -250,9 +250,9 @@ def _sections(raw):
 
 def expand(raw):
     palette, sections = _sections(raw)
-    titles = {gid: str(raw["modules"][gid].get("title") or gid)[:80] for gid in sections}
+    titles = {gid: str(raw["modules"][gid].get("title") or gid) for gid in sections}
     parts = [member(row, gid, palette) for gid, rows in sections.items() for row in rows]
-    style = str(raw.get("style") or "")[:650]
+    style = str(raw.get("style") or "")
     return {"targetLength": raw.get("targetLength"), "parts": parts, "visibleKinds": len(parts), "notes": style}, {
         "palette": palette,
         "titles": titles,
@@ -287,7 +287,7 @@ def repair_rows(raw, verify, error):
             if row[0] in index:
                 return None
             index[row[0]] = (gid, i)
-    if len(index) > plan.MAX_PART_TYPES or len({pid.casefold() for pid in index}) != len(index):
+    if len({pid.casefold() for pid in index}) != len(index):
         return None
     failed = {}
     for pid, (gid, i) in index.items():
@@ -315,7 +315,7 @@ def repair_rows(raw, verify, error):
                 raise ValueError(f"keep the original member ID {pid}")
             gid, i = index[pid]
             repaired["modules"][gid]["members"][i] = row
-        # All global invariants (including joints, duplicate placement IDs and limits)
+        # All global invariants (including joints and duplicate placement IDs)
         # still apply to the combined result. No unvalidated members are reused.
         return verify(repaired)
 

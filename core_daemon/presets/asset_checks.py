@@ -78,29 +78,11 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
     if meta["category"] not in vfx_library.CATEGORIES:
         raise ValueError(f"category must be one of {list(vfx_library.CATEGORIES)}")
     tags = meta["tags"]
-    if not isinstance(tags, list) or len(tags) > 8 or not all(isinstance(t, str) and 0 < len(t) <= 20 for t in tags):
-        raise ValueError("tags must be a list of up to 8 short texts")
+    if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
+        raise ValueError("tags must be a list of non-empty texts")
     for locale in ("zh-CN", "en"):
         if not (i18n.get(locale) or {}).get("name") or not i18n[locale].get("description"):
             raise ValueError(f"i18n[{locale!r}] needs a name and a description")
     check_tags(meta, i18n)
     if thumbnail is False:
         raise ValueError("a vfx preset needs thumb.png")
-
-
-def check_workflow_pack(payload: bytes, meta: dict | None) -> dict:
-    """A paid workflow (core_daemon/workflow/packs.py): its format, that its steps exist here and can run in that order,
-    and that the catalogue entry's `meta` says the same as the payload. `meta` None: a draft without it yet. Returns
-    the checked payload."""
-    from ..store import Problem
-    from ..workflow import packs, registry
-
-    registry.load_builtin()
-    try:
-        doc = packs.parse(payload)
-    except Problem as exc:
-        raise ValueError(str(exc)) from None
-    wanted = packs.meta_of(doc)
-    if meta is not None and {key: meta.get(key) for key in wanted} != wanted:
-        raise ValueError(f"meta must hold {wanted}")
-    return doc

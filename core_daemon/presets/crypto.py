@@ -12,10 +12,11 @@ associated data. Format and limits: docs/PRESET_DELIVERY.md.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import struct
-from typing import Any
+from typing import Any, BinaryIO
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -85,22 +86,80 @@ def blob_header(blob: bytes) -> dict[str, Any]:
 
 
 def decrypt_payload(blob: bytes, key: bytes, version_id: str) -> bytes:
-    head = blob_header(blob)
-    if head["versionId"] != version_id:
-        raise IntegrityError("blob belongs to another asset version")
-    chunk, plain_size, start = head["chunk"], head["plainSize"], head["size"]
-    count = _chunks(plain_size, chunk)
-    if len(blob) != start + plain_size + count * _TAG:
-        raise IntegrityError("blob length does not match its header")
-    header, gcm, out, pos = blob[:start], AESGCM(key), [], start
-    for i in range(count):
-        size = min(chunk, plain_size - i * chunk) + _TAG
-        try:
-            out.append(gcm.decrypt(_nonce(head["prefix"], i), blob[pos:pos + size], _aad(header, i, i == count - 1)))
-        except InvalidTag as exc:
-            raise IntegrityError(f"chunk {i} failed authentication") from exc
-        pos += size
-    return b"".join(out)
+    return Opened(io.BytesIO(blob), key, version_id).read()
+
+
+class Opened(io.RawIOBase):
+    """The payload of an encrypted blob as a file to read and seek in, for `zipfile` and the like. `sealed` is the blob, opened for
+    reading. One chunk is in memory at a time, and every chunk is checked before a byte of it is handed out. For one thread; closing it
+    closes `sealed`."""
+
+    def __init__(self, sealed: BinaryIO, key: bytes, version_id: str):
+        super().__init__()
+        self._sealed = sealed
+        first = sealed.read(_HEAD.size + 0xFFFF)
+        head = blob_header(first)
+        if head["versionId"] != version_id:
+            raise IntegrityError("blob belongs to another asset version")
+        self.size, self._chunk, self._start = head["plainSize"], head["chunk"], head["size"]
+        self._count = _chunks(self.size, self._chunk)
+        if sealed.seek(0, io.SEEK_END) != self._start + self.size + self._count * _TAG:
+            raise IntegrityError("blob length does not match its header")
+        self._header, self._prefix, self._gcm = first[:self._start], head["prefix"], AESGCM(key)
+        self._at, self._held = 0, (-1, b"")
+        self._open(0)  # a wrong key shows at once, also with an empty payload
+
+    def _open(self, index: int) -> bytes:
+        if self._held[0] != index:
+            self._sealed.seek(self._start + index * (self._chunk + _TAG))
+            piece = self._sealed.read(min(self._chunk, self.size - index * self._chunk) + _TAG)
+            try:
+                self._held = index, self._gcm.decrypt(_nonce(self._prefix, index), piece, _aad(self._header, index, index == self._count - 1))
+            except InvalidTag as exc:
+                raise IntegrityError(f"chunk {index} failed authentication") from exc
+        return self._held[1]
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._at
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        at = {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self.size}[whence] + offset
+        if at < 0:
+            raise ValueError("before the beginning of the payload")
+        self._at = at
+        return at
+
+    def _from_here(self) -> memoryview:
+        """What is left of the chunk at this place; empty at the end."""
+        if self._at >= self.size:
+            return memoryview(b"")
+        index, inside = divmod(self._at, self._chunk)
+        return memoryview(self._open(index))[inside:]
+
+    def readinto(self, into: Any) -> int:
+        piece = self._from_here()[:len(into)]
+        into[:len(piece)] = piece
+        self._at += len(piece)
+        return len(piece)
+
+    def readall(self) -> bytes:
+        pieces = []
+        while piece := self._from_here():
+            pieces.append(piece)
+            self._at += len(piece)
+        return b"".join(pieces)
+
+    def close(self) -> None:
+        if not self.closed:
+            self._held = (-1, b"")
+            self._sealed.close()
+        super().close()
 
 
 def seal_at_rest(cek: bytes, master: bytes, version_id: str) -> str:

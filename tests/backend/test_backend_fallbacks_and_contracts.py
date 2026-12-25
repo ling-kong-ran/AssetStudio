@@ -219,7 +219,7 @@ def test_a_run_names_the_files_it_cannot_find(store: Store, monkeypatch):
     detail = {"stages": [], "nodes": [], "interrupts": [], "lastSeq": 0, "inputPicture": "missing_in.png", "doubts": [], "spent": {},
               "children": [{"title": "body", "status": "done", "currentLabel": "build", "error": None, "preview": "missing.png"}]}
     services = SimpleNamespace(runtime=SimpleNamespace(detail=lambda _id: detail, node_outputs=lambda _id, _done: {}),
-                               records=SimpleNamespace(events=lambda _root, **_k: []))
+                               records=SimpleNamespace(run=lambda _id: {"package": None}, events=lambda _root, **_k: []))
     monkeypatch.setattr(mcp_workflows, "_services", lambda _s: services)
     monkeypatch.setattr(mcp_workflows, "_workflow_status", lambda _svc, _rec: {"runId": "r1", "status": "done"})
     monkeypatch.setattr(workflow_api, "resolve_run_file", failing(Problem(404, "not found")))

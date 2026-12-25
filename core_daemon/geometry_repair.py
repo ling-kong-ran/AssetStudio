@@ -27,7 +27,7 @@ from scipy.spatial.transform import Rotation
 from .delivery_audit import _geometry, _get
 from .draft_views import _matrix as _node_matrix
 from .i18n import tr
-from .motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
+from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor, _save_glb
 from .multiview_glb import _GLB
 from .stage_quality import _analyze_part_topology, _decompose_linear, load_stage_thresholds
 
@@ -869,7 +869,7 @@ def repair_glb_geometry(
         accessors=writer.accessors,
     )
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes(_dump_glb(result_doc))
+    _save_glb(result_doc, dst)
 
     notices = [_format_repair_notice(r) for r in repairs]
     return {

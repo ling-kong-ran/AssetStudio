@@ -237,7 +237,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     told = designing.told(store, trace, calls)
     return {
         **told,
-        "name": input_checks.sanitize_name(result["title"], "VFX", max_len=36), "category": result["category"],
+        "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"],
         "description": prompt, "notices": [*told["notices"], *result["notes"]],
     }

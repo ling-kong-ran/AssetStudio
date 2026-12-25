@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Request } from "@playwright/test";
 import { soundField, soundOption } from "../src/sfx/labels";
 import type { SoundDesign, SoundFormat } from "../src/sfx/model";
 import type { FieldSpecs } from "../src/shell/FormatFields";
@@ -39,6 +39,9 @@ async function begin(page: Page, draft?: string) {
   }, [DRAFT, draft ?? ""] as const);
 }
 
+const bring = (request: APIRequestContext, name: string) =>
+  request.post(`${API}/production/sfx/import?${new URLSearchParams({ name, category: "voice" })}`, { headers: HEADERS, data: hum() });
+
 test("声音方案的每个字段和选项在界面里都有名字", async ({ request }) => {
   const format = (await (await request.get(`${API}/production/sfx/format`, { headers: HEADERS })).json()) as SoundFormat;
   const bare: string[] = [];
@@ -64,7 +67,7 @@ test("改一层能马上重新听到，存下之前音效库不变；存下的�
   const saved = await post("/production/sfx/save", { design: PLATE, clips: {}, seed: 3, name, category: "sfx", prompt: "", takes: [0] });
   expect(saved.status(), await saved.text()).toBe(200);
   const entry = ((await saved.json()) as { audio: { id: string }[] }).audio[0].id, made = [entry];
-  const voice = `喊声-${Date.now()}`, brought = await post("/production/sfx/import", { name: voice, category: "voice", audioBase64: hum().toString("base64") });
+  const voice = `喊声-${Date.now()}`, brought = await bring(request, voice);
   expect(brought.status(), await brought.text()).toBe(200);
   const recording = ((await brought.json()) as { audio: { id: string } }).audio.id;
   made.push(recording);
@@ -140,7 +143,7 @@ test("名字很长又带表情的录音能加进声音两次；几条一起删�
     const saved = await post("/production/sfx/save", { design: PLATE, clips: {}, seed: 3, name, category: "sfx", prompt: "", takes: [0, 1, 2] });
     expect(saved.status(), await saved.text()).toBe(200);
     made.push(...((await saved.json()) as { audio: { id: string }[] }).audio.map((one) => one.id));
-    const brought = await post("/production/sfx/import", { name: voice, category: "voice", audioBase64: hum().toString("base64") });
+    const brought = await bring(request, voice);
     made.push(((await brought.json()) as { audio: { id: string } }).audio.id);
     await begin(page);
     await page.goto("/");

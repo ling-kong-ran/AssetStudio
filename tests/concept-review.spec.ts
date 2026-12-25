@@ -111,7 +111,7 @@ const candidate = (id: string) => ({ id, source: "agent_tool", round: 1, check: 
   imageUrl: `/concept-drafts/cd_1/candidates/${id}/image` });
 const draft = (extra: object) => ({
   id: "cd_1", description: "一个旧木箱", state: "waiting", createdAt: 1, updatedAt: 1, currentRound: 1, roundCandidateCount: 1,
-  maxCandidatesPerRound: 4, selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
+  selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
   channelAvailable: true, viewsWarning: null, drawError: "", candidates: [candidate("c1")], ...extra,
 });
 

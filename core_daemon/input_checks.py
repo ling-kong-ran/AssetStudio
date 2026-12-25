@@ -8,7 +8,6 @@ from typing import Any
 from .formats import HEX
 from .i18n import tr
 
-MAX_PROMPT_LENGTH = 2000
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -35,14 +34,16 @@ def validate_finite_float(value: Any, min_val: float, max_val: float, field_name
     return num
 
 
-def validate_finite_int(value: Any, min_val: int, max_val: int, field_name: str) -> int:
+def validate_finite_int(value: Any, min_val: int, max_val: int | None, field_name: str) -> int:
     if not _is_real_number(value):
         raise InputError(tr("字段 {field_name} 必须是有效整数", field_name=field_name))
     fval = float(value)
     ival = int(round(fval))
     if abs(fval - ival) > 1e-6:
         raise InputError(tr("字段 {field_name} 必须是整数", field_name=field_name))
-    if ival < min_val or ival > max_val:
+    if max_val is None and ival < min_val:
+        raise InputError(tr("字段 {field_name} 至少为 {min_val}", field_name=field_name, min_val=min_val))
+    if max_val is not None and not min_val <= ival <= max_val:
         raise InputError(tr("字段 {field_name} 超出允许范围 [{min_val}, {max_val}]", field_name=field_name, min_val=min_val, max_val=max_val))
     return ival
 
@@ -68,17 +69,13 @@ def validate_prompt(prompt: Any) -> str:
     cleaned = CONTROL_CHARS_RE.sub("", prompt).strip()
     if not cleaned:
         raise InputError(tr("提示词不能为空"))
-    if len(cleaned) > MAX_PROMPT_LENGTH:
-        raise InputError(tr("提示词过长，最多允许 {MAX_PROMPT_LENGTH} 个字符", MAX_PROMPT_LENGTH=MAX_PROMPT_LENGTH))
     return cleaned
 
 
-def sanitize_name(value: Any, fallback: str, max_len: int = 60) -> str:
+def sanitize_name(value: Any, fallback: str) -> str:
     if not isinstance(value, str):
-        return fallback[:max_len]
+        return fallback
     cleaned = CONTROL_CHARS_RE.sub("", value).strip()
     cleaned = re.sub(r"[\\/:*?\"<>|]", "_", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ._")
-    if not cleaned:
-        return fallback[:max_len]
-    return cleaned[:max_len]
+    return cleaned or fallback

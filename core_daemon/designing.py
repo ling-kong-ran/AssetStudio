@@ -111,16 +111,15 @@ def chapter(name: str, store) -> tuple[str, dict[str, Any]]:
     """A chapter of the skill the running step declares, in the user's and the project's own version of it. In a run it is
     the text pinned for the run."""
     from . import projects
-    from .workflow import gates, packs
+    from .workflow import gates
 
     ctx = gates.current()
     if ctx:
         found = agent_skills.pinned(store, (name,), ctx.skills()[1], ctx.run_dir, project_id=ctx.project_id)[name]
     else:
         found = agent_skills.read_ref(store, name, projects.current_project() if store is not None else None)
-    content = packs.for_current_node(found["content"])
-    return content, {"chapters": [found["canonical"]], "versions": [found["version"]],
-                     "digest": hashlib.sha256(content.encode()).hexdigest()}
+    return found["content"], {"chapters": [found["canonical"]], "versions": [found["version"]],
+                              "digest": hashlib.sha256(found["content"].encode()).hexdigest()}
 
 
 def channel(store) -> tuple[str, str]:

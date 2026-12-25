@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 
 import numpy as np
@@ -118,7 +119,7 @@ def test_bad_input_is_refused_before_anything_starts(store, model):
     for edit, bad in ((False, {}), (False, {"prompt": " "}), (False, {**good, "soundClass": "impact"}), (False, {**good, "context": {"assetId": "a"}}),
                       (False, {**good, "takes": 9}), (False, {**good, "seed": -1}), (False, {**good, "category": "sfx"}),
                       (False, {**good, "design": PLATE}), (False, {**good, "design": PLATE, "name": "n", "category": "music"}),
-                      (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}), (False, {**good, "name": "n" * 49}),
+                      (False, {**good, "design": changed(PLATE, "loudness", 9), "name": "n", "category": "sfx"}),
                       (False, {**good, "attachments": [{"path": "gone.wav", "name": "gone.wav", "kind": "audio"}]}),
                       (True, good), (True, {**good, "context": {"assetId": ""}}), (True, {**good, "context": {"assetId": "a", "material": "wood"}})):
         with pytest.raises(Problem) as err:
@@ -287,7 +288,7 @@ def test_a_file_that_is_no_recording_fails_and_a_silent_video_is_said(runtime, s
 
 def test_a_decoder_that_broke_down_says_nothing_about_the_video(runtime, store, model, tmp_path, monkeypatch):
     monkeypatch.setattr(files, "ffmpeg_path", lambda: "ffmpeg")
-    ends = [(-11, b"", b"", False), (0, b"", b"", True), (1, b"", b"Output file does not contain any stream", False)]
+    ends = [(0xC0000005 if os.name == "nt" else -11, b"", b"", False), (0, b"", b"", True), (1, b"", b"Output file does not contain any stream", False)]
     monkeypatch.setattr(files.run_program, "run", lambda *a, **k: ends.pop(0))
     model.answers = [PIPE]
     given = {"prompt": "like this", "takes": 1, "attachments": [staged(store, "clip.mp4", film(tmp_path), "video")]}

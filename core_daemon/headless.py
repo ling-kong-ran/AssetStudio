@@ -116,7 +116,7 @@ class _Worker(threading.Thread):
             try:
                 result = scope.run(operation)
             except BaseException as error:
-                self.died = self.crashed()
+                self.died = self.crashed() or self.browser is not None and not self.browser.is_connected()  # Windows ends a process a moment later
                 self.close()
                 if self.owner.worker is self:
                     self.owner.worker = None

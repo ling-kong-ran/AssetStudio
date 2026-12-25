@@ -16,7 +16,7 @@ def artist(monkeypatch, draw, chosen=MINE, warning=None):
 
     settings = SimpleNamespace(chosen=chosen, warning=warning)
 
-    def from_channel(ctx, channel, prompt, references, task):
+    def from_channel(ctx, channel, prompt, references, task, look):
         by = work.by_channel(channel)
         return pictures.Raw(draw(prompt, task), by, {"provider": by.label, "model": by.model}, settings.warning)
 
@@ -46,7 +46,7 @@ def painter(monkeypatch, draw):
     was sent: the references as PNG files."""
     from core_daemon.ai import image_channels
 
-    def request(ctx, protocol, address, key, model, prompt, *, size, references=(), seconds=0):
+    def request(ctx, protocol, address, key, model, prompt, *, size, references=(), clear=False, seconds=0):
         return image_channels.Drawn(draw(prompt, references), model)
 
     monkeypatch.setattr(image_channels, "request", request)

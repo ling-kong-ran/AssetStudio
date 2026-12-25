@@ -14,6 +14,7 @@ import pytest
 from core_daemon import frame_notes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.scene_design import schema
 from core_daemon.store import Problem, Store
 
 
@@ -99,8 +100,7 @@ def test_list_orders_by_frame_then_creation_time(tmp_path):
 
 
 @pytest.mark.parametrize("invalid", [
-    {"frame": 36001}, {"frame": True}, {"layer_id": "Not an id"}, {"comment": None}, {"comment": "   "},
-    pytest.param({"comment": "光" * 1001}, id="overlong-comment"),
+    {"frame": schema.LONGEST + 1}, {"frame": True}, {"layer_id": "Not an id"}, {"comment": None}, {"comment": "   "},
 ])
 def test_store_rejects_invalid_note_without_inserting(tmp_path, invalid):
     store = Store(tmp_path)
@@ -141,7 +141,7 @@ def test_http_note_lifecycle_auth_and_validation(tmp_path):
         assert client.post(route + "/delete").status_code == 401
         client.headers.update(HEADERS)
         assert client.get("/notes?status=open").json() == {"notes": [note]}
-        for invalid in ({"frame": -1}, {"frame": 36001}, {"frame": 4.5}, {"layerId": "Not an id"}):
+        for invalid in ({"frame": -1}, {"frame": schema.LONGEST + 1}, {"frame": 4.5}, {"layerId": "Not an id"}):
             assert client.post("/notes", json={**initial, **invalid}).status_code == 422
         assert client.post(route + "/progress", json={"status": "unknown", "stepMessage": "Editing"}).status_code == 422
         assert client.get("/notes?status=open").json() == {"notes": [note]}
@@ -158,15 +158,14 @@ def test_http_note_lifecycle_auth_and_validation(tmp_path):
         assert missing.status_code == 404 and missing.json()["detail"] == "找不到指定的帧批注"
 
 
-def test_step_history_bounds_and_empty_updates(tmp_path):
+def test_a_note_keeps_every_step_and_every_word(tmp_path):
     store = Store(tmp_path)
-    note = frame_notes.create_note(store, frame=0, comment="Track each pass")
-    for number in range(42):
-        frame_notes.update_note(store, note["id"], step_message=f"Pass {number}")
-    steps = frame_notes.list_notes(store)[0]["steps"]
-    assert [step["message"] for step in steps] == [f"Pass {number}" for number in range(2, 42)]
-    updated = frame_notes.update_note(store, note["id"], step_message="光" * 245)
-    assert [step["message"] for step in updated["steps"]] == [step["message"] for step in steps[1:]] + ["光" * 240]
+    note = frame_notes.create_note(store, frame=0, comment="光" * 5000)
+    said = [f"Pass {number}" for number in range(60)] + ["光" * 3000]
+    for words in said:
+        updated = frame_notes.update_note(store, note["id"], step_message=words)
+    kept, = frame_notes.list_notes(store)
+    assert kept["comment"] == "光" * 5000 and [step["message"] for step in kept["steps"]] == said
     blank = frame_notes.update_note(store, note["id"], step_message="   ", status="accepted")
     assert blank["status"] == "accepted" and blank["steps"] == updated["steps"]
 
@@ -316,12 +315,8 @@ def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
     pytest.param("data:image/jpeg;base64,abcd", 422, id="not a PNG"),
     pytest.param("data:image/png;base64,@@@@", 422, id="not base64"),
     pytest.param("data:image/png;base64,iVBORw0KGgo=", 422, id="cut off"),
-    pytest.param(None, 413, id="over 8 MiB"),
 ])
 def test_a_refused_capture_leaves_no_file(tmp_path, url, status):
-    if url is None:
-        png, url = make_capture_png((1920, 1200), "RGBA")
-        assert len(png) > 8 * 1024 * 1024
     store = Store(tmp_path)
     with pytest.raises(Problem) as refused:
         frame_notes.save_viewport_capture(store, url, frame=0)
@@ -329,25 +324,14 @@ def test_a_refused_capture_leaves_no_file(tmp_path, url, status):
     assert not list((store.root / "captures").glob("*"))
 
 
-def test_large_screenshot_acknowledgement_limit_is_capture_specific(tmp_path):
+def test_a_large_picture_of_the_view_arrives_whole(tmp_path):
     store = Store(tmp_path)
-    width, height = 1920, 1200
-    png, url = make_capture_png((width, height))
-    assert 6 * 1024 * 1024 < len(png) < 8 * 1024 * 1024 < len(url)
-    path = frame_notes.save_viewport_capture(store, url, frame=15)
-    assert path.stat().st_size == len(png)
-    receipt = {"ok": True, "data": {"frame": 15, "width": width, "height": height, "imageDataUrl": url}}
-
-    store.submit("capture", {"type": "viewport.capture", "frame": 15, "maxWidth": width})
-    claim = store.claim("ui")
-    ack = store.ack(claim["id"], "ui", claim["lease"], receipt)
-    assert ack["status"] == "succeeded"
-    assert len(store.job("capture")["result"]["data"]["imageDataUrl"]) == len(url)
-
-    store.submit("read", {"type": "workspace.read"})
-    claim = store.claim("ui")
-    with pytest.raises(Problem) as too_large:
-        store.ack(claim["id"], "ui", claim["lease"], receipt)
-    assert too_large.value.status == 413
-    pending = store.job("read")
-    assert pending["status"] == "dispatched" and pending["result"] is None
+    png, url = make_capture_png((1920, 1200), "RGBA")
+    assert len(png) > 8 * 1024 * 1024
+    assert frame_notes.save_viewport_capture(store, url, frame=15).read_bytes() == png
+    # What a command answers has no size of its own either, whichever command it is.
+    for ident, command in (("capture", {"type": "viewport.capture", "frame": 15, "maxWidth": 1920}), ("read", {"type": "workspace.read"})):
+        store.submit(ident, command)
+        claim = store.claim("ui")
+        assert store.ack(claim["id"], "ui", claim["lease"], {"ok": True, "data": {"imageDataUrl": url}})["status"] == "succeeded"
+        assert store.job(ident)["result"]["data"]["imageDataUrl"] == url

@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "O caminho selecionado é um arquivo. Escolha uma pasta.",
   "找不到资产库": "Biblioteca de ativos não encontrada",
   "数据库完整性校验失败：{file}": "Falha na verificação de integridade do banco de dados: {file}",
-  "文件超过 128 MiB": "O arquivo excede 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "O novo local não pode ficar dentro da biblioteca atual nem contê-la.",
   "新位置与当前资产库相同，请选择其他文件夹。": "O novo local é o mesmo da biblioteca atual. Escolha outra pasta.",
   "新建空的资产库…": "Criar nova biblioteca vazia…",

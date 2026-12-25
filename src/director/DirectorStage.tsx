@@ -329,7 +329,7 @@ function SoundBox() {
         </button>
       </div>
       <div className="d-body">
-        <textarea className="input textarea" autoFocus rows={2} maxLength={500} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？例如：铁门在身后重重关上")}
+        <textarea className="input textarea" autoFocus rows={2} value={words} aria-label={t("想听到什么")} placeholder={t("想听到什么？例如：铁门在身后重重关上")}
           onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

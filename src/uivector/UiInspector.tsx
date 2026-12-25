@@ -334,7 +334,7 @@ function Tool({ label, busy, danger, onClick, children }: { label: string; busy:
 
 function Name({ label, value, onChange }: { label: string; value: string; onChange: (name: string) => void }) {
   const t = useT();
-  return <Prop label={t("名称")}><Words value={value} spec={{ type: "string", most: 80 }} label={label} onChange={(name) => onChange(name as string)} /></Prop>;
+  return <Prop label={t("名称")}><Words value={value} spec={{ type: "string" }} label={label} onChange={(name) => onChange(name as string)} /></Prop>;
 }
 
 /** The way from the artboard to what is selected; every step can be clicked. */

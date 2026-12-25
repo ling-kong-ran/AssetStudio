@@ -476,12 +476,6 @@
       "core_daemon/workflow/shape.py"
     ]
   },
-  "GLB 元数据无法解析": {
-    "text": "GLB 元数据无法解析",
-    "files": [
-      "core_daemon/workflow/edits.py"
-    ]
-  },
   "GLB 元数据无法读取": {
     "text": "GLB 元数据无法读取",
     "files": [
@@ -503,27 +497,19 @@
   "GLB 数据区段不完整": {
     "text": "GLB 数据区段不完整",
     "files": [
-      "core_daemon/store.py",
-      "core_daemon/workflow/edits.py"
+      "core_daemon/store.py"
     ]
   },
   "GLB 数据区段越界": {
     "text": "GLB 数据区段越界",
     "files": [
-      "core_daemon/store.py",
-      "core_daemon/workflow/edits.py"
+      "core_daemon/store.py"
     ]
   },
   "GLB 文件大小无效": {
     "text": "GLB 文件大小无效",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "GLB 文件过短或已损坏": {
-    "text": "GLB 文件过短或已损坏",
-    "files": [
-      "core_daemon/workflow/edits.py"
     ]
   },
   "GLB 材质系数无效": {
@@ -536,12 +522,6 @@
     "text": "GLB 法线贴图强度无效",
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "GLB 的 JSON 区段无效": {
-    "text": "GLB 的 JSON 区段无效",
-    "files": [
-      "core_daemon/workflow/edits.py"
     ]
   },
   "GLB 的 JSON 区段长度无效": {
@@ -732,12 +712,6 @@
     "text": "GLB 贴图缓冲区索引越界",
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "GLB 贴图超过解码尺寸上限": {
-    "text": "GLB 贴图超过解码尺寸上限",
-    "files": [
-      "core_daemon/delivery_audit.py"
     ]
   },
   "GLB 贴图需要内嵌图像": {
@@ -1649,8 +1623,8 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "budget 需要 1 至 2000000 的整数": {
-    "text": "budget 需要 1 至 2000000 的整数",
+  "budget 需要是正整数": {
+    "text": "budget 需要是正整数",
     "files": [
       "core_daemon/game_asset.py"
     ]
@@ -1716,8 +1690,8 @@
       "core_daemon/game_asset.py"
     ]
   },
-  "components 最多 32 项": {
-    "text": "components 最多 32 项",
+  "components 需要组件列表": {
+    "text": "components 需要组件列表",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -1728,8 +1702,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "correction 需描述保留项与需改正的细节，最多 1000 字": {
-    "text": "correction 需描述保留项与需改正的细节，最多 1000 字",
+  "correction 需描述保留项与需改正的细节": {
+    "text": "correction 需描述保留项与需改正的细节",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -1749,8 +1723,8 @@
       "core_daemon/production.py"
     ]
   },
-  "details 需列出 1 到 24 项互不重复的关键细节，每项最多 160 字": {
-    "text": "details 需列出 1 到 24 项互不重复的关键细节，每项最多 160 字",
+  "details 需列出互不重复的关键细节，至少一项": {
+    "text": "details 需列出互不重复的关键细节，至少一项",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -1837,8 +1811,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "inventory 应为组件 id 到原图观察记录的映射，最多 32 件，每件 400 字": {
-    "text": "inventory 应为组件 id 到原图观察记录的映射，最多 32 件，每件 400 字",
+  "inventory 应为组件 id 到原图观察记录的映射，至少一件": {
+    "text": "inventory 应为组件 id 到原图观察记录的映射，至少一件",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -2084,8 +2058,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "view_notes 仅支持 iso、top、front、right，逐格描述不超过 240 字": {
-    "text": "view_notes 仅支持 iso、top、front、right，逐格描述不超过 240 字",
+  "view_notes 仅支持 iso、top、front、right，每格填一段描述": {
+    "text": "view_notes 仅支持 iso、top、front、right，每格填一段描述",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -2344,8 +2318,8 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "{field}.observation 需描述该视角白模的计数依据，最多 600 字": {
-    "text": "{field}.observation 需描述该视角白模的计数依据，最多 600 字",
+  "{field}.observation 需描述该视角白模的计数依据": {
+    "text": "{field}.observation 需描述该视角白模的计数依据",
     "params": [
       "field"
     ],
@@ -3023,6 +2997,15 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "{name} 既不是图片、声音，也不是 UTF-8 文本，不能交给模型": {
+    "text": "{name} 既不是图片、声音，也不是 UTF-8 文本，不能交给模型",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
+    ]
+  },
   "{name} 有贴图像素，但 {layers} 图层未生效。请检查遮罩目标、阈值和相减范围。": {
     "text": "{name} 有贴图像素，但 {layers} 图层未生效。请检查遮罩目标、阈值和相减范围。",
     "params": [
@@ -3031,6 +3014,15 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "{name} 画不出背景透明的图片。请在「设置 → AI 模型与密钥」里换一个能画的生图渠道。": {
+    "text": "{name} 画不出背景透明的图片。请在「设置 → AI 模型与密钥」里换一个能画的生图渠道。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/pictures.py"
     ]
   },
   "{name} 的平缓曲面接缝存在法线跳变，建议查看无贴图白模。": {
@@ -3757,6 +3749,28 @@
       "core_daemon/motion_design/measure.py"
     ]
   },
+  "{what}出错：{file} 第 {line} 行，{kind}": {
+    "text": "{what}出错：{file} 第 {line} 行，{kind}",
+    "params": [
+      "file",
+      "kind",
+      "line",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
+  "{what}出错：{kind}": {
+    "text": "{what}出错：{kind}",
+    "params": [
+      "kind",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
   "{what}失败：{reason}": {
     "text": "{what}失败：{reason}",
     "params": [
@@ -3766,6 +3780,26 @@
     "files": [
       "core_daemon/blender.py",
       "core_daemon/production.py"
+    ]
+  },
+  "{what}意外退出（{code}）": {
+    "text": "{what}意外退出（{code}）",
+    "params": [
+      "code",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
+  "{what}无法启动：{reason}": {
+    "text": "{what}无法启动：{reason}",
+    "params": [
+      "reason",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
     ]
   },
   "{what}无法读取：{reason}": {
@@ -3778,6 +3812,15 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "{what}没有给出结果就结束了": {
+    "text": "{what}没有给出结果就结束了",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
+    ]
+  },
   "{what}超时，请降低复杂度后重试": {
     "text": "{what}超时，请降低复杂度后重试",
     "params": [
@@ -3785,6 +3828,16 @@
     ],
     "files": [
       "core_daemon/blender.py"
+    ]
+  },
+  "{what}超过 {minutes} 分钟还没有做完，已经结束": {
+    "text": "{what}超过 {minutes} 分钟还没有做完，已经结束",
+    "params": [
+      "minutes",
+      "what"
+    ],
+    "files": [
+      "core_daemon/package_script.py"
     ]
   },
   "{what}：Blender 意外退出，再启动一次": {
@@ -4057,17 +4110,6 @@
       "core_daemon/references.py"
     ]
   },
-  "「{name}」只用了前 {n} 秒": {
-    "text": "「{name}」只用了前 {n} 秒",
-    "params": [
-      "n",
-      "name"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "「{name}」无可见模型。纯动作素材需包含单个片段。": {
     "text": "「{name}」无可见模型。纯动作素材需包含单个片段。",
     "params": [
@@ -4107,6 +4149,18 @@
     "plural": true,
     "files": [
       "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "「{name}」有 {whole} 秒，都可以用；模型看到的画面和测量只到前 {n} 秒，后面要用哪一段请在要求里写明": {
+    "text": "「{name}」有 {whole} 秒，都可以用；模型看到的画面和测量只到前 {n} 秒，后面要用哪一段请在要求里写明",
+    "params": [
+      "n",
+      "name",
+      "whole"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "「{name}」没有写 {field}，不能在它上面增减，请直接给出数值。": {
@@ -4248,17 +4302,6 @@
       "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
-  "「{name}」长 {seconds} 秒，最多 {most} 秒": {
-    "text": "「{name}」长 {seconds} 秒，最多 {most} 秒",
-    "params": [
-      "most",
-      "name",
-      "seconds"
-    ],
-    "files": [
-      "core_daemon/sound_design/library.py"
-    ]
-  },
   "「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面": {
     "text": "「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面",
     "params": [
@@ -4269,16 +4312,6 @@
     "plural": true,
     "files": [
       "core_daemon/scene_design/camera.py"
-    ]
-  },
-  "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": {
-    "text": "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个",
-    "params": [
-      "count",
-      "limit"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py"
     ]
   },
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": {
@@ -4304,27 +4337,6 @@
     ],
     "files": [
       "core_daemon/sound_design/engines.py"
-    ]
-  },
-  "一次导出 1 到 {most} 个音效": {
-    "text": "一次导出 1 到 {most} 个音效",
-    "params": [
-      "most"
-    ],
-    "files": [
-      "core_daemon/sound_design/engines.py",
-      "core_daemon/sound_design/library.py"
-    ]
-  },
-  "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加": {
-    "text": "一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加",
-    "params": [
-      "n",
-      "names"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "一次规划": {
@@ -4355,12 +4367,6 @@
     "text": "上传参考图",
     "files": [
       "core_daemon/website_task.py"
-    ]
-  },
-  "上传的视频内容为空": {
-    "text": "上传的视频内容为空",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "上臂抬高时向后": {
@@ -4398,6 +4404,21 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "下载到的工作流和我们签名的不一致，不能使用。点数已经退回": {
+    "text": "下载到的工作流和我们签名的不一致，不能使用。点数已经退回",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "下载到的工作流和我们签名的不一致，不能使用。点数还没有退回（{reason}），结束或删除这次制作时会退回": {
+    "text": "下载到的工作流和我们签名的不一致，不能使用。点数还没有退回（{reason}），结束或删除这次制作时会退回",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "下载失败": {
@@ -4916,6 +4937,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "不能是空的": {
+    "text": "不能是空的",
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
   "不要地面投影": {
     "text": "不要地面投影",
     "files": [
@@ -5043,6 +5070,17 @@
     "text": "主体边缘贴住或超出画框，可能存在裁切，建议让整个物体留白入画。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加": {
+    "text": "之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加": {
@@ -5404,15 +5442,6 @@
       "core_daemon/presets/store.py"
     ]
   },
-  "付费工作流的内容无效：{message}": {
-    "text": "付费工作流的内容无效：{message}",
-    "params": [
-      "message"
-    ],
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
   "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": {
     "text": "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作",
     "params": [
@@ -5451,6 +5480,12 @@
     "text": "仰视",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "价格已变更，请刷新后重新选择": {
+    "text": "价格已变更，请刷新后重新选择",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "任务参数无效": {
@@ -5940,6 +5975,12 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "候选图要写成一组图片路径": {
+    "text": "候选图要写成一组图片路径",
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
   "候选未能完成全部输入视角的复核。{warnings}": {
     "text": "候选未能完成全部输入视角的复核。{warnings}",
     "params": [
@@ -5974,6 +6015,7 @@
     "text": "停止",
     "files": [
       "core_daemon/workflow/gates.py",
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
@@ -6006,6 +6048,12 @@
     "text": "全景图里没有一处亮到能投出影子，需要影子时在 lights 里加一盏灯",
     "files": [
       "core_daemon/scene_design/sets.py"
+    ]
+  },
+  "全部通过": {
+    "text": "全部通过",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "六个角度的图": {
@@ -6271,6 +6319,15 @@
     "text": "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。",
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "内存不够，现在空闲 {free} GB。请关闭其他占用内存的程序，再点重试": {
+    "text": "内存不够，现在空闲 {free} GB。请关闭其他占用内存的程序，再点重试",
+    "params": [
+      "free"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "内嵌资源 URI 格式无效": {
@@ -6686,12 +6743,6 @@
       "core_daemon/workflow/graphs/motion_design.py"
     ]
   },
-  "动捕文件超过 128 MiB": {
-    "text": "动捕文件超过 128 MiB",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "动捕清洗与锁足": {
     "text": "动捕清洗与锁足",
     "files": [
@@ -6755,27 +6806,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "单次串联片段数量不能超过 24 个": {
-    "text": "单次串联片段数量不能超过 24 个",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "单次批量导出动作数量不能超过 32 个": {
-    "text": "单次批量导出动作数量不能超过 32 个",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "单次最多提交 {max} 张候选图": {
-    "text": "单次最多提交 {max} 张候选图",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "历史组件参考集仅供查阅，请用原图和图像模型重新生成各件四视图": {
     "text": "历史组件参考集仅供查阅，请用原图和图像模型重新生成各件四视图",
     "files": [
@@ -6811,12 +6841,6 @@
     "params": [
       "link_target"
     ],
-    "files": [
-      "core_daemon/editor_updates.py"
-    ]
-  },
-  "压缩包解压后体积异常，已中止": {
-    "text": "压缩包解压后体积异常，已中止",
     "files": [
       "core_daemon/editor_updates.py"
     ]
@@ -6933,7 +6957,7 @@
       "min_size"
     ],
     "files": [
-      "core_daemon/reference_jobs.py"
+      "core_daemon/local_reconstruction.py"
     ]
   },
   "参考图无法解码：{exc}": {
@@ -6949,42 +6973,6 @@
     "text": "参考图未包含完整的四格前景视图",
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "参考图超过 25 MB": {
-    "text": "参考图超过 25 MB",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "参考图过大：最多 {side} × {side} 像素": {
-    "text": "参考图过大：最多 {side} × {side} 像素",
-    "params": [
-      "side"
-    ],
-    "files": [
-      "core_daemon/local_reconstruction.py",
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "参考画面最多 24 张，一段视频会取 {n} 张": {
-    "text": "参考画面最多 24 张，一段视频会取 {n} 张",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/references.py"
-    ]
-  },
-  "参考视频最长 {n} 秒，请先剪出要参考的那一段": {
-    "text": "参考视频最长 {n} 秒，请先剪出要参考的那一段",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/references.py"
     ]
   },
   "参考集原图与任务不一致": {
@@ -7028,6 +7016,29 @@
     "text": "变体参数 {key} 必须为有限数值",
     "params": [
       "key"
+    ],
+    "files": [
+      "core_daemon/model_library.py"
+    ]
+  },
+  "变体参数 {key} 至少为 {least}，这里是 {value}": {
+    "text": "变体参数 {key} 至少为 {least}，这里是 {value}",
+    "params": [
+      "key",
+      "least",
+      "value"
+    ],
+    "files": [
+      "core_daemon/model_library.py"
+    ]
+  },
+  "变体参数 {key} 需要在 {least} 到 {most} 之间，这里是 {value}": {
+    "text": "变体参数 {key} 需要在 {least} 到 {most} 之间，这里是 {value}",
+    "params": [
+      "key",
+      "least",
+      "most",
+      "value"
     ],
     "files": [
       "core_daemon/model_library.py"
@@ -7088,12 +7099,8 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片，每张最多 {n} 百万像素": {
-    "text": "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片，每张最多 {n} 百万像素",
-    "params": [
-      "n"
-    ],
-    "plural": true,
+  "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片": {
+    "text": "只能添加 PNG、JPEG、WebP 和 Radiance HDR 图片",
     "files": [
       "core_daemon/scene_design/pictures.py"
     ]
@@ -7265,16 +7272,6 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
-  "名称最多 {most} 个字符": {
-    "text": "名称最多 {most} 个字符",
-    "params": [
-      "most"
-    ],
-    "files": [
-      "core_daemon/sound_design/library.py",
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "后视": {
     "text": "后视",
     "files": [
@@ -7309,6 +7306,12 @@
     "text": "向模型提一个问题，回答按规定的格式给出",
     "files": [
       "core_daemon/workflow/kinds/ask.py"
+    ]
+  },
+  "否": {
+    "text": "否",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "含 {n} 类重复实例组件（一次建模多处复用）": {
@@ -7357,12 +7360,6 @@
   },
   "命令不是合法 JSON": {
     "text": "命令不是合法 JSON",
-    "files": [
-      "core_daemon/store.py"
-    ]
-  },
-  "命令回执过大": {
-    "text": "命令回执过大",
     "files": [
       "core_daemon/store.py"
     ]
@@ -7530,10 +7527,13 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "回执超过 8 MiB": {
-    "text": "回执超过 8 MiB",
+  "回答不符合规定的格式：{reason}": {
+    "text": "回答不符合规定的格式：{reason}",
+    "params": [
+      "reason"
+    ],
     "files": [
-      "core_daemon/store.py"
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "固定授权公钥配置格式无效：{exc}": {
@@ -7543,6 +7543,12 @@
     ],
     "files": [
       "core_daemon/cloud_client.py"
+    ]
+  },
+  "图像 base64 编码无效": {
+    "text": "图像 base64 编码无效",
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "图像模型依据完整原图逐件生成。遮挡面为推断。轮廓一致性不能确认结构细节。": {
@@ -7603,32 +7609,28 @@
       "core_daemon/vfx/review.py"
     ]
   },
-  "图片为空或超过 25 MB": {
-    "text": "图片为空或超过 25 MB",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
   "图片内容不是有效的 base64": {
     "text": "图片内容不是有效的 base64",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "图片太大：最多 {n} MB": {
-    "text": "图片太大：最多 {n} MB",
-    "params": [
-      "n"
-    ],
-    "plural": true,
+  "图片内容是空的，请重新选择": {
+    "text": "图片内容是空的，请重新选择",
     "files": [
-      "core_daemon/scene_design/pictures.py"
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "图片是空的": {
+    "text": "图片是空的",
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "图片着色": {
@@ -7852,17 +7854,6 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "场景会有 {n} 个声音片段，最多 {most} 个。": {
-    "text": "场景会有 {n} 个声音片段，最多 {most} 个。",
-    "params": [
-      "most",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sound_design/deal.py"
-    ]
-  },
   "场景修改规划结果缺少有效的 patches 列表": {
     "text": "场景修改规划结果缺少有效的 patches 列表",
     "files": [
@@ -7916,12 +7907,6 @@
     "text": "场景数据至少需要包含一个模型、特效或音频",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "场景数据超过 16 MiB 上限": {
-    "text": "场景数据超过 16 MiB 上限",
-    "files": [
-      "core_daemon/scenes.py"
     ]
   },
   "场景有 {n} 处不符合格式：{list}": {
@@ -8395,6 +8380,16 @@
       "core_daemon/input_checks.py"
     ]
   },
+  "字段 {field_name} 至少为 {min_val}": {
+    "text": "字段 {field_name} 至少为 {min_val}",
+    "params": [
+      "field_name",
+      "min_val"
+    ],
+    "files": [
+      "core_daemon/input_checks.py"
+    ]
+  },
   "字段 {field_name} 超出允许范围 [{min_val}, {max_val}]": {
     "text": "字段 {field_name} 超出允许范围 [{min_val}, {max_val}]",
     "params": [
@@ -8453,13 +8448,19 @@
   "存进素材库": {
     "text": "存进素材库",
     "files": [
-      "core_daemon/workflow/operations/__init__.py"
+      "core_daemon/workflow/operations/save_asset.py"
     ]
   },
   "它把参考图原样交了回来": {
     "text": "它把参考图原样交了回来",
     "files": [
       "core_daemon/ai/agent_pictures.py"
+    ]
+  },
+  "它比这里见过的版本旧": {
+    "text": "它比这里见过的版本旧",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "它没有可见的网格": {
@@ -8817,12 +8818,6 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
-  "局部截图最多 4 张，每张都要有名称和图片": {
-    "text": "局部截图最多 4 张，每张都要有名称和图片",
-    "files": [
-      "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
   "局部组件没有闭合": {
     "text": "局部组件没有闭合",
     "files": [
@@ -8834,6 +8829,16 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "工作流 {id} 没有通过核对，不能使用：{reason}": {
+    "text": "工作流 {id} 没有通过核对，不能使用：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "工作流已经更新，不再有步骤“{node}”，请回退到更早的步骤": {
@@ -8849,6 +8854,21 @@
     "text": "工作流执行出错",
     "files": [
       "core_daemon/workflow/channels/base.py"
+    ]
+  },
+  "工作流步骤：{name}": {
+    "text": "工作流步骤：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/agent.py"
+    ]
+  },
+  "工作流自带的检查没有接受这个回答": {
+    "text": "工作流自带的检查没有接受这个回答",
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": {
@@ -9475,6 +9495,15 @@
       "core_daemon/frame_notes.py"
     ]
   },
+  "帧率需要在每秒 1 到 240 帧之间，这里是 {fps}": {
+    "text": "帧率需要在每秒 1 到 240 帧之间，这里是 {fps}",
+    "params": [
+      "fps"
+    ],
+    "files": [
+      "core_daemon/motion_export.py"
+    ]
+  },
   "平台只能是 pc 或 mobile": {
     "text": "平台只能是 pc 或 mobile",
     "files": [
@@ -9519,6 +9548,12 @@
     "text": "应用操作",
     "files": [
       "core_daemon/workflow/kinds/tool.py"
+    ]
+  },
+  "应用自带的工作流公钥读不出来，请重新安装应用": {
+    "text": "应用自带的工作流公钥读不出来，请重新安装应用",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "应用还执行不了这个工作流用到的步骤：{names}": {
@@ -9605,6 +9640,15 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "开始之前还要设置好：{what}": {
+    "text": "开始之前还要设置好：{what}",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "开始时的焦点 {node} 现在不能使用": {
@@ -9818,12 +9862,6 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "当前生成任务队列已满，请稍后再试": {
-    "text": "当前生成任务队列已满，请稍后再试",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "当前用户无法解密已保存的 API Key，请重新配置": {
     "text": "当前用户无法解密已保存的 API Key，请重新配置",
     "files": [
@@ -10012,6 +10050,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "我们的服务器现在没有给出结果（{reason}），会自动再试": {
+    "text": "我们的服务器现在没有给出结果（{reason}），会自动再试",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "截图与检查": {
     "text": "截图与检查",
     "files": [
@@ -10124,8 +10171,8 @@
       "core_daemon/workflow/kinds/tool.py"
     ]
   },
-  "批注内容须为 1 至 1000 个字符": {
-    "text": "批注内容须为 1 至 1000 个字符",
+  "批注内容不能为空": {
+    "text": "批注内容不能为空",
     "files": [
       "core_daemon/frame_notes.py"
     ]
@@ -10197,6 +10244,15 @@
     "text": "找不到可以回退到的位置",
     "files": [
       "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "找不到图片文件：{path}": {
+    "text": "找不到图片文件：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "找不到导入的贴图图层文件：{path}": {
@@ -10461,7 +10517,7 @@
   "把做好的模型存成素材库里的素材": {
     "text": "把做好的模型存成素材库里的素材",
     "files": [
-      "core_daemon/workflow/operations/__init__.py"
+      "core_daemon/workflow/operations/save_asset.py"
     ]
   },
   "把工作分成几个部分，能同时做的同时做": {
@@ -10667,6 +10723,7 @@
   "按意见修改": {
     "text": "按意见修改",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/ui_steps/steps.py",
@@ -10912,12 +10969,6 @@
       "core_daemon/component_contracts.py"
     ]
   },
-  "接收视频数据失败": {
-    "text": "接收视频数据失败",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "接收项目不能是要删除的项目本身": {
     "text": "接收项目不能是要删除的项目本身",
     "files": [
@@ -11024,15 +11075,6 @@
       "core_daemon/input_checks.py"
     ]
   },
-  "提示词过长，最多允许 {MAX_PROMPT_LENGTH} 个字符": {
-    "text": "提示词过长，最多允许 {MAX_PROMPT_LENGTH} 个字符",
-    "params": [
-      "MAX_PROMPT_LENGTH"
-    ],
-    "files": [
-      "core_daemon/input_checks.py"
-    ]
-  },
   "提问": {
     "text": "提问",
     "files": [
@@ -11068,6 +11110,12 @@
     "text": "播放速度",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "收到的文件是空的，请重新选择": {
+    "text": "收到的文件是空的，请重新选择",
+    "files": [
+      "core_daemon/uploads.py"
     ]
   },
   "改为向上增长，Godot 的竖滑块只能向上": {
@@ -11167,6 +11215,12 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
+  "整体": {
+    "text": "整体",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
     "text": "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节",
     "files": [
@@ -11245,6 +11299,12 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
+  "整段对话每次都会发给模型。如果是内容太长它收不下，请清空对话后重新发送。": {
+    "text": "整段对话每次都会发给模型。如果是内容太长它收不下，请清空对话后重新发送。",
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "整段预览里什么都看不见": {
     "text": "整段预览里什么都看不见",
     "files": [
@@ -11255,17 +11315,6 @@
     "text": "整组半透明",
     "files": [
       "core_daemon/ui_design/engines/abilities.py"
-    ]
-  },
-  "文件太大：最多 {n} MB": {
-    "text": "文件太大：最多 {n} MB",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/ui_design/api.py",
-      "core_daemon/ui_design/files.py"
     ]
   },
   "文件格式只有导出文件时才能选，引擎的资源包里总是 WAV": {
@@ -11503,12 +11552,6 @@
     "text": "无损导入保留模型原始比例，请移除 target_length",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "无效的 Content-Length 请求头": {
-    "text": "无效的 Content-Length 请求头",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "无效的 UE5 资源路径": {
@@ -11889,12 +11932,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "无法解码参考图": {
-    "text": "无法解码参考图",
-    "files": [
-      "core_daemon/local_reconstruction.py"
-    ]
-  },
   "无法计算有效的局部凸碰撞体": {
     "text": "无法计算有效的局部凸碰撞体",
     "files": [
@@ -12252,6 +12289,12 @@
       "core_daemon/formats.py"
     ]
   },
+  "是": {
+    "text": "是",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
     "text": "智能体返回了无效的资产分类：{cat}（可选：{allowed}）",
     "params": [
@@ -12262,8 +12305,8 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "智能体返回的 maxTriangles 超出范围（500..250000）：{val}": {
-    "text": "智能体返回的 maxTriangles 超出范围（500..250000）：{val}",
+  "智能体返回的 maxTriangles 少于 500：{val}": {
+    "text": "智能体返回的 maxTriangles 少于 500：{val}",
     "params": [
       "val"
     ],
@@ -12375,22 +12418,6 @@
       "core_daemon/vfx/review.py"
     ]
   },
-  "最多添加 8 个参考文件": {
-    "text": "最多添加 8 个参考文件",
-    "files": [
-      "core_daemon/references.py"
-    ]
-  },
-  "最多附带 {n} 张截图": {
-    "text": "最多附带 {n} 张截图",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/api.py"
-    ]
-  },
   "最大返工次数必须为 0 到 5 的整数": {
     "text": "最大返工次数必须为 0 到 5 的整数",
     "files": [
@@ -12495,6 +12522,12 @@
     "text": "有候选未通过生成或交付检查，详见逐轮记录。",
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "有打回的内容，不能同时全部通过": {
+    "text": "有打回的内容，不能同时全部通过",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "有附件已经不在了，请重新添加": {
@@ -13014,6 +13047,12 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载": {
+    "text": "本机保存的工作流和我们签名的不一致，已经删掉，接着做时会重新下载",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
     "text": "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。",
     "params": [
@@ -13458,6 +13497,15 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "模型有 {size} GB，而 GLB 文件格式最多放得下 4 GB。请减少面数、降低贴图分辨率，或者分成几个模型。": {
+    "text": "模型有 {size} GB，而 GLB 文件格式最多放得下 4 GB。请减少面数、降低贴图分辨率，或者分成几个模型。",
+    "params": [
+      "size"
+    ],
+    "files": [
+      "core_daemon/glb_file.py"
+    ]
+  },
   "模型有四条腿。自动绑骨只支持站立的人形角色。": {
     "text": "模型有四条腿。自动绑骨只支持站立的人形角色。",
     "files": [
@@ -13593,13 +13641,6 @@
       "core_daemon/production.py"
     ]
   },
-  "模型超过 128 MiB": {
-    "text": "模型超过 128 MiB",
-    "files": [
-      "core_daemon/api.py",
-      "core_daemon/store.py"
-    ]
-  },
   "模型里“{name}”的动作用途记录无法识别，请重新合成角色动作集": {
     "text": "模型里“{name}”的动作用途记录无法识别，请重新合成角色动作集",
     "params": [
@@ -13607,6 +13648,17 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "模型里有一张 {width}×{height} 的贴图，显卡和游戏引擎最多支持边长 {limit} 像素，请先缩小这张贴图。": {
+    "text": "模型里有一张 {width}×{height} 的贴图，显卡和游戏引擎最多支持边长 {limit} 像素，请先缩小这张贴图。",
+    "params": [
+      "height",
+      "limit",
+      "width"
+    ],
+    "files": [
+      "core_daemon/image_limits.py"
     ]
   },
   "模型里有被压成零厚度的部件，无法绑骨": {
@@ -13876,7 +13928,46 @@
       "step"
     ],
     "files": [
-      "core_daemon/workflow/package/build.py"
+      "core_daemon/workflow/package/made.py"
+    ]
+  },
+  "步骤 {step} 的脚本 {name}": {
+    "text": "步骤 {step} 的脚本 {name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/script.py"
+    ]
+  },
+  "步骤 {step} 要交付的两个文件同名：{name}": {
+    "text": "步骤 {step} 要交付的两个文件同名：{name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/deliver.py"
+    ]
+  },
+  "步骤 {step} 要交付的文件名不能用：{name}": {
+    "text": "步骤 {step} 要交付的文件名不能用：{name}",
+    "params": [
+      "name",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/deliver.py"
+    ]
+  },
+  "步骤 {step} 要问的内容里有重复的编号": {
+    "text": "步骤 {step} 要问的内容里有重复的编号",
+    "params": [
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "步骤“{node}”出错：{error}": {
@@ -13947,10 +14038,22 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "每个附件都要有文件路径": {
+    "text": "每个附件都要有文件路径",
+    "files": [
+      "core_daemon/agent_files.py"
+    ]
+  },
   "每件的图和校验码": {
     "text": "每件的图和校验码",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "每张局部截图都要有名称和图片": {
+    "text": "每张局部截图都要有名称和图片",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "每条微调记录必须是对象": {
@@ -14140,6 +14243,15 @@
     ],
     "files": [
       "core_daemon/scene_design/pictures.py"
+    ]
+  },
+  "没有在工程的副本里验证导入，请在引擎中手动导入检查：{reason}": {
+    "text": "没有在工程的副本里验证导入，请在引擎中手动导入检查：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "没有导出格式 {format}；可用 {known}": {
@@ -14456,6 +14568,15 @@
       "core_daemon/vfx_library.py"
     ]
   },
+  "没有这些内容：{names}": {
+    "text": "没有这些内容：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "没有通过交付检查的版本。{reasons}": {
     "text": "没有通过交付检查的版本。{reasons}",
     "params": [
@@ -14527,6 +14648,7 @@
   "没问题，继续": {
     "text": "没问题，继续",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
@@ -14741,6 +14863,16 @@
     "text": "点击画面上的一处",
     "files": [
       "core_daemon/website_task.py"
+    ]
+  },
+  "点数不足：需要 {cost} 点，当前余额 {credits} 点": {
+    "text": "点数不足：需要 {cost} 点，当前余额 {credits} 点",
+    "params": [
+      "cost",
+      "credits"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "烘焙报告中的网格与交付网格不一致": {
@@ -15342,6 +15474,12 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "用选中的": {
+    "text": "用选中的",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "用键盘或手柄到不了 {node}": {
     "text": "用键盘或手柄到不了 {node}",
     "params": [
@@ -15704,15 +15842,6 @@
       "core_daemon/engine_place.py"
     ]
   },
-  "目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查": {
-    "text": "目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查",
-    "params": [
-      "size"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
   "目标引擎列表中没有可本地验证的编辑器（需指定 unity、unreal、godot 或 blender）": {
     "text": "目标引擎列表中没有可本地验证的编辑器（需指定 unity、unreal、godot 或 blender）",
     "files": [
@@ -15969,6 +16098,15 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "磁盘写满了，现在剩余 {free} GB。请清理出空间，再点重试": {
+    "text": "磁盘写满了，现在剩余 {free} GB。请清理出空间，再点重试",
+    "params": [
+      "free"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "磁盘空间不足：需要约 {required_mb} MB，可用 {available_mb} MB": {
     "text": "磁盘空间不足：需要约 {required_mb} MB，可用 {available_mb} MB",
     "params": [
@@ -15976,7 +16114,7 @@
       "required_mb"
     ],
     "files": [
-      "core_daemon/editor_updates.py"
+      "core_daemon/storage.py"
     ]
   },
   "离线模式": {
@@ -16005,12 +16143,6 @@
   },
   "章节内容不能为空": {
     "text": "章节内容不能为空",
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
-  "章节内容不能超过 64 KB": {
-    "text": "章节内容不能超过 64 KB",
     "files": [
       "core_daemon/skill_store.py"
     ]
@@ -16256,6 +16388,18 @@
       "core_daemon/ai/answer.py"
     ]
   },
+  "签名不对": {
+    "text": "签名不对",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "签名是另一个工作流或另一个版本的": {
+    "text": "签名是另一个工作流或另一个版本的",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "简化丢失了材质图元": {
     "text": "简化丢失了材质图元",
     "files": [
@@ -16359,8 +16503,8 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "组件 id 忽略大小写后也必须唯一，且不超过 32 项": {
-    "text": "组件 id 忽略大小写后也必须唯一，且不超过 32 项",
+  "组件 id 忽略大小写后也必须唯一": {
+    "text": "组件 id 忽略大小写后也必须唯一",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -16590,12 +16734,6 @@
   },
   "组件各边长度必须为正": {
     "text": "组件各边长度必须为正",
-    "files": [
-      "core_daemon/component_sheets.py"
-    ]
-  },
-  "组件名称或描述过长": {
-    "text": "组件名称或描述过长",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -16835,15 +16973,6 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "经验内容超过 {max} 字上限": {
-    "text": "经验内容超过 {max} 字上限",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
   "经验被安全规则拒绝（{reason}）：{detail}": {
     "text": "经验被安全规则拒绝（{reason}）：{detail}",
     "params": [
@@ -16913,6 +17042,18 @@
       "core_daemon/workflow/graphs/ui.py"
     ]
   },
+  "给 {label} 的任务说明有 {n} 个字符，它在建模网站上一次收不下这么多。请缩短对这个部件的要求，或在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": {
+    "text": "给 {label} 的任务说明有 {n} 个字符，它在建模网站上一次收不下这么多。请缩短对这个部件的要求，或在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}",
+    "params": [
+      "label",
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ai/commands.py"
+    ]
+  },
   "继续": {
     "text": "继续",
     "files": [
@@ -16979,8 +17120,8 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "编辑器处理超过 {timeout} 秒": {
-    "text": "编辑器处理超过 {timeout} 秒",
+  "编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付": {
+    "text": "编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付",
     "params": [
       "timeout"
     ],
@@ -17353,12 +17494,6 @@
     "plural": true,
     "files": [
       "core_daemon/reference_jobs.py"
-    ]
-  },
-  "网格超过本地验收的 200 万三角面上限": {
-    "text": "网格超过本地验收的 200 万三角面上限",
-    "files": [
-      "core_daemon/delivery_audit.py"
     ]
   },
   "网络不可用（{hostname}）：{reason}": {
@@ -17745,12 +17880,6 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "草稿候选图数量已达上限，请新建草稿": {
-    "text": "草稿候选图数量已达上限，请新建草稿",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "获取动作": {
     "text": "获取动作",
     "files": [
@@ -17793,6 +17922,7 @@
       "fields"
     ],
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/package/build.py"
     ]
   },
@@ -17908,12 +18038,6 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
-  "装配文件超过高模资源安全上限": {
-    "text": "装配文件超过高模资源安全上限",
-    "files": [
-      "core_daemon/store.py"
-    ]
-  },
   "装配清单缺少资产类别 category": {
     "text": "装配清单缺少资产类别 category",
     "files": [
@@ -17934,6 +18058,23 @@
     "text": "要有 asset；还没有图片时用 shows 写明画面内容",
     "files": [
       "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "要的是 {wanted} 的图片，画出来是 {width} × {height}": {
+    "text": "要的是 {wanted} 的图片，画出来是 {width} × {height}",
+    "params": [
+      "height",
+      "wanted",
+      "width"
+    ],
+    "files": [
+      "core_daemon/ai/pictures.py"
+    ]
+  },
+  "要的是背景透明的图片，画出来的没有透明的地方": {
+    "text": "要的是背景透明的图片，画出来的没有透明的地方",
+    "files": [
+      "core_daemon/ai/pictures.py"
     ]
   },
   "规划拆件": {
@@ -17992,12 +18133,6 @@
     "text": "规划结果顶层必须是 JSON 对象",
     "files": [
       "core_daemon/ai/reading.py"
-    ]
-  },
-  "视口截帧超过 8 MiB": {
-    "text": "视口截帧超过 8 MiB",
-    "files": [
-      "core_daemon/frame_notes.py"
     ]
   },
   "视口截帧需要 PNG 的 base64 data URL": {
@@ -18084,12 +18219,6 @@
     ],
     "files": [
       "core_daemon/motion_engine.py"
-    ]
-  },
-  "视频文件超过 128 MiB 大小限制": {
-    "text": "视频文件超过 128 MiB 大小限制",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "视频时长仅支持 4、6 或 8 秒": {
@@ -18364,6 +18493,7 @@
   "请从列出的结果里选一个": {
     "text": "请从列出的结果里选一个",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/sfx_steps/steps.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
@@ -18435,7 +18565,8 @@
   "请先登录账号": {
     "text": "请先登录账号",
     "files": [
-      "core_daemon/cloud_client.py"
+      "core_daemon/cloud_client.py",
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "请先确认建模视图": {
@@ -18511,6 +18642,7 @@
   "请写下要改什么": {
     "text": "请写下要改什么",
     "files": [
+      "core_daemon/workflow/kinds/person.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -18602,8 +18734,8 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "请按 details 顺序逐项描述核对结果，每项最多 600 字": {
-    "text": "请按 details 顺序逐项描述核对结果，每项最多 600 字",
+  "请按 details 顺序逐项描述核对结果": {
+    "text": "请按 details 顺序逐项描述核对结果",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -18612,6 +18744,12 @@
     "text": "请提供 editor 字段（blender / godot / unity / unreal）",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "请提供 imagePath 或 imageBase64 其中之一": {
+    "text": "请提供 imagePath 或 imageBase64 其中之一",
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "请提供 ref_image_path 单张概念图或 ref_4view_path 整机四视图": {
@@ -18638,8 +18776,8 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "请核对原图清单，组件 id 忽略大小写后须唯一且不超过 32 件": {
-    "text": "请核对原图清单，组件 id 忽略大小写后须唯一且不超过 32 件",
+  "请核对原图清单，组件 id 忽略大小写后须唯一": {
+    "text": "请核对原图清单，组件 id 忽略大小写后须唯一",
     "files": [
       "core_daemon/component_sheets.py"
     ]
@@ -18852,6 +18990,13 @@
       "core_daemon/ui_vector.py"
     ]
   },
+  "请选择要导出的音效": {
+    "text": "请选择要导出的音效",
+    "files": [
+      "core_daemon/sound_design/engines.py",
+      "core_daemon/sound_design/library.py"
+    ]
+  },
   "请选用重新生成独立特写或修订上版四视图中的一种方式": {
     "text": "请选用重新生成独立特写或修订上版四视图中的一种方式",
     "files": [
@@ -18866,7 +19011,18 @@
     ],
     "files": [
       "core_daemon/sound_design/clips.py",
-      "core_daemon/sound_design/library.py"
+      "core_daemon/sound_design/library.py",
+      "core_daemon/workflow/kinds/ask.py"
+    ]
+  },
+  "读不出图片文件：{path}（{reason}）": {
+    "text": "读不出图片文件：{path}（{reason}）",
+    "params": [
+      "path",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "读不到「{name}」的模型，不知道它原来显示多大，先按原始尺寸放着：{reason}": {
@@ -19492,6 +19648,15 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做": {
+    "text": "这一步在我们的服务器上计算，等了 {minutes} 分钟还没有结果。已经做好的都保留着，稍后可以接着做",
+    "params": [
+      "minutes"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
     "text": "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本",
     "params": [
@@ -19585,10 +19750,25 @@
       "core_daemon/workflow/package/build.py"
     ]
   },
+  "这个工作流有新版本，请刷新后重新开始": {
+    "text": "这个工作流有新版本，请刷新后重新开始",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这个工作流正在按新版应用更新，稍后再来": {
     "text": "这个工作流正在按新版应用更新，稍后再来",
     "files": [
       "core_daemon/workflow/package/build.py"
+    ]
+  },
+  "这个工作流每次 {price} 点。请在 expectedCredits 里写上你同意的点数": {
+    "text": "这个工作流每次 {price} 点。请在 expectedCredits 里写上你同意的点数",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这个工作流的步骤不读取返工说明，只能原样重做": {
@@ -19597,22 +19777,11 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "这个工作流还没有适配当前版本的客户端，暂时不能用": {
-    "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
-  "这个工作流需要新版客户端，请先更新 AssetStudio": {
-    "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
   "这个工作流需要更新版本的应用，请先更新": {
     "text": "这个工作流需要更新版本的应用，请先更新",
     "files": [
-      "core_daemon/workflow/package/build.py"
+      "core_daemon/workflow/package/build.py",
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这个工坊没有默认工作流：{domain}": {
@@ -19676,6 +19845,12 @@
       "core_daemon/publish.py"
     ]
   },
+  "这个版本的应用没有核对付费工作流的公钥，用不了付费工作流": {
+    "text": "这个版本的应用没有核对付费工作流的公钥，用不了付费工作流",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}": {
     "text": "这个版本缺少工作流要用的章节或小节，没有安装，仍使用现在的版本：{parts}",
     "params": [
@@ -19717,8 +19892,7 @@
   "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次": {
     "text": "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次",
     "files": [
-      "core_daemon/workflow/packs.py",
-      "core_daemon/workflow/runtime.py"
+      "core_daemon/workflow/registry.py"
     ]
   },
   "这个运行是用另一个版本的工作流做的，它的输入在这个版本里用不上。请在输入框里重新开始一次": {
@@ -19743,6 +19917,12 @@
     "text": "这个部分已经被后来的结果取代，不能再单独重做",
     "files": [
       "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "这个部分没有做完就停下了": {
+    "text": "这个部分没有做完就停下了",
+    "files": [
+      "core_daemon/workflow/kinds/run.py"
     ]
   },
   "这个零件不用建模网站：{why}": {
@@ -19858,6 +20038,43 @@
       "core_daemon/skill_store.py"
     ]
   },
+  "这张 PNG 不完整，缺少结尾，请重新导出": {
+    "text": "这张 PNG 不完整，缺少结尾，请重新导出",
+    "files": [
+      "core_daemon/vfx_textures.py"
+    ]
+  },
+  "这张图片是 {width}×{height}，游戏引擎的贴图边长最多 {limit}，请先缩小": {
+    "text": "这张图片是 {width}×{height}，游戏引擎的贴图边长最多 {limit}，请先缩小",
+    "params": [
+      "height",
+      "limit",
+      "width"
+    ],
+    "files": [
+      "core_daemon/ui_design/files.py"
+    ]
+  },
+  "这张图片的像素太多，最多能打开 {side}×{side}（{n} 百万像素）的图片，请先缩小": {
+    "text": "这张图片的像素太多，最多能打开 {side}×{side}（{n} 百万像素）的图片，请先缩小",
+    "params": [
+      "n",
+      "side"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/references.py"
+    ]
+  },
+  "这张图片读不出来：它已经损坏，或者不是 {formats}": {
+    "text": "这张图片读不出来：它已经损坏，或者不是 {formats}",
+    "params": [
+      "formats"
+    ],
+    "files": [
+      "core_daemon/vfx_textures.py"
+    ]
+  },
   "这张图还没有检查": {
     "text": "这张图还没有检查",
     "files": [
@@ -19879,10 +20096,40 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "这次制作 {price} 点，重试、返工和接着做都不再扣点": {
+    "text": "这次制作 {price} 点，重试、返工和接着做都不再扣点",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "这次制作已经结束，点数已经退回": {
+    "text": "这次制作已经结束，点数已经退回",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "这次制作正在进行或已经结束，不能重试": {
     "text": "这次制作正在进行或已经结束，不能重试",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "这次制作没有花点数": {
+    "text": "这次制作没有花点数",
+    "files": [
+      "core_daemon/workflow/package/api.py"
+    ]
+  },
+  "这次制作的点数还没有退回，所以没有删除。{reason}": {
+    "text": "这次制作的点数还没有退回，所以没有删除。{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "这次制作的记录已经删除，请重新发送指令": {
@@ -19914,6 +20161,16 @@
     ],
     "files": [
       "core_daemon/motion_layer.py"
+    ]
+  },
+  "这里只能回答 {actions}，收到的是 {action}": {
+    "text": "这里只能回答 {actions}，收到的是 {action}",
+    "params": [
+      "action",
+      "actions"
+    ],
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住": {
@@ -19996,6 +20253,18 @@
       "core_daemon/remote_mcp.py"
     ]
   },
+  "连不上我们的服务器，这一步先用手里的钥匙": {
+    "text": "连不上我们的服务器，这一步先用手里的钥匙",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
+  "连不上我们的服务器，这个付费工作流现在打不开。已经做好的都保留着，联网后可以接着做": {
+    "text": "连不上我们的服务器，这个付费工作流现在打不开。已经做好的都保留着，联网后可以接着做",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
+    ]
+  },
   "适用情境只能是一句话，不能换行": {
     "text": "适用情境只能是一句话，不能换行",
     "files": [
@@ -20004,15 +20273,6 @@
   },
   "适用情境最多只能写一句话": {
     "text": "适用情境最多只能写一句话",
-    "files": [
-      "core_daemon/skill_store.py"
-    ]
-  },
-  "适用情境超过 {max} 字上限": {
-    "text": "适用情境超过 {max} 字上限",
-    "params": [
-      "max"
-    ],
     "files": [
       "core_daemon/skill_store.py"
     ]
@@ -20188,12 +20448,6 @@
       "core_daemon/workflow/shape.py"
     ]
   },
-  "部件名称包含非法字符或过长": {
-    "text": "部件名称包含非法字符或过长",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "部件没有起名字（{names}），请给每个部件一个有意义的名称": {
     "text": "部件没有起名字（{names}），请给每个部件一个有意义的名称",
     "params": [
@@ -20239,6 +20493,12 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "都不用，重新做": {
+    "text": "都不用，重新做",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "里面没有内容决定大小，写数字或 fill": {
     "text": "里面没有内容决定大小，写数字或 fill",
     "files": [
@@ -20258,6 +20518,12 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "重做打回的": {
+    "text": "重做打回的",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "重命名场景": {
@@ -20584,25 +20850,6 @@
       "core_daemon/vfx/native.py"
     ]
   },
-  "附件最多 {n} 个，每个都要有文件路径": {
-    "text": "附件最多 {n} 个，每个都要有文件路径",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/agent_files.py"
-    ]
-  },
-  "附件超过 {limit} MiB 限制": {
-    "text": "附件超过 {limit} MiB 限制",
-    "params": [
-      "limit"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "随源件核对": {
     "text": "随源件核对",
     "files": [
@@ -20637,6 +20884,12 @@
     ],
     "files": [
       "core_daemon/formats.py"
+    ]
+  },
+  "需要 PNG、JPEG 或 WebP 图像的 base64 data URL": {
+    "text": "需要 PNG、JPEG 或 WebP 图像的 base64 data URL",
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "需要 {least} 到 {most} 项": {
@@ -20677,6 +20930,12 @@
     "text": "需要内嵌二进制缓冲区的 GLB",
     "files": [
       "core_daemon/workflow/bend.py"
+    ]
+  },
+  "需要商业授权": {
+    "text": "需要商业授权",
+    "files": [
+      "core_daemon/workflow/package/paid.py"
     ]
   },
   "需要商业授权（订阅后需 {price} 点解锁）": {
@@ -20738,6 +20997,15 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "需要至少 {least} 项": {
+    "text": "需要至少 {least} 项",
+    "params": [
+      "least"
+    ],
+    "files": [
+      "core_daemon/formats.py"
+    ]
+  },
   "需要至少两个相互垂直的正交视角。单张概念图请使用 concept_views": {
     "text": "需要至少两个相互垂直的正交视角。单张概念图请使用 concept_views",
     "files": [
@@ -20789,20 +21057,19 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
-  "面数预算需要在 {low} 到 {high} 之间": {
-    "text": "面数预算需要在 {low} 到 {high} 之间",
+  "面数预算至少 {low} 面": {
+    "text": "面数预算至少 {low} 面",
     "params": [
-      "high",
       "low"
     ],
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "面数预算需要是数字": {
     "text": "面数预算需要是数字",
     "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
@@ -20810,12 +21077,6 @@
     "text": "面部视图",
     "files": [
       "core_daemon/face_retopo.py"
-    ]
-  },
-  "音效 base64 编码无效": {
-    "text": "音效 base64 编码无效",
-    "files": [
-      "core_daemon/sound_design/api.py"
     ]
   },
   "音效「{name}」的记录读不出来：{reason}": {
@@ -20845,15 +21106,6 @@
   },
   "音效文件不存在": {
     "text": "音效文件不存在",
-    "files": [
-      "core_daemon/sound_design/library.py"
-    ]
-  },
-  "音效文件超过 {most} MiB": {
-    "text": "音效文件超过 {most} MiB",
-    "params": [
-      "most"
-    ],
     "files": [
       "core_daemon/sound_design/library.py"
     ]
@@ -21107,12 +21359,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "高模文件必须来自本地工作流": {
-    "text": "高模文件必须来自本地工作流",
-    "files": [
-      "core_daemon/store.py"
     ]
   },
   "高模材质预览": {

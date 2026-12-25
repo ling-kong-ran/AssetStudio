@@ -70,7 +70,7 @@ def check_clips(clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
                                   or not math.isfinite(speed) or not 0 < speed <= 100):
             raise refuse(tr("第 {index} 段动作的速度无效：只有走和跑能指定，单位米/秒，大于 0，最多 100", index=index + 1))
         if role is None:
-            name = str(spec.get("name") or "").strip()[:64]
+            name = str(spec.get("name") or "").strip()
             if not name:
                 raise refuse(tr("第 {index} 段动作既没有用途也没有名字，请至少填一项", index=index + 1))
         elif role == "action":

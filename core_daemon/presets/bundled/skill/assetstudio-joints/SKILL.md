@@ -16,7 +16,7 @@ description: Use when declaring, testing, or fixing rigid mechanical joints (hin
 - **On archived GLBs via `model_3d(action="joints")`**: joints use **glTF world frame** (`X` right, `+Y` up, `+Z` front, metres).
 - Angles are **degrees**, right-hand rule around `axis`. Slides are **metres** along `axis`. The modeled pose is always `0`.
 
-## Joint types & schema (max 40 parts)
+## Joint types & schema
 | `type` | Required / optional fields | Meaning |
 |---|---|---|
 | `hinge` | `axis` (`"X"\|"Y"\|"Z"` or `[x,y,z]`), `range` (`[minDeg, maxDeg]` containing `0`), optional `origin`, `parent` | Limited rotation around pivot or `origin` |

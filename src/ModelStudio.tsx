@@ -288,10 +288,6 @@ export default function ModelStudio({
       prod.setError(t("请上传 PNG、JPG 或 WebP 格式的参考图"));
       return;
     }
-    if (file.size > 15 * 1024 * 1024) {
-      prod.setError(t("参考图体积请控制在 {size} 以内", { size: formatNumber(15, { style: "unit", unit: "megabyte" }) }));
-      return;
-    }
     prod.setError("");
     const reader = new FileReader();
     reader.onload = () => {
@@ -382,13 +378,13 @@ export default function ModelStudio({
 
   function handleDecimateToBudget(targetTris: number) {
     if (!prod.selected || prod.busy) return;
-    const clamped = Math.max(200, Math.min(2000000, Math.round(targetTris)));
+    const count = Math.max(200, Math.round(targetTris));
     void prod.start(
-      t("按预算拓扑烘焙（≤ {count} 三角面）", { count: formatNumber(clamped) }),
+      t("按预算拓扑烘焙（≤ {count} 三角面）", { count: formatNumber(count) }),
       "/production/refine/" + encodeURIComponent(prod.selected),
       jsonPost({
         operation: "decimate",
-        targetTriangles: clamped,
+        targetTriangles: count,
         preserveUv: true,
         bakeMaps: true,
         bakeResolution: 2048,
@@ -1054,7 +1050,7 @@ export default function ModelStudio({
               }}
               triggerSnipSeq={triggerSnipSeq}
               onCaptureSnip={(snip) => {
-                setViewportSnips((prev) => [...prev.slice(-3), snip]);
+                setViewportSnips((prev) => [...prev, snip]);
               }}
               onInfo={(info) => {
                 if (showingParent) {

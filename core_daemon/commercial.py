@@ -189,12 +189,6 @@ def effective_plan(store: Store) -> str:
     return entitlement_view(store)["plan"]
 
 
-def paid_offered(store: Store) -> bool:
-    """Whether what only a subscription opens has a place in the app: the operator opened subscriptions, or this account
-    has one already."""
-    return bool(_read_state(store).get("cloudSubscriptionOpen")) or bool(entitlement_view(store)["commercial"])
-
-
 def _state_for_saving(store: Store) -> dict[str, Any]:
     return damaged_files.for_saving(store, _state_file(store), lambda: _read_state(store))
 

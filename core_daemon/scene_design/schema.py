@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..formats import (EASES, SpecError, check, check_fields, choice, fail, fields_in_words, flag, group, integer, noting, number, real, ref,
-                       rows, text, variant, vector, words)
+                       rows, text, variant, vector, within, words)
 from ..store import Problem
 from ..vfx.schema import CATEGORIES
 
 VERSION = 2
-LONGEST = 36000  # frames
+LONGEST = 1_000_000  # frames, more than an hour at the highest rate
 SENSOR = 24.0  # mm, the height of a full frame
 ROLES = ("character", "prop", "environment")
 SOUNDS = ("sfx", "ambient", "voice")
@@ -28,7 +28,7 @@ MOST_LOOKS = 45  # of all lamps of a set; with the sun of the sky they just fit 
 WHOLE = "Root"  # as a bone: the actor itself, where it stands
 
 ACTOR = ref("actor", "id of an actor", "")
-BONE = text(160, f"name of a bone of that actor, or {WHOLE} for the actor itself")
+BONE = text(None, f"name of a bone of that actor, or {WHOLE} for the actor itself")
 COLOR = dict(type="color")
 
 
@@ -41,28 +41,28 @@ def metres(size, help, **k):
 
 
 # -------------------------------------------------------------------------------------------------------------- things
-SOUND_IDS = dict(type="names", most=16, said="list of up to 16 text", help="sounds of the library")
+SOUND_IDS = dict(type="names", most=None, said="list of text", help="sounds of the library")
 
 
 def sounds(markers: str, **when):
     """The sounds of a row. `markers`: what gives its moments their names."""
     return rows(dict(
         id=text(80, "names it inside its row"),
-        name=text(80, "for people", optional=True),
+        name=text(None, "for people", optional=True),
         audioIds=dict(SOUND_IDS, help="sounds of the library that take turns, so that no moment sounds like the one before. Empty while the sound is missing"),
-        request=text(500, "a sound that is still missing, in words. Needed while audioIds is empty", optional=True),
-        when=variant({"start": {}, **when, "marker": dict(name=text(64, f"one of {markers}"))}, "the moments at which one of them plays"),
+        request=text(None, "a sound that is still missing, in words. Needed while audioIds is empty", optional=True),
+        when=variant({"start": {}, **when, "marker": dict(name=text(None, f"one of {markers}"))}, "the moments at which one of them plays"),
         delay=integer(-LONGEST, LONGEST, "from the moment to the sound; negative lets it begin before", "frames", optional=True, standard=0),
         volume=number(0, 1.5, "of the strongest moment, 1 as the sound was made"),
         spread=number(0, 24, "up to this much quieter: half of it by how weak the moment is next to the strongest, half by chance. 0 plays all alike", "dB"),
         seed=integer(0, 1_000_000, "another one deals the sounds in another order"),
-    ), 16, "what is heard because of this row", least=0, once="id", optional=True)
+    ), None, "what is heard because of this row", least=0, once="id", optional=True)
 
 
 ROW = dict(
     id=text(80, "names the row inside the scene; actors and items share the names"),
     assetId=text(160, "what it shows"),
-    name=text(80, "for people"),
+    name=text(None, "for people"),
     x=number(-1000, 1000, "to the right, seen from the front", "m"),
     y=number(-1000, 1000, "up", "m"),
     z=number(-1000, 1000, "towards the front of the scene", "m"),
@@ -79,12 +79,12 @@ ACTORS = rows(dict(
     clipIndex=integer(0, 999, "which of its motions plays, counted from 0"),
     speed=number(0.05, 20, "of the motion", "times"),
     loop=flag("the motion begins again at its end; false holds the last pose"),
-    clipName=text(160, "", optional=True),
-    events=rows(dict(name=text(64, ""), frame=integer(0, LONGEST, "after its startFrame", "frames"), socket=text(80, "bone it happens at", optional=True)), 200,
+    clipName=text(None, "", optional=True),
+    events=rows(dict(name=text(None, ""), frame=integer(0, LONGEST, "after its startFrame", "frames"), socket=text(None, "bone it happens at", optional=True)), None,
                 "moments of its motion that effects and sounds can start from", least=0, once="name", optional=True),
     # contacts is measured in steps.py
     sounds=sounds("its events", contacts={}),
-), 200, "models with their motions", least=0, once="id")
+), None, "models with their motions", least=0, once="id")
 
 ITEMS = rows(dict(
     **ROW,
@@ -96,12 +96,12 @@ ITEMS = rows(dict(
     pointBindings=rows(dict(point=text(64, "an outside point of the design"), actorId=ACTOR, boneName=BONE,
                             offset=vector(-100, 100, 3, "along the axes of the bone", "m", optional=True)), 32,
                        "actors that move the outside points of the effect", least=0, once="point", optional=True),
-    triggerEvent=group(dict(actorId=ACTOR, eventName=text(64, ""), marker=text(64, "moment of the effect that meets the event, else its start", optional=True),
+    triggerEvent=group(dict(actorId=ACTOR, eventName=text(None, ""), marker=text(None, "moment of the effect that meets the event, else its start", optional=True),
                             frameOffset=integer(-LONGEST, LONGEST, "", "frames", optional=True)), "the event of an actor it was timed to", optional=True),
     quality=choice(("low", "medium", "high"), "", optional=True),
     anchor=choice(("preview",), "", optional=True),
-    tags=dict(type="names", most=20, said="list of text", help="", optional=True),
-    description=dict(type="words", most=500, said="text", help="", optional=True),
+    tags=dict(type="names", most=None, said="list of text", help="", optional=True),
+    description=dict(type="words", most=None, said="text", help="", optional=True),
     sounds=sounds("the markers of its design"),
     vfx=dict(type="design", said="the design of the effect | null", help="null while it cannot be opened", optional=True, nullable=True),
     originPreset=text(160, "", optional=True),
@@ -110,27 +110,27 @@ ITEMS = rows(dict(
     vfxWithheld=flag("the design is not shown here", optional=True),
     vfxProtected=dict(type="design", said="sealed design", help="", optional=True),
     unavailable=dict(type="design", said="why the design cannot be opened now", help="", optional=True),
-), 200, "effects", least=0, once="id")
+), None, "effects", least=0, once="id")
 
 AUDIO = rows(dict(
     id=ROW["id"], audioId=text(128, "sound of the library"), name=ROW["name"], url=text(1024, "where the app plays it from"),
-    startFrame=ROW["startFrame"], durationSec=number(0.001, 3600, "", "s"), volume=number(0, 1.5, ""), muted=flag(""),
+    startFrame=ROW["startFrame"], durationSec=number(0.001, 1_000_000, "", "s"), volume=number(0, 1.5, ""), muted=flag(""),
     category=choice(SOUNDS, ""),
-    prompt=dict(type="words", most=2000, said="text", help="", optional=True),
+    prompt=dict(type="words", most=None, said="text", help="", optional=True),
     waveform=dict(type="numbers", most=512, said="list of numbers", help="for drawing", optional=True),
     by=group(dict(row=text(80, "id of an actor or effect"), sound=text(80, "id of one of its sounds")),
              "it was dealt from `sounds` and is replaced when they are dealt again. Without it a person put it there, and it stays", optional=True),
-), 2000, "sounds on the time line", least=0, once="id")
+), None, "sounds on the time line", least=0, once="id")
 
 CUES = rows(dict(
-    id=ROW["id"], startFrame=ROW["startFrame"], name=ROW["name"], request=text(500, "the sound that is wanted, in words"),
-), 500, "places where a sound is still missing that belongs to no row", least=0, once="id", optional=True)
+    id=ROW["id"], startFrame=ROW["startFrame"], name=ROW["name"], request=text(None, "the sound that is wanted, in words"),
+), None, "places where a sound is still missing that belongs to no row", least=0, once="id", optional=True)
 
 UI = rows({
     "id": ROW["id"], "projectId": text(160, "interface project"), "artboardId": text(160, "artboard of that project"),
     "from": integer(0, LONGEST, "first frame it is seen", "frames"), "to": integer(1, LONGEST, "first frame it is gone", "frames"),
     "order": integer(-1000, 1000, "the higher one covers the lower one"),
-}, 100, "interfaces over the picture", least=0, once="id")
+}, None, "interfaces over the picture", least=0, once="id")
 
 # -------------------------------------------------------------------------------------------------------------- shots
 LENS = dict(
@@ -140,7 +140,7 @@ LENS = dict(
     focus=dict(type="focus", said='"subject" | metres from the lens', help="what is sharp when fStop is given", optional=True, standard="subject"),
 )
 FRAMING = dict(
-    subjects=dict(type="subjects", most=20, said='list of actor id | item id | {"actor": id, "bone": name}',
+    subjects=dict(type="subjects", most=None, said='list of actor id | item id | {"actor": id, "bone": name}',
                   help="what the picture is of. A bone stands for all that hangs on it. Left out: everything in the scene that is not environment", optional=True),
     fill=number(0.02, 3, "the share of the picture's height or width that the subjects take up together, whichever is reached first; above 1 the picture cuts them", "shares"),
     height=vector(0, 1, 2, "only this part of the subjects, from..to as share of their height at that moment, 0 the feet", "shares", rising=True, optional=True, standard=[0.0, 1.0]),
@@ -178,7 +178,7 @@ SHOTS = rows({
         ease=choice(EASED, "how it gets there"),
     ), "moves the camera during the whole shot", optional=True),
     "blend": integer(1, 600, "goes over from the shot before during this time. Left out it is a cut", "frames", optional=True),
-}, 200, "the cameras of the scene, one after the other", once="id")
+}, None, "the cameras of the scene, one after the other", once="id")
 
 # -------------------------------------------------------------------------------------------------------------- set
 def picture(help, **k):
@@ -249,12 +249,13 @@ SET = dict(
                       bloom=number(0, 1, "", optional=True), vignette=number(0, 1, "", optional=True)), "how the picture is developed"),
     solids=rows(dict(solid=SOLID,
                      places=rows(dict(at=metres(3, "middle of its foot; the height counts from the ground there"),
-                                      turn=vector(-360, 360, 3, "around x, then around the vertical, after a turn around z", "deg", optional=True, standard=[0.0, 0.0, 0.0])), 200, "each is a copy")),
-                32, "simple bodies put where they belong: walls, posts, steps, roofs, blocks", least=0, optional=True),
-    spread=rows(dict(asset=dict(type="model", said="id of a model of the library", help="", optional=True), solid=dict(SOLID, help="a simple body instead of a model", optional=True), count=integer(1, 5000, ""),
+                                      turn=vector(-360, 360, 3, "around x, then around the vertical, after a turn around z", "deg", optional=True, standard=[0.0, 0.0, 0.0])), None, "each is a copy")),
+                None, "simple bodies put where they belong: walls, posts, steps, roofs, blocks", least=0, optional=True),
+    spread=rows(dict(asset=dict(type="model", said="id of a model of the library", help="", optional=True), solid=dict(SOLID, help="a simple body instead of a model", optional=True),
+                     count=integer(1, 5000, "the more copies of a simple body, the coarser each: together they get 500 thousand triangles"),
                      area=vector(0, 2000, 2, "nearest and farthest from the middle", "m", rising=True), gather=number(0, 1, "0 evenly, 1 in groups"),
                      size=vector(0.0001, 10000, 2, "smallest and largest scale", "times", rising=True), sink=number(0, 1, "share of its height below the ground"),
-                     align=flag("leans with the slope of the ground"), seed=integer(0, 1_000_000, "")), 32,
+                     align=flag("leans with the slope of the ground"), seed=integer(0, 1_000_000, "")), None,
                 "models or simple bodies dealt out over the ground", least=0, optional=True),
 )
 
@@ -266,19 +267,19 @@ FORMAT = dict(
     frame=group(dict(width=integer(16, 8192, "", "px"), height=integer(16, 8192, "", "px")), "size of the picture; its shape decides what the shots show"),
     actors=ACTORS, items=ITEMS, audioClips=AUDIO, audioCues=CUES, ui=UI, shots=SHOTS,
     set=group(SET, "where the scene is"),
-    customAssets=dict(type="designs", most=200, said="list", help="effects made in the app that are not in the library", optional=True),
+    customAssets=dict(type="designs", most=None, said="list", help="effects made in the app that are not in the library", optional=True),
 )
 
 
 # -------------------------------------------------------------------------------------------------------------- own kinds
 def _words(value, spec, path, ctx):
-    if not isinstance(value, str) or len(value) > spec["most"]:
-        fail(path, f"需要文字，最多 {spec['most']} 个字符")
+    if not isinstance(value, str):
+        fail(path, "需要文字")
 
 
 def _listed(value, spec, path):
-    if not isinstance(value, list) or len(value) > spec["most"]:
-        fail(path, f"需要列表，最多 {spec['most']} 项")
+    if not isinstance(value, list) or not within(len(value), spec):
+        fail(path, "需要列表" + (f"，最多 {spec['most']} 项" if spec["most"] else ""))
     return value
 
 
@@ -325,8 +326,8 @@ def _library(value, spec, path, ctx):
 
 
 def _subjects(value, spec, path, ctx):
-    if not isinstance(value, list) or not 1 <= len(value) <= spec["most"]:
-        fail(path, f"需要 1 到 {spec['most']} 项")
+    if not isinstance(value, list) or not value:
+        fail(path, "需要至少 1 项")
     for i, one in enumerate(value):
         at = f"{path}[{i}]"
         if isinstance(one, str):

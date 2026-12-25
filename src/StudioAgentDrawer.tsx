@@ -348,7 +348,6 @@ export default function StudioAgentDrawer({
         sessionId: sessionIdRef.current,
         history: messages
           .filter((m) => m.id !== "welcome")
-          .slice(-10)
           .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments, shownTo: m.shownTo })),
         context: attPayloads.length > 0 ? { ...ctx, attachments: attPayloads } : ctx,
       };

@@ -3,9 +3,15 @@
 An entry is made again only when it is named in `again` or when its input has changed, not counting `note` and `before`. A child run
 is started with `{"input": {...}}` and hands on what its graph declares as `output`."""
 
+import hashlib
+import re
+from typing import Any, Mapping
+
 from ...i18n import tr
-from ..package import types as t, values as v
-from .base import Fixed, Group, Needs, Refers, Said, Setting, StepKind, Worked, Written
+from .. import gates, registry
+from ..package import made, types as t, values as v
+from ..types import ChildSpec
+from .base import Fixed, Group, Needs, Refers, Said, Setting, Step, StepKind, Worked, Written
 
 TITLE = Said(limit=80, worked=Worked(t.TEXT, per_entry=True))
 MADE_BY = ("graph", "workflow")
@@ -105,6 +111,68 @@ def _needs(written: Written) -> Needs:
     return tuple(need for name in named if name in written.product.parts for need in written.product.parts[name].needs)
 
 
+# ---------------------------------------------------------------- making them
+
+Part = Mapping[str, Any]  # graph or workflow, title and input
+
+
+def _run(step: Step) -> Any:
+    """Everything here happens again when the parts are done, so it changes nothing before it waits for them."""
+    settings = step.settings
+    if settings["parts"]:
+        done, _ = _made_now(step, {name: (part, {}) for name, part in settings["parts"].items()}, step.last or {})
+        return done
+    if settings["each"] is None:
+        # Nobody can name it in `again`: when the run comes back to one that failed, that is what for.
+        done, _ = _made_now(step, {"": (settings, {})}, {"": step.last} if step.last and step.last["error"] is None else {})
+        return done[""]
+    entries = {entry[settings["key"]]: entry for entry in settings["each"]}
+    if len(entries) != len(settings["each"]):
+        raise made.unlike(step.id, f"each: every {settings['key']!r} may be there once")
+    before = {one["key"]: {"output": one["output"], "error": one["error"]} for one in (step.last or {}).get("items", ())}
+    done, left = _made_now(step, {key: (settings, {"item": entry}) for key, entry in entries.items()}, before)
+    items = [{"key": key, **done[key]} for key in entries if key in done]
+    return {"items": items, "left": left, "failed": [{"key": one["key"], "error": one["error"]} for one in items if one["error"] is not None]}
+
+
+def _made_now(step: Step, parts: Mapping[str, tuple[Part, dict[str, Any]]], before: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    """What every part has given: those that are open are made, the others keep what they gave `before`. And how many still wait for the
+    question of `first`. `step.memory` keeps the content of the input each one was made from."""
+    named = {one["key"]: one["note"] for one in step.settings["again"]}
+    contents = {key: made.content(part["input"].value(**words, note="", before=None)) for key, (part, words) in parts.items()}
+    open_ = [key for key in parts if key in named or key not in before or step.memory.get(key) != contents[key]]
+    first = step.settings["first"]
+    now = open_[:1] if first and (first.result or {}).get("action") != "approve" else open_
+    specs = []
+    for key in now:
+        part, words = parts[key]
+        words = {**words, "note": named.get(key, ""), "before": (before.get(key) or {}).get("output")}
+        specs.append(_child(step, key, part, words))
+    done = {key: before[key] for key in parts if key in before}
+    for key, result in zip(now, gates.wait_children(specs) if specs else ()):
+        done[key] = {"output": result["output"], "error": None} if result["status"] == "completed" else {
+            "output": None, "error": result["error"] or tr("这个部分没有做完就停下了")}
+    step.memory.clear()  # of entries that are no longer there, nothing is kept
+    step.memory.update({key: contents[key] for key in done})
+    return {key: done[key] for key in parts if key in done}, len(open_) - len(now)
+
+
+def _child(step: Step, key: str, part: Part, words: dict[str, Any]) -> ChildSpec:
+    title, given = part["title"].value(**words), part["input"].value(**words)
+    spec: ChildSpec = {"key": f"{step.id}.{_plain(key)}" if key else step.id, "title": title, "required": step.settings["failed"] == "stop", "asks": step.settings["asks"]}
+    if part["graph"]:
+        return {**spec, "graph": part["graph"], "input": {"input": given}}
+    workflow = registry.get(part["workflow"])
+    prepare = workflow.prepare
+    ready = step.ctx.kept(f"{gates.task_id()}:{key}", lambda: prepare(step.ctx.store, given)) if prepare else given
+    return {**spec, "workflow": workflow.id, "graph": workflow.main, "input": ready}
+
+
+def _plain(key: str) -> str:
+    """The key of an entry as a part of the name of its run, which stands in addresses and names folders."""
+    return key if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", key) else hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
 RUN = StepKind(
     name="run", version=1, by="program", label=lambda: tr("分别制作"), text=lambda: tr("把工作分成几个部分，能同时做的同时做"),
     settings={
@@ -113,6 +181,7 @@ RUN = StepKind(
             "note": t.TEXT, "before": _output(written).or_null()}), default=None),
         "each": Setting(Worked(t.listing(t.ANY)), default=None),
         "key": Setting(Fixed(t.TEXT), default=None),
+        # Of these entries this step makes its own again; a key it does not have belongs to another step.
         "again": Setting(Worked(t.NOTES), default=()),
         # Until this question is answered with `approve`, only the first open entry is made.
         "first": Setting(Refers("person"), default=None),
@@ -122,5 +191,5 @@ RUN = StepKind(
         "asks": Setting(Fixed(t.choice("same", "never")), default="same"),
     },
     result=_result, words=_words, rules=_rules, needs=_needs, runs=_made_by, must_read=_errors,
-    silent=lambda written: written.plain("asks") == "never",
+    silent=lambda written: written.plain("asks") == "never", run=_run,
 )

@@ -8,7 +8,7 @@ from typing import Any
 from .. import designing, input_checks
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import clips as material, make
+from . import clips as material
 from .schema import SpecError, contract, problems
 
 GUIDE = "assetstudio-sfx/design"  # the skill the design step declares (workflow/graphs/sfx.py)
@@ -74,4 +74,4 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
                                   invoke=invoke, on_call=on_call)
     out = {**designing.told(store, trace, calls), "kept": result is KEEP}
     return out if result is KEEP else {
-        **out, "name": input_checks.sanitize_name(result["title"], "Sound", max_len=make.NAME), "category": result["category"], "design": result["design"]}
+        **out, "name": input_checks.sanitize_name(result["title"], "Sound"), "category": result["category"], "design": result["design"]}

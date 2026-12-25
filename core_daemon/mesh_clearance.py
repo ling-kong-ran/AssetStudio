@@ -127,12 +127,11 @@ def _solid(points, faces):
     if obj.status() != md.Error.NoError or obj.is_empty():
         return None
     shells = obj.decompose()
-    if len(shells) > 512:
-        return None
     # A reversed inner shell describes a sealed void. Unioning all shells
     # with positive orientation would silently fill it. Process by size so
     # disjoint reversed solids and globally inverted meshes also work.
     bodies = []
+    signs, boxes = np.zeros(len(shells), bool), np.zeros((len(shells), 2, 3))
     for shell in sorted(shells, key=lambda s: -abs(s.volume())):
         sign = shell.volume() < 0
         if sign:
@@ -153,26 +152,22 @@ def _solid(points, faces):
         bounds = np.array(shell.bounding_box()).reshape(2, 3)
         if shell.status() != md.Error.NoError or shell.volume() <= 0:
             return None
-        for i in range(len(bodies) - 1, -1, -1):
-            outer, orientation, box = bodies[i]
-            if (
-                orientation == sign
-                or (box[0] > bounds[0]).any()
-                or (box[1] < bounds[1]).any()
-            ):
-                continue
-            remainder = shell - outer
+        n = len(bodies)
+        around = (signs[:n] != sign) & (boxes[:n, 0] <= bounds[0]).all(1) & (boxes[:n, 1] >= bounds[1]).all(1)
+        for i in np.flatnonzero(around)[::-1]:
+            remainder = shell - bodies[i]
             if remainder.status() == md.Error.NoError and remainder.is_empty():
-                bodies[i] = (outer - shell, orientation, box)
+                bodies[i] = bodies[i] - shell
                 break
         else:
-            bodies.append((shell, sign, bounds))
+            signs[n], boxes[n] = sign, bounds
+            bodies.append(shell)
     if not bodies:
         return None
     obj = (
-        bodies[0][0]
+        bodies[0]
         if len(bodies) == 1
-        else md.Manifold.batch_boolean([b[0] for b in bodies], md.OpType.Add)
+        else md.Manifold.batch_boolean(bodies, md.OpType.Add)
     )
     if obj.status() != md.Error.NoError or obj.volume() <= 0:
         return None
@@ -244,18 +239,35 @@ def _edge_cuts(a, b):
     return np.stack(points, 1), np.stack(inside, 1)
 
 
-def crossings(a, b, moved, tol, cap=200000):
+CONTACTS = 200_000  # held at once, 140 MiB; where there are more, the surface is taken piece by piece
+PIECE = 12_000  # triangles; a surface tested against itself touches about 13 at each
+
+
+def crossings(a, b, moved, tol):
     """Triangle pairs where a's surface, moved by the 3x4 matrix, passes through b's rather than touching it:
     a's triangles, b's triangles and a point on each crossing. a and b carry xyz, faces and an fcl bvh."""
     import fcl
 
-    result = fcl.CollisionResult()
-    fcl.collide(fcl.CollisionObject(a.bvh, fcl.Transform(moved[:, :3], moved[:, 3])), fcl.CollisionObject(b.bvh),
-                fcl.CollisionRequest(num_max_contacts=cap), result)
-    if len(result.contacts) >= cap:
-        raise ValueError("Too many crossing triangles to classify")
-    i = np.fromiter((c.b1 for c in result.contacts), np.int64, len(result.contacts))
-    j = np.fromiter((c.b2 for c in result.contacts), np.int64, len(result.contacts))
+    there, other = fcl.Transform(moved[:, :3], moved[:, 3]), fcl.CollisionObject(b.bvh)
+    found, left = [], [np.arange(len(a.faces))]
+    while left:
+        some = left.pop()
+        whole = len(some) == len(a.faces)
+        bvh = a.bvh if whole else _bvh(a.xyz[a.faces[some]].reshape(-1, 3), np.arange(3 * len(some)).reshape(-1, 3))
+        cap = CONTACTS if len(some) > 1 else len(b.faces) + 1
+        result = fcl.CollisionResult()
+        fcl.collide(fcl.CollisionObject(bvh, there), other, fcl.CollisionRequest(num_max_contacts=cap), result)
+        if len(result.contacts) >= cap:
+            left += reversed(np.array_split(some, min(len(some), max(4, len(some) // PIECE))))
+            continue
+        i = some[np.fromiter((c.b1 for c in result.contacts), np.int64, len(result.contacts))]
+        j = np.fromiter((c.b2 for c in result.contacts), np.int64, len(result.contacts))
+        found.append(_crossed(a, b, i, j, moved, tol))
+    return tuple(np.concatenate(rows) for rows in zip(*found))
+
+
+def _crossed(a, b, i, j, moved, tol):
+    """Those of the pairs of touching triangles that cross."""
     ta = a.xyz[a.faces[i]] @ moved[:, :3].T + moved[:, 3]
     tb = b.xyz[b.faces[j]]
     keep = _straddles(ta, tb, tol) & _straddles(tb, ta, tol)
@@ -353,12 +365,15 @@ def _groups(names, links):
     return [sorted(g) for g in {frozenset(v) for v in groups.values()}]
 
 
-def measure(
-    scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_motion=False, high_poly=False, observed=None
-):
+def time_for(scene, seconds):
+    """Seconds a check of these surfaces may take: a large model needs longer than a small one."""
+    return seconds * max(1.0, sum(len(prim.indices) for prim, _ in scene) / 500_000)
+
+
+def measure(scene, owners, *, seconds=4.0, spin_axes=None, pivots=None, solve_motion=False, observed=None):
     """Return exact nearest mesh neighbours and nearby pairs, never infer a hit from bounds.
 
-    An interface inspector can also retain exact measurements outside the
+    `seconds` is for a small model, see `time_for`. An interface inspector can also retain exact measurements outside the
     neighbourhood report. A nearby third part must not hide a known gap.
     """
     started = time.monotonic()
@@ -367,11 +382,7 @@ def measure(
         blocks.setdefault(name, []).append(prim)
     if len(blocks) < 2:
         return {"status": "single"}
-    if (
-        len(blocks) > (160 if high_poly else 80)
-        or sum(len(p.indices) for ps in blocks.values() for p in ps) > (2_000_000 if high_poly else 200000)
-    ):
-        return {"status": "budget"}
+    seconds = time_for(scene, seconds)
     parts = {key: _Part(ps) for key, ps in sorted(blocks.items())}
     lo = np.min([p.lo for p in parts.values()], axis=0)
     hi = np.max([p.hi for p in parts.values()], axis=0)

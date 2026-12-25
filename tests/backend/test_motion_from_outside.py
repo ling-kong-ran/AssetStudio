@@ -8,6 +8,7 @@ import math
 import sys
 from pathlib import Path
 
+import cv2
 import httpx
 import numpy as np
 import pytest
@@ -51,11 +52,16 @@ p = argparse.ArgumentParser()
 for name in ("--video", "--output", "--max-seconds", "--max-fps"):
     p.add_argument(name)
 args = p.parse_args()
+assert float(args.max_seconds) >= 45, "the whole recording is captured"
 times = np.arange(30) / 30
 transl = np.column_stack([0 * times, 0.94 + 0.18 * np.sin(np.pi * times), 2.2 * times])
 np.savez(args.output, times=times, fps=30.0, global_orient=np.zeros((30, 3)), body_pose=np.zeros((30, 21, 3)), transl=transl)
 """))
-    video = saved(tmp_path, "sprint.mp4", b"video")
+    video = tmp_path / "sprint.mp4"
+    film = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 5, (64, 64))
+    for _ in range(45 * 5):
+        film.write(np.zeros((64, 64, 3), np.uint8))
+    film.release()
     assert motion_ai.get_ai_engine_status()["videoMocap"]["gvhmrAvailable"] is True
 
     def captured(mode):

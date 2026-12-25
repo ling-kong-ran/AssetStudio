@@ -820,8 +820,7 @@ def propose(state, report, ctx, *, translations=None):
     ):
         return {}
     components = assemble._active(state)
-    n = sum(len(c["placements"]) for c in components.values())
-    if not 2 <= n <= 192:
+    if sum(len(c["placements"]) for c in components.values()) < 2:
         return {}
     ctx.check_cancelled()
     ref = rf.Reference.load(path, 512)
@@ -831,8 +830,6 @@ def propose(state, report, ctx, *, translations=None):
             lines = camera_lines.camera_prior(src)
     assembly = state["assembly"]
     geo = rf.Triangles.load(Path(assembly["glbPath"]))
-    if len(geo.triangles) > 2_000_000:
-        return {}
     before = _metrics(geo, cam, ref)
     if translations:
         offsets = np.asarray([translations.get(k, np.zeros(3)) for k in geo.owners], np.float32)
@@ -895,10 +892,10 @@ def propose(state, report, ctx, *, translations=None):
         if work is None:
             work = ctx.new_dir()
         dst = work / f"registered-{attempt}.glb"
-        component_assembly.assemble_components(items, dst, authoring=True)
+        component_assembly.assemble_components(items, dst)
         ctx.check_cancelled()
         verified = component_parallel_assembly.check_assembly_interfaces(
-            dst, assemble.interface_manifest(variant), owners, authoring=True
+            dst, assemble.interface_manifest(variant), owners
         )
         if verified["ok"] and verified["clearanceStatus"] == "ready":
             if translations:
@@ -985,10 +982,10 @@ def normalize_world(state, report, ctx):
     check = ctx.check_cancelled
     check()
     dst = ctx.new_dir() / "grounded.glb"
-    component_assembly.assemble_components(items, dst, authoring=True)
+    component_assembly.assemble_components(items, dst)
     check()
     verified = component_parallel_assembly.check_assembly_interfaces(
-        dst, assemble.interface_manifest(variant), owners, authoring=True
+        dst, assemble.interface_manifest(variant), owners
     )
     if (
         verified.get("clearanceStatus") != "ready"

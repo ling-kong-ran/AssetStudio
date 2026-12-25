@@ -145,7 +145,6 @@ def test_accepted_settings_reach_the_script_unchanged(operation, settings):
     ("material_color", {"color": "#AABBCC", "height": 2}),
     ("normalize", {"height": 2, "part": "Lid"}),
     ("quad_retopo", {"targetFaces": 499}),
-    ("quad_retopo", {"targetFaces": 150001}),
     ("quad_retopo", {"targetFaces": True}),
     *(("decimate", {switch: "false"}) for switch in ("bakeMaps", "useAutoCage", "averageScale", "seamsFromSharp")),
     *(("quad_retopo", {switch: 1}) for switch in ("symmetry", "transferWeights", "faceRetopo")),

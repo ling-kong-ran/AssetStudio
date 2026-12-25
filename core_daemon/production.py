@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files
+from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files, uploads
 from .i18n import current_locale, tr, use_locale
 from .input_checks import (
     InputError,
@@ -34,6 +34,7 @@ from .input_checks import (
     validate_vec,
 )
 from .publish import bridge_scripts
+from .storage import need_room
 from .store import Problem, ProductionError, inspect_glb_meta
 from .request_body import RequestBody
 from .workflow.types import Cancelled
@@ -42,12 +43,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["production"])
 
-MAX_VIDEO_BYTES = 128 * 1024 * 1024
 WORKER_COUNT = 2
-DEFAULT_MAX_QUEUE = 32
 JOB_ID_RE = re.compile(r"^[0-9a-fA-F]{16,64}$")
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-PART_NAME_RE = re.compile(r"^[\w\-. \u4e00-\u9fff]{1,64}$")
 
 ALLOWED_VIDEO_EXTS = frozenset({"mp4", "mov", "webm", "mkv", "avi", "m4v", "mpeg", "mpg"})
 CONTENT_TYPE_TO_EXT = {
@@ -76,10 +74,6 @@ REFINE_FIELDS: dict[str, tuple[str, ...]] = {
 ALLOWED_REFINE_OPS = frozenset(REFINE_FIELDS)
 
 _MANAGERS_LOCK = threading.Lock()
-
-
-class QueueFullError(ProductionError):
-    pass
 
 
 class RefineRequest(RequestBody):
@@ -245,7 +239,7 @@ class FrameNoteCreateRequest(RequestBody):
     comment: str
     itemId: str | None = None
     itemName: str | None = None
-    layerId: str | None = Field(default=None, max_length=40)
+    layerId: str | None = None
     layerName: str | None = None
     beforeRevision: str | None = None
     scope: frame_notes.NoteScope = "vfx"
@@ -423,7 +417,7 @@ _MOTION_DERIVED_SUFFIX_RE = re.compile(r"(?:_(?:edited|trim|trimmed|stylized|edi
 def _clean_motion_base_stem(raw_name: str | None, fallback: str = "motion") -> str:
     stem = Path(str(raw_name or fallback)).stem.strip()
     cleaned = _MOTION_DERIVED_SUFFIX_RE.sub("", stem).strip(" _-")
-    return sanitize_name(cleaned or stem or fallback, fallback, max_len=52)
+    return sanitize_name(cleaned or stem or fallback, fallback)
 
 
 def _replace_source_if_requested(store: Any, old_id: str, new_record: Mapping[str, Any], replace_source: bool) -> None:
@@ -453,7 +447,7 @@ def _write_glb_result(result: Any, output_path: Path, error_prefix: str) -> Path
 
 
 class ProductionJobManager:
-    def __init__(self, store: Any, *, workers: int = WORKER_COUNT, max_queue: int | None = None) -> None:
+    def __init__(self, store: Any, *, workers: int = WORKER_COUNT) -> None:
         self.store = store
         self.store_root = Path(store.root).resolve()
         self.jobs_dir = self.store_root / "production" / "jobs"
@@ -461,22 +455,12 @@ class ProductionJobManager:
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.blobs_dir.mkdir(parents=True, exist_ok=True)
 
-        env_q = os.environ.get("ASSET_STUDIO_MAX_QUEUE")
-        q_size = max_queue if max_queue is not None else DEFAULT_MAX_QUEUE
-        if max_queue is None and env_q:
-            try:
-                q_size = max(1, min(128, int(env_q)))
-            except ValueError as exc:
-                raise ValueError(f"Invalid ASSET_STUDIO_MAX_QUEUE value: {env_q!r}") from exc
-
-        self._max_queue = max(1, int(q_size))
         self._workers_count = max(1, int(workers))
         self._instance_id = secrets.token_hex(12)
         self._lock = threading.RLock()
         self._active_ids: set[str] = set()
-        self._pending_count = 0
         self._stop_event = threading.Event()
-        self._queue: queue.Queue[tuple[str, Callable[[], dict[str, Any]], str]] = queue.Queue(maxsize=self._max_queue)
+        self._queue: queue.SimpleQueue[tuple[str, Callable[[], dict[str, Any]], str, Any]] = queue.SimpleQueue()
 
         self._reconcile_abandoned_jobs()
         self._threads: list[threading.Thread] = []
@@ -551,18 +535,8 @@ class ProductionJobManager:
             "instanceId": self._instance_id,
         }
         with self._lock:
-            if self._pending_count >= self._max_queue:
-                raise QueueFullError(tr("当前生成任务队列已满，请稍后再试"))
             self._write_job_raw(job_id, record)
-            try:
-                self._queue.put_nowait((job_id, fn, locale, ctx))
-            except queue.Full as exc:
-                try:
-                    self._job_file(job_id).unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise QueueFullError(tr("当前生成任务队列已满，请稍后再试")) from exc
-            self._pending_count += 1
+            self._queue.put((job_id, fn, locale, ctx))
             self._active_ids.add(job_id)
         return job_id
 
@@ -617,8 +591,6 @@ class ProductionJobManager:
             except queue.Empty:
                 continue
 
-            with self._lock:
-                self._pending_count = max(0, self._pending_count - 1)
             self._update_record(job_id, status="running", startedAt=_utc_now_iso())
 
             with use_locale(locale):
@@ -659,7 +631,6 @@ class ProductionJobManager:
                 finally:
                     with self._lock:
                         self._active_ids.discard(job_id)
-                    self._queue.task_done()
 
 
 def _get_store(request: Request) -> Any:
@@ -684,8 +655,6 @@ def _get_manager(request: Request) -> ProductionJobManager:
 def _submit_or_http(manager: ProductionJobManager, kind: str, fn: Callable[[], dict[str, Any]]) -> dict[str, str]:
     try:
         job_id = manager.submit(kind, fn)
-    except QueueFullError as exc:
-        raise HTTPException(status_code=429, detail=exc.user_message) from exc
     except Exception as exc:
         logger.exception("Failed to enqueue production job")
         raise HTTPException(status_code=500, detail=tr("提交任务失败，请稍后重试")) from exc
@@ -706,10 +675,7 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             "{op} 用不到这些参数：{names}（可用：{allowed}）", op=op, names=", ".join(unread), allowed=", ".join(REFINE_FIELDS[op])))
     args: dict[str, Any] = {"op": op}
     if body.part is not None and body.part.strip():
-        part = body.part.strip()
-        if not PART_NAME_RE.fullmatch(part):
-            raise HTTPException(status_code=400, detail=tr("部件名称包含非法字符或过长"))
-        args["part"] = part
+        args["part"] = body.part.strip()
 
     try:
         if body.color is not None and body.color.strip():
@@ -717,12 +683,12 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
         if body.ratio is not None:
             args["ratio"] = validate_finite_float(body.ratio, 0.01, 1.0, "ratio")
         if body.targetFaces is not None:
-            args["targetFaces"] = validate_finite_int(body.targetFaces, 500, 150000, "targetFaces")
+            args["targetFaces"] = validate_finite_int(body.targetFaces, 500, None, "targetFaces")
         for name in ("symmetry", "preserveSharp", "faceRetopo", "transferWeights"):
             if (value := getattr(body, name)) is not None:
                 args[name] = value
         if body.targetTriangles is not None:
-            args["targetTriangles"] = validate_finite_int(body.targetTriangles, 100, 2_000_000, "targetTriangles")
+            args["targetTriangles"] = validate_finite_int(body.targetTriangles, 100, None, "targetTriangles")
         if body.preserveUv is not None:
             args["preserveUv"] = bool(body.preserveUv)
         if body.bakeMaps is not None:
@@ -742,10 +708,9 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
         if body.mode is not None:
             args["mode"] = body.mode
         if body.height is not None:
-            args["height"] = validate_finite_float(body.height, 0.05, 100.0, "height")
+            args["height"] = validate_finite_float(body.height, 0.001, 10000.0, "height")
         if body.levels is not None:
-            max_lvl = 2 if op == "subdivide" else 20
-            args["levels"] = validate_finite_int(body.levels, 1, max_lvl, "levels")
+            args["levels"] = validate_finite_int(body.levels, 1, 11 if op == "subdivide" else 20, "levels")
         if body.distance is not None:
             args["distance"] = validate_finite_float(body.distance, 1e-7, 0.1, "distance")
         if body.angle is not None:
@@ -766,11 +731,11 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
     return args
 
 
-def _refine_timeout(args: dict) -> dict:
+def _refine_timeout(args: dict, source: Path) -> float:
     if args["op"] == "quad_retopo":
         # Several independent native solves plus six 4K CPU bakes can exceed a short edit job.
-        return {"timeout": float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 1800)}
-    return {}
+        return blender.time_for(source, base=float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 1800))
+    return blender.time_for(source)
 
 
 def _prepare_refine_payload(
@@ -849,14 +814,14 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
                     what=tr("Blender 精修模型"),
                     writes=[output_glb_path],
                     store=store,
-                    **_refine_timeout(refine_args),
+                    timeout=_refine_timeout(refine_args, source_path),
                 )
             if refine_args["op"] == "decimate" and "targetTriangles" in refine_args:
                 tris_k = refine_args["targetTriangles"]
                 tag_suffix = f"lod_{tris_k // 1000}k" if tris_k >= 1000 else f"lod_{tris_k}"
             else:
                 tag_suffix = _quad_suffix(refine_args) if refine_args["op"] == "quad_retopo" else refine_args["op"]
-            out_name = sanitize_name(f"{Path(store.asset(asset_id)['name']).stem[:59 - len(tag_suffix)]}_{tag_suffix}", "refined_model", max_len=60)
+            out_name = sanitize_name(f"{Path(store.asset(asset_id)['name']).stem}_{tag_suffix}", "refined_model")
             operation = {
                 "kind": "refine",
                 "parentId": asset_id,
@@ -950,54 +915,18 @@ async def create_motion_video_job(
     except motion_mocap.MocapBackendError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    content_length_raw = request.headers.get("content-length")
-    if content_length_raw:
-        try:
-            content_length = int(content_length_raw)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=tr("无效的 Content-Length 请求头")) from exc
-        if content_length > MAX_VIDEO_BYTES:
-            raise HTTPException(status_code=413, detail=tr("视频文件超过 128 MiB 大小限制"))
-
     content_type = request.headers.get("content-type")
     ext = _infer_video_ext(name, content_type)
-    display_name = sanitize_name(Path(name).stem if name else "video_motion", "video_motion", max_len=60)
-    original_filename = sanitize_name(Path(name).name if name else f"video{ext}", f"video{ext}", max_len=80)
+    display_name = sanitize_name(Path(name).stem if name else "video_motion", "video_motion")
+    original_filename = sanitize_name(Path(name).name if name else f"video{ext}", f"video{ext}")
 
     stage_dir = Path(store.stage)
     stage_dir.mkdir(parents=True, exist_ok=True)
     tmp_upload = stage_dir / f".video_upload_{secrets.token_hex(8)}{ext}"
-    hasher = hashlib.sha256()
-    total_bytes = 0
-    try:
-        with tmp_upload.open("wb") as fh:
-            async for chunk in request.stream():
-                if not chunk:
-                    continue
-                total_bytes += len(chunk)
-                if total_bytes > MAX_VIDEO_BYTES:
-                    raise HTTPException(status_code=413, detail=tr("视频文件超过 128 MiB 大小限制"))
-                hasher.update(chunk)
-                fh.write(chunk)
-            fh.flush()
-        if total_bytes == 0:
-            raise HTTPException(status_code=400, detail=tr("上传的视频内容为空"))
-
-        sha256_hex = hasher.hexdigest()
-        blob_dir = manager.blobs_dir / sha256_hex[:2]
-        blob_dir.mkdir(parents=True, exist_ok=True)
-        blob_path = blob_dir / f"{sha256_hex}{ext}"
-        if not blob_path.is_file():
-            os.replace(tmp_upload, blob_path)
-        else:
-            tmp_upload.unlink(missing_ok=True)
-    except HTTPException:
-        tmp_upload.unlink(missing_ok=True)
-        raise
-    except Exception as exc:
-        tmp_upload.unlink(missing_ok=True)
-        logger.exception("Failed receiving video upload")
-        raise HTTPException(status_code=500, detail=tr("接收视频数据失败")) from exc
+    sha256_hex = (await uploads.receive(request, tmp_upload)).sha256
+    blob_path = manager.blobs_dir / sha256_hex[:2] / f"{sha256_hex}{ext}"
+    blob_path.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(tmp_upload, blob_path)
 
     rel_blob_path = str(blob_path.relative_to(manager.store_root)).replace("\\", "/")
 
@@ -1438,7 +1367,7 @@ async def create_motion_retarget_job(
             output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted_motion.glb", tr("动作重定向"))
             model_stem = Path(str(model_meta.get("name") or "model")).stem
             motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
-            out_name = sanitize_name(f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60)
+            out_name = sanitize_name(f"{model_stem}_{motion_stem}", "retargeted_motion")
             operation = {
                 "kind": "motion_retarget",
                 "parentId": model_id,
@@ -1760,6 +1689,7 @@ def inspect_model_asset(store: Any, asset_id: str) -> dict[str, Any]:
                 [source_path, tmp_dir / "unused.glb", json.dumps({"op": "inspect"})],
                 cwd=tmp_dir,
                 what=tr("Blender 网格体检"),
+                timeout=blender.time_for(source_path),
                 store=store,
             )
         return {"assetId": asset_id, "report": blender.result(out)}
@@ -1921,7 +1851,7 @@ async def generate_motion_preset_endpoint(body: MotionPresetGenerateRequest, req
 @router.post("/production/motion/import-mocap")
 async def import_mocap_endpoint(
     request: Request,
-    name: str = Query(default="mocap.fbx", min_length=1, max_length=160),
+    name: str = Query(default="mocap.fbx", min_length=1),
 ) -> dict[str, str]:
     store = _get_store(request)
     manager = _get_manager(request)
@@ -1931,13 +1861,7 @@ async def import_mocap_endpoint(
     tmp_dir = _make_stage_tempdir(store, "prod_mocap_")
     src_path = tmp_dir / f"upload{ext}"
     try:
-        total = 0
-        with src_path.open("wb") as fh:
-            async for chunk in request.stream():
-                total += len(chunk)
-                if total > 128 * 1024 * 1024:
-                    raise HTTPException(status_code=413, detail=tr("动捕文件超过 128 MiB"))
-                fh.write(chunk)
+        await uploads.receive(request, src_path)
     except BaseException:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
@@ -2146,8 +2070,6 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
     manager = _get_manager(request)
     if not body.clips:
         raise HTTPException(status_code=400, detail=tr("串联片段列表不能为空"))
-    if len(body.clips) > 24:
-        raise HTTPException(status_code=400, detail=tr("单次串联片段数量不能超过 24 个"))
 
     validated_clips: list[tuple[str, int, float, int]] = []
     for idx, item in enumerate(body.clips):
@@ -2165,7 +2087,7 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
     except InputError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
-    clip_name = sanitize_name(body.name or "Sequenced_Motion", "Sequenced_Motion", max_len=56)
+    clip_name = sanitize_name(body.name or "Sequenced_Motion", "Sequenced_Motion")
 
     def _run() -> dict[str, Any]:
         from core_daemon import motion_edit
@@ -2231,8 +2153,6 @@ async def export_motion_endpoint(body: MotionExportRequest, request: Request) ->
         raw_ids.append(body.motionId)
     if not raw_ids:
         raise HTTPException(status_code=400, detail=tr("请至少提供一个要导出的 motionId 或 motionIds"))
-    if len(raw_ids) > 32:
-        raise HTTPException(status_code=400, detail=tr("单次批量导出动作数量不能超过 32 个"))
 
     clean_ids: list[str] = []
     for raw_id in raw_ids:
@@ -2440,8 +2360,6 @@ async def studio_agent_turn_start_endpoint(body: StudioAgentChatRequest, request
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
-_MAX_AGENT_ATTACHMENT_MIB = 50
-_MAX_AGENT_VIDEO_MIB = 200  # a minute of screen recording
 _IMAGE_ATT_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".tga", ".tif", ".tiff", ".exr", ".hdr"}
 _MODEL_ATT_EXTS = {".glb", ".gltf", ".fbx", ".obj", ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz", ".dae", ".blend", ".bvh"}
 _AUDIO_ATT_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".aiff"}
@@ -2461,11 +2379,6 @@ def _attachment_target(store, name: str) -> tuple[Path, str, str]:
     return att_dir / f"{_uuid.uuid4().hex[:12]}_{stem[:80]}{ext[:16]}", raw_name, ext
 
 
-def _attachment_limit(ext: str, mime: str) -> int:
-    """MiB an attached file may have."""
-    return _MAX_AGENT_VIDEO_MIB if ext in _VIDEO_ATT_EXTS or mime.startswith("video/") else _MAX_AGENT_ATTACHMENT_MIB
-
-
 def _attachment_record(dest: Path, raw_name: str, ext: str, size: int, mime: str) -> dict[str, Any]:
     if ext in _IMAGE_ATT_EXTS or mime.startswith("image/"):
         kind = "image"
@@ -2481,7 +2394,7 @@ def _attachment_record(dest: Path, raw_name: str, ext: str, size: int, mime: str
         kind = "file"
     return {
         "id": dest.name.split("_", 1)[0],
-        "name": raw_name[:160],
+        "name": raw_name,
         "path": str(dest.resolve()),
         "size": size,
         "mime": mime,
@@ -2500,10 +2413,8 @@ def stage_attachment(store, source: Path) -> dict[str, Any]:
     if not source.is_file():
         raise Problem(422, tr("找不到附件：{path}", path=str(source)))
     mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
-    limit = _attachment_limit(source.suffix.lower(), mime)
-    if size > limit * 1024 * 1024:
-        raise Problem(413, tr("附件超过 {limit} MiB 限制", limit=limit))
     dest, raw_name, ext = _attachment_target(store, source.name)
+    need_room(dest.parent, size)
     shutil.copyfile(source, dest)
     return _attachment_record(dest, raw_name, ext, size, mime)
 
@@ -2511,28 +2422,14 @@ def stage_attachment(store, source: Path) -> dict[str, Any]:
 @router.post("/production/agent-attachments")
 async def upload_agent_attachment_endpoint(
     request: Request,
-    name: str = Query(min_length=1, max_length=200),
+    name: str = Query(min_length=1),
 ) -> dict[str, Any]:
     """Stage any pasted or dropped file on local disk so local Agent CLIs can inspect or import it."""
     store = _get_store(request)
     dest, raw_name, ext = _attachment_target(store, name)
     mime = (request.headers.get("content-type") or "").split(";")[0].strip() or "application/octet-stream"
-    limit, count = _attachment_limit(ext, mime), 0
-    try:
-        with dest.open("wb") as fh:
-            async for chunk in request.stream():
-                count += len(chunk)
-                if count > limit * 1024 * 1024:
-                    raise HTTPException(status_code=413, detail=tr("附件超过 {limit} MiB 限制", limit=limit))
-                fh.write(chunk)
-    except HTTPException:
-        dest.unlink(missing_ok=True)
-        raise
-    except Exception as exc:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    return {"ok": True, "attachment": _attachment_record(dest, raw_name, ext, count, mime)}
+    received = await uploads.receive(request, dest)
+    return {"ok": True, "attachment": _attachment_record(dest, raw_name, ext, received.size, mime)}
 
 
 @router.get("/production/agent-cli/turns")
@@ -2718,18 +2615,18 @@ async def generate_asset_variant_endpoint(
 class AgentCliSettingsRequest(RequestBody):
     preferredCli: str | None = Field(default=None, max_length=32)
     timeoutMinutes: int | None = Field(default=None, ge=1, le=240)
-    customCliName: str | None = Field(default=None, max_length=48)
-    customCliCommand: str | None = Field(default=None, max_length=260)
-    customCliArgs: str | None = Field(default=None, max_length=600)
+    customCliName: str | None = None
+    customCliCommand: str | None = None
+    customCliArgs: str | None = None
     allowUnrestricted: dict[str, bool] | None = None
     componentParallelMode: Literal["auto", "off"] | None = None
     componentParallelConcurrency: int | None = Field(default=None, ge=1, le=8)
 
 
 class AgentBudgetEstimateRequest(RequestBody):
-    prompt: str = Field(default="", max_length=1200)
+    prompt: str = ""
     platform: Literal["pc", "mobile"] = "pc"
-    imageBase64: str | None = Field(default=None, max_length=35_000_000)
+    imageBase64: str | None = None
     assetId: str | None = Field(default=None, max_length=128)
     cli: str | None = Field(default=None, max_length=32)
 
@@ -2757,7 +2654,7 @@ async def agent_model_capabilities_endpoint(request: Request) -> dict[str, Any]:
 
 
 class EngineFolderRemoveRequest(RequestBody):
-    path: str = Field(min_length=1, max_length=2048)
+    path: str = Field(min_length=1)
 
 
 @router.get("/production/agent-model/engine-folders")
@@ -2780,7 +2677,7 @@ async def agent_engine_folder_remove_endpoint(body: EngineFolderRemoveRequest, r
 @router.get("/production/placed/{target}")
 async def placed_endpoint(
     target: str, request: Request, kind: str = Query(), ident: str = Query(min_length=1, max_length=160),
-    projectPath: str = Query(min_length=1, max_length=1024),
+    projectPath: str = Query(min_length=1),
 ) -> dict[str, Any]:
     """Whether something other than a model is in a game project, and what of its kind there it could take the place of."""
     from . import engine_place

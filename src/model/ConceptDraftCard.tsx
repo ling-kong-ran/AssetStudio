@@ -43,7 +43,6 @@ export interface ConceptDraft {
   updatedAt: number;
   currentRound: number;
   roundCandidateCount: number;
-  maxCandidatesPerRound: number;
   selectedCandidateId: string | null;
   approvedCandidateId: string | null;
   singleAssetJobId: string | null;
@@ -576,10 +575,7 @@ export function ConceptDraftCard({
     );
   }
 
-  const canAnother =
-    draft.channelAvailable &&
-    draft.roundCandidateCount < draft.maxCandidatesPerRound &&
-    busyAction === null;
+  const canAnother = draft.channelAvailable && busyAction === null;
 
   return (
     <article className="cdc-card" aria-label={t("概念图草稿")}>
@@ -675,13 +671,7 @@ export function ConceptDraftCard({
                 type="button"
                 className="cdc-btn cdc-btn-quiet"
                 disabled={!canAnother}
-                title={
-                  !draft.channelAvailable
-                    ? t("未配置生图渠道")
-                    : draft.roundCandidateCount >= draft.maxCandidatesPerRound
-                      ? t("这一轮已达到 4 张上限")
-                      : undefined
-                }
+                title={draft.channelAvailable ? undefined : t("未配置生图渠道")}
                 onClick={() => void handleAnother()}
               >
                 {busyAction === "another" ? t("生成中…") : t("再来一张")}

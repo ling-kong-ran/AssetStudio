@@ -40,13 +40,16 @@
 |---|---|
 | 成品素材：模型、动作、特效、音效、界面、布景、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`；只拿到素材库的函数用 `here` 得到这两者之一）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，要 Agent 用工具做出东西、最后说明做了什么用同一文件的 `produce`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
-| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
+| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画；要方形、横的、竖的或背景透明的图时用 `Look`，画不了的渠道用 `cannot_draw` 事先问出来 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`，这次运行里已经画好的用 `drawn` 取。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
-| 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，现在只有声明，还不能执行。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
+| 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，应用操作在 `workflow/operations/`；步骤做出的文件怎样进运行文件夹在 `package/made.py`。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
+| 付费工作流：核对、付费、按步骤取密钥和打开、云端步骤、退回 | `core_daemon/workflow/package/paid.py`，约定见 `docs/WORKFLOW.md` 的「付费工作流」 |
+| 核对我们的签名（技能更新、付费工作流），读公钥清单 | `core_daemon/signed.py`；每种内容有自己的用途和前缀，一种内容的签名不能用在另一种上 |
+| 从加密的素材里读单个文件，不把整个文件放进内存 | `core_daemon/presets/crypto.py` 的 `Opened` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 界面稿的格式、校验、修改、绘制、测量和引擎导出 | `core_daemon/ui_design/`：格式只在 `schema.py` 声明一次，改动都经过 `operations.py`，出图和测量用 `look.py`，引擎包用 `engines/`。画面只由 `src/uivector/ArtboardContent.tsx` 画，工坊、导演台和后台出图用的是同一份 |
@@ -62,15 +65,17 @@
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
 | Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
+| 读写 GLB 文件：格式放得下多少、读取、写出、把很多零件一边写盘一边拼成一个大模型 | `core_daemon/glb_file.py` 的 `read`、`write`、`Spool`，放不下时抛 `TooLarge`。模型的大小只受文件格式、内存和硬盘限制，别处不再设上限 |
 | 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True`。退出码是崩溃还是程序自己的拒绝，用 `crashed` 判断 |
-| 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；崩溃时它自己再启动一次；`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
+| 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；崩溃时它自己再启动一次；处理的文件大小不定时用 `time_for` 得到限时；`result` 取脚本报告的结果；输出不能进日志和报错时用 `private=True`；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
+| 运行工作流包里的脚本 | `core_daemon/package_script.py` 的 `run`，在应用自己的 Python 或 Blender 里；读包时先过 `script_check.py` 的 `read_source` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |
-| 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
+| 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`（模型里的贴图用它的 `open_texture`），请求里传来的文件用 `uploads.py` 的 `receive` 或 `staged` 边收边写进硬盘，写大文件前用 `storage.py` 的 `need_room` 看硬盘放不放得下，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
 | 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
-| 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；前端请求走 `src/coreApi.ts` |
-| 检查用户填的或模型回答的单个值：文字长度、名称、数值范围、向量、颜色 | `core_daemon/input_checks.py`，不合格时抛 `InputError`，它的 `user_message` 给用户看 |
+| 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |
+| 检查用户填的或模型回答的单个值：文字、名称、数值范围、向量、颜色 | `core_daemon/input_checks.py`，不合格时抛 `InputError`，它的 `user_message` 给用户看 |
 | 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |
 | 界面零件和样式 | `src/shell/`（面板、菜单、下拉、数值框）、`src/settings/shared.tsx`（设置页）、`src/workflow/ui.tsx` 与 `Popover.tsx`（弹窗、浮层）、`src/design/`（颜色、间距、按钮） |
 

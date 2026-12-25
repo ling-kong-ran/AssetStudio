@@ -20,7 +20,9 @@ export interface FieldSpec {
   unit?: string;
   size?: number;
   rising?: boolean;
-  most?: number;
+  most?: number | null;
+  /** A text that may run over several lines. */
+  long?: boolean;
   least?: number;
   /** The field of a list that no two parts may have in common. */
   once?: string;
@@ -172,7 +174,7 @@ export function Words({ value, spec, label, late, onChange }: { value?: string; 
   };
   const shown = draft ?? value ?? "";
   const field = {
-    "aria-label": label, maxLength: spec.most, value: shown, onFocus: () => setDraft(value ?? ""),
+    "aria-label": label, maxLength: spec.most ?? undefined, value: shown, onFocus: () => setDraft(value ?? ""),
     onChange: (e: { target: { value: string } }) => {
       setDraft(e.target.value);
       if (!late) put(e.target.value);
@@ -182,7 +184,7 @@ export function Words({ value, spec, label, late, onChange }: { value?: string; 
       setDraft(null);
     },
   };
-  if ((spec.most ?? 0) >= LONG) return <textarea className="input fill ff-words" rows={Math.min(6, Math.max(1, shown.split("\n").length))} {...field} />;
+  if (spec.long || (spec.most ?? 0) >= LONG) return <textarea className="input fill ff-words" rows={Math.min(6, Math.max(1, shown.split("\n").length))} {...field} />;
   return <label className="input fill"><input type="text" {...field} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>;
 }
 

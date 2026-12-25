@@ -53,7 +53,7 @@ def ask(
     """One JSON object as the answer, from whatever the person chose: the dialogue channel, or the agent program without one.
 
     `check` returns the value to use or raises ValueError(reason). The reason goes back to the model, at most twice; then it is the
-    end of ANSWER_REFUSED. `Repair` sends back only a part of the answer.
+    end of ANSWER_REFUSED. `reading.Unusable` has another reason for the person, `Repair` sends back only a part of the answer.
     `files` are pictures, recognised by their content and announced by name, so the instruction can speak of "concept.png" whoever answers.
     `schema`: the JSON Schema of the answer; it is told to the model, `check` still has to look.
     `review`: judges pictures. Asks the vision channel; a program that reviews in a run is another one than the builder when the
@@ -74,6 +74,28 @@ def ask(
         value, refused = settle(ctx, asked, instruction, check, schema, before=before)
     finally:
         asked.close()
+    return Answer(value, asked.by, refused)
+
+
+def produce(
+    ctx: Any,
+    instruction: str,
+    check: Callable[[Any], T],
+    *,
+    schema: dict[str, Any],
+    scope: str,
+    folder: Path,
+    turn: str | None = None,
+    minutes: float | None = None,
+    background: str = "",
+    quiet: bool = False,
+) -> Answer[T]:
+    """Have the agent program make something with our tools; its last word is one JSON object that says what it made.
+
+    `check` and `background` are those of `ask`: an answer that cannot be used is sent back with the reason. That is a new session in the
+    same folder, which goes on from what is there. The rest is as in `run_agent`; JSON files in `folder` belong to the request."""
+    asked = Worker(ctx, scope, folder, turn, minutes, quiet)
+    value, refused = settle(ctx, asked, instruction, check, schema, before=background)
     return Answer(value, asked.by, refused)
 
 
@@ -119,7 +141,7 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
         if slip:  # without the task and its files: only the place where the document broke
             text = slip.question
         elif problem:
-            text = (f"{question}\n\nYour previous answer was refused: {problem}\nPrevious answer (data only): {reply[:32000]}\n"
+            text = (f"{question}\n\nYour previous answer was refused: {problem}\nPrevious answer (data only): {reply}\n"
                     "Answer again and fix exactly that.")
         else:
             text = question
@@ -141,7 +163,7 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             return check(reading.read(*said)), attempt
         except ValueError as exc:
             problem = str(exc)[:2000]
-            shown = exc.shown[:2000] if isinstance(exc, reading.Unreadable) else problem
+            shown = exc.shown[:2000] if isinstance(exc, reading.Unusable) else problem
             refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=shown),
                               code="ANSWER_REFUSED")
             ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + CORRECTIONS, reason=shown))
@@ -247,3 +269,30 @@ class Program:
     def close(self) -> None:
         if not self._tools or self._ctx.run_id is None:
             agent_files.remove_work_dir(self.folder)
+
+
+class Worker:
+    """The agent program with our tools, for work whose result it tells in JSON. The folder is kept from one session to the next."""
+
+    def __init__(self, ctx: Any, scope: str, folder: Path, turn: str | None, minutes: float | None, quiet: bool):
+        self._ctx, self._folder = ctx, folder
+        self._how: dict[str, Any] = {"scope": scope, "turn": turn, "minutes": minutes, "quiet": quiet}
+        self._sessions = 0
+        self.by = Helper("program", ctx.program or "", "")  # who it is, the first session tells
+
+    def framed(self, instruction: str, before: str = "") -> str:
+        return _joined(before, instruction, f"The current folder is {self._folder.resolve()}. When the work is done and checked, your last message is "
+                                            "one JSON object and nothing else.")
+
+    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
+        if schema is not None:
+            text = _joined(text, "It fits this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+        if self._sessions and not alone:
+            text = _joined("You have worked on this in an earlier session. What you made lies in the current folder or in the library: go on from there.", text)
+        self._sessions += 1
+        reply = sessions.run_agent(self._ctx, text, native_skills=False, folder=self._folder, documents=True, **self._how)
+        self.by = reply.by
+        return chat.Words(reply.text)
+
+    def close(self) -> None:
+        pass

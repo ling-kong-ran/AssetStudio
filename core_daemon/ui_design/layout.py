@@ -217,4 +217,4 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     question = _instruction(guidance, prompt, previous=previous, change=change, labels=[p.label for p in pictures], project=project, only=only, files=files,
                             brief=designing.brief(store))
     result, calls = designing.ask(store, question, lambda raw: _answer(raw, project or {}, only), study=designing.sheet(list(pictures)), invoke=invoke, on_call=on_call)
-    return {**designing.told(store, trace, calls), "name": input_checks.sanitize_name(result["title"], "Interface", max_len=48), "layout": result["layout"]}
+    return {**designing.told(store, trace, calls), "name": input_checks.sanitize_name(result["title"], "Interface"), "layout": result["layout"]}

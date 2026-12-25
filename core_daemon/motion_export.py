@@ -419,7 +419,9 @@ def export_motion_package(
         raise Problem(422, tr("不支持的骨骼命名标准：{standard}（可选：source / ue5 / unity / mixamo）", standard=skeleton_standard))
     if root_motion_mode not in ROOT_MOTION_MODES:
         raise Problem(422, tr("不支持的根运动模式：{mode}", mode=root_motion_mode))
-    fps_int = max(15, min(120, int(fps)))
+    fps_int = int(fps)
+    if not 1 <= fps_int <= 240:
+        raise Problem(422, tr("帧率需要在每秒 1 到 240 帧之间，这里是 {fps}", fps=fps_int))
     if not motion_ids:
         raise Problem(422, tr("请至少选择一个动作资产进行导出"))
 
@@ -553,7 +555,7 @@ def export_motion_package(
                 cwd=tmp_dir,
                 what=tr("Blender FBX 导出"),
                 writes=[final_path],
-                timeout=180.0,
+                timeout=blender.time_for(prepared_glb),
                 store=store,
             )
 

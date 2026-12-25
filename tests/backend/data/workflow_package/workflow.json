@@ -340,7 +340,8 @@
             "values": {
               "margin": {"from": "measure.margin"},
               "grid": {"from": "measure.grid"},
-              "binding": {"from": "input.binding"},
+              "entries": {"from": "order.entries"},
+              "made": {"from": "pages.items.*.key"},
               "failed": {"from": "pages.failed"}
             },
             "files": {

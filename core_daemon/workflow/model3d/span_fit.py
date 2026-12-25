@@ -57,8 +57,6 @@ def candidates(parts, report, *, moved=()):
     """
     if report.get("clearanceStatus") != "ready" or report.get("ok"):
         return {}
-    from .plan import MAX_PLACEMENTS
-
     placements = {p["id"]: (cid, p) for cid, c in parts.items() for p in c["placements"]}
     # A position correction and an interrupted span can be trialled together
     # only when neither endpoint of that span has moved. The eventual full
@@ -66,7 +64,7 @@ def candidates(parts, report, *, moved=()):
     failures = [
         x for x in report.get("interfaceChecks", ()) if not x["ok"] and set(x["nodes"]).isdisjoint(moved)
     ]
-    if not 1 <= len(failures) <= 3 or len(placements) + len(failures) > MAX_PLACEMENTS:
+    if not 1 <= len(failures) <= 3:
         return {}
     reserved = {key.casefold() for key in (*placements, *parts)}
     locked = {name for j in report["joints"]["joints"] for name in (j["name"], j["parent"])}
@@ -248,10 +246,10 @@ def repair(state, report, ctx, *, moves=None, bodies=None):
     if missing:
         return {}
     dst = ctx.new_dir() / "spans.glb"
-    mesh = component_assembly.assemble_components(items, dst, authoring=True)
+    mesh = component_assembly.assemble_components(items, dst)
     ctx.check_cancelled()
     verified = component_parallel_assembly.check_assembly_interfaces(
-        dst, assemble.interface_manifest(trial), owners, authoring=True
+        dst, assemble.interface_manifest(trial), owners
     )
     if not verified["ok"] or verified.get("clearanceStatus") != "ready" or len(verified["clearanceGroups"]) != 1:
         return {}

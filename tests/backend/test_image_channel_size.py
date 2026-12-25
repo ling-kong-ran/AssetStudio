@@ -18,7 +18,7 @@ from core_daemon import (
 )
 from core_daemon.ai import agent as sessions, channels, image_channels, net, pictures, programs
 from core_daemon.ai.agent import Said
-from core_daemon.ai.work import Helper
+from core_daemon.ai.work import Helper, Outside
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -389,3 +389,79 @@ def test_with_google_flow_the_turn_stays_open_as_well(store, monkeypatch, worksh
 def test_a_picture_of_the_asked_size_is_no_reason_for_a_warning(store, provider):
     channel(store)
     assert "warning" not in media.configured_image(store, "a crate")
+
+
+# ------------------------------------------------------------------------------------------------ a shape, and no ground
+
+
+def _solid(*size):
+    return picture(*size)
+
+
+def _clear(*size):
+    out = io.BytesIO()
+    Image.new("RGBA", size, (80, 128, 160, 0)).save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+@pytest.fixture
+def sent(monkeypatch, provider):
+    """The requests as they went out, beside what `provider` notes."""
+    requests, send = [], net.send
+    monkeypatch.setattr(net, "send", lambda ctx, method, address, **how: (requests.append(how.get("form") or how["body"]), send(ctx, method, address, **how))[1])
+    return requests
+
+
+@pytest.mark.parametrize("size, shape, asked", [
+    ("1024x1024", None, "1024x1024"), ("1024x1024", "square", "1024x1024"), ("1024x1024", "wide", "1536x1024"), ("1024x1024", "tall", "1024x1536")])
+def test_a_picture_is_asked_for_in_its_shape_at_the_size_of_the_channel(store, provider, sent, tmp_path, size, shape, asked):
+    channel(store, image_size=size)
+    (tmp_path / "given.png").write_bytes(base64.b64decode(picture(64, 64)))
+    for references in ((), (tmp_path / "given.png",)):
+        made = pictures.draw(step(store), "a crate", task=f"{len(references)}", references=references, look=pictures.Look(shape))
+        assert sent[-1]["size"] == asked and "background" not in sent[-1] and not made.warning
+        with Image.open(made.path) as drawn:
+            assert drawn.size == tuple(map(int, asked.split("x")))
+
+
+def test_gemini_is_told_the_shape_as_a_ratio(store, provider, sent):
+    channel(store, "gemini_image", image_size="1024x1024")
+    provider.draws = (1536, 1024)
+    pictures.draw(step(store), "a crate", task="wide", look=pictures.Look("wide"))
+    provider.draws = (1024, 1024)
+    pictures.draw(step(store), "a crate", task="as it is")
+    wide, usual = (one["generationConfig"].get("imageConfig", {}) for one in sent)
+    assert wide["aspectRatio"] == "3:2" and "aspectRatio" not in usual
+
+
+def test_a_picture_that_came_out_otherwise_is_refused_and_the_next_one_counts(store, provider):
+    channel(store, image_size="1024x1024")
+    ctx = Outside(store)
+    provider.draws = (1024, 1024)
+    with pytest.raises(Problem, match="1024 × 1024") as refused:
+        pictures.draw(ctx, "a crate", task="wide", look=pictures.Look("wide"))
+    assert refused.value.code == "ANSWER_REFUSED" and len(provider.sizes) == 1
+    provider.draws = None
+    assert pictures.draw(ctx, "a crate", task="wide", look=pictures.Look("wide")).path.is_file() and len(provider.sizes) == 2
+
+
+def test_a_picture_without_a_ground_is_asked_for_and_checked(store, provider, sent):
+    channel(store, image_size="1024x1024")
+    provider.makes = _solid
+    with pytest.raises(Problem, match="背景透明"):
+        pictures.draw(Outside(store), "a crate", task="clear", look=pictures.Look(clear=True))
+    provider.makes = _clear
+    assert pictures.draw(Outside(store), "a crate", task="clear", look=pictures.Look(clear=True)).path.is_file()
+    assert [one["background"] for one in sent] == ["transparent"] * 2
+
+
+def test_a_channel_that_always_draws_a_ground_is_not_asked_for_one_without(store, provider):
+    channel(store, "gemini_image")
+    for look, code in ((pictures.Look(clear=True), "IMAGE_NOT_CLEAR"),):
+        with pytest.raises(Problem, match="Own") as refused:
+            pictures.draw(step(store), "a crate", task="clear", look=look)
+        assert refused.value.code == code and not provider.sizes
+        assert "Own" in pictures.cannot_draw(store, look)
+    assert pictures.cannot_draw(store, pictures.Look("tall")) is None
+    channel(store, "openai_image")
+    assert pictures.cannot_draw(store, pictures.Look(clear=True)) is None

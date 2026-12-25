@@ -22,7 +22,7 @@ from ... import agent_cli, blender, component_sheets, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
-from ...motion_edit import _dump_glb, _load_glb
+from ...motion_edit import _load_glb, _save_glb
 from ...publish import bridge_scripts
 from ...store import Problem, file_digest
 from .. import gates, pictures, website_steps
@@ -165,7 +165,7 @@ def _check_choice(raw: dict[str, Any], candidates: list[str]) -> dict[str, Any]:
     reason = str(raw.get("reason") or "").strip()
     if not reason:
         raise ValueError('"reason" must say why')
-    return {"backend": raw["backend"], "reason": reason[:300]}
+    return {"backend": raw["backend"], "reason": reason}
 
 
 def _with_choice(state: dict[str, Any], backend: str, by: str, reason: str, **more: Any) -> dict[str, Any]:
@@ -593,7 +593,7 @@ def _fit_to_contract(src: Path, dst: Path, state: dict[str, Any]) -> None:
         }
     )
     scene["nodes"] = [len(nodes) - 1]
-    dst.write_bytes(_dump_glb(doc))
+    _save_glb(doc, dst)
 
 
 def _fetch_model(ctx: Any, state: dict[str, Any], asset_id: str) -> dict[str, Any]:

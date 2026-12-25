@@ -12,6 +12,7 @@ import pytest
 import workflow_package_fixture as fx
 from workflow_fixture import rt, counter, wait_for  # noqa: F401  (fixtures)
 from workflow_package_fixture import step
+from core_daemon import agent_files
 from core_daemon.store import Problem
 from core_daemon.workflow import registry
 from core_daemon.workflow.package import build, front as fronts, read as reader, types as t
@@ -32,6 +33,7 @@ class Guide:
     def __init__(self, runtime, change=lambda doc, files: None, before=build.Before(()), **answers):
         self.rt, self.kinds, self.closed = runtime, fx.Acting(**answers), None
         self.package = fx.read_sample(change, self.kinds.product)
+        registry.register(fx.voice())
         registry.register(build.definition(public(self.package), id=ID, label="Guide", version=1, opened=self.open, before=before, product=self.kinds.product))
 
     def open(self) -> reader.Package:
@@ -62,6 +64,15 @@ class Guide:
         run = self.rt.records.run(self.run)
         return self.rt._graph(run).get_state(self.rt._config(self.run)).values
 
+    def made(self, name: str) -> list[list[str]]:
+        """The entries that a step of the kind `run` has made, for each time it started some."""
+        turns: dict[str, list[str]] = {}
+        for row in sorted(self.rt.records.runs(limit=1000, parents_only=False), key=lambda row: row["created_at"]):
+            step, _, entry = (row["child_key"] or "").partition(".")
+            if row["parent_run_id"] == self.run and step == name:
+                turns.setdefault(row["parent_interrupt_id"], []).append(entry)
+        return list(turns.values())
+
     def digest(self) -> dict[str, Any]:
         return self.rt.records.run(self.run)["output"]["digest"]
 
@@ -70,6 +81,7 @@ class Guide:
 def guide(rt):  # noqa: F811
     yield lambda *args, **answers: Guide(rt, *args, **answers)
     registry.unregister(ID)
+    registry.unregister("demo.voice")
 
 
 # ---------------------------------------------------------------- the public part
@@ -179,15 +191,6 @@ def test_a_kind_that_cannot_run_yet_is_refused_by_name(kind):
     assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN" and f"kind {kind}" in str(refused.value)
 
 
-def test_the_app_as_it_is_names_every_kind_that_is_missing():
-    front = public(fx.read_sample())
-    with pytest.raises(Problem) as refused:
-        build.definition(front, id=ID, label="Guide", version=1, opened=lambda: None, product=fx.PRODUCT)
-    lacking = [f"kind {name}" for name, one in fx.PRODUCT.kinds.items() if not one.can_run] + [
-        f"operation {name}" for name, one in fx.PRODUCT.operations.items() if one.run is None]
-    assert lacking and sorted(refused.value.extra["lacking"]) == sorted(lacking)
-
-
 @pytest.mark.parametrize("version, code", [(2, "WORKFLOW_NEEDS_UPDATE"), (0, "WORKFLOW_BEING_UPDATED")])
 def test_another_version_of_a_kind_says_who_has_to_update(version, code):
     front = public(fx.read_sample())
@@ -206,9 +209,10 @@ def test_the_sample_is_walked_to_its_delivery(guide):
     one.answer(**AGREED)
     assert one.status() == "completed", one.settled()["error"]
     order = [name for name in one.kinds.order() if name not in ("paint", "frame", "look_at", "front")]
-    assert list(dict.fromkeys(order)) == ["plan", "order", "measure", "title_read", "looks", "pages", "parts", "back_page", "arrange", "judge", "hand"]
+    assert list(dict.fromkeys(order)) == ["plan", "order", "measure", "looks", "arrange", "judge", "hand"]
+    assert [one.made(name) for name in ("title_read", "parts", "back_page")] == [[[""]], [["cover", "voice"]], [[""]]]
     # The first page alone, then the two others.
-    assert [call["made"] for call in one.kinds.ran("pages")] == [["cup"], ["pan", "jug"]]
+    assert one.made("pages") == [["cup"], ["pan", "jug"]]
     assert one.digest() == {"assetId": None, "passed": True, "summary": "Kitchen：1 页", "reasons": []}
 
 
@@ -234,7 +238,7 @@ def test_a_choice_of_the_form_changes_the_ways(guide, monkeypatch):
     monkeypatch.setattr(one.rt.store, "asset", lambda ident: {"id": ident})
     one.start(binding="ring", stand="glb-1")
     one.answer(**AGREED)
-    assert not one.kinds.ran("back_page") and len(one.kinds.ran("build")) == 1 and len(one.kinds.ran("keep")) == 1
+    assert not one.made("back_page") and len(one.kinds.ran("build")) == 1 and len(one.kinds.ran("keep")) == 1
     assert one.digest()["assetId"] == one.state()["of_keep"]["asset"]
 
 
@@ -259,14 +263,14 @@ def test_without_any_rework_the_other_entries_are_still_made(guide):
     one = guide()
     one.start(policy={"mode": "auto", "stops": {}, "maxRework": 0, "spendCap": {}})
     one.answer(**AGREED)
-    assert [call["made"] for call in one.kinds.ran("pages")] == [["cup"], ["pan", "jug"]]
+    assert one.made("pages") == [["cup"], ["pan", "jug"]]
 
 
 def test_rounds_a_person_asks_for_are_not_counted(guide):
     one = guide()
     one.start(policy={"mode": "auto", "stops": {}, "maxRework": 0, "spendCap": {}})
     for n in range(4):
-        one.answer(action="revise", note=f"wish {n}")
+        one.answer(action="replan", note=f"wish {n}")
         assert one.waits_at() == "agree"
         assert one.kinds.ran("plan")[-1]["instruction"].splitlines()[-1].endswith(f"wish {n}")
     one.answer(**AGREED)
@@ -278,7 +282,7 @@ def test_only_the_rejected_entries_are_made_again(guide):
     one = guide(judge=lambda step: {"answer": next(scores), "by": "made up"})
     one.start()
     one.answer(**AGREED)
-    assert [call["made"] for call in one.kinds.ran("pages")] == [["cup"], ["pan", "jug"], ["pan"]]
+    assert one.made("pages") == [["cup"], ["pan", "jug"], ["pan"]]
     again = one.kinds.ran("paint")[-1]
     assert again["prompt"].splitlines()[1] == "larger" and len(again["references"]) == 2 and again["references"][1]["path"].startswith("/made/frame")
     assert one.digest()["passed"] is True
@@ -287,7 +291,7 @@ def test_only_the_rejected_entries_are_made_again(guide):
 def test_an_answer_that_cannot_be_used_leaves_the_question_open(guide):
     one = guide()
     one.start()
-    with pytest.raises(Problem, match="the fields are empty"):
+    with pytest.raises(Problem, match="lead: "):
         one.rt.resume(one.run, {"action": "approve"}, "in_app")
     assert one.waits_at() == "agree"
 
@@ -320,7 +324,7 @@ def test_a_package_that_may_not_be_opened_stops_the_run_where_it_is(guide):
 
 def test_a_child_that_cannot_open_the_package_at_its_end_fails_and_goes_on_later(guide):
     """Its output is worked out in its last step. Later, nobody would notice that it is missing."""
-    one = guide(look_at=lambda step: (setattr(one, "closed", one.wish), fx.GOOD["look_at"](step))[1])
+    one = guide(lambda doc, files: step(doc, "pages")["settings"].update(failed="stop"), look_at=lambda step: (setattr(one, "closed", one.wish), fx.GOOD["look_at"](step))[1])
     one.wish = "it cannot be opened now"
     one.start()
     one.rt.resume(one.run, AGREED, "in_app")
@@ -355,7 +359,7 @@ def test_going_back_to_a_list_with_one_entry_named_makes_only_this_one(guide):
     one.answer(**AGREED)
     back_to(one, "pages", items=[{"key": "jug", "note": "rounder"}])
     assert one.status() == "completed", one.settled()["error"]
-    assert [call["made"] for call in one.kinds.ran("pages")][2:] == [["jug"]]
+    assert one.made("pages")[2:] == [["jug"]]
     assert one.kinds.ran("paint")[-1]["prompt"].splitlines()[1] == "rounder"
 
 
@@ -422,6 +426,32 @@ def test_a_picture_of_the_person_is_kept_and_one_from_elsewhere_refused(guide, t
         one.start(stand="glb-that-is-not-there")
 
 
+def test_starting_again_keeps_what_was_filled_in_and_takes_what_is_new(guide):
+    from PIL import Image
+
+    one = guide()
+    uploads = one.rt.store.exports / "agent_attachments"
+    uploads.mkdir(parents=True, exist_ok=True)
+    for name, size in (("a.png", 8), ("b.png", 16)):
+        Image.new("RGB", (size, size), "#336699").save(uploads / name)
+
+    def again(**anew):
+        one.run = one.rt.start_again(one.run, input=anew)["run_id"]
+        one.settled()
+        (kept,) = one.kinds.ran("plan")[-1]["files"]["reference"]
+        return one.rt.records.run(one.run)["input"]["input"], Image.open(kept["path"]).size
+
+    one.start(references=[{"type": "picture", "path": str(uploads / "a.png")}])
+    first = one.rt.records.run(one.run)["input"]["input"]
+    (uploads / "a.png").unlink()
+    assert again() == (first, (8, 8))
+    given, size = again(request="Another one", references=[{"type": "picture", "path": str(uploads / "b.png")}])
+    assert given["request"] == "Another one" and size == (16, 16) and given["binding"] == first["binding"]
+    with pytest.raises(Problem) as refused:
+        again(colour="red")
+    assert refused.value.code == "WORKFLOW_FORM" and set(refused.value.extra["fields"]) == {"colour"}
+
+
 # ---------------------------------------------------------------- files of the package on the disk
 
 def test_files_of_the_package_lie_open_only_while_the_step_runs(guide):
@@ -438,14 +468,14 @@ def test_files_of_the_package_lie_open_only_while_the_step_runs(guide):
         return fx.GOOD["arrange"](step)
 
     one = guide(frame=border, arrange=arrange)
-    left = one.rt.store.root / build.OPEN / "999999999-1.0" / "x"
+    left = one.rt.store.root / agent_files.WORKFLOW_OPEN_DIR / "999999999-1.0" / "x"
     left.mkdir(parents=True)
     one.start()
     one.answer(**AGREED)
     assert one.status() == "completed", one.settled()["error"]
     assert seen["beside"] == ["arrange.py", "border.py", "check_plan.py", "order.py", "shared.py"] and seen["given"].startswith("/made/")
     assert seen["platform"] == build.machine() and len(seen["press"]) == 1
-    assert not seen["folder"].exists() and not left.exists() and seen["folder"].is_relative_to(one.rt.store.root / build.OPEN)
+    assert not seen["folder"].exists() and not left.exists() and seen["folder"].is_relative_to(one.rt.store.root / agent_files.WORKFLOW_OPEN_DIR)
 
 
 def test_another_computer_is_told_before_the_start(guide, monkeypatch):
@@ -454,3 +484,15 @@ def test_another_computer_is_told_before_the_start(guide, monkeypatch):
     with pytest.raises(Problem) as refused:
         one.start()
     assert refused.value.code == "WORKFLOW_PLATFORM"
+
+
+def test_a_run_is_still_to_be_seen_when_its_steps_cannot_be_carried_out_any_more(guide):
+    one = guide()
+    front, older = public(one.package), dataclasses.replace(one.kinds.product, kinds={
+        name: dataclasses.replace(kind, run=None, question=None) for name, kind in one.kinds.product.kinds.items()})
+    build.usable(front, one.kinds.product)
+    with pytest.raises(Problem) as refused:
+        build.definition(front, id=ID, label="Guide", version=1, opened=one.open, product=older)
+    assert refused.value.code == "WORKFLOW_KIND_WITHOUT_RUN"
+    seen = build.definition(front, id=ID, label="Guide", version=1, opened=one.open, product=older, shown=True)
+    assert [node.id for node in seen.graphs["main"].nodes] == [node.id for node in registry.get(ID).graphs["main"].nodes]

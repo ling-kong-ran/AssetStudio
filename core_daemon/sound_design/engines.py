@@ -8,13 +8,12 @@ chance, never the same twice in a row, and moves every play by up to what the de
 
 from __future__ import annotations
 
-import io
 import json
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from ..engine_place import NAME, RECORD, SHARED, ImportWith, Shared, bridge_scripts, first_name, place, shared_record, unity_guid, unpacked, with_name
 from ..i18n import tr
@@ -245,21 +244,20 @@ def unfolded(sounds: list[Sound], target: str, grant) -> Iterator[tuple[str, byt
         yield f"{engine.folder}/{_import_script().name}", _import_script(), None
 
 
-def packed(store: Store, idents: list[str], target: str, kind: str | None = None) -> bytes:
+def packed(store: Store, idents: list[str], target: str, out: BinaryIO, kind: str | None = None) -> None:
     """The entries as a zip: `target` files, in the format `kind` or as WAV, or an engine, to unpack into the root of a project."""
     if target == "files":
-        return library.packed(store, idents, kind or "wav")
+        return library.packed(store, idents, kind or "wav", out)
     _engine(target)
     if kind:
         raise Problem(422, tr("文件格式只有导出文件时才能选，引擎的资源包里总是 WAV"), code="SFX_FORMAT")
-    if not 1 <= len(idents) <= library.AT_ONCE:
-        raise Problem(422, tr("一次导出 1 到 {most} 个音效", most=library.AT_ONCE))
+    if not idents:
+        raise Problem(422, tr("请选择要导出的音效"))
     sounds = gathered(store, idents, target)
-    grant, out = paid_export.authorize_export(store, target=f"sfx_{target}"), io.BytesIO()
+    grant = paid_export.authorize_export(store, target=f"sfx_{target}")
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
         for path, data, _ in unfolded(sounds, target, grant):
             zipped.writestr(path, data.read_bytes() if isinstance(data, Path) else data)
-    return out.getvalue()
 
 
 def send(store: Store, idents: list[str], target: str, project_path: str, *, replaces: str | None = None) -> dict[str, Any]:

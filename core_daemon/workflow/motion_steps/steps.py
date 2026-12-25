@@ -160,7 +160,7 @@ def _from_video(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     digest = file_digest(video)
 
     def make() -> dict[str, Any]:
-        name = input_checks.sanitize_name(state.get("name") or video.stem, "video_motion", max_len=60)
+        name = input_checks.sanitize_name(state.get("name") or video.stem, "video_motion")
         return production.import_video_motion(
             ctx.store, video, name=name, foot_lock=foot_lock, digest=digest,
             backend=backend, root_motion_mode=root_mode,
@@ -219,7 +219,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
             store,
             cleaned_bytes,
             parent_id=motion["assetId"],
-            name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
+            name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion"),
             operation={
                 "kind": "motion_clean",
                 "parentId": motion["assetId"],
@@ -282,7 +282,7 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
         motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
         record = _saved(
             store, data, parent_id=model_id, name=input_checks.sanitize_name(
-                f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60),
+                f"{model_stem}_{motion_stem}", "retargeted_motion"),
             operation={
                 "kind": "motion_retarget", "parentId": model_id, "motionId": motion["assetId"], "modelId": model_id,
                 "motionSha256": motion_sha, "modelSha256": model_sha, "alignRestPose": options["alignRestPose"],
@@ -548,7 +548,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             stem = Path(str(src_meta.get("name") or "motion")).stem
             rec = _saved(
                 store, cleaned_bytes, parent_id=motion["assetId"],
-                name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
+                name=input_checks.sanitize_name(f"{stem}_clean", "cleaned_motion"),
                 operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
                            "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"],
                            **motion_doc.inherited_loop(store, motion["assetId"])},
@@ -581,7 +581,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
                 digest = file_digest(path)
             stem = Path(str(src_meta.get("name") or "motion")).stem
             rec = _saved(store, data, parent_id=motion["assetId"], name=input_checks.sanitize_name(
-                f"{stem}_edit", "edited_motion", max_len=60),
+                f"{stem}_edit", "edited_motion"),
                 operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
                            "params": params, **motion_doc.inherited_loop(store, motion["assetId"])},
                 skeleton_standard=src_meta.get("skeletonStandard"),

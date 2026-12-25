@@ -39,7 +39,7 @@ def _gaps(known: np.ndarray, stamps: np.ndarray, lo: int, hi: int) -> list[dict[
 
 
 def assess(times: list[float], frames: list[dict | None], confidence: list[float], *,
-           source_fps: float, limited: bool, foot_lock: bool,
+           source_fps: float, foot_lock: bool,
            engine: str = "mediapipe-pose", correction: str = "relative-hips") -> tuple[int, int, dict[str, Any]]:
     if len(times) != len(frames) or len(frames) != len(confidence):
         raise ValueError("pose samples and timestamps disagree")
@@ -72,7 +72,7 @@ def assess(times: list[float], frames: list[dict | None], confidence: list[float
         "bodyCoverage": coverage(usable), "chainCoverage": limbs, "chainMaxGapSeconds": gaps,
         "longestGapSeconds": longest(spans), "interpolatedFrames": int(hi-lo-len(valid)),
         "gaps": spans, "trimStartFrames": lo, "trimEndFrames": n-hi,
-        "correction": correction, "footLock": foot_lock, "limitReached": limited,
+        "correction": correction, "footLock": foot_lock,
         "torsoConfidence": [int(round(x*100)) if observed[i] else 0 for i, x in enumerate(confidence)],
         "sampleSeconds": [round(float(x), 5) for x in t],
     }
@@ -149,7 +149,7 @@ def video_quality(blob: bytes) -> dict[str, Any] | None:
     if len(blob) < 20 or blob[:4] != b"glTF" or blob[16:20] != b"JSON":
         return None
     size, = struct.unpack_from("<I", blob, 12)
-    if size > min(len(blob) - 20, 4 * 1024 * 1024):
+    if size > len(blob) - 20:
         return None
     doc = json.loads(blob[20:20 + size])
     asset = doc.get("asset") if isinstance(doc, dict) else None

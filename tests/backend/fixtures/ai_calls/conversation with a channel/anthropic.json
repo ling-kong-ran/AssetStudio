@@ -42,6 +42,10 @@
         "sounds"
        ],
        "description": "要查询的范围"
+      },
+      "search": {
+       "type": "string",
+       "description": "可选：只列出名称、来源、类别或标签里有这些字的本地资产"
       }
      },
      "required": [

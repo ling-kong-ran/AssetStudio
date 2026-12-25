@@ -2,6 +2,8 @@
  * The layered design of an effect (core_daemon/vfx/schema.py is the contract). The workshop edits it and the daemon
  * checks and compiles it; what is drawn comes from the compiled form (src/vfx/).
  */
+import { WORKSHOP_FRAMES } from "./sceneLimits";
+
 export interface VfxPhase {
   id: string;
   frames: number;
@@ -87,6 +89,12 @@ export function isGraph(value: unknown): value is VfxGraph {
 /** Frames of the whole preview, where every loop runs its `repeats`. */
 export function previewLength(design: VfxDesign): number {
   return design.phases.reduce((sum, phase) => sum + phase.frames * phase.repeats, 0);
+}
+
+/** Last frame of the time line of the effect workshop: everything on it ends before. */
+export function workshopEnd(items: { startFrame: number; vfx?: VfxGraph | null }[]): number {
+  const needed = items.map((item) => item.startFrame + Math.max(1, item.vfx ? previewLength(item.vfx.design) : 0));
+  return Math.max(1, Math.ceil(Math.max(0, ...needed) / WORKSHOP_FRAMES)) * WORKSHOP_FRAMES - 1;
 }
 
 /** First preview frame of a phase. */

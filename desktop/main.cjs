@@ -5,6 +5,7 @@ const {app,BrowserWindow,Menu,ipcMain,dialog,shell,safeStorage,nativeTheme,Notif
 const i18n=require('./i18n.cjs');
 const {t}=i18n;
 const {createGateway,CORE_EXE}=require('./service.cjs');
+const {createPieces}=require('./pieces.cjs');
 const library=require('./library.cjs');
 const libraryUi=require('./library-ui.cjs');
 const {createUpdates}=require('./updates.cjs');
@@ -16,6 +17,7 @@ const {startWorkflowNotifications}=require('./workflowNotifications.cjs');
 const root=path.join(__dirname,'..'), entry=path.join(root,'dist','index.html'), libraryWindowEntry=path.join(__dirname,'library-window.html');
 const winIcon=path.join(root,'build','icon.ico'), pngIcon=path.join(root,'build','icon.png');
 const appIcon=(process.platform==='win32' && fs.existsSync(winIcon)) ? winIcon : pngIcon;
+const pieces=createPieces();
 let main,updates,gateway,devCloud,websites,commands,workflowNotifications,providerSessions,activeMoveCancel=null;
 // The daemon and the interface read the same list.
 const providers=new Map(Object.entries(require('../core_daemon/data/websites.json')).map(([id,{label,url,domain}])=>
@@ -220,10 +222,18 @@ async function setup(){
     if(!main||event.sender!==main.webContents||event.senderFrame!==main.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(entry).href)throw Error(t('无效的工作区窗口'));
     return fn(...args);
   });}
-  handle('request',async ({route,method,body,contentType,locale,project})=>{
-    const res=await gateway.request(route,method,body?Buffer.from(body):undefined,contentType,undefined,undefined,locale,project);
-    return {status:res.status,type:res.headers.get('content-type'),body:new Uint8Array(await res.arrayBuffer())};
+  handle('request',async ({route,method,body,sending,contentType,locale,project})=>{
+    try{
+      const res=await gateway.request(route,method,sending?pieces.body(sending):body?Buffer.from(body):undefined,contentType,undefined,undefined,locale,project);
+      return {status:res.status,type:res.headers.get('content-type'),...await pieces.answer(res)};
+    }finally{if(sending)pieces.drop(sending);}
   });
+  handle('request:open',size=>pieces.open(size));
+  handle('request:write',(id,piece)=>pieces.write(id,piece));
+  handle('request:end',id=>pieces.end(id));
+  handle('request:drop',id=>pieces.drop(id));
+  handle('request:next',id=>pieces.next(id));
+  handle('request:cancel',id=>pieces.cancel(id));
   const textureEditor = require('./textureEditor.cjs').createTextureEditor({
     choose: async () => (await dialog.showSaveDialog(main, {
       defaultPath: 'texture.png', filters: [{name:'PNG',extensions:['png']}],
@@ -367,7 +377,9 @@ function openStudio(){
   main.webContents.setWindowOpenHandler(()=>({action:'deny'}));main.webContents.on('will-navigate',event=>event.preventDefault());
   websites.leave(false);
   main.on('close',()=>websites.leave(true));
-  main.on('closed',()=>{main=null;});main.loadFile(entry);
+  main.on('closed',()=>{main=null;pieces.clear();});
+  main.webContents.on('did-start-navigation',({isMainFrame,isSameDocument})=>{if(isMainFrame && !isSameDocument)pieces.clear();});
+  main.loadFile(entry);
   workflowNotifications?.syncWindow?.();
 }
 // Match build/electron-builder.cjs appId so Windows shows native toast notifications.

@@ -101,7 +101,17 @@ export interface ProviderWindowState {
 }
 
 export type NativeStudio = {
-  request(r:{route:string;method:string;contentType:string;body?:ArrayBuffer;locale?:string;project?:string}):Promise<{status:number;type:string;body:Uint8Array}>;
+  /** `more`: the answer goes on, ask `body.next` for the rest. */
+  request(r:{route:string;method:string;contentType:string;body?:ArrayBuffer;sending?:string;locale?:string;project?:string}):Promise<{status:number;type:string;body:Uint8Array;more?:string}>;
+  /** Bodies that go through in pieces (desktop/pieces.cjs). */
+  body: {
+    open(size: number): Promise<string>;
+    write(id: string, piece: ArrayBuffer): Promise<boolean>;
+    end(id: string): Promise<void>;
+    drop(id: string): Promise<void>;
+    next(id: string): Promise<Uint8Array | null>;
+    cancel(id: string): Promise<void>;
+  };
   openProvider?: (kind: ProviderId) => Promise<void>;
   getProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
   clearProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
@@ -142,14 +152,48 @@ let projectHeaderProvider: (() => string | undefined) | null = null;
 export function setProjectHeaderProvider(fn: () => string | undefined): void {
   projectHeaderProvider = fn;
 }
+const PIECE = 8 * 1024 * 1024; // bytes; a larger file goes to the desktop app in pieces, so that it is never in memory as a whole
+async function throughApp(native: NativeStudio, route: string, options: RequestInit, project: string | undefined): Promise<Response> {
+  const request = {
+    route, method: options.method ?? "GET", contentType: new Headers(options.headers).get("Content-Type") ?? "application/json", locale: getLocale(), project,
+  };
+  const file = options.body instanceof Blob && options.body.size > PIECE ? options.body : null;
+  const send = async (file: Blob) => {
+    const id = await native.body.open(file.size), answer = native.request({ ...request, sending: id });
+    const write = async () => {
+      for (let at = 0; at < file.size; at += PIECE) {
+        const piece = await file.slice(at, at + PIECE).arrayBuffer().catch(() => null);
+        if (!piece) {
+          await native.body.drop(id);
+          throw new Error(t("读不出这个文件，它可能被移动或改动过。请重新选择。"));
+        }
+        if (!await native.body.write(id, piece)) return;
+      }
+      await native.body.end(id);
+    };
+    // A request that is over lets go of the body, and the writing ends with it.
+    await Promise.race([write(), answer]).catch((error) => { answer.catch(() => {}); throw error; });
+    return answer;
+  };
+  const { status, type, body, more } = await (file ? send(file)
+    : native.request({ ...request, body: options.body ? await new Response(options.body).arrayBuffer() : undefined }));
+  const first = new Uint8Array(body);
+  const whole = more ? new ReadableStream<Uint8Array>({
+    start: (controller) => controller.enqueue(first),
+    async pull(controller) {
+      const piece = await native.body.next(more);
+      if (piece) controller.enqueue(new Uint8Array(piece)); else controller.close();
+    },
+    cancel: () => native.body.cancel(more),
+  }) : first;
+  return new Response(whole, { status, headers: { "Content-Type": type } });
+}
 async function core(route:string,options:RequestInit={}):Promise<Response>{
   const native=nativeStudio();
   const project=projectHeaderProvider?.();
   let response:Response;
   if(native && typeof native.request==="function"){
-    const data=options.body?await new Response(options.body).arrayBuffer():undefined;
-    const r=await native.request({route,method:options.method??"GET",contentType:new Headers(options.headers).get("Content-Type")??"application/json",body:data,locale:getLocale(),project});
-    response=new Response(new Uint8Array(r.body).buffer,{status:r.status,headers:{"Content-Type":r.type}});
+    response=await throughApp(native,route,options,project);
   }else{
     const headers=new Headers(options.headers);
     headers.set("X-Studio-Client","workspace");

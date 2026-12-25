@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import sqlite3
 import struct
 import sys
@@ -14,20 +15,10 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from typing import Iterator, Sequence
 
-from . import turn_work
+from . import glb_file, turn_work
 from .i18n import tr
 
 
-MAX_GLB_BYTES = 128 * 1024 * 1024
-# Private, disk-to-disk staging of a locally constructed assembly. HTTP,
-# external GLBs, presets, and game deliverables keep the normal input cap.
-MAX_AUTHORING_BYTES = 384 * 1024 * 1024
-MAX_JSON_CHUNK = 16 * 1024 * 1024
-MAX_ACK_BYTES = 8 * 1024 * 1024
-MAX_CAPTURE_BYTES = 8 * 1024 * 1024
-MAX_CAPTURE_BASE64_CHARS = 4 * ((MAX_CAPTURE_BYTES + 2) // 3)
-# A PNG travels in base64 with a small JSON envelope for frame, dimensions and revision.
-MAX_CAPTURE_ACK_BYTES = MAX_CAPTURE_BASE64_CHARS + 4096
 LEASE_SECONDS = 60
 # When the desktop app's provider worker (desktop/providerCommands.cjs) last asked for a job, per store
 # root. It polls every 0.4 s while idle, so a few seconds of silence means the desktop app is not running.
@@ -38,6 +29,8 @@ _WORKSPACE_SEEN: dict[str, float] = {}
 PROVIDER_COMMANDS = ("provider.browser",)
 _PROVIDER_COMMANDS_SQL = "(" + ",".join(f"'{name}'" for name in PROVIDER_COMMANDS) + ")"
 PROVIDER_SEEN_WINDOW_S = 10.0
+# A command waits in one field of the database, and SQLite holds no more than this in one.
+MAX_COMMAND_BYTES = 1_000_000_000
 
 
 class Problem(Exception):
@@ -57,13 +50,15 @@ class ProductionError(RuntimeError):
         self.detail = detail
 
 
-def _inspect_glb_stream(src, size: int, *, authoring=False, document=False) -> dict:
-    if size < 28 or size > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
+def _inspect_glb_stream(src, size: int, *, document=False) -> dict:
+    if size < 28:
         raise Problem(422, tr("GLB 文件大小无效"))
+    if size > glb_file.MAX_BYTES:
+        raise Problem(413, glb_file.too_large(size))
     magic, version, total, length, chunk = struct.unpack("<4sIII4s", src.read(20))
     if (magic, version, total, chunk) != (b"glTF", 2, size, b"JSON"):
         raise Problem(422, tr("需要完整的 glTF 2.0 二进制 GLB"))
-    if length % 4 or length > min(MAX_JSON_CHUNK, size - 20):
+    if length % 4 or length > size - 20:
         raise Problem(422, tr("GLB 的 JSON 区段长度无效"))
     try:
         data = json.loads(src.read(length).decode("utf-8"))
@@ -109,16 +104,16 @@ def _inspect_glb_stream(src, size: int, *, authoring=False, document=False) -> d
     }
 
 
-def inspect_glb_document(path: Path, *, authoring=False) -> dict:
+def inspect_glb_document(path: Path) -> dict:
     """Read the checked JSON and skip binary chunks, including embedded textures."""
     with path.open("rb") as src:
-        return _inspect_glb_stream(src, path.stat().st_size, authoring=authoring, document=True)
+        return _inspect_glb_stream(src, path.stat().st_size, document=True)
 
 
-def inspect_glb_meta(path: Path, *, authoring=False) -> dict:
+def inspect_glb_meta(path: Path) -> dict:
     size = path.stat().st_size
     with path.open("rb") as src:
-        return _inspect_glb_stream(src, size, authoring=authoring)
+        return _inspect_glb_stream(src, size)
 
 
 def inspect_glb_bytes_meta(data: bytes) -> dict:
@@ -312,13 +307,10 @@ def normalize_tags(raw) -> list[str]:
     for item in items:
         if not item:
             continue
-        item = item[:32]
         key = item.lower()
         if key not in seen:
             seen.add(key)
             cleaned.append(item)
-        if len(cleaned) >= 16:
-            break
     return cleaned
 
 
@@ -581,12 +573,10 @@ class Store:
         Its bytes are loaded through preset_store.open(preset_asset_id) on every use."""
         from . import projects
 
-        if len(data) > MAX_GLB_BYTES:
-            raise Problem(413, tr("模型超过 128 MiB"))
         inspect_glb_bytes_meta(data)
         digest = hashlib.sha256(data).hexdigest()
         ident = "glb-" + digest
-        filename = name.strip()[:160] or tr("模型.glb")
+        filename = name.strip() or tr("模型.glb")
         size = len(data)
         cat = normalize_category(category) or "uncategorized"
         tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
@@ -627,15 +617,15 @@ class Store:
 
     def add_staged(self, temp: Path, name: str, source: str, parent_id: str | None = None,
                    operation=None, category: str | None = None, tags: list[str] | None = None,
-                   origin_presets: Sequence[str] | None = None, *, _authoring=False,
+                   origin_presets: Sequence[str] | None = None, *,
                    skeleton_standard: str | None = None, motion_category: str | None = None):
         from . import projects
         from .presets import store as preset_store
 
-        inspect_glb_meta(temp, authoring=_authoring)
+        inspect_glb_meta(temp)
         digest = file_digest(temp)
         ident = "glb-" + digest
-        filename = name.strip()[:160] or tr("模型.glb")
+        filename = name.strip() or tr("模型.glb")
         size = temp.stat().st_size
         cat = normalize_category(category) or "uncategorized"
         tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
@@ -695,28 +685,22 @@ class Store:
     def import_path(self, path: Path, source: str = "local", parent_id: str | None = None,
                     operation=None, name: str | None = None,
                     category: str | None = None, tags: list[str] | None = None,
-                    origin_presets: Sequence[str] | None = None, *, _authoring=False,
+                    origin_presets: Sequence[str] | None = None, *,
                     skeleton_standard: str | None = None, motion_category: str | None = None):
-        if _authoring and not path.resolve().is_relative_to((self.root / "workflow_runs").resolve()):
-            raise Problem(422, tr("高模文件必须来自本地工作流"))
+        from . import storage
+
         if not path.is_file():
             raise Problem(404, tr("找不到要导入的 GLB 文件"))
         if path.suffix.lower() != ".glb":
             raise Problem(422, tr("请选择 .glb 模型文件"))
+        storage.need_room(self.stage, path.stat().st_size)
         with tempfile.NamedTemporaryFile(dir=self.stage, delete=False) as target:
             temp = Path(target.name)
         try:
-            count = 0
             with path.open("rb") as src, temp.open("wb") as target:
-                while block := src.read(1024 * 1024):
-                    count += len(block)
-                    if count > (MAX_AUTHORING_BYTES if _authoring else MAX_GLB_BYTES):
-                        if _authoring:
-                            raise Problem(413, tr("装配文件超过高模资源安全上限"))
-                        raise Problem(413, tr("模型超过 128 MiB"))
-                    target.write(block)
+                shutil.copyfileobj(src, target, 1024 * 1024)
             return self.add_staged(temp, name or path.name, source, parent_id, operation,
-                                   category=category, tags=tags, origin_presets=origin_presets, _authoring=_authoring,
+                                   category=category, tags=tags, origin_presets=origin_presets,
                                    skeleton_standard=skeleton_standard, motion_category=motion_category)
         finally:
             temp.unlink(missing_ok=True)
@@ -730,14 +714,12 @@ class Store:
         from . import projects
         from .presets import store as preset_store
 
-        if len(data) > MAX_GLB_BYTES:
-            raise Problem(413, tr("模型超过 128 MiB"))
         digest = hashlib.sha256(data).hexdigest()
         ident = "glb-" + digest
         origins, kept = self._origins(ident, parent_id, origin_presets)
         if origins:
             inspect_glb_bytes_meta(data)
-            filename = name.strip()[:160] or tr("模型.glb")
+            filename = name.strip() or tr("模型.glb")
             size = len(data)
             cat = normalize_category(category) or "uncategorized"
             tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
@@ -827,7 +809,7 @@ class Store:
                 raise Problem(404, tr("模型未入库"))
             new_name = row["name"]
             if name is not None:
-                cleaned_name = name.strip()[:160]
+                cleaned_name = name.strip()
                 if not cleaned_name:
                     raise Problem(422, tr("资产名称不能为空"))
                 new_name = cleaned_name
@@ -1162,10 +1144,8 @@ class Store:
             plain_body = canonical(command)
         except (TypeError, ValueError):
             raise Problem(422, tr("命令不是合法 JSON"))
-        # A design carries its drawn textures.
-        limit_mib = {"vfx.create": 16, "vfx.texture": 4, "item.add": 16, "item.update": 16}.get(command["type"], 1)
-        if len(plain_body.encode()) > limit_mib * 1024 * 1024:
-            raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=limit_mib))
+        if len(plain_body.encode()) > MAX_COMMAND_BYTES:
+            raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=MAX_COMMAND_BYTES // 2**20))
         stored_cmd, sealed_hash = self._seal_command_for_storage(command)
         body = canonical(stored_cmd)
         with self.write() as db:
@@ -1260,17 +1240,12 @@ class Store:
         # A paid preset's design never goes into a jobs row: what the app read back is stored without it.
         result = scenes.redact_paid_vfx(result)
         body = canonical(result)
-        size = len(body.encode())
-        if size > MAX_CAPTURE_ACK_BYTES:
-            raise Problem(413, tr("命令回执过大"))
         with self.write() as db:
             old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
             if not old:
                 raise Problem(404, tr("未找到命令"))
             if old["client"] != client or old["lease"] != lease:
                 raise Problem(409, tr("命令归属或回执凭据不匹配"))
-            if size > MAX_ACK_BYTES and json.loads(old["body"])["type"] not in ("viewport.capture", "provider.browser"):
-                raise Problem(413, tr("回执超过 8 MiB"))
             if old["result"] and old["result"] != body:
                 raise Problem(409, tr("命令已有不同的回执"))
             status = "succeeded" if result.get("ok") is True else "failed"

@@ -93,21 +93,6 @@ def test_only_an_embedded_part_may_sink_into_its_neighbour_and_none_may_float(tm
     assert mismatch is None or re.search(mismatch, found), found
 
 
-def test_diagnostic_view_fits_dense_geometry_without_raising_work_limits(tmp_path, store, monkeypatch):
-    render = assemble.quality_render
-    with run_context(store):
-        out = assemble.join(state_of(tmp_path, {"wall": WALL}))
-    scene = render.load_scene(Path(out["assembly"]["glbPath"]))[0]
-    monkeypatch.setattr(render, "_MAX_RASTER_SAMPLES", 60000)
-    with pytest.raises(ValueError, match="覆盖上限"):
-        render.orbit_frame(scene, 0, 0, size=512)
-    frame = render.orbit_frame(scene, 0, 0, size=512, fit_budget=True)
-    assert 64 <= len(frame.rgba) < 512 and frame.rgba[:, :, 3].any()
-    monkeypatch.setattr(render, "_MAX_RASTER_SAMPLES", 1)
-    with pytest.raises(ValueError, match="覆盖上限"):
-        render.orbit_frame(scene, 0, 0, size=512, fit_budget=True)
-
-
 @pytest.fixture
 def lights(monkeypatch):
     """Blender's lighting pass: writes the pictures it is told to, then raises what it is told to."""

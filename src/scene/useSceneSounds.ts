@@ -21,7 +21,6 @@ export interface OpenSound { key: string; goal: Goal; frame: number; name: strin
 
 const REST = 250; // ms without a change before the sounds are dealt again
 const LOOK = 2500; // ms between two looks at what is being made
-const MOST = 16; // sounds that can take turns, as in core_daemon/scene_design/schema.py
 /** Revisions that bring another state of the scene instead of a change to it. */
 const ARRIVED = ["root", "scene.load", "scene.new"];
 
@@ -197,13 +196,10 @@ export function useSceneSounds({ studio, shown, onNotice, onError }: {
     const actor = studio.actors.find((row) => row.id === goal.row), row = actor ?? studio.items.find((one) => one.id === goal.row);
     const rule = row?.sounds?.find((one) => one.id === goal.sound);
     if (!row || !rule) return gone();
-    const audioIds = [...new Set([...rule.audioIds, ...sounds.map((one) => one.id)])], patch = { sounds: soundsOf(row).map((one) => (one === rule ? { ...rule, audioIds: audioIds.slice(0, MOST) } : one)) };
+    const audioIds = [...new Set([...rule.audioIds, ...sounds.map((one) => one.id)])], patch = { sounds: soundsOf(row).map((one) => (one === rule ? { ...rule, audioIds } : one)) };
     const result = actor ? studio.updateActor(row.id, patch) : studio.update(row.id, patch);
     if (!result.ok) return onError(result.error!);
-    const over = audioIds.length - MOST;
-    onNotice(over > 0
-      ? t("「{row}」有声音了：{name}。轮流播放的最多 {most} 条，另外 {n} 条在音效库里。", { row: tcName(row.name), name: tcName(sounds[0].name), most: MOST, n: over })
-      : t("「{row}」有声音了：{name}", { row: tcName(row.name), name: tcName(sounds[0].name) }));
+    onNotice(t("「{row}」有声音了：{name}", { row: tcName(row.name), name: tcName(sounds[0].name) }));
   }, []);
 
   const runs = Object.keys(making).sort().join(" ");

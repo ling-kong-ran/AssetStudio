@@ -24,6 +24,7 @@ STAYS = {
     ("run_program", "subprocess"): "the shared way to run a program with limits",
     ("workflow/procs", "subprocess"): "reads and ends process trees",
     ("blender", "core_daemon.run_program"): "Blender in the background",
+    ("package_script", "core_daemon.run_program"): "scripts of workflow packages in the Python of the app",
     ("bake_backend", "core_daemon.run_program"): "asks the graphics driver how much memory is free",
     ("gpu_diff_opt", "subprocess"): "the optimisation on the graphics card runs in a Python with PyTorch",
     ("motion_mocap", "core_daemon.run_program"): "motion capture runs in its own Python",
@@ -56,13 +57,16 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
     ("blueprint_vision", "chat"),
     ("blueprint_vision", "net"),
     ("blueprint_vision", "work"),
+    ("cloud_client", "net"),  # `Passing`
     ("component_sheets", "channels"),
     ("mcp_compact", "channels"),
     ("media", "pictures"),
+    ("presets/store", "net"),  # `Passing`
     ("production", "channels"),
     ("studio_agent", "channels"),
     ("turnaround_draw", "channels"),
     ("workflow/model3d/agent_step", "answer"),
+    ("workflow/package/paid", "net"),  # `Passing`
     ("workflow/pictures", "pictures"),
     # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
     *((module, file) for file, modules_ in {

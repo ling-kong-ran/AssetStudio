@@ -161,6 +161,23 @@ def test_open_crack_within_the_merge_distance_heals(tmp_path: Path) -> None:
     assert not failed_checks(check_topology(repaired, category="small_prop", require_closed=True))
 
 
+def test_triangles_near_a_bend_are_the_same_as_when_every_pair_is_compared() -> None:
+    rng = np.random.default_rng(3)
+    for case in range(40):
+        count, radius = int(rng.integers(1, 700)), float(rng.choice([0.05, 0.15, 0.5, 3.0]))
+        centres = rng.random((count, 3)) * [1, 1, (0, 0.02, 1)[case % 3]]
+        if case % 4 == 0:
+            centres = np.rint(centres * 20) / 20  # some pairs lie exactly on the radius
+        flat = np.where(rng.random((count, 1)) < 0.03, [1.0, 0, 0], [0, 0, 1.0])
+        normals = flat if case % 2 else centres - 0.5
+        normals = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+        asked = rng.random(count) < 0.7
+        apart = centres[:, None] - centres[None]
+        near = np.einsum("abi,abi->ab", apart, apart) < radius * radius
+        wanted = asked & (near & (np.einsum("ai,bi->ab", normals, normals) < 0.96)).any(axis=1)
+        assert np.array_equal(diagnostics._near_angled(centres, normals, asked, radius, 0.96), wanted)
+
+
 def test_unrepairable_defect_is_refused_naming_part_and_defect(tmp_path: Path) -> None:
     source = write_glb_parts(tmp_path / "fin.glb", [{"name": "FinPart", **_more(FIN, [2, 6, 8])}])
     with pytest.raises(Problem) as error:

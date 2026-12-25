@@ -18,6 +18,7 @@ import numpy as np
 
 from ..i18n import tr
 from ..presets import library as finished, store as preset_store
+from ..storage import need_room
 from ..store import Problem
 from . import files, library
 from .files import RATE
@@ -25,7 +26,7 @@ from .files import RATE
 # {"presetId": slug}, {"audioId": id} or {"recording": digest}: where a clip comes from. A design is kept together with these.
 Source = dict[str, str]
 KINDS = ("presetId", "audioId", "recording")
-LONGEST = 180.0  # seconds of a recording that are kept
+HEARD = 180.0  # seconds of a recording that are drawn and measured for the model that designs
 UNUSED = 7 * 86400  # seconds after which a recording that no design uses is thrown away
 
 
@@ -59,47 +60,54 @@ def _folder(store: Any) -> Path:
     return folder
 
 
-def keep(store: Any, path: Path) -> tuple[Source, bool]:
-    """A recording as a source of clips, and whether only its beginning was kept."""
-    try:
-        x, rate = files.read(path)
-    except (ValueError, OSError) as exc:
-        raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=path.name, reason=str(exc)), code="SOUND_RECORDING") from exc
-    if not len(x) or not np.any(x):
+def keep(store: Any, path: Path) -> Source:
+    """A recording as a source of clips."""
+    with tempfile.TemporaryDirectory(prefix="new_", dir=_folder(store)) as temp:
+        try:
+            wav = files.opened(path, Path(temp) / "sound.wav")
+            source, heard = _put(store, files.Samples(wav), Path(temp) / "kept.wav")
+        except (ValueError, OSError) as exc:
+            raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=path.name, reason=str(exc)), code="SOUND_RECORDING") from exc
+    if not heard:
         raise Problem(422, tr("「{name}」里没有声音", name=path.name), code="SOUND_RECORDING")
-    return _put(store, x[:int(LONGEST * rate)], rate), len(x) > int(LONGEST * rate)
+    return source
 
 
-def _put(store: Any, x: np.ndarray, rate: int) -> Source:
-    if x.shape[1] > 2:
-        x = x.mean(axis=1, keepdims=True)
-    data = files.encode_wav(files.resample(x, rate), RATE)
-    ident = hashlib.sha256(data).hexdigest()[:32]
+def _put(store: Any, samples: files.Samples, staging: Path) -> tuple[Source, bool]:
+    """The sound as a recording of its own, written to `staging` first, and whether there is anything to hear in it."""
+    heard = False
+
+    def blocks():
+        nonlocal heard
+        for block in samples.blocks():
+            heard = heard or bool(np.any(block))
+            yield block
+
+    need_room(staging.parent, len(samples) * samples.shape[1] * 3)
+    files.write_wav(staging, blocks(), samples.shape[1], RATE)
+    with staging.open("rb") as file:
+        ident = hashlib.file_digest(file, "sha256").hexdigest()[:32]
     target = _folder(store) / f"{ident}.wav"
     if target.is_file():
         os.utime(target)
     else:
-        fd, staging = tempfile.mkstemp(dir=target.parent)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
         os.replace(staging, target)
-    return {"recording": ident}
+    return {"recording": ident}, heard
 
 
-def opened(store: Any, source: Source) -> np.ndarray:
-    """The samples of a clip at RATE, one or two channels."""
+def opened(store: Any, source: Source) -> np.ndarray | files.Samples:
+    """The samples of a clip at RATE, one or two channels; of a file only what is asked for as `samples[a:b]`."""
     (kind, ident), = source.items()
     if kind == "presetId":
         if f"sfx.{ident}" not in preset_store.bundled("sfx"):
             raise Problem(404, tr("没有自带声音 {name}", name=ident), code="SOUND_RECORDING")
         return _shipped(ident)
     if kind == "audioId":
-        x, rate = files.read(library.path(store, ident))
-        return files.resample(x, rate)
+        return files.Samples(files.Wav(library.path(store, ident)))
     path = _folder(store) / f"{ident}.wav"
     if not re.fullmatch(r"[0-9a-f]{32}", ident) or not path.is_file():
         raise Problem(404, tr("方案用到的录音已经不在了"), code="SOUND_RECORDING")
-    return files.read_wav(path)[0]
+    return files.Samples(files.Wav(path))
 
 
 def tidy(store: Any, designs: list[str]) -> None:
@@ -145,10 +153,16 @@ def used(design: Any, sources: dict[str, Source]) -> dict[str, Source]:
     return {name: known[name] for name in _named(design) if name in known}
 
 
-def open_all(store: Any, design: Any, sources: dict[str, Source]) -> dict[str, np.ndarray]:
+def open_all(store: Any, design: Any, sources: dict[str, Source]) -> dict[str, np.ndarray | files.Samples]:
     return {name: opened(store, source) for name, source in used(design, sources).items()}
 
 
 def lasting(store: Any, sources: dict[str, Source]) -> dict[str, Source]:
     """The same sources without entries of the library, which can be deleted: they are kept whole, for the design may take any part of them."""
-    return {name: _put(store, *files.read(library.path(store, source["audioId"]))) if "audioId" in source else source for name, source in sources.items()}
+    def kept(source: Source) -> Source:
+        if "audioId" not in source:
+            return source
+        with tempfile.TemporaryDirectory(prefix="new_", dir=_folder(store)) as temp:
+            return _put(store, opened(store, source), Path(temp) / "kept.wav")[0]
+
+    return {name: kept(source) for name, source in sources.items()}

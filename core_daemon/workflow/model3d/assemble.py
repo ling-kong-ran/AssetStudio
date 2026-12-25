@@ -17,7 +17,7 @@ from PIL import Image
 
 from ... import component_assembly, component_parallel_assembly, quality_render, solid_surfaces
 from ...i18n import tr
-from ...store import MAX_GLB_BYTES, Problem
+from ...store import Problem
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 from . import agent_step, blockout
@@ -128,13 +128,10 @@ def apply_touch_ups(ctx: Any, glb: Path, owners: dict[str, str]) -> Path:
     return Path(result["path"])
 
 
-def save_stage(ctx, state, path, node, *, authoring=True):
-    args = dict(name=f"{state.get('name') or 'model'}.glb", source="workflow",
-                parent_id=(state.get("assembly") or {}).get("assetId"),
-                operation={"type":"workflow", "node":node, "workflowIntermediate":True})
-    if authoring and path.stat().st_size > MAX_GLB_BYTES:
-        return ctx.store.import_path(path, **args, _authoring=True)
-    return ctx.store.import_bytes(path.read_bytes(), **args)
+def save_stage(ctx, state, path, node):
+    return ctx.store.import_path(path, name=f"{state.get('name') or 'model'}.glb", source="workflow",
+                                 parent_id=(state.get("assembly") or {}).get("assetId"),
+                                 operation={"type":"workflow", "node":node, "workflowIntermediate":True})
 
 
 def dry_run_rework(
@@ -243,11 +240,11 @@ def dry_run_rework(
                 from ...quality_render import load_scene
 
                 probe = Path(tmp) / "rework_probe.glb"
-                component_assembly.assemble_components(items, probe, authoring=True)
+                component_assembly.assemble_components(items, probe)
                 scene_owners: list[str] = []
-                scene = load_scene(probe, owners=scene_owners, authoring=True, geometry_only=True)[0]
+                scene = load_scene(probe, owners=scene_owners, geometry_only=True)[0]
                 with mesh_clearance.inspection():
-                    clearance = mesh_clearance.measure(scene, scene_owners, high_poly=True)
+                    clearance = mesh_clearance.measure(scene, scene_owners)
 
             pair_dist: dict[tuple[str, str], float] = {}
             for row in clearance.get("pairs") or []:
@@ -351,9 +348,7 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
             if not rework_precheck["ok"]:
                 ctx.log("join: rework dry-run detected contact conflicts: " + "; ".join(rework_precheck["summary"][:4]))
     out = ctx.new_dir() / "assembly.glb"
-    internal = bool(state.get("modulePlan") and
-                    all(state["built"][k].get("backend")=="procedural" for k in _active(state)))
-    report = component_assembly.assemble_components(items, out, **({"authoring": True} if internal else {}))
+    report = component_assembly.assemble_components(items, out)
     original = out
     out = apply_touch_ups(ctx, out, owners)
     from .. import applied_edits
@@ -363,10 +358,10 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
     triangles = sum(int(c.get("triangles") or 0) for c in report["components"])
     # The viewport review loads the model from the library. Ids come from the content hash, so a rerun after a crash
     # finds the same asset; a rework becomes the next version of the previous assembly.
-    saved = save_stage(ctx,state,out,"join",authoring=internal)
+    saved = save_stage(ctx,state,out,"join")
     assembly = {"glbPath": str(out), "assetId": saved["id"], "owners": owners, "triangles": triangles,
                 "procedural": bool(state.get("modulePlan") and original == out),
-                "local": internal, "appliedEdits": applied,
+                "appliedEdits": applied,
                 **({"reworkPrecheck": rework_precheck} if rework_precheck is not None else {})}
     return {"assembly": assembly}
 
@@ -459,8 +454,6 @@ def _refine_camera(state, update, ctx):
             ctx.check_cancelled()
             ref = reference_fit.Reference.load(Path(state["conceptPath"]), 512)
             geo = reference_fit.Triangles.load(Path(assembly["glbPath"]))
-            if len(geo.triangles) > 2_000_000:
-                return update
             result = mesh_camera.refine(geo, camera, ref, ctx.check_cancelled)
         except cv2.error as exc:
             raise ValueError("unreliable reference image") from exc
@@ -499,8 +492,7 @@ def _check_interfaces(state: dict[str, Any]) -> dict[str, Any]:
     assembly = state["assembly"]
     joint_ops = [op for op in run_edits(ctx) if op.get("tool") == "joint"]
     report = component_parallel_assembly.check_assembly_interfaces(
-        Path(assembly["glbPath"]), interface_manifest(state, joint_ops), assembly.get("owners") or {},
-        **({"authoring": True} if state.get("modulePlan") else {}))
+        Path(assembly["glbPath"]), interface_manifest(state, joint_ops), assembly.get("owners") or {})
     update: dict[str, Any] = {"interfaces": report}
     if (state.get("modulePlan") and assembly.get("procedural") and state.get("inputKind")=="concept"
             and not run_edits(ctx) and ctx.unattended()):
@@ -610,19 +602,19 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
     if assembly.get("procedural") and not assembly.get("surfaceLayers") and profile:
         from .deliver_steps import _collect_declared_joints
         surface = out / "surface.glb"
-        stats = finish_layers.write(Path(assembly["glbPath"]), surface, ctx.check_cancelled, authoring=True,
+        stats = finish_layers.write(Path(assembly["glbPath"]), surface, ctx.check_cancelled,
                                     joints=_collect_declared_joints(state), profile=profile)
         saved=save_stage(ctx,state,surface,"render")
         assembly={**assembly,"assetId":saved["id"],"glbPath":str(surface),"surfaceLayers":stats}
         updated["assembly"]=assembly
     if state.get("modulePlan"):
         from ...inspection_rays import Inspector
-        inspector = Inspector(Path(assembly["glbPath"]), authoring=True)
+        inspector = Inspector(Path(assembly["glbPath"]))
         view = inspector.frame
     else:
         from functools import partial
         scene = quality_render.load_scene(Path(assembly["glbPath"]))[0]
-        view = partial(quality_render.orbit_frame,scene,fit_budget=True)
+        view = partial(quality_render.orbit_frame,scene)
     paths: dict[str, str] = {}
     for name, (az, el) in ANGLES.items():
         frame = view(az, el, size=512)

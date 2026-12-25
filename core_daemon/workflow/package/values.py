@@ -458,6 +458,16 @@ class Named(Plain):
         return Given(self.plain, now.look((self.plain,), asked=True))
 
 
+@dataclass(frozen=True, eq=False)
+class Meant(Plain):
+    """Something of the product, by its name. Whoever names it gets the thing itself."""
+
+    means: Any
+
+    def value(self, now: Now) -> Any:
+        return self.means
+
+
 @dataclass(frozen=True)
 class Later:
     """A value that is different for every entry of a list: the step asks for it entry by entry."""

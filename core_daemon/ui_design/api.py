@@ -5,16 +5,17 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import Field
 
-from .. import engine_projects, ui_vector
+from .. import engine_projects, ui_vector, uploads
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem, Store
 from . import files, look, measure, schema
 
-LONGEST_SIDE = 8192
+LONGEST_SIDE = schema.LARGEST
 
 
 class WhichBody(RequestBody):
@@ -22,15 +23,15 @@ class WhichBody(RequestBody):
 
 
 class ProjectBody(RequestBody):
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1)
     width: int = Field(ge=16, le=LONGEST_SIDE)
     height: int = Field(ge=16, le=LONGEST_SIDE)
-    gameTag: str = Field(default="", max_length=80)
+    gameTag: str = ""
 
 
 class NamesBody(RequestBody):
-    name: str | None = Field(default=None, max_length=120)
-    gameTag: str | None = Field(default=None, max_length=80)
+    name: str | None = None
+    gameTag: str | None = None
 
 
 class DocumentBody(RequestBody):
@@ -72,8 +73,8 @@ class SendBody(WhichBody):
     """Without an artboard the whole document is sent."""
 
     artboardId: str | None = None
-    projectPath: str = Field(min_length=1, max_length=1024)
-    replaces: str | None = Field(default=None, min_length=1, max_length=160)
+    projectPath: str = Field(min_length=1)
+    replaces: str | None = Field(default=None, min_length=1)
 
 
 def _size(size: tuple[int, int] | None) -> tuple[int, int] | None:
@@ -155,9 +156,8 @@ def create_router(store: Store) -> APIRouter:
     @router.post("/files")
     async def add_file(request: Request):
         """The body is the picture or font itself."""
-        if int(request.headers.get("content-length") or 0) > files.LARGEST:
-            raise Problem(413, tr("文件太大：最多 {n} MB", n=files.LARGEST >> 20), code="UI_FILE")
-        return files.keep(store, await request.body())
+        async with uploads.staged(request, store) as path:
+            return await run_in_threadpool(lambda: files.keep(store, path.read_bytes()))
 
     @router.get("/files/{file_id}")
     def file(file_id: str):
