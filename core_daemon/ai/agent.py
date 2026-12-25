@@ -105,6 +105,8 @@ def run_session(
     `ctx.check_cancelled` does, and everything it started ends with it. One that ends without a word is no error here: what is
     missing then, the caller knows.
     """
+    from ..workflow import procs
+
     if scope is not None and scope not in mcp_scopes.SCOPES:
         raise ValueError(f"no such scope: {scope} (there are {', '.join(mcp_scopes.SCOPES)})")
     store = ctx.store
@@ -154,7 +156,8 @@ def run_session(
         return ended
 
     try:
-        ended = net.patiently(ctx, label, seconds, once) if patient else once(seconds)
+        with work.ends_with_the_app(ctx), procs.session(folder, ctx.cancel):  # its tools end with it as well
+            ended = net.patiently(ctx, label, seconds, once) if patient else once(seconds)
     finally:
         if command.secret is not None:
             command.secret.unlink(missing_ok=True)

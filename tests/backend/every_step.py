@@ -326,7 +326,9 @@ class World:
             one.__exit__(None, None, None)
 
     def end_tools(self) -> bool:
-        """End what the tools of agents have started. Whether something was still running."""
+        """End what the tools of agents have started. Whether something was still running, a moment after its session was stopped."""
+        with contextlib.suppress(AssertionError):
+            until(lambda: not any(procs.same_process(*program) for program in self.tools), 2)
         running = [program for program in self.tools if procs.same_process(*program)]
         for program in running:
             procs.kill_tree(*program)
@@ -358,7 +360,7 @@ class World:
         verdict = self._ask(what, question)
         if verdict == "pass":
             return work()
-        if verdict == "hold" and self.tools_run and name == "claude" and session.turn:
+        if verdict == "hold" and self.tools_run and name == "claude" and session.scope:
             self.tools.append(session.start_a_tool())
         return self._program({"hold": SLEEPS, "fail": BREAKS, "refuse": REFUSES}[verdict], **{**how, "stdin_bytes": None})
 
@@ -512,12 +514,12 @@ class Session:
 
 
     def start_a_tool(self) -> tuple[int, float]:
-        """A tool of this turn runs a program, in the app and beside the session, as the MCP server does it."""
+        """A tool of this session runs a program, in the app and beside the session, as the MCP server does it."""
         told = self.dir / f"tool-{uuid.uuid4().hex}"
         code = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(3000)"
 
         def tool() -> None:
-            with turn_work.use(self.turn):
+            with contextlib.suppress(Cancelled), turn_work.use(self.turn), procs.tool(str(self.dir)):
                 self.world._program([sys.executable, "-S", "-c", code, str(told)], cwd=self.dir, timeout=3000)
 
         threading.Thread(target=tool, daemon=True).start()

@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .types import Cancelled
@@ -28,7 +29,7 @@ _live: dict[tuple[int, float], str] = {}
 
 @dataclass(frozen=True)
 class Binding:
-    records: Any
+    records: Any  # None: nobody has said where to record its programs
     run_id: str
     node_id: Callable[[], str]
     stop: threading.Event | None = None
@@ -41,6 +42,40 @@ def bind(records: Any, run_id: str, node_id: Callable[[], str], *, stop: threadi
     """Everything called in here belongs to the run `run_id`. A new thread does not, unless it is started with `copy_context()`."""
     token = _binding.set(Binding(records, run_id, node_id, stop, log))
     try:
+        yield
+    finally:
+        _binding.reset(token)
+
+
+# The folder of every agent session of this process -> whom its tools work for; None once it is over.
+_sessions: dict[str, Binding | None] = {}
+
+
+@contextlib.contextmanager
+def session(folder: Path, stop: threading.Event) -> Iterator[None]:
+    """An agent program works in `folder` in here. Its tools run in our service and not in the program, so ending that does not end
+    them: what they start belongs to the run this is called for, and `stop` ends it."""
+    key, owner = str(Path(folder).resolve()), _binding.get() or Binding(None, "", lambda: "")
+    _sessions[key] = Binding(owner.records, owner.run_id, owner.node_id, stop, owner.log)
+    try:
+        yield
+    finally:
+        _sessions[key] = None
+
+
+@contextlib.contextmanager
+def tool(folder: str | None) -> Iterator[None]:
+    """One tool of the agent session in `folder` is at work in here. `Cancelled` when that was stopped or is over: nobody waits for what
+    a call does that comes late. Nothing for a caller that works in no folder of ours."""
+    key = str(Path(folder).resolve()) if folder else None
+    if key not in _sessions:
+        yield
+        return
+    token = _binding.set(_sessions[key])
+    try:
+        if _binding.get() is None:
+            raise Cancelled()
+        check_stop()
         yield
     finally:
         _binding.reset(token)
@@ -187,7 +222,7 @@ def started(pid: int, name: str) -> None:
     """Record a child process of the node that is running in this context. No-op outside a workflow."""
     binding = _binding.get()
     created = creation_time(pid)
-    if binding is None or created is None:
+    if binding is None or binding.records is None or created is None:
         return
     with _live_lock:
         _live[(pid, created)] = binding.run_id
@@ -196,7 +231,7 @@ def started(pid: int, name: str) -> None:
 
 def ended(pid: int) -> None:
     binding = _binding.get()
-    if binding is None:
+    if binding is None or binding.records is None:
         return
     with _live_lock:
         keys = [key for key in _live if key[0] == pid]
