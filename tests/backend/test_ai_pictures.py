@@ -107,11 +107,11 @@ def test_a_step_can_look_which_of_its_pictures_are_there(runs, painter):
     there = lambda: step_of(lambda ctx: pictures.drawn(ctx, "crate"))  # noqa: E731
     assert there() is None
     with pytest.raises(Problem):
-        step_of(lambda ctx: pictures.draw(ctx, "a crate", task="crate", check=refusing(ValueError("no"))))
+        step_of(lambda ctx: pictures.draw(ctx, "a crate", task="crate", check=refusing(*[ValueError("no")] * 3)))
     assert there() is None, "a picture that was refused is not there"
     made = step_of(lambda ctx: pictures.draw(ctx, "a crate", task="crate"))
     assert there() == made and step_of(lambda ctx: pictures.drawn(ctx, "another")) is None
-    assert len(painter.of("picture")) == 2, "looking draws nothing"
+    assert len(painter.of("picture")) == 4, "looking draws nothing"
 
 
 def test_a_kept_picture_whose_file_is_gone_is_drawn_again(runs, painter):
