@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Callable, Iterator, Literal, Mapping
@@ -134,7 +135,8 @@ class Outside:
 
 
 def here(store: Any) -> Any:
-    """The step of a run that is at work on `store`, or work outside of any run: for the old names, which are given no `ctx`.
+    """The step of a run that is at work on `store`, or work outside of any run: the `ctx` for a function that steps, requests and
+    tools call alike and that is given only the library.
     What a tool of a session does is given up when the person stops the session. A job it started goes on when the session has ended."""
     from .. import live_turns
     from ..workflow import gates
@@ -173,10 +175,11 @@ class Who:
 
 
 def require_models() -> None:
-    """The switch that keeps the app from asking any model is an error that says so."""
-    from .. import planner
-
-    if not planner._should_use_agy():
+    """The switch that keeps the app from asking any model (ASSET_STUDIO_PLANNER_MODE=offline) is an error that says so."""
+    mode = os.environ.get("ASSET_STUDIO_PLANNER_MODE", "").strip() or "auto"
+    if mode not in ("auto", "offline"):
+        raise Problem(503, f"ASSET_STUDIO_PLANNER_MODE={mode}: auto | offline", code="AI_OFFLINE")
+    if mode == "offline":
         raise Problem(503, tr("文字设计需要已连接的模型，请检查 Agent 设置"), code="AI_OFFLINE")
 
 
@@ -199,8 +202,10 @@ def who(ctx: Any, *, scope: str = "all") -> Who:
 
     def dialogue(chosen: Callable[[Any], dict[str, Any] | None], instead: Callable[[], Helper]) -> Helper:
         require_models()
-        found = chosen(store)
-        return by_channel(found) if found else instead()
+        if found := chosen(store):
+            return by_channel(found)
+        asked = instead()
+        return replace(asked, model=programs.default_model(asked.id) or "")
 
     def reviewer() -> Helper:
         return program(programs.another(store) if ctx.run_id and not ctx.program else None)

@@ -77,16 +77,16 @@ def ask(
     return Answer(value, asked.by, refused)
 
 
-def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float = 600.0,
-             models: Mapping[str, str] | None = None, room: int = chat.ROOM) -> dict[str, Any]:
+def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float = 600.0, room: int = chat.ROOM) -> dict[str, Any]:
     """The JSON object that whoever answers gives, unchecked and without sending anything back. One that cannot be read is `Unreadable`,
     with the text in it; no word at all is the error of whoever was asked.
 
     For a caller with a correction loop of its own, which has to see every answer (`designing.ask`). Everybody else takes `ask`.
-    `models`: program -> the model this caller wants of it. `room`: tokens for the answer, where a provider wants to be told.
+    `room`: tokens for the answer, where a provider wants to be told.
     """
+    work.require_models()
     channel = channels.get_active_llm_config(ctx.store) if ctx.store is not None else None
-    asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(ctx, files, seconds, models=models)
+    asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(ctx, files, seconds)
     try:
         return reading.read(*asked.say(asked.framed(instruction), None, alone=False))
     finally:

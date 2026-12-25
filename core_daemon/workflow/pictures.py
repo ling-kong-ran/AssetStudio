@@ -38,5 +38,13 @@ def draw(ctx: Any, prompt: str, refs: Sequence[Any], task: str) -> dict[str, Any
     return media.image(ctx, prompt, refs, task)
 
 
+def warn(ctx: Any, task: str, warning: str | None, **where: Any) -> None:
+    """Has the page of a run mention that the picture `task` came out smaller than asked for. Whether it already does is read
+    from the page itself: going back to a step takes its notes away, but the step uses the same picture again."""
+    picture = {"picture": task}
+    if warning and all(known.get("anchor") != picture for known in ctx.records.doubts(ctx.root_run_id)):
+        ctx.doubt({"what": warning, "anchor": picture, **where})
+
+
 task_for = pictures.task_for
 refuse = pictures.refuse

@@ -12,17 +12,17 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import media, vfx_textures
+from core_daemon import vfx_textures
 from core_daemon.ai import channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import schema
+from image_channel import artist
 from vfx_designs import synthetic, textured
 
 TOKEN = "vfx-texture-integration-test-token"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
-DRAW = media.configured_image
 
 
 def encode(image, fmt="PNG"):
@@ -35,15 +35,11 @@ def noise():
     return encode(Image.fromarray(np.random.default_rng(543).integers(0, 256, (512, 512, 4), dtype=np.uint8)))
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def provider(monkeypatch):
+    """What the image channel was asked for."""
     calls = []
-
-    def draw(store, instruction, refs=(), **options):
-        calls.append(instruction)
-        return {"imageBytes": noise(), "source": "fixture"}
-
-    monkeypatch.setattr(media, "configured_image", draw)
+    artist(monkeypatch, lambda prompt, task: (calls.append(prompt), noise())[1])
     return calls
 
 
@@ -105,7 +101,7 @@ def test_import_answers_an_entry_a_design_takes_as_it_is(client):
 
 def test_the_words_reach_the_provider_unchanged(client, provider):
     for prompt in ("哥特血纹法阵", "没有闪电的圆环", "a hexagon, twice"):
-        assert client.post("/vfx/textures/generate", json={"prompt": prompt}).json()["source"] == "fixture"
+        assert client.post("/vfx/textures/generate", json={"prompt": prompt}).json()["source"] == "mine"
         assert prompt in provider[-1]
     client.post("/vfx/textures/generate", json={"prompt": "smoke", "grid": [4, 2]})
     assert "4 columns and 2 rows" in provider[-1] and len(provider) == 4
@@ -114,7 +110,6 @@ def test_the_words_reach_the_provider_unchanged(client, provider):
 @pytest.mark.parametrize("answers", [False, True])
 def test_a_channel_that_cannot_be_reached_is_named_with_the_reason(tmp_path, monkeypatch, answers):
     """Nobody listens at its address, or the connection is closed without an answer."""
-    monkeypatch.setattr(media, "configured_image", DRAW)
     monkeypatch.setattr(net, "SHORT_PAUSES", (0, 0))
     with socket.create_server(("127.0.0.1", 0)) as server, TestClient(create_app(Store(tmp_path), TOKEN), headers=HEADERS) as client:
         channels.configure_ai_provider(client.app.state.store, "openai_image", base_url=f"http://127.0.0.1:{server.getsockname()[1]}/v1",
@@ -133,12 +128,23 @@ def test_a_channel_that_cannot_be_reached_is_named_with_the_reason(tmp_path, mon
 
 
 def test_a_failed_provider_is_an_error_and_never_a_stand_in(tmp_path, monkeypatch):
-    def fail(*args, **kwargs):
+    def fail(prompt, task):
         raise Problem(503, "provider unavailable")
 
-    monkeypatch.setattr(media, "configured_image", fail)
+    settings = artist(monkeypatch, fail)
     with pytest.raises(Problem, match="provider unavailable"):
         vfx_textures.generate_vfx_texture(Store(tmp_path), prompt="material")
+    settings.chosen = None
+    with pytest.raises(Problem, match="生图渠道") as nobody:
+        vfx_textures.generate_vfx_texture(Store(tmp_path), prompt="material")
+    assert nobody.value.code == "IMAGE_GEN_NOT_CONFIGURED"
+
+
+def test_a_picture_smaller_than_asked_for_is_only_mentioned_when_the_pattern_is_smaller_too(tmp_path, monkeypatch):
+    store, sides = Store(tmp_path), [64, vfx_textures.PATTERN_SIDE]
+    artist(monkeypatch, lambda prompt, task: encode(Image.new("RGB", (sides.pop(0),) * 2, "white")), warning="it came out smaller")
+    made = [vfx_textures.generate_vfx_texture(store, prompt=prompt) for prompt in ("a leaf", "a leaf")]
+    assert [(one["width"], one.get("warning")) for one in made] == [(64, "it came out smaller"), (vfx_textures.PATTERN_SIDE, None)]
 
 
 def test_agents_name_pictures_and_the_server_fills_them_in(tmp_path):
@@ -169,7 +175,7 @@ def test_agents_name_pictures_and_the_server_fills_them_in(tmp_path):
 
 
 @pytest.mark.parametrize("action", ["set_texture", "generate_texture"])
-def test_a_picture_goes_into_a_placed_effect_by_its_name(tmp_path, action):
+def test_a_picture_goes_into_a_placed_effect_by_its_name(tmp_path, provider, action):
     store = Store(tmp_path)
     source = tmp_path / "noise.png"
     source.write_bytes(noise())

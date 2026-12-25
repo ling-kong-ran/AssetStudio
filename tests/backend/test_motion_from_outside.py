@@ -126,7 +126,7 @@ def test_captured_poses_in_an_unknown_form_are_refused(wrong):
 def test_the_status_names_every_source_of_motions_and_why_one_is_missing(tmp_path, monkeypatch):
     for name in ("ASSET_STUDIO_T2M_PROVIDER", "ASSET_STUDIO_T2M_ENDPOINT", "ASSET_STUDIO_MOCAP_BACKEND"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     status = motion_ai.get_ai_engine_status(Store(tmp_path / "store"))
     assert status["textToMotion"]["active"] == "design" and status["videoMocap"]["active"] == "mediapipe_3d_savgol"
     rows = {row["id"]: row for row in status["textToMotion"]["providers"]}

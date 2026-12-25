@@ -13,8 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import live_turns, mcp_scopes, projects
-from .ai import Outside, pictures, who
-from .ai.work import here
+from .ai import Outside, here, pictures, who
 from .i18n import tr
 from .references import workshop_images
 from .store import Problem
@@ -68,11 +67,9 @@ def not_drawn(exc, said):
 
 
 def tell(ctx, task, warning, **where):
-    """Has the page of a run mention that the picture `task` came out smaller than asked for. Whether it already does is read
-    from the page itself: going back to a step takes its notes away, but the step uses the same picture again."""
-    picture = {"picture": task}
-    if warning and all(known.get("anchor") != picture for known in ctx.records.doubts(ctx.root_run_id)):
-        ctx.doubt({"what": warning, "anchor": picture, **where})
+    from .workflow.pictures import warn
+
+    warn(ctx, task, warning, **where)
 
 
 def made(ctx, task):

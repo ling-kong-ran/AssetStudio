@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from core_daemon import (
     agent_cli, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
-from core_daemon.ai import Outside, channels, image_channels, net, programs
+from core_daemon.ai import Outside, agent_pictures, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -185,16 +185,17 @@ def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypat
             motion.prepare(store, {"videoPrompt":"vault", **shown, **extra})
 
 
-def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):
+def test_global_choice_blocks_legacy_texture_key(store, monkeypatch, agent_draws):
     Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
     monkeypatch.setenv("VFX_IMAGE_API_KEY", "legacy-test")
+    installed(monkeypatch, "codex")
     calls = []
 
-    def unavailable(*args, **kwargs):
-        calls.append(args[1])
+    def unavailable(ctx, by, prompt, references):
+        calls.append(prompt)
         raise Problem(503, "offline")
 
-    monkeypatch.setattr(media, "configured_image", unavailable)
+    monkeypatch.setattr(agent_pictures, "picture", unavailable)
     with pytest.raises(Problem, match="offline"):
         vfx_textures.generate_vfx_texture(store, prompt="test mask", grid=(4, 2))
     assert len(calls) == 1 and "test mask" in calls[0]

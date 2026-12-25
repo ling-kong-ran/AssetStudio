@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import json
 
-from .. import designing, planner, vfx_model, vfx_textures
+from .. import designing, planner, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import gas, measure
@@ -224,7 +224,6 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
-    vfx_model.require_model()
     prompt = planner.validate_prompt(prompt) if prompt or not pictures else ""
     if category not in (None, *planner.VFX_PRIMARY_CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(planner.VFX_PRIMARY_CATEGORIES)))
@@ -235,13 +234,10 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
                         labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed),
                                   study=designing.sheet(list(pictures)), origin=origin, invoke=invoke, on_call=on_call)
-    cli, model = designing.channel(store)
-    notices = list(result["notes"])
-    if calls > 1:
-        notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=calls - 1))
+    told = designing.told(store, trace, calls)
     return {
+        **told,
         "name": planner.sanitize_name(result["title"], "VFX", max_len=36), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"],
-        "description": prompt, "skill": trace, "notices": notices, "calls": calls, "planner": cli,
-        "model": model,
+        "description": prompt, "notices": [*told["notices"], *result["notes"]],
     }

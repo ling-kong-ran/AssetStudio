@@ -105,7 +105,7 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
     assert bad_dur.value.code == "SCENE_BAD_DURATION"
 
     # Natural-language entry calls planner.plan_scene_edit; planner unavailable raises without fallback.
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     with pytest.raises(Problem, match="需要已连接的模型"):
         scene_director.ai_edit_scene_frame(store, {**scene, "at": 36, "instruction": "make glow2 brighter"})
 

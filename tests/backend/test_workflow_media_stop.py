@@ -15,10 +15,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+from image_channel import artist
 from scene_fixtures import actor, scene as whole_scene, shot, walker
 from sound_designs import PLATE
 
-from core_daemon import headless, media, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scene_director, scenes, vfx_textures
+from core_daemon import headless, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scene_director, scenes, vfx_textures
 from core_daemon.motion_design import clips as motions, look
 from core_daemon.presets import paid_export
 from core_daemon.scene_design import air, camera, cells, cover as cover_module, grain, relief, schema, sets, skins, sky, terrain
@@ -170,8 +171,8 @@ def test_a_stop_between_two_pictures_of_a_scene_keeps_the_first(run, store, monk
     from test_scene_compose import _drawn_design
 
     kept, plan = [], _drawn_design("one", "two")
-    monkeypatch.setattr(media, "image_route", lambda store, **_: "image_channel")
-    calls = stops_after_one(monkeypatch, run[0], vfx_textures, "generate_vfx_texture", lambda *args, **options: {"textureId": "0" * 16})
+    artist(monkeypatch, None)
+    calls = stops_after_one(monkeypatch, run[0], vfx_textures, "draw", lambda *args, **options: {"textureId": "0" * 16})
     with pytest.raises(Cancelled):
         scene_compose.compose_scene(store, {"items": [{"id": "a", "assetId": "own", "vfx": plan["graph"], "name": "x", "category": plan["category"], "color": plan["color"]}]},
                                     name="Glade", keep=lambda items: kept.append(str(items)))

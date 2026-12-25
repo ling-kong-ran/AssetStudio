@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import media, planner, scene_director, scenes, vfx_textures
+from . import ai, planner, scene_director, scenes, vfx_textures
 from .formats import HEX
 from .i18n import tr
 from .presets import library
@@ -175,10 +177,18 @@ def _nothing_missing(store, rows, opened, target):
     from .vfx import design, gas, native
 
     count = sum(len(_undrawn(row)) for row in rows)
-    if count and media.image_route(store) == "default":
-        raise vfx_textures.nobody_draws(count)
+    if count and (nobody := vfx_textures.nobody_draws(ai.here(store), count)):
+        raise nobody
     gas.check([name for row, found in zip(rows, opened) if found["graph"] is not None and (target in native.TARGETS or _undrawn(row))
                for name in design.to_simulate(found["graph"])], again=True)
+
+
+def _picture_task(row, name: str, prompt: str, grid: list[int]) -> str:
+    """What a picture is asked for under: in a run the same while its step goes on, and another one when the step is run again."""
+    from .workflow import gates
+
+    asked = [gates.task_id() if gates.current() else "", row["id"], name, prompt, grid]
+    return "scene-texture:" + hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()
 
 
 def _make(store, rows, opened, target, keep):
@@ -205,11 +215,9 @@ def _make(store, rows, opened, target, keep):
     for row, name, prompt, grid in todo:
         procs.check_stop()
         try:
-            made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=grid)
-        except Exception as exc:
-            stopped = media.not_drawn(exc, lambda reason: tr("贴图 {name} 没有画成：{reason}", name=name, reason=reason))
-            stopped.extra["texture"] = name
-            raise stopped from exc
+            made = vfx_textures.draw(ai.here(store), prompt, grid, task=_picture_task(row, name, prompt, grid))
+        except Problem as exc:
+            raise Problem(exc.status, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)), code=exc.code, extra={**exc.extra, "texture": name}) from exc
         if made.get("warning"):
             notes.append({"assetId": row["assetId"], "status": "smaller", "code": "VFX_TEXTURE", "texture": name, "message": made["warning"]})
         row["vfx"] = {**row["vfx"], "textures": {**row["vfx"]["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}

@@ -24,7 +24,7 @@ WARM, BLUE = (190, 92, 54), (62, 112, 174)
 
 @pytest.fixture
 def store(tmp_path, monkeypatch) -> Store:
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     monkeypatch.setattr(channels, "get_active_image_config", lambda _store: None)
     return Store(tmp_path)
 
@@ -370,7 +370,7 @@ def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(store, d
 
 
 def test_with_google_flow_a_retry_takes_what_flow_has_and_every_picture_is_another_one(tmp_path, drawn, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     store = Store(tmp_path / "data")
     seen = flow(monkeypatch, store, drawn)
     seen.loses = "outcome_unknown"

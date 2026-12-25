@@ -123,7 +123,7 @@ def test_a_malformed_reference_is_an_error(ref):
 
 
 def test_a_chapter_comes_once_for_each_job_and_session(tmp_path, monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("shield"))
     server = create_compact_mcp(Store(tmp_path))
     first = _call(server, "vfx", {"action": "plan", "prompt": "cyan arcane ring burst"})["skill"]

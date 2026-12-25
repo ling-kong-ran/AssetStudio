@@ -60,6 +60,11 @@ def draw(
         raise Problem(502, str(exc), code="ANSWER_REFUSED") from exc
 
 
+def drawn(ctx: Any, task: str) -> Picture[None] | None:
+    """The finished picture `task` of this run, which `draw` returns again; None when `draw` has to ask for one."""
+    return kept(ctx, task_for(ctx, task))
+
+
 def film(ctx: Any, prompt: str, *, task: str, seconds: int) -> Film:
     """One video of 4, 6 or 8 seconds, from Google Flow. In a run the finished video `task` of the same prompt is returned again."""
     made = flow.video(ctx, prompt, seconds=seconds, task=task)

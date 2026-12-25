@@ -604,19 +604,16 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
 
 
 def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(library, monkeypatch):
-    from test_scene_compose import CHANNEL, _drawn_design
+    from image_channel import MINE, artist
+    from test_scene_compose import _drawn_design
     from vfx_designs import ramp
 
-    from core_daemon import media
-    from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
     store, _, _ = library
-    planned, drawn, channel = [], [], [None]
+    planned, drawn = [], []
     monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0])
-    monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
-        "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
+    images = artist(monkeypatch, lambda prompt, task: (drawn.append(task), base64.b64decode(ramp().split(",")[1]))[1], chosen=None)
     registry.register(DEFN)
     runtime = WorkflowRuntime(store)
 
@@ -630,7 +627,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
-        channel[0] = CHANNEL
+        images.chosen = MINE
         runtime.recover(run_id)
         run = finished(run_id)
         assert planned == ["one", "two"] and len(drawn) == 2, run["error"]
@@ -638,6 +635,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         # Going back to this step is a wish for other effects, whether the request is the same or a new one.
         runtime.rollback(run_id, node_id="compose")
         assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
+        assert len(set(drawn)) == len(drawn) == 4, "their pictures are new ones too"
         params, main = runtime.records.run(run_id)["input"]["composeParams"], DEFN.graphs["main"]
         registry.register(dataclasses.replace(DEFN, graphs={**DEFN.graphs, "main": dataclasses.replace(
             main, reopen=lambda before, latest, step, said: {"composeParams": {**params, "items": [{"prompt": said["note"]}]}})}))

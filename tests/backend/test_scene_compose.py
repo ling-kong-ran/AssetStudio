@@ -8,16 +8,16 @@ import wave
 
 import pytest
 from glb_fixture import sample_glb
+from image_channel import MINE, artist
 from scene_fixtures import actor, effect, scene as whole
 from vfx_designs import planned, ramp, synthetic, textured
 
-from core_daemon import media, scene_director, scenes
+from core_daemon import scene_director, scenes
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_compose import compose_scene
 from core_daemon.sound_design import deal, library as sounds
 from core_daemon.store import Problem, Store
 
-CHANNEL = {"id": "mine", "name": "Mine", "protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
 
 
 @pytest.fixture
@@ -165,26 +165,24 @@ def studio(library, monkeypatch):
     """A design model and an image provider that note what they were asked; `refused` prompts are not drawn."""
     from types import SimpleNamespace
 
-    from core_daemon.ai import channels
     from core_daemon.vfx import api as effects
 
-    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, said={}, channel=CHANNEL)
+    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={})
 
     def plan(store, *, prompt, category, color, points, markers):
         seen.planned.append(prompt)
         seen.names.append((points, markers))
         return {**seen.designs[prompt], **({"category": category} if category else {}), **({"color": color} if color else {})}
 
-    def draw(store, prompt, refs=(), **_):
+    def draw(prompt, task):
         shows = prompt.split("picture of ")[1].split()[0].strip('".,;}')
         seen.drawn.append(shows)
         if shows in seen.refused:
             raise seen.refused[shows]
-        return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture", **seen.said}
+        return base64.b64decode(ramp().split(",")[1])
 
     monkeypatch.setattr(effects, "planned", plan)
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: seen.channel)
-    monkeypatch.setattr(media, "configured_image", draw)
+    seen.images = artist(monkeypatch, draw)
     return seen
 
 
@@ -210,15 +208,15 @@ def opened(monkeypatch):
     return state
 
 
-@pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), TimeoutError("cut off"), TimeoutError()])
+@pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), Problem(504, "cut off")])
 def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_back(studio, opened, cause):
     studio.designs = {"first": _drawn_design("ring"), "second": _drawn_design("star", "dust")}
     studio.refused["dust"] = cause
     asked = [{"prompt": "first", "x": 2, "startFrame": 7}, {"id": "mine", "prompt": "second", "color": "#112233", "quality": "low"}]
     with pytest.raises(Problem) as stopped:
         compose_scene(studio.store, {"items": asked, "vfxIds": ["forest_fireflies"]})
-    assert str(stopped.value) == f"贴图 dust 没有画成：{str(cause) or 'TimeoutError'}" and stopped.value.extra["texture"] == "dust"
-    assert stopped.value.code == getattr(cause, "code", None) and not scenes.list_scenes(studio.store)
+    assert str(stopped.value) == f"贴图 dust 没有画成：{cause}" and stopped.value.extra["texture"] == "dust"
+    assert (stopped.value.status, stopped.value.code) == (cause.status, cause.code) and not scenes.list_scenes(studio.store)
     assert asked[0] == {"prompt": "first", "x": 2, "startFrame": 7}, "the request itself is left alone"
     back = json.loads(json.dumps(stopped.value.extra["items"]))
     assert [row["name"] for row in back] == [studio.designs[k]["name"] for k in ("first", "second")] and "base64" not in json.dumps(back)
@@ -235,7 +233,7 @@ def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_ba
 
 
 def test_a_texture_drawn_smaller_than_asked_for_is_used_and_said(studio):
-    studio.designs, studio.said = {"x": _drawn_design("ring")}, {"warning": "came out smaller"}
+    studio.designs, studio.images.warning = {"x": _drawn_design("ring")}, "came out smaller"
     assert "came out smaller" in compose_scene(studio.store, {"items": [{"prompt": "x"}]})["warnings"]
 
 
@@ -580,7 +578,7 @@ def test_a_package_goes_without_something_only_when_the_request_names_it(studio,
 
 
 def test_without_an_image_channel_no_picture_is_replaced_and_the_message_says_where_to_set_one_up(studio):
-    studio.designs, studio.channel = {"x": _drawn_design("ring")}, None
+    studio.designs, studio.images.chosen = {"x": _drawn_design("ring")}, None
     with pytest.raises(Problem) as stopped:
         compose_scene(studio.store, {"items": [{"prompt": "x"}]})
     assert stopped.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "AI 渠道" in str(stopped.value) and not studio.drawn
@@ -649,9 +647,9 @@ def test_nothing_is_designed_while_a_design_that_is_there_already_cannot_be_fini
     del steam["vfx"]["textures"]
     steam["vfx"]["layers"] = [layer for layer in steam["vfx"]["layers"] if (layer.get("look") or {}).get("mask", {}).get("type") != "image"]
     studio.designs = {"x": _drawn_design("star")}
-    for own, target, channel, code in ((mine("ring"), None, None, "IMAGE_GEN_NOT_CONFIGURED"), (mine("ring", gas=STEAM), None, {}, "VFX_GAS_NO_CARD"),
-                                       (steam, "godot", {}, "VFX_GAS_NO_CARD")):
-        studio.channel = channel if channel is None else CHANNEL
+    for own, target, channel, code in ((mine("ring"), None, None, "IMAGE_GEN_NOT_CONFIGURED"), (mine("ring", gas=STEAM), None, MINE, "VFX_GAS_NO_CARD"),
+                                       (steam, "godot", MINE, "VFX_GAS_NO_CARD")):
+        studio.images.chosen = channel
         with pytest.raises(Problem) as stopped:
             compose_scene(studio.store, {"items": [{"prompt": "x"}, own], **({"target": target} if target else {})})
         assert stopped.value.code == code and not studio.planned and not studio.drawn
