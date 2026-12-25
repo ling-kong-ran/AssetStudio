@@ -78,7 +78,7 @@ def _drive(
     payload: dict[str, Any],
     policy: dict[str, Any],
     on_interrupt: Any = None,
-    timeout: float = 240.0,
+    timeout: float = 900.0,  # only for a run that hangs: without a graphics card a review draws for minutes
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Run the real `scene` graph to completion, handling each pending interrupt through `on_interrupt`."""
     registry.register(DEFN)
