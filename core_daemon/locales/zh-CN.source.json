@@ -3104,7 +3104,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/workflow/model3d/build_session.py"
     ]
   },
   "{name}：AI 没有留下建模脚本": {
@@ -3113,7 +3113,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/workflow/model3d/build_session.py"
     ]
   },
   "{name}：{layers} 层，{phases} 个阶段，{seconds} 秒": {
@@ -3158,7 +3158,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/workflow/model3d/build_session.py"
     ]
   },
   "{nodes} 的 {fields} 在新的布局里没有作用，已去掉": {
@@ -3505,16 +3505,6 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
-    ]
-  },
-  "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": {
-    "text": "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
-    "params": [
-      "label",
-      "provider"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
     ]
   },
   "{reason}\n--- 日志尾部 ---\n{tail}": {
@@ -4868,8 +4858,7 @@
     "text": "不支持的贴图渠道",
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/ai/flow/config.py",
-      "core_daemon/media.py"
+      "core_daemon/ai/flow/config.py"
     ]
   },
   "不支持的资产类别：{category}（可选 {categories}）": {
@@ -12365,43 +12354,6 @@
       "core_daemon/workflow/kinds/person.py"
     ]
   },
-  "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
-    "text": "智能体返回了无效的资产分类：{cat}（可选：{allowed}）",
-    "params": [
-      "allowed",
-      "cat"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "智能体返回的 maxTriangles 少于 500：{val}": {
-    "text": "智能体返回的 maxTriangles 少于 500：{val}",
-    "params": [
-      "val"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "智能体预算估算缺少有效的 lodLevels": {
-    "text": "智能体预算估算缺少有效的 lodLevels",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "智能体预算估算缺少有效的 maxTriangles": {
-    "text": "智能体预算估算缺少有效的 maxTriangles",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "智能体预算估算返回格式无效": {
-    "text": "智能体预算估算返回格式无效",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "暂不支持协议 {proto} 拉取模型列表": {
     "text": "暂不支持协议 {proto} 拉取模型列表",
     "params": [
@@ -14239,18 +14191,6 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
-  "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": {
-    "text": "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。",
-    "files": [
-      "core_daemon/concept_views.py"
-    ]
-  },
-  "没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。": {
-    "text": "没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。",
-    "files": [
-      "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
   "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行": {
     "text": "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行",
     "files": [
@@ -15424,15 +15364,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "生成任务未能加入队列，{reason}": {
-    "text": "生成任务未能加入队列，{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/component_sheets.py"
-    ]
-  },
   "生成内置 IK 动作失败": {
     "text": "生成内置 IK 动作失败",
     "files": [
@@ -15466,21 +15397,6 @@
   },
   "生成进程已退出": {
     "text": "生成进程已退出",
-    "files": [
-      "core_daemon/component_sheets.py"
-    ]
-  },
-  "生成队列任务已取消": {
-    "text": "生成队列任务已取消",
-    "files": [
-      "core_daemon/component_sheets.py"
-    ]
-  },
-  "生成队列异常，{reason}": {
-    "text": "生成队列异常，{reason}",
-    "params": [
-      "reason"
-    ],
     "files": [
       "core_daemon/component_sheets.py"
     ]

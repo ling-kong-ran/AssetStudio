@@ -21938,8 +21938,7 @@
   "生图 MCP": {
     "text": "生图 MCP",
     "files": [
-      "src/AiKeyModal.tsx",
-      "src/Master3DStudioPanel.tsx"
+      "src/AiKeyModal.tsx"
     ]
   },
   "生成 3D 模型": {
