@@ -153,7 +153,7 @@ def test_a_rebuild_keeps_the_colours_seen_in_the_concept_until_the_picture_chang
     state = {
         "assetType": "rigid_assembly", "order": ["body"], "components": {"body": body}, "rebuild": ["body"], "built": {},
         "conceptPath": str(concept), "blockout": {"faceEvidence": {"body_1": evidence}},
-        "modulePlan": {"titles": {"core": "Core"}, "palette": {"coat": ["445566", 0.5, 0.2, {}, 0, 1, 1]},
+        "modulePlan": {"titles": {"core": "Core"}, "capacity": 2, "palette": {"coat": ["445566", 0.5, 0.2, {}, 0, 1, 1]},
                        "conceptSha256": file_digest(concept)},
     }
 
@@ -372,6 +372,8 @@ def test_a_fault_in_one_prototype_leaves_the_files_of_the_others_alone(two_proto
 
     def refine(recipes, meshes, copies, limit, check):
         assert set(recipes) == {"part_b"}
+        recipes["part_b"] = {**recipes["part_b"], "resolutions": {"0": 1}}
+        meshes["part_b"] = module_lods.detail_shells(recipes["part_b"])
         return {"part_b": {"repaired": True, "reason": "refined"}}
 
     monkeypatch.setattr(sample_repair, "refine", refine)
