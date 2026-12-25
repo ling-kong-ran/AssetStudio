@@ -3215,12 +3215,10 @@ def create_compact_mcp(
                         )
                         bundle["microscope"] = micro_info
                         if _as_bool(p.get("use_vlm_critic"), True):
-                            raw_cm = p.get("critic_model")
                             try:
                                 bundle["criticAudit"] = run_adversarial_critic_audit(
                                     micro_info["microscopeSheetPath"],
                                     dd["dualDiffSheetPath"],
-                                    critic_model=str(raw_cm) if raw_cm else None,
                                     critic_provider=p.get("critic_provider"),
                                     store=store,
                                     dual_diff=dd,

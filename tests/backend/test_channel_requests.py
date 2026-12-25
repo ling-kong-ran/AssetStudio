@@ -21,7 +21,7 @@ from PIL import Image
 from ai_stand_ins import in_place_of_the_network
 from image_channel import one, shows
 from core_daemon import ai, blueprint_vision, mcp_workflows, studio_agent
-from core_daemon.ai import channels, chat
+from core_daemon.ai import channels, chat, programs
 from core_daemon.api import create_app
 from core_daemon.const import const
 from core_daemon.mcp_compact import create_compact_mcp
@@ -572,8 +572,8 @@ def test_the_picture_review_uses_the_channel_that_is_set_up(store, provider, tmp
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     provider.answer = lambda request, body: said(SCORE)
-    hit, why = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
-    assert why == "ok" and hit["criticModel"] == f"{channel['id']}:{channel['model']}"
+    audit = blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="model", store=store)
+    assert audit["vlmRawScore"] == 80 and audit["criticModel"] == channel["model"]
     [request], [body] = provider.requests, provider.bodies
     assert str(request.url).startswith(channel["baseUrl"]) and "sk-test" not in str(request.url)
     assert "sk-test" in " ".join(request.headers.values()) and base64.b64encode(picture()).decode() in json.dumps(body)
@@ -581,16 +581,14 @@ def test_the_picture_review_uses_the_channel_that_is_set_up(store, provider, tmp
     assert body.get("max_tokens", 16000) >= 16000 and ("max_tokens" in body) == (channel["protocol"] == "anthropic")
 
 
-@pytest.mark.parametrize("variable,model", [("GEMINI_API_KEY", "gemini-helium"), ("ANTHROPIC_API_KEY", "claude-opus-5-6"),
-                                            ("DASHSCOPE_API_KEY", "qwen3.7-plus"), ("OPENROUTER_API_KEY", "anthropic/claude-opus-5.6"),
-                                            ("OPENAI_API_KEY", "gpt-6-luna")])
-def test_the_picture_review_with_a_key_from_the_environment(store, provider, tmp_path, monkeypatch, variable, model):
-    monkeypatch.setenv(variable, "sk-test")
-    provider.answer = lambda request, body: said(SCORE)
+def test_a_key_in_the_environment_makes_nobody_a_reviewer(store, provider, tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-test")
+    monkeypatch.setattr(programs, "resolve_cli", lambda *a, **k: (_ for _ in ()).throw(Problem(422, "no program", code="NO_AGENT_CLI")))
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
-    hit, _ = blueprint_vision._call_byok_vlm_critic([sheet], store=store)
-    assert hit["criticModel"].endswith(":" + model)
+    with pytest.raises(Problem, match="no program"):
+        blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="model", store=store)
+    assert not provider.requests
 
 
 @pytest.mark.parametrize("fails,reason", [
@@ -615,7 +613,7 @@ def test_one_reviewer_is_asked_and_the_error_says_why_it_gave_no_score(store, pr
     sheet = tmp_path / "sheet.png"
     sheet.write_bytes(picture())
     with pytest.raises(Problem) as stopped:
-        blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="byok", store=store)
+        blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="model", store=store)
     [request], [body] = provider.requests, provider.bodies
     assert request.url.host == ("openrouter.ai" if vision else "api.anthropic.com")
     assert stopped.value.code == "CRITIC_NO_SCORE" and reason in str(stopped.value) and body["model"] in str(stopped.value)

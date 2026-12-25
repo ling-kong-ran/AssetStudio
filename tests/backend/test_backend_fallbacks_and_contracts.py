@@ -193,8 +193,9 @@ def test_a_look_at_the_pictures_that_cannot_happen_says_why(store: Store, tmp_pa
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     monkeypatch.setattr(channels, "list_ai_providers", failing(Problem(500, "keys are broken")))
 
-    answer, reason = blueprint_vision._call_byok_vlm_critic([], store=store)
-    assert answer is None and reason.startswith("byok_config_error:") and "keys are broken" in reason
+    with pytest.raises(Problem, match="keys are broken") as unscored:
+        blueprint_vision.run_adversarial_critic_audit(_concept(store), critic_provider="model", store=store)
+    assert unscored.value.code == "CRITIC_NO_SCORE"
     review = model_critic.review(store, tmp_path / "a.glb", tmp_path / "c.png")
     assert review["available"] is False and "keys are broken" in review["reason"]
     findings, meta = concept_guide._vision_check(store, Image.new("RGB", (64, 64)))

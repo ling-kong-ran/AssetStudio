@@ -51,11 +51,6 @@ STAYS = {
 # These use what core_daemon.ai exports, or go. The list only gets shorter.
 REACH_INSIDE = {  # (module, the file of the package it uses)
     ("api", "flow"),
-    ("blueprint_vision", "answer"),
-    ("blueprint_vision", "channels"),
-    ("blueprint_vision", "chat"),
-    ("blueprint_vision", "net"),
-    ("blueprint_vision", "work"),
     ("mcp_compact", "channels"),
     ("production", "channels"),
     ("studio_agent", "channels"),

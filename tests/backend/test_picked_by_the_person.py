@@ -1,4 +1,4 @@
-"""What the person set up is what is used: the tool of a picture server, the model of a service, a channel that is switched on.
+"""What the person set up is what is used: the tool of a picture server, a channel that is switched on.
 Nothing else is taken because its name looks right or because it is the first one there."""
 import json
 import socket
@@ -6,12 +6,9 @@ import subprocess
 import sys
 import time
 
-import httpx
 import pytest
 from PIL import Image
 
-from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision
 from image_channel import one
 from core_daemon.ai import channels
 from core_daemon.store import Problem, Store
@@ -122,49 +119,3 @@ def test_a_channel_that_is_switched_off_draws_nothing(store):
     assert channels.get_active_image_config(store) is None
     channels.configure_ai_provider(store, "own", enabled=True)
     assert channels.get_active_image_config(store)["id"] == "own"
-
-
-@pytest.fixture
-def ollama(monkeypatch):
-    """`ollama(name=capabilities, …)`: the models that are installed. Returns whom a picture was shown to."""
-    def install(**models):
-        shown = []
-
-        def answer(request):
-            path, body = request.url.path, json.loads(request.content or "null")
-            if path == "/api/tags":
-                return httpx.Response(200, json={"models": [{"name": name.replace("__", ":")} for name in models]})
-            if path == "/api/show":
-                return httpx.Response(200, json={"capabilities": models[body["model"].replace(":", "__")]})
-            shown.append(body["model"])
-            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"criticScore": 90})}}]})
-
-        in_place_of_the_network(monkeypatch, answer)
-        return shown
-
-    return install
-
-
-def test_ollama_says_itself_which_model_sees_pictures(ollama, reference):
-    """A name says nothing: `llava-notes` is a text model here, `house-model` sees."""
-    shown = ollama(**{"llava-notes__latest": ["completion"], "house-model__7b": ["completion", "vision"]})
-    found, _ = blueprint_vision._call_ollama_vlm_critic([reference])
-    assert found["criticModel"] == "house-model:7b" and shown == ["house-model:7b"]
-
-
-def test_of_several_models_that_see_the_caller_names_one(ollama, reference):
-    shown = ollama(**{"one__latest": ["vision"], "two__latest": ["vision"], "two__7b": ["vision"]})
-    found, why = blueprint_vision._call_ollama_vlm_critic([reference])
-    assert found is None and "one:latest, two:latest, two:7b" in why and not shown
-    for asked, taken in (("two", "two:latest"), ("two:7b", "two:7b")):
-        found, _ = blueprint_vision._call_ollama_vlm_critic([reference], critic_model=asked)
-        assert found["criticModel"] == taken
-    for asked in ("tw", "two:70b"):
-        found, why = blueprint_vision._call_ollama_vlm_critic([reference], critic_model=asked)
-        assert found is None and why == f"ollama_model_not_installed:{asked}"
-
-
-def test_a_model_that_is_named_but_sees_no_pictures_is_not_shown_any(ollama, reference):
-    shown = ollama(**{"writer__latest": ["completion"], "seer__latest": ["vision"]})
-    found, why = blueprint_vision._call_ollama_vlm_critic([reference], critic_model="writer")
-    assert found is None and why == "ollama_no_vision_model:writer:latest" and not shown

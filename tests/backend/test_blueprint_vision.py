@@ -2,12 +2,14 @@
 
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
 from core_daemon import blueprint_vision as bv
+from core_daemon.ai.work import Helper
 from core_daemon.store import Problem
 
 BACKDROP = (246, 248, 252)
@@ -257,12 +259,18 @@ def test_the_colours_of_any_asset_are_found_and_scored(tmp_path, colour, name):
 
 # ---------------------------------------------------------------- the critic
 
-PROVIDERS = ("_call_byok_vlm_critic", "_call_ollama_vlm_critic", "_call_program_critic")
+def reviewer(monkeypatch, answer):
+    """`answer` is what the model that judges pictures says, or the error of asking it. Returns the pictures it was shown."""
+    shown = []
 
+    def ask(ctx, instruction, check, *, files, review):
+        shown.append(sorted(files))
+        if isinstance(answer, Problem):
+            raise answer
+        return SimpleNamespace(value=check(answer), by=Helper("channel", "own", "My reviewer", "some-model"), refused=0)
 
-def reviewer(score):
-    parsed = {"criticScore": score, "verdict": "ok", "defects": []}
-    return lambda *args, **kwargs: ({"criticMode": "byok_gemini", "criticModel": "some-model", "parsed": parsed}, "ok")
+    monkeypatch.setattr(bv.ai, "ask", ask)
+    return shown
 
 
 def test_the_measured_critic_needs_no_model_and_one_that_was_asked_for_is_not_replaced(tmp_path, reference, monkeypatch):
@@ -281,33 +289,29 @@ def test_the_measured_critic_needs_no_model_and_one_that_was_asked_for_is_not_re
                                                dual_diff=diff, microscope=closeup)
 
     local = audit("local_cv")
-    assert local["criticMode"] == "local_cv_critic" and local["criticScore"] is not None
+    assert local["criticMode"] == "local_cv" and local["criticScore"] is not None
     assert local["passed"] is False and local["defects"]
-    for provider in PROVIDERS[:2]:
-        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: (None, "not set up"))
-    monkeypatch.setattr(bv, PROVIDERS[2], lambda images, program, *args, **kwargs: (None, f"{program} expired"))
-    for asked, tiers in (("auto", ["byok", "ollama", "claude", "codex"]), ("codex", ["codex"])):
-        with pytest.raises(Problem, match="codex expired") as refused:  # what each of them replied
-            audit(asked)
-        assert refused.value.status == 502 and refused.value.code == "CRITIC_NO_SCORE"
-        assert [row["tier"] for row in refused.value.extra["providerTrace"]] == tiers
+    shown = reviewer(monkeypatch, Problem(503, "codex expired", code="CHANNEL_UNUSABLE"))
+    with pytest.raises(Problem, match="codex expired") as refused:
+        audit("model")
+    assert refused.value.status == 502 and refused.value.code == "CRITIC_NO_SCORE"
+    assert shown == [["dual_diff.png", "microscope.png"]]
     # A model that is pleased cannot talk a measured failure away.
-    monkeypatch.setattr(bv, PROVIDERS[0], reviewer(99.5))
-    fused = audit("auto")
-    assert fused["criticMode"] == "byok_gemini" and fused["passed"] is False
-    assert fused["criticScore"] <= local["criticScore"] + 12
+    reviewer(monkeypatch, {"criticScore": 99.5, "verdict": "ok", "defects": []})
+    fused = audit("model")
+    assert fused["criticMode"] == "model" and fused["criticModel"] == "some-model" and fused["passed"] is False
+    assert fused["vlmRawScore"] == 99.5 and fused["criticScore"] <= local["criticScore"] + 12
 
 
 def test_no_model_is_asked_without_a_provider_and_an_unusable_score_or_name_is_an_error(tmp_path, monkeypatch):
     picture = tmp_path / "any.png"
     Image.new("RGB", (64, 64), (128, 128, 128)).save(picture)
     measured = {"overallScore": 80.0, "passed": False}
-    for provider in PROVIDERS:
-        monkeypatch.setattr(bv, provider, lambda *args, **kwargs: pytest.fail("a model was asked"))
-    assert bv.run_adversarial_critic_audit(picture, critic_provider="", dual_diff=measured)["criticMode"] == "local_cv_critic"
-    monkeypatch.setattr(bv, PROVIDERS[0], reviewer(None))
-    with pytest.raises(Problem, match="invalid_critic_score"):
-        bv.run_adversarial_critic_audit(picture, critic_provider="byok", dual_diff=measured)
-    with pytest.raises(Problem, match="local_cv, byok, ollama, claude, codex, auto") as unknown:
+    monkeypatch.setattr(bv.ai, "ask", lambda *args, **kwargs: pytest.fail("a model was asked"))
+    assert bv.run_adversarial_critic_audit(picture, critic_provider="", dual_diff=measured)["criticMode"] == "local_cv"
+    for unusable in (None, "good"):
+        with pytest.raises(ValueError, match="criticScore"):  # goes back to the model
+            bv._judged({"criticScore": unusable})
+    with pytest.raises(Problem, match="local_cv, model") as unknown:
         bv.run_adversarial_critic_audit(picture, critic_provider="gemini")
     assert unknown.value.status == 422

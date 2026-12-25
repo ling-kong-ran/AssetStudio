@@ -47,9 +47,9 @@ The independent review could not run, so this revision is not delivered. The mod
 - Your own look at the renders does not replace the review. The user can also deliver the revision as it is in the desktop panel.
 
 ## CRITIC_NO_SCORE
-The reviewer named in `params.critic_provider` gave no score. `error.details.providerTrace` says what each one answered.
+With `params.critic_provider` = `"model"` the model that judges pictures gave no score. The message says why.
 - What was built is kept: the scene in the session, and in `error.details` the captures, `dualDiff`, `fidelity` and, after an export, `asset`. The message names the one call that is left to make. Do not build again.
-- Tell the user the reason and make that call once it is dealt with. Name another reviewer only if the user wants that.
+- Tell the user the reason and make that call once it is dealt with. Leave `critic_provider` out only if the user wants the measured score alone.
 
 ## FIDELITY_NO_SCORE
 `auto_refine_loop` compares scenes by their fidelity score, and this one cannot be computed. The loop stopped with the best scene so far in the session. The message says why. Most often the four-view sheet cannot be split: check it with `reference_check`, correct the sheet or `params.quadrants`, then call `auto_refine_loop` again without a script.

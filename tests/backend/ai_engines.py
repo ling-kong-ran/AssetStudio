@@ -95,8 +95,8 @@ def conversation(store, text, *, history=None, cancel=None, attachments=None) ->
     return studio_agent.run_studio_agent(store, message=text, history=history, cancel_event=cancel, context={"attachments": attachments or []})["reply"]
 
 
-def critic(store, sheet, *, who) -> dict[str, Any]:
-    return blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider=who, store=store)
+def critic(store, sheet) -> dict[str, Any]:
+    return blueprint_vision.run_adversarial_critic_audit(sheet, critic_provider="model", store=store)
 
 
 # ------------------------------------------------------------------------------------------------ pictures
