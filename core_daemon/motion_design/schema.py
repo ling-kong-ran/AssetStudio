@@ -13,8 +13,9 @@ from .limbs import HANG, SIDES, names_of
 from .rig import FPS, PLACE
 from .solve import ORIGIN, SPACES, waits
 
-LONGEST = 20.0
-KEYS = 40
+# Told to the model, which gets a design beyond them back at once.
+LONGEST = 600.0  # seconds
+KEYS = 40  # of one track
 HANDS = tuple(f"{side}Hand" for side in SIDES)
 FEET = tuple(f"{side}Foot" for side in SIDES)
 FREE = "free"  # a place in this space is the one the clip or the relaxed body has
@@ -40,7 +41,7 @@ FORMAT = dict(
     clips=rows(dict(
         clip=ref("clip", "id from the list of clips", ""),
         at=number(0, LONGEST, "when it begins here; 0 for the first one", "s"),
-        **{"from": number(0, 600, "first second taken from the clip", "s"), "to": number(0, 600, "last second taken from it; a clip that loops may run on past its end", "s")},
+        **{"from": number(0, LONGEST, "first second taken from the clip", "s"), "to": number(0, LONGEST, "last second taken from it; a clip that loops may run on past its end", "s")},
         speed=number(0.25, 4, "how fast it plays, 1 when left out", "times", optional=True),
         blend=number(0, 2, "how long the change from the clip before takes", "s", optional=True),
         mirror=flag("swaps left and right", optional=True),

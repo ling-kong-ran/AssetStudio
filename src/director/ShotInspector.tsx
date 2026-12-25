@@ -78,7 +78,7 @@ export function ShotInspector({ shot }: { shot: Shot }) {
       <Section id="shot.time" title={t("时间")} collapsed={sec("shot.time")} onToggle={d.toggleSection} summary={`F${fNum(span.from)}`}>
         <Prop label={t("名称")}>
           <label className="input fill">
-            <input type="text" value={shot.name} maxLength={80} aria-label={t("镜头名称")} onChange={(e) => e.target.value.trim() && put({ ...shot, name: e.target.value })} />
+            <input type="text" value={shot.name} aria-label={t("镜头名称")} onChange={(e) => e.target.value.trim() && put({ ...shot, name: e.target.value })} />
           </label>
         </Prop>
         {at > 0 && (

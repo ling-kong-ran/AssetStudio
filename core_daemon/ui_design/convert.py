@@ -95,8 +95,8 @@ class _Conversion:
             self.tokens[name] = now
         boards = [self.artboard(board) for board in self.old.get("artboards") or []]
         return {
-            "version": VERSION, "projectId": self.old["projectId"], "name": str(self.old.get("name") or "")[:120],
-            "gameTag": str(self.old.get("gameTag") or "")[:80], "revision": self.old.get("revision", 1), "updatedAt": self.old.get("updatedAt", 0),
+            "version": VERSION, "projectId": self.old["projectId"], "name": str(self.old.get("name") or ""),
+            "gameTag": str(self.old.get("gameTag") or ""), "revision": self.old.get("revision", 1), "updatedAt": self.old.get("updatedAt", 0),
             "colors": self.colors, "numbers": self.numbers, "fonts": self.fonts, "textStyles": self.styles, "texts": {},
             "components": self.components, "artboards": boards,
         }
@@ -171,7 +171,7 @@ class _Conversion:
             root = {"id": self.fresh("root"), "type": "box", "width": "fill", "height": "fill", "layout": "stack", "children": [root] if root else []}
         root |= {"width": "fill", "height": "fill"}
         root.pop("place", None)
-        board = {"id": ident, "name": str(old.get("name") or "")[:80],
+        board = {"id": ident, "name": str(old.get("name") or ""),
                  "x": _tidy(_number(old.get("x"), 0)), "y": _tidy(_number(old.get("y"), 0)), "width": width, "height": height}
         if old.get("backdrop") in BACKDROPS:
             board["backdrop"] = BACKDROPS[old["backdrop"]]
@@ -186,7 +186,7 @@ class _Conversion:
         if make is None:
             self.lost[str(old.get("type"))] += 1
             return None
-        node = {"id": self.fresh(str(old.get("id") or old["type"])), "type": "box", **({"name": str(old["name"])[:80]} if old.get("name") else {})}
+        node = {"id": self.fresh(str(old.get("id") or old["type"])), "type": "box", **({"name": str(old["name"])} if old.get("name") else {})}
         node |= self.extent(old, parent)
         if parent is not None and parent["layout"] == "stack":
             node["place"] = {"dx": _tidy(_number(old.get("x"), 0)), "dy": _tidy(_number(old.get("y"), 0))}
@@ -324,7 +324,7 @@ class _Conversion:
                     words.append(self.label(f"{name}-{field}", one[field], 10, weight, muted))
             inks |= {word["id"]: {"ink": accent} for word in words}
             node["children"].append({
-                "id": name, "type": "control", "role": "toggle", "name": str(one.get("label") or "")[:80], "group": node["id"], **({"on": True} if i == active else {}),
+                "id": name, "type": "control", "role": "toggle", "name": str(one.get("label") or ""), "group": node["id"], **({"on": True} if i == active else {}),
                 "width": hit, "height": hit, "place": {"dx": _tidy(left), "dy": _tidy(top)}, "layout": "stack", "states": {"selected": {"parts": inks}},
                 "children": [
                     {**whole, "id": f"{name}-fill", "paths": [{"d": sector}], "ink": surface},

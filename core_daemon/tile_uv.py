@@ -233,13 +233,13 @@ def raster_tile(triangles, size, *, values=None, flat_mask=None):
     high = np.ceil(offsets.max(axis=1)).astype(int)
     tested = 0
     saturated = False
-    for i in np.argsort(-area):
+    for done, i in enumerate(np.argsort(-area)):
         if saturated and scalar is None and flat is not None and not flat_mask[i]:
             continue
         low_x, low_y = limit[i]
         hi_x, hi_y = high[i]
-        if tested > 500_000:
-            raise ValueError("periodic UV footprint exceeds analysis limits")
+        if tested - done > 500_000:  # one tile for every triangle is the least, whatever the size of the mesh
+            raise ValueError("the UVs repeat the texture too many times over to be measured")
         # Start at the centroid, including for very large polygons.
         xs = sorted(range(low_x, hi_x), key=abs)
         ys = sorted(range(low_y, hi_y), key=abs)

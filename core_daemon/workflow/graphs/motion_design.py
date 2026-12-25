@@ -80,7 +80,7 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("{field} 必须是非空字符串。", field="name"))
     videos = [{"path": str(path), "name": said, "kind": kind} for said, kind, path in files if kind == "video"]
     data: dict[str, Any] = {
-        "prompt": prompt, "name": name.strip()[:60] if name else None, "pictures": pictures, "videos": videos,
+        "prompt": prompt, "name": name.strip() if name else None, "pictures": pictures, "videos": videos,
         "referencesPath": inputs.overview(store, pictures), **_context(store, raw.get("context"), edit)}
     if design is not None:
         if edit or name is None:

@@ -13,7 +13,7 @@ from ... import component_assembly, component_parallel_assembly, joints, quality
 
 def _bodies(file):
     names = []
-    scene = quality_render.load_scene(file, owners=names, authoring=True, geometry_only=True)[0]
+    scene = quality_render.load_scene(file, owners=names, geometry_only=True)[0]
     groups = defaultdict(list)
     for (prim, _), name in zip(scene, names, strict=True):
         groups[name].append(prim)
@@ -350,9 +350,9 @@ def evaluate(state, moves, destination, *, bodies=None):
     items, owners, missing = assemble.assembly_items(variant)
     if missing:
         raise ValueError("incomplete assembly")
-    component_assembly.assemble_components(items, destination, authoring=True)
+    component_assembly.assemble_components(items, destination)
     result = component_parallel_assembly.check_assembly_interfaces(
-        destination, assemble.interface_manifest(variant), owners, authoring=True
+        destination, assemble.interface_manifest(variant), owners
     )
     return updates, result, cam, transform
 
@@ -672,7 +672,7 @@ def resolve_supports(state, report, ctx):
     # This is the flat, world-space preview. Parenting is written later at
     # archive and export, after the bearing hierarchy passes a fresh sweep.
     checked = component_parallel_assembly.check_assembly_interfaces(
-        Path(assembly["glbPath"]), assemble.interface_manifest(candidate), assembly["owners"], authoring=True
+        Path(assembly["glbPath"]), assemble.interface_manifest(candidate), assembly["owners"]
     )
     ctx.check_cancelled()
     if (

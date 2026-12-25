@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "Le chemin sélectionné est un fichier. Choisissez un dossier.",
   "找不到资产库": "Bibliothèque de ressources introuvable",
   "数据库完整性校验失败：{file}": "Échec de la vérification d'intégrité de la base de données : {file}",
-  "文件超过 128 MiB": "Le fichier dépasse 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "Le nouvel emplacement ne peut pas se trouver à l'intérieur de la bibliothèque actuelle ni la contenir.",
   "新位置与当前资产库相同，请选择其他文件夹。": "Le nouvel emplacement est identique à la bibliothèque actuelle. Choisissez un autre dossier.",
   "新建空的资产库…": "Créer une nouvelle bibliothèque vide…",

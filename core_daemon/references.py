@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from .i18n import tr
-from .image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
+from .image_limits import MAX_TEXTURE_SIDE
 from .store import Problem
 
 
@@ -33,8 +33,23 @@ def archive_once(path: Path, data: bytes) -> None:
         staging.unlink(missing_ok=True)
 
 
-# A generated picture keeps the size the provider drew it at (Flow and agents decide their own upper limit).
-GENERATED = {"max_side": MAX_SIDE}
+def open_picture(source, formats: list[str]) -> Image.Image:
+    """A picture from outside, not decoded yet. Its header may promise more pixels than would fit into memory: Pillow opens
+    none above the number that image_limits sets."""
+    try:
+        return Image.open(source, formats=formats)
+    except Image.DecompressionBombError as exc:
+        raise too_many_pixels() from exc
+
+
+def too_many_pixels() -> Problem:
+    return Problem(413, tr("这张图片的像素太多，最多能打开 {side}×{side}（{n} 百万像素）的图片，请先缩小", side=MAX_TEXTURE_SIDE,
+                           n=MAX_TEXTURE_SIDE ** 2 // 1_000_000), code="PICTURE_TOO_LARGE")
+
+
+# A generated picture keeps the size the provider drew it at (Flow and agents decide their own upper limit), as far as a
+# texture can hold it.
+GENERATED = {"max_side": MAX_TEXTURE_SIDE}
 
 
 def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
@@ -51,13 +66,11 @@ def cleaned(path: Path, *, max_side: int = 2048) -> bytes:
 
 def _opened(path: Path) -> Image.Image:
     try:
-        if not path.is_file() or not 0 < path.stat().st_size <= MAX_FILE_BYTES:
-            raise ValueError
-        with Image.open(path, formats=["PNG", "JPEG", "WEBP", "BMP"]) as img:
-            if img.width * img.height > MAX_PIXELS or getattr(img, "is_animated", False):
+        with open_picture(path, ["PNG", "JPEG", "WEBP", "BMP"]) as img:
+            if getattr(img, "is_animated", False):
                 raise ValueError
             return ImageOps.exif_transpose(img).convert("RGBA")
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+    except (OSError, ValueError) as exc:
         raise Problem(422, tr("请使用有效的 PNG、JPEG、WebP 或 BMP 参考图"), code="MEDIA_REFERENCE") from exc
 
 
@@ -81,8 +94,8 @@ def _archive(store, image: Image.Image, max_side: int) -> Path:
 def _uploaded(store, attachments) -> list[Path]:
     if not attachments:
         return []
-    if not isinstance(attachments, list) or len(attachments) > 8:
-        raise Problem(422, tr("最多添加 8 个参考文件"), code="MEDIA_REFERENCE")
+    if not isinstance(attachments, list):
+        raise Problem(422, tr("找不到上传的参考图"), code="MEDIA_REFERENCE")
     roots = [(folder / "agent_attachments").resolve() for folder in (store.root, store.exports)]
     result = []
     for item in attachments:
@@ -101,7 +114,8 @@ def workshop_images(store, attachments) -> list[str]:
 
 
 VIDEO_FRAMES = 16
-VIDEO_SECONDS = 60
+# Of several videos every one is shown with fewer moments, down to these: all pictures share one sheet (designing.sheet).
+VIDEO_FRAMES_LEAST = 4
 
 
 def _telling_moments(changes: list[float], count: int) -> list[int]:
@@ -124,10 +138,23 @@ def _telling_moments(changes: list[float], count: int) -> list[int]:
     return sorted(chosen)
 
 
+def is_video(path: Path) -> bool:
+    import cv2
+
+    video = cv2.VideoCapture(str(path))
+    try:
+        return video.isOpened() and int(video.get(cv2.CAP_PROP_FRAME_COUNT)) >= 2 and video.get(cv2.CAP_PROP_FPS) > 0
+    finally:
+        video.release()
+
+
 def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Image.Image]] | None:
     """The telling moments of a video with their time in seconds, or None when the file is not a video."""
     import cv2
     import numpy as np
+
+    if not is_video(path):
+        return None
 
     def read():
         # Reading on is exact, seeking lands on key frames in many formats.
@@ -142,14 +169,8 @@ def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Ima
             video.release()
 
     video = cv2.VideoCapture(str(path))
-    try:
-        total, rate = int(video.get(cv2.CAP_PROP_FRAME_COUNT)), video.get(cv2.CAP_PROP_FPS)
-        if not video.isOpened() or total < 2 or not rate > 0:
-            return None
-    finally:
-        video.release()
-    if total / rate > VIDEO_SECONDS:
-        raise Problem(422, tr("参考视频最长 {n} 秒，请先剪出要参考的那一段", n=VIDEO_SECONDS), code="MEDIA_REFERENCE")
+    rate = video.get(cv2.CAP_PROP_FPS)
+    video.release()
     changes, before = [], None
     for frame in read():
         small = cv2.resize(frame, (64, 64), interpolation=cv2.INTER_AREA).astype(np.int16)
@@ -164,18 +185,21 @@ def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Ima
 
 def workshop_pictures(store, attachments) -> list[dict]:
     """Uploaded pictures and videos as pictures with the second they show, None for a still."""
+    paths = _uploaded(store, attachments)
+    films = {path for path in paths if is_video(path)}
+    count = max(VIDEO_FRAMES_LEAST, VIDEO_FRAMES // max(1, len(films)))
     result = []
-    for path in _uploaded(store, attachments):
-        moments = video_frames(path)
+    for path in paths:
+        moments = video_frames(path, count) if path in films else None
         if moments is None:
             try:
                 result.append({"path": str(clean_image(store, path)), "seconds": None})
             except Problem as exc:
+                if exc.code == "PICTURE_TOO_LARGE":
+                    raise
                 raise Problem(422, tr("「{name}」不是能读取的图片或视频", name=path.name.split("_", 1)[-1]), code="MEDIA_REFERENCE") from exc
             continue
         with ThreadPoolExecutor(8) as pool:
             files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
         result += [{"path": str(file), "seconds": seconds} for file, (seconds, _) in zip(files, moments)]
-    if len(result) > 24:
-        raise Problem(422, tr("参考画面最多 24 张，一段视频会取 {n} 张", n=VIDEO_FRAMES), code="MEDIA_REFERENCE")
     return result

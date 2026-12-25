@@ -342,11 +342,11 @@ def test_only_a_png_layer_of_a_sane_size_can_be_saved_and_only_a_saved_one_impor
     flat((100, 50, 25), 16).save(buffer, format="JPEG")
     jpeg = buffer.getvalue()
     huge = bytearray(good)
-    struct.pack_into(">II", huge, 16, 9000, 9000)
+    struct.pack_into(">II", huge, 16, 20000, 20000)
     for name, url in {
         "empty": "", "no data URL": "not-a-data-url", "web address": "https://example.com/layer.png",
         "bare base64": base64.b64encode(good).decode("ascii"), "jpeg": data_url(jpeg, "image/jpeg"),
-        "jpeg called png": data_url(jpeg), "too wide": data_url(png(Image.new("RGBA", (8193, 2)))),
+        "jpeg called png": data_url(jpeg), "too wide": data_url(png(Image.new("RGBA", (16385, 2)))),
         "header claims a huge size": data_url(bytes(huge)),
     }.items():
         with pytest.raises(Problem) as err:

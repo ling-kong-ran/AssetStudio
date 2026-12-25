@@ -103,7 +103,7 @@ def test_the_sound_library_opens_around_a_record_it_cannot_read(tmp_path):
         wav.setnchannels(1), wav.setsampwidth(2), wav.setframerate(44100)
         wav.writeframes(b"\x00\x10\x00\xf0" * 4410)
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
-        ids = {name: client.post("/production/sfx/import", json={"name": name, "category": "sfx", "audioBase64": base64.b64encode(buf.getvalue()).decode()}).json()["audio"]["id"]
+        ids = {name: client.post("/production/sfx/import", params={"name": name, "category": "sfx"}, content=buf.getvalue()).json()["audio"]["id"]
                for name in ("door", "bell", "rain")}
         with store.write() as db:
             db.execute("UPDATE sfx_audio SET tags_json='7' WHERE id=?", (ids["bell"],))
@@ -312,9 +312,6 @@ def test_the_start_of_the_app_refuses_values_it_cannot_read(tmp_path, monkeypatc
     monkeypatch.setenv("ASSET_STUDIO_SECRET_CHANNEL", "stdio")
     with pytest.raises(RuntimeError):
         cloud_client.load_shell_secrets(stream=io.StringIO("{not json\n"))
-    monkeypatch.setenv("ASSET_STUDIO_MAX_QUEUE", "not-a-number")
-    with pytest.raises(ValueError):
-        production.ProductionJobManager(Store(tmp_path))
 
 
 @pytest.mark.parametrize("name", SETTINGS)

@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "Der gewählte Pfad ist eine Datei. Bitte wählen Sie einen Ordner.",
   "找不到资产库": "Asset-Bibliothek nicht gefunden",
   "数据库完整性校验失败：{file}": "SQLite-Integritätsprüfung fehlgeschlagen: {file}",
-  "文件超过 128 MiB": "Die Datei ist größer als 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "Der neue Speicherort darf weder innerhalb der aktuellen Bibliothek liegen noch diese enthalten.",
   "新位置与当前资产库相同，请选择其他文件夹。": "Der neue Speicherort entspricht der aktuellen Bibliothek. Wählen Sie einen anderen Ordner.",
   "新建空的资产库…": "Neue leere Bibliothek erstellen…",

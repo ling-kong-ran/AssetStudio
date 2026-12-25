@@ -14,8 +14,6 @@ from .scene_design import schema
 from .store import Problem, Store
 
 
-MAX_SCENE_JSON_BYTES = 16 * 1024 * 1024
-
 # The field names of a scene and of every request that carries parts of one (frame edit, compose). The format
 # itself is scene_design/schema.py. Each value has one name; a name not listed here is refused, never ignored.
 SCENE_FIELDS = frozenset(schema.FORMAT)
@@ -366,7 +364,6 @@ def list_scenes(store: Store, *, project: str | None = None) -> list[dict]:
             SELECT id, name, description, actor_count, vfx_count, audio_count, created_at, updated_at, revision
             FROM unified_scenes
             ORDER BY updated_at DESC
-            LIMIT 200
             """
         ).fetchall()
     return projects.filter_items(store, "scene", [_summary_row(r) for r in rows], project=project)
@@ -460,7 +457,7 @@ def save_scene(
 ) -> dict:
     """Writes a scene under its own id, or under a new one without `scene_id`. Without a description the one it has stays.
     `revision` is the one the caller has changed: when somebody else saved in the meantime, nothing is written."""
-    clean_name = (name or "").strip()[:80]
+    clean_name = (name or "").strip()
     if not clean_name:
         raise Problem(422, tr("请填写场景名称"))
     if not isinstance(scene, dict):
@@ -475,8 +472,6 @@ def save_scene(
         scene = put_back_withheld(scene, json.loads(before["scene_json"]))
     refuse_withheld(scene["items"])
     encoded = stored_scene_json(scene)
-    if len(encoded.encode("utf-8")) > MAX_SCENE_JSON_BYTES:
-        raise Problem(413, tr("场景数据超过 16 MiB 上限"))
     now = time.time()
     with store.write() as db:
         existing = db.execute("SELECT description, created_at, revision FROM unified_scenes WHERE id = ?", (ident,)).fetchone()
@@ -490,7 +485,7 @@ def save_scene(
             (id, name, description, actor_count, vfx_count, audio_count, scene_json, created_at, updated_at, revision)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (ident, clean_name, description.strip()[:300], len(scene["actors"]), len(scene["items"]), len(scene["audioClips"]),
+            (ident, clean_name, description.strip(), len(scene["actors"]), len(scene["items"]), len(scene["audioClips"]),
              encoded, existing["created_at"] if existing else now, now, existing["revision"] + 1 if existing else 1),
         )
     if existing is None:

@@ -20,16 +20,8 @@ class SurfaceSeams:
 
     def __init__(self):
         self.edges = []
-        self.checked = 0
-        self.limited = False
 
     def add(self, points, faces, normals, sample, material=None):
-        # Bound the secondary diagnostic on large triangle soups.
-        self.checked += len(faces)
-        if self.checked > 100_000:
-            self.limited = True
-            self.edges.clear()
-            return
         edge = faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
         key = np.sort(edge, axis=1).astype(np.int64) @ [len(points), 1]
         _, ix, count = np.unique(key, return_index=True, return_counts=True)
@@ -48,8 +40,6 @@ class SurfaceSeams:
         self.edges.append((endpoints, direction, smooth, rgb, slots))
 
     def summary(self):
-        if self.limited:
-            return {"status": "triangle_limit"}
         if not self.edges:
             return {"status": "no_split_edges", "smoothEdges": 0}
         points, faces, normals, colors, slots = map(np.concatenate, zip(*self.edges))

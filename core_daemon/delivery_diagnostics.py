@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import base64
 import math
-from collections import deque
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -122,6 +121,33 @@ def _extract_base_image_size(doc, prim, size_cache: dict[int, tuple[int, int]] |
     return sz
 
 
+def _parities(count, left, right, same):
+    """The shell each triangle belongs to, and whether it winds like the first triangle of that shell (0) or not (1)."""
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import breadth_first_order, connected_components
+
+    ones = np.ones(len(left), dtype=np.uint8)
+    _, shell = connected_components(csr_matrix((ones, (left, right)), shape=(count, count)), directed=False)
+    # One search tree over all shells: an extra node leads to the first triangle of each.
+    root, first = count, np.unique(shell, return_index=True)[1]
+    rows = np.concatenate([left, np.full(len(first), root)])
+    graph = csr_matrix((np.ones(len(rows), dtype=np.uint8), (rows, np.concatenate([right, first]))), shape=(count + 1,) * 2)
+    parent = breadth_first_order(graph, root, directed=False)[1][:count].astype(np.int64)
+    # Winding against the parent, looked up by the pair of triangles.
+    key = np.minimum(left, right) * count + np.maximum(left, right)
+    order = np.argsort(key, kind="stable")
+    parity = np.zeros(count + 1, dtype=bool)
+    child = np.flatnonzero(parent != root)
+    wanted = np.minimum(child, parent[child]) * count + np.maximum(child, parent[child])
+    parity[child] = ~same[order[np.searchsorted(key[order], wanted)]]
+    # Each round doubles the distance over which the windings are summed.
+    parent = np.append(parent, root)
+    while (parent != root).any():
+        parity ^= parity[parent]
+        parent = parent[parent]
+    return shell, parity[:count].astype(np.int8)
+
+
 def _check_face_orientation(points: np.ndarray, faces: np.ndarray, normals: np.ndarray | None) -> tuple[np.ndarray, bool]:
     """Return (is_inward_per_face[F], is_closed_part) for one mesh primitive/node.
 
@@ -159,84 +185,96 @@ def _check_face_orientation(points: np.ndarray, faces: np.ndarray, normals: np.n
     key_s = key[order]
     _, starts, counts = np.unique(key_s, return_index=True, return_counts=True)
 
-    # Adjacency list: tri -> list of (neighbor_tri, same_orientation_bool)
-    adj: list[list[tuple[int, bool]]] = [[] for _ in range(n_faces)]
-    face_has_open_edge = np.zeros(n_faces, dtype=bool)
+    # Edges between two different triangles, and whether both sides wind the same way.
+    # Consistent winding runs along a shared edge in opposite directions.
+    pairs = starts[counts == 2]
+    ia, ib = order[pairs], order[pairs + 1]
+    other = tri_id[ia] != tri_id[ib]
+    ia, ib = ia[other], ib[other]
+    open_edge = np.zeros(n_faces, dtype=bool)
+    open_edge[tri_id[order[np.repeat(counts != 2, counts)]]] = True
 
-    man_mask = counts == 2
-    open_mask = counts != 2
-    if open_mask.any():
-        for s_idx, cnt in zip(starts[open_mask], counts[open_mask]):
-            for k in range(cnt):
-                face_has_open_edge[tri_id[order[s_idx + k]]] = True
+    shell, parity = _parities(n_faces, tri_id[ia], tri_id[ib], direction[ia] != direction[ib])
 
-    if man_mask.any():
-        ia = order[starts[man_mask]]
-        ib = order[starts[man_mask] + 1]
-        ta = tri_id[ia]
-        tb = tri_id[ib]
-        # Consistent winding shares an edge in OPPOSITE directions (dir_a != dir_b)
-        consistent = direction[ia] != direction[ib]
-        for a, b, ok in zip(ta.tolist(), tb.tolist(), consistent.tolist()):
-            if a != b:
-                adj[a].append((b, ok))
-                adj[b].append((a, ok))
-
-    # Precompute signed volume contribution of each triangle (relative to mesh centroid for stability)
-    ctr = points.mean(axis=0)
-    p = points - ctr
+    # Signed volume of each triangle relative to the mesh centroid for stability
+    p = points - points.mean(axis=0)
     p0, p1, p2 = p[faces[:, 0]], p[faces[:, 1]], p[faces[:, 2]]
+    cross = np.cross(p1 - p0, p2 - p0)
     tri_vol6 = np.einsum("ij,ij->i", p0, np.cross(p1, p2))
-    tri_area = 0.5 * np.linalg.norm(np.cross(p1 - p0, p2 - p0), axis=1)
+    tri_area = 0.5 * np.linalg.norm(cross, axis=1)
 
-    inward = np.zeros(n_faces, dtype=bool)
-    any_closed = False
-    visited = np.zeros(n_faces, dtype=bool)
-    parity = np.zeros(n_faces, dtype=np.int8)
-
-    for start in range(n_faces):
-        if visited[start]:
-            continue
-        comp = [start]
-        visited[start] = True
-        parity[start] = 0
-        q = deque([start])
-        while q:
-            u = q.popleft()
-            pu = parity[u]
-            for nb, ok in adj[u]:
-                if not visited[nb]:
-                    visited[nb] = True
-                    parity[nb] = pu if ok else (1 - pu)
-                    q.append(nb)
-                    comp.append(nb)
-        comp_arr = np.asarray(comp, dtype=np.int64)
-        is_closed = len(comp_arr) >= 4 and not bool(face_has_open_edge[comp_arr].any())
-        if is_closed:
-            any_closed = True
-            par = parity[comp_arr]
-            # Signed volume of parity-0 orientation (flipping parity-1 faces to match parity-0)
-            v_par0 = float(np.where(par == 0, tri_vol6[comp_arr], -tri_vol6[comp_arr]).sum())
-            # Outward parity is 0 if v_par0 >= 0 else 1
-            if abs(v_par0) > 1e-12:
-                outward_par = 0 if v_par0 > 0.0 else 1
-                inward[comp_arr] = par != outward_par
-            else:
-                # Degenerate zero-volume closed shell: fall back to majority parity
-                a0 = float(tri_area[comp_arr[par == 0]].sum())
-                a1 = float(tri_area[comp_arr[par == 1]].sum())
-                outward_par = 0 if a0 >= a1 else 1
-                inward[comp_arr] = par != outward_par
-        elif normals is not None:
-            # Open shell: flag triangles whose winding strongly opposes exported vertex normals
-            fn = np.cross(p1[comp_arr] - p0[comp_arr], p2[comp_arr] - p0[comp_arr])
-            fn_len = np.linalg.norm(fn, axis=1, keepdims=True)
-            fn = fn / np.maximum(fn_len, 1e-12)
-            vn = normals[faces[comp_arr]].mean(axis=1)
-            vn = vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
-            inward[comp_arr] = np.einsum("ij,ij->i", fn, vn) < -0.2
+    closed = (np.bincount(shell) >= 4) & (np.bincount(shell, open_edge) == 0)
+    # Flip the parity-1 triangles to match parity 0. A closed shell without volume follows the larger area.
+    sign = np.where(parity == 0, 1.0, -1.0)
+    volume = np.bincount(shell, sign * tri_vol6)
+    outward = np.where(np.abs(volume) > 1e-12, volume <= 0, np.bincount(shell, sign * tri_area) < 0)
+    inward = closed[shell] & (parity != outward[shell])
+    if normals is not None and not closed.all():
+        # Open shell: flag triangles whose winding strongly opposes exported vertex normals
+        fn = cross / np.maximum(2 * tri_area[:, None], 1e-12)
+        vn = normals[faces].mean(axis=1)
+        vn = vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+        inward |= ~closed[shell] & (np.einsum("ij,ij->i", fn, vn) < -0.2)
+    any_closed = bool(closed.any())
 
     return inward, any_closed
+
+
+def _near_angled(centres: np.ndarray, normals: np.ndarray, asked: np.ndarray, radius: float, cosine: float) -> np.ndarray:
+    """Of the `asked` triangles, those with another one nearer than `radius` whose normal has a dot product below `cosine`.
+
+    Whole blocks of neighbouring triangles are compared first, by their boxes and by the widest angle between their
+    normals. Only blocks that this does not decide are compared triangle by triangle, the nearest ones first.
+    """
+    from scipy.spatial import cKDTree
+
+    found = np.zeros(len(centres), dtype=bool)
+    if not asked.any():
+        return found
+    # The number of block pairs and the work for one pair both stay in proportion to the triangles.
+    size = max(32, int(math.sqrt(len(centres)) / 8))
+    tree = cKDTree(centres, leafsize=size)
+    nodes, starts = [tree.tree], []
+    while nodes:
+        node = nodes.pop()
+        if node.split_dim == -1:
+            starts.extend(range(node.start_idx, node.end_idx, size))
+        else:
+            nodes += (node.lesser, node.greater)
+    starts = np.sort(starts)
+    # A block with fewer triangles has its last one several times.
+    ends = np.append(starts[1:], len(centres))
+    blocks = tree.indices[np.minimum(starts[:, None] + np.arange(size), ends[:, None] - 1)]
+    low, high = centres[blocks].min(axis=1), centres[blocks].max(axis=1)
+    axis = normals[blocks].mean(axis=1)
+    axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-12)
+    spread = np.arccos(np.clip(np.einsum("bti,bi->bt", normals[blocks], axis).min(axis=1), -1.0, 1.0))
+    limit = math.acos(cosine) - 1e-6
+
+    active, pairs = np.flatnonzero(asked[blocks].any(axis=1)), max(1, 2_000_000 // (size * size))
+    for start in range(0, len(active), 256):
+        rows, todo = active[start:start + 256], {}
+        gap = np.maximum(0.0, np.maximum(low[None] - high[rows, None], low[rows, None] - high[None]))
+        away = np.einsum("abi,abi->ab", gap, gap)
+        angle = np.arccos(np.clip(axis[rows] @ axis.T, -1.0, 1.0)) + spread[rows, None] + spread[None]
+        for row, distance, possible in zip(rows, away, (away < radius * radius) & (angle > limit)):
+            near = np.flatnonzero(possible)
+            if len(near):
+                todo[int(row)] = near[np.argsort(distance[near], kind="stable")]
+        turn = 0
+        while todo:
+            rows = np.fromiter(todo, dtype=np.int64, count=len(todo))
+            others = np.array([todo[row][turn] for row in rows])
+            for at in range(0, len(rows), pairs):
+                one, two = blocks[rows[at:at + pairs]], blocks[others[at:at + pairs]]
+                delta = centres[one][:, :, None] - centres[two][:, None]
+                inside = np.einsum("abci,abci->abc", delta, delta) < radius * radius
+                angled = np.einsum("abi,aci->abc", normals[one], normals[two]) < cosine
+                found[one[(inside & angled).any(axis=2)]] = True
+            turn += 1
+            left = (asked[blocks[rows]] & ~found[blocks[rows]]).any(axis=1)
+            todo = {int(row): todo[int(row)] for row in rows[left] if len(todo[int(row)]) > turn}
+    return found & asked
 
 
 def _triangle_uv_metrics(
@@ -755,7 +793,7 @@ def run_color_audits(
                 flat_f = (d01 > cos2) & (d12 > cos2) & (d20 > cos2)
             else:
                 flat_f = np.ones(len(uv_t), dtype=bool)
-            if flat_f.any() and len(faces) <= 20000:
+            if flat_f.any():
                 # Exclude flat triangles whose centroid is within 3.5 * bevel_radius of a non-coplanar face in the same mesh
                 v_faces = faces[valid_f]
                 tri_pts = pts[v_faces]
@@ -764,22 +802,7 @@ def run_color_audits(
                 fn = fn / np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
                 mesh_span = float(np.ptp(pts, axis=0).max())
                 bevel_r = float(np.clip(0.004 * max(mesh_span, scene_longest), 0.0012, 0.012))
-                guard_r = 3.5 * bevel_r
-                guard_r2 = guard_r * guard_r
-                flat_idx = np.nonzero(flat_f)[0]
-                # Broad phase in centroid space. Keep the exact strict distance
-                # and normal tests, including pairs exactly on the radius.
-                from scipy.spatial import cKDTree
-                tree=cKDTree(ctrs)
-                for start in range(0,len(flat_idx),256):
-                    sub=flat_idx[start:start+256]
-                    neighbours=tree.query_ball_point(ctrs[sub],guard_r,return_sorted=False)
-                    a=np.repeat(sub,[len(row) for row in neighbours])
-                    b=np.concatenate(neighbours).astype(np.intp,copy=False)
-                    delta=ctrs[a]-ctrs[b]
-                    inside=np.einsum("ij,ij->i",delta,delta)<guard_r2
-                    angled=np.einsum("ij,ij->i",fn[a],fn[b])<.96
-                    flat_f[a[inside&angled]]=False
+                flat_f &= ~_near_angled(ctrs, fn, flat_f, 3.5 * bevel_r, 0.96)
             all_flat_mask.append(flat_f)
             if normal_binding is not None and not same_layout:
                 atlas_normals.setdefault(n_idx_p, []).append((normal_uv[faces[valid_f]], flat_f))

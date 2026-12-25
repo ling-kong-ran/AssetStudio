@@ -393,7 +393,7 @@ def _resolve_spec(provider_id: str, entry: dict[str, Any] | None = None) -> dict
         return {
             "id": provider_id,
             "name": name,
-            "shortName": str(entry.get("shortName") or name)[:24],
+            "shortName": str(entry.get("shortName") or name),
             "capability": cap,
             "protocol": proto,
             "requiresKey": proto != "ollama",
@@ -452,7 +452,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
             {
                 "id": pid,
                 "name": str(entry.get("name") or spec["name"]),
-                "shortName": str(entry.get("shortName") or entry.get("name") or spec["shortName"])[:24],
+                "shortName": str(entry.get("shortName") or entry.get("name") or spec["shortName"]),
                 "capability": cap,
                 "protocol": protocol,
                 "requiresKey": requires_key,
@@ -465,7 +465,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "model": model,
                 "defaultModel": spec["defaultModel"],
                 "imageSize": str(entry.get("imageSize") or ""),
-                "cachedModels": cached_models[:200],
+                "cachedModels": cached_models,
                 "placeholder": spec["placeholder"],
                 "hint": spec["hint"],
                 "builtin": bool(spec.get("builtin", False)),
@@ -541,8 +541,8 @@ def configure_ai_provider(
         proto_val = protocol or ("openai_image" if cap_val == "image" else "openai")
         existing_entry = {
             "custom": True,
-            "name": (name or tr("自定义接口渠道")).strip()[:48],
-            "shortName": (name or tr("自定义渠道")).strip()[:24],
+            "name": (name or tr("自定义接口渠道")).strip(),
+            "shortName": (name or tr("自定义渠道")).strip(),
             "capability": cap_val,
             "protocol": proto_val,
             "baseUrl": (base_url or "https://api.openai.com/v1").strip().rstrip("/"),
@@ -553,8 +553,7 @@ def configure_ai_provider(
 
     entry = dict(existing_entry)
     if name is not None and name.strip():
-        entry["name"] = name.strip()[:48]
-        entry["shortName"] = name.strip()[:24]
+        entry["name"] = entry["shortName"] = name.strip()
     if capability:
         entry["capability"] = capability
     if protocol:
@@ -600,7 +599,7 @@ def configure_ai_provider(
         entry["imageSize"] = image_size
 
     if cached_models is not None:
-        entry["cachedModels"] = [m.strip() for m in cached_models if isinstance(m, str) and m.strip()][:200]
+        entry["cachedModels"] = [m.strip() for m in cached_models if isinstance(m, str) and m.strip()]
 
     if enabled is not None:
         entry["enabled"] = bool(enabled)
@@ -710,8 +709,7 @@ def _extract_models_from_payload(protocol: str, payload: Any) -> list[str]:
                     if not methods or "generateContent" in methods:
                         models.append(mname)
     # Deduplicate preserving clean alphabetical order
-    unique = sorted({m for m in models if m})
-    return unique[:300]
+    return sorted({m for m in models if m})
 
 
 def fetch_provider_models(
@@ -803,7 +801,7 @@ def fetch_provider_models(
             "models": [],
             "count": 0,
             "latencyMs": latency_ms,
-            "message": tr("拉取失败（HTTP {status}）：{detail}", status=status, detail=said[:160]),
+            "message": tr("拉取失败（HTTP {status}）：{detail}", status=status, detail=said),
         }
 
     extract_proto = "openai" if proto == "openai_image" else ("gemini" if proto == "gemini_image" else proto)

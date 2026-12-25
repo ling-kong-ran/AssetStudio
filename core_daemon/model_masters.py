@@ -116,7 +116,7 @@ def _exchange(path, grant, ident):
             or version != 2
             or total != size
             or kind != b"JSON"
-            or n > min(size - 20, 128 * 1024**2)
+            or n > size - 20
         ):
             raise master_source._failure()
         stamped = bytearray(grant.stamp_glb_bytes(header + f.read(n), asset_id=ident))

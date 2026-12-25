@@ -20,7 +20,7 @@ import "./inspector.css";
 import type { ActorRole, SceneActor, SceneAudioClip, SceneItem } from "./types";
 import type { ActorMeta } from "./sceneActors";
 import type { ActorPatch, AudioPatch, ItemPatch, WorkspaceCommand } from "./commandBus";
-import { LAST_FRAME as FRAME_MAX, MAX_INTENSITY as INTENSITY_MAX } from "./sceneLimits";
+import { MAX_INTENSITY as INTENSITY_MAX } from "./sceneLimits";
 import { formatFixed, t, tcName, useT } from "./i18n";
 import { localizeVfxCategory } from "./i18nTerms";
 
@@ -37,6 +37,8 @@ export interface InspectorProps {
   onSelectLayer: (layerId: string | null) => void;
   onSoloLayer: (layerId: string) => void;
   currentFrame?: number;
+  /** Last frame of the time line. */
+  lastFrame: number;
   onSeekFrame: (frame: number) => void;
   onUpdate: (id: string, patch: ItemPatch) => void;
   onUpdateActor?: (id: string, patch: ActorPatch) => void;
@@ -89,7 +91,7 @@ function normalizeHexColor(color: string): string {
 }
 
 function NumericField({id, value, min, max, step, className, integer = false, commit}: {
-  id: string; value: number; min: number; max: number; step: number;
+  id: string; value: number; min: number; max?: number; step: number;
   className: string; integer?: boolean; commit: (value: number) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -100,7 +102,7 @@ function NumericField({id, value, min, max, step, className, integer = false, co
     defaultValue={value}
     onBlur={e => {
       const raw = e.currentTarget.valueAsNumber;
-      const next = Number.isFinite(raw) ? clamp(integer ? Math.round(raw) : raw, min, max) : value;
+      const next = Number.isFinite(raw) ? clamp(integer ? Math.round(raw) : raw, min, max ?? Infinity) : value;
       e.currentTarget.value = String(next);
       if (next !== value) commit(next);
     }}
@@ -121,6 +123,7 @@ export default function Inspector({
   onSelectLayer,
   onSoloLayer,
   currentFrame = 0,
+  lastFrame,
   onSeekFrame,
   onUpdate,
   onUpdateActor,
@@ -315,7 +318,6 @@ export default function Inspector({
                   value={selectedActor.startFrame}
                   step={1}
                   min={0}
-                  max={FRAME_MAX}
                   commit={(startFrame) =>
                     onUpdateActor?.(selectedActor.id, { startFrame })
                   }
@@ -406,7 +408,6 @@ export default function Inspector({
                 className="ins-num-input"
                 value={selectedAudio.startFrame}
                 min={0}
-                max={FRAME_MAX}
                 step={1}
                 commit={(startFrame) =>
                   onUpdateAudio?.(selectedAudio.id, { startFrame })
@@ -481,16 +482,12 @@ export default function Inspector({
 
   const normalizedColor = normalizeHexColor(item.color ?? item.vfx?.design.color ?? "");
   const clampedIntensity = clamp(item.intensity, INTENSITY_MIN, INTENSITY_MAX);
-  const clampedStartFrame = clamp(
-    Math.round(item.startFrame),
-    FRAME_MIN,
-    FRAME_MAX,
-  );
+  const clampedStartFrame = Math.max(FRAME_MIN, Math.round(item.startFrame));
   const intensityPct =
     ((clampedIntensity - INTENSITY_MIN) / (INTENSITY_MAX - INTENSITY_MIN)) *
     100;
   const framePct =
-    ((clampedStartFrame - FRAME_MIN) / (FRAME_MAX - FRAME_MIN)) * 100;
+    ((clampedStartFrame - FRAME_MIN) / (lastFrame - FRAME_MIN)) * 100;
 
   const beginPreview = () => {
     if (!draggingRef.current && onBeginEdit) {
@@ -528,7 +525,7 @@ export default function Inspector({
       return;
     }
     applyContinuous({
-      startFrame: clamp(Math.round(parsed), FRAME_MIN, FRAME_MAX),
+      startFrame: clamp(Math.round(parsed), FRAME_MIN, lastFrame),
     });
   };
 
@@ -904,7 +901,6 @@ export default function Inspector({
                   integer
                   className="ins-num-input ins-num-input--with-unit"
                   min={FRAME_MIN}
-                  max={FRAME_MAX}
                   step={1}
                   value={clampedStartFrame}
                   commit={startFrame => onUpdate(item.id, {startFrame})}
@@ -919,7 +915,7 @@ export default function Inspector({
               className="ins-range"
               type="range"
               min={FRAME_MIN}
-              max={FRAME_MAX}
+              max={lastFrame}
               step={1}
               value={clampedStartFrame}
               aria-label={t("时间轴位置")}
@@ -936,12 +932,12 @@ export default function Inspector({
           <EffectEditor
             key={item.id}
             item={{ ...item, vfx }}
-            frame={clamp(currentFrame - item.startFrame, 0, FRAME_MAX)}
+            frame={clamp(currentFrame - item.startFrame, 0, lastFrame)}
             activeLayerId={activeLayerId}
             soloLayerId={soloLayerId}
             onSelectLayer={onSelectLayer}
             onSoloLayer={onSoloLayer}
-            onSeek={(at) => onSeekFrame(clamp(item.startFrame + at, FRAME_MIN, FRAME_MAX))}
+            onSeek={(at) => onSeekFrame(clamp(item.startFrame + at, FRAME_MIN, lastFrame))}
             onUpdate={(next) => onUpdate(item.id, { vfx: next })}
           />
         )}

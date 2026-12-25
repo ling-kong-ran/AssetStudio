@@ -5,6 +5,7 @@ import io
 import json
 import os
 import plistlib
+import shutil
 import stat
 import sys
 import tarfile
@@ -454,8 +455,8 @@ def _extract(archive: Path, cancel: threading.Event | None = None) -> Path:
     ("a.zip", "link", "../../etc/passwd", LINK), ("a.tar.xz", "link", "../../outside", LINK), ("a.tar.xz", "pipe", b"", PIPE),
     ("a.zip", "big", b"x" * 5000, FILE), ("a.tar.xz", "big", b"x" * 5000, FILE),
 ])
-def test_an_archive_that_reaches_outside_or_grows_too_large_is_refused(tmp_path, monkeypatch, archive, name, content, kind):
-    monkeypatch.setattr(eu, "MAX_EXTRACT_BYTES", 1000)
+def test_an_archive_that_reaches_outside_or_does_not_fit_on_the_disk_is_refused(tmp_path, monkeypatch, archive, name, content, kind):
+    monkeypatch.setattr(shutil, "disk_usage", lambda _folder: SimpleNamespace(free=1000))
     with pytest.raises(Problem):
         _extract(_archive(tmp_path / archive, [(name, content, kind, 0o644)]))
     assert not (tmp_path / "escape.txt").exists()

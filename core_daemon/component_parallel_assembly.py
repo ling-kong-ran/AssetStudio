@@ -93,7 +93,6 @@ def check_assembly_interfaces(
     assembly_glb: Path,
     manifest: dict[str, Any],
     owner_map: dict[str, str],
-    *, authoring=False,
 ) -> dict[str, Any]:
     """Check every contract interface on the assembled GLB: fit, gaps, intersections, and joint limits."""
     target_len = float(manifest.get("targetLengthM") or 2.0)
@@ -104,13 +103,10 @@ def check_assembly_interfaces(
 
     # 2. Exact mesh clearance (gaps + solid penetration / surface crossings)
     owners: list[str] = []
-    scene = (load_scene(assembly_glb, owners=owners, authoring=True, geometry_only=True)
-             if authoring else load_scene(assembly_glb, owners=owners))[0]
+    scene = load_scene(assembly_glb, owners=owners, geometry_only=True)[0]
     physical=bool(manifest.get("physicalMounts"))
-    triangles = sum(len(p.indices) for p,_ in scene) if authoring else 0
-    seconds = min(42.,max(16.,triangles/33_000.))
     observed = {}
-    clearance = (mesh_clearance.measure(scene,owners,seconds=seconds,high_poly=True,observed=observed) if physical
+    clearance = (mesh_clearance.measure(scene,owners,seconds=16.0,observed=observed) if physical
                  else mesh_clearance.measure(scene, owners, seconds=6.0))
     pair_lookup: dict[tuple[str, str], dict[str, Any]] = {}
     for pair in clearance.get("pairs") or []:
@@ -185,8 +181,8 @@ def check_assembly_interfaces(
                     if margins:
                         joint_report["motionMargins"] = margins
                 else:
-                    joint_report = joints.check(assembly_glb, declared)
-        except (ImportError, OSError):  # an incomplete installation or an unreadable file says nothing about the joints
+                    joint_report = joints.check(assembly_glb, declared, geometry=(scene, owners))
+        except (ImportError, OSError, MemoryError):  # an incomplete installation, an unreadable file or too little memory says nothing about the joints
             raise
         except Exception as exc:
             if isinstance(exc, Problem) and exc.status != 422:  # nor does a check that broke: going on repeats it

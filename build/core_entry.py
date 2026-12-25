@@ -55,8 +55,13 @@ def check_studio_runtime():
     hit = np.zeros((4800, 1))
     hit[10:400, 0] = np.exp(-np.arange(390) / 60.0) * np.sin(np.arange(390) * 0.3)
     # OGG export must not depend on a system ffmpeg: the packaged libsndfile has to load and round-trip.
-    if sound_files.soundfile_module() is None or len(sound_files.read_ogg(sound_files.encode_ogg(hit, 48000))[0]) != len(hit):
+    if sound_files.soundfile_module() is None:
         raise RuntimeError("Bundled OGG encoder failed")
+    with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
+        ogg = Path(tmp) / "hit.ogg"
+        ogg.write_bytes(sound_files.encode_ogg(sound_files.write_wav(Path(tmp) / "hit.wav", [hit], 1, 48000)))
+        if sound_files.opened(ogg, Path(tmp) / "back.wav").frames != len(hit):
+            raise RuntimeError("Bundled OGG encoder failed")
     # Model and motion presets come from the cloud; the decryption path has to work.
     if preset_crypto.decrypt_payload(preset_crypto.encrypt_payload(b"probe", bytes(32), "probe"), bytes(32), "probe") != b"probe":
         raise RuntimeError("Preset decryption failed")

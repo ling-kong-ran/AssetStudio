@@ -568,14 +568,12 @@ def _write_weights(doc: edits._GlbDoc, rig: _Rig, jids: np.ndarray, weights: np.
     buffers = gltf.get("buffers") or []
     if not doc.has_bin or not buffers or "uri" in buffers[0]:
         raise Problem(422, tr("需要内嵌二进制缓冲区的 GLB"), code="INVALID_GLB")
-    data = bytearray(edits._pad4(doc.bin_data, b"\x00"))
     views = gltf.setdefault("bufferViews", [])
     accessors = gltf.setdefault("accessors", [])
 
     def add(array: np.ndarray, kind: int) -> int:
         raw = array.astype(_COMPONENT[kind]).tobytes()
-        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(raw)})
-        data.extend(edits._pad4(raw, b"\x00"))
+        views.append({"buffer": 0, "byteOffset": doc.append(raw), "byteLength": len(raw)})
         accessors.append({"bufferView": len(views) - 1, "componentType": kind, "count": len(array), "type": "VEC4"})
         return len(accessors) - 1
 
@@ -587,8 +585,6 @@ def _write_weights(doc: edits._GlbDoc, rig: _Rig, jids: np.ndarray, weights: np.
             attrs.pop(f"WEIGHTS_{extra}", None)
         attrs["JOINTS_0"] = add(jids[sl], 5123)
         attrs["WEIGHTS_0"] = add(weights[sl], 5126)
-    doc.bin_data = bytes(data)
-    buffers[0]["byteLength"] = len(doc.bin_data)
 
 
 def apply_bend(glb_path: Path | str, op: dict[str, Any], out_dir: Path | str) -> dict[str, Any]:
@@ -636,5 +632,5 @@ def apply_bend(glb_path: Path | str, op: dict[str, Any], out_dir: Path | str) ->
             applied.append(clean["id"])
 
     target_dir.mkdir(parents=True, exist_ok=True)
-    edited.write_bytes(edits.write_glb_bytes(doc))
+    edits.write_glb(doc, edited)
     return {"path": str(edited), "applied": applied, "reconfirm": reconfirm, "notes": notes}

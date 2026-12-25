@@ -380,7 +380,7 @@ def test_a_scene_leaves_with_every_sound_once_and_says_which_are_missing(web, st
         bundle = scene_director.export_scene_bundle(store, {"scene": made, "target": target, "leaveOut": ["sounds"]})
         root, said = Path(bundle["bundleDir"]), json.loads(Path(bundle["manifestPath"]).read_text("utf-8"))
         for row, clip in zip(said["audioClips"], made["audioClips"]):
-            assert files.read_wav(root / row["bundlePath"])[0].tolist() == files.read_wav(library.path(store, clip["audioId"]))[0].tolist()
+            assert files.read_wav((root / row["bundlePath"]).read_bytes())[0].tolist() == files.read_wav(library.path(store, clip["audioId"]).read_bytes())[0].tolist()
             assert (root / row["bundlePath"]).with_name((root / row["bundlePath"]).stem.rpartition("_")[0] + plays).is_file()
         assert len({row["bundlePath"] for row in said["audioClips"]}) == 3 and len(list(root.rglob("*.wav"))) == 5
         assert said["audioClips"][-1]["bundlePath"].endswith("_2.wav")

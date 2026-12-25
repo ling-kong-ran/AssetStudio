@@ -10,7 +10,6 @@ from PIL import Image
 
 from .fidelity import load_reference_views, load_view
 from .i18n import tr
-from .image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store, file_digest, inspect_glb_meta
 from .voxel_carving import (
     CANONICAL_VIEWS,
@@ -34,17 +33,15 @@ def local_file(value, *, image=False, within=None) -> Path:
             code="PATH_OUTSIDE_JOB_DIR",
         )
     if image:
-        too_large = Problem(413, tr("参考图过大：最多 {side} × {side} 像素", side=MAX_SIDE))
-        if path.stat().st_size > MAX_FILE_BYTES:
-            raise too_large
+        from .references import open_picture
+
         try:
-            with Image.open(path) as im:
-                if im.format not in {"PNG", "JPEG", "WEBP"} or min(im.size) < 16:
-                    raise Problem(422, tr("请使用有效的 PNG、JPEG 或 WebP 参考图"))
-                if im.width * im.height > MAX_PIXELS:
-                    raise too_large
-        except (OSError, Image.DecompressionBombError) as exc:
-            raise Problem(422, tr("无法解码参考图")) from exc
+            with open_picture(path, ["PNG", "JPEG", "WEBP"]) as im:
+                small = min(im.size) < 16
+        except OSError as exc:
+            raise Problem(422, tr("请使用有效的 PNG、JPEG 或 WebP 参考图")) from exc
+        if small:
+            raise Problem(422, tr("参考图太小：至少需要 {min_size} 像素", min_size=16))
     return path
 
 
@@ -150,7 +147,7 @@ def measure_parts(views, *, target_length=None, top_y_horiz=False):
         "parts": [{k: v for k, v in rec.items() if k != "outlines"} for rec in result["parts"]],
         "pairedCandidates": result["pairedCandidates"],
         "topFlip": result["topFlip"],
-        "unmatched": result["unmatched"][:24],
+        "unmatched": result["unmatched"],
         "status": "measured",
         "scale": result["scale"],
     }

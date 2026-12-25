@@ -8,7 +8,7 @@ from typing import Any, Iterator
 
 from .. import scenes
 from ..i18n import tr
-from ..scene_design import schema, steps
+from ..scene_design import steps
 from ..store import Problem, Store
 from ..vfx import api as effects, item as effect_items
 from . import library
@@ -128,7 +128,4 @@ def dealt(store: Store, scene: dict[str, Any], only: list[str] | None = None) ->
             entries, seed = {entry["id"]: entry for entry in sounds}, f"{rule['seed']} {row['id']} {rule['id']}"
             for name, cue in zip(_names(place, taken), cues(moments, list(entries), volume=rule["volume"], spread=rule["spread"], seed=seed)):
                 clips.append(clip(entries[cue.audio], name, cue.frame, cue.volume, muted=name in quiet, by=place))
-    most = schema.FORMAT["audioClips"]["most"]
-    if len(clips) > most:
-        raise Problem(422, tr("场景会有 {n} 个声音片段，最多 {most} 个。", n=len(clips), most=most), code="SCENE_TOO_MANY_SOUNDS")
     return {"audioClips": sorted(clips, key=lambda one: one["startFrame"]), "open": missing, "notes": notes}

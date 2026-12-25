@@ -97,6 +97,46 @@ def test_every_job_gets_the_tools_and_the_untrusted_content_notice_before_the_ta
     assert made.secret is None if cli == "codex" else made.secret.is_file()  # codex takes the server on its command line
 
 
+LONG = "carve every rune of the gate\n" * 4000  # far more than Windows takes on a command line
+
+
+@pytest.mark.parametrize("cli", (*RESTRICTED, *UNRESTRICTED))
+@pytest.mark.parametrize("run", ("job", "text", "picture"))
+def test_an_instruction_of_any_length_reaches_the_program(tmp_path: Path, cli: str, run: str) -> None:
+    exe = f"/bin/{cli}"
+    made = (commands.build_picture(None, cli, exe, LONG, tmp_path, []) if run == "picture" else
+            commands.build(Store(tmp_path / "library"), cli, exe, LONG, tmp_path, tools=(MCP_URL, "tok") if run == "job" else None))
+    assert len(subprocess.list2cmdline(made.argv)) < 32_767
+    path = tmp_path.resolve() / commands.INSTRUCTION
+    if made.stdin is not None:
+        said = made.stdin.decode()
+        assert LONG in said or json.dumps(LONG)[1:-1] in said
+        assert not path.exists()
+    else:
+        assert path.read_text(encoding="utf-8").endswith(LONG) and any(str(path) in word for word in made.argv)
+        assert cli != "copilot" or "read" in _values(made.argv, "--allow-tool"), "it has to be allowed to open the file"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="npm installs .cmd files on Windows only")
+@pytest.mark.parametrize("text", ("light the forge\nand ring the bell", LONG))
+def test_a_program_installed_by_npm_gets_every_line(tmp_path: Path, text: str) -> None:
+    """cmd.exe, which runs it, ends an argument at its first line break."""
+    (tmp_path / "tell.py").write_text("import sys; print(sys.argv[2])", encoding="utf-8")
+    shim = tmp_path / "gemini.cmd"
+    shim.write_text(f'@"{sys.executable}" "%~dp0tell.py" %*\n', encoding="utf-8")
+    made = commands.build(None, "gemini", str(shim), text, tmp_path, tools=None)
+    told = subprocess.run(made.argv, capture_output=True, text=True, check=True).stdout
+    assert str(made.told) in told and made.told.read_text(encoding="utf-8") == text
+
+
+def test_antigravity_says_when_an_instruction_for_a_website_is_too_long(tmp_path: Path) -> None:
+    """It may open no file there, so nothing can be handed over beside the command line."""
+    with pytest.raises(Problem) as err:
+        _job("antigravity", tmp_path / "job", LONG, scope="website")
+    assert err.value.code == "AGENT_INSTRUCTION_TOO_LONG" and "Claude Code, Codex" in str(err.value)
+    assert _job("claude", tmp_path / "other", LONG, scope="website")
+
+
 def test_claude_allows_only_mcp_and_the_job_directory(tmp_path: Path) -> None:
     cmd, _env, cfg = _job("claude", tmp_path)
     assert _flag(cmd, "--permission-mode") == "dontAsk"

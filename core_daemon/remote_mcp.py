@@ -27,7 +27,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from . import damaged_files
 from .i18n import tr
-from .mcp_compact import MCP_CLIENT_INFO
+from .mcp_compact import MAX_BODY_BYTES, MCP_CLIENT_INFO
 from .store import Problem, Store
 
 _LOG = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ _PRIVATE_LAN_NETS = (
 )
 _NET_CACHE: tuple[float, dict[str, list[str]]] = (0.0, {"tailscaleIps": [], "lanIps": []})
 
-REMOTE_MCP_MAX_BODY_BYTES = 4 * 1024 * 1024
+# One computer serves them all; what comes beyond is refused with this reason.
 REMOTE_MCP_MAX_SESSIONS = 16
 REMOTE_MCP_MAX_INFLIGHT = 32
 REMOTE_MCP_RECHECK_SECONDS = 15.0
@@ -259,7 +259,7 @@ def build_remote_mcp_app(
     *,
     bind_kind: Literal["tailscale", "lan"] = "tailscale",
     allowed_sources: frozenset[str] | None = None,
-    max_body_bytes: int = REMOTE_MCP_MAX_BODY_BYTES,
+    max_body_bytes: int = MAX_BODY_BYTES,
     max_inflight: int = REMOTE_MCP_MAX_INFLIGHT,
 ):
     """Minimal ASGI app serving ONLY /mcp for remote clients: header Bearer token, origin & source checks, body/concurrency limits."""
@@ -341,7 +341,7 @@ def build_remote_mcp_app(
                 await resp(scope, receive, send)
                 return
             if cl_val > max_body_bytes:
-                resp = JSONResponse({"error": "Request body too large"}, status_code=413)
+                resp = JSONResponse({"error": f"Request body too large: one call takes at most {max_body_bytes >> 20} MiB"}, status_code=413)
                 await resp(scope, receive, send)
                 return
 
@@ -358,7 +358,7 @@ def build_remote_mcp_app(
                 chunk = msg.get("body") or b""
                 buf.extend(chunk)
                 if len(buf) > max_body_bytes:
-                    resp = JSONResponse({"error": "Request body too large"}, status_code=413)
+                    resp = JSONResponse({"error": f"Request body too large: one call takes at most {max_body_bytes >> 20} MiB"}, status_code=413)
                     await resp(scope, receive, send)
                     return
                 if not msg.get("more_body", False):
@@ -471,7 +471,7 @@ class RemoteMcpManager:
         main_port: int = 4178,
         recheck_interval: float = REMOTE_MCP_RECHECK_SECONDS,
         interface_detector: Callable[[bool], dict[str, list[str]]] | None = None,
-        max_body_bytes: int = REMOTE_MCP_MAX_BODY_BYTES,
+        max_body_bytes: int = MAX_BODY_BYTES,
         max_sessions: int = REMOTE_MCP_MAX_SESSIONS,
         max_inflight: int = REMOTE_MCP_MAX_INFLIGHT,
         bind_socket: Callable[[str, int], tuple[socket.socket, int]] | None = None,

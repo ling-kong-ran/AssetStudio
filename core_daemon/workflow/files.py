@@ -174,7 +174,7 @@ def found_files(value: Any, folder: Path) -> list[dict[str, Any]]:
             for k, v in item.items():
                 walk(v, f"{key}.{k}" if key else str(k), depth + 1)
         elif isinstance(item, (list, tuple)):
-            for v in item[:200]:
+            for v in item:
                 walk(v, key, depth + 1)
         elif isinstance(item, str) and 3 < len(item) < 1000 and "\n" not in item:
             if kind := _KIND_OF.get(os.path.splitext(item)[1].lower()):

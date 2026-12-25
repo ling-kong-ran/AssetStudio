@@ -343,7 +343,7 @@ def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_
         cwd=tmp_dir,
         what=tr("Blender 资产交付({tag})", tag=tag),
         writes=[meta_p],
-        timeout=timeout,
+        timeout=blender.time_for(src_path, base=timeout),
         store=store,
     )
     return json.loads(meta_p.read_text(encoding="utf-8"))
@@ -393,7 +393,7 @@ def _score_iso_blend(
         cwd=tmp_dir,
         what=tr("重拓扑后评分({tag})", tag=tag),
         writes=[meta_p],
-        timeout=120.0,
+        timeout=blender.time_for(blend_path, base=120),
         store=store,
     )
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -553,7 +553,7 @@ def deliver_session(
                         cwd=tmp_dir,
                         what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                         writes=[cand_raw_blend],
-                        timeout=480.0,
+                        timeout=blender.time_for(preview_glb, base=480),
                         store=store,
                     )
                     cand_prep = _run_deliver_bridge(
@@ -808,7 +808,7 @@ def deliver_session(
                     message=(
                         tr("已完成 {n} 个多格式交付文件并全部通过重导核验", n=len(files_out))
                         + (tr("；未做斜视防掉分检查") if (retopo_log.get("isoGuard") or {}).get("ran") is False else "")
-                    )[:240],
+                    ),
                     deliverables=deliverables_payload,
                 )
             except Exception as exc:

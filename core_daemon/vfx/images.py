@@ -17,13 +17,14 @@ import re
 import numpy as np
 from PIL import Image
 
+from ..references import open_picture
+from ..store import Problem
 from .curves import rng
 
 SIZE = 512
 FAINT = 16
 NOISE = 256
 DATA_URL = "data:image/png;base64,"
-MAX_TEXTURE = 3_000_000
 
 
 def _smooth(lo, hi, x):
@@ -301,7 +302,7 @@ def check_texture(entry, path):
     if not isinstance(entry, dict) or set(entry) - {"url", "textureId", "prompt"} or "url" not in entry:
         raise SpecError(path, "贴图需要 url，可带 textureId 和 prompt")
     url = entry["url"]
-    if not isinstance(url, str) or not url.startswith(DATA_URL) or len(url) > MAX_TEXTURE or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", url[len(DATA_URL):]):
+    if not isinstance(url, str) or not url.startswith(DATA_URL) or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", url[len(DATA_URL):]):
         raise SpecError(f"{path}.url", "需要内嵌的 PNG 图片")
     _verify_image(hashlib.sha256(url.encode()).hexdigest(), url, path)
 
@@ -311,13 +312,11 @@ def _verify_image(_digest, url, path):
     from .schema import SpecError
 
     try:
-        with Image.open(io.BytesIO(base64.b64decode(url[len(DATA_URL):], validate=True)), formats=["PNG"]) as im:
-            if max(im.size) > 2048:
-                raise SpecError(path, "贴图最大边长为 2048")
+        with open_picture(io.BytesIO(base64.b64decode(url[len(DATA_URL):], validate=True)), ["PNG"]) as im:
             im.load()
+    except Problem as exc:
+        raise SpecError(f"{path}.url", str(exc)) from exc
     except (OSError, ValueError) as exc:
-        if isinstance(exc, SpecError):
-            raise
         raise SpecError(f"{path}.url", "图片无法读取") from exc
 
 

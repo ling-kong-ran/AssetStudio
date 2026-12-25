@@ -215,7 +215,7 @@ def test_the_last_words_of_an_agent_that_did_not_finish_reach_the_person_and_the
     assert "没有说明原因" in asked["summary"], "only when it really said nothing"
     sites.script *= 3
     answer(rt, run_id, "approve")
-    assert "最后说：xxx" in next_question(rt, run_id, asked)["summary"]
+    assert "最后说：" + "x" * 1000 in next_question(rt, run_id, asked)["summary"]
 
 
 def test_a_program_that_fails_after_its_model_was_accepted_has_still_made_it(rt, sites, glb) -> None:

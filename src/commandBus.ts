@@ -132,7 +132,7 @@ export function generateId() {
   return typeof crypto.randomUUID === "function" ? crypto.randomUUID()
     : Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,"0")).join("");
 }
-export function nameOf(value: unknown): string { return typeof value === "string" ? value.trim().slice(0,80) : ""; }
+export function nameOf(value: unknown): string { return typeof value === "string" ? value.trim() : ""; }
 
 function readDefaultName(value: unknown): DefaultSceneName | undefined {
   return value === "untitled" || value === "starter" || value === "stage" ? value : undefined;
@@ -160,7 +160,7 @@ function plainScene(draft: Draft): Scene {
 class CommandError extends Error { constructor(readonly code:string, message:string){ super(message); } }
 function fail(code:string, message:string): never { throw new CommandError(code,message); }
 function checkedName(value:unknown) {
-  if(typeof value!=="string" || !value.trim() || value.trim().length>80) fail("INVALID",t("名称须为 1 至 80 个字符。"));
+  if(typeof value!=="string" || !value.trim()) fail("INVALID",t("名称不能为空。"));
   return value.trim();
 }
 function freeze<T>(obj:T):T {
@@ -174,7 +174,7 @@ function freeze<T>(obj:T):T {
 // ---------------------------------------------------------------- rows
 /** Refuses values outside the format of a scene. */
 function right(wrong:SceneProblem[]) {
-  if(wrong.length) fail("INVALID",wrong.slice(0,4).map(p=>`${p.path}: ${p.message}`).join(" · "));
+  if(wrong.length) fail("INVALID",wrong.map(p=>`${p.path}: ${p.message}`).join(" · "));
 }
 const namesOf=(scene:Pick<Scene,"actors"|"items">):Named=>({actors:new Set(scene.actors.map(a=>a.id)),items:new Set(scene.items.map(i=>i.id))});
 function madeId(raw:Record<string,unknown>,before:string,taken:(id:string)=>boolean):string {
@@ -247,9 +247,8 @@ function normalizeVfxTags(raw: unknown): string[] {
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") continue;
-    const tag = item.trim().replace(/^#+/, "").slice(0, 12);
+    const tag = item.trim().replace(/^#+/, "");
     if (tag && !out.includes(tag)) out.push(tag);
-    if (out.length >= 6) break;
   }
   return out;
 }
@@ -261,7 +260,7 @@ function effectAsset(raw:unknown,graph:unknown,id:string):Asset {
   if(!isGraph(graph)) fail("INVALID",t("特效方案不完整，或不是当前版本的格式。"));
   const name=checkedName(raw.name);
   const tags=normalizeVfxTags(raw.tags);
-  return {id,name,color:raw.color,category,tags,description:typeof raw.description==="string"?raw.description.slice(0,500):"",vfx:graph};
+  return {id,name,color:raw.color,category,tags,description:typeof raw.description==="string"?raw.description:"",vfx:graph};
 }
 
 // ---------------------------------------------------------------- reading a scene
@@ -502,7 +501,7 @@ function append(state:BusState,scene:Draft,type:string,label:string,extras:{comm
   return {...state,nodes,head:id,selectedId:scene.selectedId,redoPath:{...state.redoPath,[parent.id]:id}};
 }
 function replay(state:BusState,ids:string[]) {
-  if(!Array.isArray(ids)||!ids.length||ids.length>256||new Set(ids).size!==ids.length) fail("INVALID",t("选择 1 至 256 个不同的修订重放。"));
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length) fail("INVALID",t("请选择要重放的修订，每个只选一次。"));
   let staged=state;
   for(const id of ids) {
     const src=state.nodes.get(id);

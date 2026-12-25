@@ -159,8 +159,9 @@ def run_session(
     try:
         ended = net.patiently(ctx, label, seconds, once) if patient else once(seconds)
     finally:
-        if command.secret is not None:
-            command.secret.unlink(missing_ok=True)
+        for ours in (command.secret, command.told):
+            if ours is not None:
+                ours.unlink(missing_ok=True)
     text, tools, _error = events.extract_output_text(ended.printed)
     if question and answer.is_file() and not answer.is_symlink() and 0 < answer.stat().st_size <= run_program.MAX_OUTPUT_BYTES:
         text = answer.read_text(encoding="utf-8-sig", errors="replace")
@@ -361,7 +362,7 @@ def _media_outcomes(happened: list[dict[str, Any]]) -> dict[str, dict[str, Any]]
 
 def own_files(folder: Path) -> list[Path]:
     """What lies in the folder of a session beside the files we put there to start the program."""
-    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", "instruction.txt")
+    ours = ("mcp_config.json", "opencode.json", "copilot_mcp.json", commands.INSTRUCTION)
     return sorted(path for path in folder.iterdir() if not path.name.startswith(".") and path.name not in ours)
 
 

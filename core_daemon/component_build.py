@@ -71,7 +71,6 @@ def bind_component_assets(store, data, bindings):
         if "nodes" in value and (
             not isinstance(nodes, list)
             or not nodes
-            or len(nodes) > 1024
             or not all(isinstance(n, str) and n for n in nodes)
             or len(nodes) != len(set(nodes))
         ):

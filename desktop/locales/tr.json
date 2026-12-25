@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "Seçilen yol bir dosya. Bir klasör seçin.",
   "找不到资产库": "Varlık kütüphanesi bulunamadı",
   "数据库完整性校验失败：{file}": "Veritabanı bütünlüğü doğrulaması başarısız oldu: {file}",
-  "文件超过 128 MiB": "Dosya 128 MiB sınırını aşıyor",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "Yeni konum mevcut varlık kütüphanesinin içinde olamaz ve onu içeremez.",
   "新位置与当前资产库相同，请选择其他文件夹。": "Yeni konum mevcut varlık kütüphanesiyle aynı. Başka bir klasör seçin.",
   "新建空的资产库…": "Yeni boş kütüphane oluştur…",

@@ -2712,19 +2712,6 @@
       "src/scene/useSceneSounds.ts"
     ]
   },
-  "「{row}」有声音了：{name}。轮流播放的最多 {most} 条，另外 {n} 条在音效库里。": {
-    "text": "「{row}」有声音了：{name}。轮流播放的最多 {most} 条，另外 {n} 条在音效库里。",
-    "params": [
-      "row",
-      "name",
-      "most",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/scene/useSceneSounds.ts"
-    ]
-  },
   "「{state}」时不同的地方": {
     "text": "「{state}」时不同的地方",
     "params": [
@@ -2795,17 +2782,6 @@
     "plural": true,
     "files": [
       "src/sfx/SfxInspector.tsx"
-    ]
-  },
-  "一次最多附加 {n} 个文件，没有加入：{names}": {
-    "text": "一次最多附加 {n} 个文件，没有加入：{names}",
-    "params": [
-      "n",
-      "names"
-    ],
-    "plural": true,
-    "files": [
-      "src/agentAttachments.ts"
     ]
   },
   "一点": {
@@ -3310,6 +3286,12 @@
     "text": "不能拖进组件里面。先「编辑组件」，再用剪切和粘贴",
     "files": [
       "src/uivector/useActions.ts"
+    ]
+  },
+  "不能是空的": {
+    "text": "不能是空的",
+    "files": [
+      "src/scene/format.ts"
     ]
   },
   "不规则": {
@@ -7292,15 +7274,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "参考图体积请控制在 {size} 以内": {
-    "text": "参考图体积请控制在 {size} 以内",
-    "params": [
-      "size"
-    ],
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "参考图（图生 3D 可选）": {
     "text": "参考图（图生 3D 可选）",
     "files": [
@@ -8369,16 +8342,16 @@
       "src/uivector/labels.ts"
     ]
   },
+  "名称不能为空。": {
+    "text": "名称不能为空。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "名称用小写字母开头，只含小写字母、数字和下划线": {
     "text": "名称用小写字母开头，只含小写字母、数字和下划线",
     "files": [
       "src/VfxComposer.tsx"
-    ]
-  },
-  "名称须为 1 至 80 个字符。": {
-    "text": "名称须为 1 至 80 个字符。",
-    "files": [
-      "src/commandBus.ts"
     ]
   },
   "后移 1 帧 (→ 第 {frame} 帧)": {
@@ -16941,16 +16914,6 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
-  "文件「{name}」超过 {limit} MB 限制": {
-    "text": "文件「{name}」超过 {limit} MB 限制",
-    "params": [
-      "name",
-      "limit"
-    ],
-    "files": [
-      "src/agentAttachments.ts"
-    ]
-  },
   "文件不可用": {
     "text": "文件不可用",
     "files": [
@@ -18248,16 +18211,6 @@
       "src/sfx/labels.ts"
     ]
   },
-  "最多 {n} 个字符": {
-    "text": "最多 {n} 个字符",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/scene/format.ts"
-    ]
-  },
   "最多三句话说明具体经验": {
     "text": "最多三句话说明具体经验",
     "files": [
@@ -18535,12 +18488,6 @@
       "src/coreApi.ts",
       "src/motion/MotionLibrary.tsx",
       "src/motion/model.ts"
-    ]
-  },
-  "未命名文件": {
-    "text": "未命名文件",
-    "files": [
-      "src/agentAttachments.ts"
     ]
   },
   "未命名特效": {
@@ -25577,6 +25524,18 @@
       "src/AssetLibrary.tsx"
     ]
   },
+  "请选择要重放的修订，每个只选一次。": {
+    "text": "请选择要重放的修订，每个只选一次。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
+  "读不出这个文件，它可能被移动或改动过。请重新选择。": {
+    "text": "读不出这个文件，它可能被移动或改动过。请重新选择。",
+    "files": [
+      "src/coreApi.ts"
+    ]
+  },
   "读不到声音的格式，不能修改：{reason}": {
     "text": "读不到声音的格式，不能修改：{reason}",
     "params": [
@@ -25613,12 +25572,6 @@
     "text": "读取失败",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "读取文件失败": {
-    "text": "读取文件失败",
-    "files": [
-      "src/SfxStudio.tsx"
     ]
   },
   "读取章节失败": {
@@ -26902,12 +26855,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "这一轮已达到 4 张上限": {
-    "text": "这一轮已达到 4 张上限",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
-    ]
-  },
   "这个关节暂时给不出办法。": {
     "text": "这个关节暂时给不出办法。",
     "files": [
@@ -27005,15 +26952,6 @@
     "text": "这个特效已经在工程里，发送会更新它，对它的引用都会保留。",
     "files": [
       "src/VfxComposer.tsx"
-    ]
-  },
-  "这个特效比时间轴长，这里只到第 {frame} 帧；重播可以看完整": {
-    "text": "这个特效比时间轴长，这里只到第 {frame} 帧；重播可以看完整",
-    "params": [
-      "frame"
-    ],
-    "files": [
-      "src/Timeline.tsx"
     ]
   },
   "这个特效没有分类，不能导出源文件。": {
@@ -27480,12 +27418,6 @@
     "text": "选好工程目录就能把界面直接发送进去，之后再发送会更新它",
     "files": [
       "src/uivector/DeliverDialog.tsx"
-    ]
-  },
-  "选择 1 至 256 个不同的修订重放。": {
-    "text": "选择 1 至 256 个不同的修订重放。",
-    "files": [
-      "src/commandBus.ts"
     ]
   },
   "选择 {engine} 工程目录": {
@@ -28829,6 +28761,12 @@
       "src/scene/format.ts"
     ]
   },
+  "需要文字": {
+    "text": "需要文字",
+    "files": [
+      "src/scene/format.ts"
+    ]
+  },
   "需要更新客户端": {
     "text": "需要更新客户端",
     "files": [
@@ -28860,6 +28798,15 @@
       "src/sceneActors.ts",
       "src/settings/DropsPane.tsx",
       "src/viewport/stageContent.ts"
+    ]
+  },
+  "需要至少 {least} 项": {
+    "text": "需要至少 {least} 项",
+    "params": [
+      "least"
+    ],
+    "files": [
+      "src/scene/format.ts"
     ]
   },
   "需要角色或特效的 id，或者 {actor, bone}": {

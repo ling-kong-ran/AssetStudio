@@ -168,7 +168,7 @@ def bind_render_nodes(paths, document):
         raise ValueError("A render manifest requires all three levels")
     levels = []
     for path in paths:
-        gltf = inspect_glb_document(path, authoring=True)
+        gltf = inspect_glb_document(path)
         nodes = gltf["nodes"]
         rows = {}
         for index, node, world, parent in _instances(gltf):

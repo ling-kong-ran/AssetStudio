@@ -114,8 +114,6 @@ def _gather(doc, joints, *, local_bodies=False):
                 raise ValueError("layered surfaces require design normals")
             normal = _unit(_read_accessor(doc, attrs["NORMAL"]) @ np.linalg.inv(world[:3, :3]))
             n = len(pts)
-            if count + n > 4_000_000:
-                raise ValueError("too many shading corners")
             pts = np.asarray(pts, np.float32)
             tris = pts[faces]
             # Each corner belongs to one face. Trace just inside its triangle to
@@ -263,10 +261,8 @@ def layer(doc, check=lambda: None, *, samples=10, joints=None, profile=PROFILE):
     return {**stats, "cudaCorners": accelerated}
 
 
-def write(source: Path, destination: Path, check, *, joints=None, authoring=False, profile=PROFILE,
-          volume_pages=None, distant=False):
-    from .motion_edit import _dump_glb, _load_glb
-    from .store import MAX_AUTHORING_BYTES, MAX_GLB_BYTES
+def write(source: Path, destination: Path, check, *, joints=None, profile=PROFILE, volume_pages=None, distant=False):
+    from .motion_edit import _load_glb, _save_glb
 
     check()
     doc = _load_glb(source)
@@ -274,16 +270,13 @@ def write(source: Path, destination: Path, check, *, joints=None, authoring=Fals
     if distant:
         from . import volume_maps
 
-        if authoring or volume_pages:
+        if volume_pages:
             raise ValueError("unexpected distant surface mode")
         volume_maps.distant(doc, check)
     elif volume_pages:
         from . import volume_maps
 
         volume_maps.bind(doc, volume_pages, check)
-    data = _dump_glb(doc)
-    if len(data) > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
-        raise ValueError("layered assembly exceeds the GLB viewer limit")
     check()
-    destination.write_bytes(data)
+    _save_glb(doc, destination)
     return stats

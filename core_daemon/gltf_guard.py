@@ -17,11 +17,11 @@ from pathlib import Path
 
 from .store import Problem
 
-MAX_JSON_BYTES = 64 * 1024 * 1024
 _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):")
 
 
 def _document(path: Path) -> dict:
+    size = path.stat().st_size
     with path.open("rb") as stream:
         head = stream.read(12)
         if head[:4] == b"glTF":
@@ -31,13 +31,13 @@ def _document(path: Path) -> dict:
             if len(chunk) < 8:
                 raise ValueError("GLB has no JSON chunk")
             length, kind = struct.unpack("<I4s", chunk)
-            if kind != b"JSON" or length > MAX_JSON_BYTES:
-                raise ValueError("GLB JSON chunk missing or too large")
+            if kind != b"JSON" or length > size - 20:
+                raise ValueError("GLB JSON chunk missing or longer than the file")
             raw = stream.read(length)
+        elif head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b""):
+            raw = head + stream.read()
         else:
-            raw = head + stream.read(MAX_JSON_BYTES + 1)
-            if len(raw) > MAX_JSON_BYTES:
-                raise ValueError("model file too large")
+            raise ValueError("neither a GLB nor JSON")
     doc = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(doc, dict):
         raise ValueError("not a glTF document")

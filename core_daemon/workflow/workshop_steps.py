@@ -473,11 +473,11 @@ def picture_of(store: Any, raw: Any, what: str) -> str:
 def _model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     parts, snips, budget = raw.get("parts") or [], raw.get("snips") or [], raw.get("budget")
     reference = raw.get("imageBase64") or raw.get("referencePath")
-    if not isinstance(parts, list) or len(parts) > 24 or not all(isinstance(p, str) and p.strip() for p in parts):
+    if not isinstance(parts, list) or not all(isinstance(p, str) and p.strip() for p in parts):
         raise _fail(tr("选中的零件无效"))
-    if not isinstance(snips, list) or len(snips) > 4 or not all(
+    if not isinstance(snips, list) or not all(
             isinstance(s, dict) and s.get("label") and s.get("image") for s in snips):
-        raise _fail(tr("局部截图最多 4 张，每张都要有名称和图片"))
+        raise _fail(tr("每张局部截图都要有名称和图片"))
     if budget is not None and not isinstance(budget, dict):
         raise _fail(tr("面数预算无效"))
     return {

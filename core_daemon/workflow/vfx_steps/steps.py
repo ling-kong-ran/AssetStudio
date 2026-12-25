@@ -290,7 +290,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     entries, redraw, todo = graph.get("textures") or {}, state.get("redraw") or {}, []
     for name, entry in entries.items():
         if name in redraw:
-            entry["prompt"] = f"{entry['prompt']} {redraw[name]}"[:600]
+            entry["prompt"] = f"{entry['prompt']} {redraw[name]}"
         elif name not in missing:
             continue
         prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
@@ -470,7 +470,7 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     item = effects.source({**state["effect"], "graph": whole(state)})
     path = folder / "effect.json"
     path.write_text(_text(item), encoding="utf-8")
-    stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_") or "Effect", []
+    stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_")[:64] or "Effect", []
 
     def pack(target: str) -> dict[str, str]:
         grant = paid_export.authorize_export(ctx.store, target=f"vfx_{target}", vfx_items=[item])

@@ -81,8 +81,6 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     name, category, design = raw.get("name"), raw.get("category"), raw.get("design")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise _fail(tr("{field} 必须是非空字符串。", field="name"))
-    if name is not None and len(name.strip()) > make.NAME:
-        raise _fail(tr("名称最多 {most} 个字符", most=make.NAME))
     data: dict[str, Any] = {
         "prompt": prompt, "name": name.strip() if name else None, "pictures": pictures, "recordings": heard,
         "referencesPath": inputs.overview(store, pictures), "context": raw.get("context"), "assetId": _context(store, raw.get("context"), edit),

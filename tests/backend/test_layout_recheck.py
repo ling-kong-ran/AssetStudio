@@ -33,7 +33,7 @@ def _layout(tmp_path):
                  blockout={"layout": {"alternative": alt}})
     items, owners, _ = assemble.assembly_items(state)
     out = tmp_path / "initial.glb"
-    component_assembly.assemble_components(items, out, authoring=True)
+    component_assembly.assemble_components(items, out)
     g = rf.Triangles.load(out)
     state["assembly"] = dict(glbPath=str(out), owners=owners, procedural=True)
     trial = lr._pose(g, fitted, original)

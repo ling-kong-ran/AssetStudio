@@ -20,7 +20,7 @@ import { PLAIN, plainLayer, soundField, soundOption } from "./sfx/labels";
 import LayerDesk from "./sfx/LayerDesk";
 import type { Recording } from "./sfx/LayerForm";
 import {
-  clipPayload, fileRoute, freeName, grouped, MADE_NAME, saveFile, shorten,
+  clipPayload, fileRoute, freeName, grouped, saveFile,
   type ClipSource, type Clips, type SfxRecord, type SoundCategory, type SoundDesign, type SoundFormat, type SoundIssue, type SoundLayer, type SoundPreset, type UnreadableSfx,
 } from "./sfx/model";
 import { DeleteDialog, DeliverDialog, RenameDialog, SaveDialog } from "./sfx/SfxDialogs";
@@ -270,7 +270,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   };
   const putLayer = (index: number, layer: SoundLayer) => change({ ...design!, layers: design!.layers.map((old, i) => (i === index ? layer : old)) }, withClip(layer));
   const addLayer = (layer: SoundLayer, after = design!.layers.length - 1) => {
-    const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name), format!.fields.layers.fields!.name.most!) };
+    const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name)) };
     setSelected(after + 1);
     sections.set("layer", false);
     change({ ...design!, layers: [...design!.layers.slice(0, after + 1), named, ...design!.layers.slice(after + 1)] }, withClip(named));
@@ -358,13 +358,8 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const importFile = async ({ file, name, category }: Imported) => {
     setImporting({ busy: true, text: t("正在导入 {name}…", { name: file.name }) });
     try {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error ?? new Error(t("读取文件失败")));
-        reader.readAsDataURL(file);
-      });
-      const { audio } = await apiJson<{ audio: SfxRecord }>("/production/sfx/import", post({ name, category, audioBase64: data.slice(data.indexOf(",") + 1) }));
+      const { audio } = await apiJson<{ audio: SfxRecord }>(`/production/sfx/import?${new URLSearchParams({ name, category })}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
       window.dispatchEvent(new Event("studio-audio-changed"));
       setImporting({ busy: false, text: t("「{name}」已放进我的音效", { name: audio.name }) });
       void openEntry(audio);
@@ -381,7 +376,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     try {
       const workflow = await chosenWorkflow("sfx", "prompt");
       // Asked for to choose from, so it stops for that even where the approval settings let a run go on by itself.
-      await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: shorten(sound!.name, MADE_NAME), category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
+      await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: sound!.name, category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
         undefined, true, { mode: "key" });
     } catch (e) {
       onError?.(messageOf(e));
@@ -480,7 +475,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
       <AlertTriangle className="i" />
       <div className="fill">
         <strong>{desk.made ? t("这次修改没有生效，听到的还是之前的声音") : t("这个声音没有合成出来")}</strong>
-        {refusals.length ? <ul>{refusals.slice(0, 4).map(([path, words]) => <li key={path}>{placed(path) && <b>{placed(path)}</b>} {words}</li>)}</ul> : <p>{desk.refused.text}</p>}
+        {refusals.length ? <ul>{refusals.map(([path, words]) => <li key={path}>{placed(path) && <b>{placed(path)}</b>} {words}</li>)}</ul> : <p>{desk.refused.text}</p>}
       </div>
       {undo && <button type="button" className="btn btn-quiet has-icon" onClick={undo}><Undo2 className="i" />{t("撤销")}</button>}
       <button type="button" className="btn btn-quiet" onClick={desk.retry}>{t("重试")}</button>

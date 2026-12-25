@@ -15,6 +15,7 @@ from .schema import FPS, SpecError
 
 STEPS = 4
 REST = 0.35  # m/s below which a bouncing particle stays down
+MOST = 400_000  # places in the table of a layer, one for each particle and frame. All tables of an effect are one picture, 48 bytes a place
 
 
 def _span(value, gen, n):
@@ -180,8 +181,9 @@ def table(layer, sim, phase, gen, follow=None):
         row, count = slots(whole, life)
         first = int(max(0, whole.min()))
         last = int((whole + life).max() + 1)
-    if count * (last - first + 1) > 400_000:
-        raise SpecError(f"layers.{layer['id']}.count", f"同时存在的粒子太多（{count} 个 × {last - first + 1} 帧），请减少数量或寿命")
+    if count * (last - first + 1) > MOST:
+        raise SpecError(f"layers.{layer['id']}.count",
+                        f"同时存在的粒子太多：{count} 个 × {last - first + 1} 帧 = {count * (last - first + 1)}，最多 {MOST}。请减少数量或寿命，或把这个阶段缩短")
     rows = np.zeros((last - first + 1, count, 12), "f4")
     rows[..., 3] = -1
     rows[..., 7] = 1
@@ -239,8 +241,9 @@ def trails(layer, sim, phase, gen, follow=None, points=12):
     else:
         row, count = slots(whole, life)
         first, last = int(max(0, whole.min())), int((whole + life).max() + 1)
-    if count * points * (last - first + 1) > 400_000:
-        raise SpecError(f"layers.{layer['id']}.trail", "拖尾太多，请减少粒子数量、寿命或去掉拖尾")
+    if count * points * (last - first + 1) > MOST:
+        raise SpecError(f"layers.{layer['id']}.trail",
+                        f"拖尾太多：{count} 条 × {points} 点 × {last - first + 1} 帧 = {count * points * (last - first + 1)}，最多 {MOST}。请减少粒子数量或寿命，把这个阶段缩短，或去掉拖尾")
     rows = np.zeros((last - first + 1, count, points, 8), "f4")
     rows[..., 5] = -1
     share = np.linspace(0, 1, points)

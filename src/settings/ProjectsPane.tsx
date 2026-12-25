@@ -244,7 +244,6 @@ export default function ProjectsPane() {
                 className="input sw-field-md"
                 data-testid="project-rename-input"
                 data-escape-scope="inline"
-                maxLength={100}
                 autoFocus
                 disabled={renameBusy}
                 value={renameValue}
@@ -458,7 +457,6 @@ export default function ProjectsPane() {
                 id="sw-proj-name"
                 type="text"
                 className="input sw-field-md"
-                maxLength={100}
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
               />
@@ -473,7 +471,6 @@ export default function ProjectsPane() {
                 id="sw-proj-brief"
                 className="input textarea sw-proj-brief"
                 rows={3}
-                maxLength={2000}
                 value={editBrief}
                 placeholder={t("填写世界观、美术风格、比例基准或命名约定")}
                 onChange={(e) => setEditBrief(e.target.value)}
@@ -520,7 +517,6 @@ export default function ProjectsPane() {
                   className="input sw-field-md"
                   data-escape-scope="inline"
                   autoFocus
-                  maxLength={100}
                   disabled={creatingBusy}
                   value={createName}
                   placeholder={t("新项目名称")}

@@ -84,7 +84,7 @@ def _compile_structured_motion_payload(
     from . import motion_engine, motion_mocap, motion_quality, planner
 
     raw_name = str(payload.get("name") or fallback_name).strip() or fallback_name
-    clip_name = planner.sanitize_name(raw_name, fallback_name, max_len=60)
+    clip_name = planner.sanitize_name(raw_name, fallback_name)
 
     if isinstance(payload.get("glbBase64"), str) and payload["glbBase64"].strip():
         try:

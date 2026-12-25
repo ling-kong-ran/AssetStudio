@@ -299,7 +299,7 @@ _TEXTURE = """TextureImporter:
     wrapV: 1
     wrapW: 1
   nPOTScale: 0
-  maxTextureSize: 8192
+  maxTextureSize: 16384
   alphaUsage: 1
   alphaIsTransparency: 1
   textureType: 0
@@ -307,7 +307,7 @@ _TEXTURE = """TextureImporter:
   platformSettings:
   - serializedVersion: 4
     buildTarget: DefaultTexturePlatform
-    maxTextureSize: 8192
+    maxTextureSize: 16384
     resizeAlgorithm: 0
     textureFormat: {form}
     textureCompression: {compression}

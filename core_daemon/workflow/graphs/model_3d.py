@@ -20,7 +20,6 @@ from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 
 DOMAIN = "model_3d"
 END = "__end__"
-MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 STAGES = (
     StageSpec("plan", tr("规划拆件")), StageSpec("sheets", tr("四视图")), StageSpec("high", tr("高模")),
@@ -174,8 +173,8 @@ def _decode_image(store: Any, raw: str) -> str:
         blob = base64.b64decode(data, validate=True)
     except ValueError:
         raise _fail(tr("图片内容不是有效的 base64")) from None
-    if not blob or len(blob) > MAX_IMAGE_BYTES:
-        raise _fail(tr("图片为空或超过 25 MB"))
+    if not blob:
+        raise _fail(tr("图片内容是空的，请重新选择"))
     folder = Path(store.root) / "workflow_inputs"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{uuid.uuid4().hex}.png"
@@ -243,11 +242,9 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）",
                        categories=", ".join(plan.CATEGORIES)))
     if given is not None:
-        if not isinstance(given, (int, float)) or isinstance(given, bool) or not (
-            plan.MIN_TRIANGLES <= given <= plan.MAX_TRIANGLES
-        ):
-            raise _fail(tr("面数预算需要在 {low} 到 {high} 之间", low=plan.MIN_TRIANGLES, high=plan.MAX_TRIANGLES))
-        data["budget"] = {"maxTriangles": int(given), "category": category or "character", "source": "user",
+        if not isinstance(given, (int, float)) or isinstance(given, bool):
+            raise _fail(tr("面数预算需要是数字"))
+        data["budget"] = {"maxTriangles": plan.triangle_budget(given), "category": category or "character", "source": "user",
                           "platform": platform}
     data.update(
         inputKind=kind,

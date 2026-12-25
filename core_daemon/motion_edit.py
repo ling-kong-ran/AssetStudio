@@ -6,23 +6,16 @@ import base64
 from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
-import json
 import math
 from pathlib import Path
-import struct
 from typing import Any
 
 import numpy as np
 
-from . import motion_doc, motion_keys
+from . import glb_codec, glb_file, motion_doc, motion_keys
 from .i18n import tr
 from .motion_doc import ContactInterval, MotionDocumentModel, PoseKeyOverride
 from .store import Problem
-
-GLB_MAGIC = 0x46546C67
-GLB_VERSION = 2
-CHUNK_TYPE_JSON = 0x4E4F534A
-CHUNK_TYPE_BIN = 0x004E4942
 
 DEFAULT_FPS = 30.0
 MIN_RETARGET_JOINTS = 3
@@ -356,7 +349,7 @@ class _GLBDocument:
     gltf: dict[str, Any]
     bin_data: bytearray
     has_bin_chunk: bool
-    extra_chunks: list[tuple[int, bytes]]
+    extra_chunks: list[glb_file.Chunk]
 
 
 # ---------------------------------------------------------------------------
@@ -396,116 +389,36 @@ class GlbBytes(bytes):
 
 def _load_glb(path: Path | bytes, *, allow_decompress: bool = True) -> _GLBDocument:
     # Catalogue presets arrive as decrypted bytes and are never written to disk (core_daemon/presets/store.py).
-    raw, path = (bytes(path), "<memory>") if isinstance(path, (bytes, bytearray, memoryview)) else (Path(path).read_bytes(), path)
-    if len(raw) < 12:
-        raise ValueError(f"Invalid GLB file (too short: {len(raw)} bytes): {path}")
-
-    magic, version, declared_length = struct.unpack_from("<3I", raw, 0)
-    if magic != GLB_MAGIC:
-        raise ValueError(f"Invalid GLB magic header (expected glTF): {path}")
-    if version != GLB_VERSION:
-        raise ValueError(f"Unsupported GLB version {version} (expected 2): {path}")
-    if declared_length < 12 or declared_length > len(raw):
-        raise ValueError(
-            f"Invalid GLB declared length {declared_length} for {len(raw)} bytes: {path}"
-        )
-
-    offset = 12
-    if offset + 8 > declared_length:
-        raise ValueError("GLB missing mandatory JSON chunk")
-
-    json_len, json_type = struct.unpack_from("<2I", raw, offset)
-    offset += 8
-    if json_type != CHUNK_TYPE_JSON:
-        raise ValueError("GLB first chunk is not a JSON chunk")
-    if offset + json_len > declared_length:
-        raise ValueError("GLB JSON chunk exceeds file length")
-
-    json_bytes = raw[offset : offset + json_len]
-    offset += json_len
+    in_memory = isinstance(path, (bytes, bytearray, memoryview))
     try:
-        gltf = json.loads(json_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Invalid GLB JSON chunk: {exc}") from exc
+        gltf, data, extra = glb_file.read(path)
+    except ValueError as exc:
+        raise ValueError(f"{exc}: {'<memory>' if in_memory else path}") from exc
 
-    if not isinstance(gltf, dict):
-        raise ValueError("GLB JSON root must be an object")
-
-    if allow_decompress:
-        from . import glb_codec
-
-        comp = glb_codec.inspect_glb_compression(raw)
-        if comp["compressed"]:
-            raw, _ = glb_codec.decompress_glb_bytes(raw)
-            return _load_glb(raw, allow_decompress=False)
+    if allow_decompress and glb_codec.compression(gltf)["compressed"]:
+        raw, _ = glb_codec.decompress_glb_bytes(bytes(path) if in_memory else Path(path).read_bytes())
+        return _load_glb(raw, allow_decompress=False)
 
     _check_root_extensions(gltf)
-
-    bin_data = bytearray()
-    has_bin_chunk = False
-    extra_chunks: list[tuple[int, bytes]] = []
-
-    while offset < declared_length:
-        if offset + 8 > declared_length:
-            raise ValueError("Truncated chunk header in GLB")
-        chunk_len, chunk_type = struct.unpack_from("<2I", raw, offset)
-        offset += 8
-        if offset + chunk_len > declared_length:
-            raise ValueError("GLB chunk length exceeds file length")
-        chunk_bytes = raw[offset : offset + chunk_len]
-        offset += chunk_len
-
-        if chunk_type == CHUNK_TYPE_BIN and not has_bin_chunk:
-            bin_data = bytearray(chunk_bytes)
-            has_bin_chunk = True
-        else:
-            extra_chunks.append((chunk_type, chunk_bytes))
-
-    return _GLBDocument(
-        gltf=gltf,
-        bin_data=bin_data,
-        has_bin_chunk=has_bin_chunk,
-        extra_chunks=extra_chunks,
-    )
+    return _GLBDocument(gltf=gltf, bin_data=bytearray() if data is None else data, has_bin_chunk=data is not None,
+                        extra_chunks=extra)
 
 
-def _pad_bytes(data: bytes | bytearray, pad_byte: bytes) -> bytes:
-    rem = len(data) % 4
-    if rem == 0:
-        return bytes(data)
-    return bytes(data) + pad_byte * (4 - rem)
+def _glb_contents(doc: _GLBDocument) -> tuple[dict[str, Any], bytearray | None, list[glb_file.Chunk]]:
+    data = doc.bin_data if doc.has_bin_chunk or doc.bin_data else None
+    buffers = doc.gltf.get("buffers")
+    if data is not None and isinstance(buffers, list) and buffers and "uri" not in buffers[0]:
+        buffers[0]["byteLength"] = len(data) + -len(data) % 4
+    return doc.gltf, data, doc.extra_chunks
 
 
 def _dump_glb(doc: _GLBDocument) -> bytes:
-    json_raw = json.dumps(
-        doc.gltf, ensure_ascii=False, separators=(",", ":")
-    ).encode("utf-8")
-    json_padded = _pad_bytes(json_raw, b" ")
+    return glb_file.dump(*_glb_contents(doc), allow_nan=True)
 
-    chunks: list[tuple[int, bytes]] = [(CHUNK_TYPE_JSON, json_padded)]
 
-    if doc.has_bin_chunk or len(doc.bin_data) > 0:
-        bin_padded = _pad_bytes(doc.bin_data, b"\x00")
-        buffers = doc.gltf.get("buffers")
-        if isinstance(buffers, list) and buffers and "uri" not in buffers[0]:
-            buffers[0]["byteLength"] = len(bin_padded)
-        chunks.append((CHUNK_TYPE_BIN, bin_padded))
-
-    for chunk_type, chunk_bytes in doc.extra_chunks:
-        chunks.append((chunk_type, _pad_bytes(chunk_bytes, b"\x00")))
-
-    total_length = 12 + sum(8 + len(payload) for _, payload in chunks)
-    out = bytearray(total_length)
-    struct.pack_into("<3I", out, 0, GLB_MAGIC, GLB_VERSION, total_length)
-
-    pos = 12
-    for chunk_type, payload in chunks:
-        struct.pack_into("<2I", out, pos, len(payload), chunk_type)
-        pos += 8
-        out[pos : pos + len(payload)] = payload
-        pos += len(payload)
-
-    return bytes(out)
+def _save_glb(doc: _GLBDocument, path: Path) -> Path:
+    """The file of `_dump_glb`, without a second copy of a large model in memory."""
+    return glb_file.write(path, *_glb_contents(doc), allow_nan=True)
 
 
 # ---------------------------------------------------------------------------
@@ -627,7 +540,7 @@ def _read_accessor(
     if stride == elem_size:
         raw = np.frombuffer(
             buf_bytes, dtype=dtype, count=count * num_comps, offset=start
-        ).copy()
+        )
         arr = raw.reshape((count, num_comps)) if num_comps > 1 else raw
     else:
         byte_arr = np.frombuffer(buf_bytes, dtype=np.uint8, count=span, offset=start)
@@ -1145,7 +1058,7 @@ def _find_joint_node(
             tr(
                 "在骨骼中找不到 {joint}；可用骨骼：{bones}",
                 joint=joint_name,
-                bones=", ".join(available[:40]) or "<none>",
+                bones=", ".join(available) or "<none>",
             ),
             code="BONE_NOT_FOUND",
             extra={"assetId": asset_id, "bone": joint_name, "availableBones": available},

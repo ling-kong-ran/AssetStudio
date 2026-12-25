@@ -21,7 +21,7 @@ from typing import Annotated, Any, Callable, Iterator
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .. import agent_cli, image_limits, projects, provider_login
+from .. import agent_cli, projects, provider_login
 from ..ai import Outside
 from ..i18n import tr
 from ..request_body import RequestBody
@@ -41,7 +41,7 @@ from .runtime import WorkflowRuntime
 
 logger = logging.getLogger(__name__)
 
-MAX_CALLBACK_BYTES = 256 * 1024
+MAX_CALLBACK_BYTES = 256 * 1024  # read before the signature is known to be right; an answer to a question is far smaller
 MAX_WAIT_S = 25.0
 KEEPALIVE_S = 15.0
 CALLBACK_WINDOW_S = 300.0
@@ -152,8 +152,6 @@ def _decode_png(data_url: Any) -> bytes:
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP") from exc
     if not raw.startswith(PNG_MAGIC):
         raise Problem(422, tr("截图必须是 PNG 数据"), code="WORKFLOW_BAD_SNIP")
-    if len(raw) > image_limits.MAX_FILE_BYTES:  # nothing that reads a picture here would take it
-        raise Problem(413, tr("一张截图最大 {limit} MB", limit=image_limits.MAX_FILE_BYTES >> 20), code="WORKFLOW_BAD_SNIP")
     return raw
 
 
@@ -393,7 +391,7 @@ def create_router(store) -> APIRouter:
     @router.get("/runs")
     def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = Query(50, ge=1, le=200)):
         project = projects.resolve_read_project(store)
-        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=limit)
+        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=limit, open_first=True)
         return {"runs": [runtime.summary(run) for run in runs]}
 
     @router.post("/runs")

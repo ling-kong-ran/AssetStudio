@@ -2,9 +2,18 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const {Readable} = require('node:stream');
 const {t} = require('./i18n.cjs');
 
-const maxDownloadBytes = 128 * 1024 * 1024;
+async function isGlb(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    const {buffer} = await handle.read(Buffer.alloc(4), 0, 4, 0);
+    return buffer.toString('latin1') === 'glTF';
+  } finally {
+    await handle.close();
+  }
+}
 
 /**
  * Whatever a website hands over goes into the library when it is a GLB file. Only its content decides, not its name or
@@ -16,10 +25,8 @@ function createProviderDownloads({gateway, tempRoot, owner, onAsset}) {
     partition.on('will-download', (event, item) => {
       const mine = owner(provider);
       const given = path.basename(item.getFilename()) || 'download';
-      // Leave query-string room for provenance even with percent-encoded names.
-      const name = given.replace(/\.glb$/i, '').slice(0, 156).replace(/[\uD800-\uDBFF]$/, '') + '.glb';
+      const name = given.replace(/\.glb$/i, '') + '.glb';
       if (mine) mine.running++;
-      let large = item.getTotalBytes() > maxDownloadBytes;
 
       function filed(asset) {
         if (mine) {
@@ -36,13 +43,6 @@ function createProviderDownloads({gateway, tempRoot, owner, onAsset}) {
         }
         if (!mine?.held) onAsset({error: message});
       }
-      const tooLarge = () => refused('larger than 128 MiB', t('文件超过 128 MiB'));
-
-      if (large) {
-        event.preventDefault();
-        tooLarge();
-        return;
-      }
       let folder;
       try {
         folder = fs.mkdtempSync(path.join(tempRoot, 'assetstudio-model-'));
@@ -53,22 +53,15 @@ function createProviderDownloads({gateway, tempRoot, owner, onAsset}) {
       }
       const file = path.join(folder, 'model.glb');
       item.setSavePath(file);
-      item.on('updated', () => {
-        if (item.getReceivedBytes() <= maxDownloadBytes) return;
-        large = true;
-        item.cancel();
-      });
       item.once('done', async (_event, state) => {
         try {
-          if (large) return tooLarge();
           if (state !== 'completed') return refused('the download did not finish', t('{name} 没有下载完成', {name: given}));
-          const bytes = await fs.promises.readFile(file);
-          if (bytes.length > maxDownloadBytes) return tooLarge();
-          if (bytes.toString('latin1', 0, 4) !== 'glTF') {
+          if (!await isGlb(file)) {
             return refused('not a GLB file', t('{name} 不是 GLB 模型，没有加入资产库', {name: given}));
           }
           const search = new URLSearchParams({source: provider, name, ...(mine ? {task: mine.task} : {})});
-          const response = await gateway.request('/assets?' + search, 'POST', bytes, 'model/gltf-binary');
+          const model = {stream: Readable.toWeb(fs.createReadStream(file)), size: (await fs.promises.stat(file)).size};
+          const response = await gateway.request('/assets?' + search, 'POST', model, 'model/gltf-binary');
           const asset = await response.json();
           if (!response.ok || typeof asset?.id !== 'string' || !asset.id) throw Error(asset?.detail || t('模型导入失败'));
           filed(asset);

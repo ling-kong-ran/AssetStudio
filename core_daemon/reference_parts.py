@@ -582,8 +582,9 @@ def _match_parts(
     by_view: dict[str, list[dict[str, Any]]],
     frame: _ReferenceFrame,
     max_parts: int,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Match segmented regions across top/side/front by shared-axis IoU >= 0.5 and ΔE < 15."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Match segmented regions across top/side/front by shared-axis IoU >= 0.5 and ΔE < 15. Last, how many parts
+    beyond `max_parts` were left out, the smallest ones."""
     T = by_view["top"]    # aRange = X, bRange = Y
     S = by_view["side"]   # aRange = Y, bRange = Z
     F = by_view["front"]  # aRange = X, bRange = Z
@@ -785,7 +786,8 @@ def _match_parts(
         })
 
     parts_out.sort(key=lambda p: (len(p["visibleIn"]), p["_vol"]), reverse=True)
-    parts_out = parts_out[: max(1, int(max_parts))]
+    left_out = len(parts_out) - max_parts
+    parts_out = parts_out[:max_parts]
     for i, part in enumerate(parts_out, start=1):
         part.pop("_vol", None)
         part["id"] = f"p{i:02d}"
@@ -815,7 +817,7 @@ def _match_parts(
                     "color": reg["color"],
                 })
 
-    return ordered_parts, unmatched
+    return ordered_parts, unmatched, max(0, left_out)
 
 
 # ---------------------------------------------------------------------------
@@ -857,7 +859,7 @@ def measure_view_parts(views: dict[str, tuple[np.ndarray, np.ndarray]], *,
         rgb, mask = views[k]
         by_view[k] = _segment_view_regions(rgb, mask, frame, k, dp_eps)
 
-    parts, unmatched = _match_parts(by_view, frame, max_parts=max(1, int(max_parts)))
+    parts, unmatched, left_out = _match_parts(by_view, frame, max_parts=max(1, int(max_parts)))
     pairs = paired_candidates(views, frame, max_parts=int(max_parts), outline=_outline01)
 
     return {
@@ -880,6 +882,7 @@ def measure_view_parts(views: dict[str, tuple[np.ndarray, np.ndarray]], *,
                            "Validate against the final mesh before treating a pair as movable parts.",
         },
         "unmatched": unmatched,
+        **({"smallerPartsLeftOut": left_out} if left_out else {}),  # raise max_parts to see them
     }
 
 

@@ -179,10 +179,10 @@ def build_glb(
             if src.is_file() and not src.is_symlink():
                 shutil.copyfile(src, previous / src.name)
         if (previous / "build.py").is_file():
-            text += "\nPrevious script (reference only):\n" + (previous / "build.py").read_text(encoding="utf-8")[:24000]
+            text += "\nPrevious script (reference only):\n" + (previous / "build.py").read_text(encoding="utf-8")
         text = f"{_handoff(Path(resume_dir))}\n\n{text}"
     if (work_dir / "previous_build.py").is_file() and resume_dir is None:
-        text += "\nPrevious script (reference only):\n" + (work_dir / "previous_build.py").read_text(encoding="utf-8")[:24000]
+        text += "\nPrevious script (reference only):\n" + (work_dir / "previous_build.py").read_text(encoding="utf-8")
     text += (
         "\n\nCall model_3d(action=\"blender_build\", params={\"script\": \"<inline Blender Python>\", "
         "\"preserve_parts\": true, \"render_4view\": false, \"bake_ao\": false, \"bake_pbr\": false}). "

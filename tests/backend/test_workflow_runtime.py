@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sqlite3
@@ -65,6 +66,23 @@ def test_node_exception_fails_with_readable_message_and_recovers(rt, counter):
     assert not finish(rt, run_id).get("error")
     assert any(e["kind"] == "node_error" for e in rt.events(run_id, 0, 1000))
     assert fx.node_counts(counter)["deliver"] == 1
+
+
+@pytest.mark.parametrize("reason, said", [
+    (MemoryError(), "内存不够"),
+    (OSError(errno.ENOSPC, "No space left on device"), "磁盘写满了"),
+    (OSError(errno.EACCES, "Permission denied"), "the program stopped"),
+])
+def test_a_step_that_ran_out_of_room_says_so_and_can_be_retried(rt, reason, said):
+    def boom(run_id):
+        raise RuntimeError("the program stopped") from reason
+
+    fx.hooks["collect"] = boom
+    run_id = rt.start("demo.standard", {})["run_id"]
+    assert said in finish(rt, run_id, "failed")["error"]
+    fx.hooks.clear()
+    rt.recover(run_id)
+    finish(rt, run_id)
 
 
 @pytest.mark.parametrize("before, now, after", [

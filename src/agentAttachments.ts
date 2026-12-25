@@ -18,8 +18,6 @@ export interface AgentAttachment {
 export type AgentAttachmentPayload = Pick<AgentAttachment, "id" | "name" | "path" | "size" | "mime" | "kind">;
 
 const RASTER_IMG_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
-const MAX_ATTACHMENT_MB = 50;
-const MAX_VIDEO_MB = 200;
 
 export function isRasterImageFile(file: File): boolean {
   if (file.type && /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type)) return true;
@@ -109,10 +107,7 @@ export function readDataUrl(file: Blob): Promise<string> {
 }
 
 export async function uploadAgentAttachment(file: File): Promise<AgentAttachment> {
-  const video = isVideoFile(file), limit = video ? MAX_VIDEO_MB : MAX_ATTACHMENT_MB;
-  if (file.size > limit * 1024 * 1024) {
-    throw new Error(t("文件「{name}」超过 {limit} MB 限制", { name: file.name || t("未命名文件"), limit }));
-  }
+  const video = isVideoFile(file);
   const safeName = file.name && file.name.trim() ? file.name.trim() : `pasted_${Date.now()}.${file.type.split("/")[1] || "bin"}`;
   const [res, preview] = await Promise.all([
     apiJson<{ ok: boolean; attachment: AgentAttachmentPayload }>(
@@ -133,8 +128,7 @@ export function toAttachmentPayloads(items: AgentAttachment[]): AgentAttachmentP
   return items.map(({ id, name, path, size, mime, kind }) => ({ id, name, path, size, mime, kind }));
 }
 
-export function useAgentAttachments(options?: { maxFiles?: number; onError?: (msg: string) => void }) {
-  const maxFiles = options?.maxFiles ?? 6;
+export function useAgentAttachments(options?: { onError?: (msg: string) => void }) {
   const onErrorRef = useRef(options?.onError);
   onErrorRef.current = options?.onError;
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
@@ -152,23 +146,19 @@ export function useAgentAttachments(options?: { maxFiles?: number; onError?: (ms
       running.current += 1;
       setUploading(true);
       const problems: string[] = [];
-      const left: string[] = [];
       for (const f of files) {
         try {
-          const added = kept.current.length < maxFiles ? await uploadAgentAttachment(f) : null;
-          // Asked again: files dropped meanwhile may have taken the last place.
-          if (added && kept.current.length < maxFiles) keep([...kept.current, added]);
-          else left.push(f.name || t("未命名文件"));
+          const added = await uploadAgentAttachment(f);
+          keep([...kept.current, added]);
         } catch (err) {
           problems.push(err instanceof Error ? err.message : String(err));
         }
       }
       running.current -= 1;
       setUploading(running.current > 0);
-      if (left.length > 0) problems.push(t("一次最多附加 {n} 个文件，没有加入：{names}", { n: maxFiles, names: left.join(", ") }));
       if (problems.length > 0) onErrorRef.current?.(problems.join("\n"));
     },
-    [keep, maxFiles],
+    [keep],
   );
 
   const remove = useCallback((id: string) => {

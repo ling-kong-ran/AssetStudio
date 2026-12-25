@@ -64,7 +64,7 @@ def source(raw: Any, where: str = "") -> dict[str, Any]:
         raise Problem(422, tr("{where} 需要六位 RGB（#RRGGBB）", where=at + "color"), code="VFX_FORMAT")
     if raw.get("previewOnly") or raw.get("previewWatermarked"):
         raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
-    out = {"name": planner.sanitize_name(name, "VFX", max_len=60), "category": category, "color": color, "graph": checked(raw.get("graph"))}
+    out = {"name": planner.sanitize_name(name, "VFX"), "category": category, "color": color, "graph": checked(raw.get("graph"))}
     tags, description, origin = raw.get("tags"), raw.get("description"), raw.get("originPreset")
     if origin is not None:
         if not isinstance(origin, str) or not origin.strip():
@@ -77,7 +77,7 @@ def source(raw: Any, where: str = "") -> dict[str, Any]:
     if description is not None:
         if not isinstance(description, str):
             raise Problem(422, tr("{where} 需要文字。", where=at + "description"), code="VFX_FORMAT")
-        out["description"] = description.strip()[:300]
+        out["description"] = description.strip()
     return copy.deepcopy(out)
 
 

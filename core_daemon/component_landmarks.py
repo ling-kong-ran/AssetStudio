@@ -13,15 +13,15 @@ _LABELS = {"iso": "斜视图", "top": "俯视图", "front": "正视图", "right"
 
 def validate_landmarks(value):
     """Validate the JSON contract. An empty list explicitly clears the checks."""
-    if not isinstance(value, list) or len(value) > 32:
-        raise ValueError("请提供最多 32 项的列表")
+    if not isinstance(value, list):
+        raise ValueError("请提供细节列表")
     names = set()
     for item in value:
         if not isinstance(item, dict) or set(item) != {"name", "color", "views"}:
             raise ValueError("每项只需 name、color 和 views")
         name, color, views = item["name"], item["color"], item["views"]
-        if not isinstance(name, str) or not name.strip() or len(name) > 160:
-            raise ValueError("name 需要 1 至 160 字的细节名称")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("name 需要填写细节名称")
         key = name.strip().casefold()
         if key in names:
             raise ValueError("细节名称不能重复")
@@ -40,8 +40,8 @@ def validate_landmarks(value):
                 or top >= bottom
             ):
                 raise ValueError("区域需在主体的 0 至 1 范围内，左小于右，上小于下")
-            if type(count) is not int or not 1 <= count <= 32:
-                raise ValueError("数量需为 1 至 32 的整数，遮挡视角请省略")
+            if type(count) is not int or count < 1:
+                raise ValueError("数量需为正整数，遮挡视角请省略")
 
 
 def _near_colour(rgb, color):

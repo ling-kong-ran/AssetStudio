@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-import base64
+import secrets
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import Field
+from starlette.background import BackgroundTask
 
-from .. import engine_projects, scenes
-from ..i18n import tr
+from .. import engine_projects, scenes, uploads
 from ..request_body import RequestBody
-from ..store import Problem, Store
+from ..store import Store
 from . import clips, deal, engines, library, make, schema
 
 Category = Literal["sfx", "ambient", "voice"]
-Name = Annotated[str, Field(min_length=1, max_length=library.NAME, pattern=r"\S")]
+Name = Annotated[str, Field(min_length=1, pattern=r"\S")]
 Format = Literal["wav", "ogg"]
 Target = Literal["godot", "unity", "unreal"]
 MEDIA = {"wav": "audio/wav", "ogg": "audio/ogg"}
@@ -32,17 +35,11 @@ class RenderBody(RequestBody):
 class SaveBody(RequestBody):
     design: dict[str, Any]
     clips: dict[str, dict[str, str]] = Field(default_factory=dict)
-    name: str = Field(min_length=1, max_length=make.NAME, pattern=r"\S")
-    category: Category
-    prompt: str = Field(default="", max_length=4000)
-    seed: int = Field(default=0, ge=0, lt=make.SEED)
-    takes: list[Annotated[int, Field(ge=0, lt=make.TAKES)]] = Field(default=[0], min_length=1, max_length=make.TAKES)
-
-
-class ImportBody(RequestBody):
     name: Name
     category: Category
-    audioBase64: str = Field(min_length=1)
+    prompt: str = ""
+    seed: int = Field(default=0, ge=0, lt=make.SEED)
+    takes: list[Annotated[int, Field(ge=0, lt=make.TAKES)]] = Field(default=[0], min_length=1, max_length=make.TAKES)
 
 
 class RenameBody(RequestBody):
@@ -50,7 +47,7 @@ class RenameBody(RequestBody):
 
 
 class ExportBody(RequestBody):
-    ids: list[str] = Field(min_length=1, max_length=library.AT_ONCE)
+    ids: list[str] = Field(min_length=1)
     target: Literal["files"] | Target
     format: Format | None = Field(default=None, description="Of `files`, wav when left out. An engine gets what it imports best.")
 
@@ -92,17 +89,21 @@ def create_router(store: Store) -> APIRouter:
         return {"items": items, "unreadable": unreadable}
 
     @router.post("/production/sfx/import")
-    def sound_import(body: ImportBody) -> dict[str, Any]:
-        """A recording or a finished sound in any format a decoder on this computer reads."""
-        try:
-            data = base64.b64decode(body.audioBase64, validate=True)
-        except ValueError as exc:
-            raise Problem(422, tr("音效 base64 编码无效")) from exc
-        return {"audio": library.add_file(store, data=data, name=body.name, category=body.category)}
+    async def sound_import(request: Request, name: Name, category: Category) -> dict[str, Any]:
+        """A recording or a finished sound in any format a decoder on this computer reads. The body is the file itself."""
+        async with uploads.staged(request, store) as path:
+            return {"audio": await run_in_threadpool(library.add_file, store, data=path, name=name, category=category)}
 
     @router.post("/production/sfx/export")
     def sound_export(body: ExportBody) -> Response:
-        return Response(content=engines.packed(store, body.ids, body.target, body.format), media_type="application/zip", headers=FRESH)
+        archive = Path(store.stage) / f"sounds_{secrets.token_hex(8)}.zip"
+        try:
+            with archive.open("wb") as out:
+                engines.packed(store, body.ids, body.target, out, body.format)
+        except BaseException:
+            archive.unlink(missing_ok=True)
+            raise
+        return FileResponse(archive, media_type="application/zip", headers=FRESH, background=BackgroundTask(archive.unlink, missing_ok=True))
 
     @router.post("/production/sfx/send/{target}")
     def sound_send(target: Target, body: SendBody) -> dict[str, Any]:
@@ -113,7 +114,9 @@ def create_router(store: Store) -> APIRouter:
 
     @router.get("/production/sfx/file/{ident}")
     def sound_file(ident: str, format: Format = "wav") -> Response:
-        return Response(content=library.encoded(store, ident, format), media_type=MEDIA[format], headers=FRESH)
+        if format == "wav":
+            return FileResponse(library.path(store, ident), media_type=MEDIA[format], headers=FRESH)
+        return Response(content=library.as_ogg(store, ident), media_type=MEDIA[format], headers=FRESH)
 
     @router.get("/production/sfx/{ident}/design")
     def sound_design(ident: str) -> dict[str, Any]:

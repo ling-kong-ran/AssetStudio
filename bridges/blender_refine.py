@@ -51,14 +51,15 @@ MAX_MERGE_DISTANCE = 0.1
 DEFAULT_MERGE_DISTANCE = 1e-4
 
 MIN_NORMALIZE_HEIGHT = 1e-4
-MAX_NORMALIZE_HEIGHT = 1000.0
+MAX_NORMALIZE_HEIGHT = 10000.0
 DEFAULT_NORMALIZE_HEIGHT = 1.0
 
 MIN_SUBDIV_LEVEL = 1
-MAX_SUBDIV_LEVEL = 2
-MAX_SUBDIV_INPUT_TRIS = 100_000
-MAX_SUBDIV_INPUT_VERTS = 100_000
-MAX_SUBDIV_ESTIMATED_TRIS = 400_000
+MAX_SUBDIV_LEVEL = 11  # the most Blender's modifier takes; what fits into memory is checked for each model
+# Measured on bumpy rings of 20,000 to 460,000 triangles. The exact limit surface is prepared per triangle that goes in,
+# at any level; the plain subdivision takes memory for the triangles that come out.
+SUBDIV_EXACT_BYTES_PER_TRI = 120_000
+SUBDIV_BYTES_PER_NEW_TRI = 800
 
 MIN_SMART_UV_ANGLE_DEG = 1.0
 MAX_SMART_UV_ANGLE_DEG = 89.0
@@ -130,6 +131,20 @@ def _validate_int(
     if max_val is not None and value > max_val:
         raise RefineError(f"Parameter '{name}' ({value}) must be <= {max_val}.")
     return value
+
+
+def _free_memory() -> Optional[int]:
+    """Bytes that the system can still give to programs, or None when it does not say."""
+    try:
+        if os.name != "nt":
+            return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        import ctypes
+
+        status = (ctypes.c_ulonglong * 8)()  # MEMORYSTATUSEX: the first field holds its length, the fifth what is free
+        ctypes.cast(status, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(status)
+        return status[4] if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+    except (AttributeError, OSError, ValueError):
+        return None
 
 
 def _validate_nonempty_str(value: Any, name: str) -> str:
@@ -1091,10 +1106,10 @@ def _op_decimate(
 
     raw_target_tris = params.get("targetTriangles")
     if raw_target_tris is not None:
-        target_tris = int(round(_validate_float(raw_target_tris, "targetTriangles", min_val=100.0, max_val=2_000_000.0)))
+        target_tris = int(round(_validate_float(raw_target_tris, "targetTriangles", min_val=100.0)))
         if total_before_tris <= 0:
             raise RefineError("Cannot decimate empty meshes.")
-        ratio = max(MIN_DECIMATE_RATIO, min(MAX_DECIMATE_RATIO, float(target_tris) / float(total_before_tris)))
+        ratio = min(MAX_DECIMATE_RATIO, float(target_tris) / float(total_before_tris))
     else:
         if "ratio" not in params or params["ratio"] is None:
             raise RefineError("Operation 'decimate' requires parameter 'ratio' in [0.01, 1.0] or 'targetTriangles'.")
@@ -1476,7 +1491,6 @@ def _op_subdivide(
     targets, _ = _resolve_target_meshes(params, mesh_objects)
 
     total_input_tris = 0
-    total_input_verts = 0
     for obj in targets:
         mesh = obj.data
         if len(mesh.polygons) == 0:
@@ -1489,20 +1503,21 @@ def _op_subdivide(
                 "modifiers to meshes with shape keys."
             )
         total_input_tris += _mesh_triangle_count(mesh)
-        total_input_verts += len(mesh.vertices)
 
-    estimated_tris = total_input_tris * (4 ** levels)
-    if (
-        total_input_tris > MAX_SUBDIV_INPUT_TRIS
-        or total_input_verts > MAX_SUBDIV_INPUT_VERTS
-        or estimated_tris > MAX_SUBDIV_ESTIMATED_TRIS
-    ):
+    # A triangle becomes three quads, and every further level divides each of them into four.
+    estimated_tris = total_input_tris * 6 * 4 ** (levels - 1)
+    needed, free = estimated_tris * SUBDIV_BYTES_PER_NEW_TRI, _free_memory()
+    if free is not None and needed > free:
         raise RefineError(
-            f"Asset too large for subdivision (level {levels}): "
-            f"input_tris={total_input_tris}, input_verts={total_input_verts}, "
-            f"estimated_output_tris={estimated_tris} exceeds limits "
-            f"(max_input_tris={MAX_SUBDIV_INPUT_TRIS}, "
-            f"max_output_tris={MAX_SUBDIV_ESTIMATED_TRIS})."
+            f"Subdividing {total_input_tris} triangles {levels} time(s) gives about {estimated_tris}, which needs about "
+            f"{needed / 1024**3:.1f} GB of memory, and {free / 1024**3:.1f} GB are free. Close other programs, "
+            "use fewer levels, or subdivide one part."
+        )
+    exact = free is None or total_input_tris * SUBDIV_EXACT_BYTES_PER_TRI <= free
+    if not exact:
+        limitations.append(
+            f"The memory that is free now does not hold the exact limit surface of {total_input_tris} triangles; the vertices "
+            "lie where this number of levels puts them, slightly outside that surface."
         )
 
     per_part: list[dict[str, Any]] = []
@@ -1516,6 +1531,7 @@ def _op_subdivide(
         mod.subdivision_type = subdiv_type
         mod.levels = levels
         mod.render_levels = levels
+        mod.use_limit_surface = exact
         _apply_modifier_at_top(obj, mod)
         after_tris = _mesh_triangle_count(obj.data)
         per_part.append({
@@ -2453,7 +2469,7 @@ def _bake_quad_channels(obj, high, resolution, mat, bsdf, tree, materials, chann
 
 def _op_quad_retopo(params, mesh_objects, limitations):
     targets, _ = _resolve_target_meshes(params, mesh_objects)
-    count = _validate_int(params.get('targetFaces', 12000), 'targetFaces', 500, 150000)
+    count = _validate_int(params.get('targetFaces', 12000), 'targetFaces', 500)
     res = _validate_int(params.get('bakeResolution', 2048), 'bakeResolution', 512, 4096)
     flags = {k: _validate_bool(params.get(k, default), k) for k, default in
              [('symmetry', False), ('preserveSharp', True), ('transferWeights', True),

@@ -268,21 +268,21 @@ def append_event(
             for idx in range(len(events) - 1, -1, -1):
                 prev = events[idx]
                 if prev.get("kind") == "tool" and prev.get("tool") == tool and prev.get("ok") is None:
-                    prev.update({"text": clean_text.strip()[:400], "ok": ok, "ts": now, **why})
+                    prev.update({"text": clean_text.strip(), "ok": ok, "ts": now, **why})
                     turn["updatedAt"] = now
                     _persist_locked(turn)
                     return
         # Coalesce streaming text/thought deltas into the latest matching bubble
         if append and events and events[-1].get("kind") == kind and kind in ("message", "thought"):
             merged = events[-1]["text"] + clean_text
-            events[-1]["text"] = merged[-6000:]
+            events[-1]["text"] = merged
             events[-1]["ts"] = now
             turn["updatedAt"] = now
             return
         if not clean_text.strip():
             return
         # Deduplicate consecutive identical tool/status/message events
-        trimmed = clean_text.strip()[:4000]
+        trimmed = clean_text.strip()
         if events and events[-1].get("kind") == kind and str(events[-1].get("text") or "").strip() == trimmed and events[-1].get("ok") == ok:
             return
         ev: dict[str, Any] = {

@@ -240,7 +240,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     if calls > 1:
         notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=calls - 1))
     return {
-        "name": planner.sanitize_name(result["title"], "VFX", max_len=36), "category": result["category"],
+        "name": planner.sanitize_name(result["title"], "VFX"), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"],
         "description": prompt, "skill": trace, "notices": notices, "calls": calls, "planner": cli,
         "model": model,

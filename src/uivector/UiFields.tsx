@@ -299,7 +299,7 @@ export const FORM: FieldForm = {
     limits: Limits, picture: Picture, icon: Icons, paint: Paint, backdrop: Paint, sizes: Sizes, target: Target,
     code: (props) => <Words {...props} late />,
     id: (props) => <Words {...props} late />,
-    path: (props) => <Words {...props} late spec={{ ...props.spec, type: "text", most: 100000 }} />,
+    path: (props) => <Words {...props} late spec={{ ...props.spec, type: "text", long: true }} />,
     size: function Size(props) {
       const t = useT();
       return <Amount {...props} modes={[{ value: "fill", label: t("占满") }, { value: "hug", label: t("随内容") }]} />;

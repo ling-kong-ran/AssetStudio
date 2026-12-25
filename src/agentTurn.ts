@@ -124,7 +124,7 @@ export function parseAgentLogEvents(raw: string): AgentTurnEvent[] {
     const line = rawLine.trim();
     if (!line) continue;
     if (!line.startsWith("{")) {
-      if (line.length > 2) push(line.toLowerCase().includes("error") || line.includes("auto-denied") ? "error" : "status", line.slice(0, 320));
+      if (line.length > 2) push(line.toLowerCase().includes("error") || line.includes("auto-denied") ? "error" : "status", line);
       continue;
     }
     let obj: Record<string, unknown>;
@@ -160,7 +160,7 @@ export function parseAgentLogEvents(raw: string): AgentTurnEvent[] {
         } else if (state === "DONE" || state === "ERROR") {
           const ok = state === "DONE" && !tinfo?.error;
           const errObj = tinfo?.error && typeof tinfo.error === "object" ? (tinfo.error as Record<string, unknown>) : null;
-          const errMsg = errObj?.message ? ` — ${String(errObj.message).slice(0, 140)}` : "";
+          const errMsg = errObj?.message ? ` — ${String(errObj.message)}` : "";
           const finalText = `${label}${dur}${errMsg}`;
           if (existingPos !== undefined && events[existingPos]) {
             events[existingPos] = { ...events[existingPos], text: finalText, ok };
@@ -184,7 +184,7 @@ export function parseAgentLogEvents(raw: string): AgentTurnEvent[] {
     if (obj.event === "result" && obj.result && typeof obj.result === "object") {
       const r = obj.result as Record<string, unknown>;
       const resp = String(r.response || "").trim();
-      if (resp) push("message", resp.slice(0, 800));
+      if (resp) push("message", resp);
       continue;
     }
 
@@ -196,7 +196,7 @@ export function parseAgentLogEvents(raw: string): AgentTurnEvent[] {
         if (!blk || typeof blk !== "object") continue;
         const b = blk as Record<string, unknown>;
         if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
-          push("message", b.text.trim().slice(0, 600));
+          push("message", b.text);
         } else if (b.type === "tool_use" && typeof b.name === "string") {
           const inp = b.input && typeof b.input === "object" ? (b.input as Record<string, unknown>) : null;
           push("tool", summarizeToolArgs(b.name, inp), { tool: b.name, ok: true });
@@ -210,7 +210,7 @@ export function parseAgentLogEvents(raw: string): AgentTurnEvent[] {
       const it = obj.item as Record<string, unknown>;
       const itType = String(it.type || "");
       if (itType === "agent_message" && typeof it.text === "string") {
-        push("message", it.text.trim().slice(0, 600));
+        push("message", it.text);
       } else if (itType === "mcp_tool_call" || itType === "function_call") {
         const tname = String(it.tool || it.name || "tool");
         push("tool", tname, { tool: tname, ok: obj.type === "item.completed" ? true : undefined });

@@ -451,7 +451,9 @@ def test_a_compressed_model_without_blender_says_why_blender_is_needed(tmp_path,
 def test_a_step_shows_the_reason_without_the_log(stand_in, job):
     from core_daemon.workflow.model3d import surface
 
-    failed = surface._run_blender(SimpleNamespace(store=None), "blender_unwrap.py", [], cwd=job, what="UV 展开", writes=[], timeout=60)
+    model = job / "part.glb"
+    model.write_bytes(b"")
+    failed = surface._run_blender(SimpleNamespace(store=None), "blender_unwrap.py", [model], cwd=job, what="UV 展开", writes=[], timeout=60)
     error = "UV 展开失败：ModuleNotFoundError: No module named 'bpy'"
     assert failed["error"] == error
     long = f"生成贴图失败：ValueError: layer 'rust' of material 'Hull' has no mask: {'x' * 300}"

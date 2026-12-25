@@ -15,11 +15,9 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 CONSTRUCTION_VERSION = 12
-MAX_SOLIDS = 384
-# Protect a single worker from multiplicative array expansion. An operation
-# describes a feature, not a single object. LOD budgets apply after authoring.
-MAX_INSTANCES = 2048
-MAX_FACES = 240_000
+# Arrays, radial copies and mirrors multiply, so a short row can ask for more than the memory holds. A face takes about
+# half a kilobyte here, which makes this 2 GB. LOD budgets apply after authoring.
+MAX_FACES = 4_000_000
 KINDS = ("box", "cylinder", "tube", "loft", "rod", "prism", "sweep")
 OPTIONS = {
     "axis",
@@ -647,12 +645,14 @@ def _expand(op, size, idx, simplify, high_poly=False, reference=None, constructi
                      or (high_poly and bool(bevelled or "corners" in opt)))
     if type(smooth) is not bool:
         raise ValueError("smooth must be a boolean")
-    assignments = 0
-    for frame, origin, scale in solid_ops.distribution(opt, size, reference):
-        for turn, offset, reflection in _copies(opt, size):
-            assignments += 1
-            if assignments > MAX_SOLIDS * 2 or len(faces) * assignments > 2 * MAX_FACES:
-                raise ValueError("array expansion exceeds safe limits")
+    frames, copies = list(solid_ops.distribution(opt, size, reference)), list(_copies(opt, size))
+    if (total := len(faces) * len(frames) * len(copies)) > MAX_FACES:
+        raise ValueError(
+            f"the copies of this solid come to {total} faces and the safety limit is {MAX_FACES}. Reduce its array, radial or "
+            "scatter count"
+        )
+    for frame, origin, scale in frames:
+        for turn, offset, reflection in copies:
             linear = basis @ turn.T
             local = points @ linear + centre + offset
             if "scatter" in opt or "curve" in opt:
@@ -857,11 +857,11 @@ def construct(
     construction_version=2,
     game_sampling=0,
 ) -> list[Shell]:
-    """Expand a bounded set of analytic solids into closed part-local shells."""
+    """Expand analytic solids into closed part-local shells."""
     size = _vec(size_y_up, 3, "size")
     centre = _vec(centre, 3, "centre")
-    if min(size) < 1e-5 or not isinstance(operations, list) or not 1 <= len(operations) <= MAX_SOLIDS:
-        raise ValueError("expected positive part dimensions and a bounded, nonempty solids list")
+    if min(size) < 1e-5 or not isinstance(operations, list) or not operations:
+        raise ValueError("expected positive part dimensions and a nonempty solids list")
     simplify = _int(simplify, 0, 4, "simplify")
     if type(game_sampling) is not int or game_sampling not in (0, 1) or (high_poly and game_sampling):
         raise ValueError("invalid game sampling version")
@@ -900,10 +900,6 @@ def construct(
                     continue
                 seen.add(key)
                 faces += len(shell.faces)
-                if len(shells) >= MAX_INSTANCES:
-                    raise ValueError(
-                        f"expanded instance safety limit {MAX_INSTANCES} reached. Reduce array/scatter counts in earlier operations"
-                    )
                 if faces > MAX_FACES:
                     raise ValueError(
                         f"expanded face safety limit {MAX_FACES} reached at {faces} faces. Reuse repeated subassemblies as placements"
@@ -915,8 +911,6 @@ def construct(
         shells, operations, extended=construction_version >= 2, with_sweeps=construction_version >= 7,
         stable_keys=construction_version >= 11,
     )
-    if sum(len(s.faces) for s in shells) > MAX_FACES:
-        raise ValueError("joined construction exceeds mesh limits")
     if construction_version >= 6:
         from .surface_offsets import separate
 

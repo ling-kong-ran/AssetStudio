@@ -73,7 +73,7 @@ def variant(options, help, **k):
 
 
 def rows(fields, most, help, **k):
-    """`once` is a field that no two rows may have in common. `kinds` are the fields a row has beside these because of its `type`."""
+    """`most` None: as many as wanted. `once` is a field that no two rows may have in common. `kinds` are the fields a row has beside these because of its `type`."""
     return dict(type="rows", fields=fields, most=most, help=help, **k)
 
 
@@ -93,6 +93,7 @@ def ref(kind, said, help, **k):
 
 
 def text(most, help, **k):
+    """`most` None: as long as wanted, for what a person says or names."""
     return dict(type="text", most=most, help=help, **k)
 
 
@@ -109,9 +110,13 @@ def real(value, lo, hi, path, whole=False):
     return value
 
 
-def times(keys, path, least=1, most=12):
-    if not isinstance(keys, list) or not least <= len(keys) <= most:
-        fail(path, f"需要 {least} 到 {most} 个关键点")
+def within(size, spec):
+    return spec["most"] is None or size <= spec["most"]
+
+
+def times(keys, path):
+    if not isinstance(keys, list) or not keys:
+        fail(path, "需要至少 1 个关键点")
     last = -1.0
     for i, key in enumerate(keys):
         if not isinstance(key, list) or len(key) < 2:
@@ -158,8 +163,8 @@ def check(value, spec, path, ctx):
         if value not in spec["options"]:
             fail(path, f"只能是 {', '.join(spec['options'])}")
     elif kind == "text":
-        if not isinstance(value, str) or not value.strip() or len(value) > spec["most"]:
-            fail(path, tr("需要 1 到 {most} 个字符", most=spec["most"]))
+        if not isinstance(value, str) or not value.strip() or not within(len(value), spec):
+            fail(path, tr("需要 1 到 {most} 个字符", most=spec["most"]) if spec["most"] else tr("不能是空的"))
         try:
             value.encode()
         except UnicodeEncodeError:
@@ -209,7 +214,7 @@ def check(value, spec, path, ctx):
         if not isinstance(value, str) or not HEX.fullmatch(value):
             fail(path, "颜色写成 #RRGGBB")
     elif kind == "gradient":
-        times(value, path, 1, 8)
+        times(value, path)
         for i, key in enumerate(value):
             if len(key) != 2 or not isinstance(key[1], str) or not HEX.fullmatch(key[1]):
                 fail(f"{path}[{i}]", "颜色写成 [位置, \"#rrggbb\"]")
@@ -220,15 +225,16 @@ def check(value, spec, path, ctx):
             check(p, dict(type="vector", min=spec["min"], max=spec["max"], size=spec["size"]), f"{path}[{i}]", ctx)
     elif kind == "rows":
         least = spec.get("least", 1)
-        if not isinstance(value, list) or not least <= len(value) <= spec["most"]:
-            fail(path, tr("需要 {least} 到 {most} 项", least=least, most=spec["most"]))
+        if not isinstance(value, list) or not (least <= len(value) and within(len(value), spec)):
+            fail(path, tr("需要 {least} 到 {most} 项", least=least, most=spec["most"]) if spec["most"] else tr("需要至少 {least} 项", least=least))
         for i, row in enumerate(value):
             check_fields(row, fields_of(spec, row), f"{path}[{i}]", ctx)
         if once := spec.get("once"):
-            said = [row[once] for row in value if once in row]
-            for i, one in enumerate(said):
-                if one in said[:i]:
+            seen = set()
+            for i, one in enumerate(row[once] for row in value if once in row):
+                if one in seen:
                     fail(f"{path}[{i}].{once}", tr("{name} 重复", name=one))
+                seen.add(one)
     elif kind == "group":
         check_fields(value, spec["fields"], path, ctx)
     elif kind == "variant":
@@ -282,14 +288,14 @@ def words(spec, depth):
     if kind == "choice":
         return " | ".join(f'"{o}"' for o in spec["options"]) + note
     if kind == "text":
-        return f"text up to {spec['most']} characters{note}"
+        return ("text" if spec["most"] is None else f"text up to {spec['most']} characters") + note
     if kind == "group":
         if spec.get("called"):
             return f"{spec['called']}{note}"
         return "{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + f"\n{pad}}}"
     if kind == "rows":
         kinds = f"\n{pad}  and by type\n" + options_in_words(spec["kinds"], depth + 2) if "kinds" in spec else ""
-        return f"list of {spec.get('least', 1)}..{spec['most']} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + kinds + f"\n{pad}}}"
+        return f"list of {spec.get('least', 1)}{' or more' if spec['most'] is None else '..' + str(spec['most'])} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + kinds + f"\n{pad}}}"
     if kind == "variant":
         if spec.get("called"):
             return f"{spec['called']}{note}"

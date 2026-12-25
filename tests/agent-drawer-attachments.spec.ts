@@ -45,7 +45,7 @@ test("附件被拒绝后回到输入框，移除打不开的文件后重试会�
 
 const asked = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `p${i + 1}.png`, mimeType: "image/png", buffer: Buffer.from(`${i}`) }));
 
-test("超过一次能附加的数量时说出没有加入的文件，先加入的不会被挤掉", async ({ page }) => {
+test("一次放进很多个文件，除了读不了的那个都加入，按放进来的顺序", async ({ page }) => {
   await page.route("**/__studio/api/production/agent-attachments?*", (r) => {
     const name = new URL(r.request().url()).searchParams.get("name")!;
     if (name === "p2.png") return r.fulfill({ status: 422, json: { detail: "p2.png 是空文件" } });
@@ -53,14 +53,10 @@ test("超过一次能附加的数量时说出没有加入的文件，先加入�
   });
   await page.goto("/");
   const drawer = await openDrawer(page);
-  await drawer.locator('input[type="file"]').setInputFiles(asked(9));
-  const chips = drawer.locator(".as-agent-attach-tray .wa-attach-chip");
-  await expect(drawer.getByText("一次最多附加 6 个文件，没有加入：p8.png, p9.png")).toBeVisible();
+  const files = asked(20), names = files.map((file) => file.name).filter((name) => name !== "p2.png");
+  await drawer.locator('input[type="file"]').setInputFiles(files);
   await expect(drawer.getByText("p2.png 是空文件")).toBeVisible();
-  await expect(chips).toHaveText(["p1.png", "p3.png", "p4.png", "p5.png", "p6.png", "p7.png"].map((name) => new RegExp(name)));
-  await drawer.locator('input[type="file"]').setInputFiles([{ ...asked(1)[0], name: "late.png" }]);
-  await expect(drawer.getByText("没有加入：late.png")).toBeVisible();
-  await expect(chips).toHaveCount(6);
+  await expect(drawer.locator(".as-agent-attach-tray .wa-attach-chip")).toHaveText(names.map((name) => new RegExp(name.replace(".", "\\."))));
 });
 
 test("之前的图片随历史一起再发，没答成的和停下的也带，只有回答过的写明是谁", async ({ page }) => {

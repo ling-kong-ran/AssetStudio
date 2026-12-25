@@ -17,6 +17,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, assemble, blockout, plan, sheets
 from core_daemon.workflow.model3d.state import merge
+from core_daemon.workflow.records import Records
 
 RIGID = {"assetType": "rigid_assembly"}
 
@@ -125,18 +126,16 @@ def test_fortress_plan_with_14_part_types_and_40_placements_is_accepted(store, c
     assert (doubt["componentId"], doubt["nodeId"]) == ("wall", "split") and "back side" in doubt["what"]
 
 
-@pytest.mark.parametrize("limit, value, asked", [
-    pytest.param("MAX_PART_TYPES", 14, None, id="no-part-type-left"),
-    pytest.param("MAX_PLACEMENTS", 40, None, id="no-placement-left"),
-    pytest.param("MAX_PLACEMENTS", 41, "new part types <= 1, new placements <= 1", id="one-placement-left"),
-])
-def test_the_second_look_is_told_what_may_be_added_and_skipped_when_nothing_may(store, concept, monkeypatch, limit, value, asked):
-    monkeypatch.setattr(plan, limit, value)
-    cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
+def test_a_plan_may_have_as_many_parts_and_copies_as_the_model(store, concept, monkeypatch):
+    raw = fortress_parts()
+    wall = raw["parts"][0]
+    posts = [{**wall, "id": f"post_{k}", "placements": [
+        {**wall["placements"][0], "id": f"post_{k}_{i}", "centerYUp": [i * .1, .5, k * .1], "sizeYUp": [.05, 1, .05]}
+        for i in range(30)]} for k in range(20)]
+    install_cli(monkeypatch, [answer({**raw, "parts": raw["parts"] + posts, "visibleKinds": 34}), answer({"missing": []})])
     with run_context(store):
         update = plan.split({"conceptPath": concept, **RIGID})
-    assert len(update["order"]) == 14 and len(cli.calls) == (2 if asked else 1)
-    assert asked is None or asked in cli.calls[1]["instruction"]
+    assert len(update["order"]) == 34 and sum(len(c["placements"]) for c in update["components"].values()) == 640
 
 
 def test_measured_replan_returns_placement_changes_only(store, concept, monkeypatch):
@@ -211,10 +210,6 @@ def _copies(part, count, **extra):
     pytest.param(lambda d: d["parts"][12].update(embedIn=["no_such_part"]), "unknown parts", id="embedded-in-nothing"),
     pytest.param(lambda d: d["parts"][0].update(cropBox=[0.5, 0.1, 0.2, 0.9]), "cropBox", id="crop-inside-out"),
     pytest.param(lambda d: d.update(visibleKinds=17), "counted 17", id="miscounted"),
-    pytest.param(lambda d: d.update(visibleKinds=1, parts=_copies(d["parts"][0], 25, placements=lambda i: _copies(
-        d["parts"][0]["placements"][0], 1, id=lambda _: f"place_{i}"))), "1 to 24", id="25-part-types"),
-    pytest.param(lambda d: d["parts"][13].update(placements=_copies(d["parts"][13]["placements"][0], 60)), "at most 80",
-                 id="too-many-placements"),
 ])
 def test_bad_plans_are_refused_with_the_reason(mutate, message):
     data = fortress_parts()
@@ -334,10 +329,9 @@ def test_a_typed_total_scales_the_estimated_parts(store):
     assert 50000 - 40 <= sum(c["budget"]["totalInstanceTriangles"] for c in manifest["components"]) <= 50000
 
 
-def test_an_estimate_beyond_the_limit_is_refused():
+def test_an_estimate_may_be_as_large_as_the_model_needs():
     check = plan._check_budget({"spike": 80})
-    with pytest.raises(ValueError, match="250000"):
-        check({"category": "architecture", "parts": {"spike": 4000}})
+    assert check({"category": "architecture", "parts": {"spike": 40_000}})["maxTriangles"] == 3_200_000
     with pytest.raises(ValueError, match="spike"):
         check({"category": "architecture", "parts": {"spike": 2}})
 
@@ -740,8 +734,11 @@ def test_edit_takes_the_final_state_of_the_run_that_made_the_asset(tmp_path, mod
         assert config["configurable"]["thread_id"] == "r1"
         return types.SimpleNamespace(checkpoint={"channel_values": saved})
 
-    records = types.SimpleNamespace(runs=lambda **kwargs: [
-        {"run_id": "r0", "final_asset_id": "other"}, {"run_id": "r1", "final_asset_id": "a1"}])
+    records = Records(Store(tmp_path / "studio"))
+    for n in range(260):  # hundreds of models were made after it
+        records.create_run(run_id=f"r{n}", root_run_id=f"r{n}", workflow_id="w", workflow_version=1, domain="model_3d", status="completed",
+                           created_at=float(n))
+        records.update_run(f"r{n}", final_asset_id="a1" if n == 1 else f"other{n}")
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: types.SimpleNamespace(get_tuple=saved_state))
     store, repaint = EditStore(tmp_path, model_glb), {"buildFrom": "mat", "prompt": "dark bronze"}
     # Matching by display label instead of exact component ID is rejected.

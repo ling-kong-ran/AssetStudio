@@ -6,7 +6,7 @@ import { useDeliveredVersions } from "../model/deliveredVersions";
 import { useDeliveryPrefs } from "../model/deliveryPrefs";
 import { DeliveryPlace, ENGINE_LABELS, EngineFolder } from "../model/EngineDelivery";
 import { CheckRow, Prop, Select } from "../shell/Plate";
-import { ENTRY_NAME, fileRoute, MADE_NAME, saveFile, shorten, type SfxRecord, type SoundCategory } from "./model";
+import { fileRoute, saveFile, type SfxRecord, type SoundCategory } from "./model";
 import { CategorySelect, common } from "./SfxDrawers";
 
 function Dialog({ title, busy, onClose, children, foot }: { title: string; busy: boolean; onClose: () => void; children: ReactNode; foot: ReactNode }) {
@@ -38,14 +38,14 @@ function Dialog({ title, busy, onClose, children, foot }: { title: string; busy:
   );
 }
 
-function NameField({ value, most, disabled, onChange, onEnter }: { value: string; most: number; disabled: boolean; onChange: (value: string) => void; onEnter: () => void }) {
+function NameField({ value, disabled, onChange, onEnter }: { value: string; disabled: boolean; onChange: (value: string) => void; onEnter: () => void }) {
   const t = useT();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.select(), []);
   return (
     <Prop label={t("名称")}>
       <label className="input fill">
-        <input ref={field} autoFocus type="text" aria-label={t("名称")} maxLength={most} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onEnter()} />
+        <input ref={field} autoFocus type="text" aria-label={t("名称")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onEnter()} />
       </label>
     </Prop>
   );
@@ -78,7 +78,7 @@ export function SaveDialog({ name: first, category: before, takes, why, onSave, 
   onSave: (name: string, category: SoundCategory) => Promise<void>; onClose: () => void;
 }) {
   const t = useT();
-  const [name, setName] = useState(shorten(first, MADE_NAME));
+  const [name, setName] = useState(first);
   const [category, setCategory] = useState(before);
   const { busy, work, said } = useWork();
   const save = () => name.trim() && void work(() => onSave(name.trim(), category));
@@ -88,7 +88,7 @@ export function SaveDialog({ name: first, category: before, takes, why, onSave, 
         <button type="button" className="btn btn-quiet" disabled={busy} onClick={onClose}>{t("取消")}</button>
         <button type="button" className="btn btn-primary has-icon" disabled={busy || !name.trim()} onClick={save}><Check className="i" />{busy ? t("正在存…") : t("保存")}</button>
       </>}>
-      <NameField value={name} most={MADE_NAME} disabled={busy} onChange={setName} onEnter={save} />
+      <NameField value={name} disabled={busy} onChange={setName} onEnter={save} />
       <Prop label={t("种类")}><CategorySelect value={category} disabled={busy} onChange={setCategory} /></Prop>
       <p className="section-note">{[why, takes.length > 1 ? t("会存下 {n} 条变体，名称后面带编号。", { n: takes.length }) : t("会存成新的一条，原来的声音不变。")].filter(Boolean).join(" ")}</p>
       {said}
@@ -107,7 +107,7 @@ export function RenameDialog({ item, onRename, onClose }: { item: SfxRecord; onR
         <button type="button" className="btn btn-quiet" disabled={busy} onClick={onClose}>{t("取消")}</button>
         <button type="button" className="btn btn-primary has-icon" disabled={busy || !name.trim()} onClick={save}><Check className="i" />{t("保存")}</button>
       </>}>
-      <NameField value={name} most={ENTRY_NAME} disabled={busy} onChange={setName} onEnter={save} />
+      <NameField value={name} disabled={busy} onChange={setName} onEnter={save} />
       {said}
     </Dialog>
   );

@@ -1143,7 +1143,7 @@ export default function AiKeyModal({
                   </span>
                 </div>
                 <div className="as-model-picker-list">
-                  {filteredModels.slice(0, 120).map((m) => {
+                  {filteredModels.map((m) => {
                     const selected = modelInput.trim() === m;
                     return (
                       <button

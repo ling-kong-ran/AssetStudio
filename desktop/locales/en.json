@@ -21,7 +21,6 @@
   "所选路径是一个文件，请选择文件夹。": "The selected path is a file. Choose a folder.",
   "找不到资产库": "Asset library not found",
   "数据库完整性校验失败：{file}": "SQLite integrity check failed: {file}",
-  "文件超过 128 MiB": "The file is larger than 128 MiB",
   "新位置不能位于当前资产库内部，也不能包含当前资产库。": "The new location cannot be inside the current library or contain it.",
   "新位置与当前资产库相同，请选择其他文件夹。": "The new location is the same as the current library. Choose a different folder.",
   "新建空的资产库…": "Create new empty library…",

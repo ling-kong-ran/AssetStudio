@@ -80,15 +80,16 @@ def test_alpha_hole_is_not_a_geometric_hole(tmp_path, monkeypatch):
     assert any("右视" in warning for warning in result["inspectionWarnings"])
 
 
-def test_render_limit_never_disguised_as_complete(tmp_path, monkeypatch):
-    from core_daemon import quality_render
+def test_a_model_that_cannot_be_drawn_is_never_disguised_as_complete(tmp_path, monkeypatch):
+    def unreadable(*_args, **_kwargs):
+        raise ValueError("no surface to draw")
 
     path = _component(tmp_path)
-    monkeypatch.setattr(quality_render, "_MAX_TRIANGLES", 1)
+    monkeypatch.setattr(inspection, "load_scene", unreadable)
     result = inspection.inspect_component(tmp_path, path, {"label": "Large"})
     assert result["inspectionPath"] is None and result["inspectionRenders"] == {}
     warning = result["inspectionWarnings"][0]
-    assert "上限" in warning and "斜视" in warning and "底部" in warning
+    assert "no surface to draw" in warning and "斜视" in warning and "底部" in warning
 
 
 def test_expected_repeat_is_checked_on_untextured_geometry(tmp_path, monkeypatch):

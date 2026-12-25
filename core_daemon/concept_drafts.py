@@ -22,8 +22,8 @@ from .store import Problem, Store
 DRAFT_ID_RE = re.compile(r"^cd_[0-9a-f]{16}$")
 CANDIDATE_ID_RE = re.compile(r"^c[1-9][0-9]{0,2}$")
 DEFAULT_CANDIDATES = 1
-MAX_CANDIDATES_PER_ROUND = 4
-MAX_TOTAL_CANDIDATES = 16
+# Every drawn picture is paid for. An agent gets this many before the person has looked at them; the person may ask for more.
+MAX_DRAWN_PER_ROUND = 4
 
 
 def _root(store: Store) -> Path:
@@ -164,7 +164,6 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         "updatedAt": state["updatedAt"],
         "currentRound": cur_round,
         "roundCandidateCount": len(_round_candidates(state, cur_round)),
-        "maxCandidatesPerRound": MAX_CANDIDATES_PER_ROUND,
         "selectedCandidateId": state.get("selectedCandidateId"),
         "approvedCandidateId": state.get("approvedCandidateId"),
         "singleAssetJobId": state.get("singleAssetJobId"),
@@ -249,17 +248,14 @@ def _add(state: dict[str, Any], candidate: dict[str, Any]) -> None:
     state.update(selectedCandidateId=candidate["id"], channelMessage=None, declineNote="", updatedAt=time.time())
 
 
-def _need_room(state: dict[str, Any], round_num: int, count: int) -> None:
-    if len(_round_candidates(state, round_num)) + count > MAX_CANDIDATES_PER_ROUND:
-        raise Problem(409, tr("这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。", max=MAX_CANDIDATES_PER_ROUND), code="CANDIDATE_LIMIT")
-    if len(state["candidates"]) + count > MAX_TOTAL_CANDIDATES:
-        raise Problem(409, tr("草稿候选图数量已达上限，请新建草稿"), code="CANDIDATE_LIMIT")
+def _next_round(state: dict[str, Any]) -> int:
+    """A declined draft goes on in its next round."""
+    return _current_round(state) + (state["state"] == "declined")
 
 
-def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, note: str, count: int) -> None:
-    """Room for `count` more pictures and what they show. A declined draft goes on in its next round."""
-    round_num = _current_round(state) + (state["state"] == "declined")
-    _need_room(state, round_num, count)
+def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, note: str) -> None:
+    """What the pictures of this turn show."""
+    round_num = _next_round(state)
     wanted = {"project_brief": concept_guide.active_project_brief(store), "notes": note or state["declineNote"] or state["notes"]}
     if state["sourceImage"]:
         seen = concept_guide.check(folder / state["sourceImage"], store=store, use_vision=False)
@@ -347,21 +343,16 @@ def propose(
     turn_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a concept draft or add candidates to an existing open draft. Never approves."""
-    if type(count) is not int or not 1 <= count <= MAX_CANDIDATES_PER_ROUND:
+    if type(count) is not int or not 1 <= count <= MAX_DRAWN_PER_ROUND:
         raise Problem(
             422,
-            tr("每次最多生成 {max} 张候选图（默认 1 张）", max=MAX_CANDIDATES_PER_ROUND),
+            tr("每次最多生成 {max} 张候选图（默认 1 张）", max=MAX_DRAWN_PER_ROUND),
             code="INVALID_CANDIDATE_COUNT",
         )
-    if images is not None and (not isinstance(images, list) or len(images) > MAX_CANDIDATES_PER_ROUND):
-        raise Problem(
-            422,
-            tr("单次最多提交 {max} 张候选图", max=MAX_CANDIDATES_PER_ROUND),
-            code="INVALID_CANDIDATE_COUNT",
-        )
+    if images is not None and not isinstance(images, list):
+        raise Problem(422, tr("候选图要写成一组图片路径"), code="INVALID_CANDIDATE_COUNT")
     pictures = [local_file(raw, image=True) for raw in images or []]
-    given = {"description": str(description or "").strip()[:1000], "notes": str(notes or "").strip()[:1000],
-             "assumption": str(assumption or "").strip()[:400]}
+    given = {"description": str(description or "").strip(), "notes": str(notes or "").strip(), "assumption": str(assumption or "").strip()}
     if not draft_id and not given["description"] and not pictures and not redraw_from:
         raise Problem(422, tr("请先提供模型描述或参考图片"))
     channel = None if pictures else _channel_configured(store)
@@ -370,8 +361,10 @@ def propose(
     with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("该概念图草稿已确认并开始建模，请新建草稿"))
+        if channel is not None and len(_round_candidates(state, _next_round(state))) + count > MAX_DRAWN_PER_ROUND:
+            raise Problem(409, tr("这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。", max=MAX_DRAWN_PER_ROUND), code="CANDIDATE_LIMIT")
         state.update({key: value for key, value in given.items() if value})
-        _begin(store, folder, state, note=given["notes"], count=len(pictures) or count,
+        _begin(store, folder, state, note=given["notes"],
                action="redraw" if state["sourceImage"] else "add_candidates" if draft_id else "propose")
         if pictures:
             for path in pictures:
@@ -421,7 +414,7 @@ def approve(
         if not cand_path.is_file():
             raise Problem(404, tr("候选图片文件不存在"))
 
-        resolved_usage = str(usage if usage is not None else (state.get("description") or "")).strip()[:500]
+        resolved_usage = str(usage if usage is not None else (state.get("description") or "")).strip()
         create_params: dict[str, Any] = {
             "reference": str(cand_path),
             "quality": quality,
@@ -465,7 +458,7 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
     with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("已确认开始建模的草稿不能再退回"))
-        clean_note = str(note or "").strip()[:1000]
+        clean_note = str(note or "").strip()
         if not clean_note:
             raise Problem(422, tr("请写明哪里不对，方便 Agent 重画"))
         now = time.time()
@@ -487,7 +480,7 @@ def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
 
 
 def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[str, Any]:
-    """User asks for one more candidate in the current round (capped at 4 per round)."""
+    """User asks for one more candidate in the current round."""
     if _channel_configured(store) is None:
         raise Problem(
             422,
@@ -498,6 +491,6 @@ def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[st
     with _working(folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("已确认开始建模的草稿不能再追加候选图"))
-        _begin(store, folder, state, action="another", note=str(notes or "").strip()[:1000] or state["notes"], count=1)
+        _begin(store, folder, state, action="another", note=str(notes or "").strip() or state["notes"])
         _draw(store, folder, state, 1)
         return _project_for_ui(store, state, include_paths=False)

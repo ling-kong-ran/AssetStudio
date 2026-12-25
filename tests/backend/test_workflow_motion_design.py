@@ -260,6 +260,7 @@ def test_poses_set_by_hand_lie_on_the_new_design(runtime, store, model, made):
 
 @pytest.mark.parametrize("filmed", (False, True))
 def test_a_recording_longer_than_a_design_can_be_is_said_before_anyone_agrees(runtime, store, model, tmp_path, monkeypatch, filmed):
+    monkeypatch.setattr(steps, "LONGEST", 20.0)
     clip = read_clip(motion_library.load_preset_glb_bytes("casual_idle_breath"))
     frames = np.minimum(np.arange(25 * FPS + 1), clip.frames - 1)
     data = write_clip(Motion({name: turn[frames] for name, turn in clip.turns.items()}, clip.hips[frames]), "long")
@@ -340,7 +341,7 @@ def test_a_capture_that_broke_down_says_nothing_about_the_video(runtime, store, 
     model.answers = [from_clip("video1", 0.6)]
     run, _ = drive(runtime, "motion.make", {"prompt": "like this", "attachments": [{"path": path, "name": "clip.mp4", "kind": "video"}]})
     assert run["status"] == "failed" and not model.questions
-    assert "it broke down" in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
+    assert ("内存不够" if isinstance(why, MemoryError) else "it broke down") in run["error"] and LOOK_AT_THE_VIDEO not in run["error"]
     runtime.recover(run["run_id"])
     end = time.monotonic() + 60
     while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < end:

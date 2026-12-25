@@ -62,7 +62,7 @@ def _int_param(
     label: str,
     default: int,
     lo: int,
-    hi: int,
+    hi: int | None,
     step: int = 1,
     unit: str = "",
 ) -> dict[str, Any]:
@@ -71,7 +71,7 @@ def _int_param(
         "label": label,
         "type": "integer",
         "min": int(lo),
-        "max": int(hi),
+        **({} if hi is None else {"max": int(hi)}),
         "step": int(step),
         "default": int(default),
         "unit": unit,
@@ -91,7 +91,7 @@ def build_pbr_variant_schema() -> list[dict[str, Any]]:
         _num_param("metallicDelta", "金属度微调", 0.0, -0.5, 0.5, 0.05, ""),
         _num_param("normalStrength", "法线凹凸强度", 1.0, 0.0, 2.5, 0.1, "×"),
         _num_param("displaceStrength", "表面风化置换强度", 0.0, 0.0, 0.08, 0.005, "m"),
-        _int_param("targetTris", "目标游戏面数 LOD (0=原模)", 0, 0, 40000, 1000, "面"),
+        _int_param("targetTris", "目标游戏面数 LOD (0=原模)", 0, 0, None, 1000, "面"),
     ]
 
 
@@ -173,7 +173,7 @@ def _source_file(preset: dict[str, Any], directory: Path) -> Iterator[Path]:
 
 
 def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Validate, clamp, and merge user parameter overrides with PBR variant schema defaults."""
+    """The values given, checked against the schema, with its defaults for the others."""
     raw = params if isinstance(params, dict) else {}
     resolved: dict[str, Any] = {}
     for spec in PBR_VARIANT_PARAM_SCHEMA:
@@ -200,18 +200,7 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
                     code="INVALID_VARIANT_PARAM",
                     extra={"field": key, "value": val},
                 )
-            num = int(round(raw_f))
-            if key == "targetTris":
-                if num <= 0:
-                    num = 0
-                else:
-                    num = max(3000, min(40000, num))
-            else:
-                if spec.get("min") is not None:
-                    num = max(int(spec["min"]), num)
-                if spec.get("max") is not None:
-                    num = min(int(spec["max"]), num)
-            resolved[key] = num
+            resolved[key] = _within(spec, int(round(raw_f)))
         else:
             try:
                 num_f = float(val)
@@ -229,12 +218,21 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
                     code="INVALID_VARIANT_PARAM",
                     extra={"field": key, "value": val},
                 )
-            if spec.get("min") is not None:
-                num_f = max(float(spec["min"]), num_f)
-            if spec.get("max") is not None:
-                num_f = min(float(spec["max"]), num_f)
-            resolved[key] = round(num_f, 4)
+            resolved[key] = round(_within(spec, num_f), 4)
     return resolved
+
+
+def _within(spec: dict[str, Any], value: float) -> float:
+    least, most = spec["min"], spec.get("max")
+    if value < least or most is not None and value > most:
+        raise Problem(
+            422,
+            tr("变体参数 {key} 至少为 {least}，这里是 {value}", key=spec["key"], least=f"{least:g}", value=f"{value:g}") if most is None else
+            tr("变体参数 {key} 需要在 {least} 到 {most} 之间，这里是 {value}", key=spec["key"], least=f"{least:g}", most=f"{most:g}", value=f"{value:g}"),
+            code="INVALID_VARIANT_PARAM",
+            extra={"field": spec["key"], "value": value},
+        )
+    return value
 
 
 def is_default_variant_params(resolved: dict[str, Any]) -> bool:
@@ -261,7 +259,8 @@ def _invoke_pbr_variant_blender(source_glb: Path, out_glb: Path, params: dict[st
         config.write_text(json.dumps({"sourcePath": str(source_glb), "outPath": str(out_glb), "params": params},
                                      ensure_ascii=False), encoding="utf-8")
         return blender.result(blender.run(bridge_scripts() / "blender_pbr_variant.py", [config], cwd=Path(tmp),
-                                          what=tr("PBR 变体生成"), writes=[out_glb], timeout=180, store=store))
+                                          what=tr("PBR 变体生成"), writes=[out_glb],
+                                          timeout=blender.time_for(source_glb, base=180), store=store))
 
 
 # ---------------------------------------------------------------------------
