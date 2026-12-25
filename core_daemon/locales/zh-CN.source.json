@@ -5615,6 +5615,7 @@
       "core_daemon/live_turns.py",
       "core_daemon/production.py",
       "core_daemon/reference_jobs.py",
+      "core_daemon/request_body.py",
       "core_daemon/workflow/runtime.py"
     ]
   },

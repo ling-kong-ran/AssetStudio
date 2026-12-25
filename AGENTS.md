@@ -84,7 +84,7 @@
 | 上限和时限（等多久、占多少磁盘、同时几个、退回几次、作品多大、一次给模型多少） | 数字都在 `core_daemon/data/const.json`，用 `core_daemon/const.py` 的 `const("组.名称")` 取，得到字节、秒或个数；接口在 `const_api.py`，设置页是 `src/settings/LimitsPane.tsx`。新增一项只在 JSON 里加一条，设置页自动出现 |
 | 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
-| 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；过一会儿会好的失败用 `Passing`，工作流步骤遇到它自动再做；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |
+| 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；过一会儿会好的失败用 `Passing`，工作流步骤遇到它自动再做；要等模型或 Agent 回答的接口用 `request_body.py` 的 `while_connected`，窗口关掉后不再继续；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |
 | 检查用户填的或模型回答的单个值：文字、名称、数值范围、向量、颜色 | `core_daemon/input_checks.py`，不合格时抛 `InputError`，它的 `user_message` 给用户看 |
 | 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |
 | 界面零件和样式 | `src/shell/`（面板、菜单、下拉、数值框）、`src/settings/shared.tsx`（设置页）、`src/workflow/ui.tsx` 与 `Popover.tsx`（弹窗、浮层）、`src/design/`（颜色、间距、按钮） |

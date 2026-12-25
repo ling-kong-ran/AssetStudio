@@ -6,10 +6,13 @@ not from a clock.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import socket
 import threading
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 import ai_engines as engines
@@ -328,6 +331,60 @@ def test_a_program_that_outlived_the_app_is_ended_at_the_next_start(store, busy,
     procs.kill_leftovers(Records(store))
     ended(place.of("child", "stay"))
     assert isinstance(work.result(), engines.Problem)
+
+
+# ------------------------------------------------------------------------------------------------ nobody waits any more
+
+
+@pytest.fixture
+def listening(store, ready):
+    """The daemon behind real connections: `post(path, body)` sends a request and gives its connection, which can be hung up."""
+    server = uvicorn.Server(uvicorn.Config(create_app(store, read_token(store.root)), log_level="warning"))
+    open_ones = []
+    with socket.socket() as heard:
+        heard.bind(("127.0.0.1", 0))
+        served = threading.Thread(target=server.run, kwargs={"sockets": [heard]}, daemon=True)
+        served.start()
+        wait_for(lambda: server.started, WAIT_S)
+
+        def post(path, body):
+            open_ones.append(http.client.HTTPConnection("127.0.0.1", heard.getsockname()[1], timeout=WAIT_S))
+            open_ones[-1].request("POST", path, json.dumps(body), {
+                "Content-Type": "application/json", "Authorization": f"Bearer {read_token(store.root)}"})
+            return open_ones[-1]
+
+        yield post
+        for connection in open_ones:
+            connection.close()
+        server.should_exit = True
+        served.join(WAIT_S)
+        assert not served.is_alive()
+
+
+WAITED_FOR = {
+    "how many faces a model needs": ("/production/agent-model/estimate-budget", lambda text: {"prompt": text}),
+    "an edit of a frame": ("/production/scene/ai-frame-edit", lambda text: {
+        "frames": 30, "fps": 30, "at": 0, "instruction": text, "actors": [], "items": [], "audioClips": []}),
+}
+
+
+@pytest.mark.parametrize("who", ["the channel", "a program"])
+@pytest.mark.parametrize("what", WAITED_FOR)
+def test_a_closed_connection_ends_what_it_waited_for(store, listening, place, what, who):
+    if who == "a program":
+        engines.no_channel(store, "own")
+    path, body = WAITED_FOR[what]
+    held = place.hold()
+    leaves, stays = (listening(path, body(text)) for text in ("the first", "the second"))
+    held.wait(2)
+    leaves.close()
+    try:
+        ended([call for call in held.calls if "the first" in call])
+        untouched([call for call in held.calls if "the second" in call])
+    finally:
+        held.release()
+        place.go_on.set()
+    assert b"TURN_CANCELLED" not in stays.getresponse().read(), "whether the answer could be used or not"
 
 
 # ------------------------------------------------------------------------------------------------ whoever does not answer

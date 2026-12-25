@@ -852,7 +852,7 @@ def estimate_modeling_budget(
                 "reason": str(raw.get("reason") or "").strip()}
 
     try:
-        found = ai.ask(ai.Outside(store), "\n".join(eval_lines), check, files={"study.png": study_png} if study_png else {}).value
+        found = ai.ask(ai.here(store), "\n".join(eval_lines), check, files={"study.png": study_png} if study_png else {}).value
     except Problem as exc:
         raise Problem(exc.status, tr("无法取得智能体预算估算：{exc}", exc=exc), code=exc.code) from exc
     return {"ok": True, "source": "agent", "platform": plat, **found}

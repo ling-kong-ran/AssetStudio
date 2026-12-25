@@ -37,7 +37,7 @@ from .input_checks import (
 from .publish import bridge_scripts
 from .storage import need_room
 from .store import Problem, ProductionError, inspect_glb_meta
-from .request_body import RequestBody
+from .request_body import RequestBody, while_connected
 from .workflow.types import Cancelled
 
 logger = logging.getLogger(__name__)
@@ -2488,8 +2488,8 @@ class AgentBudgetEstimateRequest(RequestBody):
 async def agent_model_estimate_budget_endpoint(body: AgentBudgetEstimateRequest, request: Request) -> dict[str, Any]:
     from . import agent_model_jobs
 
-    return await run_in_threadpool(
-        agent_model_jobs.estimate_modeling_budget, _get_store(request), prompt=body.prompt, platform=body.platform,
+    return await while_connected(
+        request, agent_model_jobs.estimate_modeling_budget, _get_store(request), prompt=body.prompt, platform=body.platform,
         image_base64=body.imageBase64, asset_id=body.assetId)
 
 
@@ -2670,7 +2670,7 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
     from . import scene_director
 
     try:
-        return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
+        return await while_connected(request, scene_director.ai_edit_scene_frame, _get_store(request), payload)
     except InputError as exc:
         raise HTTPException(status_code=422, detail=exc.user_message) from exc
 
