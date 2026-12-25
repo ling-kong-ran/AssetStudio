@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_skills, i18n, provider_login, website_task
+from core_daemon import agent_cli, agent_skills, const, i18n, provider_login, website_task
 from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
@@ -99,7 +99,7 @@ def test_the_form_gets_a_model_and_what_the_agent_chose(rt, sites, glb) -> None:
     task = visit.task
     assert (task.site, task.description, task.good, task.label) == ("tripo", "a bronze bell", "", "铜铃")
     assert Image.open(task.picture).size == (256, 192) and rt.detail(run_id)["inputPicture"]
-    assert told["timeout"] == website_task.SESSION_S
+    assert told["timeout"] == const.const("wait.website")
     # The rules of the workflow first, then how the tool works, as the skill in effect on this computer says it.
     skill = agent_skills.parse_frontmatter(agent_skills.files_in_effect(rt.store, website_steps.SKILL)["SKILL.md"].decode())[1]
     assert visit.instruction == website_steps.INSTRUCTION.format(language="zh-CN") + "\n\n" + skill

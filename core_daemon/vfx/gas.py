@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from .. import installed_browser
+from ..const import const
 from ..i18n import tr
 from ..presets import store as preset_store
 from ..store import Problem, default_root
@@ -30,7 +31,6 @@ PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a 
 RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
-KEEP = 2_000_000_000  # bytes of recordings on disk; the ones used longest ago go first
 PATIENCE = 600  # seconds for one simulation
 ANSWER = 60  # seconds to start a browser and look for a graphics card
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
@@ -132,10 +132,10 @@ def keep(name: str, atlas: np.ndarray) -> None:
     part.write_bytes(data.getvalue())
     part.replace(path)
     rows = sorted(((p.stat().st_mtime, p.stat().st_size, p) for p in path.parent.glob("simulated_*.png") if p != path), reverse=True)
-    held = path.stat().st_size
+    held, keep = path.stat().st_size, const("disk.gas")  # the ones used longest ago go first
     for _, size, old in rows:
         held += size
-        if held > KEEP:
+        if held > keep:
             old.unlink(missing_ok=True)
 
 

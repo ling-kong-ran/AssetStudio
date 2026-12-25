@@ -12,6 +12,7 @@ from . import agent_pictures, channels, image_channels, net
 from .flow import provider as flow
 from .work import Helper, by_channel, who
 from .. import references as reference_pictures
+from ..const import const
 from ..i18n import tr
 from ..store import Problem
 
@@ -124,13 +125,13 @@ def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Seq
     size = channel.get("imageSize") or SIZE
     by = by_channel(channel)
     if channel["protocol"] == "google_flow":
-        made = net.patiently(ctx, by.label, image_channels.SECONDS,
+        made = net.patiently(ctx, by.label, const("wait.picture"),
                              lambda _: flow.image(ctx, prompt, size=size, task=task, references=references))
         data = made.path.read_bytes()
         return Raw(data, replace(by, model=made.details["model"]), made.details, _smaller(data, size, True))
     given = [_as_png(path) for path in references]
     try:
-        drawn = net.patiently(ctx, by.label, image_channels.SECONDS, lambda seconds: image_channels.request(
+        drawn = net.patiently(ctx, by.label, const("wait.picture"), lambda seconds: image_channels.request(
             ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
             seconds=seconds))
     except Problem as exc:

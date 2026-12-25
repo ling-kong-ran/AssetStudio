@@ -5545,5 +5545,14 @@
   "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Wybierz krok, od którego zacząć. Pozostałe części zostają, a późniejsze kroki używające tej zostaną uruchomione ponownie.",
   "逐个重做": "Wykonaj ponownie pojedynczo",
   "重做「{name}」": "Wykonaj ponownie „{name}”",
-  "重试「{name}」": "Ponów „{name}”"
+  "重试「{name}」": "Ponów „{name}”",
+  "运行限制": "Limity",
+  "全部是默认值": "Wszystko domyślne",
+  "恢复默认（{value}）": "Przywróć domyślne ({value})",
+  "改过 {n} 项": {
+    "one": "Zmieniono {n} pozycję",
+    "few": "Zmieniono {n} pozycje",
+    "many": "Zmieniono {n} pozycji",
+    "other": "Zmieniono {n} pozycji"
+  }
 }

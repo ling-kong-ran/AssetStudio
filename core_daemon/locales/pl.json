@@ -2870,7 +2870,6 @@
   "镜头只有 {n} 秒，来不及看清": "Ujęcie trwa tylko {n} s, za krótko, by je odczytać",
   "；方位改成 {side}° 就看得见": "; ze strony {side}° są widoczne",
   "{what}失败：{reason}": "{what} – niepowodzenie: {reason}",
-  "{what}超时，请降低复杂度后重试": "{what}: przekroczono limit czasu. Zmniejsz złożoność i spróbuj ponownie.",
   "没有生成文件 {name}": "plik {name} nie został utworzony",
   "Blender 脚本没有返回可用的结果": "Skrypt Blendera nie zwrócił użytecznego wyniku",
   "Blender 意外退出（{code}）": "Blender nieoczekiwanie zakończył działanie ({code})",
@@ -3478,5 +3477,12 @@
   "云端计算暂时繁忙，请稍后再试": "Chmura jest teraz zajęta. Spróbuj za chwilę",
   "云端计算出错，编号 {number}。没有计入次数，点数仍可退回": "Obliczenie w chmurze nie powiodło się, numer {number}. Nie zostało policzone, a kredyty nadal można zwrócić",
   "这个制作编号已经用过，请重新开始一次": "Ten numer uruchomienia jest już zajęty. Zacznij od nowa",
-  "请求需要 step 和 values 两个字段": "Żądanie wymaga dwóch pól: step i values"
+  "请求需要 step 和 values 两个字段": "Żądanie wymaga dwóch pól: step i values",
+  "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试": "{what}: przekroczono limit czasu, nie ukończono w {minutes} min. Zmniejsz złożoność i spróbuj ponownie.",
+  "改过的限制读不出来（{path}：{reason}），现在按默认值执行。改任意一项会重新建立这个文件，原文件留在旁边。": "Nie można odczytać zmienionych limitów ({path}: {reason}), więc na razie obowiązują wartości domyślne. Zmiana dowolnej pozycji utworzy plik od nowa, a stary zostanie obok.",
+  "没有这一项限制：{name}": "Nie ma takiego limitu: {name}",
+  "这一项由文件格式或显卡决定，不能改": "Tę wartość wyznacza format pliku lub karta graficzna i nie można jej zmienić",
+  "要填 {least} 到 {most} 之间的数": "Podaj liczbę od {least} do {most}",
+  "要填大于 0 的整数": "Podaj liczbę całkowitą większą od 0",
+  "要填大于 0 的数": "Podaj liczbę większą od 0"
 }

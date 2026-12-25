@@ -62,7 +62,6 @@ STATE_S = 5.0       # the most a `state` command holds the desktop app, which se
 ANSWER_S = 20.0     # every other command is answered within this time, with the page as it is by then
 WAIT_S = 100.0      # the most one `wait` of the agent takes, its last view included
 TOOL_S = 120        # the most one tool call of the agent may take; its program is told so (ai/commands.py)
-SESSION_S = 1800.0  # the most one session of the agent program takes
 
 
 # ---------------------------------------------------------------- replies of the desktop app

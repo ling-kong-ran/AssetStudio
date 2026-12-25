@@ -8,7 +8,7 @@ import ai_engines as engines
 from _workflow_model3d_helpers import run_context
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
-from core_daemon import designing, planner
+from core_daemon import const, designing, planner
 from core_daemon.ai import reading
 from core_daemon.i18n import use_locale
 from core_daemon.formats import SpecError, check_fields, number, text
@@ -100,7 +100,7 @@ def test_only_the_loop_of_designing_sends_an_answer_back(store, place, model):
     place.text = '{"name": "Tide", "size": 3, "note": ["a"}'
     with pytest.raises(planner.PlannerValidationError):
         designing.ask(store, "Draw a tide.", _checked, study=None)
-    assert len(model()) == 1 + designing.CORRECTIONS
+    assert len(model()) == 1 + const.const("again.answer")
     assert all("Draw a tide." in call for call in model()) and ["# Correction" in call for call in model()] == [False, True, True]
 
 
@@ -157,7 +157,7 @@ def test_a_whole_design_counts_however_the_answer_ended_and_half_of_one_goes_bac
     place.answer = lambda _call: says(half)
     with pytest.raises(planner.PlannerValidationError) as cut:
         designing.ask(store, "Draw a tide.", _checked, study=None)
-    assert "没有答完" in cut.value.user_message and len(place.of("chat")) == 1 + designing.CORRECTIONS
+    assert "没有答完" in cut.value.user_message and len(place.of("chat")) == 1 + const.const("again.answer")
 
 
 def test_a_stopped_run_that_goes_on_asks_only_for_the_answer_that_did_not_come(runs, store, place, model):

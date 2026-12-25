@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
 from . import run_program
+from .const import const
 from .editors import discover_editor
 from .i18n import tr
 from .store import ProductionError
@@ -24,7 +25,6 @@ from .workflow import procs
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 300)
 RESULT_PREFIX = "ASTUDIO_RESULT "
 KEPT_OUTPUT_BYTES = run_program.MAX_OUTPUT_BYTES  # of each stream, its end: the result comes last
 # Windows refuses a command line above 32767 characters, and a part with many materials has a longer recipe.
@@ -35,9 +35,9 @@ _REASON_CHARS = 500
 _LOG_CHARS = 1000
 
 
-def time_for(*files: Path, base: float = TIMEOUT_SECONDS) -> float:
+def time_for(*files: Path, base: float | None = None) -> float:
     """A time limit for work that grows with the size of these files; `base` is enough for small ones."""
-    return base + 3 * sum(Path(file).stat().st_size for file in files) / 2**20
+    return (const("wait.blender") if base is None else base) + 3 * sum(Path(file).stat().st_size for file in files) / 2**20
 
 
 class BlenderError(ProductionError):
@@ -125,7 +125,7 @@ def run(
     what: str,
     writes: Sequence[Path] = (),
     changes: Sequence[Path] = (),
-    timeout: float = TIMEOUT_SECONDS,
+    timeout: float | None = None,
     store: Any = None,
 ) -> str:
     """Run a script file in a background Blender and return what it printed; anything but success is a BlenderError.
@@ -135,13 +135,14 @@ def run(
     removed, it would be taken for the result. `changes` are the files the script changes in place: when it does not
     succeed they are as before. Blender's temporary files go into a scratch folder inside `cwd`, which is removed afterwards.
 
-    A Blender that crashed is started once more, with the whole `timeout`; only what is not in `writes` or `changes` can still
+    Without `timeout` it has the time of `wait.blender`. A Blender that crashed is started once more, with the whole time; only what is not in `writes` or `changes` can still
     lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
     """
     script = Path(script).absolute()
     if not script.is_file():
         raise BlenderError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script.name))
     program = executable(store)
+    timeout = const("wait.blender") if timeout is None else timeout
 
     def start() -> str:
         with _as_before_unless_done(changes, Path(cwd)):
@@ -206,7 +207,7 @@ def _start(program: Path, script: Path, argv: list[str], *, cwd: Path, what: str
         return output
     log = f"{output[-_LOG_CHARS:]}\n{errors[-_LOG_CHARS:]}".strip()
     if timed_out:
-        message = tr("{what}超时，请降低复杂度后重试", what=what)
+        message = tr("{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试", what=what, minutes=f"{timeout / 60:.3g}")
         error = TimedOut(message, f"{message}\n{log}".strip())
     else:
         reported = _reported(output) or {}
@@ -231,7 +232,7 @@ def run_source(
     cwd: Path,
     what: str,
     writes: Sequence[Path] = (),
-    timeout: float = TIMEOUT_SECONDS,
+    timeout: float | None = None,
     store: Any = None,
 ) -> str:
     """`run` for a script held as text. It gets one argument, the path of a JSON file with `config`."""

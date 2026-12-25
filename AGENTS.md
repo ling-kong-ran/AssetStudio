@@ -32,6 +32,13 @@
   - 外部数据或本地记录里的坏条目，跳过并在结果里计数、说明。一条坏记录不得让整个列表、服务或应用启动失败，也不得挡住能修复它的操作。
 - 分页大小、超时、数值容差这类中性默认值可以保留，但要写在接口契约里。
 
+## 禁止没有必要的隐形限制
+
+- 不为“看起来整齐”加上限，例如一篇文档最多多少行、一段文字最多多少字、一次最多几个。只有现在就成立的原因才加：服务商或文件格式自己的限制、显卡、内存、磁盘、我们要付的钱、不加就停不下来。
+- 用户会碰到的上限和时限都写在 `core_daemon/data/const.json`，带名称、单位和原因，代码里用 `const("组.名称")` 取，不另写数字，不用环境变量覆盖。它们显示在「设置 → 运行限制」，用户可以改，改完下一次用到时生效，所以用到时再取，不在模块加载时取一次。由文件格式或显卡决定的加 `"fixed": true`，只显示不能改。
+- 到了上限时，报错写出上限是多少；能改的写出去哪里改。
+- 内容碰到一条没有必要的限制时，删掉限制，不压缩内容去迁就它。
+
 ## 公共组件：先用，不够就扩展，不另写一套
 
 每个工坊都会遇到的事只有一份实现。动手前先在下表和代码里找；缺能力就加到公共组件里，让所有工坊都能用，不要在工坊里再写一份。发现已有两份时，合成一份。
@@ -68,6 +75,7 @@
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |
 | 本地文件 | 会被同时读写的小文件用 `shared_files.py`，同一时刻只能有一处处理的任务文件夹用它的 `lease`，读不出的记录用 `damaged_files.py`，参考图和参考视频的检查与存档用 `references.py`，图片大小上限用 `image_limits.py`（模型里的贴图用它的 `open_texture`），请求里传来的文件用 `uploads.py` 的 `receive` 或 `staged` 边收边写进硬盘，写大文件前用 `storage.py` 的 `need_room` 看硬盘放不放得下，占用和清理用 `storage.py`，用户填的密钥用 `local_secrets.py` 保存 |
+| 上限和时限（等多久、占多少磁盘、同时几个、退回几次） | 数字都在 `core_daemon/data/const.json`，用 `core_daemon/const.py` 的 `const("组.名称")` 取，得到字节、秒或个数；接口在 `const_api.py`，设置页是 `src/settings/LimitsPane.tsx`。新增一项只在 JSON 里加一条，设置页自动出现 |
 | 找这台电脑上的 Edge 或 Chrome | `core_daemon/installed_browser.py` 的 `find` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
 | 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；前端请求走 `src/coreApi.ts`，桌面版里大的内容由 `desktop/pieces.cjs` 分段传给守护进程 |

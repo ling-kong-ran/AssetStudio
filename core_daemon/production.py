@@ -24,6 +24,7 @@ from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files, uploads
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerValidationError,
@@ -734,7 +735,7 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
 def _refine_timeout(args: dict, source: Path) -> float:
     if args["op"] == "quad_retopo":
         # Several independent native solves plus six 4K CPU bakes can exceed a short edit job.
-        return blender.time_for(source, base=float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 1800))
+        return blender.time_for(source, base=const("wait.blender_retopo"))
     return blender.time_for(source)
 
 

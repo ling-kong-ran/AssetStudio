@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw
 
 from .ai import answer, channels, chat, net
 from .ai.work import here
+from .const import const
 from .i18n import tr
 from .store import Problem
 
@@ -1778,8 +1779,6 @@ def _call_byok_vlm_critic(
     Only that one is asked: when it does not answer, nobody takes its place."""
     import os
 
-    from . import model_critic
-
     try:
         reviewer = channels.get_reviewer_config(store)
     except Problem as exc:
@@ -1799,7 +1798,7 @@ def _call_byok_vlm_critic(
         return None, "no_byok_vision_channel_configured"
     reviewer = {**reviewer, "model": critic_model or reviewer["model"]}
     ctx = here(store)
-    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), model_critic.TIMEOUT, room=16_000), _CRITIC_PROMPT,
+    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), const("wait.answer"), room=16_000), _CRITIC_PROMPT,
                    f"byok_{reviewer['protocol']}", f"{reviewer['id']}:{reviewer['model']}")
 
 

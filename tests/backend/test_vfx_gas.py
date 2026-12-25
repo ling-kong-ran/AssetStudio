@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from core_daemon import const
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import compile as compiling, gas, native, schema
@@ -299,7 +300,7 @@ def test_the_recordings_used_longest_ago_make_room(runs, own_folder, monkeypatch
         sizes.append(len(gas.png(name)))
         os.utime(own_folder / f"{name}.png", (1000 + i, 1000 + i))
     gas.png(names[0])
-    monkeypatch.setattr(gas, "KEEP", int(sum(sizes) * 1.05))
+    monkeypatch.setitem(const.ENTRIES["disk.gas"], "value", sum(sizes) * 1.05 / 2**30)
     gas.png(names[3])
     assert {p.stem for p in own_folder.iterdir()} == {names[0], names[2], names[3]}
 

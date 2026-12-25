@@ -5287,5 +5287,12 @@
   "选从哪一步开始。其他部分保留，后面用到它的步骤会重跑。": "Hangi adımdan başlanacağını seçin. Diğer parçalar korunur, bunu kullanan sonraki adımlar yeniden çalışır.",
   "逐个重做": "Tek tek yeniden yap",
   "重做「{name}」": "“{name}” parçasını yeniden yap",
-  "重试「{name}」": "“{name}” için yeniden dene"
+  "重试「{name}」": "“{name}” için yeniden dene",
+  "运行限制": "Sınırlar",
+  "全部是默认值": "Tümü varsayılan",
+  "恢复默认（{value}）": "Varsayılana dön ({value})",
+  "改过 {n} 项": {
+    "one": "{n} öğe değiştirildi",
+    "other": "{n} öğe değiştirildi"
+  }
 }

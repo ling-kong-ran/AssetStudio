@@ -37,6 +37,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from .. import damaged_files, shared_files
 
 from . import crypto as preset_crypto
+from ..const import const
 from ..i18n import tr
 from ..store import Problem, Store, default_root
 
@@ -46,7 +47,6 @@ ACCESS = ("granted", "plan", "credits", "per_use", "login")
 BUNDLED = Path(__file__).resolve().parent / "bundled"
 CATALOG_TTL = 60.0
 RETRY_OFFLINE = 15.0
-DEFAULT_CACHE_LIMIT = 2 << 30
 DEFAULT_PAID_GRANT_TTL = 180.0
 _DERIVATIVE_INFO = b"assetstudio-derivative-v1|"
 
@@ -333,10 +333,7 @@ def _write(name: str, doc: Any) -> None:
 def cache_limit() -> int:
     if _cfg["cache_limit"]:
         return int(_cfg["cache_limit"])
-    env = os.getenv("ASSET_STUDIO_PRESET_CACHE_MB", "").strip()
-    if env.isdigit():
-        return int(env) << 20
-    return DEFAULT_CACHE_LIMIT
+    return const("disk.presets")
 
 
 # ---------------------------------------------------------------------------

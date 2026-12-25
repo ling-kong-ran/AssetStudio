@@ -2695,7 +2695,6 @@
   "镜头只有 {n} 秒，来不及看清": "The shot lasts only {n} seconds, too short to take in",
   "；方位改成 {side}° 就看得见": "; from the side {side}° they can be seen",
   "{what}失败：{reason}": "{what} failed: {reason}",
-  "{what}超时，请降低复杂度后重试": "{what} timed out. Reduce the complexity and try again.",
   "没有生成文件 {name}": "the file {name} was not created",
   "Blender 脚本没有返回可用的结果": "The Blender script returned no usable result",
   "Blender 意外退出（{code}）": "Blender exited unexpectedly ({code})",
@@ -3301,5 +3300,12 @@
   "云端计算暂时繁忙，请稍后再试": "The cloud is busy computing. Try again shortly",
   "云端计算出错，编号 {number}。没有计入次数，点数仍可退回": "The cloud calculation failed, number {number}. It was not counted, and the credits can still be returned",
   "这个制作编号已经用过，请重新开始一次": "This run number is already in use. Start again",
-  "请求需要 step 和 values 两个字段": "The request needs the two fields step and values"
+  "请求需要 step 和 values 两个字段": "The request needs the two fields step and values",
+  "{what}超时：{minutes} 分钟内没有做完，请降低复杂度后重试": "{what} timed out: it did not finish within {minutes} min. Reduce the complexity and try again.",
+  "改过的限制读不出来（{path}：{reason}），现在按默认值执行。改任意一项会重新建立这个文件，原文件留在旁边。": "The changed limits can't be read ({path}: {reason}), so the defaults apply for now. Changing any item creates the file again and keeps the old one next to it.",
+  "没有这一项限制：{name}": "There is no limit named {name}",
+  "这一项由文件格式或显卡决定，不能改": "This is set by the file format or the graphics card and can't be changed",
+  "要填 {least} 到 {most} 之间的数": "Enter a number from {least} to {most}",
+  "要填大于 0 的整数": "Enter a whole number above 0",
+  "要填大于 0 的数": "Enter a number above 0"
 }

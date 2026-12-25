@@ -5185,6 +5185,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "全部是默认值": {
+    "text": "全部是默认值",
+    "files": [
+      "src/settings/LimitsPane.tsx"
+    ]
+  },
   "全部显示": {
     "text": "全部显示",
     "files": [
@@ -14628,6 +14634,15 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "恢复默认（{value}）": {
+    "text": "恢复默认（{value}）",
+    "params": [
+      "value"
+    ],
+    "files": [
+      "src/settings/LimitsPane.tsx"
+    ]
+  },
   "悬停": {
     "text": "悬停",
     "files": [
@@ -16604,6 +16619,16 @@
     "text": "改完点「记下」，点「应用」之后才能看到新形状。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "改过 {n} 项": {
+    "text": "改过 {n} 项",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/LimitsPane.tsx"
     ]
   },
   "改过之后，点「应用」会重新检查会不会撞到别的零件。": {
@@ -26585,6 +26610,13 @@
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
+  "运行限制": {
+    "text": "运行限制",
+    "files": [
+      "src/settings/LimitsPane.tsx",
+      "src/settings/SettingsWindow.tsx"
+    ]
+  },
   "近景": {
     "text": "近景",
     "files": [
@@ -28116,6 +28148,7 @@
       "src/model/ConceptDraftCard.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/DropsPane.tsx",
+      "src/settings/LimitsPane.tsx",
       "src/viewport/stageContent.ts",
       "src/workflow/GetWorkflow.tsx",
       "src/workflow/PartActions.tsx",
