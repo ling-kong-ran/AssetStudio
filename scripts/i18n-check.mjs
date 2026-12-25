@@ -366,7 +366,7 @@ if (!flag("--no-daemon")) {
   for (const py of pythons) {
     if (path.isAbsolute(py) && !fs.existsSync(py)) continue;
     console.log("");
-    const res = spawnSync(py, args, { stdio: "inherit", cwd: ROOT });
+    const res = spawnSync(py, args, { stdio: "inherit", cwd: ROOT, env: { ...process.env, PYTHONUTF8: "1" } });
     if (res.error) continue;
     daemonStatus = res.status ?? 1;
     ran = true;

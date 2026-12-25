@@ -361,7 +361,7 @@ export const litFragmentHead = `${data}${surface}`;
 
 export const volumeVertex = /* glsl */ `
 ${data}${rowReader}
-varying vec3 eye, ray, metres, vKey, vLampBox;
+varying vec3 eye, ray, metres, vKey, vLampBox, eyePlace, rayPlace;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
@@ -397,6 +397,8 @@ void main() {
   // Directions stay in metres so that a flat box does not bend the light.
   vKey = transpose(mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z)) * normalize(keyDirection);
   vLampBox = transpose(r) * (lamp.xyz - centre) * length(modelMatrix[0].xyz);
+  eyePlace = (box * vec4(from, 1.)).xyz;
+  rayPlace = (box * vec4(ray, 0.)).xyz;
   eyeDepth = (localView * vec4(from, 1.)).z;
   rayDepth = (localView * vec4(ray, 0.)).z;
   gl_Position = show > 0. && min(metres.x, min(metres.y, metres.z)) > 1e-4
@@ -406,7 +408,8 @@ void main() {
 export const volumeFragment = /* glsl */ `
 ${data}
 precision highp sampler3D;
-varying vec3 eye, ray, metres, vKey, vLampBox;
+#define KEY_VIEWS 3
+varying vec3 eye, ray, metres, vKey, vLampBox, eyePlace, rayPlace;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
@@ -416,6 +419,19 @@ uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensit
 uniform int field, rampBase;
 ${reads}
 uniform vec3 drift, keyColor, ambient;
+uniform highp sampler2DShadow keyShadow;
+uniform mat4 keyInto[KEY_VIEWS];
+uniform vec4 keyTiles[KEY_VIEWS];
+uniform int keyViews;
+/** Share of the key that nothing solid of the scene keeps from this place: the smallest picture that has it says so. */
+float keyAt(vec3 place) {
+  for (int i = 0; i < KEY_VIEWS; i++) {
+    if (i >= keyViews) break;
+    vec3 at = (keyInto[i] * vec4(place, 1.)).xyz;
+    if (max(abs(at.x - .5), abs(at.y - .5)) < .48) return textureLod(keyShadow, vec3(keyTiles[i].xy + at.xy * keyTiles[i].zw, clamp(at.z, 0., 1.)), 0.);
+  }
+  return 1.;
+}
 uniform highp sampler2D sceneDepth;
 uniform bool depthClip;
 // Four octaves, each carried along by the one before it, which draws lumps out into wisps.
@@ -517,7 +533,8 @@ void main() {
   for (int i = 0; i < 220; i++) {
     if (at >= exit || clear < .008) break;
     stride = min(stride, exit - at);
-    vec3 p = eye + ray * (at + stride * .5);
+    float middle = at + stride * .5;
+    vec3 p = eye + ray * middle;
     float far = within ? 0. : emptyAround(p);
     if (!within) reads += field == 0 ? 2. : 1.;
     if (far > 0.) {
@@ -545,7 +562,7 @@ void main() {
       vec3 arrive = ambient;
       if (any(greaterThan(keyColor, vec3(0.)))) {
         float near = gasAt(p + key * .09 * finest, n, reach).g, beyond = gasAt(p + key * .28 * finest, n, reach).g;
-        arrive += keyColor * exp(-(near + 2. * beyond) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
+        arrive += keyColor * keyAt(eyePlace + rayPlace * middle) * exp(-(near + 2. * beyond) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
       }
       vec3 toLamp = vLampBox - (p - .5) * metres;
       // What shines is a body, not a point: gas beside it must not burn out in a bright ball.

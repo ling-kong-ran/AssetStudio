@@ -586,7 +586,7 @@ def test_real_blender_takes_long_arguments_and_ends_at_the_limit(job):
 @pytest.mark.blender
 def test_real_blender_that_crashes_is_started_once_more(job):
     out = job / "scene.blend"
-    crash = _COUNTED.format(folder=str(job)) + "import bpy, ctypes\nif first:\n    ctypes.string_at(0)\n"
+    crash = _COUNTED.format(folder=str(job)) + "import bpy, faulthandler\nif first:\n    faulthandler._read_null()\n"
     blender.run_source(crash + f"bpy.ops.wm.save_as_mainfile(filepath={str(out)!r})", {}, cwd=job, what=WHAT, writes=[out])
     assert _starts(job) == 2 and out.stat().st_size
 

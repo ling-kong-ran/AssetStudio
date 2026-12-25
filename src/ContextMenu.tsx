@@ -210,7 +210,9 @@ export function GlobalContextMenu() {
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeContextMenu();
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // it closes the menu, and does nothing to what lies below it
+      closeContextMenu();
     };
     const onDismiss = () => closeContextMenu();
 

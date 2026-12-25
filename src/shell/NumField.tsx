@@ -3,7 +3,8 @@ import { GripVertical } from "lucide-react";
 import { formatNumber } from "../i18n";
 
 /**
- * Darkroom number field (`.nf`, SPEC §6): sunken well, a scrub handle on the left (drag sideways), the value right
+ * Darkroom number field (`.nf`, SPEC §6): sunken well, a scrub handle on the left (an axis letter or a grip; drag
+ * sideways), the value right
  * aligned in mono, the unit spaced after it. Typing keeps the raw draft while the parsed value is committed, so an
  * incomplete edit ("1" on the way to 1280) never snaps back. Arrow keys step; Enter commits. Without a value the field
  * is empty.
@@ -11,7 +12,9 @@ import { formatNumber } from "../i18n";
 export default function NumField({
   value,
   onChange,
+  onDone,
   label,
+  axis,
   unit,
   digits = 0,
   trim,
@@ -24,7 +27,10 @@ export default function NumField({
 }: {
   value: number | undefined;
   onChange: (v: number) => void;
+  /** The field is left or its handle let go: what comes next is another change. */
+  onDone?: () => void;
   label: string;
+  axis?: "x" | "y" | "z";
   unit?: string;
   digits?: number;
   /** Leaves out zeros at the end: `digits` is the most it shows. */
@@ -52,6 +58,7 @@ export default function NumField({
     const up = () => {
       drag.current = null;
       setScrubbing(false);
+      onDone?.();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -65,7 +72,7 @@ export default function NumField({
   return (
     <span className={"nf" + (compact ? " cmp" : "") + (scrubbing ? " is-scrub" : "") + (disabled ? " is-readonly" : "")}>
       <span
-        className="scrub"
+        className={"scrub" + (axis ? " " + axis : "")}
         aria-hidden="true"
         onPointerDown={(e) => {
           if (e.button !== 0 || disabled) return;
@@ -74,7 +81,7 @@ export default function NumField({
           setScrubbing(true);
         }}
       >
-        <GripVertical className="i" />
+        {axis ? axis.toUpperCase() : <GripVertical className="i" />}
       </span>
       <input
         id={id}
@@ -93,7 +100,10 @@ export default function NumField({
           const parsed = Number(e.target.value.replace(",", "."));
           if (e.target.value.trim() !== "" && Number.isFinite(parsed)) onChange(round(clamp(parsed)));
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          setDraft(null);
+          onDone?.();
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
