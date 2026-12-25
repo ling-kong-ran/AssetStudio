@@ -3395,11 +3395,11 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "“{name}” è una risorsa a pagamento o è stata ricavata da una. Ogni passaggio del flusso di modellazione 3D lascia sul computer file del modello non cifrati, quindi non può partire da questo modello. Esportalo direttamente o regola i suoi parametri nel Laboratorio Modelli 3D.",
   "特效文件已损坏或被改动，无法打开": "Il file dell'effetto è danneggiato o è stato modificato e non può essere aperto",
   "特效的来源不能修改：{fields}": "La provenienza di un effetto non può essere modificata: {fields}",
-  "ffmpeg 没有运行完：{reason}": "ffmpeg non è arrivato alla fine: {reason}",
-  "画面渲染组件没有构建成功：{reason}": "Non è stato possibile creare il componente che disegna le immagini: {reason}",
-  "超过 {seconds} 秒没有完成": "non terminato dopo {seconds} secondi",
   "这个工作流的步骤不读取返工说明，只能原样重做": "I passaggi di questo workflow non leggono note di correzione. Si possono solo ripetere così come sono.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "L’esecuzione è già ai passaggi successivi. Fermala prima di rifare questa parte.",
   "这个部分已经被后来的结果取代，不能再单独重做": "Un risultato successivo ha sostituito questa parte, che non può più essere rifatta da sola.",
-  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "L’app si è chiusa {count} volte di seguito prima che questa esecuzione completasse un passaggio, quindi stavolta non è ripresa automaticamente. Puoi riprenderla manualmente."
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "L’app si è chiusa {count} volte di seguito prima che questa esecuzione completasse un passaggio, quindi stavolta non è ripresa automaticamente. Puoi riprenderla manualmente.",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg non è arrivato alla fine: {reason}",
+  "画面渲染组件没有构建成功：{reason}": "Non è stato possibile creare il componente che disegna le immagini: {reason}",
+  "超过 {seconds} 秒没有完成": "non terminato dopo {seconds} secondi"
 }

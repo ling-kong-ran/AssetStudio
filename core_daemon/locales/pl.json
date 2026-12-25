@@ -3470,11 +3470,11 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "„{name}” to płatny zasób lub powstał z takiego. Każdy krok procesu modelowania 3D zostawia na komputerze niezaszyfrowane pliki modelu, więc nie można zacząć od tego modelu. Wyeksportuj go bezpośrednio albo zmień jego parametry w Warsztacie modeli 3D.",
   "特效文件已损坏或被改动，无法打开": "Plik efektu jest uszkodzony lub został zmieniony i nie można go otworzyć",
   "特效的来源不能修改：{fields}": "Nie można zmienić pochodzenia efektu: {fields}",
-  "ffmpeg 没有运行完：{reason}": "ffmpeg nie dobiegł końca: {reason}",
-  "画面渲染组件没有构建成功：{reason}": "Nie udało się zbudować komponentu rysującego obrazy: {reason}",
-  "超过 {seconds} 秒没有完成": "nie ukończono po {seconds} sekundach",
   "这个工作流的步骤不读取返工说明，只能原样重做": "Kroki tego przepływu pracy nie czytają uwag do poprawek. Można je tylko powtórzyć bez zmian.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "Przebieg wykonuje już dalsze kroki. Zatrzymaj go, zanim powtórzysz tę część.",
   "这个部分已经被后来的结果取代，不能再单独重做": "Późniejszy wynik zastąpił tę część, więc nie można jej już powtórzyć osobno.",
-  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "Aplikacja zamknęła się {count} razy z rzędu, zanim ten przebieg ukończył krok, dlatego tym razem nie został wznowiony automatycznie. Możesz wznowić go ręcznie."
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "Aplikacja zamknęła się {count} razy z rzędu, zanim ten przebieg ukończył krok, dlatego tym razem nie został wznowiony automatycznie. Możesz wznowić go ręcznie.",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg nie dobiegł końca: {reason}",
+  "画面渲染组件没有构建成功：{reason}": "Nie udało się zbudować komponentu rysującego obrazy: {reason}",
+  "超过 {seconds} 秒没有完成": "nie ukończono po {seconds} sekundach"
 }

@@ -3280,11 +3280,11 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "“{name}” is a paid asset or was made from one. Every step of the 3D modelling workflow leaves unencrypted model files on the computer, so it cannot start from this model. Export it directly, or adjust its parameters in the 3D Model Workshop.",
   "特效文件已损坏或被改动，无法打开": "The effect file is damaged or was altered and cannot be opened",
   "特效的来源不能修改：{fields}": "Where an effect came from cannot be changed: {fields}",
-  "ffmpeg 没有运行完：{reason}": "ffmpeg did not finish: {reason}",
-  "画面渲染组件没有构建成功：{reason}": "The component that draws the pictures could not be built: {reason}",
-  "超过 {seconds} 秒没有完成": "not finished after {seconds} seconds",
   "这个工作流的步骤不读取返工说明，只能原样重做": "The steps of this workflow do not read rework notes. They can only be run again as they are.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "The run is working on later steps. Stop it before redoing this part.",
   "这个部分已经被后来的结果取代，不能再单独重做": "A later result has replaced this part, so it can no longer be redone on its own.",
-  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "The app has closed {count} times in a row before this run finished a step, so it was not continued automatically this time. You can resume it yourself."
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "The app has closed {count} times in a row before this run finished a step, so it was not continued automatically this time. You can resume it yourself.",
+  "ffmpeg 没有运行完：{reason}": "ffmpeg did not finish: {reason}",
+  "画面渲染组件没有构建成功：{reason}": "The component that draws the pictures could not be built: {reason}",
+  "超过 {seconds} 秒没有完成": "not finished after {seconds} seconds"
 }
