@@ -9,6 +9,7 @@ from PIL import Image
 LEVELS = {"white": 0.8, "bright": 0.45}  # brightness on the screen, 1 is white
 EDGE = 2  # percent of the pixels on every side that do not count for the extent: single sparks reach far
 WIDE = 320
+LUMA = np.array((0.2126, 0.7152, 0.0722))
 
 HELP = (
     "`measured` was counted on the pictures; for size, place, brightness and colour trust it more than your eye. With a `view` it is of `view.part`, without one of the whole picture. `mean` is the "
@@ -18,7 +19,7 @@ HELP = (
     "is metres at the effect; what stands upright looks shorter by the cosine of the angle the camera looks down.")
 
 
-def _hex(colour) -> str:
+def hex_of(colour) -> str:
     return "#" + "".join(f"{round(float(c)):02x}" for c in colour)
 
 
@@ -27,14 +28,14 @@ def picture(image: Image.Image) -> dict:
     small.thumbnail((WIDE, WIDE))
     pixels = np.asarray(small, float)
     high, wide = pixels.shape[:2]
-    luma = pixels @ (0.2126, 0.7152, 0.0722) / 255
-    out = {"mean": round(float(luma.mean()), 3), "colour": _hex(pixels.mean((0, 1)))}
+    luma = pixels @ LUMA / 255
+    out = {"mean": round(float(luma.mean()), 3), "colour": hex_of(pixels.mean((0, 1)))}
     for name, level in LEVELS.items():
         y, x = np.nonzero(luma > level)
         if len(x) < 4:
             out[name] = None
             continue
         across, up = ((x + 0.5) / wide - 0.5), (high / 2 - y - 0.5) / wide
-        out[name] = {"share": round(len(x) / luma.size, 3), "colour": _hex(pixels[y, x].mean(0)),
+        out[name] = {"share": round(len(x) / luma.size, 3), "colour": hex_of(pixels[y, x].mean(0)),
                      **{key: [round(float(v), 2) for v in np.percentile(at, (EDGE, 100 - EDGE))] for key, at in (("across", across), ("up", up))}}
     return out

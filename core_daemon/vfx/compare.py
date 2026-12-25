@@ -1,0 +1,233 @@
+"""Where and when two films of the same length differ, and by how much. The pictures are cut into cells; a cell knows how bright it is, its
+colour, and how dark and how bright its darkest and brightest parts are. Neighbouring cells that differ in the same way, at one moment or at
+several one after another, are one difference. What differs most of the time in the same way, as the place does that a film was taken in, is
+one that counts once and not again at every moment. Nothing here knows what the pictures show."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from .measure import LUMA, hex_of
+
+ACROSS = 12  # cells along the longer side of a picture
+FINE = 16  # pixels of a cell
+EDGE = 2  # of these pixels at every side of a picture are not looked at: videos are often black or smeared there
+ENDS = 5  # percent of a cell that are darker than its `dark`, and brighter than its `bright`
+# From which difference on a cell counts, of 1. Two films of something that lives never agree in less.
+COUNTS = {"brightness": 0.12, "contrast": 0.25, "colour": 0.08}
+WORDS = {("brightness", 1): "brighter", ("brightness", -1): "darker", ("contrast", 1): "more contrast", ("contrast", -1): "less contrast",
+         ("colour", 1): "other colour"}
+ALIKE = 0.5  # two differences that share so much of their boxes are told as one
+SCALES = (1, 2, 4)  # cells to a side that are taken together for the distance between two films
+SMALL = 0.02  # of the largest one of its kind: what is smaller is not worth finding
+
+
+@dataclass
+class Cells:
+    """A picture as cells, each value as [row, column], brightness from 0 to 1."""
+
+    mean: np.ndarray
+    dark: np.ndarray
+    bright: np.ndarray
+    colour: np.ndarray  # [row, column, 3]
+    tall: float  # height of the picture in widths of it
+
+
+@dataclass
+class Difference:
+    what: list[str]
+    box: tuple[slice, slice, slice]  # of [moment, row, column]
+    weight: float  # by how much it goes beyond what counts, over all its cells and moments
+    moment: int  # the one of its moments at which it is largest
+
+
+def grid(size) -> tuple[int, int]:
+    """Rows and columns of a picture that is so wide and so high."""
+    return tuple(max(1, round(ACROSS * side / max(size))) for side in (size[1], size[0]))
+
+
+def cells(image: Image.Image) -> Cells:
+    rows, columns = grid(image.size)
+    small = np.asarray(image.convert("RGB").resize((columns * FINE, rows * FINE), Image.Resampling.BOX), float) / 255
+    small = np.pad(small[EDGE:-EDGE, EDGE:-EDGE], ((EDGE, EDGE), (EDGE, EDGE), (0, 0)), "edge")
+    parts = small.reshape(rows, FINE, columns, FINE, 3).transpose(0, 2, 1, 3, 4).reshape(rows, columns, -1, 3)
+    luma = parts @ LUMA
+    dark, bright = np.percentile(luma, (ENDS, 100 - ENDS), axis=2)
+    return Cells(luma.mean(2), dark, bright, parts.mean(2), image.height / image.width)
+
+
+def _tint(colour, mean):
+    return colour / np.maximum(mean, 0.02)[..., None]
+
+
+def _apart(reference: Cells, current: Cells) -> dict[str, np.ndarray]:
+    """How far the current picture is from the reference in every cell, the sign saying in which direction. Colours, [row, column, 3], are
+    compared as if both were as bright as the darker one."""
+    away = _tint(current.colour, current.mean) - _tint(reference.colour, reference.mean)
+    return {"brightness": current.mean - reference.mean,
+            "contrast": (current.bright - current.dark) - (reference.bright - reference.dark),
+            "colour": np.minimum(reference.mean, current.mean)[..., None] * away}
+
+
+def lasts(seconds) -> np.ndarray:
+    """How long every moment stands for the film: halfway to its neighbours."""
+    if len(seconds) < 2:
+        return np.ones(len(seconds))
+    middle = np.convolve(seconds, (0.5, 0.5), "valid")
+    return np.diff([2 * seconds[0] - middle[0], *middle, 2 * seconds[-1] - middle[-1]])
+
+
+def usual(value: np.ndarray, weights: np.ndarray) -> np.ndarray:
+    """What of `value`, [moment, ...], is there for more than half of the time, with its sign."""
+    order = np.argsort(value, 0)
+    ranked, share = np.take_along_axis(value, order, 0), np.cumsum(weights[order], 0) / weights.sum()
+    low = np.take_along_axis(ranked, np.argmax(share >= 0.5 - 1e-6, 0)[None], 0)[0]
+    high = np.take_along_axis(ranked, np.argmax(share > 0.5 + 1e-6, 0)[None], 0)[0]
+    return np.where(low > 0, low, np.where(high < 0, high, 0.0))
+
+
+def _split(value: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """A difference as what is there most of the time, and what is left at every moment. Where something covers the place the difference may
+    be gone; then nothing is left."""
+    always = usual(value, weights)
+    left = value - always
+    if value.ndim == 4:
+        whole, less = (np.sqrt((v ** 2).mean(-1)) for v in (value, left))
+        return np.sqrt((always ** 2).mean(-1)), np.minimum(whole, less)
+    return always, np.where(np.abs(left) < np.abs(value), left, value)
+
+
+def largest(value: np.ndarray):
+    """The box of [moment, row, column] with the largest sum, and that sum. Every box is tried."""
+    _, rows, columns = value.shape
+    (top, foot), (left, right) = np.triu_indices(rows + 1, 1), np.triu_indices(columns + 1, 1)
+    until = np.pad(value.cumsum(1).cumsum(2), ((0, 0), (1, 0), (1, 0)))
+    until = until[:, foot] - until[:, top]
+    until = np.pad((until[..., right] - until[..., left]).reshape(len(value), -1).cumsum(0), ((1, 0), (0, 0)))
+    boxes = until[1:] - np.minimum.accumulate(until[:-1], 0)
+    end, at = divmod(int(np.argmax(boxes)), boxes.shape[1])
+    if boxes[end, at] <= 1e-9:
+        return 0.0, None
+    begin = int(np.argmin(until[: end + 1, at]))
+    y, x = divmod(at, len(left))
+    return float(boxes[end, at]), (slice(begin, end + 1), slice(int(top[y]), int(foot[y])), slice(int(left[x]), int(right[x])))
+
+
+def shared(a, b) -> float:
+    """What two boxes have in common, as a share of both together."""
+    size = lambda box: np.prod([s.stop - s.start for s in box])
+    common = np.prod([max(0, min(p.stop, q.stop) - max(p.start, q.start)) for p, q in zip(a, b)])
+    return float(common / (size(a) + size(b) - common))
+
+
+def differences(reference: list[Cells], current: list[Cells], seconds: list[float]) -> list[Difference]:
+    """Every difference between two films, the largest first. `reference` and `current` are the same moments, `seconds` when they are."""
+    apart, weights = [_apart(a, b) for a, b in zip(reference, current)], lasts(seconds)
+    found: list[Difference] = []
+    for kind, sign in WORDS:
+        whole = np.stack([one[kind] for one in apart])
+        always, left = _split(whole, weights)
+        whole = np.sqrt((whole ** 2).mean(-1)) if whole.ndim == 4 else sign * whole
+        for over, lasting in ((sign * left - COUNTS[kind], False), (sign * always[None] - COUNTS[kind], True)):
+            most = 0.0
+            while True:
+                weight, box = largest(over)
+                if box is None or weight < SMALL * most:
+                    break
+                most = max(most, weight)
+                rows = whole[box if not lasting else (slice(None), *box[1:])].sum((1, 2))
+                begin = 0 if lasting else box[0].start
+                found.append(Difference([WORDS[kind, sign]], (slice(0, len(whole)), *box[1:]) if lasting else box, weight, begin + int(np.argmax(rows))))
+                over[box] = np.minimum(over[box], -COUNTS[kind])
+    out: list[Difference] = []
+    for one in sorted(found, key=lambda one: -one.weight):
+        same = next((d for d in out if shared(d.box, one.box) >= ALIKE), None)
+        if same:
+            same.what += [w for w in one.what if w not in same.what]
+        else:
+            out.append(one)
+    for one in out:
+        one.what.sort(key=list(WORDS.values()).index)
+    return out
+
+
+def place(box, cells: tuple[int, int], tall: float) -> tuple[list[float], list[float]]:
+    """Where a box of [moment, row, column] lies, from the middle of the picture in widths of it: across and up."""
+    _, rows, columns = box
+    return ([round(x / cells[1] - 0.5, 2) for x in (columns.start, columns.stop)],
+            [round((0.5 - y / cells[0]) * tall, 2) for y in (rows.stop, rows.start)])
+
+
+def _side(films: list[Cells], box) -> dict:
+    """What one film has in a box."""
+    when, where = box[0], box[1:]
+    inside = films[when]
+    return {"brightness": round(float(np.mean([c.mean[where] for c in inside])), 2),
+            "darkest": round(float(np.mean([c.dark[where] for c in inside])), 2), "brightest": round(float(np.mean([c.bright[where] for c in inside])), 2),
+            "colour": hex_of(255 * np.mean([c.colour[where].mean((0, 1)) for c in inside], 0))}
+
+
+def told(one: Difference, seconds: list[float], reference: list[Cells], current: list[Cells]) -> dict:
+    """A difference in numbers a model can read: places from the middle of the picture in widths of it, as in `measure.picture`."""
+    when, (across, up) = one.box[0], place(one.box, reference[0].mean.shape, reference[0].tall)
+    return {"what": one.what, "seconds": [seconds[when.start], seconds[when.stop - 1]], "across": across, "up": up,
+            "reference": _side(reference, one.box), "current": _side(current, one.box)}
+
+
+def _coarser(value: np.ndarray, by: int) -> np.ndarray:
+    """`value`, [moment, row, column, ...], in larger cells: the mean of `by` times `by` of them, of fewer at the edge."""
+    for axis in (1, 2):
+        starts = np.arange(0, value.shape[axis], by)
+        size = np.diff([*starts, value.shape[axis]])
+        value = np.add.reduceat(value, starts, axis) / size.reshape([-1 if i == axis else 1 for i in range(value.ndim)])
+    return value
+
+
+def far(a: np.ndarray, b: np.ndarray, still: np.ndarray, weights: np.ndarray, counts: float) -> tuple[float, float]:
+    """How far two films, [moment, row, column, ...], are apart, and how much there is to see in both against `still`, which nothing goes
+    beyond. Measured in what counts. In small cells and in larger ones: something at the wrong place is nearer than something that is missing."""
+    apart = there = 0.0
+    for by in SCALES:
+        films = [_coarser(value - still, by).reshape(len(value), -1, *value.shape[3:]) for value in (a, b)]
+        size = lambda value: float(np.average((np.sqrt((value ** 2).mean(-1)) if value.ndim == 3 else np.abs(value)).mean(1), weights=weights))
+        apart += size(films[1] - films[0]) / counts / len(SCALES)
+        there += (size(films[0]) + size(films[1])) / counts / len(SCALES)
+    return apart, there
+
+
+def distances(reference: list[Cells], current: list[Cells], empty: Cells, seconds: list[float]) -> dict[str, tuple[float, float]]:
+    """`far` for every kind of difference. `empty`: the place of the current film with nothing in it."""
+    weights = lasts(seconds)
+    mean = [np.stack([one.mean for one in film]) for film in (reference, current)]
+    spread = [np.stack([one.bright - one.dark for one in film]) for film in (reference, current)]
+    # Colours count as much as the darker of the two shows them.
+    dimmer, still = np.minimum(*mean)[..., None], _tint(empty.colour, empty.mean)
+    tint = [dimmer * (_tint(np.stack([one.colour for one in film]), value) - still) for film, value in zip((reference, current), mean)]
+    return {"brightness": far(*mean, empty.mean, weights, COUNTS["brightness"]),
+            "contrast": far(*spread, empty.bright - empty.dark, weights, COUNTS["contrast"]),
+            "colour": far(*tint, np.zeros(1), weights, COUNTS["colour"])}
+
+
+def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = ()) -> Image.Image:
+    """Grey where both agree, red where the current picture is too bright, blue where it is too dark, green where only its colour is another.
+    `boxes`: the mark and the box of every difference to outline."""
+    size = reference.size
+    soft = ImageFilter.GaussianBlur(max(size) / 100)
+    a, b = (np.asarray(side.convert("RGB").resize(size, Image.Resampling.BILINEAR).filter(soft), float) / 255 for side in (reference, current))
+    la, lb = a @ LUMA, b @ LUMA
+    light = np.clip((lb - la) / 0.5, -1, 1)
+    tint = np.clip(np.minimum(la, lb) * np.sqrt(((_tint(b, lb) - _tint(a, la)) ** 2).mean(-1)) / 0.25, 0, 1) * (1 - np.abs(light))
+    out = np.full((*la.shape, 3), 0.42)
+    out += light[..., None] * np.where(light[..., None] > 0, (0.58, -0.32, -0.32), (0.36, 0.22, -0.58))
+    out += tint[..., None] * (-0.3, 0.45, -0.3)
+    image = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
+    draw, font, (rows, columns) = ImageDraw.Draw(image), ImageFont.load_default(size=20), grid(size)
+    for i, (mark, (_, high, wide)) in enumerate(boxes):
+        left, top, right, foot = wide.start * size[0] / columns, high.start * size[1] / rows, wide.stop * size[0] / columns, high.stop * size[1] / rows
+        draw.rectangle((left, top, right - 1, foot - 1), outline=(255, 255, 0), width=2)
+        # Boxes may begin at the same corner; their marks stand next to each other then.
+        draw.text((left + 5 + 18 * sum((b[1].start, b[2].start) == (high.start, wide.start) for _, b in boxes[:i]), top + 2), mark, fill=(255, 255, 0), font=font)
+    return image
