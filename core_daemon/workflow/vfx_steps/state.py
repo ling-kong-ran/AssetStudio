@@ -34,6 +34,7 @@ class VfxState(TypedDict, total=False):
     previousMotionPath: str
     looks: list[float]  # how far every version was from the reference video, one after another
     best: dict[str, Any]  # the nearest of them: `steps.VERSION`
+    tried: list[dict[str, Any]]  # what was made from the nearest one and given up for it: {"graph" or "sealed", "preview"}
     # Outcome
     passed: bool
     draft: bool

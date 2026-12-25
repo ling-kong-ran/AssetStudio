@@ -34,7 +34,8 @@ COUNTED, BESIDE, SINGLE = 0.5, 0.7, 1.0
 EACH = 1.5  # whole pictures that take as long as those of one layer: one without it, and one of it alone, which is mostly quick
 MOVES = 6  # movements that are told
 FOLLOWS = 0.1  # seconds from one picture to the next up to which a movement can be followed
-LIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)  # how the stage is lit to find out which light is the one of the reference
+LIGHTS = (-1.0, -0.95, -0.85, -0.7, -0.4, 0.0, 0.25, 0.5, 0.75, 1.0)  # how the stage is lit to find out which light is the one of the reference: below 0 darker than its own night
+DARKEST = 0.2  # of a film is darker than its place is taken to be: less may be a cut to black or something dark in front of everything
 ALONE = 0.3  # light of the stage on which a layer is shown alone: dark ones and bright ones both stand out from it
 
 
@@ -56,12 +57,16 @@ HELP = {  # what the numbers mean, by the name they have in the task
         "before it grows and when it is strongest, `covers` the share of the picture and `centre` its middle, across and up. `moves`: in this stretch and part of the picture things "
         "move so fast to the right and upwards, in widths of the picture a second, below 0 to the left and downwards, `reference` and `current` beside each other where both could be followed. `camera`: the camera of the video itself moves then and `goes` so far "
         "in all, on a `way` that is longer when it shakes; it is not in the other numbers."),
+    "tried": (
+        "`tried` are changes of the current design that were made before and taken back, because the reference was farther away with them: `change` is what each did, `distance` and "
+        "`differences` what was counted then. Compared with those of the current design they say which part of a change was right and which one went too far or the wrong way."),
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
     "differences.png": "the moments that differ most. The numbers in DIFFERENCE are the `mark` of `differences`, without the people who show the size",
     "close.png": "moments close together, above REFERENCE, below CURRENT",
     "alone.png": "the `layers` of the current design that change the picture at those moments, each alone, on a stage with some light",
+    "tried.png": "the last one of `tried` at the telling moments, above REFERENCE, below how it looked with that change",
 }
 
 
@@ -219,9 +224,15 @@ def together(distances: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {"value": mean([one["value"] for one in distances]), "parts": {name: mean([one["parts"][name] for one in distances]) for name in distances[0]["parts"]}}
 
 
-def _light(reference: Seen, take) -> float:
-    """How brightly the stage has to be lit to be as bright as the place in a film. `take(daylight=)` shows it empty."""
-    place = float(np.median(compare.usual(np.stack([one.mean for one in reference.cells]), compare.lasts(reference.seconds))))
+def _light(reference: Seen, quiet: Image.Image | None, take) -> float:
+    """How brightly the stage has to be lit to be as bright as the place in a film. `take(daylight=)` shows it empty. While nobody knows a
+    `quiet` picture of that place, the darkest moments of the film stand for it: what lights the place up is the effect."""
+    if quiet is None:
+        bright, share = [float(np.median(one.mean)) for one in reference.cells], compare.lasts(reference.seconds)
+        order = np.argsort(bright)
+        place = bright[order[np.searchsorted(np.cumsum(share[order]) / share.sum(), DARKEST)]]
+    else:
+        place = float(np.median(compare.cells(quiet).mean))
     levels = [float(np.median(compare.cells(take(daylight=light)).mean)) for light in LIGHTS]
     return float(np.interp(place, levels, LIGHTS)) if levels[-1] > levels[0] else 0.0
 
@@ -283,7 +294,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), share: float = 1.0, 
             over[key] = shoot(frame, size, camera, **options)
         return over[key]
 
-    lit = {"daylight": _light(was, lambda **options: take(header["total"], SMALL, **options))}
+    lit = {"daylight": _light(was, quiet, lambda **options: take(header["total"], SMALL, **options))}
     counted = {**lit, "figures": ()}  # the people who show how large the effect is stand elsewhere than those of the film
     empty = take(header["total"], movement.WIDE, **counted)
     places = (quiet and compare.cells(quiet), compare.cells(empty))

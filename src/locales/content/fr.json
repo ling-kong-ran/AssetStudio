@@ -192,7 +192,7 @@
   "逐帧比较特效和参考视频": "Comparaison image par image d'un effet et de sa vidéo de référence",
   "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Un ordinateur sans carte graphique met environ une seconde par image. Si le temps manque, moins d'images, de moments et de calques sont examinés et le journal indique ce qui a été laissé de côté",
   "没有人确认时，对照参考视频改特效": "Correction d'un effet d'après la vidéo de référence sans confirmation",
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Chaque fois, il faut interroger le modèle et rendre un aperçu : quelques minutes et du quota. Si rien ne s'approche plus, cela s'arrête plus tôt et garde la version la plus proche",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": "Chaque passage interroge le modèle une fois et calcule un aperçu, ce qui prend quelques minutes et consomme du quota. Après deux passages de suite sans rapprochement net, on s'arrête plus tôt et on garde la version la plus proche",
   "等我们的服务器": "Attente de notre serveur",
   "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Notre serveur gère les crédits, les clés et une partie des étapes des workflows payants. Si le réseau est coupé ou le serveur occupé, l’application réessaie d’elle-même et ne s’arrête qu’au bout de ce délai. Tout ce qui est déjà fait est conservé"
 }

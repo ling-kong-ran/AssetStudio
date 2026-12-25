@@ -24,7 +24,7 @@ from ...const import const
 from ...i18n import tr
 from ...references import archive_once
 from ...store import Problem
-from ...vfx import against, api, design as planning, film, gas, item as effects, measure, review
+from ...vfx import against, api, design as planning, film, gas, item as effects, measure, parts, review
 from ...vfx.compile import compile_design
 from .. import gates, inputs, pictures
 from ..types import InterruptRequest, ResumeDecision
@@ -33,6 +33,7 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ON_SHEET = 16  # pictures of a stretch of the reference on one sheet: more would be too small to see something on them
+PATIENCE = 2  # rounds one after another without anything put right, after which there are no more: the first one may have gone too far, the second one knows that
 WORTH = 0.03  # of the distance to the reference. Chance alone moves it by less than 1 %, one that is put right and fills much of the picture by 4 % and more, a small one hardly
 VERSION = ("effect", "graph", "sealed", "textures", "plan", "preview")  # what one version of a design is in the state
 
@@ -198,6 +199,7 @@ def _sheets(state: dict[str, Any]) -> list[planning.Sheet]:
     seen, films = state.get("preview") or {}, _films(state)
     if seen:
         rows = [(name, seen.get(key)) for name, key in (("compare.png", "comparePath"), ("differences.png", "differencePath"), ("close.png", "closePath"), ("alone.png", "alonePath"))]
+        rows += [("tried.png", one["preview"]["comparePath"]) for one in (state.get("tried") or [])[-1:]]
         return [planning.Sheet(name, against.SHOWS[name], _kept(state, path)) for name, path in rows if path]
     moments = [(seconds, image) for one in films for seconds, image in film.close(one.path, room=film.CLOSE // len(films))]
     shown = [designing.Picture(f"{seconds:g} s", against.encoded(image)) for seconds, image in moments]
@@ -236,7 +238,12 @@ def _measured(state: dict[str, Any]) -> dict[str, Any]:
         return {"measured": [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
                              for row in state.get("pictures") or [] if row["seconds"] is not None],
                 "motion": [against.motion(against.watched(film.frames(one.path))) for one in _films(state)]}
-    return {"measured": seen["pairs"], "distance": seen["distance"], "differences": seen["differences"], "motion": seen["motion"], "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
+    out = {"measured": seen["pairs"], "distance": seen["distance"], "differences": seen["differences"], "motion": seen["motion"], "layers": json.loads(_kept(state, seen["layersPath"])) if seen["layersPath"] else []}
+    if state.get("tried"):
+        current = _design(state)
+        out["tried"] = [{"change": parts.between(planning.without_pictures(current), planning.without_pictures(_design(one))),
+                         **{key: one["preview"][key] for key in ("distance", "differences")}} for one in state["tried"]]
+    return out
 
 
 def _lacking(state: dict[str, Any], graph: dict[str, Any]) -> list[str]:
@@ -446,7 +453,7 @@ def _nearest(ctx, state: dict[str, Any], evidence: dict[str, Any]) -> dict[str, 
     else:
         ctx.log(tr("与参考视频的差距从 {before} 变成 {now}，没有更接近", before=looks[-1], now=now))
     if best is None or now < best["preview"]["distance"]["value"]:
-        best = {**{key: state[key] for key in VERSION if state.get(key) is not None}, "preview": evidence}
+        return {"looks": [*looks, now], "best": {**{key: state[key] for key in VERSION if state.get(key) is not None}, "preview": evidence}, "tried": []}
     return {"looks": [*looks, now], "best": best}
 
 
@@ -454,6 +461,14 @@ def _worse(state: dict[str, Any]) -> bool:
     """Whether an earlier version is nearer to the reference video than the one at hand."""
     best = state.get("best")
     return bool(best) and best["preview"]["version"] != state["preview"].get("version")
+
+
+def _in_vain(looks: list[float]) -> int:
+    """How many of the last versions did not come clearly closer to the reference video than the ones before them."""
+    near, vain = looks[0], 0
+    for one in looks[1:]:
+        near, vain = (one, 0) if one <= (1 - WORTH) * near else (near, vain + 1)
+    return vain
 
 
 def compared(state: dict[str, Any]) -> list[str]:
@@ -520,15 +535,14 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    """Without a person a design made here is held against the reference video as long as every round brings it clearly closer; a version
-    that is farther away gives way to the nearest one. One that was handed over stays as it is. What the checks found is left for the
-    person as doubts."""
+    """Without a person a design made here is held against the reference video until rounds one after another bring nothing; a version
+    that is farther away gives way to the nearest one, and the next round starts from there and knows what the last one did. One that was
+    handed over stays as it is. What the checks found is left for the person as doubts."""
     if _worse(state):
         return {"action": "fallback"}
     looks, rounds = state.get("looks") or [], (state.get("rounds") or {}).get("confirm", 0)
     limit = const("again.effect_look") if int(gates.context().policy()["maxRework"]) else 0  # a run without any rework has none of this either
-    closer = len(looks) < 2 or len(looks) == state["preview"]["version"] and looks[-1] <= (1 - WORTH) * min(looks[:-1])
-    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (closer if looks else not rounds):
+    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and rounds < limit and (_in_vain(looks) < PATIENCE if looks else not rounds):
         return {"action": "review"}
     return {"action": "retain" if state["preview"]["blocked"] else "approve"}
 
@@ -542,7 +556,8 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
         best = state["best"]
         gates.context().log(tr("第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版", number=str(best["preview"]["version"]),
                                best=best["preview"]["distance"]["value"], now=state["preview"]["distance"]["value"]))
-        return {**best, "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
+        given_up = {key: state[key] for key in ("graph", "sealed", "preview") if state.get(key) is not None}
+        return {**best, "tried": [*(state.get("tried") or []), given_up], "previousMotionPath": state["preview"]["motionPath"], "change": "", "redraw": {}, "goto": "confirm",
                 "history": [{"node": "confirm", "decision": action}]}
     if action == "approve":
         for text in compared(state):

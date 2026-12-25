@@ -10,7 +10,7 @@ export type StageOptions = {
   eye: [number, number, number];
   target: [number, number, number];
   fov: number;
-  // 0 is night, 1 a bright studio.
+  // 0 is night, 1 a bright studio, -1 has no light at all.
   daylight: number;
   // Of the frames that are asked for, and of the start frames of actors and effects.
   fps: number;
@@ -64,13 +64,13 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   key.shadow.bias = -0.0005;
   const sky = new THREE.HemisphereLight(0xa8b8d0, 0x4a4038);
   scene.add(key, sky);
-  /** From 0 at night to 1 at noon. Nothing at all for null. */
+  /** From 0 at night to 1 at noon, and below 0 darker than that night, down to nothing at all for -1 and for null. */
   function light(time: number | null) {
-    const day = time ?? 0;
-    background.setRGB(0.012, 0.014, 0.018).lerp(new THREE.Color(0.32, 0.35, 0.4), day).multiplyScalar(time === null ? 0 : 1);
+    const day = Math.max(0, time ?? -1), left = Math.min(1, 1 + (time ?? -1));
+    background.setRGB(0.012, 0.014, 0.018).lerp(new THREE.Color(0.32, 0.35, 0.4), day).multiplyScalar(left);
     (scene.fog as THREE.Fog).color.copy(background);
-    key.intensity = time === null ? 0 : 0.35 + 2.4 * day;
-    sky.intensity = time === null ? 0 : 0.12 + 1.1 * day;
+    key.intensity = left * (0.35 + 2.4 * day);
+    sky.intensity = left * (0.12 + 1.1 * day);
   }
   light(options.daylight);
   const figures = options.figures.map(() => figure());

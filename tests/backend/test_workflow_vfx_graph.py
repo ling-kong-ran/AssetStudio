@@ -19,7 +19,7 @@ from core_daemon import designing
 from core_daemon.ai import agent_pictures, channels, pictures, work
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import gas, parts, review, schema
+from core_daemon.vfx import against, gas, parts, review, schema
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -344,16 +344,16 @@ def test_a_video_alone_says_what_to_make(runtime, store, world):
         assert err.value.status == 422
 
 
-def test_without_a_person_a_reference_video_is_compared_once(runtime, store, world):
+def test_without_a_person_a_reference_video_is_compared_until_two_rounds_bring_nothing(runtime, store, world):
     world.issues = [{"code": "ANY", "layerId": "", "what": "measured by a check"}]
     run, asked = drive(runtime, start(runtime, attachments=clip(store)))
     assert run["status"] == "completed" and run["output"]["digest"]["passed"] and not asked
-    first, second = world.questions
-    assert vfx.steps.COMPARE not in first and "measuredProblems" not in first.split("# Task")[1]
+    first, second, third = world.questions
+    assert vfx.steps.COMPARE in third and vfx.steps.COMPARE not in first and "measuredProblems" not in first.split("# Task")[1]
     assert vfx.steps.COMPARE in second and "above REFERENCE, below CURRENT" in second and '"measuredProblems":["measured by a check"]' in second
-    assert len(world.captures) == 2 and state_of(runtime, run["run_id"])["previousMotionPath"] and '"distance":{"value":30.0' in second
+    assert len(world.captures) == 3 and state_of(runtime, run["run_id"])["previousMotionPath"] and '"distance":{"value":30.0' in second
     said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
-    assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 1, "the run says that it compares"
+    assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 2, "the run says that it compares"
     # Neither pictures without a time nor a limit of no rework bring a second design.
     for given in (dict(attachments=still(store)), dict(attachments=clip(store), policy={"mode": "auto", "maxRework": 0})):
         world.questions.clear()
@@ -372,8 +372,9 @@ def seed(runtime, run):
 
 @pytest.mark.parametrize("far, versions, kept", [
     ([40, 30, 20, 10, 5], 4, 4),  # as often as the settings allow
-    ([40, 30, 35, 1], 3, 2),  # what got farther away is dropped
-    ([40, 41, 1], 2, 1), ([40, 39, 1], 2, 2),  # closer, but not worth another round
+    ([40, 30, 35, 20], 4, 4), ([40, 41, 20, 21], 4, 3),  # what got farther away is dropped, and the next round starts from the nearest one
+    ([40, 41, 42, 1], 3, 1), ([40, 39, 38.9, 1], 3, 3),  # two rounds in a row bring nothing, or hardly anything
+    ([40, 39, 38, 1], 4, 4),  # each brings little, both together enough
 ])
 def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtime, store, world, far, versions, kept):
     world.far, world.numbered = far, True
@@ -386,6 +387,25 @@ def test_without_a_person_rounds_go_on_while_they_bring_the_effect_closer(runtim
     assert "、".join(f"{one:g}" for one in far[:versions]) in line
     said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
     assert line in said and any(f"回到第 {kept} 版" in text for text in said) == (kept < versions)
+
+
+def test_a_round_after_one_that_went_too_far_starts_from_the_nearest_version_and_knows_what_was_tried(runtime, store, world):
+    world.far, world.numbered = [40, 45, 47], True
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and seed(runtime, run) == 1 and len(world.questions) == 3, run["error"]
+    first, second, third = (json.loads(question.rpartition("\n")[2]) for question in world.questions)
+    assert "tried" not in first and "tried" not in second and "tried.png" not in world.files[1]
+    assert second["currentDesign"] == third["currentDesign"] and third["currentDesign"]["design"]["seed"] == 1 and third["distance"]["value"] == 40
+    (tried,) = third["tried"]
+    assert tried["change"] == {"design": {"seed": 2}} and tried["distance"]["value"] == 45 and tried["differences"]
+    assert world.files[2]["tried.png"] == png(2) and "tried.png" in third["morePictures"] and against.HELP["tried"] in world.questions[2] and against.HELP["tried"] not in world.questions[1]
+
+
+def test_what_was_tried_from_an_earlier_version_is_forgotten_with_a_nearer_one(runtime, store, world):
+    world.far, world.numbered = [40, 45, 30, 20], True
+    run, _ = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and seed(runtime, run) == 4, run["error"]
+    assert ["tried" in json.loads(question.rpartition("\n")[2]) for question in world.questions] == [False, False, True, False]
 
 
 def test_how_many_rounds_there_are_without_a_person_is_a_setting(runtime, store, world, monkeypatch):
@@ -453,7 +473,7 @@ def test_the_reference_video_stays_with_its_runs_and_goes_with_the_last_one(runt
 def test_what_the_model_wants_to_see_closely_is_filmed_in_the_next_look(runtime, store, world):
     world.asks = [[0.2, 0.4]]
     run, _ = drive(runtime, start(runtime, attachments=clip(store)))
-    assert run["status"] == "completed" and world.closer == [[[0.2, 0.4]]] * 2 and all('"closer": [[' in question for question in world.questions)
+    assert run["status"] == "completed" and world.closer == [[[0.2, 0.4]]] * 3 and all('"closer": [[' in question for question in world.questions)
     world.questions.clear()
     drive(runtime, start(runtime, attachments=still(store)))
     assert all('"closer"' not in question for question in world.questions)

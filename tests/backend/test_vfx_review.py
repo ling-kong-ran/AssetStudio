@@ -167,8 +167,9 @@ def test_a_layer_that_changes_nothing_is_named_and_not_shown(tmp_path, scene):
     assert row["layers"] == {} and {"foot", "dome"} <= set(row["unseen"]) and seen["alonePath"] is None
 
 
-def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, scene, monkeypatch):
-    """The empty stage goes from 10 at night to 210 by day; the reference was taken at a place of 110."""
+@pytest.mark.parametrize("place, wanted", [(170, 0.5), (90, 0.0), (45, -0.5)])
+def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, scene, monkeypatch, place, wanted):
+    """The empty stage goes from 90 at night to 250 by day, and down to nothing without any light."""
     seen, plain = [], stage.stage
 
     @contextlib.contextmanager
@@ -177,13 +178,13 @@ def test_the_stage_is_lit_as_brightly_as_the_place_of_the_reference(tmp_path, sc
             def by(frame, width, height, daylight=0.0, only=None, **rest):
                 if only is None and not rest.get("counting"):
                     seen.append(((width, height), daylight))
-                return png(round(10 + 200 * daylight), width, height, 0) if frame < 0 else shot(frame, width, height, daylight=daylight, only=only, **rest)
+                return png(round(90 + (160 if daylight > 0 else 90) * daylight), width, height, 0) if frame < 0 else shot(frame, width, height, daylight=daylight, only=only, **rest)
 
             yield by
 
     monkeypatch.setattr(stage, "stage", lit)
-    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180), (110, 110, 110)), 0.0)], view=FILMED)
-    assert {round(light, 1) for size, light in seen if size in ((240, 135), (400, 225), (640, 360)) and light not in (0.0, 1.0)} == {0.5}
+    look(tmp_path, films=[reference(tmp_path, Image.new("RGB", (320, 180), (place, place, place)), 0.0)], view=FILMED)
+    assert {round(light, 1) for size, light in seen if size in ((240, 135), (400, 225))} == {wanted}
 
 
 def test_an_effect_is_filmed_at_every_picture_of_the_reference_or_the_log_says_at_how_many(tmp_path, scene, monkeypatch):

@@ -208,3 +208,14 @@ def test_the_distance_to_several_films_is_the_mean_and_none_without_one():
     assert against.together([]) is None
     one, two = ({"value": value, "parts": {"brightness": value}} for value in (10.0, 30.0))
     assert against.together([one, two]) == {"value": 20.0, "parts": {"brightness": 20.0}}
+
+
+@pytest.mark.parametrize("film, known, wanted", [
+    ([30, 30, 200, 210, 220, 180, 170, 160, 150, 140], None, 30),  # an effect lights the place up most of the time
+    ([0, 80, 80, 80, 80, 80, 80, 80, 80, 80], None, 80),  # it is cut to black for a moment
+    ([30, 30, 200, 210, 220, 180, 170, 160, 150, 140], 60, 60)])  # somebody knows what the place looks like
+def test_the_light_of_the_stage_is_that_of_the_place_and_not_of_the_effect(film, known, wanted):
+    shade = lambda level: Image.new("RGB", (64, 36), (level,) * 3)
+    seen = against.watched((i / 10, np.asarray(shade(level))) for i, level in enumerate(film))
+    light = against._light(seen, known and shade(known), lambda daylight: shade(round(100 + 100 * daylight)))
+    assert light == pytest.approx(wanted / 100 - 1, abs=0.02)

@@ -674,7 +674,7 @@
       "core_daemon/data/const.json limits.why"
     ]
   },
-  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": {
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。连着两次没有明显更接近就提前停下，留下最接近的一版": {
     "sources": [
       "core_daemon/data/const.json limits.why"
     ]
