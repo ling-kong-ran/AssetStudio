@@ -186,8 +186,10 @@ def check_assembly_interfaces(
                         joint_report["motionMargins"] = margins
                 else:
                     joint_report = joints.check(assembly_glb, declared)
-        except Problem as exc:  # anything else, like an incomplete installation, says nothing about the joints
-            if exc.status != 422:  # the same: the step fails, and going on repeats the check
+        except (ImportError, OSError):  # an incomplete installation or an unreadable file says nothing about the joints
+            raise
+        except Exception as exc:
+            if isinstance(exc, Problem) and exc.status != 422:  # nor does a check that broke: going on repeats it
                 raise
             joint_report = {"status": "error", "ready": False, "joints": [], "warnings": [str(exc)]}
 
