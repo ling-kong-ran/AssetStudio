@@ -86,8 +86,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, blender, media, vfx_model
-    from . import ai
+    from . import agent_cli, ai, blender, media, vfx_model
     from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend

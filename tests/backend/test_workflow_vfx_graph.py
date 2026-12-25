@@ -606,7 +606,7 @@ def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on
 
     world.graph, asked, began, over = textured(), [], threading.Event(), threading.Event()
 
-    def draw(ctx, channel, prompt, references, task):
+    def draw(ctx, channel, prompt, references, task, look):
         asked.append(task)
         if len(asked) == 1:
             began.set()
