@@ -18,10 +18,13 @@ EDGE = 2  # of these pixels at every side of a picture are not looked at: videos
 ENDS = 5  # percent of a cell that are darker than its `dark`, and brighter than its `bright`
 # From which difference on a cell counts, of 1. Two films of something that lives never agree in less.
 COUNTS = {"brightness": 0.12, "contrast": 0.25, "colour": 0.08}
+LOUD = {"brightness": 0.5, "contrast": 0.75}  # how much a cell changes in a film for which that holds. In one that changes by less, less counts,
+QUIET = 1 / 12  # down to this share: what is still smaller is noise
 WORDS = {("brightness", 1): "brighter", ("brightness", -1): "darker", ("contrast", 1): "more contrast", ("contrast", -1): "less contrast",
          ("colour", 1): "other colour"}
 ALIKE = 0.5  # two differences that share so much of their boxes are told as one
 SCALES = (1, 2, 4)  # cells to a side that are taken together for the distance between two films
+PLACE = 0.25  # what stays the same most of the time counts by this much for that distance: often it is the place and not the effect
 STEP = 0.1  # seconds within which something changes, for that distance
 SMALL = 0.02  # of the largest one of its kind: what is smaller is not worth finding
 
@@ -124,15 +127,29 @@ def shared(a, b) -> float:
     return float(common / (size(a) + size(b) - common))
 
 
+def loudness(films: list[list[Cells]], seconds: list[float]) -> dict[str, float]:
+    """How strongly the films change, against ones in which `COUNTS` holds: from QUIET to 1. Colours show as much as the brightness does."""
+    weights = lasts(seconds)
+
+    def loud(kind, value):
+        values = [np.stack([value(one) for one in film]) for film in films]
+        return min(1.0, max(QUIET, max(float(np.abs(value - usual(value, weights)).max()) for value in values) / LOUD[kind]))
+
+    bright = loud("brightness", lambda one: one.mean)
+    return {"brightness": bright, "contrast": loud("contrast", lambda one: one.bright - one.dark), "colour": bright}
+
+
 def differences(reference: list[Cells], current: list[Cells], seconds: list[float]) -> list[Difference]:
     """Every difference between two films, the largest first. `reference` and `current` are the same moments, `seconds` when they are."""
     apart, weights = [_apart(a, b) for a, b in zip(reference, current)], lasts(seconds)
+    loud = loudness([reference, current], seconds)
+    counts = {kind: loud[kind] * least for kind, least in COUNTS.items()}
     found: list[Difference] = []
     for kind, sign in WORDS:
         whole = np.stack([one[kind] for one in apart])
         always, left = _split(whole, weights)
         whole = np.sqrt((whole ** 2).mean(-1)) if whole.ndim == 4 else sign * whole
-        for over, lasting in ((sign * left - COUNTS[kind], False), (sign * always[None] - COUNTS[kind], True)):
+        for over, lasting in ((sign * left - counts[kind], False), (sign * always[None] - counts[kind], True)):
             most = 0.0
             while True:
                 weight, box = largest(over)
@@ -142,7 +159,7 @@ def differences(reference: list[Cells], current: list[Cells], seconds: list[floa
                 rows = whole[box if not lasting else (slice(None), *box[1:])].sum((1, 2))
                 begin = 0 if lasting else box[0].start
                 found.append(Difference([WORDS[kind, sign]], (slice(0, len(whole)), *box[1:]) if lasting else box, weight, begin + int(np.argmax(rows))))
-                over[box] = np.minimum(over[box], -COUNTS[kind])
+                over[box] = np.minimum(over[box], -counts[kind])
     out: list[Difference] = []
     for one in sorted(found, key=lambda one: -one.weight):
         same = next((d for d in out if shared(d.box, one.box) >= ALIKE), None)
@@ -190,13 +207,17 @@ def _coarser(value: np.ndarray, by: int) -> np.ndarray:
 def far(a: np.ndarray, b: np.ndarray, still, weights: np.ndarray, counts: float) -> tuple[float, float]:
     """How far two films, [moment, row, column, ...], are apart, and how far both together are from `still`, which nothing goes beyond.
     Measured in what counts. Within a picture a large difference at one place counts for more than a small one everywhere; quiet moments
-    count beside loud ones. In small cells and in larger ones: something at the wrong place is nearer than something that is missing."""
+    count beside loud ones. In small cells and in larger ones: something at the wrong place is nearer than something that is missing.
+    What each film has most of the time counts for less, by PLACE."""
     apart = there = 0.0
-    for by in SCALES:
-        films = [_coarser(value - still, by).reshape(len(value), -1) for value in (a, b)]
-        size = lambda value: float(np.average(np.sqrt((value ** 2).mean(1)), weights=weights)) / counts / len(SCALES)
-        apart += size(films[1] - films[0])
-        there += size(films[0]) + size(films[1])
+    size = lambda value, share: float(np.average(np.sqrt((value ** 2).mean(1)), weights=share)) / counts / len(SCALES)
+    always = [usual(value - still, weights)[None] for value in (a, b)]
+    happens = [value - still - place for value, place in zip((a, b), always)]
+    for films, share, much in ((happens, weights, 1.0), (always, None, PLACE)):
+        for by in SCALES:
+            one, other = (_coarser(value, by).reshape(len(value), -1) for value in films)
+            apart += much * size(other - one, share)
+            there += much * (size(one, share) + size(other, share))
     return apart, there
 
 
@@ -218,15 +239,16 @@ def distances(reference: list[Cells], current: list[Cells], empty: Cells, second
             "change": far(*change, 0.0, weights[before], COUNTS["brightness"]) if len(before) else (0.0, 0.0)}
 
 
-def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = ()) -> Image.Image:
-    """Grey where both agree, red where the current picture is too bright, blue where it is too dark, green where only its colour is another.
+def picture(reference: Image.Image, current: Image.Image, boxes: list[tuple[str, tuple[slice, slice, slice]]] = (), loud: float = 1.0) -> Image.Image:
+    """Grey where both agree, red where the current picture is too bright, blue where it is too dark, green where only its colour is another,
+    as strongly as it counts in films of that `loudness`.
     `boxes`: the mark and the box of every difference to outline."""
     size = reference.size
     soft = ImageFilter.GaussianBlur(max(size) / 100)
     a, b = (np.asarray(side.convert("RGB").resize(size, Image.Resampling.BILINEAR).filter(soft), float) / 255 for side in (reference, current))
     la, lb = a @ LUMA, b @ LUMA
-    light = np.clip((lb - la) / 0.5, -1, 1)
-    tint = np.clip(np.minimum(la, lb) * np.sqrt(((_tint(b, lb) - _tint(a, la)) ** 2).mean(-1)) / 0.25, 0, 1) * (1 - np.abs(light))
+    light = np.clip((lb - la) / 0.5 / loud, -1, 1)
+    tint = np.clip(np.minimum(la, lb) * np.sqrt(((_tint(b, lb) - _tint(a, la)) ** 2).mean(-1)) / 0.25 / loud, 0, 1) * (1 - np.abs(light))
     out = np.full((*la.shape, 3), 0.42)
     out += light[..., None] * np.where(light[..., None] > 0, (0.58, -0.32, -0.32), (0.36, 0.22, -0.58))
     out += tint[..., None] * (-0.3, 0.45, -0.3)

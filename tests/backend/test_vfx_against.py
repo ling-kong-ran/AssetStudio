@@ -90,7 +90,7 @@ def test_what_is_missing_in_a_quiet_moment_is_not_lost_beside_a_loud_one():
 
 def test_something_that_lives_on_the_same_place_all_the_time_agrees_when_it_flickers_at_other_moments():
     light = lambda phase: lambda t: [(0.35, 0.12, 0.3, tuple(int(v * (0.9 + 0.1 * np.sin(9 * t + phase))) for v in (230, 190, 120)))]
-    assert far(light(0), light(2))["value"] < 15 < 60 < far(light(0), NOTHING)["value"]
+    assert far(light(0), light(2))["value"] < 30 < 60 < far(light(0), NOTHING)["value"]
 
 
 def test_a_film_of_one_picture_has_a_distance_too():
@@ -117,6 +117,16 @@ def test_movements_are_only_compared_when_both_films_have_enough_pictures():
     few = against.watched((i / 30, picture(*goes(-0.1)(i / 30))) for i in range(0, COUNT, 8))
     alone = against.motion(reference, few)
     assert alone["moves"] and all("moves" in row and "current" not in row for row in alone["moves"]) and set(alone["changes"]) == {"reference", "current"}
+
+
+def test_the_place_of_the_reference_does_not_drown_a_small_effect():
+    """Something large and bright stands beside a small thing that comes and goes. The current film has only the small one."""
+    stands = (0.02, 0.05, 0.3, (200, 190, 180))
+    small = lambda t: [(0.65, 0.3, 0.06, (12, 12, 12))] if 0.3 < t < 0.9 else []
+    reference = lambda t: [stands, *small(t)]
+    right, missing = far(reference, small, ground=60)["value"], far(reference, NOTHING, ground=60)["value"]
+    late = far(reference, lambda t: small(t - 0.4), ground=60)["value"]
+    assert right < 0.75 * late and right < 0.75 * missing
 
 
 def test_the_distance_to_several_films_is_the_mean_and_none_without_one():

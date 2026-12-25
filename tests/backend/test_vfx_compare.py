@@ -110,3 +110,16 @@ def test_the_difference_picture_is_red_where_it_is_brighter_and_blue_where_it_is
     dark, bright, same = pixels[90, 64], pixels[90, 256], pixels[90, 160]
     assert dark[2] > dark[0] + 60 and bright[0] > bright[2] + 60 and np.ptp(same) < 8
     assert tuple(pixels[0, 0]) == (255, 255, 0), "the outline of the difference"
+
+
+def test_a_faint_effect_is_held_to_its_own_strength_and_a_strong_one_is_not():
+    """A mist hardly darker than the ground: missing in a film where nothing else happens it is a difference, beside a flash it is none."""
+    mist, flash = (0.5, 0.4, 0.75, 0.8, (33, 33, 33)), (0.05, 0.1, 0.3, 0.6, (250, 250, 250))
+    seconds = [round(i / 10, 1) for i in range(10)]
+    quiet = [scene(mist) if 3 <= i < 7 else scene() for i in range(10)]
+    first, *_ = found(quiet, [scene()] * 10, seconds)
+    assert first["what"][0] == "brighter" and first["seconds"] == [0.3, 0.6] and first["across"][0] >= -0.01
+    loud = [scene(*([mist] if 3 <= i < 7 else []), *([flash] if i == 8 else [])) for i in range(10)]
+    assert found(loud, [scene(*([flash] if i == 8 else [])) for i in range(10)], seconds) == []
+    assert compare.loudness([[compare.cells(one) for one in quiet]], seconds)["brightness"] < 0.2
+    assert compare.loudness([[compare.cells(one) for one in loud]], seconds)["brightness"] == 1

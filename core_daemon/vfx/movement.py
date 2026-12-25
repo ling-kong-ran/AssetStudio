@@ -14,7 +14,8 @@ from .measure import LUMA, hex_of
 
 WIDE = 240  # pixels across, for following movement
 LEAST = 120  # and for what stands out
-STANDS = 24  # of 255: what differs by more from the place without the effect stands out from it
+STANDS = (8, 24)  # of 255: what differs by more from the place without the effect stands out from it. The first in a film that hardly changes
+CLEAR = 0.3  # of what differs most: so much stands out, between those two
 SAMPLES = 64  # pictures from which the place without the effect is worked out
 SAME = 0.4  # of 255 on average: a picture that was only shown again, as films with fewer pictures a second do
 SHOWN_AGAIN = 3  # times at most that such a picture is taken for one
@@ -26,7 +27,7 @@ SLOW = 0.03  # widths a second: a slower camera stands still
 WINDOWS = 64  # stretches of the film for which movement is told, at most
 TOGETHER = 3  # pictures of such a stretch at least
 RISES = 0.12  # of the range of a film: what grows by less, or by less than FAINT, is no change
-FAINT = 0.01
+FAINT = 0.0005
 FAST = 0.12  # widths a second: from there on a movement counts
 FOLLOWED = 0.02  # share of a place that has to show where it moves to
 
@@ -143,10 +144,11 @@ def _track(seconds, small, camera, speed, seen) -> Track:
         cv2.warpAffine(picture, np.float32([[1, 0, -x], [0, 1, -y]]), (wide, high), borderMode=cv2.BORDER_REPLICATE) for picture, (x, y) in zip(small, gone)]
     ground = _ground(still)
     across, up = (np.arange(wide) + 0.5) / wide - 0.5, (high / 2 - np.arange(high) - 0.5) / wide
+    differs = [np.abs(picture - ground).max(-1) for picture in still]
+    stands = min(STANDS[1], max(STANDS[0], CLEAR * float(np.percentile(differs, 99.9))))
     rows = []
-    for picture in still:
-        away = np.abs(picture - ground).max(-1)
-        out = away > STANDS
+    for picture, away in zip(still, differs):
+        out = away > stands
         weight = np.where(out, away, 0)
         total = max(float(weight.sum()), 1e-6)
         colour = picture[out].mean(0) if out.any() else np.zeros(3)
@@ -191,7 +193,7 @@ def changes(track: Track) -> list[dict]:
         begin = low + int(np.argmax(curve[low : high + 1] > curve[low] + 0.1 * up)) if up > least else low
         top = begin + int(np.argmax(curve[begin : high + 1] >= curve[high] - 0.05 * max(up, down)))
         end = high + int(np.argmax(curve[high : after + 1] < curve[after] + 0.1 * down)) if down >= least else len(curve) - 1
-        look = lambda i: {"covers": round(float(track.covers[i]), 2), "brightness": round(float(track.brightness[i]), 2), "colour": hex_of(track.colour[i]),
+        look = lambda i: {"covers": round(float(track.covers[i]), 3), "brightness": round(float(track.brightness[i]), 2), "colour": hex_of(track.colour[i]),
                           "centre": [round(float(v), 2) for v in track.centre[i]]}
         out.append({"begins": round(float(at[begin]), 2), "strongest": round(float(at[top]), 2), "ends": round(float(at[end]), 2), "from": look(low), "to": look(top)})
     return out

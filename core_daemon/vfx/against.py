@@ -53,7 +53,7 @@ HELP = {  # what the numbers mean, by the name they have in the task
 }
 SHOWS = {
     "compare.png": "the telling moments, above REFERENCE, below CURRENT",
-    "differences.png": "the moments that differ most. In DIFFERENCE red is where CURRENT is brighter, blue where it is darker, green where it has another colour, grey where both agree; "
+    "differences.png": "the moments that differ most. In DIFFERENCE red is where CURRENT is brighter, blue where it is darker, green where it has another colour, grey where both agree, against how strongly the films change at all; "
                        "the numbers are the `mark` of `differences`",
     "close.png": "moments close together, above REFERENCE, below CURRENT",
     "alone.png": "single layers of the current design at the moments of `layers`, each alone, on a stage with some light",
@@ -288,7 +288,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), check_cancelled=lamb
     seconds, cells = [round(was.seconds[at], 2) for at in chosen], ([was.cells[at] for at in chosen], now.cells)
     found = compare.differences(*cells, seconds)[:LARGEST]
     held.told = [{"mark": i, **compare.told(one, seconds, *cells)} for i, one in enumerate(found, 1)]
-    worst = _worst(found)
+    worst, loud = _worst(found), max(compare.loudness(list(cells), seconds).values())
     close = film.closely(was.seconds, small, asked=asked, room=CLOSE)
     pictures = film.picked(reference.path, {*close, *(chosen[at] for at, _ in worst[:SHOWN])}, view["part"])
 
@@ -298,7 +298,7 @@ def hold(reference: Film, view, header, shoot, *, asked=(), check_cancelled=lamb
     near = {round(was.seconds[at], 2): pictures[at] for at in close}
     held.moments = [moment(at, telling.get(at) or near[at], WIDE, at in telling) for at in sorted({*telling, *near})]
     for at, _ in sorted(worst[:SHOWN]):
-        held.shown.append(_marked(moment(seconds[at], pictures[chosen[at]], LARGE), at, found))
+        held.shown.append(_marked(moment(seconds[at], pictures[chosen[at]], LARGE), at, found, loud))
     for at, mark in sorted(worst[:DEEP]):
         frame = round(seconds[at] * FPS)
         ids = there(header, frame)
@@ -327,9 +327,9 @@ def pair(moment: Moment) -> bytes:
     return encoded(_joined([above, below], down=True))
 
 
-def _marked(moment: Moment, at: int, found: list[compare.Difference]) -> Picture:
+def _marked(moment: Moment, at: int, found: list[compare.Difference], loud: float) -> Picture:
     """A moment of the reference, of the effect, and where they differ, with the marks of the differences that are told."""
     reference = moment.reference.resize(moment.current.size, Image.Resampling.LANCZOS)
     boxes = [(str(i), one.box) for i, one in enumerate(found, 1) if one.box[0].start <= at < one.box[0].stop]
     return Picture(f"{moment.seconds:g} s: REFERENCE, CURRENT, DIFFERENCE",
-                   encoded(_joined([reference, moment.current, compare.picture(reference, moment.current, boxes)], down=False)))
+                   encoded(_joined([reference, moment.current, compare.picture(reference, moment.current, boxes, loud)], down=False)))

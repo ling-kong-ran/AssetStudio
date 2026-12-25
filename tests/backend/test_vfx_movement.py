@@ -89,3 +89,12 @@ def test_two_films_are_held_against_each_other_where_they_move_differently():
 def test_a_long_film_is_told_in_as_few_words_as_a_short_one():
     track = run(1500, lambda t: (0.1 + 0.02 * t % 0.6, 0.2, 0.12, 230) if t < 40 else None)
     assert len(movement.changes(track)) <= 2 and len(movement.moves(track, most=6)) <= 6
+
+
+def test_a_small_and_faint_thing_that_comes_and_goes_is_a_change_and_noise_is_none():
+    faint = lambda t: (0.4, 0.2, 0.07, 42) if 0.5 <= t < 1.2 else None
+    (one,) = movement.changes(run(60, faint))
+    assert one["begins"] == pytest.approx(0.5, abs=0.05) and one["ends"] == pytest.approx(1.2, abs=0.05) and 0 < one["to"]["covers"] < 0.02
+    noise = np.random.default_rng(5)
+    trembling = lambda t: np.clip(SPECKLES[:HIGH, :WIDE] + noise.normal(0, 5, (HIGH, WIDE, 3)), 0, 255).astype(np.uint8)
+    assert movement.changes(run(60, ground=trembling)) == []
