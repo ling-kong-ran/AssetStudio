@@ -179,7 +179,9 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     if (reply.notes?.length) onNoticeRef.current?.(reply.notes.join("\n"));
   }, []);
   const refusedRef = useRef<(refusal: Refusal) => void>(() => {});
-  const { flush, enqueue, nextStep, status: saveStatus, version, restore } = useUiDraft(doc, setDoc, told, onError, useCallback((refusal: Refusal) => refusedRef.current(refusal), []));
+  const goneRef = useRef<(message: string) => void>(() => {});
+  const { flush, enqueue, nextStep, status: saveStatus, version, restore } = useUiDraft(doc, setDoc, told, onError,
+    useCallback((refusal: Refusal) => refusedRef.current(refusal), []), useCallback((message: string) => goneRef.current(message), []));
   const projectId = doc?.projectId;
 
   const stillThere = useCallback((next: UiDocument | null) => setSoloAbId((cur) => (cur && next?.artboards.some((ab) => ab.id === cur) ? cur : null)), []);
@@ -202,7 +204,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
 
   /** Saves what is still open, then runs a request that answers with a document. */
   const send = useCallback(async (route: string, options: RequestInit): Promise<UiReply | null> => {
-    const at = parked.current = window.document.activeElement as HTMLElement | null;
+    parked.current = window.document.activeElement as HTMLElement | null;
     setBusy(true);
     try {
       if (!(await flush())) return null;
@@ -216,18 +218,21 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       return reply;
     } finally {
       setBusy(false);
-      // Nothing can have the keyboard while a request runs; it goes back to where it was.
-      requestAnimationFrame(() => {
-        const now = window.document.activeElement;
-        if (at?.isConnected && (now === window.document.body || (now === rootRef.current && parked.current === at))) at.focus({ preventScroll: true });
-      });
     }
   }, [flush, restore, show, stillThere, told, version]);
+  // Nothing can have the keyboard while a request runs; it goes back to where it was as soon as the page can take it again.
+  useEffect(() => {
+    const at = parked.current, now = window.document.activeElement;
+    if (!busy && at?.isConnected && (now === window.document.body || now === rootRef.current)) at.focus({ preventScroll: true });
+  }, [busy]);
+  /** Shows what the daemon has. */
+  const reload = useRef(() => {});
   const request = useCallback(async (route: string, options: RequestInit, otherwise: string): Promise<UiReply | null> => {
     try {
       return await send(route, options);
     } catch (e) {
       failed(e instanceof Error ? e.message : otherwise);
+      if (errorCode(e) === "UI_PROJECT") reload.current();
       return null;
     }
   }, [failed, send]);
@@ -252,6 +257,12 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       setLoading(false);
     }
   }, [failed, flush, restore, show, stillThere, told, version, t]);
+
+  reload.current = () => void loadState();
+  goneRef.current = (message) => {
+    failed(message);
+    if (!busy) reload.current();  // otherwise the request that waited for this shows what comes next
+  };
 
   const initialLoadedRef = useRef(false);
   useEffect(() => {
@@ -373,7 +384,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
           { ...post({ name: renameDialog.name.trim(), gameTag: renameDialog.gameTag.trim() }), method: "PATCH" });
         // Renaming a document that is not open does not open it.
         if (renameDialog.id === projectId) setDoc(reply.document);
-        told(reply);
+        told(renameDialog.id === projectId ? reply : { projects: reply.projects });
         onNotice?.(t("已更新界面稿名称与游戏标签"));
       } catch (e) {
         failed(e instanceof Error ? e.message : t("重命名失败"));
@@ -384,11 +395,12 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
     setRenameDialog(null);
   };
 
-  const runExport = async (wanted: UiExportFormat, artboardId = selectedArtboard?.id) => {
+  /** A picture of an artboard is the one that is seen, in its size and language. */
+  const runExport = async (wanted: UiExportFormat, ab = selectedArtboard) => {
     setBusy(true);
     try {
       if (!(await flush())) return;
-      const made = await apiJson<UiExport>("/ui/export", post({ format: wanted, projectId, ...(wanted === "json" ? {} : { artboardId }) }));
+      const made = await apiJson<UiExport>("/ui/export", post({ format: wanted, projectId, ...(wanted === "json" ? {} : { artboardId: ab?.id }), ...(ab && (wanted === "svg" || wanted === "png") ? { size: sizeOf(ab), locale: language } : {}) }));
       setExportModal(made);
       onNotice?.(t("已导出 {name}", { name: made.filename }));
     } catch (e) {
@@ -573,9 +585,9 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       return;
     }
     if (exportModal || delivering || renameDialog) return;
-    const key = e.key.toLowerCase();
+    const key = e.key.toLowerCase(), words = key === "c" && !!window.getSelection()?.toString(); // copied by the browser
     if (busy) {
-      if (isTyping(at) || !(e.ctrlKey || e.metaKey ? "zydgkxv".includes(key) : ["delete", "backspace", "escape"].includes(key) || key.startsWith("arrow"))) return;
+      if (isTyping(at) || words || !(e.ctrlKey || e.metaKey ? "zydgkxcv".includes(key) : ["delete", "backspace", "escape"].includes(key) || key.startsWith("arrow"))) return;
       taken();
       // Keys meant for a field that had the keyboard, or that was clicked meanwhile, are not shortcuts.
       if (!e.repeat && parked.current && rootRef.current.contains(parked.current) && !isTyping(parked.current)) early.current.push(e);
@@ -597,7 +609,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       if (key === "d") run(actions.duplicate);
       else if (key === "g") run(e.shiftKey ? actions.ungroup : actions.group);
       else if (key === "k" && e.altKey) run(actions.makeComponent);
-      else if (key === "c" && !window.getSelection()?.toString()) run(actions.copy);
+      else if (key === "c" && !words) run(actions.copy);
       else if (key === "x") run(actions.cut);
       else if (key === "v") run(actions.paste);
       return;
@@ -736,8 +748,8 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
       { type: "divider" },
       ...partEntries(() => subjectFor(ab, ab.root.id)!),
       { type: "divider" },
-      { label: t("导出此画板 SVG"), icon: <Download size={13} />, onClick: () => void runExport("svg", ab.id) },
-      { label: t("导出此画板 PNG"), icon: <Download size={13} />, onClick: () => void runExport("png", ab.id) },
+      { label: t("导出此画板 SVG"), icon: <Download size={13} />, onClick: () => void runExport("svg", ab) },
+      { label: t("导出此画板 PNG"), icon: <Download size={13} />, onClick: () => void runExport("png", ab) },
       { type: "divider" },
       { label: t("删除画板"), icon: <Trash2 size={13} />, shortcut: "Del", danger: true, onClick: () => deleteArtboard(ab) },
     ]);
@@ -912,8 +924,9 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
 
   const showFinishedRun = async (run: WorkflowRunDetail) => {
     const next = await loadState();
-    // Made in another document than the one that is open: leave the person where they are.
-    const made = next && next.projectId === run.digest?.projectId ? next.artboards.find((ab) => ab.id === run.digest?.artboardId) : undefined;
+    // Made in another document than the one that is open, or while somebody writes or drags in this one: leave them where they are.
+    const at = window.document.activeElement as HTMLElement | null, works = held.current || (!!at && isTyping(at) && !!rootRef.current?.contains(at) && !at.closest(".uiv-composer"));
+    const made = next && !works && next.projectId === run.digest?.projectId ? next.artboards.find((ab) => ab.id === run.digest?.artboardId) : undefined;
     if (made && made.id !== selectedArtboard?.id) {
       select(made, [made.root.id]);
       setTimeout(() => focus(made), 50);
@@ -1105,7 +1118,7 @@ export default function UiVectorStudio({ onNotice, onError, controlRef }: {
           onDarkBoard={() => setDarkBoard((v) => !v)}
           stageRef={stageRef}
           panning={panning}
-          loading={loading || (!format && !formatError)}
+          loading={loading || !format}
           empty={!doc && (
             <>
               <div className="t">{t("还没有界面稿")}</div>

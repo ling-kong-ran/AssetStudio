@@ -158,7 +158,7 @@ def bring_unpacked():
     for folder in sorted(file.parent for file in here.glob("*/sound.json")):
         destination, content = f"/Game/AssetStudio/Sounds/{folder.name}", digest(*sorted(folder.iterdir()))
         last = known.get(folder.name, {"content": None, "assets": {}})
-        there = {path for path in LIBRARY.list_assets(destination) if not isinstance(unreal.load_asset(path), unreal.ObjectRedirector)}
+        there = {path for path in LIBRARY.list_assets(destination) if not LIBRARY.find_asset_data(path).is_redirector()}
         changed = sorted(path for path in there if last["assets"].get(path) != digest(file_of(path)))
         if changed:
             unreal.log_warning(f"{folder.name} was not imported, because these were changed in the project: {', '.join(changed)}. "

@@ -40,6 +40,14 @@ class Solved:
     hands: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
 
 
+def closed_hand(motion: Motion, side: str) -> tuple[np.ndarray, np.ndarray]:
+    """The middle of the closed hand per frame, and its palm, thumb and finger directions in rows."""
+    hand = names_of(side)["Hand"]
+    turn = motion.turn(hand)
+    axes = np.stack([rot(turn, -Y), rot(turn, Z), rot(turn, X * SIDES[side])], axis=1)
+    return motion.places((hand,))[hand] + np.einsum("j,fji->fi", np.array([0.03, 0, 0.085]), axes), axes
+
+
 # ---------------------------------------------------------------- keys in moving spaces
 @dataclass
 class _Space:
@@ -575,9 +583,7 @@ def solve(design: dict, clips: dict[str, dict] | None = None) -> Solved:
                 curls = _follow(closing, clock, lambda key: key["curl"] if isinstance(key["curl"], list) else [key["curl"]] * 5)
                 held = {name: mix(held[name], turn, w) for name, turn in curled(side, curls).items()}
         turns.update({name: mul(turns[hand], turn) for name, turn in held.items()})
-        axes = np.stack([rot(turns[hand], -Y), rot(turns[hand], Z), rot(turns[hand], X * SIDES[side])], axis=1)
-        middle = Motion(turns, hips_at).places((hand,))[hand] + np.einsum("j,fji->fi", np.array([0.03, 0, 0.085]), axes)
-        solved.hands[side] = (middle, axes)
+        solved.hands[side] = middle, axes = closed_hand(Motion(turns, hips_at), side)
         around[part] = _Space(middle, axes)
 
     solved.motion.hips = hips_at - solved.shift

@@ -139,6 +139,8 @@ export interface UiOperation {
   parent?: string;
   index?: number;
   node?: UiNode;
+  /** The document the node is from when it is another one. */
+  source?: Omit<UiDocument, "artboards">;
   artboard?: UiArtboard;
   /** Id of the component a node becomes. */
   component?: string;
@@ -185,7 +187,7 @@ export interface UiReply {
 export type UiState = Omit<UiReply, "document"> & { document: UiDocument | null; examples: UiExample[] };
 
 /** The engines the daemon makes an interface package for. */
-export const ENGINES = { unity: "Unity", godot: "Godot" } as const;
+export const ENGINES = { unity: "Unity", godot: "Godot", unreal: "Unreal" } as const;
 export type UiEngine = keyof typeof ENGINES;
 export type UiExportFormat = UiEngine | "svg" | "png" | "json";
 export interface UiExport { format: UiExportFormat; filename: string; mime: string; path: string; bytes: number; contentBase64: string; notes: string[] }
@@ -216,21 +218,30 @@ export interface UiFormat {
 }
 
 let loaded: Promise<UiFormat> | undefined;
-/** The format, null until it has arrived, or why it did not. */
+/** The format, null until it has arrived: nothing can be drawn without it, so it is asked for until it is there. `error`: why it
+ * has not, once it failed twice; a daemon that is just starting needs no word. */
 export function useUiFormat(): { format: UiFormat | null; error: string } {
   const [state, setState] = useState<{ format: UiFormat | null; error: string }>({ format: null, error: "" });
   useEffect(() => {
-    let live = true;
-    loaded ??= apiJson<UiFormat>("/ui/format").catch((error) => {
-      loaded = undefined;
-      throw error;
-    });
-    loaded.then(
-      (format) => live && setState({ format, error: "" }),
-      (error) => live && setState({ format: null, error: error instanceof Error ? error.message : String(error) }),
-    );
+    let live = true, timer = 0, failures = 0;
+    const load = () => {
+      loaded ??= apiJson<UiFormat>("/ui/format").catch((error) => {
+        loaded = undefined;
+        throw error;
+      });
+      loaded.then(
+        (format) => live && setState({ format, error: "" }),
+        (error) => {
+          if (!live) return;
+          if (++failures > 1) setState({ format: null, error: error instanceof Error ? error.message : String(error) });
+          timer = window.setTimeout(load, 2000);
+        },
+      );
+    };
+    load();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, []);
   return state;

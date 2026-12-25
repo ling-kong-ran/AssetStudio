@@ -54,17 +54,18 @@ def filled(spec, key, ids):
         return int(value) if kind == "integer" else value
     if kind == "vector":
         steps = [round(float(v), 3) for v in np.linspace(max(spec["min"], .1), min(spec["max"], .7), spec["size"])]
-        return steps[::-1] if key == "target" else steps  # a camera cannot look at the place it stands at
+        return steps[::-1] if key in ("target", "to") else steps  # nothing looks or shines at the place it stands at
     if kind == "group":
         return {k: filled(v, k, ids) for k, v in spec["fields"].items()}
     if kind == "rows":
-        return [filled({"type": "group", "fields": spec["fields"]}, key, ids)]
+        kind = {"type": "variant", "options": spec["kinds"]} if "kinds" in spec else None
+        return [{**filled({"type": "group", "fields": spec["fields"]}, key, ids), **(filled(kind, key, ids) if kind else {})}]
     if kind == "variant":
         name = list(spec["options"])[-1]
         return {"type": name, **{k: filled(v, k, ids) for k, v in spec["options"][name].items()}}
     return {"choice": lambda: spec["options"][-1], "flag": lambda: True, "color": lambda: "#a1b2c3", "text": lambda: "text", "words": lambda: "some words",
             "names": lambda: ["one", "two"], "numbers": lambda: [.1, .5], "design": lambda: {"kept": [1]}, "designs": lambda: [{"id": "own"}],
-            "focus": lambda: "subject", "haze": lambda: "sky", "subjects": lambda: ["a", {"actor": "a", "bone": "LeftHand"}], "actor": lambda: "a"}[kind]()
+            "focus": lambda: "subject", "haze": lambda: "sky", "picture": lambda: "0123456789abcdef.png", "model": lambda: ids["tower"], "subjects": lambda: ["a", {"actor": "a", "bone": "LeftHand"}], "actor": lambda: "a"}[kind]()
 
 
 @pytest.fixture
@@ -88,6 +89,7 @@ def everything(library):
     two["pose"] = {"position": [1, 2, 3], "target": [0, 1, 0], "roll": 3}
     made["shots"].append(two)
     made["set"]["lights"][0].pop("kelvin")
+    made["set"]["spread"][0].pop("solid")
     made["audioClips"][0].update(id="c", by={"row": "a", "sound": "blow"})
     made["audioCues"][0]["id"] = "q"
     assert schema.problems(made) == []
@@ -99,12 +101,12 @@ def app(store):
     return lambda method, path, **k: getattr(client, method)(path, headers=HEADERS, **k)
 
 
-def tool(store, action, **args):
+def tool(store, action, ok=True, **args):
     server = create_compact_mcp(store)
     result = asyncio.run(server.call_tool("scene", {"action": action, **args}))
     answer = json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
-    assert answer["ok"], answer
-    return answer["data"]
+    assert answer["ok"] is ok, answer
+    return answer["data" if ok else "error"]
 
 
 def test_everything_survives_every_way_through_the_program(library, everything):
@@ -234,6 +236,17 @@ def test_the_app_and_the_models_read_the_same_tables(library, everything):
     assert "fill" in tool(store, "format", params={"parts": ["shots"]})["format"]
 
 
+def test_a_model_chooses_a_shipped_set_by_what_is_said_about_it(library):
+    store, _ = library
+    offered = tool(store, "format", params={"parts": ["set"]})
+    slug = next(iter(offered["sets"]))
+    assert "solids" in offered["format"] and all(len(about) > 40 for about in offered["sets"].values())
+    chosen = tool(store, "format", params={"set": slug})
+    assert schema.set_problems(chosen["set"]) == []
+    refused = tool(store, "format", ok=False, params={"set": "no-such-set"})
+    assert "no-such-set" in refused["message"] and slug in refused["message"]
+
+
 def test_every_field_of_a_shot_has_a_label():
     """The inspector builds its forms from the tables; what it calls the fields is in src/scene/labels.ts."""
     source = (ROOT / "src/scene/labels.ts").read_text(encoding="utf-8")
@@ -245,6 +258,36 @@ def test_every_field_of_a_shot_has_a_label():
     options = {one for spec in fields.values() if spec["type"] == "choice" for one in spec["options"]} | set(schema.EASED) | {"subject"}
     assert table("FIELDS") == set(fields) and table("HINTS") <= set(fields) and table("OPTIONS") == options
     assert table("AXES") == {name for name, spec in fields.items() if spec["type"] == "vector"}
+
+
+def test_every_field_of_a_set_has_a_label():
+    """The same for the set, whose words are in src/scene/setLabels.ts: every entry is needed and none is missing."""
+    source = (ROOT / "src/scene/setLabels.ts").read_text(encoding="utf-8")
+    tables = {name: set(re.findall(r'^  "?([\w.]+)"?: \(\) =>', re.search(rf"const {name}: .*?= \{{(.*?)\n\}};", source, re.S)[1], re.M)) for name in ("FIELDS", "HINTS", "OPTIONS", "AXES")}
+    found, vectors, options = set(), set(), set()
+
+    def walk(owner, fields):
+        for name, spec in fields.items():
+            found.add((owner, name))
+            if spec["type"] == "vector":
+                vectors.add((owner, name))
+            elif spec["type"] == "choice":
+                options.update(spec["options"])
+            elif spec["type"] == "variant":
+                options.update(spec["options"])
+                for kind, inner in spec["options"].items():
+                    walk(kind, inner)
+            elif spec["type"] in ("group", "rows"):
+                walk(name, spec["fields"])
+                for inner in spec.get("kinds", {}).values():
+                    walk(name, inner)
+
+    walk("set", schema.SET)
+    assert tables["OPTIONS"] == options
+    for table, wanted in (("FIELDS", found), ("AXES", vectors)):
+        used = {f"{owner}.{name}" if f"{owner}.{name}" in tables[table] else name for owner, name in wanted}
+        assert used == tables[table]
+    assert tables["HINTS"] <= {f"{owner}.{name}" for owner, name in found} | {name for _, name in found}
 
 
 @pytest.mark.parametrize("starts,sent", [((0, 40), True), ((0, 5000), False)])

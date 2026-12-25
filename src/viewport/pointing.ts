@@ -21,6 +21,8 @@ interface Parts {
   canvas: HTMLCanvasElement;
   view: ViewCamera;
   content: StageContent;
+  /** Where a ray meets the ground of the set. */
+  ground: (ray: THREE.Raycaster) => THREE.Vector3 | null;
   gizmo: ReturnType<typeof createMoveGizmo>;
   labels: Labels;
   /** Handlers as they are now. */
@@ -31,11 +33,12 @@ interface Parts {
   onChange: () => void;
 }
 
-const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+/** Where the set has no ground, or none is there. */
+const LEVEL = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const cents = (v: number) => Math.round(v * 100) / 100;
 
 /** Selecting, moving and dropping on the canvas. While something is moved the camera stands still. */
-export function createPointing({ host, canvas, view, content, gizmo, labels, handlers, nearAnchor, onMarks, onChange }: Parts) {
+export function createPointing({ host, canvas, view, content, ground, gizmo, labels, handlers, nearAnchor, onMarks, onChange }: Parts) {
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.2, 0.225, 40),
@@ -74,7 +77,7 @@ export function createPointing({ host, canvas, view, content, gizmo, labels, han
   const onAnchor = ({ clientX, clientY }: MouseEvent) => nearAnchor(...within(clientX, clientY));
   function onGround(event: MouseEvent) {
     aim(event);
-    const at = raycaster.ray.intersectPlane(GROUND, new THREE.Vector3());
+    const at = ground(raycaster) ?? raycaster.ray.intersectPlane(LEVEL, new THREE.Vector3());
     return at && at.length() < 80 ? at : null;
   }
 
@@ -85,7 +88,7 @@ export function createPointing({ host, canvas, view, content, gizmo, labels, han
     const at = onGround(event);
     snapped = onAnchor(event);
     marker.visible = !!at && !snapped;
-    if (at) marker.position.set(at.x, 0.075, at.z);
+    if (at) marker.position.set(at.x, at.y + 0.075, at.z);
     onMarks();
   };
   const dragleave = () => {
@@ -227,4 +230,3 @@ export function createPointing({ host, canvas, view, content, gizmo, labels, han
     },
   };
 }
-export type Pointing = ReturnType<typeof createPointing>;

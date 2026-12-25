@@ -149,10 +149,10 @@ function SoundCard({ row, sound, moments, contacts, open, onOpen, onChange, onRe
           {known.length > 0 && (
             <div className="snd-chips" role="group" aria-label={t("轮流播放的声音")}>
               {known.map(({ id, entry }) => (
-                <span key={id} className={`snd-chip${entry ? "" : " is-gone"}`}>
-                  <button type="button" disabled={!entry} title={entry ? t("试听") : t("不在音效库里")} onClick={() => entry && d.audition(entry.url, sound.volume)}>
-                    {entry ? <Play className="i xs" aria-hidden /> : <AlertTriangle className="i xs" aria-hidden />}
-                    <span>{entry ? tcName(entry.name) : t("不在音效库里")}</span>
+                <span key={id} className={`snd-chip${d.soundGone(id) ? " is-gone" : ""}`}>
+                  <button type="button" disabled={!entry} title={entry ? t("试听") : d.soundGone(id) ? t("不在音效库里") : undefined} onClick={() => entry && d.audition(entry.url, sound.volume)}>
+                    {d.soundGone(id) ? <AlertTriangle className="i xs" aria-hidden /> : <Play className="i xs" aria-hidden />}
+                    <span>{entry ? tcName(entry.name) : d.soundGone(id) ? t("不在音效库里") : "…"}</span>
                   </button>
                   <button type="button" aria-label={t("不用「{name}」", { name: entry ? tcName(entry.name) : id })} disabled={known.length === 1 && !sound.request} onClick={() => onChange({ ...sound, audioIds: sound.audioIds.filter((one) => one !== id) })}><X className="i xs" aria-hidden /></button>
                 </span>
@@ -309,7 +309,7 @@ export function ClipOwner() {
   if (!rows.length) return <p className="section-note">{t("放在时间轴上，不跟着谁走。")}</p>;
   return (
     <Prop label={t("跟着谁")}>
-      <select className="fill" aria-label={t("跟着谁")} value="" disabled={!known} title={known ? t("之后移动它的开始时间，声音也一起走") : t("不在音效库里")} onChange={(e) => {
+      <select className="fill" aria-label={t("跟着谁")} value="" disabled={!known} title={d.soundGone(clip.audioId) ? t("不在音效库里") : t("之后移动它的开始时间，声音也一起走")} onChange={(e) => {
         const done = studio.attachAudio(clip.id, e.target.value);
         if (done.ok) d.showSound(e.target.value, (done.data as { sound: string }).sound);
         else d.onError?.(done.error!);

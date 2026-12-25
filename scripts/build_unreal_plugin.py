@@ -1,10 +1,10 @@
-"""Compile the Unreal effect player for people who have no compiler. Runs on Windows with Unreal Engine and the C++ tools of
-Visual Studio, and needs nothing but Python.
+"""Compile the Unreal player for effects and interfaces for people who have no compiler. Runs on Windows with Unreal Engine and
+the C++ tools of Visual Studio, and needs nothing but Python.
 
     python scripts/build_unreal_plugin.py "<engine folder, the one that contains Engine>" [--out <folder>] [--work <folder>]
     python scripts/build_unreal_plugin.py --check      # is the compiled player the one of the source as it is?
 
-Writes the two libraries, their module list and built.json to bridges/vfx/unreal_built (or --out). Run it again after every
+Writes the libraries, their module list and built.json to bridges/vfx/unreal_built (or --out). Run it again after every
 change below bridges/vfx/unreal: exports leave out a compiled player that was made from another source.
 
 A library keeps the paths it was compiled from. The work therefore happens in a new folder next to the root of the engine's

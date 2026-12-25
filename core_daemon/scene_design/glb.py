@@ -12,6 +12,7 @@ from ..workflow.edits import _GlbDoc, write_glb_bytes
 COMPONENT = {"i1": 5120, "u1": 5121, "i2": 5122, "u2": 5123, "u4": 5125, "f4": 5126}
 KIND = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}
 VERTICES, INDICES = 34962, 34963
+SHINES = "KHR_materials_emissive_strength"  # in cd/m2 for the materials of a set; a model of the library keeps its own number
 ATTRIBUTES = {"position": "POSITION", "normal": "NORMAL", "uv": "TEXCOORD_0", "uv1": "TEXCOORD_1", "color": "COLOR_0"}
 
 

@@ -429,7 +429,7 @@ def test_files_of_the_package_lie_open_only_while_the_step_runs(guide):
 
     def border(step):
         script, given = step.file(step.settings["script"]), step.file(step.settings["files"]["picture"])
-        seen.update(script=script, beside=sorted(path.name for path in script.parent.iterdir()), folder=step.folder, given=str(given))
+        seen.update(script=script, beside=sorted(path.name for path in script.parent.iterdir()), folder=step.folder, given=given.as_posix())
         return fx.made_up(step.result, "frame")
 
     def arrange(step):

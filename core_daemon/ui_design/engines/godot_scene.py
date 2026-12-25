@@ -59,7 +59,7 @@ def path(value: str) -> Raw:
 # What a property is when a scene does not say it, for those that differ between a component and an instance of it.
 _SHARED = {
     "visible": True, "modulate": Raw("Color(1, 1, 1, 1)"), "self_modulate": Raw("Color(1, 1, 1, 1)"), "clip_contents": False, "clip_children": 0, "material": None,
-    "unique_name_in_owner": False, "custom_minimum_size": (0, 0), "custom_maximum_size": (-1, -1), "size_flags_horizontal": 1, "size_flags_vertical": 1,
+    "unique_name_in_owner": False, "custom_minimum_size": (0, 0), "custom_maximum_size": (-1, -1), "propagate_maximum_size": True, "size_flags_horizontal": 1, "size_flags_vertical": 1,
     "size_flags_stretch_ratio": 1, "anchor_left": 0, "anchor_top": 0, "anchor_right": 0, "anchor_bottom": 0, "offset_left": 0, "offset_top": 0, "offset_right": 0,
     "offset_bottom": 0, "grow_horizontal": 1, "grow_vertical": 1, "mouse_filter": 0, "focus_mode": 0, "layout_direction": 0, "theme_type_variation": Raw('&""'),
     "translation_context": Raw('&""'), "offset_transform_enabled": False, "offset_transform_position": (0, 0), "offset_transform_rotation": 0,
@@ -73,14 +73,16 @@ _BOX = {"alignment": 0}
 _TYPES = {
     "Button": _BUTTON,
     "Label": {"text": "", "mouse_filter": 2, "size_flags_vertical": 4, "horizontal_alignment": 0, "uppercase": False, "autowrap_mode": 0, "text_overrun_behavior": 0,
-              "clip_text": False, "max_lines_visible": -1},
+              "clip_text": False, "max_lines_visible": -1, "largest": 16, "wide": False, "high": False},  # the last three: studio_fit_label.gd
     "LineEdit": {"text": "", "placeholder_text": "", "max_length": 0, "editable": True, "focus_mode": 2},
     "HSlider": {**_RANGE, "step": 1, "editable": True, "focus_mode": 2, "size_flags_vertical": 0},
     "VSlider": {**_RANGE, "step": 1, "editable": True, "focus_mode": 2, "size_flags_horizontal": 0},
     "ProgressBar": {**_RANGE, "step": 0.01, "fill_mode": 0, "show_percentage": True, "size_flags_vertical": 0},
     "HBoxContainer": {**_BOX, "mouse_filter": 1}, "VBoxContainer": {**_BOX, "mouse_filter": 1}, "HFlowContainer": {**_BOX, "mouse_filter": 1},
-    "GridContainer": {"columns": 1, "mouse_filter": 1}, "MarginContainer": {"mouse_filter": 1}, "ScrollContainer": {"mouse_filter": 1, "clip_contents": True, "follow_focus": False},
-    "TextureRect": {"expand_mode": 0, "stretch_mode": 0, "mouse_filter": 1}, "NinePatchRect": {"mouse_filter": 2}, "Panel": {}, "PanelContainer": {}, "Control": {}, "Node": {},
+    "GridContainer": {"columns": 1, "mouse_filter": 1}, "MarginContainer": {"mouse_filter": 1}, "ScrollContainer": {"mouse_filter": 1, "clip_contents": True, "follow_focus": False, "horizontal_scroll_mode": 1, "vertical_scroll_mode": 1},
+    "TextureRect": {"expand_mode": 0, "stretch_mode": 0, "mouse_filter": 1}, "NinePatchRect": {"mouse_filter": 2}, "Panel": {}, "PanelContainer": {}, "Control": {},
+    # studio_look.gd
+    "Node": {"looks": [], "styles": {}, "keeps": {}, "seconds": 0.0, "transition": 0, "ease": 2, "content": Raw('NodePath("")'), "least": (0, 0), "wider": False, "higher": False},
 }
 
 

@@ -93,6 +93,13 @@ float sunShare(int first, vec3 place, vec3 normal) {
   }
   return 1.;
 }
+/** The look at what the picture is of, and around it the one at everything the lamp shines on. */
+float areaShare(int first, vec3 place, vec3 normal) {
+  vec4 at = lampMatrix[first] * vec4(place, 1.);
+  vec2 from = abs(at.xy / at.w - .5);
+  bool inside = at.w > 0. && max(from.x, from.y) + .06 * grain(gl_FragCoord.yx + 17., grainTurn * 1.3247) < .45;
+  return lampShare(inside ? first : first + 1, place, normal);
+}
 float pointShare(int first, vec3 place, vec3 lamp, vec3 normal) {
   vec3 way = place - lamp, size = abs(way);
   int side = size.x >= size.y && size.x >= size.z ? (way.x > 0. ? 0 : 1) : size.y >= size.z ? (way.y > 0. ? 2 : 3) : (way.z > 0. ? 4 : 5);
@@ -104,6 +111,14 @@ varying vec3 vAway;
 ${SKY}
 uniform sampler2D cornerShade;
 uniform float cornerScale;
+uniform vec3 lightAround[9];
+/** Lux from all sides on a surface that faces this way (lightTerms in picture.ts). three.js would look into its most blurred picture,
+ * which gives too much weight to what is straight ahead: under a low sun the ground gets a fifth too little, a wall a quarter too much. */
+vec3 lightOn(vec3 n) {
+  vec3 sum = lightAround[0] + lightAround[1] * n.x + lightAround[2] * n.y + lightAround[3] * n.z + lightAround[4] * n.x * n.y + lightAround[5] * n.y * n.z
+    + lightAround[6] * n.x * n.z + lightAround[7] * (3. * n.z * n.z - 1.) + lightAround[8] * (n.x * n.x - n.y * n.y);
+  return max(sum, 0.);
+}
 /** Light from all around that reaches this pixel: 1 in the open. The picture is smaller, so its pixels count by their depth. */
 float openness(float depth) {
   vec2 at = gl_FragCoord.xy * cornerScale - .5, part = fract(at);
@@ -172,11 +187,12 @@ function lampLoops() {
   `);
   text = replaced(text, "rectAreaLight = rectAreaLights[ i ];", `rectAreaLight = rectAreaLights[ i ];
     #if LAMP_VIEWS > 0
-    if (areaView[ i ] >= 0 && receiveShadow) rectAreaLight.color *= lampShare(areaView[ i ], lampPlace, lampNormal);
+    if (areaView[ i ] >= 0 && receiveShadow) rectAreaLight.color *= areaShare(areaView[ i ], lampPlace, lampNormal);
     #endif`);
   return text;
 }
 let loops: string | undefined;
+const mapLights = () => replaced(chunk.lights_fragment_maps, "getIBLIrradiance( geometryNormal )", "lightOn( inverseTransformDirection( geometryNormal, viewMatrix ) )");
 
 const CORNERS = /* glsl */ `
 #include <aomap_fragment>
@@ -223,6 +239,7 @@ export function dress(material: THREE.Material, uniforms: SurfaceUniforms, setti
 #if NUM_RECT_AREA_LIGHTS > 0\nuniform int areaView[NUM_RECT_AREA_LIGHTS];\n#endif`;
       text = replaced(text, "#include <shadowmap_pars_fragment>", `#include <shadowmap_pars_fragment>\n${HEAD}\n${heads}\n#if LAMP_VIEWS > 0\n${SHADOW}\n#endif`);
       text = replaced(text, "#include <lights_fragment_begin>", loops);
+      text = replaced(text, "#include <lights_fragment_maps>", mapLights());
       text = replaced(text, "#include <aomap_fragment>", CORNERS);
     } else text = replaced(text, "#include <common>", `#include <common>\nvarying vec3 vAway;\n${SKY}`);
     shader.fragmentShader = replaced(text, "#include <fog_fragment>", HAZE);
@@ -230,6 +247,8 @@ export function dress(material: THREE.Material, uniforms: SurfaceUniforms, setti
   material.customProgramCacheKey = () => `${own ?? key.call(material)} scene ${lit} ${settings.lookUps} ${settings.tests} ${settings.views}`;
   // Floors are seen at flat angles, where a picture would smear a few metres from the camera.
   for (const map of Object.values(material)) if (map instanceof THREE.Texture) map.anisotropy = Math.max(map.anisotropy, FLAT);
+  // The side towards the lamp throws the shadow, or light would shine through where a body touches the next one.
+  if (material.side !== THREE.DoubleSide) material.shadowSide = THREE.DoubleSide;
   // Haze is part of the picture and not of the material.
   if ("fog" in material) material.fog = false;
   material.needsUpdate = true;

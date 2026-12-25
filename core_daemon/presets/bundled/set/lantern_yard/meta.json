@@ -1,0 +1,107 @@
+{
+  "slug": "lantern_yard",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "黄昏院落",
+      "description": "日落后的砖墙院子，两盏暖灯照亮湿润的卵石路，天边还剩一点余光",
+      "tags": [
+        "室外"
+      ]
+    },
+    "zh-TW": {
+      "name": "黃昏院落",
+      "description": "日落後的磚牆院子，兩盞暖燈照亮濕潤的卵石路，天邊還剩一點餘光",
+      "tags": [
+        "室外"
+      ]
+    },
+    "en": {
+      "name": "Yard at dusk",
+      "description": "Brick-walled yard after sunset, two warm lanterns over damp cobbles, a last glow at the horizon",
+      "tags": [
+        "Outdoors"
+      ]
+    },
+    "ja": {
+      "name": "夕暮れの中庭",
+      "description": "日没後のれんが塀の中庭。湿った石畳を照らす二つの暖かい灯りと、地平線に残る光",
+      "tags": [
+        "屋外"
+      ]
+    },
+    "ko": {
+      "name": "해 질 녘 안뜰",
+      "description": "해가 진 뒤의 벽돌담 안뜰, 젖은 자갈길을 비추는 따뜻한 등 두 개, 지평선에 남은 빛",
+      "tags": [
+        "야외"
+      ]
+    },
+    "de": {
+      "name": "Hof in der Dämmerung",
+      "description": "Hof mit Ziegelmauern nach Sonnenuntergang, zwei warme Laternen über feuchtem Pflaster, letztes Leuchten am Horizont",
+      "tags": [
+        "Außen"
+      ]
+    },
+    "fr": {
+      "name": "Cour au crépuscule",
+      "description": "Cour aux murs de brique après le coucher du soleil, deux lanternes chaudes sur des pavés humides, dernière lueur à l'horizon",
+      "tags": [
+        "Extérieur"
+      ]
+    },
+    "es": {
+      "name": "Patio al anochecer",
+      "description": "Patio con muros de ladrillo tras la puesta de sol, dos faroles cálidos sobre adoquines húmedos, un último resplandor en el horizonte",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Pátio ao anoitecer",
+      "description": "Pátio de muros de tijolo após o pôr do sol, duas lanternas quentes sobre pedras úmidas, último brilho no horizonte",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "ru": {
+      "name": "Двор в сумерках",
+      "description": "Двор с кирпичными стенами после заката, два тёплых фонаря над влажной мостовой, последний свет на горизонте",
+      "tags": [
+        "Под открытым небом"
+      ]
+    },
+    "it": {
+      "name": "Cortile al crepuscolo",
+      "description": "Cortile con muri di mattoni dopo il tramonto, due lanterne calde sull'acciottolato umido, ultimo chiarore all'orizzonte",
+      "tags": [
+        "Esterni"
+      ]
+    },
+    "tr": {
+      "name": "Alacakaranlıkta avlu",
+      "description": "Gün batımından sonra tuğla duvarlı avlu, nemli arnavut kaldırımında iki sıcak fener, ufukta son ışık",
+      "tags": [
+        "Dış mekân"
+      ]
+    },
+    "pl": {
+      "name": "Podwórze o zmierzchu",
+      "description": "Podwórze z ceglanymi murami po zachodzie słońca, dwie ciepłe latarnie nad wilgotnym brukiem, ostatnia łuna na horyzoncie",
+      "tags": [
+        "Plener"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室外"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -1,6 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
-import { GripVertical, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { Prop } from "../shell/Plate";
+
+/** What a person types in, or chooses in with letters: single keys and Ctrl+Z belong to it while it has the focus. */
+export const TYPED_IN = "textarea, select, [contenteditable], input:not([type=checkbox]):not([type=range])";
 
 /**
  * Darkroom slider (SPEC §6): a 4 px sunken track, a neutral fill from the neutral value to the knob and a 12 px knob,
@@ -88,74 +91,6 @@ export function RangeRow({
         )}
       </div>
     </Prop>
-  );
-}
-
-/**
- * Number field `.nf` (SPEC §6): a scrub handle on the left (an axis letter or a grip) that changes the value by
- * dragging sideways, the editable value right-aligned in mono, and the unit after it.
- */
-export function NumberField({
-  value,
-  onChange,
-  label,
-  axis,
-  unit,
-  min,
-  max,
-  step = 1,
-  compact,
-  disabled,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-  label: string;
-  axis?: "x" | "y" | "z";
-  unit?: string;
-  min?: number;
-  max?: number;
-  step?: number;
-  compact?: boolean;
-  disabled?: boolean;
-}) {
-  const [scrubbing, setScrubbing] = useState(false);
-  const drag = useRef<{ x: number; start: number } | null>(null);
-  const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
-  const decimals = (String(step).split(".")[1] ?? "").length;
-  const round = (v: number) => Number(v.toFixed(decimals));
-  return (
-    <span className={"nf" + (compact ? " cmp" : "") + (scrubbing ? " is-scrub" : "")}>
-      <span
-        className={"scrub" + (axis ? " " + axis : "")}
-        aria-hidden="true"
-        onPointerDown={(e) => {
-          if (disabled || e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { x: e.clientX, start: value };
-          setScrubbing(true);
-        }}
-        onPointerMove={(e) => {
-          if (!drag.current) return;
-          onChange(round(clamp(drag.current.start + Math.round((e.clientX - drag.current.x) / 3) * step)));
-        }}
-        onPointerUp={() => { drag.current = null; setScrubbing(false); }}
-        onPointerCancel={() => { drag.current = null; setScrubbing(false); }}
-      >
-        {axis ? axis.toUpperCase() : <GripVertical className="i" />}
-      </span>
-      <input
-        className="v"
-        type="number"
-        aria-label={label}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-      {unit && <span className={"u" + (unit === "°" ? " deg" : "")}>{unit}</span>}
-    </span>
   );
 }
 

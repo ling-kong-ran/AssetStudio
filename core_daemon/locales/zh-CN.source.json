@@ -1422,6 +1422,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "Unity 里声音的音量最大是 100%，这些调得更高的声音会比这里轻：{names}。": {
+    "text": "Unity 里声音的音量最大是 100%，这些调得更高的声音会比这里轻：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次": {
     "text": "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次",
     "files": [
@@ -1472,6 +1481,16 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "Unreal Engine 5.8 · 每个画板是一个控件蓝图 {name}：用 Create Widget 创建它，再 Add to Viewport。画面按设计时的比例缩放，{scaled} 可以关掉它。": {
+    "text": "Unreal Engine 5.8 · 每个画板是一个控件蓝图 {name}：用 Create Widget 创建它，再 Add to Viewport。画面按设计时的比例缩放，{scaled} 可以关掉它。",
+    "params": [
+      "name",
+      "scaled"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "Unreal Engine 5：使用 DirectX (-Y) 法线与 ORM（R=AO、G=粗糙度、B=金属度）贴图，导入时请保留法线与 MikkTSpace 切线。": {
     "text": "Unreal Engine 5：使用 DirectX (-Y) 法线与 ORM（R=AO、G=粗糙度、B=金属度）贴图，导入时请保留法线与 MikkTSpace 切线。",
     "files": [
@@ -1482,6 +1501,12 @@
     "text": "Unreal Engine 5：使用 DirectX (-Y) 法线与 ORM（R=AO、G=粗糙度、B=金属度）贴图；FBX 不自动绑定透射与厚度通道，半透明材质请改用 Interchange 导入 GLB 或在 Translucent/Substrate 材质中连接透射贴图。",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "Unreal 只有整像素的描边，已取最近的整数，最细 1 像素": {
+    "text": "Unreal 只有整像素的描边，已取最近的整数，最细 1 像素",
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "Unreal 无法静默安装，请在启动器的「库 → 引擎版本」中更新": {
@@ -1504,6 +1529,24 @@
     "files": [
       "core_daemon/engine_place.py",
       "core_daemon/publish.py"
+    ]
+  },
+  "Unreal 让每个字占整像素的宽度，字距不足 1 像素的部分不显示，文字会略宽或略窄": {
+    "text": "Unreal 让每个字占整像素的宽度，字距不足 1 像素的部分不显示，文字会略宽或略窄",
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
+  "Unreal 让每个部分各自变淡，重叠的地方会透出下面的部分": {
+    "text": "Unreal 让每个部分各自变淡，重叠的地方会透出下面的部分",
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
+  "Unreal 里每个字的宽度是整像素，所以一行字会比设计时略宽或略窄，每个字最多差 1 像素左右。": {
+    "text": "Unreal 里每个字的宽度是整像素，所以一行字会比设计时略宽或略窄，每个字最多差 1 像素左右。",
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": {
@@ -2319,6 +2362,17 @@
     ],
     "files": [
       "core_daemon/ui_design/engines/godot.py"
+    ]
+  },
+  "{folder} 里的部件也是控件蓝图，可以直接放进别的画面，每次不同的地方是它的变量；游戏运行时改了变量，要再调用 {apply}。部件里的控件可以这样找：{call}": {
+    "text": "{folder} 里的部件也是控件蓝图，可以直接放进别的画面，每次不同的地方是它的变量；游戏运行时改了变量，要再调用 {apply}。部件里的控件可以这样找：{call}",
+    "params": [
+      "apply",
+      "call",
+      "folder"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "{folder} 里的部件是模板，可以放进别的 UXML。部件里的名称前面加上这个部件的名称：{call}": {
@@ -3155,8 +3209,18 @@
       "core_daemon/ui_design/operations.py"
     ]
   },
-  "{node} 的状态 {state} 改不到组件里面的 {parts}，这部分变化已去掉": {
-    "text": "{node} 的状态 {state} 改不到组件里面的 {parts}，这部分变化已去掉",
+  "{node} 的焦点方向 {ways} 通到新组件外面，已去掉": {
+    "text": "{node} 的焦点方向 {ways} 通到新组件外面，已去掉",
+    "params": [
+      "node",
+      "ways"
+    ],
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
+  "{node} 的状态 {state} 改不到 {parts} 了，这部分变化已去掉": {
+    "text": "{node} 的状态 {state} 改不到 {parts} 了，这部分变化已去掉",
     "params": [
       "node",
       "parts",
@@ -3204,8 +3268,8 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "{n} 个控件没有 focused 的样子，用键盘或手柄时看不出焦点在哪里": {
-    "text": "{n} 个控件没有 focused 的样子，用键盘或手柄时看不出焦点在哪里",
+  "{n} 个控件没有「获得焦点」的样子，用键盘或手柄时看不出焦点在哪里": {
+    "text": "{n} 个控件没有「获得焦点」的样子，用键盘或手柄时看不出焦点在哪里",
     "params": [
       "n"
     ],
@@ -3347,8 +3411,8 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "{n} 段文字没有 key，换语言时不会变：{texts}": {
-    "text": "{n} 段文字没有 key，换语言时不会变：{texts}",
+  "{n} 段文字没有「翻译用的键」，换语言时不会变：{texts}": {
+    "text": "{n} 段文字没有「翻译用的键」，换语言时不会变：{texts}",
     "params": [
       "n",
       "texts"
@@ -4141,6 +4205,18 @@
       "core_daemon/sound_design/library.py"
     ]
   },
+  "「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面": {
+    "text": "「{name}」陷在起伏的地面里 {n} 米，把它的高度改成 {y} 就站在上面",
+    "params": [
+      "n",
+      "name",
+      "y"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
   "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": {
     "text": "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个",
     "params": [
@@ -4755,6 +4831,15 @@
     "text": "不知道「{name}」有多大，取景时拿别的东西代替：{reason}",
     "params": [
       "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
+  "不知道布景有没有挡住镜头：{reason}": {
+    "text": "不知道布景有没有挡住镜头：{reason}",
+    "params": [
       "reason"
     ],
     "files": [
@@ -5444,6 +5529,15 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）": {
+    "text": "会撑满又有最大尺寸，后面还有内容：在 Unreal 里，后面的内容不会补上它让出的空位（{nodes}）",
+    "params": [
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录": {
     "text": "会话 {sess_id} 里没有编号为 {score_ref} 的评分记录",
     "params": [
@@ -6045,6 +6139,12 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "关键帧所在的原始动作不是这段动作的，请重新打开它再修改": {
+    "text": "关键帧所在的原始动作不是这段动作的，请重新打开它再修改",
+    "files": [
+      "core_daemon/motion_layer.py"
+    ]
+  },
   "关键帧抽检": {
     "text": "关键帧抽检",
     "files": [
@@ -6404,12 +6504,6 @@
       "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
-  "动作编辑": {
-    "text": "动作编辑",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "动作编辑参数必须是对象": {
     "text": "动作编辑参数必须是对象",
     "files": [
@@ -6425,14 +6519,7 @@
   "动作编辑处理失败，请检查骨骼与帧参数": {
     "text": "动作编辑处理失败，请检查骨骼与帧参数",
     "files": [
-      "core_daemon/production.py",
       "core_daemon/workflow/motion_steps/steps.py"
-    ]
-  },
-  "动作编辑模块不可用": {
-    "text": "动作编辑模块不可用",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "动作裁切": {
@@ -6895,6 +6982,12 @@
       "core_daemon/motion_design/measure.py"
     ]
   },
+  "只有文件里的第一段动作能在角色身上摆姿势": {
+    "text": "只有文件里的第一段动作能在角色身上摆姿势",
+    "files": [
+      "core_daemon/motion_layer.py"
+    ]
+  },
   "只能分享状态为「已验证」的经验": {
     "text": "只能分享状态为「已验证」的经验",
     "files": [
@@ -7088,6 +7181,16 @@
     ],
     "files": [
       "core_daemon/ui_design/schema.py"
+    ]
+  },
+  "名称最多 {most} 个字符": {
+    "text": "名称最多 {most} 个字符",
+    "params": [
+      "most"
+    ],
+    "files": [
+      "core_daemon/sound_design/library.py",
+      "core_daemon/workflow/graphs/sfx.py"
     ]
   },
   "后视": {
@@ -8119,6 +8222,17 @@
       "core_daemon/ui_design/look.py"
     ]
   },
+  "字体 {font} 的授权不允许随游戏分发，没有放进来，在 Unreal 里会显示成别的字体。自己取得授权后，把字体文件拖进内容浏览器，再打开 {asset}，在 Default Font Family 里加上它，名称填 {names}；再次发送时会保留。": {
+    "text": "字体 {font} 的授权不允许随游戏分发，没有放进来，在 Unreal 里会显示成别的字体。自己取得授权后，把字体文件拖进内容浏览器，再打开 {asset}，在 Default Font Family 里加上它，名称填 {names}；再次发送时会保留。",
+    "params": [
+      "asset",
+      "font",
+      "names"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "字体 {font} 的授权不允许随游戏分发，没有放进来：电脑上装了它才会用它显示，否则用 Unity 的默认字体。自己取得授权后，把字体文件放进工程，在 {file} 里把 {named} 换成指向它的 {property}": {
     "text": "字体 {font} 的授权不允许随游戏分发，没有放进来：电脑上装了它才会用它显示，否则用 Unity 的默认字体。自己取得授权后，把字体文件放进工程，在 {file} 里把 {named} 换成指向它的 {property}",
     "params": [
@@ -8138,6 +8252,16 @@
     ],
     "files": [
       "core_daemon/ui_design/measure.py"
+    ]
+  },
+  "字体 {font} 里没有这些字：{letters}。在 Unreal 里，中文、日文和韩文会用引擎自带的字体 DroidSansFallback 显示，和这里看到的不一样；它也没有的字，例如表情和阿拉伯文，会显示成方框。给文字样式换一个包含它们的字体，就和这里一致。": {
+    "text": "字体 {font} 里没有这些字：{letters}。在 Unreal 里，中文、日文和韩文会用引擎自带的字体 DroidSansFallback 显示，和这里看到的不一样；它也没有的字，例如表情和阿拉伯文，会显示成方框。给文字样式换一个包含它们的字体，就和这里一致。",
+    "params": [
+      "font",
+      "letters"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "字体 {font} 里没有这些字：{letters}。游戏会用玩家系统里的字体显示，每台机器可能不一样；需要统一时，给文字样式换一个包含它们的字体。": {
@@ -8684,6 +8808,16 @@
     "text": "工作流默认审批设置无效",
     "files": [
       "core_daemon/workflow/policy.py"
+    ]
+  },
+  "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}": {
+    "text": "工程的颜色空间是 Linear 时（新工程都是），Unity 按线性颜色混合半透明的颜色和阴影，看起来比工坊里浅；要和工坊里一样，在 {place} 把它改成 {gamma}",
+    "params": [
+      "gamma",
+      "place"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unity.py"
     ]
   },
   "工程里可编辑的画板，可以一步撤销": {
@@ -9235,6 +9369,21 @@
     "text": "已配置云端端点",
     "files": [
       "core_daemon/motion_t2m.py"
+    ]
+  },
+  "布景": {
+    "text": "布景",
+    "files": [
+      "core_daemon/scene_design/camera.py"
+    ]
+  },
+  "布景里的物体一共有 {n} 百万个三角形，画面会变慢": {
+    "text": "布景里的物体一共有 {n} 百万个三角形，画面会变慢",
+    "params": [
+      "n"
+    ],
+    "files": [
+      "core_daemon/scene_design/sets.py"
     ]
   },
   "带 UV 的模型": {
@@ -9863,6 +10012,15 @@
     "plural": true,
     "files": [
       "core_daemon/motion_design/measure.py"
+    ]
+  },
+  "打包好的游戏只认识打包时选上的语言，默认只有英文：先在 {setting} 里选一个包含这些语言的选项。": {
+    "text": "打包好的游戏只认识打包时选上的语言，默认只有英文：先在 {setting} 里选一个包含这些语言的选项。",
+    "params": [
+      "setting"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "打回重画": {
@@ -10561,7 +10719,8 @@
     "text": "按输入的大小写显示",
     "files": [
       "core_daemon/ui_design/engines/godot.py",
-      "core_daemon/ui_design/engines/unity.py"
+      "core_daemon/ui_design/engines/unity.py",
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "按这个结构绘制": {
@@ -10738,6 +10897,15 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。": {
+    "text": "控件平时、悬停、按下和停用的样子在它的 Style 里改，焦点的样子和里面各部分的变化在 {states} 里。键盘和手柄需要把输入模式设为 UI 或 Game and UI。",
+    "params": [
+      "states"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "控件平时和各个状态的样子在它自己的 Theme Overrides → Styles 里改；状态里其他的变化在它下面的 {look} 节点里。": {
     "text": "控件平时和各个状态的样子在它自己的 Theme Overrides → Styles 里改；状态里其他的变化在它下面的 {look} 节点里。",
     "params": [
@@ -10776,6 +10944,18 @@
     ],
     "files": [
       "core_daemon/ui_design/engines/unity.py"
+    ]
+  },
+  "控件都是 UMG 自带控件的扩展，有名称的在蓝图里是同名变量：按钮有 {button}，开关有 {toggle}，滑块和进度条有 {range}，输入框有 {input}。": {
+    "text": "控件都是 UMG 自带控件的扩展，有名称的在蓝图里是同名变量：按钮有 {button}，开关有 {toggle}，滑块和进度条有 {range}，输入框有 {input}。",
+    "params": [
+      "button",
+      "input",
+      "range",
+      "toggle"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "提交任务失败，请稍后重试": {
@@ -10822,6 +11002,12 @@
     "text": "搭粗模",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "摆这些关键帧用的角色已经删除，它们不能换到别的角色上，也不能保存": {
+    "text": "摆这些关键帧用的角色已经删除，它们不能换到别的角色上，也不能保存",
+    "files": [
+      "core_daemon/motion_layer.py"
     ]
   },
   "播放一次": {
@@ -10913,10 +11099,10 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "散布的模型一共有 {n} 百万个三角形，画面会变慢": {
-    "text": "散布的模型一共有 {n} 百万个三角形，画面会变慢",
+  "散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样": {
+    "text": "散布的模型少了一部分材质效果（{names}），看起来会和单独放进场景时不一样",
     "params": [
-      "n"
+      "names"
     ],
     "files": [
       "core_daemon/scene_design/sets.py"
@@ -11125,6 +11311,15 @@
     ],
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "新动作里没有这些关键帧所在的那一帧或那个关节，它们不会带过来，仍留在修改前的版本里：{keys}": {
+    "text": "新动作里没有这些关键帧所在的那一帧或那个关节，它们不会带过来，仍留在修改前的版本里：{keys}",
+    "params": [
+      "keys"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
     ]
   },
   "新建场景": {
@@ -11993,6 +12188,15 @@
     "text": "旧场景里跟着角色或特效走的声音，现在停在它们原来的时间上。",
     "files": [
       "core_daemon/scene_design/convert.py"
+    ]
+  },
+  "旧文档只写了字体的名称（{names}），现在用自带的字体显示。要用别的字体，请在「样式」里添加字体文件": {
+    "text": "旧文档只写了字体的名称（{names}），现在用自带的字体显示。要用别的字体，请在「样式」里添加字体文件",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/ui_design/convert.py"
     ]
   },
   "旧文档里有 {n} 处读不出来，没有带过来：{what}": {
@@ -13685,7 +13889,8 @@
   "每一行改为靠前排列": {
     "text": "每一行改为靠前排列",
     "files": [
-      "core_daemon/ui_design/engines/godot.py"
+      "core_daemon/ui_design/engines/godot.py",
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "每个 patch 必须是对象。": {
@@ -13793,6 +13998,12 @@
     "text": "没有体检结果，请看画面",
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
+    ]
+  },
+  "没有关键帧，也没有打开物理校正，没有可以保存的修改": {
+    "text": "没有关键帧，也没有打开物理校正，没有可以保存的修改",
+    "files": [
+      "core_daemon/motion_layer.py"
     ]
   },
   "没有参考视频可以对照。请写下修改意见": {
@@ -14117,6 +14328,16 @@
       "core_daemon/sound_design/clips.py"
     ]
   },
+  "没有自带的布景 {name}；可用 {known}": {
+    "text": "没有自带的布景 {name}；可用 {known}",
+    "params": [
+      "known",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_design/shipped.py"
+    ]
+  },
   "没有语言 {locale}；已有 {known}": {
     "text": "没有语言 {locale}；已有 {known}",
     "params": [
@@ -14201,6 +14422,7 @@
     ],
     "files": [
       "core_daemon/presets/store.py",
+      "core_daemon/production.py",
       "core_daemon/vfx_library.py"
     ]
   },
@@ -14398,6 +14620,16 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "游戏逻辑写在自己的控件蓝图里：新建时把 {name} 选作父类，或者把它放进去。直接改过这里的资产以后，再次发送会停下来，要先把改过的文件移走或删掉；重新拖入 {file} 则会覆盖这些改动。": {
+    "text": "游戏逻辑写在自己的控件蓝图里：新建时把 {name} 选作父类，或者把它放进去。直接改过这里的资产以后，再次发送会停下来，要先把改过的文件移走或删掉；重新拖入 {file} 则会覆盖这些改动。",
+    "params": [
+      "file",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "游戏预算配置文件格式无效": {
     "text": "游戏预算配置文件格式无效",
     "files": [
@@ -14426,6 +14658,15 @@
     "text": "滑块把手的阴影",
     "files": [
       "core_daemon/ui_design/engines/abilities.py"
+    ]
+  },
+  "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）": {
+    "text": "滑轨、进度或把手既是渐变，四边描边又不同：在 Unreal 里没有描边（{nodes}）",
+    "params": [
+      "nodes"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "滚动": {
@@ -14993,6 +15234,17 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "用到这个组件的地方对 {nodes} 有 {n} 处自己的改动，一起去掉了": {
+    "text": "用到这个组件的地方对 {nodes} 有 {n} 处自己的改动，一起去掉了",
+    "params": [
+      "n",
+      "nodes"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ui_design/operations.py"
+    ]
+  },
   "用哪一个模型": {
     "text": "用哪一个模型",
     "files": [
@@ -15132,8 +15384,8 @@
       "core_daemon/ui_design/make.py"
     ]
   },
-  "画板没有写 target，控件够不够大没有检查": {
-    "text": "画板没有写 target，控件够不够大没有检查",
+  "画板没有填「控件最小边长」，控件够不够大没有检查": {
+    "text": "画板没有填「控件最小边长」，控件够不够大没有检查",
     "files": [
       "core_daemon/ui_design/measure.py"
     ]
@@ -15203,6 +15455,15 @@
     "text": "画进图里的明暗会留在贴图里，无法随游戏灯光变化；藏在死黑阴影里的部件只能靠猜。灯带与发光屏没关系，产品会按自发光处理。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面上的界面少了图片或字体文件：{names}": {
+    "text": "画面上的界面少了图片或字体文件：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_design/look.py"
     ]
   },
   "画面中包含文字、水印、边框或界面元素，建议清除后再建模。": {
@@ -15294,6 +15555,25 @@
     "files": [
       "core_daemon/workflow/graphs/ui.py",
       "core_daemon/workflow/ui_steps/steps.py"
+    ]
+  },
+  "界面稿 {id} 已经不在了": {
+    "text": "界面稿 {id} 已经不在了",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
+  "界面稿 {id} 的文件读不出来：{reason}": {
+    "text": "界面稿 {id} 的文件读不出来：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ui_vector.py"
     ]
   },
   "界面需要 Unity {oldest} 或更新的版本，这个工程是 {version} 的：随附的脚本在那里编译不了，整个工程都会报错。请先升级工程": {
@@ -15443,6 +15723,15 @@
     "text": "目标路径必须是已有工程目录或 Unreal 的 .uproject 文件",
     "files": [
       "core_daemon/engine_place.py"
+    ]
+  },
+  "直接发送到工程时，资产已经在内容浏览器的 AssetStudioAssets 里同名的文件夹中。用压缩包时，关闭编辑器，解到工程根目录，再把 {file} 拖进内容浏览器；以后更新时拖到同一个地方。": {
+    "text": "直接发送到工程时，资产已经在内容浏览器的 AssetStudioAssets 里同名的文件夹中。用压缩包时，关闭编辑器，解到工程根目录，再把 {file} 拖进内容浏览器；以后更新时拖到同一个地方。",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "直接发送到工程时，资产已经在内容浏览器的 {folder} 里。用压缩包时，解到工程根目录，启用插件 {plugin}，再用 {menu} 运行 {script}；以后更新时再运行一次。": {
@@ -15685,6 +15974,26 @@
     ],
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "第 {frame} 帧的 {bone}": {
+    "text": "第 {frame} 帧的 {bone}",
+    "params": [
+      "bone",
+      "frame"
+    ],
+    "files": [
+      "core_daemon/workflow/motion_steps/design_steps.py"
+    ]
+  },
+  "第 {frame} 帧的关键帧在动作结束之后，这段动作只到第 {last} 帧": {
+    "text": "第 {frame} 帧的关键帧在动作结束之后，这段动作只到第 {last} 帧",
+    "params": [
+      "frame",
+      "last"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
     ]
   },
   "第 {index} 个动作片段必须提供 presetId 或 assetId": {
@@ -17969,6 +18278,18 @@
       "core_daemon/ui_design/engines/unity.py"
     ]
   },
+  "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。": {
+    "text": "语言：{languages}。游戏运行时用 {call} 切换；原文在字符串表 {table} 里，译文在 {translations} 里，都可以直接修改。",
+    "params": [
+      "call",
+      "languages",
+      "table",
+      "translations"
+    ],
+    "files": [
+      "core_daemon/ui_design/engines/unreal.py"
+    ]
+  },
   "请上传一张完整概念图或整机四视图": {
     "text": "请上传一张完整概念图或整机四视图",
     "files": [
@@ -19277,6 +19598,12 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "这个版本不在当前动作被替换的版本里": {
+    "text": "这个版本不在当前动作被替换的版本里",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "这个版本已经在工程里：{path}": {
     "text": "这个版本已经在工程里：{path}",
     "params": [
@@ -19502,6 +19829,16 @@
       "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
+  "这段动作里没有关节 {bone}，第 {frame} 帧的关键帧放不上去": {
+    "text": "这段动作里没有关节 {bone}，第 {frame} 帧的关键帧放不上去",
+    "params": [
+      "bone",
+      "frame"
+    ],
+    "files": [
+      "core_daemon/motion_layer.py"
+    ]
+  },
   "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住": {
     "text": "这里标了要听到开始，实际没有新的声音出现：检查这一刻的图层有没有开始，或者是不是被别的图层盖住",
     "files": [
@@ -19530,7 +19867,8 @@
       "nodes"
     ],
     "files": [
-      "core_daemon/ui_design/engines/unity.py"
+      "core_daemon/ui_design/engines/unity.py",
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "进入抽帧审阅": {
@@ -20105,7 +20443,8 @@
     "text": "键盘和手柄每次移动全程的二十分之一",
     "files": [
       "core_daemon/ui_design/engines/godot.py",
-      "core_daemon/ui_design/engines/unity.py"
+      "core_daemon/ui_design/engines/unity.py",
+      "core_daemon/ui_design/engines/unreal.py"
     ]
   },
   "镜像共用 {id}": {
@@ -20439,8 +20778,8 @@
       "core_daemon/sound_design/library.py"
     ]
   },
-  "音效文件为空或超过 {most} MiB": {
-    "text": "音效文件为空或超过 {most} MiB",
+  "音效文件超过 {most} MiB": {
+    "text": "音效文件超过 {most} MiB",
     "params": [
       "most"
     ],

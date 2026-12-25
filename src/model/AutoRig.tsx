@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bone, Loader2, ScanLine } from "lucide-react";
 import { apiJson } from "../coreApi";
 import { t, useT } from "../i18n";
+import { jointLabel } from "../jointSlots";
 import type { JointSource, RigJoints } from "../rigMarkers";
 import { CheckRow, Prop, Section, Select } from "../shell/Plate";
 import { jsonPost, messageOf } from "../useProduction";
@@ -19,31 +20,6 @@ interface Proposal {
   availableStandards: string[];
 }
 
-const JOINT_LABELS: Record<string, () => string> = {
-  hips: () => t("骨盆"),
-  spine: () => t("脊柱"),
-  chest: () => t("胸腔"),
-  upper_chest: () => t("上胸"),
-  neck: () => t("颈部"),
-  head: () => t("头部"),
-  left_shoulder: () => t("左锁骨"),
-  left_upper_arm: () => t("左肩"),
-  left_lower_arm: () => t("左肘"),
-  left_hand: () => t("左手腕"),
-  left_upper_leg: () => t("左髋"),
-  left_lower_leg: () => t("左膝"),
-  left_foot: () => t("左脚踝"),
-  left_toes: () => t("左脚掌"),
-  right_shoulder: () => t("右锁骨"),
-  right_upper_arm: () => t("右肩"),
-  right_lower_arm: () => t("右肘"),
-  right_hand: () => t("右手腕"),
-  right_upper_leg: () => t("右髋"),
-  right_lower_leg: () => t("右膝"),
-  right_foot: () => t("右脚踝"),
-  right_toes: () => t("右脚掌"),
-};
-
 /** The same joint on the other side of the body, null for the joints in the middle. */
 const OTHER_SIDE: Record<string, string> = Object.fromEntries(
   ["shoulder", "upper_arm", "lower_arm", "hand", "upper_leg", "lower_leg", "foot", "toes"].flatMap((name) => [
@@ -60,7 +36,7 @@ export type AutoRigState = ReturnType<typeof useAutoRig>;
  */
 export function useAutoRig(
   assetId: string | null,
-  start: (label: string, path: string, init: RequestInit) => Promise<void>,
+  start: (label: string, path: string, init: RequestInit) => Promise<unknown>,
   onError: (message: string) => void,
 ) {
   const [front, setFrontState] = useState<Front>("+Z");
@@ -185,7 +161,7 @@ export function AutoRigSection({ rig, busy, collapsed, onToggle }: {
                 className={"row" + (rig.selected === joint ? " is-selected" : "")}
                 onClick={() => rig.select(rig.selected === joint ? null : joint)}>
                 <span className={"ms-rig-dot is-" + proposal.sources[joint]} aria-hidden="true" />
-                <span className="name">{JOINT_LABELS[joint]?.() ?? joint}</span>
+                <span className="name">{jointLabel(joint)}</span>
                 <span className="trail"><span className="meta">{sourceLabels[proposal.sources[joint]]}</span></span>
               </button>
             ))}

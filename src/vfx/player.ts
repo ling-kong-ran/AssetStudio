@@ -41,18 +41,33 @@ type Part = {
   dispose(): void;
 };
 
+/** Pictures that the shadow of the key may have, KEY_VIEWS in shaders.ts. */
+const KEY_VIEWS = 3;
+/** Where nothing throws a shadow. A texture that was never sent would keep the gas from being drawn at all. */
+const NO_SHADOW: THREE.DepthTexture = Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true });
 /** Light that gas catches from the scene, taken from the scene's own lamps by `readSceneLight`. */
 const sceneLight = {
   keyDirection: { value: new THREE.Vector3(0, 1, 0) },
   keyColor: { value: new THREE.Color(0, 0, 0) },
   ambient: { value: new THREE.Color(0, 0, 0) },
+  keyShadow: { value: NO_SHADOW },
+  keyInto: { value: Array.from({ length: KEY_VIEWS }, () => new THREE.Matrix4()) },
+  keyTiles: { value: Array.from({ length: KEY_VIEWS }, () => new THREE.Vector4()) },
+  keyViews: { value: 0 },
 };
+/** The shadow of a lamp as depth seen from it: pictures of growing size around the camera, each in its tile (left, bottom, width, height,
+ * as shares) of one texture. `into` leads from the scene to a place in a tile and the depth there. */
+export interface KeyShadow {
+  picture: THREE.DepthTexture;
+  into: readonly THREE.Matrix4[];
+  tiles: readonly THREE.Vector4[];
+}
 
 /** Before a scene is drawn: gas takes the strongest of its suns as its key, and what fills the shadows as ambient. `around` is
- * the mean radiance of a sky that is not one of the lamps. */
-export function readSceneLight(scene: THREE.Scene, around?: THREE.Color) {
+ * the mean radiance of what is around and not one of the lamps, `shadowOf` the shadow of a sun if it has one. */
+export function readSceneLight(scene: THREE.Scene, around?: THREE.Color, shadowOf?: (sun: THREE.DirectionalLight) => KeyShadow | null) {
   let key: THREE.DirectionalLight | undefined;
-  const { keyDirection, keyColor, ambient } = sceneLight;
+  const { keyDirection, keyColor, ambient, keyShadow, keyInto, keyTiles, keyViews } = sceneLight;
   if (around) ambient.value.copy(around);
   else ambient.value.setRGB(0, 0, 0);
   scene.traverseVisible((o) => {
@@ -70,6 +85,11 @@ export function readSceneLight(scene: THREE.Scene, around?: THREE.Color) {
     ambient.value.g += color.g * k;
     ambient.value.b += color.b * k;
   }
+  const shadow = key && shadowOf?.(key);
+  keyShadow.value = shadow?.picture ?? NO_SHADOW;
+  keyViews.value = shadow?.into.length ?? 0;
+  shadow?.into.forEach((into, i) => keyInto.value[i].copy(into));
+  shadow?.tiles.forEach((tile, i) => keyTiles.value[i].copy(tile));
   if (!key) return void keyColor.value.setRGB(0, 0, 0);
   key.getWorldPosition(keyDirection.value).sub(key.target.getWorldPosition(new THREE.Vector3())).normalize();
   keyColor.value.copy(key.color).multiplyScalar(key.intensity / Math.PI);

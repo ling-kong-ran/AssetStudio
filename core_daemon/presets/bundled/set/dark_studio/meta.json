@@ -1,0 +1,107 @@
+{
+  "slug": "dark_studio",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "双色灯影棚",
+      "description": "深色反光地面，蓝色和橙色灯管从两侧勾出轮廓，正面一盏暖灯",
+      "tags": [
+        "摄影棚"
+      ]
+    },
+    "zh-TW": {
+      "name": "雙色燈影棚",
+      "description": "深色反光地面，藍色和橙色燈管從兩側勾出輪廓，正面一盞暖燈",
+      "tags": [
+        "攝影棚"
+      ]
+    },
+    "en": {
+      "name": "Two-colour studio",
+      "description": "Dark glossy floor, blue and orange tubes that draw the outline from both sides, one warm light from the front",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "ja": {
+      "name": "二色ライトのスタジオ",
+      "description": "暗く光る床。青とオレンジの光る管が左右から輪郭を描き、正面に暖かい灯りが一つ",
+      "tags": [
+        "スタジオ"
+      ]
+    },
+    "ko": {
+      "name": "두 색 조명 스튜디오",
+      "description": "어둡고 윤이 나는 바닥, 양쪽에서 윤곽을 그리는 파란색과 주황색 관, 앞쪽의 따뜻한 조명 하나",
+      "tags": [
+        "스튜디오"
+      ]
+    },
+    "de": {
+      "name": "Zweifarbiges Studio",
+      "description": "Dunkler glänzender Boden, blaue und orange Röhren zeichnen von beiden Seiten die Kontur, vorn ein warmes Licht",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "fr": {
+      "name": "Studio bicolore",
+      "description": "Sol sombre et brillant, tubes bleus et orange qui dessinent la silhouette des deux côtés, une lumière chaude devant",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "es": {
+      "name": "Estudio de dos colores",
+      "description": "Suelo oscuro y brillante, tubos azules y naranjas que perfilan por ambos lados, una luz cálida delante",
+      "tags": [
+        "Estudio"
+      ]
+    },
+    "pt-BR": {
+      "name": "Estúdio de duas cores",
+      "description": "Piso escuro e brilhante, tubos azuis e laranja que contornam dos dois lados, uma luz quente à frente",
+      "tags": [
+        "Estúdio"
+      ]
+    },
+    "ru": {
+      "name": "Двухцветная студия",
+      "description": "Тёмный блестящий пол, синие и оранжевые трубки очерчивают контур с двух сторон, спереди один тёплый свет",
+      "tags": [
+        "Студия"
+      ]
+    },
+    "it": {
+      "name": "Studio a due colori",
+      "description": "Pavimento scuro e lucido, tubi blu e arancio che disegnano il profilo dai due lati, una luce calda davanti",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "tr": {
+      "name": "İki renkli stüdyo",
+      "description": "Koyu parlak zemin, iki yandan kenarları çizen mavi ve turuncu tüpler, önden tek sıcak ışık",
+      "tags": [
+        "Stüdyo"
+      ]
+    },
+    "pl": {
+      "name": "Dwubarwne studio",
+      "description": "Ciemna lśniąca podłoga, niebieskie i pomarańczowe rury rysują kontur z obu stron, z przodu jedno ciepłe światło",
+      "tags": [
+        "Studio"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "摄影棚"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

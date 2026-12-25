@@ -54,7 +54,7 @@ def check_studio_runtime():
         raise RuntimeError("Scene export failed")
     from core_daemon.presets import library, store as preset_store
     shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
-    if not all(shipped.get(family) for family in ("motion", "vfx", "sfx", "ui", "skill")):
+    if not all(shipped.get(family) for family in ("motion", "vfx", "sfx", "ui", "set", "skill")):
         raise RuntimeError(f"Missing packaged presets: {preset_store.BUNDLED}")
     for family, entries in shipped.items():
         for asset_id in entries:
@@ -66,6 +66,9 @@ def check_studio_runtime():
         raise RuntimeError("Sound rendering failed")
     if wrong := scene_schema.problems(scene_schema.blank(name="probe")):
         raise RuntimeError(f"Packaged empty scene: {wrong[0]}")
+    for asset_id in shipped["set"]:
+        if wrong := scene_schema.set_problems(json.loads(preset_store.open(asset_id))):
+            raise RuntimeError(f"Packaged set {asset_id}: {wrong[0]}")
     design = {
         "version": 2,
         "design": {"radius": 1, "color": "#ffffff", "seed": 1, "markers": {}, "phases": [

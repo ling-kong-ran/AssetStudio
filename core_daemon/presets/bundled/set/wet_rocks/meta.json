@@ -1,0 +1,107 @@
+{
+  "slug": "wet_rocks",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "雨后石滩",
+      "description": "阴天的石滩，地上积着水，湿岩石发亮，远处的山坡隐在薄雾里",
+      "tags": [
+        "室外"
+      ]
+    },
+    "zh-TW": {
+      "name": "雨後石灘",
+      "description": "陰天的石灘，地上積著水，濕岩石發亮，遠處的山坡隱在薄霧裡",
+      "tags": [
+        "室外"
+      ]
+    },
+    "en": {
+      "name": "After the rain",
+      "description": "Rocky flats under a grey sky, standing water, wet boulders that shine, hills fading into thin mist",
+      "tags": [
+        "Outdoors"
+      ]
+    },
+    "ja": {
+      "name": "雨上がりの岩場",
+      "description": "曇り空の岩場。水たまりと濡れて光る岩、薄い霧にかすむ遠くの丘",
+      "tags": [
+        "屋外"
+      ]
+    },
+    "ko": {
+      "name": "비 갠 바위밭",
+      "description": "흐린 하늘 아래 바위밭, 고인 물, 젖어 빛나는 바위, 옅은 안개 속으로 흐려지는 언덕",
+      "tags": [
+        "야외"
+      ]
+    },
+    "de": {
+      "name": "Nach dem Regen",
+      "description": "Felsige Ebene unter grauem Himmel, stehendes Wasser, glänzende nasse Blöcke, Hügel im dünnen Nebel",
+      "tags": [
+        "Außen"
+      ]
+    },
+    "fr": {
+      "name": "Après la pluie",
+      "description": "Étendue rocheuse sous un ciel gris, flaques, rochers mouillés luisants, collines perdues dans une brume légère",
+      "tags": [
+        "Extérieur"
+      ]
+    },
+    "es": {
+      "name": "Después de la lluvia",
+      "description": "Llano rocoso bajo un cielo gris, charcos, rocas mojadas que brillan, colinas que se pierden en la bruma",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Depois da chuva",
+      "description": "Planície rochosa sob céu cinzento, poças, rochas molhadas brilhantes, colinas sumindo na névoa fina",
+      "tags": [
+        "Exterior"
+      ]
+    },
+    "ru": {
+      "name": "После дождя",
+      "description": "Каменистая равнина под серым небом, лужи, блестящие мокрые валуны, холмы в лёгком тумане",
+      "tags": [
+        "Под открытым небом"
+      ]
+    },
+    "it": {
+      "name": "Dopo la pioggia",
+      "description": "Distesa rocciosa sotto un cielo grigio, pozze, massi bagnati e lucidi, colline che svaniscono nella foschia",
+      "tags": [
+        "Esterni"
+      ]
+    },
+    "tr": {
+      "name": "Yağmurdan sonra",
+      "description": "Gri gökyüzü altında kayalık düzlük, su birikintileri, parlayan ıslak kayalar, ince siste kaybolan tepeler",
+      "tags": [
+        "Dış mekân"
+      ]
+    },
+    "pl": {
+      "name": "Po deszczu",
+      "description": "Skalista równina pod szarym niebem, kałuże, lśniące mokre głazy, wzgórza znikające w lekkiej mgle",
+      "tags": [
+        "Plener"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室外"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -13,10 +13,11 @@ export type SceneField = { optional?: boolean; nullable?: boolean; help?: string
   | { type: "vector"; min: number; max: number; size: number; rising?: boolean }
   | { type: "choice"; options: string[] }
   | { type: "group"; fields: SceneFields }
-  | { type: "rows"; fields: SceneFields; least?: number; most: number; once?: string }
+  /** `kinds`: the fields a row has beside `fields` because of its `type`. */
+  | { type: "rows"; fields: SceneFields; kinds?: Record<string, SceneFields>; least?: number; most: number; once?: string }
   | { type: "variant"; options: Record<string, SceneFields> }
   | { type: "text" | "words" | "names" | "numbers" | "frames" | "subjects"; most: number }
-  | { type: "flag" | "color" | "haze" | "focus" | "actor" | "design" | "designs" }
+  | { type: "flag" | "color" | "haze" | "picture" | "model" | "focus" | "actor" | "design" | "designs" }
 );
 export type SceneFields = Record<string, SceneField>;
 export type SceneParts = "actors" | "items" | "audioClips" | "audioCues" | "ui" | "shots";
@@ -86,6 +87,8 @@ const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { 
   color: (value, _spec, path, say) => void ((typeof value === "string" && HEX.test(value)) || say(path, t("颜色写成 #RRGGBB"))),
   haze: (value, spec, path, say) => void (value === "sky" || KINDS.color(value, spec as never, path, say)),
   focus: (value, _spec, path, say) => void (value === "subject" || inRange(value, { min: 0.01, max: 10000 }, path, say)),
+  picture: (value, _spec, path, say) => void (text(value, 160) || say(path, t("需要素材的 id"))),
+  model: (value, _spec, path, say) => void (text(value, 160) || say(path, t("需要素材的 id"))),
   text: (value, spec, path, say) => void (text(value, spec.most) || say(path, t("需要 1 到 {n} 个字符", { n: spec.most }))),
   words: (value, spec, path, say) => void ((typeof value === "string" && value.length <= spec.most) || say(path, t("最多 {n} 个字符", { n: spec.most }))),
   names: (value, spec, path, say) => listed(value, spec.most, path, say, (one) => typeof one === "string"),
@@ -106,7 +109,7 @@ const KINDS: { [K in SceneField["type"]]: (value: unknown, spec: SceneField & { 
   rows(value, spec, path, say, named) {
     const least = spec.least ?? 1;
     if (!Array.isArray(value) || value.length < least || value.length > spec.most) return say(path, t("需要 {least} 到 {most} 项", { least, most: spec.most }));
-    value.forEach((row, i) => checkFields(row, spec.fields, `${path}[${i}]`, say, named));
+    value.forEach((row, i) => checkFields(row, { ...spec.fields, ...spec.kinds?.[row?.type] }, `${path}[${i}]`, say, named));
     const once = spec.once;
     if (once) value.forEach((row, i) => value.findIndex((other) => other?.[once] === row?.[once]) < i && say(`${path}[${i}].${once}`, t("{id} 重复", { id: String(row?.[once]) })));
   },

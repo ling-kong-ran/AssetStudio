@@ -1,2 +1,4 @@
 # built.json keeps the hashes of these files.
 bridges/vfx/unreal_built/* -text
+# A package is read byte by byte: its texts are the same on every computer.
+tests/backend/data/workflow_package/** text=auto eol=lf

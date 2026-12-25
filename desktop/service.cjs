@@ -10,7 +10,7 @@ function validRoute(route, method) {
   if (!['GET','POST','PUT','PATCH','DELETE'].includes(method) || typeof route !== 'string' || !route.startsWith('/') ||
       route.startsWith('//') || /[\\#\x00-\x1f]/.test(route) || route.length > 12000) return false;
   const url = new URL(route, 'http://localhost');
-  return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|audio(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
+  return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
 }
 function preferredPort(desired) {
   return new Promise((resolve,reject) => {
@@ -141,14 +141,20 @@ function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart
     if(validLocale) setLocale(locale);
     if(!validRoute(route,method)) throw Error(t('不支持的资产请求'));
     if(body?.byteLength>134217728) throw Error(t('文件超过 128 MiB'));
-    const {base,token}=await (starting??=start().catch(e=>{starting=undefined;throw e;}));
+    const serving=starting??=start().catch(e=>{starting=undefined;throw e;});
+    const {base,token}=await serving;
     const timeout=AbortSignal.timeout(900000);
     const headers={authorization:'Bearer '+token,'content-type':contentType};
     if(opsToken) headers['x-ops-token']=String(opsToken);
     // Interface language of the app; the daemon writes user-facing messages in it.
     if(validLocale) headers['x-studio-locale']=locale;
     if(validProject) headers['x-studio-project']=project;
-    return fetch(base+route,{method,body:method==='GET'||method==='DELETE'?undefined:body,headers,signal:signal?AbortSignal.any([signal,timeout]):timeout});
+    return fetch(base+route,{method,body:method==='GET'||method==='DELETE'?undefined:body,headers,signal:signal?AbortSignal.any([signal,timeout]):timeout}).catch(e=>{
+      if(!(e instanceof TypeError && e.cause)) throw e;
+      // The connection broke. A daemon found running is nobody's child here, so its end is noticed only now.
+      if(!child && starting===serving) starting=undefined;
+      throw Error(t('资产服务中断了，没有收到这次请求的结果。请检查后重试。'),{cause:e});
+    });
   },restart(){const old=child;child=undefined;starting=undefined;if(old){try{old.kill();}catch{}}},close(){closed=true;child?.kill();}};
 }
 module.exports={createGateway,validRoute,loadInitialSecrets,relaySecrets,CORE_EXE};

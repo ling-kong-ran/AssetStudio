@@ -1,0 +1,107 @@
+{
+  "slug": "light_studio",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "明亮影棚",
+      "description": "浅色无缝背景，柔和的大面光从左前方照来，背后有一圈光晕",
+      "tags": [
+        "摄影棚"
+      ]
+    },
+    "zh-TW": {
+      "name": "明亮影棚",
+      "description": "淺色無縫背景，柔和的大面光從左前方照來，背後有一圈光暈",
+      "tags": [
+        "攝影棚"
+      ]
+    },
+    "en": {
+      "name": "Bright studio",
+      "description": "Pale seamless backdrop, large soft light from the front left, a pool of light on the wall behind",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "ja": {
+      "name": "明るいスタジオ",
+      "description": "淡い色の継ぎ目のない背景。左前からの大きく柔らかい光と、後ろの壁に広がる光",
+      "tags": [
+        "スタジオ"
+      ]
+    },
+    "ko": {
+      "name": "밝은 스튜디오",
+      "description": "옅은 색의 이음매 없는 배경, 왼쪽 앞에서 오는 크고 부드러운 빛, 뒤 벽에 번지는 빛",
+      "tags": [
+        "스튜디오"
+      ]
+    },
+    "de": {
+      "name": "Helles Studio",
+      "description": "Heller nahtloser Hintergrund, großes weiches Licht von vorn links, ein Lichtfleck auf der Wand dahinter",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "fr": {
+      "name": "Studio clair",
+      "description": "Fond clair sans couture, grande lumière douce de l'avant gauche, halo sur le mur du fond",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "es": {
+      "name": "Estudio claro",
+      "description": "Fondo claro sin costuras, luz grande y suave desde delante a la izquierda, un charco de luz en la pared",
+      "tags": [
+        "Estudio"
+      ]
+    },
+    "pt-BR": {
+      "name": "Estúdio claro",
+      "description": "Fundo claro sem emendas, luz grande e suave da frente à esquerda, um halo na parede ao fundo",
+      "tags": [
+        "Estúdio"
+      ]
+    },
+    "ru": {
+      "name": "Светлая студия",
+      "description": "Светлый бесшовный фон, большой мягкий свет спереди слева, пятно света на стене позади",
+      "tags": [
+        "Студия"
+      ]
+    },
+    "it": {
+      "name": "Studio luminoso",
+      "description": "Fondale chiaro senza giunte, luce ampia e morbida da davanti a sinistra, un alone sulla parete",
+      "tags": [
+        "Studio"
+      ]
+    },
+    "tr": {
+      "name": "Aydınlık stüdyo",
+      "description": "Açık renkli kesintisiz fon, sol önden geniş ve yumuşak ışık, arkadaki duvarda ışık havuzu",
+      "tags": [
+        "Stüdyo"
+      ]
+    },
+    "pl": {
+      "name": "Jasne studio",
+      "description": "Jasne tło bez krawędzi, duże miękkie światło z lewej z przodu, plama światła na ścianie z tyłu",
+      "tags": [
+        "Studio"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "摄影棚"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

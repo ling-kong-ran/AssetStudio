@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -12,8 +14,9 @@ from typing import Any
 
 import numpy as np
 
+from . import motion_doc, motion_keys
 from .i18n import tr
-from .motion_doc import ContactInterval, MotionDocumentModel
+from .motion_doc import ContactInterval, MotionDocumentModel, PoseKeyOverride
 from .store import Problem
 
 GLB_MAGIC = 0x46546C67
@@ -1628,6 +1631,24 @@ def _compute_height_ratio(
     return 1.0
 
 
+def _body_size(world_mats: list[np.ndarray], rig_map: dict[str, int]) -> float:
+    """How big a body is at rest, 1.0 for a person: lengths in metres in this file are meant for one. By how high its hips are over
+    its feet; without those, or lying down, by its two joints farthest from each other. Fewer than two joints have no size."""
+    feet = [float(world_mats[rig_map[k]][1, 3]) for k in ("left_foot", "right_foot", "left_toes", "right_toes") if k in rig_map]
+    if feet and "hips" in rig_map and (height := float(world_mats[rig_map["hips"]][1, 3]) - min(feet)) > 1e-4:
+        return height / 0.9
+    if len(rig_map) < 2:
+        return 1.0
+    points = np.array([world_mats[node][:3, 3] for node in rig_map.values()])
+    widest = float(np.linalg.norm(points[:, None] - points[None], axis=2).max())
+    return widest / 1.65 if widest > 1e-4 else 1.0
+
+
+def _to_person(world_mats: list[np.ndarray], rig_map: dict[str, int]) -> np.ndarray:
+    """The scaling that makes a body as big as a person."""
+    return np.diag([1.0 / _body_size(world_mats, rig_map)] * 3 + [1.0])
+
+
 def _collect_skin_joints(gltf: dict[str, Any]) -> list[int]:
     num_nodes = len(gltf.get("nodes", []))
     seen: set[int] = set()
@@ -2440,6 +2461,8 @@ def _enforce_anti_clipping(
     if hips_idx is None or top_torso_idx is None or l_sh is None or r_sh is None:
         return 0
 
+    to_person = _to_person(dst_world_mats, dst_map)
+    dst_world_mats = [to_person @ m for m in dst_world_mats]
     # Derive torso ellipsoid radii directly from target rest-pose proportions
     rest_sh_width = float(np.linalg.norm(dst_world_mats[l_sh][:3, 3] - dst_world_mats[r_sh][:3, 3]))
     rest_torso_h = float(np.linalg.norm(dst_world_mats[top_torso_idx][:3, 3] - dst_world_mats[hips_idx][:3, 3]))
@@ -2549,7 +2572,7 @@ def _enforce_anti_clipping(
                 tv = sampled_hips_t[fi] if (idx == hips_idx and sampled_hips_t is not None) else dst_local_ts[idx]
                 m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
                 p = dst_parent_of.get(idx)
-                wm[idx] = m_loc if p is None else wm[p] @ m_loc
+                wm[idx] = (to_person if p is None else wm[p]) @ m_loc
 
             p_hips = wm[hips_idx][:3, 3]
             p_top = wm[top_torso_idx][:3, 3]
@@ -2610,7 +2633,7 @@ def _enforce_anti_clipping(
                         rot_b = bm[:3, :3]
                         pos_b = bm[:3, 3]
                         for lp, rad in w_list:
-                            probes.append((pos_b + rot_b @ lp, float(rad)))
+                            probes.append((pos_b + rot_b @ lp, float(rad) * to_person[0, 0]))
 
             thigh_segs: list[tuple[np.ndarray, np.ndarray]] = []
             if has_thighs:
@@ -2771,14 +2794,15 @@ def _compute_source_foot_heights(
     src_trans: np.ndarray,
     t_times: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None] | None:
-    """Evaluate per-frame source left/right/min foot-sole heights above source rest floor."""
+    """Per-frame left/right/min foot-sole heights above the rest floor, as they are on a body as big as a person."""
     left_nodes = [src_map[k] for k in ("left_foot", "left_toes") if k in src_map]
     right_nodes = [src_map[k] for k in ("right_foot", "right_toes") if k in src_map]
     all_feet = left_nodes + right_nodes
     if not all_feet:
         return None
 
-    rest_floor = min(float(src_world_mats[fn][1, 3]) for fn in all_feet)
+    to_person = _to_person(src_world_mats, src_map)
+    rest_floor = min(float((to_person @ src_world_mats[fn])[1, 3]) for fn in all_feet)
     needed: set[int] = set()
     for fn in all_feet:
         cur: int | None = fn
@@ -2821,7 +2845,7 @@ def _compute_source_foot_heights(
             tv = src_trans[fi] if idx == src_hips else src_local_ts[idx]
             m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
             p = src_parent_of.get(idx)
-            wm[idx] = m_loc if p is None else wm[p] @ m_loc
+            wm[idx] = (to_person if p is None else wm[p]) @ m_loc
         if left_h is not None:
             left_h[fi] = min(float(wm[fn][1, 3]) for fn in left_nodes) - rest_floor
         if right_h is not None:
@@ -2853,7 +2877,7 @@ def _solve_2bone_leg_deltas(
     if d < 1e-4:
         return None
     max_reach = 0.985 * (l1 + l2)
-    min_reach = max(0.05, abs(l1 - l2) + 0.02)
+    min_reach = max(0.06 * (l1 + l2), abs(l1 - l2) + 0.02 * (l1 + l2))
     d_clamped = max(min_reach, min(max_reach, d))
     dir_t = d_vec / d
 
@@ -2924,6 +2948,9 @@ def _apply_retarget_foot_grounding(
     foot_nodes = left_foot_nodes + right_foot_nodes
     if hips_idx is None or not foot_nodes:
         return dst_trans
+    to_person = _to_person(dst_world_mats, dst_map)
+    dst_world_mats = [to_person @ m for m in dst_world_mats]
+    up = dst_parent_linear_inv @ np.array([0.0, 1.0 / to_person[1, 1], 0.0])  # one metre of a person
 
     # Orientation-aware full-body clearance nodes + dorsal/joint radii above rest_floor_y
     body_floor_margins: list[tuple[int, float]] = []
@@ -2997,7 +3024,7 @@ def _apply_retarget_foot_grounding(
             t_vec = hips_t_local if idx == hips_idx else dst_local_ts[idx]
             m_loc = _trs_to_mat4(t_vec, sampled_qs[idx][fi], local_scales[idx])
             p = dst_parent_of.get(idx)
-            wm[idx] = m_loc if p is None else wm[p] @ m_loc
+            wm[idx] = (to_person if p is None else wm[p]) @ m_loc
         return wm
 
     # Pass 1: Source-driven foot grounding (preserves genuine jumps while eliminating leg-ratio hover!)
@@ -3050,10 +3077,7 @@ def _apply_retarget_foot_grounding(
             u = float(np.clip((dst_height - 0.04) / 0.04, 0.0, 1.0))
             dy_corr[fi] = -dst_height * (1.0 - u * u * (3.0 - 2.0 * u))
 
-    out = dst_trans.copy()
-    for fi in range(n_frames):
-        delta_world = np.array([0.0, dy_corr[fi], 0.0], dtype=np.float64)
-        out[fi] = out[fi] + (dst_parent_linear_inv @ delta_world)
+    out = dst_trans + dy_corr[:, None] * up
 
     # Pass 2: Orientation-aware full-body floor collision clamp (skull crown + dorsal torso/pelvis!)
     if body_floor_margins:
@@ -3088,10 +3112,7 @@ def _apply_retarget_foot_grounding(
                     sm_lift = nxt
                 # Preserve peak clearance so smoothing never lets head/back sink back below floor
                 sm_lift = np.maximum(sm_lift, floor_lift)
-            for fi in range(n_frames):
-                if sm_lift[fi] > 1e-5:
-                    delta_world = np.array([0.0, sm_lift[fi], 0.0], dtype=np.float64)
-                    out[fi] = out[fi] + (dst_parent_linear_inv @ delta_world)
+            out += np.where(sm_lift > 1e-5, sm_lift, 0.0)[:, None] * up
 
     # Pass 3: Dual-foot planted analytical 2-bone leg IK (when BOTH source feet are on the floor
     # yet one target foot hovers > 1.5cm above the other, smoothly extend the hovering leg to floor!)
@@ -3496,7 +3517,7 @@ def _apply_foot_contact_ik(
         return 0
     world = clip.world()
     positions = _positions(clip, world)
-    treadmill = _is_treadmill_locomotion(positions)
+    treadmill = _is_treadmill_locomotion(positions, clip.size)
     lock_xz = not treadmill
 
     rest_foot_ys = [
@@ -4043,6 +4064,386 @@ def inspect_target_rig(
     }
 
 
+class _Calibration:
+    """How the turns and places of the joints of one clip read on another skeleton: `retarget_motion` moves a whole clip
+    through it, `key_onto` single poses, in both directions.
+
+    A joint's turn on the target is `left(t) * turn(t) * right`; `left` depends on the time only where joints that no slot
+    maps move above it. The root's place is `rest + linear * (place(t) - rest there) + lift(t)`; `lift` puts the feet on the ground."""
+
+    def __init__(self, src_doc: _GLBDocument, dst_doc: _GLBDocument, *, align_rest_pose: bool = True, ground_feet: bool = True, bone_map: dict[str, Any] | None = None,
+                 rig_profile: dict[str, Any] | None = None, store: Any | None = None, source_asset_id: str | None = None,
+                 target_asset_id: str | None = None, source_rig_profile: dict[str, Any] | None = None,
+                 source_skeleton_standard: str | None = None, target_skeleton_standard: str | None = None):
+        src_animations = src_doc.gltf.get("animations")
+        if not src_animations:
+            raise ValueError("Source GLB contains no animations to retarget")
+        src_anim = src_animations[0]
+        _check_object_compression(src_anim, "source.animations[0]")
+        src_channels = src_anim.get("channels", [])
+        src_samplers = src_anim.get("samplers", [])
+        if not src_channels or not src_samplers:
+            raise ValueError("Source GLB primary animation has no channels or samplers")
+
+        dst_skins = dst_doc.gltf.get("skins")
+        if not dst_skins:
+            raise ValueError(
+                "Target GLB has no skins; cannot retarget without an existing skinned rig"
+            )
+        dst_skin_joints = _collect_skin_joints(dst_doc.gltf)
+        if not dst_skin_joints:
+            raise ValueError(
+                "Target GLB skin defines no valid joints; cannot retarget without a skeleton"
+            )
+
+        src_nodes = src_doc.gltf.get("nodes", [])
+        dst_nodes = dst_doc.gltf.get("nodes", [])
+        if not src_nodes or not dst_nodes:
+            raise ValueError("Source and target GLBs must both contain nodes")
+
+        # Index source primary animation rotation and translation channels by node.
+        src_rot_sampler_by_node: dict[int, int] = {}
+        src_trans_sampler_by_node: dict[int, int] = {}
+        for ch_idx, ch in enumerate(src_channels):
+            target = ch.get("target")
+            if not isinstance(target, dict) or "node" not in target:
+                continue
+            node_idx = int(target["node"])
+            path = target.get("path")
+            sampler_idx = int(ch["sampler"])
+            if not (0 <= sampler_idx < len(src_samplers)):
+                raise ValueError(
+                    f"Source channel {ch_idx} references out-of-range sampler {sampler_idx}"
+                )
+            if path == "rotation":
+                if node_idx in src_rot_sampler_by_node:
+                    raise ValueError(
+                        f"Source animation has duplicate rotation channels for node {node_idx}"
+                    )
+                src_rot_sampler_by_node[node_idx] = sampler_idx
+            elif path == "translation":
+                if node_idx in src_trans_sampler_by_node:
+                    raise ValueError(
+                        f"Source animation has duplicate translation channels for node {node_idx}"
+                    )
+                src_trans_sampler_by_node[node_idx] = sampler_idx
+
+        if not src_rot_sampler_by_node:
+            raise ValueError(
+                "Source primary animation contains no rotation channels to retarget"
+            )
+
+        primary_skin_joints = set(dst_skins[0].get("joints", []))
+        dst_resolved = resolve_rig_map(
+            dst_doc.gltf,
+            candidate_nodes=dst_skin_joints,
+            preferred_nodes=primary_skin_joints,
+            store=store,
+            asset_id=target_asset_id,
+            rig_profile=rig_profile,
+            bone_map=bone_map,
+            skeleton_standard=target_skeleton_standard,
+            allow_empty=False,
+        )
+        dst_map = dst_resolved.slot_map
+        direct_pairs = dst_resolved.direct_pairs
+        explicit_root_bone = dst_resolved.root_bone
+        profile_rig_type = dst_resolved.rig_type
+        is_non_humanoid_profile = bool(
+            direct_pairs or (profile_rig_type not in ("humanoid", "unknown"))
+        )
+
+        src_skin_joints = _collect_skin_joints(src_doc.gltf)
+        src_candidate_nodes = list(
+            dict.fromkeys(
+                list(src_rot_sampler_by_node.keys())
+                + src_skin_joints
+                + list(range(len(src_nodes)))
+            )
+        )
+        src_resolved = resolve_rig_map(
+            src_doc.gltf,
+            candidate_nodes=src_candidate_nodes,
+            preferred_nodes=set(src_rot_sampler_by_node.keys()),
+            store=store,
+            asset_id=source_asset_id,
+            rig_profile=source_rig_profile,
+            skeleton_standard=source_skeleton_standard,
+            allow_empty=bool(direct_pairs),
+        )
+        src_map = src_resolved.slot_map
+
+        src_name_to_idx = {
+            str(n.get("name")): idx
+            for idx, n in enumerate(src_nodes)
+            if isinstance(n.get("name"), str) and n.get("name")
+        }
+        dst_skin_set = set(dst_skin_joints)
+        dst_name_to_idx: dict[str, int] = {}
+        for idx, n in enumerate(dst_nodes):
+            nm = n.get("name")
+            if isinstance(nm, str) and nm:
+                if idx in dst_skin_set or nm not in dst_name_to_idx:
+                    dst_name_to_idx[nm] = idx
+
+        mapped_pairs: list[tuple[str, int, int]] = []
+        used_src_nodes: set[int] = set()
+        used_dst_nodes: set[int] = set()
+
+        # Layer 1 (highest priority): explicit directPairs (src_bone_name -> dst_bone_name)
+        for src_name, dst_name in direct_pairs.items():
+            s_idx = src_name_to_idx.get(src_name)
+            d_idx = dst_name_to_idx.get(dst_name)
+            if s_idx is None or d_idx is None or s_idx not in src_rot_sampler_by_node:
+                continue
+            if s_idx in used_src_nodes or d_idx in used_dst_nodes:
+                continue
+            mapped_pairs.append((f"direct:{src_name}", s_idx, d_idx))
+            used_src_nodes.add(s_idx)
+            used_dst_nodes.add(d_idx)
+
+        # Layer 2: explicit canonical slot matching
+        for canon, src_idx in src_map.items():
+            if src_idx not in src_rot_sampler_by_node:
+                continue
+            dst_idx = dst_map.get(canon)
+            if dst_idx is None:
+                continue
+            if src_idx in used_src_nodes or dst_idx in used_dst_nodes:
+                continue
+            mapped_pairs.append((canon, src_idx, dst_idx))
+            used_src_nodes.add(src_idx)
+            used_dst_nodes.add(dst_idx)
+
+        min_required = 1 if direct_pairs else (
+            min(3, len(src_rot_sampler_by_node))
+            if is_non_humanoid_profile
+            else MIN_RETARGET_JOINTS
+        )
+        if len(mapped_pairs) < min_required:
+            mapped_names = [canon for canon, _, _ in mapped_pairs]
+            src_found = sorted(src_map.keys())
+            dst_found = sorted(dst_map.keys())
+            raise ValueError(
+                f"Insufficient mapped joints for retargeting: "
+                f"matched {len(mapped_pairs)} ({mapped_names}), "
+                f"minimum required is {min_required}. "
+                f"Source canonical joints: {src_found}; target skin canonical joints: {dst_found}"
+            )
+
+        (
+            src_parent_of,
+            src_local_ts,
+            src_local_qs,
+            src_world_qs,
+            src_world_mats,
+        ) = _build_hierarchy(src_nodes)
+        (
+            dst_parent_of,
+            dst_local_ts,
+            dst_local_qs,
+            dst_world_qs_raw,
+            dst_world_mats,
+        ) = _build_hierarchy(dst_nodes)
+
+        dst_world_qs = (
+            _compute_aligned_dst_world_qs(
+                src_world_mats,
+                src_map,
+                dst_world_mats,
+                dst_world_qs_raw,
+                dst_map,
+                dst_parent_of,
+                mapped_pairs=mapped_pairs,
+                src_parent_of=src_parent_of,
+            )
+            if align_rest_pose
+            else dst_world_qs_raw
+        )
+
+        # Resolve root translation pair: explicit rootBone -> canonical "hips" -> highest mapped ancestor with translation
+        root_pair: tuple[int, int] | None = None
+        if explicit_root_bone:
+            d_root = dst_map.get(explicit_root_bone) if explicit_root_bone in dst_map else dst_name_to_idx.get(explicit_root_bone)
+            if d_root is not None:
+                s_root = next((s_i for _, s_i, d_i in mapped_pairs if d_i == d_root), None)
+                if s_root is None and explicit_root_bone in src_name_to_idx:
+                    s_root = src_name_to_idx[explicit_root_bone]
+                if s_root is not None:
+                    root_pair = (s_root, d_root)
+        if root_pair is None and "hips" in src_map and "hips" in dst_map:
+            root_pair = (src_map["hips"], dst_map["hips"])
+        if root_pair is None:
+            # Non-humanoid fallback: pick shallowest mapped bone that carries a translation track
+            def _src_depth(n_i: int) -> int:
+                d, cur = 0, src_parent_of.get(n_i)
+                while cur is not None and d < 64:
+                    d += 1
+                    cur = src_parent_of.get(cur)
+                return d
+
+            trans_candidates = [
+                (_src_depth(s_i), s_i, d_i)
+                for _, s_i, d_i in mapped_pairs
+                if s_i in src_trans_sampler_by_node
+            ]
+            if trans_candidates:
+                trans_candidates.sort(key=lambda item: item[0])
+                root_pair = (trans_candidates[0][1], trans_candidates[0][2])
+
+        self.src_doc = src_doc
+        self.dst_doc = dst_doc
+        self.src_anim = src_anim
+        self.src_samplers = src_samplers
+        self.src_rot_sampler_by_node = src_rot_sampler_by_node
+        self.src_trans_sampler_by_node = src_trans_sampler_by_node
+        self.src_skin_joints = src_skin_joints
+        self.dst_skin_joints = dst_skin_joints
+        self.src_map = src_map
+        self.dst_map = dst_map
+        self.mapped_pairs = mapped_pairs
+        self.src_parent_of = src_parent_of
+        self.src_local_ts = src_local_ts
+        self.src_local_qs = src_local_qs
+        self.src_world_qs = src_world_qs
+        self.src_world_mats = src_world_mats
+        self.dst_parent_of = dst_parent_of
+        self.dst_local_ts = dst_local_ts
+        self.dst_local_qs = dst_local_qs
+        self.dst_world_qs_raw = dst_world_qs_raw
+        self.dst_world_mats = dst_world_mats
+        self.dst_world_qs = dst_world_qs
+        self.root_pair = root_pair
+        self.mapped_src = {src_idx for _, src_idx, _ in mapped_pairs}
+        self.ground_feet = ground_feet and "hips" in dst_map and any(k in dst_map for k in ("left_foot", "right_foot", "left_toes", "right_toes"))
+        self._tracks: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+        self._lift: tuple[np.ndarray, np.ndarray, str] | None = None
+
+    def rot_track(self, node_idx: int) -> tuple[np.ndarray, np.ndarray, str]:
+        if node_idx not in self._tracks:
+            s_idx = self.src_rot_sampler_by_node[node_idx]
+            self._tracks[node_idx] = _read_sampler_track(
+                self.src_doc, self.src_samplers[s_idx], "VEC4", f"source.animations[0].samplers[{s_idx}]")
+        return self._tracks[node_idx]
+
+    def left(self, src_idx: int, dst_idx: int, times: np.ndarray) -> np.ndarray:
+        """One rotation, or one for each of `times`."""
+        dst_parent_idx = self.dst_parent_of.get(dst_idx)
+        to_dst_parent = _quat_conj(self.dst_world_qs[dst_parent_idx]) if dst_parent_idx is not None else np.array([0.0, 0.0, 0.0, 1.0])
+        # Unmapped source ancestors up to the nearest mapped one or the root.
+        chain: list[int] = []
+        cur = self.src_parent_of.get(src_idx)
+        while cur is not None and cur not in self.mapped_src:
+            chain.append(cur)
+            cur = self.src_parent_of.get(cur)
+        chain.reverse()
+        if not any(node in self.src_rot_sampler_by_node for node in chain):
+            src_parent_idx = self.src_parent_of.get(src_idx)
+            if src_parent_idx is None:
+                return _quat_normalize(to_dst_parent)
+            return _quat_normalize(_quat_mul(to_dst_parent, self.src_world_qs[src_parent_idx]))
+        above = self.src_parent_of.get(chain[0])
+        turned = np.tile(self.src_world_qs[above] if above is not None else np.array([0.0, 0.0, 0.0, 1.0]), (len(times), 1))
+        for node in chain:
+            turned = _quat_mul_batch(turned, _sample_rotation_track(*self.rot_track(node), times) if node in self.src_rot_sampler_by_node
+                                     else np.broadcast_to(self.src_local_qs[node], (len(times), 4)))
+        return _quat_normalize_batch(_quat_mul_batch(to_dst_parent, turned))
+
+    def right(self, src_idx: int, dst_idx: int) -> np.ndarray:
+        return _quat_normalize(_quat_mul(_quat_conj(self.src_world_qs[src_idx]), self.dst_world_qs[dst_idx]))
+
+    def root_linear(self) -> tuple[np.ndarray, np.ndarray]:
+        """(what turns a step of the source's root, in its parent, into one of the target's root, in its parent; the inverse of
+        the target parent's matrix)."""
+        src_root, dst_root = self.root_pair
+        height_ratio = _compute_height_ratio(self.src_world_mats, self.src_map, self.src_skin_joints or list(self.src_map.values()),
+                                             self.dst_world_mats, self.dst_map, self.dst_skin_joints)
+        src_parent_idx, dst_parent_idx = self.src_parent_of.get(src_root), self.dst_parent_of.get(dst_root)
+        src_linear = self.src_world_mats[src_parent_idx][:3, :3] if src_parent_idx is not None else np.eye(3)
+        dst_linear = self.dst_world_mats[dst_parent_idx][:3, :3] if dst_parent_idx is not None else np.eye(3)
+        if abs(float(np.linalg.det(dst_linear))) < 1e-12:
+            raise ValueError("Target root parent transform has singular linear matrix; cannot map root translation")
+        inverse = np.linalg.inv(dst_linear)
+        return inverse @ (src_linear * height_ratio), inverse
+
+    def turns(self, src_idx: int, dst_idx: int) -> tuple[np.ndarray, np.ndarray, str]:
+        times, turns, interp = self.rot_track(src_idx)
+        return times, _quat_normalize_batch(_quat_mul_batch(_quat_mul_batch(self.left(src_idx, dst_idx, times), turns), self.right(src_idx, dst_idx))), interp
+
+    def root_track(self, rot_tracks: dict[int, tuple[np.ndarray, np.ndarray, str]]) -> tuple[int | None, np.ndarray, np.ndarray, str] | None:
+        """(the source's sampler, times, places of the target's root, interpolation); None if nothing moves it. `rot_tracks`:
+        the turns by joint of the target; legs that would hover are stretched in it."""
+        if self.root_pair is None or not (self.root_pair[0] in self.src_trans_sampler_by_node or (self.ground_feet and rot_tracks)):
+            return None
+        src_root, dst_root = self.root_pair
+        sampler = self.src_trans_sampler_by_node.get(src_root)
+        if sampler is not None:
+            times, places, interp = _read_sampler_track(self.src_doc, self.src_samplers[sampler], "VEC3", f"source.animations[0].samplers[{sampler}]")
+        else:
+            times = next(iter(rot_tracks.values()))[0].copy()
+            places, interp = np.tile(self.src_local_ts[src_root], (len(times), 1)), "LINEAR"
+        dst_nodes = self.dst_doc.gltf["nodes"]
+        _ensure_node_trs(dst_nodes[dst_root])
+        linear, dst_parent_linear_inv = self.root_linear()
+        plain = self.dst_local_ts[dst_root] + (linear @ (places - self.src_local_ts[src_root]).T).T
+        out = plain
+        if self.ground_feet and dst_root == self.dst_map["hips"]:
+            heights = _compute_source_foot_heights(
+                self.src_doc.gltf["nodes"], self.src_parent_of, self.src_local_ts, self.src_local_qs, self.src_world_mats, self.src_map,
+                self.src_rot_sampler_by_node, self.rot_track, src_root, places, times)
+            out = _apply_retarget_foot_grounding(
+                dst_nodes, self.dst_parent_of, self.dst_local_ts, self.dst_local_qs, self.dst_world_mats, self.dst_map, rot_tracks, times,
+                plain, dst_parent_linear_inv, src_foot_heights=heights)
+        self._lift = times, out - plain, interp
+        return sampler, times, out, interp
+
+    def lift(self, seconds: float) -> np.ndarray:
+        if not self.ground_feet:
+            return np.zeros(3)
+        if self._lift is None:
+            turns: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+            for _, src, dst in self.mapped_pairs:
+                if dst not in turns:
+                    turns[dst] = self.turns(src, dst)
+            self.root_track(turns)
+        return _sample_vec3_track(*self._lift, np.array([seconds]))[0]
+
+    def key_onto(self, bone: str, seconds: float, rotation: Sequence[float] | None, translation: Sequence[float] | None, *,
+                 back: bool = False) -> tuple[int, list[float] | None, list[float] | None] | None:
+        """A pose of a joint of the source on the target, or with `back` one of the target on the source: the joint there, its
+        turn and its place, as far from the motion there as here. None where the other skeleton has no such joint; only the root has a place there."""
+        doc, anim, rig, side = (self.dst_doc, None, self.dst_map, 2) if back else (self.src_doc, self.src_anim, self.src_map, 1)
+        node = _find_joint_node(doc.gltf, bone, anim, rig_map=rig)
+        pair = next((row for row in self.mapped_pairs if row[side] == node), None)
+        if pair is None:
+            return None
+        _, src, dst = pair
+        if rotation is not None:
+            left = self.left(src, dst, np.array([seconds], dtype=np.float64)).reshape(-1, 4)[0]
+            right = self.right(src, dst)
+            if back:
+                left, right = _quat_conj(left), _quat_conj(right)
+            rotation = _quat_normalize(_quat_mul(_quat_mul(left, _quat_normalize(rotation)), right)).tolist()
+        if translation is not None and (src, dst) == self.root_pair:
+            linear = self.root_linear()[0]
+            here, there = self.src_local_ts[src], self.dst_local_ts[dst] + self.lift(seconds)
+            if back:
+                linear, here, there = np.linalg.inv(linear), there, here
+            translation = (there + linear @ (np.asarray(translation, dtype=np.float64) - here)).tolist()
+        else:
+            translation = None
+        return (src if back else dst), rotation, translation
+
+
+def _keys_of_asset(store: Any | None, asset_id: str | None, source: Path | bytes) -> MotionDocumentModel | None:
+    """The document of a clip whose keys lie on top of a clip without them, while `source` still is that clip."""
+    kept = motion_doc.kept_keys(store, asset_id) if store is not None and asset_id else None
+    if kept is None:
+        return None
+    data = source.read_bytes() if isinstance(source, Path) else source
+    return kept if hashlib.sha256(data).hexdigest() == store.asset(asset_id)["sha256"] else None
+
+
 def retarget_motion(
     source: Path | bytes,
     model: Path | bytes,
@@ -4070,213 +4471,24 @@ def retarget_motion(
     - ``left_hand_pose`` / ``right_hand_pose``: explicit preset in ``HAND_POSE_PRESETS``, or
       ``None``/``"source"`` to leave fingers untouched.
     - ``anti_clip=True``: smoothly deflects arms clear of the target rig's torso ellipsoid.
+
+    Pose keys of ``source_asset_id`` are laid on last, so that they give the same pose here as on the stage they were set on.
     """
     eff_left_hand = validate_hand_pose(left_hand_pose, "left_hand_pose")
     eff_right_hand = validate_hand_pose(right_hand_pose, "right_hand_pose")
+    kept = _keys_of_asset(store, source_asset_id, source)
+    if kept is not None:
+        source = GlbBytes(store.read_asset_bytes(kept.baseAssetId, purpose="internal"), kept.baseAssetId)
     src_doc = _load_glb(source)
     dst_doc = _load_glb(model)
+    c = _Calibration(
+        src_doc, dst_doc, align_rest_pose=align_rest_pose, ground_feet=ground_feet, bone_map=bone_map, rig_profile=rig_profile, store=store,
+        source_asset_id=source_asset_id, target_asset_id=target_asset_id, source_rig_profile=source_rig_profile,
+        source_skeleton_standard=source_skeleton_standard, target_skeleton_standard=target_skeleton_standard)
+    dst_nodes = dst_doc.gltf["nodes"]
+    src_anim, src_samplers, mapped_pairs = c.src_anim, c.src_samplers, c.mapped_pairs
+    dst_map, dst_parent_of, dst_local_ts, dst_local_qs, dst_world_mats = c.dst_map, c.dst_parent_of, c.dst_local_ts, c.dst_local_qs, c.dst_world_mats
 
-    src_animations = src_doc.gltf.get("animations")
-    if not src_animations:
-        raise ValueError("Source GLB contains no animations to retarget")
-    src_anim = src_animations[0]
-    _check_object_compression(src_anim, "source.animations[0]")
-    src_channels = src_anim.get("channels", [])
-    src_samplers = src_anim.get("samplers", [])
-    if not src_channels or not src_samplers:
-        raise ValueError("Source GLB primary animation has no channels or samplers")
-
-    dst_skins = dst_doc.gltf.get("skins")
-    if not dst_skins:
-        raise ValueError(
-            "Target GLB has no skins; cannot retarget without an existing skinned rig"
-        )
-    dst_skin_joints = _collect_skin_joints(dst_doc.gltf)
-    if not dst_skin_joints:
-        raise ValueError(
-            "Target GLB skin defines no valid joints; cannot retarget without a skeleton"
-        )
-
-    src_nodes = src_doc.gltf.get("nodes", [])
-    dst_nodes = dst_doc.gltf.get("nodes", [])
-    if not src_nodes or not dst_nodes:
-        raise ValueError("Source and target GLBs must both contain nodes")
-
-    # Index source primary animation rotation and translation channels by node.
-    src_rot_sampler_by_node: dict[int, int] = {}
-    src_trans_sampler_by_node: dict[int, int] = {}
-    for ch_idx, ch in enumerate(src_channels):
-        target = ch.get("target")
-        if not isinstance(target, dict) or "node" not in target:
-            continue
-        node_idx = int(target["node"])
-        path = target.get("path")
-        sampler_idx = int(ch["sampler"])
-        if not (0 <= sampler_idx < len(src_samplers)):
-            raise ValueError(
-                f"Source channel {ch_idx} references out-of-range sampler {sampler_idx}"
-            )
-        if path == "rotation":
-            if node_idx in src_rot_sampler_by_node:
-                raise ValueError(
-                    f"Source animation has duplicate rotation channels for node {node_idx}"
-                )
-            src_rot_sampler_by_node[node_idx] = sampler_idx
-        elif path == "translation":
-            if node_idx in src_trans_sampler_by_node:
-                raise ValueError(
-                    f"Source animation has duplicate translation channels for node {node_idx}"
-                )
-            src_trans_sampler_by_node[node_idx] = sampler_idx
-
-    if not src_rot_sampler_by_node:
-        raise ValueError(
-            "Source primary animation contains no rotation channels to retarget"
-        )
-
-    primary_skin_joints = set(dst_skins[0].get("joints", []))
-    dst_resolved = resolve_rig_map(
-        dst_doc.gltf,
-        candidate_nodes=dst_skin_joints,
-        preferred_nodes=primary_skin_joints,
-        store=store,
-        asset_id=target_asset_id,
-        rig_profile=rig_profile,
-        bone_map=bone_map,
-        skeleton_standard=target_skeleton_standard,
-        allow_empty=False,
-    )
-    dst_map = dst_resolved.slot_map
-    direct_pairs = dst_resolved.direct_pairs
-    explicit_root_bone = dst_resolved.root_bone
-    profile_rig_type = dst_resolved.rig_type
-    is_non_humanoid_profile = bool(
-        direct_pairs or (profile_rig_type not in ("humanoid", "unknown"))
-    )
-
-    src_skin_joints = _collect_skin_joints(src_doc.gltf)
-    src_candidate_nodes = list(
-        dict.fromkeys(
-            list(src_rot_sampler_by_node.keys())
-            + src_skin_joints
-            + list(range(len(src_nodes)))
-        )
-    )
-    src_resolved = resolve_rig_map(
-        src_doc.gltf,
-        candidate_nodes=src_candidate_nodes,
-        preferred_nodes=set(src_rot_sampler_by_node.keys()),
-        store=store,
-        asset_id=source_asset_id,
-        rig_profile=source_rig_profile,
-        skeleton_standard=source_skeleton_standard,
-        allow_empty=bool(direct_pairs),
-    )
-    src_map = src_resolved.slot_map
-
-    src_name_to_idx = {
-        str(n.get("name")): idx
-        for idx, n in enumerate(src_nodes)
-        if isinstance(n.get("name"), str) and n.get("name")
-    }
-    dst_skin_set = set(dst_skin_joints)
-    dst_name_to_idx: dict[str, int] = {}
-    for idx, n in enumerate(dst_nodes):
-        nm = n.get("name")
-        if isinstance(nm, str) and nm:
-            if idx in dst_skin_set or nm not in dst_name_to_idx:
-                dst_name_to_idx[nm] = idx
-
-    mapped_pairs: list[tuple[str, int, int]] = []
-    used_src_nodes: set[int] = set()
-    used_dst_nodes: set[int] = set()
-
-    # Layer 1 (highest priority): explicit directPairs (src_bone_name -> dst_bone_name)
-    for src_name, dst_name in direct_pairs.items():
-        s_idx = src_name_to_idx.get(src_name)
-        d_idx = dst_name_to_idx.get(dst_name)
-        if s_idx is None or d_idx is None or s_idx not in src_rot_sampler_by_node:
-            continue
-        if s_idx in used_src_nodes or d_idx in used_dst_nodes:
-            continue
-        mapped_pairs.append((f"direct:{src_name}", s_idx, d_idx))
-        used_src_nodes.add(s_idx)
-        used_dst_nodes.add(d_idx)
-
-    # Layer 2: explicit canonical slot matching
-    for canon, src_idx in src_map.items():
-        if src_idx not in src_rot_sampler_by_node:
-            continue
-        dst_idx = dst_map.get(canon)
-        if dst_idx is None:
-            continue
-        if src_idx in used_src_nodes or dst_idx in used_dst_nodes:
-            continue
-        mapped_pairs.append((canon, src_idx, dst_idx))
-        used_src_nodes.add(src_idx)
-        used_dst_nodes.add(dst_idx)
-
-    min_required = 1 if direct_pairs else (
-        min(3, len(src_rot_sampler_by_node))
-        if is_non_humanoid_profile
-        else MIN_RETARGET_JOINTS
-    )
-    if len(mapped_pairs) < min_required:
-        mapped_names = [canon for canon, _, _ in mapped_pairs]
-        src_found = sorted(src_map.keys())
-        dst_found = sorted(dst_map.keys())
-        raise ValueError(
-            f"Insufficient mapped joints for retargeting: "
-            f"matched {len(mapped_pairs)} ({mapped_names}), "
-            f"minimum required is {min_required}. "
-            f"Source canonical joints: {src_found}; target skin canonical joints: {dst_found}"
-        )
-
-    (
-        src_parent_of,
-        src_local_ts,
-        src_local_qs,
-        src_world_qs,
-        src_world_mats,
-    ) = _build_hierarchy(src_nodes)
-    (
-        dst_parent_of,
-        dst_local_ts,
-        dst_local_qs,
-        dst_world_qs_raw,
-        dst_world_mats,
-    ) = _build_hierarchy(dst_nodes)
-
-    dst_world_qs = (
-        _compute_aligned_dst_world_qs(
-            src_world_mats,
-            src_map,
-            dst_world_mats,
-            dst_world_qs_raw,
-            dst_map,
-            dst_parent_of,
-            mapped_pairs=mapped_pairs,
-            src_parent_of=src_parent_of,
-        )
-        if align_rest_pose
-        else dst_world_qs_raw
-    )
-
-    # Cache decoded source rotation tracks as needed.
-    rot_track_cache: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
-
-    def _get_src_rot_track(node_idx: int) -> tuple[np.ndarray, np.ndarray, str]:
-        if node_idx not in rot_track_cache:
-            s_idx = src_rot_sampler_by_node[node_idx]
-            rot_track_cache[node_idx] = _read_sampler_track(
-                src_doc,
-                src_samplers[s_idx],
-                "VEC4",
-                f"source.animations[0].samplers[{s_idx}]",
-            )
-        return rot_track_cache[node_idx]
-
-    identity_q = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
     new_channels: list[dict[str, Any]] = []
     new_samplers: list[dict[str, Any]] = []
     emitted_targets: set[tuple[int, str]] = set()
@@ -4290,7 +4502,6 @@ def retarget_motion(
             )
         return time_accessor_cache[src_in_idx]
 
-    mapped_src_set = {src_idx for _, src_idx, _ in mapped_pairs}
     rot_tracks_by_dst_node: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
     src_sampler_by_dst_node: dict[int, int] = {}
     first_times: np.ndarray | None = None
@@ -4298,79 +4509,13 @@ def retarget_motion(
     for _canon, src_idx, dst_idx in mapped_pairs:
         if dst_idx in rot_tracks_by_dst_node:
             continue
-        src_sampler_idx = src_rot_sampler_by_node[src_idx]
-        times, src_quats, interp = _get_src_rot_track(src_idx)
+        src_sampler_idx = c.src_rot_sampler_by_node[src_idx]
+        times, dst_quats, interp = c.turns(src_idx, dst_idx)
         if first_times is None:
             first_times = times
 
         # Ensure target node uses TRS (never 'matrix') when animated.
         _ensure_node_trs(dst_nodes[dst_idx])
-
-        dst_parent_idx = dst_parent_of.get(dst_idx)
-        q_dst_parent_world = (
-            dst_world_qs[dst_parent_idx] if dst_parent_idx is not None else identity_q
-        )
-        q_dst_world = dst_world_qs[dst_idx]
-        q_src_world = src_world_qs[src_idx]
-
-        # Walk up unmapped source ancestors until the nearest mapped ancestor or root.
-        unmapped_chain: list[int] = []
-        cur = src_parent_of.get(src_idx)
-        while cur is not None and cur not in mapped_src_set:
-            unmapped_chain.append(cur)
-            cur = src_parent_of.get(cur)
-        unmapped_chain.reverse()
-
-        has_animated_unmapped = any(
-            u in src_rot_sampler_by_node for u in unmapped_chain
-        )
-
-        if not has_animated_unmapped:
-            src_parent_idx = src_parent_of.get(src_idx)
-            q_src_parent_world = (
-                src_world_qs[src_parent_idx]
-                if src_parent_idx is not None
-                else identity_q
-            )
-            # q_T(t) = (Q_pT^-1 * Q_pS) * q_S(t) * (Q_S^-1 * Q_T)
-            c_left = _quat_normalize(
-                _quat_mul(_quat_conj(q_dst_parent_world), q_src_parent_world)
-            )
-            c_right = _quat_normalize(
-                _quat_mul(_quat_conj(q_src_world), q_dst_world)
-            )
-            dst_quats = _quat_mul_batch(
-                _quat_mul_batch(c_left, src_quats), c_right
-            )
-            dst_quats = _quat_normalize_batch(dst_quats)
-        else:
-            top_parent_idx = src_parent_of.get(unmapped_chain[0])
-            q_top_world = (
-                src_world_qs[top_parent_idx]
-                if top_parent_idx is not None
-                else identity_q
-            )
-            sampled_unmapped: list[np.ndarray] = []
-            for u_idx in unmapped_chain:
-                if u_idx in src_rot_sampler_by_node:
-                    u_times, u_quats, u_interp = _get_src_rot_track(u_idx)
-                    sampled_unmapped.append(
-                        _sample_rotation_track(u_times, u_quats, u_interp, times)
-                    )
-                else:
-                    sampled_unmapped.append(
-                        np.broadcast_to(src_local_qs[u_idx], (len(times), 4))
-                    )
-            q_chain = np.broadcast_to(q_top_world, (len(times), 4)).copy()
-            for u_rots in sampled_unmapped:
-                q_chain = _quat_mul_batch(q_chain, u_rots)
-            q_chain = _quat_mul_batch(q_chain, src_quats)
-            delta_world = _quat_mul_batch(q_chain, _quat_conj(q_src_world))
-            dst_quats = _quat_mul_batch(
-                _quat_mul_batch(_quat_conj(q_dst_parent_world), delta_world),
-                q_dst_world,
-            )
-            dst_quats = _quat_normalize_batch(dst_quats)
 
         # Optional seamless loop blend (fade last N keys smoothly toward key 0)
         if loop_blend_frames > 0 and len(dst_quats) > loop_blend_frames + 2:
@@ -4400,7 +4545,7 @@ def retarget_motion(
             dst_nodes,
             dst_parent_of,
             dst_local_qs,
-            dst_world_qs_raw,
+            c.dst_world_qs_raw,
             dst_world_mats,
             dst_map,
             rot_tracks_by_dst_node,
@@ -4409,134 +4554,21 @@ def retarget_motion(
             right_pose=eff_right_hand,
         )
 
-    # Resolve root translation pair: explicit rootBone -> canonical "hips" -> highest mapped ancestor with translation
-    root_pair: tuple[int, int] | None = None
-    if explicit_root_bone:
-        d_root = dst_map.get(explicit_root_bone) if explicit_root_bone in dst_map else dst_name_to_idx.get(explicit_root_bone)
-        if d_root is not None:
-            s_root = next((s_i for _, s_i, d_i in mapped_pairs if d_i == d_root), None)
-            if s_root is None and explicit_root_bone in src_name_to_idx:
-                s_root = src_name_to_idx[explicit_root_bone]
-            if s_root is not None:
-                root_pair = (s_root, d_root)
-    if root_pair is None and "hips" in src_map and "hips" in dst_map:
-        root_pair = (src_map["hips"], dst_map["hips"])
-    if root_pair is None:
-        # Non-humanoid fallback: pick shallowest mapped bone that carries a translation track
-        def _src_depth(n_i: int) -> int:
-            d, cur = 0, src_parent_of.get(n_i)
-            while cur is not None and d < 64:
-                d += 1
-                cur = src_parent_of.get(cur)
-            return d
-
-        trans_candidates = [
-            (_src_depth(s_i), s_i, d_i)
-            for _, s_i, d_i in mapped_pairs
-            if s_i in src_trans_sampler_by_node
-        ]
-        if trans_candidates:
-            trans_candidates.sort(key=lambda item: item[0])
-            root_pair = (trans_candidates[0][1], trans_candidates[0][2])
-
-    has_biped_feet = (
-        "hips" in dst_map
-        and any(k in dst_map for k in ("left_foot", "right_foot", "left_toes", "right_toes"))
-    )
-
     # Prepare normalized root translation motion BEFORE anti-clipping so FK uses true root pos
     hips_trans_payload: tuple[int, int | None, np.ndarray, np.ndarray, str] | None = None
-    if root_pair is not None:
-        src_hips, dst_hips = root_pair
-        has_src_trans = src_hips in src_trans_sampler_by_node
-        if has_src_trans or (ground_feet and has_biped_feet and first_times is not None and len(first_times) > 0):
-            if has_src_trans:
-                src_t_sampler_idx: int | None = src_trans_sampler_by_node[src_hips]
-                t_times, src_trans, t_interp = _read_sampler_track(
-                    src_doc,
-                    src_samplers[src_t_sampler_idx],
-                    "VEC3",
-                    f"source.animations[0].samplers[{src_t_sampler_idx}]",
-                )
-            else:
-                src_t_sampler_idx = None
-                t_times = first_times.copy()
-                src_trans = np.tile(src_local_ts[src_hips], (len(t_times), 1))
-                t_interp = "LINEAR"
-            _ensure_node_trs(dst_nodes[dst_hips])
+    root = c.root_track(rot_tracks_by_dst_node)
+    if root is not None:
+        src_t_sampler_idx, t_times, dst_trans, t_interp = root
+        if loop_blend_frames > 0 and len(dst_trans) > loop_blend_frames + 2:
+            n_t = len(dst_trans)
+            b_count = min(loop_blend_frames, n_t // 3)
+            for k in range(b_count):
+                t_norm = float(k + 1) / float(b_count)
+                s_w = t_norm * t_norm * (3.0 - 2.0 * t_norm)
+                idx_tail = n_t - b_count + k
+                dst_trans[idx_tail] = (1.0 - s_w) * dst_trans[idx_tail] + s_w * dst_trans[0]
 
-            height_ratio = _compute_height_ratio(
-                src_world_mats,
-                src_map,
-                src_skin_joints or list(src_map.values()),
-                dst_world_mats,
-                dst_map,
-                dst_skin_joints,
-            )
-
-            src_parent_idx = src_parent_of.get(src_hips)
-            src_parent_linear = (
-                src_world_mats[src_parent_idx][:3, :3]
-                if src_parent_idx is not None
-                else np.eye(3, dtype=np.float64)
-            )
-            dst_parent_idx = dst_parent_of.get(dst_hips)
-            dst_parent_linear = (
-                dst_world_mats[dst_parent_idx][:3, :3]
-                if dst_parent_idx is not None
-                else np.eye(3, dtype=np.float64)
-            )
-            if abs(float(np.linalg.det(dst_parent_linear))) < 1e-12:
-                raise ValueError(
-                    "Target root parent transform has singular linear matrix; "
-                    "cannot map root translation"
-                )
-            dst_parent_linear_inv = np.linalg.inv(dst_parent_linear)
-
-            delta_src_local = src_trans - src_local_ts[src_hips]
-            delta_world = (src_parent_linear @ delta_src_local.T).T
-            delta_world_scaled = delta_world * height_ratio
-            delta_dst_local = (dst_parent_linear_inv @ delta_world_scaled.T).T
-            dst_trans = dst_local_ts[dst_hips] + delta_dst_local
-
-            if ground_feet and has_biped_feet and dst_hips == dst_map.get("hips"):
-                src_fh = _compute_source_foot_heights(
-                    src_nodes,
-                    src_parent_of,
-                    src_local_ts,
-                    src_local_qs,
-                    src_world_mats,
-                    src_map,
-                    src_rot_sampler_by_node,
-                    _get_src_rot_track,
-                    src_hips,
-                    src_trans,
-                    t_times,
-                )
-                dst_trans = _apply_retarget_foot_grounding(
-                    dst_nodes,
-                    dst_parent_of,
-                    dst_local_ts,
-                    dst_local_qs,
-                    dst_world_mats,
-                    dst_map,
-                    rot_tracks_by_dst_node,
-                    t_times,
-                    dst_trans,
-                    dst_parent_linear_inv,
-                    src_foot_heights=src_fh,
-                )
-
-            if loop_blend_frames > 0 and len(dst_trans) > loop_blend_frames + 2:
-                n_t = len(dst_trans)
-                b_count = min(loop_blend_frames, n_t // 3)
-                for k in range(b_count):
-                    t_norm = float(k + 1) / float(b_count)
-                    s_w = t_norm * t_norm * (3.0 - 2.0 * t_norm)
-                    idx_tail = n_t - b_count + k
-                    dst_trans[idx_tail] = (1.0 - s_w) * dst_trans[idx_tail] + s_w * dst_trans[0]
-
-            hips_trans_payload = (dst_hips, src_t_sampler_idx, t_times, dst_trans, t_interp)
+        hips_trans_payload = (c.root_pair[1], src_t_sampler_idx, t_times, dst_trans, t_interp)
 
     # Torso-capsule + optional weapon-capsule anti-clipping solver (humanoid torso only)
     weapon_probes = _build_weapon_probes_by_bone(dst_nodes, dst_map, socket_constraints)
@@ -4651,8 +4683,16 @@ def retarget_motion(
         "samplers": new_samplers,
     }
     dst_doc.gltf["animations"] = [retargeted_anim, *existing_anims]
-
-    return _dump_glb(dst_doc)
+    if kept is None:
+        return _dump_glb(dst_doc)
+    clip = _SampledClip(dst_doc, 0, kept.fps, allow_empty=True)
+    keys = []
+    for key in kept.overrides:
+        found = c.key_onto(key.bone, clip.seconds(key.frame), key.rotation, key.translation)
+        if found is not None:
+            keys.append((found[0], key.model_copy(update={"rotation": found[1], "translation": found[2]})))
+    _lay_keys(clip, keys, motion_doc.recorded_loop(store.operation(source_asset_id)) is True)
+    return clip.bake()
 
 
 def _sample_vec3_track(
@@ -5110,7 +5150,7 @@ class _SampledClip:
         self.keys = _animation_times(doc, self.anim)
         self.duration = float(self.keys[-1])
         self.fps = fps
-        last_frame = max(0, round(self.duration * fps))
+        last_frame = math.floor(self.duration * fps + 0.5)  # half a frame counts up, as `Math.round` does on the stage
         count = last_frame + 1 if limit is None else min(limit, last_frame + 1)
         self.times = np.arange(count, dtype=np.float64) / fps
         if count == last_frame + 1 and self.duration > 0:
@@ -5124,6 +5164,13 @@ class _SampledClip:
         }
         self.tracks: dict[tuple[int, str], np.ndarray] = {}
         self.changed: set[tuple[int, str]] = set()
+
+    @property
+    def size(self) -> float:
+        return _body_size(self.rest_world, self.rig)
+
+    def seconds(self, frame: int) -> float:
+        return min(frame / self.fps, self.duration)
 
     def track(self, node: int, path: str) -> np.ndarray:
         key = (node, path)
@@ -5212,7 +5259,7 @@ def _spans(mask: np.ndarray):
     return zip(edges[::2], edges[1::2])  # half-open intervals
 
 
-def _is_treadmill_locomotion(positions: dict[str, np.ndarray]) -> bool:
+def _is_treadmill_locomotion(positions: dict[str, np.ndarray], size: float) -> bool:
     """Detect in-place walk/run cycles where hips stay near origin while feet cycle in XZ."""
     hips = positions.get("hips")
     if hips is None or len(hips) < 2:
@@ -5223,12 +5270,12 @@ def _is_treadmill_locomotion(positions: dict[str, np.ndarray]) -> bool:
          for n in ("left_foot", "right_foot") if n in positions),
         default=0.0,
     )
-    return hips_xz < 0.18 and foot_xz > 0.25
+    return hips_xz < 0.18 * size and foot_xz > 0.25 * size
 
 
 def _detect_contacts(clip: _SampledClip, positions: dict[str, np.ndarray]) -> list[ContactInterval]:
-    contacts = []
-    treadmill = _is_treadmill_locomotion(positions)
+    contacts, size = [], clip.size
+    treadmill = _is_treadmill_locomotion(positions, size)
     foot_heights: dict[str, np.ndarray] = {}
     for name in ("left_foot", "right_foot"):
         if name not in positions:
@@ -5240,7 +5287,7 @@ def _detect_contacts(clip: _SampledClip, positions: dict[str, np.ndarray]) -> li
         if toe_name in clip.rig:
             rest_y = min(rest_y, float(clip.rest_world[clip.rig[toe_name]][1, 3]))
         floor = min(rest_y, float(np.percentile(foot[:, 1], 10)))
-        foot_heights[name] = foot[:, 1] - floor
+        foot_heights[name] = (foot[:, 1] - floor) / size
 
     for name in ("left_foot", "right_foot"):
         if name not in positions:
@@ -5249,7 +5296,7 @@ def _detect_contacts(clip: _SampledClip, positions: dict[str, np.ndarray]) -> li
         heights = foot_heights[name]
         other_name = "right_foot" if name == "left_foot" else "left_foot"
         other_heights = foot_heights.get(other_name)
-        velocity = np.linalg.norm(np.diff(foot[:, [0, 2]], axis=0), axis=1) / np.diff(clip.times)
+        velocity = np.linalg.norm(np.diff(foot[:, [0, 2]], axis=0), axis=1) / np.diff(clip.times) / size
         speed = np.r_[velocity[:1], velocity] if len(velocity) else [0.0]
         active = False
         stance = []
@@ -5356,48 +5403,19 @@ def default_motion_document(
                                contacts=_detect_contacts(clip, _positions(clip, clip.world())))
 
 
-def _ease(u: float, mode: str) -> float:
-    if mode == "step":
-        return float(u >= 1.0)
-    return u * u * (3.0 - 2.0 * u) if mode == "smooth" else u
-
-
-def _apply_pose_keys(clip: _SampledClip, doc: MotionDocumentModel) -> None:
-    groups: dict[tuple[int, str], dict[int, tuple[np.ndarray, str]]] = {}
-    for key in doc.overrides:
+def _lay_keys(clip: _SampledClip, keys: Sequence[tuple[int, PoseKeyOverride]], loop: bool) -> None:
+    """Bakes `keys`, each with its joint, by the rule of `motion_keys`."""
+    tracks: dict[tuple[int, str], dict[int, tuple[motion_keys.Mark, list[float]]]] = {}
+    for node, key in keys:
         if key.frame >= len(clip.times):
-            raise ValueError(f"Pose frame {key.frame} exceeds the selected clip")
-        node = _find_joint_node(clip.doc.gltf, key.bone, clip.anim, rig_map=clip.rig, asset_id=clip.asset_id)
-        for path in ("rotation", "translation"):
-            value = getattr(key, path)
-            if value is not None:
-                target = _quat_normalize(value) if path == "rotation" else np.asarray(value)
-                groups.setdefault((node, path), {})[key.frame] = (target, key.ease)
-
-    for (node, path), keys in groups.items():
-        source = clip.track(node, path)
-        out = source.copy()
-        frames = sorted(keys)
-        # Beyond the keyed interval, fade the boundary key's correction on top of
-        # the original motion. At each authored frame the local transform is exact.
-        for boundary, edge in ((frames[0], 0), (frames[-1], len(source) - 1)):
-            target, mode = keys[boundary]
-            if path == "rotation":
-                delta = _quat_mul(_quat_conj(source[boundary]), target)
-            for f in range(min(edge, boundary), max(edge, boundary) + 1):
-                u = 1.0 if edge == boundary else (f - edge) / (boundary - edge)
-                w = _ease(u, mode)
-                if path == "rotation":
-                    out[f] = _quat_slerp(source[f], _quat_mul(source[f], delta), w)
-                else:
-                    out[f] = source[f] + w * (target - source[boundary])
-        for left, right in zip(frames, frames[1:]):
-            a, mode = keys[left]
-            b, _ = keys[right]
-            for frame in range(left, right + 1):
-                w = _ease((frame - left) / (right - left), mode)
-                out[frame] = _quat_slerp(a, b, w) if path == "rotation" else (1 - w) * a + w * b
-        clip.set_track(node, path, out)
+            raise Problem(422, tr("第 {frame} 帧的关键帧在动作结束之后，这段动作只到第 {last} 帧", frame=key.frame, last=len(clip.times) - 1),
+                          code="KEY_AFTER_THE_END", extra={"bone": key.bone, "frame": key.frame, "lastFrame": len(clip.times) - 1})
+        for path, pose in (("rotation", key.rotation), ("translation", key.translation)):
+            if pose is not None:
+                tracks.setdefault((node, path), {})[key.frame] = (motion_keys.Mark(key.frame, key.ease, *(key.reach or (None, None))), pose)
+    for (node, path), rows in tracks.items():
+        marks, poses = zip(*(rows[frame] for frame in sorted(rows)))
+        clip.set_track(node, path, motion_keys.laid_on(clip.track(node, path), marks, poses, loop))
 
 
 def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
@@ -5434,7 +5452,7 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
     correction = np.zeros((len(clip.times), 3))
     stance = np.zeros(len(clip.times), dtype=bool)
     supports = np.zeros(len(clip.times))
-    treadmill = _is_treadmill_locomotion(positions)
+    treadmill = _is_treadmill_locomotion(positions, clip.size)
     for contact in contacts:
         if contact.effector not in ("left_foot", "right_foot") or contact.effector not in positions:
             continue
@@ -5453,7 +5471,7 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
         supports[span] += 1
     correction *= 0.5 / np.maximum(1, supports[:, None])
 
-    com_y = _center_of_mass(positions)[:, 1]
+    com_y, gravity = _center_of_mass(positions)[:, 1], 9.81 * clip.size
     for start, stop in _spans(~stance):
         # A ballistic arc requires both a takeoff support frame before `start`
         # and a landing support frame at `stop`; never hallucinate a jump across
@@ -5466,9 +5484,9 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
             continue
         y0 = com_y[left] + correction[left, 1]
         y1 = com_y[right] + correction[right, 1]
-        v0 = (y1 - y0) / duration + 0.5 * 9.81 * duration
+        v0 = (y1 - y0) / duration + 0.5 * gravity * duration
         t = clip.times[start:stop] - clip.times[left]
-        correction[start:stop, 1] = y0 + v0 * t - 0.5 * 9.81 * t**2 - com_y[start:stop]
+        correction[start:stop, 1] = y0 + v0 * t - 0.5 * gravity * t**2 - com_y[start:stop]
 
     parent = clip.parents.get(hips)
     if parent is not None:
@@ -5494,7 +5512,9 @@ def apply_motion_document(
     rig_profile: dict[str, Any] | None = None,
     bone_map: dict[str, Any] | None = None,
     skeleton_standard: str | None = None,
+    loop: bool = False,
 ) -> bytes:
+    """The clip with its document baked in. Keys have to be on the clip's own skeleton; `loop`: the clip repeats."""
     document = MotionDocumentModel.model_validate(doc_payload)
     eff_asset_id = asset_id or document.assetId
     needs_rig = bool((document.autoPhysics and document.physicsBlend) or document.socketConstraints)
@@ -5509,7 +5529,10 @@ def apply_motion_document(
         skeleton_standard=skeleton_standard,
         allow_empty=not needs_rig,
     )
-    _apply_pose_keys(clip, document)
+    if any(key.body for key in document.overrides):
+        raise ValueError("A key set on another body has to be brought onto the clip first (motion_layer.commit)")
+    _lay_keys(clip, [(_find_joint_node(clip.doc.gltf, key.bone, clip.anim, rig_map=clip.rig, asset_id=clip.asset_id), key)
+                     for key in document.overrides], loop)
     if document.autoPhysics and document.physicsBlend:
         _apply_physics(clip, document)
     if document.socketConstraints:
@@ -6005,7 +6028,7 @@ def stylize_motion(
             clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
     else:
         net_xz = float(np.linalg.norm(w_hips[-1, [0, 2]] - w_hips[0, [0, 2]]))
-        if net_xz <= 0.25 and len(clip.times) >= 2:
+        if net_xz <= 0.25 * clip.size and len(clip.times) >= 2:
             n_f = len(clip.times)
             dts = np.maximum(np.diff(clip.times), 1e-4)[:, None]
             hips_xz = positions["hips"][:, [0, 2]]
@@ -6014,7 +6037,7 @@ def stylize_motion(
             for key in ("left_foot", "right_foot", "left_toes", "right_toes"):
                 if key in clip.rig:
                     place = world[clip.rig[key]][:, :3, 3]
-                    down = place[:, 1] < float(clip.rest_world[clip.rig[key]][1, 3]) + motion_quality.NEAR
+                    down = place[:, 1] < float(clip.rest_world[clip.rig[key]][1, 3]) + motion_quality.NEAR * clip.size
                     held = np.zeros(n_f - 1, bool)
                     for a, b in _spans(down[1:] & down[:-1]):
                         held[a:b] = b - a >= 3
@@ -6029,7 +6052,7 @@ def stylize_motion(
                 foot = speeds[off.argmin(axis=0), np.arange(n_f - 1)][grounded]
                 # The steadiest speed of the body at which that joint does not slide; in the air it carries on.
                 body = np.stack([np.interp(np.arange(n_f - 1), grounded, foot[:, k]) for k in (0, 1)], axis=1)
-                room = motion_quality.SLIDE / 2
+                room = motion_quality.SLIDE / 2 * clip.size
                 for _ in range(24 if n_f > 3 else 0):
                     body[1:-1] = 0.25 * body[:-2] + 0.5 * body[1:-1] + 0.25 * body[2:]
                     apart = body[grounded] - foot

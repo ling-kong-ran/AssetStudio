@@ -13,11 +13,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import engine_place, engine_projects
+from core_daemon import engine_place, engine_projects, ui_vector
 from core_daemon.presets import paid_export
 from core_daemon.api import create_app
 from core_daemon.engine_place import KINDS, NAME, RECORD, ROOT, Shared, godot_uid, unity_guid
 from core_daemon.store import Problem, Store
+from ui_documents import ALL
 from vfx_designs import synthetic
 
 GODOT = os.environ.get("ASSET_STUDIO_GODOT")
@@ -205,6 +206,19 @@ def test_a_failure_in_the_middle_leaves_nothing_behind(game, before, how):
         assert "no such format" in str(game.refused(502, FIRST))
 
 
+def test_a_file_that_cannot_be_written_leaves_everything_as_it_was(game, monkeypatch):
+    """Version control keeps files read-only until they are checked out."""
+    name, write = game.send()["name"], engine_place.write_file
+    for locked in (f"{name}.wav", "set.tres"):
+        def failing(content, destination):
+            if destination.name == locked:
+                raise PermissionError(f"{locked} is read-only")
+            write(content, destination)
+
+        monkeypatch.setattr(engine_place, "write_file", failing)
+        assert locked in str(game.refused(409, SECOND))
+
+
 def test_shared_files_are_there_once_as_long_as_something_needs_them(game, monkeypatch):
     player = game.project / game.player.folder
     game.send(ident="a1", shared=(game.player,))
@@ -301,6 +315,21 @@ def test_unreal_must_be_closed_and_keeps_changed_assets(tmp_path, monkeypatch):
     assert game.send()["reused"] is False and asset.is_file()
 
 
+def test_an_asset_for_people_to_complete_stops_no_update(tmp_path, monkeypatch):
+    game, seen = Game(tmp_path, monkeypatch, "unreal"), []
+
+    def import_with(run_script, destination, receipt):
+        asset = game.project / "Content" / destination.removeprefix("/Game/") / f"{receipt['name']}.uasset"
+        seen.append(asset.read_bytes() if asset.is_file() else None)
+        return [{**row, "filled": True} for row in engine_place.unreal_import({NAME + ".wav": NAME})(run_script, destination, receipt)]
+
+    first = game.send(import_with=import_with)
+    asset = game.project / "Content/AssetStudioAssets" / first["name"] / f"{first['name']}.uasset"
+    asset.write_bytes(b"\0completed")
+    assert game.send(import_with=import_with)["reused"] is True and asset.read_bytes() == b"\0completed"
+    assert game.send(SECOND, import_with=import_with)["updated"] is True and seen == [None, b"\0completed"]
+
+
 @pytest.mark.parametrize("target", ROOT)
 def test_effects_go_the_same_way_and_only_with_an_authorisation(tmp_path, monkeypatch, target):
     from core_daemon.vfx import native
@@ -332,22 +361,24 @@ def test_effects_go_the_same_way_and_only_with_an_authorisation(tmp_path, monkey
             assert (game.project / ref.removeprefix("res://") if ref.startswith("res://") else folder / ref).is_file(), ref
 
 
-def test_what_sending_an_effect_needs_is_looked_at_before_it_is_paid_for(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["vfx", "ui"])
+def test_what_sending_needs_is_looked_at_before_it_is_paid_for(tmp_path, monkeypatch, kind):
     """An authorized export counts for the month, so a missing editor or project may not come after it."""
     def missing(kind, store):
         raise Problem(503, "no editor", code="EDITOR_NOT_FOUND")
 
     monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("authorized"))
-    body = {"item": {**synthetic("shield"), "id": "e1"}}
     for target in ROOT:
-        game = Game(tmp_path / target, monkeypatch, target, "vfx")
+        game = Game(tmp_path / target, monkeypatch, target, kind)
         monkeypatch.setattr(engine_place, "editor_path", missing)
         with TestClient(create_app(game.store, "test"), headers={"Authorization": "Bearer test"}) as client:
+            path, body = ("/production/vfx/send/", {"item": {**synthetic("shield"), "id": "e1"}}) if kind == "vfx" else (
+                "/ui/send/", {"projectId": ui_vector.save_document(game.store, ALL["dialogue"]())["projectId"]})
             if target == "unreal":
-                refused = client.post(f"/production/vfx/send/{target}", json={**body, "projectPath": str(game.project)})
+                refused = client.post(path + target, json={**body, "projectPath": str(game.project)})
                 assert (refused.status_code, refused.json()["code"]) == (503, "EDITOR_NOT_FOUND")
             (game.project / MARKS[target]).unlink()
-            assert client.post(f"/production/vfx/send/{target}", json={**body, "projectPath": str(game.project)}).status_code == 422
+            assert client.post(path + target, json={**body, "projectPath": str(game.project)}).status_code == 422
 
 
 @pytest.mark.skipif(not GODOT, reason="needs ASSET_STUDIO_GODOT, the path of a Godot 4 editor")

@@ -4,6 +4,9 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
+import re
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +20,7 @@ from sound_designs import PLATE
 from core_daemon import blender, motion_library, planner, scene_director, scenes
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import paid_export
 from core_daemon.scene_design import bounds, convert, schema, steps
 from core_daemon.sound_design import deal, files, library, make
 from core_daemon.sound_design.cues import Moment, cues
@@ -26,6 +30,7 @@ from core_daemon.workflow.scene_steps.steps import choose_sample_frames
 TOKEN = "scene-sounds-token-0123456789abcdef"
 START = {"type": "start"}
 STEPS = {"type": "contacts"}
+GODOT = os.environ.get("ASSET_STUDIO_GODOT")
 
 
 # ------------------------------------------------------------------------------------------------------------------ cues
@@ -351,7 +356,7 @@ def test_agents_compose_and_deal_with_the_same_rules(web, store, three):
     assert tool(store, "scene", "deal_sounds", ok=False, params={"scene": saved["scene"], "rows": "w"})["code"]
 
 
-def test_a_scene_leaves_with_every_sound_once_and_says_which_are_missing(web, store, three):
+def test_a_scene_leaves_with_every_sound_once_and_says_which_are_missing(web, store, three, monkeypatch):
     ident = mapped(web, store, strider(), left_foot="a", right_foot="b")
     made = scene([actor("w", ident, loop=True, sounds=[rule("steps", three[:2], STEPS), rule("horn", [], name="Horn", request="a horn")])], fps=30, frames=400,
                  audioCues=[{"id": "q", "startFrame": 3, "name": "Creak", "request": "a hinge"}])
@@ -379,11 +384,43 @@ def test_a_scene_leaves_with_every_sound_once_and_says_which_are_missing(web, st
             assert (root / row["bundlePath"]).with_name((root / row["bundlePath"]).stem.rpartition("_")[0] + plays).is_file()
         assert len({row["bundlePath"] for row in said["audioClips"]}) == 3 and len(list(root.rglob("*.wav"))) == 5
         assert said["audioClips"][-1]["bundlePath"].endswith("_2.wav")
-    # A sound that was deleted stops the export by its name.
+    # What an engine cannot do is said: a source of Unity is not louder than the file.
+    made["audioClips"][-1]["volume"] = 1.4
+    said = {target: " ".join(scene_director.export_scene_bundle(store, {"scene": made, "target": target, "leaveOut": ["sounds"]})["warnings"]) for target in ("godot", "unity")}
+    assert "Plate #2" in said["unity"] and "Plate #2" not in said["godot"]
+    # A sound that was deleted stops the export by its name, before anything in the scene is paid for.
     library.delete(store, three[0]["id"])
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("paid for a bundle that cannot be made"))
     with pytest.raises(Problem, match="Low") as lost:
         scene_director.export_scene_bundle(store, {"scene": made, "target": "blender", "leaveOut": ["sounds"]})
     assert lost.value.code == "SCENE_SOUND_GONE"
+
+
+GODOT_LISTENS = """extends Node
+var heard := {}
+func _process(_delta):
+	for player in get_tree().root.find_children("*", "AudioStreamPlayer", true, false):
+		if player.playing: heard[player.name] = true
+	if Time.get_ticks_msec() > 9000: get_tree().quit()
+func _exit_tree():
+	print("HEARD ", JSON.stringify(heard.keys()))
+"""
+
+
+@pytest.mark.skipif(not GODOT, reason="needs ASSET_STUDIO_GODOT, the path of a Godot 4.8 editor")
+def test_godot_moves_and_sounds_as_the_scene_does(figure):
+    store, moved, order = figure
+    plate = make.save(store, PLATE, {}, name="Plate / 1", category="sfx", takes=[0])[0]
+    made = scene([actor(slug, moved, clipIndex=n, x=n, loop=MOTIONS[slug]) for n, slug in enumerate(order)], fps=30, frames=60,
+                 audioClips=[deal.clip(plate, f"heard-{slug}", 5 * n, 1) for n, slug in enumerate(order)])
+    root = Path(scene_director.export_scene_bundle(store, {"scene": made, "target": "godot"})["bundleDir"])
+    (root / "listens.gd").write_text(GODOT_LISTENS, encoding="utf-8")
+    (root / "override.cfg").write_text('[autoload]\nListens="*res://listens.gd"\n', encoding="utf-8")
+    for args in (["--import"], []):
+        done = subprocess.run([GODOT, "--headless", "--path", str(root), *args], capture_output=True, text=True, encoding="utf-8", timeout=300)
+        wrong = [line for line in (done.stdout + done.stderr).splitlines() if "ERROR" in line and "still in use at exit" not in line]
+        assert not wrong, wrong  # one for every motion the timeline does not find
+    assert sorted(json.loads(re.search(r"HEARD (.+)", done.stdout)[1])) == sorted(f"heard-{slug}" for slug in order)
 
 
 @pytest.mark.blender

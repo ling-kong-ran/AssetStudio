@@ -67,8 +67,12 @@ export function ExportDialog({ result, onClose, onError }: { result: UiExport; o
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []);
   const data = useMemo(() => Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0)), [result]);
-  const url = useMemo(() => URL.createObjectURL(new Blob([data], { type: result.mime })), [data, result.mime]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(new Blob([data], { type: result.mime }));
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [data, result.mime]);
   const text = result.format === "png" ? null : new TextDecoder().decode(data);
   return (
     <div className="modal-layer uiv-modal" onClick={onClose}>

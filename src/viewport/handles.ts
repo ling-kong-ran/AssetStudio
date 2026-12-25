@@ -205,8 +205,8 @@ export function createSelectionRing() {
   root.add(fill, ring);
   return {
     root,
-    place(x: number, z: number, radius: number) {
-      root.position.set(x, 0.02, z);
+    place(x: number, y: number, z: number, radius: number) {
+      root.position.set(x, y + 0.02, z);
       root.scale.setScalar(radius);
       root.visible = true;
     },

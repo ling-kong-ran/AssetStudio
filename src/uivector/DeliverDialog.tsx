@@ -20,6 +20,17 @@ function saveFile({ contentBase64, mime, filename }: UiExport) {
   setTimeout(() => URL.revokeObjectURL(link.href), 15000);
 }
 
+/** Interfaces in Unreal use the same plugin as effects. */
+function PluginNotes() {
+  const { format, error } = useVfxFormat();
+  return (
+    <>
+      {format && compileNotes(format, "unreal").map((note) => <p key={note} className="section-note">{note}</p>)}
+      {error && <p className="uiv-deliver-bad" role="alert">{error}</p>}
+    </>
+  );
+}
+
 /** An interface for an engine: as a package to download, or straight into a game project, where sending it again updates it. */
 export default function DeliverDialog({ doc, artboard, engine, onClose }: { doc: UiDocument; artboard: UiArtboard; engine: UiEngine; onClose: () => void }) {
   const t = useT();
@@ -35,8 +46,6 @@ export default function DeliverDialog({ doc, artboard, engine, onClose }: { doc:
   const ident = only ? `${doc.projectId}/${only}` : doc.projectId;
   const placed = useDeliveredVersions(folder ? { id: ident, ask: (target, path) => fetchPlaced("ui", ident, target, path!) } : null, [engine], engineFolders);
   const there = placed.list.find((version) => version.engine === engine);
-  // Interfaces of Unreal use the same plugin as effects.
-  const plugin = useVfxFormat();
   const what = { projectId: doc.projectId, ...(only ? { artboardId: only } : {}) };
 
   async function attempt(work: () => Promise<Said | null>) {
@@ -98,8 +107,7 @@ export default function DeliverDialog({ doc, artboard, engine, onClose }: { doc:
             adding={t("工程里已有的界面不会改变。")} onChoose={(replaces) => placed.choose(engine, replaces)} />}
           {there?.delivered && <p className="section-note">{t("这个界面已经在工程里，发送会更新它，对它的引用都会保留。")}</p>}
           {!!there?.unreadable.length && <p className="uiv-deliver-bad" role="alert">{t("工程里有读不出的发送记录：{names}", { names: there.unreadable.join("; ") })}</p>}
-          {plugin.format && compileNotes(plugin.format, engine).map((note) => <p key={note} className="section-note">{note}</p>)}
-          {plugin.error && <p className="uiv-deliver-bad" role="alert">{plugin.error}</p>}
+          {engine === "unreal" && <PluginNotes />}
           {said && (
             <div className={said.bad ? "uiv-deliver-bad" : "uiv-deliver-said"} role={said.bad ? "alert" : "status"}>
               <p>{said.text}</p>

@@ -192,7 +192,7 @@ button.uiv-disc:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .uiv-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
 /* The world is scaled by the zoom (--z); labels, rings and outlines are divided by it so they keep their screen size. */
 .uiv-ab { position: absolute; user-select: none; }
-.uiv-ab-head { position: absolute; left: 0; bottom: 100%; width: calc(100% * var(--z, 1)); display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: 26px; margin-bottom: var(--sp-3); transform: scale(calc(1 / var(--z, 1))); transform-origin: 0 100%; }
+.uiv-ab-head { container-type: inline-size; position: absolute; left: 0; bottom: 100%; width: calc(100% * var(--z, 1)); display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: 26px; margin-bottom: var(--sp-3); transform: scale(calc(1 / var(--z, 1))); transform-origin: 0 100%; }
 .uiv-ab-label { display: inline-flex; align-items: center; gap: var(--sp-4); min-width: 0; max-width: 100%; height: 24px; padding: 0 var(--sp-4); border-radius: var(--r-control); font-size: var(--fs-sm); color: var(--stage-text-dim); white-space: nowrap; cursor: move; user-select: none; }
 .uiv-ab-label:hover { background: var(--stage-chip); color: var(--stage-text); }
 .uiv-ab.is-selected .uiv-ab-label { background: var(--stage-chip); color: var(--stage-text); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -201,6 +201,9 @@ button.uiv-disc:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .uiv-ab-ops { display: none; gap: var(--sp-1); margin-left: auto; flex: none; }
 .uiv-ab:hover .uiv-ab-ops, .uiv-ab.is-selected .uiv-ab-ops, .uiv-ab-ops:focus-within { display: flex; }
 .uiv-ab-ops .stage-btn.is-danger:hover { color: var(--danger); }
+/* Many artboards seen at once: only the name has room beside the next one. The menu has the rest. */
+@container (width < 240px) { .uiv-ab-label .dim { display: none; } }
+@container (width < 160px) { .uiv-ab .uiv-ab-head .uiv-ab-ops { display: none; } }
 .uiv-ab-frame { position: relative; overflow: hidden; box-shadow: var(--shadow-float), 0 0 0 1px var(--stage-guide); }
 .uiv-ab-frame.is-selected { box-shadow: var(--shadow-float), 0 0 0 calc(1.5px / var(--z, 1)) var(--accent); }
 /* A list that scrolls looks as it is drawn, but can be moved to what is selected in it. */

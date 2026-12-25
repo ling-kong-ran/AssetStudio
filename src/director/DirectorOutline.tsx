@@ -96,7 +96,7 @@ export default function DirectorOutline() {
   const mute = (clips: SceneAudioClip[]) => {
     const quiet = clips.every((clip) => clip.muted), label = quiet ? t("取消静音") : t("静音");
     return (
-      <button type="button" className="ibtn cmp" title={label} aria-label={label} aria-pressed={quiet} onClick={() => clips.forEach((clip) => studio.updateAudio(clip.id, { muted: !quiet }))}>
+      <button type="button" className="ibtn cmp" title={label} aria-label={label} aria-pressed={quiet} onClick={() => studio.muteAudio(clips, !quiet)}>
         {quiet ? <VolumeX className="i sm" aria-hidden /> : <Volume2 className="i sm" aria-hidden />}
       </button>
     );

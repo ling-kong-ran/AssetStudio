@@ -366,7 +366,7 @@ def test_unreal_holds_what_is_sent_and_a_level_keeps_it(tmp_path, monkeypatch):
     assert set(first) == {"Plate", "Plate_1", "Plate_2", "Plate_3"} and unpack(game.plates[:3])[1] == first
     _, fewer = unpack(game.plates[:2])
     assert set(fewer) == {"Plate", "Plate_1", "Plate_2"} and fewer["Plate"] != first["Plate"]
-    with (folder / f"{plates['name']}_1.uasset").open("ab") as changed:
-        changed.write(b"mine")
-    _, kept = unpack(game.plates)
-    assert set(kept) == set(fewer) and kept["Plate"] == fewer["Plate"]
+    look(ASSETSTUDIO_TUNES=f"/Game/AssetStudio/Sounds/{plates['name']}/{plates['name']}")
+    tuned = {file: file.read_bytes() for file in folder.iterdir()}
+    unpack(game.plates)
+    assert {file: file.read_bytes() for file in folder.iterdir()} == tuned

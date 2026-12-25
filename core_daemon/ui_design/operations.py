@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import copy
 import re
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 
 from ..formats import SpecError, check_fields, fail, fields_in_words, integer, ref
 from ..i18n import tr
+from . import scope
 from .names import mapped, renamed
 from .schema import TABLES, problems
-from .tree import OWN, children_of, find, parents, walk
+from .tree import OWN, children_of, expand, find, parents, walk
 
 _PART = dict(
     artboardId=ref("name", "id of the artboard the node is in", "", optional=True),
@@ -23,7 +24,8 @@ _NAME = ref("name", "name of the entry", "")
 OPERATIONS: dict[str, dict[str, dict[str, dict]]] = {
     "node": dict(
         set=dict(**_PART, id=_ID, fields=_FIELDS),
-        add=dict(**_PART, parent=ref("name", "id of a box or control", ""), index=_INDEX, node=ref("object", "a node", "with ids that are not taken there")),
+        add=dict(**_PART, parent=ref("name", "id of a box or control", ""), index=_INDEX, node=ref("object", "a node", "with ids that are not taken there"),
+                 source=ref("object", "the interface document the node is from", "when that is another one: what the node uses comes along, under another name where the name means something else here", optional=True)),
         remove=dict(**_PART, id=_ID),
         move=dict(**_PART, id=_ID, parent=ref("name", "id of a box or control", ""), index=_INDEX),
         duplicate=dict(**_PART, id=_ID),
@@ -46,6 +48,8 @@ OPERATIONS: dict[str, dict[str, dict[str, dict]]] = {
     "document": dict(set=dict(fields=ref("object", "{name?, gameTag?}", ""))),
 }
 FIXED = {"node": ("id", "type", "role", "children"), "artboard": ("id", "root"), "component": ("id", "root")}
+OUTSIDE = ("name", "code", "place", "share", "hidden")  # what a node that becomes a component leaves to its instance
+_HERE = object()
 
 
 class Rejected(ValueError):
@@ -181,12 +185,20 @@ class _Work:
                     child["place"] = kept
                 self._unused(child, ["dx", "dy"])
 
-    def node_add(self, parent, node, path, index=None, artboard_id=None, component_id=None):
+    def node_add(self, parent, node, path, index=None, artboard_id=None, component_id=None, source=None):
+        if source is not None:
+            node = self._from(source, node)
         part = self._part(artboard_id, component_id, path)
         box = self._node(part, parent, f"{path}.parent")
         node = copy.deepcopy(node)
         self._put(box, node, index)
         return {"id": node["id"]}
+
+    def _from(self, source, node):
+        """A node of another document as it is written here, where what it uses is put as well."""
+        other = {**source, "artboards": [{"id": "", "x": 0, "width": 0, "root": node}]}
+        self.document, _ = brought(self.document, scope.trimmed(other, scope.uses(other, [node])))
+        return self.document["artboards"].pop()["root"]
 
     def _put(self, box, node, index):
         row = box.setdefault("children", [])
@@ -199,28 +211,88 @@ class _Work:
         above = parents(part["root"])[id]
         if above is None:
             fail(f"{path}.id", "根节点不能删除")
+        before, about = self._ids(), self._about(component_id)
         above["children"].remove(node)
-        self._forgotten(part, {inner["id"] for inner in walk(node)})
+        gone = {inner["id"] for inner in walk(node)}
+        if lost := [name for _, table in about for name in [*table] if name in gone and table.pop(name)]:
+            self.notes.append(tr("用到这个组件的地方对 {nodes} 有 {n} 处自己的改动，一起去掉了", nodes=", ".join(dict.fromkeys(lost)), n=len(lost)))
+        self._forgotten(before)
+        self._unreached(part)
         return {"id": id}
 
-    def _forgotten(self, part, gone: set[str]):
+    def _forgotten(self, before):
         """Links to what is gone are taken away, never led to something else."""
-        def lost(target):
-            return target.split("/")[0] in gone
+        now = self._ids()
 
-        for node in walk(part["root"]):
-            aims = node.get("focus") or {}
-            if left := [way for way, target in aims.items() if lost(target)]:
-                node["focus"] = {way: target for way, target in aims.items() if way not in left}
-                if not node["focus"]:
-                    del node["focus"]
+        def lost(target, frame):
+            return target in before[frame] and target not in now[frame]
+
+        for row, frame, origin in self._links():
+            aims, node = row.get("focus") or {}, origin or row
+            if left := [way for way, target in aims.items() if lost(target, frame)]:
+                self._aimed(row, {way: target for way, target in aims.items() if way not in left}, origin)
                 self.notes.append(tr("{node} 的焦点方向 {ways} 指向删掉的控件，已去掉", node=node.get("name") or node["id"], ways=", ".join(left)))
-            for look in (node.get("states") or {}).values():
-                if "parts" in look:
-                    look["parts"] = {name: patch for name, patch in look["parts"].items() if name not in gone}
-        if "focus" in part and lost(part["focus"]):
-            del part["focus"]
-            self.notes.append(tr("开始时的焦点指向删掉的控件，已去掉"))
+        for board in self.document["artboards"]:
+            if "focus" in board and lost(board["focus"], ("artboards", board["id"])):
+                del board["focus"]
+                self.notes.append(tr("开始时的焦点指向删掉的控件，已去掉"))
+
+    @staticmethod
+    def _aimed(row, aims, origin):
+        """`origin`: the node of the component when `row` is what an instance changes on it."""
+        row["focus"] = aims or None
+        if not aims and "focus" not in (origin or {}):
+            del row["focus"]
+
+    # ---------------------------------------------------------------- what instances have different
+    def _tables(self, node, frame=None):
+        """The differences of an instance and of every instance inside of it, one row for each: its id where it stands, its component,
+        the artboard or component whose ids its links are, {id of a node: change}."""
+        if node["type"] not in ("use", "repeat"):
+            return
+        root = next(part["root"] for part in self.document["components"] if part["id"] == node["component"])
+        for at, table in [(node["id"], node.get("set"))] if node["type"] == "use" else [(f"{node['id']}/{i}", item) for i, item in enumerate(node.get("items") or ())]:
+            if table is None:
+                continue
+            yield at, node["component"], frame, table
+            for name, change in [*table.items()]:
+                if origin := find(root, name):  # one that is not there is refused in the end
+                    yield from self._tables({**change, "id": name, "type": origin["type"], "component": origin.get("component")}, ("components", node["component"]))
+
+    def _differences(self, node):
+        """Everything an instance has different, after the node of the component it is about."""
+        for _, component, _, table in self._tables(node):
+            root = next(part["root"] for part in self.document["components"] if part["id"] == component)
+            yield from ((origin, change) for name, change in table.items() if (origin := find(root, name)))
+
+    def _about(self, component):
+        """(id of an instance, what it has different) for every one of a component, wherever it is."""
+        nodes = [node for part in (*self.document["components"], *self.document["artboards"]) for node in walk(part["root"])] if component is not None else []
+        return [(at, table) for node in nodes for at, of, _, table in self._tables(node) if of == component]
+
+    def _links(self):
+        """Everything that can have links, with the artboard or component whose ids they are. For a change of an instance its node comes third."""
+        for kind in ("components", "artboards"):
+            for part in self.document[kind]:
+                for node in walk(part["root"]):
+                    yield node, (kind, part["id"]), None
+                    for _, component, frame, table in self._tables(node, (kind, part["id"])):
+                        root = next(one["root"] for one in self.document["components"] if one["id"] == component)
+                        yield from ((change, frame, origin) for name, change in table.items() if (origin := find(root, name)))
+
+    def _ids(self) -> dict[tuple[str, str], list[str]]:
+        """What is on every artboard and in every component, with the components in their places."""
+        return {(kind, part["id"]): [node["id"] for node in walk(expand(self.document, part["root"]))] for kind in ("components", "artboards") for part in self.document[kind]}
+
+    def _led(self, before):
+        """Links lead to the same things as `before` nodes went into a component or came out of one: the tree as a whole is the same."""
+        now = {frame: dict(zip(names, there)) for frame, there in self._ids().items() if (names := before.get(frame))}
+        for row, frame, _ in self._links():
+            if row.get("focus"):
+                row["focus"] = {way: now.get(frame, {}).get(target, target) for way, target in row["focus"].items()}
+        for board in self.document["artboards"]:
+            if "focus" in board:
+                board["focus"] = now["artboards", board["id"]].get(board["focus"], board["focus"])
 
     def node_move(self, id, parent, path, index=None, artboard_id=None, component_id=None):
         part = self._part(artboard_id, component_id, path)
@@ -233,6 +305,7 @@ class _Work:
         box = self._node(part, parent, f"{path}.parent")
         above["children"].remove(node)
         self._put(box, node, index)
+        self._unreached(part)
         return {"id": id}
 
     def node_duplicate(self, id, path, artboard_id=None, component_id=None):
@@ -241,12 +314,13 @@ class _Work:
         above = parents(part["root"])[id]
         if above is None:
             fail(f"{path}.id", "根节点不能复制，请复制画板或组件")
-        twin, ids = self._twin(self._with_own_texts(node), {inner["id"] for inner in walk(part["root"])})
+        copied, keys = self._with_own_texts(node)
+        twin, ids = self._twin(copied, {inner["id"] for inner in walk(part["root"])})
         above["children"].insert(above["children"].index(node) + 1, twin)
-        return {"id": twin["id"], "ids": ids}
+        return {"id": twin["id"], "ids": ids, "keys": keys}
 
     def _with_own_texts(self, thing):
-        """A copy whose texts can be changed without those of the original: under new keys, the same in every language."""
+        """A copy whose texts can be changed without those of the original, and the new keys they have, the same in every language."""
         tables = self.document["texts"].values()
         taken, fresh = {key for table in tables for key in table}, {}
 
@@ -260,7 +334,7 @@ class _Work:
         twin = mapped(thing, change)
         for table in tables:
             table |= {new: table[old] for old, new in fresh.items() if old in table}
-        return twin
+        return twin, fresh
 
     def _twin(self, node, taken):
         """A copy with ids of its own. Names for the code and the chosen one of a group exist only once."""
@@ -279,50 +353,85 @@ class _Work:
                 if "parts" in look:
                     look["parts"] = {ids[name]: patch for name, patch in look["parts"].items()}
             gone = [name for name in ("code", *(("on",) if "group" in inner else ())) if inner.pop(name, None)]
+            for origin, change in self._differences(inner):
+                gone += [name for name in ("code", *(("on",) if {**origin, **change}.get("group") else ())) if change.get(name) and change.pop(name)]
             if gone:
-                self.notes.append(tr("{fields} 只能有一个，副本 {node} 没有带上", fields=", ".join(gone), node=inner.get("name") or inner["id"]))
+                self.notes.append(tr("{fields} 只能有一个，副本 {node} 没有带上", fields=", ".join(dict.fromkeys(gone)), node=inner.get("name") or inner["id"]))
         return twin, ids
 
     def node_extract(self, id, component, name, path, artboard_id=None, component_id=None):
-        """Links to what is inside, and from there to the outside, lead to the same things afterwards."""
+        """Links to what is inside, and from there to the outside, lead to the same things afterwards. Inside of a component its instances
+        keep what they have different."""
         part = self._part(artboard_id, component_id, path)
         node = self._node(part, id, f"{path}.id")
         above = parents(part["root"])[id]
         if above is None:
             fail(f"{path}.id", "根节点不能做成组件，请选里面的节点")
+        before, about = self._ids(), self._about(component_id)
         inside = {inner["id"] for inner in walk(node)}
 
-        def seen(target):
-            """A target from outside of the new component."""
-            return target if target == id or target.split("/")[0] not in inside else f"{id}/{target}"
+        def kept(row, origin=None, name="", seen=lambda target: target if target.split("/")[0] in inside else None):
+            """Links that can be said in the new place."""
+            aims = {way: aim for way, target in (row.get("focus") or {}).items() if (aim := seen(target))}
+            if lost := [way for way in row.get("focus") or {} if way not in aims]:
+                self._aimed(row, aims, origin)
+                if origin:
+                    self.notes.append(tr("{node} 的焦点方向 {ways} 通到新组件外面，已去掉", node=origin.get("name") or name, ways=", ".join(lost)))
+            elif aims:
+                row["focus"] = aims
+
+        def beneath(node):
+            """What `node` changes on the instance it is, whose links are now those of the new component."""
+            for _, of, frame, table in self._tables(node, _HERE):
+                if frame is _HERE:
+                    for inner, change in table.items():
+                        kept(change, find(next(part["root"] for part in self.document["components"] if part["id"] == of), inner), inner)
 
         root = copy.deepcopy(node)
-        here = {"id": id, "type": "use", "component": component, **{field: root.pop(field) for field in ("name", "code", "place", "share", "hidden") if field in root}}
+        here = {"id": id, "type": "use", "component": component, **{field: root.pop(field) for field in OUTSIDE if field in root}}
         changes: dict[str, dict[str, Any]] = {}
         for inner in walk(root):
             if inner.get("on") and "group" in inner:  # only one of a group is on, so it cannot be so in every instance
                 changes.setdefault(inner["id"], {})["on"] = inner.pop("on")
-            aims = inner.get("focus") or {}
-            if any(target.split("/")[0] not in inside for target in aims.values()):
-                changes.setdefault(inner["id"], {})["focus"] = {way: seen(target) for way, target in aims.items()}
-                inner["focus"] = {way: target for way, target in aims.items() if target.split("/")[0] in inside}
-                if not inner["focus"]:
-                    del inner["focus"]
+            if any(target.split("/")[0] not in inside for target in (inner.get("focus") or {}).values()):
+                changes.setdefault(inner["id"], {})["focus"] = {**inner["focus"]}
+                kept(inner)
+            beneath(inner)
         if changes:
             here["set"] = changes
+        for at, table in about:
+            moved = {name: table.pop(name) for name in [*table] if name in inside}
+            own = {field: moved[id].pop(field) for field in OUTSIDE if field in moved.get(id, {})}
+            for name, change in moved.items():
+                origin = find(root, name)
+                kept(change, origin, name, lambda target: part["root"]["id"] if target == at else target.removeprefix(f"{at}/") if target.startswith(f"{at}/") else None)
+                beneath({**change, "id": name, "type": origin["type"], "component": origin.get("component")})
+            # Differences of an instance inside are given as a whole.
+            if moved := {name: change for name in {**changes, **moved} if (change := {**copy.deepcopy(changes.get(name, {})), **moved.get(name, {})})}:
+                own["set"] = moved
+            if own:
+                table[id] = own
         above["children"][above["children"].index(node)] = here
-        _linked(part, seen, but=here)
-        self._parts_lost(part, inside - {id})
         self.document["components"].append({"id": component, "name": name, "root": root})
+        self._unreached(part)
+        self._led(before)
         return {"id": id}
 
-    def _parts_lost(self, part, gone: set[str]):
-        """States of a control reach what is inside of it, but not what is inside of an instance."""
-        for node in walk(part["root"]):
-            for state, look in (node.get("states") or {}).items():
-                if lost := sorted(gone & set(look.get("parts") or ())):
-                    look["parts"] = {name: patch for name, patch in look["parts"].items() if name not in gone}
-                    self.notes.append(tr("{node} 的状态 {state} 改不到组件里面的 {parts}，这部分变化已去掉", node=node.get("name") or node["id"], state=state, parts=", ".join(lost)))
+    def _unreached(self, part):
+        """States of a control reach what is inside of it, but not what was moved out or into an instance."""
+        changed = [(change, find(part["root"], name)) for _, table in self._about(part["id"] if part in self.document["components"] else None) for name, change in table.items()]
+        for row, node in [*((node, node) for node in walk(part["root"])), *((change, node) for change, node in changed if node)]:
+            inside = {inner["id"] for inner in walk(node)} if row.get("states") else ()
+            for state, look in list((row.get("states") or {}).items()):
+                if lost := [name for name in look.get("parts") or () if name not in inside]:
+                    look["parts"] = {name: patch for name, patch in look["parts"].items() if name in inside}
+                    if not look["parts"]:
+                        del look["parts"]
+                    if not look:
+                        del row["states"][state]
+                    self.notes.append(tr("{node} 的状态 {state} 改不到 {parts} 了，这部分变化已去掉", node=node.get("name") or node["id"], state=state, parts=", ".join(lost)))
+            if row is node and row.get("states") == {}:
+                del row["states"]
 
     def node_detach(self, id, path, artboard_id=None, component_id=None):
         part = self._part(artboard_id, component_id, path)
@@ -332,32 +441,38 @@ class _Work:
             fail(f"{path}.id", f"{id} 不是组件实例")
         if above is None:
             fail(f"{path}.id", "根节点不能拆开")
+        before, about = self._ids(), self._about(component_id)
         nodes = [inner for inner in walk(part["root"]) if inner is not node]
         taken, codes = {inner["id"] for inner in nodes} | {id}, {inner["code"] for inner in nodes if "code" in inner}
         component = next(row for row in self.document["components"] if row["id"] == node["component"])["root"]
         copies = {id: self._fresh_ids(component, taken, id)} if node["type"] == "use" else {f"{id}/{i}": self._fresh_ids(component, taken) for i in range(len(node["items"]))}
 
-        def seen(target):
-            for front, ids in copies.items():
-                if target == front:
-                    return ids[component["id"]]
-                if target.startswith(front + "/"):
-                    return _aim(target.removeprefix(front + "/"), ids)
-            return target
-
-        _linked(part, seen)
-        if node["type"] == "use":
-            own = {**_own(component, node.get("set") or {}, copies[id]), **{field: node[field] for field in OWN if field in node}}
-        else:
-            own = {field: value for field, value in node.items() if field not in ("items", "component")} | {
+        def opened(node):
+            if node["type"] == "use":
+                return {**_own(component, node.get("set") or {}, copies[id]), **{field: node[field] for field in OWN if field in node}}
+            return {field: value for field, value in node.items() if field not in ("items", "component")} | {
                 "type": "box", "children": [_own(component, item, ids) for item, ids in zip(node["items"], copies.values())]}
+
+        own = opened(node)
+        for at, table in about:
+            if not (change := table.pop(id, None)):
+                continue
+            other = {field: value for field, value in {**node, **change}.items() if value is not None}
+            if len(other.get("items") or ()) != len(node.get("items") or ()):
+                fail(f"{path}.id", f"用到这个组件的 {at} 给 {id} 增减了列表项，先在那里改回来再拆开")
+            for here, there in zip(walk(own), walk(opened(other))):
+                if fields := {field: there.get(field) for field in {**here, **there} if field not in ("id", "children") and here.get(field) != there.get(field)}:
+                    if fields.get("focus"):
+                        fields["focus"] = {way: at if target == part["root"]["id"] else f"{at}/{target}" for way, target in fields["focus"].items()}
+                    table[here["id"]] = fields
         above["children"][above["children"].index(node)] = own
+        self._led(before)
         for inner in walk(own):
             if inner.get("code") in codes:
                 self.notes.append(tr("代码里的名字 {code} 已经有别的节点在用，拆开后的 {node} 没有带上", code=inner.pop("code"), node=inner.get("name") or inner["id"]))
             elif "code" in inner:
                 codes.add(inner["code"])
-        return {"id": id}
+        return {"id": id, "ids": {f"{front}/{old}": new for front, ids in copies.items() for old, new in ids.items() if new != front}}
 
     @staticmethod
     def _fresh_ids(component, taken: set[str], root: str | None = None) -> dict[str, str]:
@@ -412,20 +527,20 @@ class _Work:
     def artboard_duplicate(self, artboard_id, path):
         """Ids inside stay as they are: they count within one artboard."""
         rows, at = self._listed("artboard", artboard_id, path)
-        twin = self._with_own_texts(rows[at])
+        twin, keys = self._with_own_texts(rows[at])
         twin["id"] = _free(twin["id"], {row["id"] for row in rows})
         twin["name"] = tr("{name} 副本", name=twin["name"])
         twin["x"] = max(row["x"] + row["width"] for row in rows) + 60
         rows.insert(at + 1, twin)
-        return {"id": twin["id"]}
+        return {"id": twin["id"], "keys": keys}
 
     def component_duplicate(self, component_id, path):
         rows, at = self._listed("component", component_id, path)
-        twin = self._with_own_texts(rows[at])
+        twin, keys = self._with_own_texts(rows[at])
         twin["id"] = _free(twin["id"], {row["id"] for row in rows})
         twin["name"] = tr("{name} 副本", name=twin["name"])
         rows.insert(at + 1, twin)
-        return {"id": twin["id"]}
+        return {"id": twin["id"], "keys": keys}
 
     # ---------------------------------------------------------------- tables
     def _entry(self, table, name, path):
@@ -466,16 +581,14 @@ class _Work:
     def _unkeyed(self, gone: set[str]):
         """A text whose key is in no language any more has none."""
         gone = gone - {key for table in self.document["texts"].values() for key in table}
-        components = {part["id"]: part["root"] for part in self.document["components"]}
         nodes = [node for part in (*self.document["components"], *self.document["artboards"]) for node in walk(part["root"])]
-        lost = [(name, change, components[node["component"]]) for node in nodes for table in (node.get("set") or {}, *(node.get("items") or ()))
-                for name, change in table.items() if change.get("key") in gone]
+        lost = [(origin, change) for node in nodes for origin, change in self._differences(node) if change.get("key") in gone]
         for node in nodes:
             if node.get("key") in gone:
                 del node["key"]
-        for name, change, component in lost:
+        for origin, change in lost:
             del change["key"]
-            if "key" in find(component, name):  # the text is another one than that of the component
+            if "key" in origin:  # the text is another one than that of the component
                 change["key"] = None
 
     def document_set(self, fields, path):
@@ -488,41 +601,28 @@ class _Work:
 
 def _own(component: dict[str, Any], changes: dict[str, Any], ids: dict[str, str]) -> dict[str, Any]:
     """The nodes of an instance with everything it changes, under new ids."""
-    root = copy.deepcopy(component)
-    _linked({"root": root}, lambda target: _aim(target, ids))
+    root, changes = copy.deepcopy(component), copy.deepcopy(changes)
+
+    def aimed(row):
+        if row.get("focus"):
+            row["focus"] = {way: ids[head] + slash + rest for way, target in row["focus"].items() for head, slash, rest in [target.partition("/")]}
+
     for inner in walk(root):
+        change = changes.get(inner["id"]) or {}
+        inner |= {field: value for field, value in change.items() if field != "focus"}
+        aimed(inner)
+        for table in (inner.get("set") or {}, *(inner.get("items") or ())):
+            for row in table.values():
+                aimed(row)
+        if "focus" in change:  # written beside the instance: these are not ids of the component
+            inner["focus"] = change["focus"]
+        for field in [field for field, value in inner.items() if value is None]:
+            del inner[field]
         for look in (inner.get("states") or {}).values():
             if "parts" in look:
                 look["parts"] = {ids[name]: patch for name, patch in look["parts"].items()}
-    for inner in walk(root):
-        for field, value in copy.deepcopy(changes.get(inner["id"]) or {}).items():
-            if value is None:
-                inner.pop(field, None)
-            else:
-                inner[field] = value
         inner["id"] = ids[inner["id"]]
     return root
-
-
-def _aim(target: str, ids: dict[str, str]) -> str:
-    head, slash, rest = target.partition("/")
-    return ids[head] + slash + rest
-
-
-def _linked(part: dict[str, Any], change: Callable[[str], str], but: dict[str, Any] | None = None) -> None:
-    """Gives every focus target written in an artboard or component its new name, except in one node."""
-    def aimed(row):
-        if isinstance(row.get("focus"), dict):
-            row["focus"] = {way: change(target) for way, target in row["focus"].items()}
-        for table in (row.get("set") or {}, *(row.get("items") or ())):
-            for changes in table.values():
-                aimed(changes)
-
-    for node in walk(part["root"]):
-        if node is not but:
-            aimed(node)
-    if "focus" in part:
-        part["focus"] = change(part["focus"])
 
 
 def _base(name: str) -> str:
@@ -557,9 +657,12 @@ def brought(document: dict[str, Any], other: dict[str, Any]) -> tuple[dict[str, 
             renames[table, name] = next(before, None) or _free(name, {*here, *theirs, *(new for (kind, _), new in renames.items() if kind == table)})
         return bool(found)
 
-    keys = {key for table in out["texts"].values() for key in table}
-    for key in sorted({key for locale, table in other["texts"].items() for key, text in table.items() if out["texts"].get(locale, {}).get(key, text) != text}):
-        renames["texts", key] = _free(key, keys)
+    said, brings = ({key: {locale: table[key] for locale, table in doc["texts"].items() if key in table} for table in doc["texts"].values() for key in table} for doc in (out, other))
+    keys = {*said, *brings}
+    for key in sorted(said.keys() & brings.keys()):
+        both = said[key].keys() & brings[key].keys()
+        if not both or any(said[key][locale] != brings[key][locale] for locale in both):  # in no language in common: nothing says they mean the same
+            renames["texts", key] = _free(key, keys)
     for table in ("colors", "numbers", "fonts", "textStyles"):
         clashes(table, out[table], other[table])
     here, theirs = ({part["id"]: part for part in doc["components"]} for doc in (out, other))

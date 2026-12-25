@@ -186,7 +186,7 @@ export function useStudio(options?: UseStudioOptions) {
         x = 0,
         z = 0,
         anchor?: SceneItem["anchor"],
-        extra?: { vfx?: SceneItem["vfx"] },
+        extra?: { vfx?: SceneItem["vfx"]; y?: number },
       ) => {
         const result = execute({
           type: "item.add",
@@ -194,7 +194,7 @@ export function useStudio(options?: UseStudioOptions) {
           x,
           z,
           anchor,
-          ...(extra?.vfx ? { vfx: extra.vfx } : {}),
+          ...extra,
         });
         return result.ok &&
           isObject(result.data) &&
@@ -204,12 +204,13 @@ export function useStudio(options?: UseStudioOptions) {
       },
       /** Places a cloud VFX preset: its design is fetched through the preset store (throws with its codes, see
        * presetErrorText) and the placed effect carries it as the user's own scene data. */
-      addPreset: async (assetId: string, x = 0, z = 0, anchor?: SceneItem["anchor"]) => {
+      addPreset: async (assetId: string, x = 0, z = 0, anchor?: SceneItem["anchor"], y = 0) => {
         const { preset, graph, previewOnly } = await loadPresetPreview(assetId);
         const result = execute({
           type: "item.add",
           assetId: preset.assetId,
           x,
+          y,
           z,
           anchor,
           vfx: graph,
@@ -248,6 +249,7 @@ export function useStudio(options?: UseStudioOptions) {
       },
       updateAudio: (id: string, patch: AudioPatch) =>
         execute({ type: "audio.update", id, patch }),
+      muteAudio: (clips: SceneAudioClip[], muted: boolean) => execute({ type: "audio.mute", ids: clips.map((clip) => clip.id), muted }),
       removeAudio: (id: string) => execute({ type: "audio.remove", id }),
       mergeAudioCues: (cues: Partial<SceneAudioCue>[]) =>
         execute({ type: "audioCue.merge", cues }),

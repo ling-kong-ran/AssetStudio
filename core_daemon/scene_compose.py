@@ -411,7 +411,7 @@ def _audio(store, row):
     return {
         **_base(row, clip["name"]), "audioId": aid, "url": clip["url"], "durationSec": clip["durationSec"],
         "category": category,
-        "volume": _number(row.get("volume", .85), "volume", 0, 1.5), "muted": row.get("muted", False),
+        "volume": _number(row.get("volume", 1), "volume", 0, 1.5), "muted": row.get("muted", False),
         "waveform": clip.get("waveform", [])[:96], "prompt": clip.get("prompt", "")[:240],
     }
 

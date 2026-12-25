@@ -1,7 +1,9 @@
 """Pictures of whole scenes: the set around them, the camera of the shot, and the interfaces over them."""
 import base64
 import io
+import json
 
+import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +14,8 @@ from vfx_designs import synthetic
 
 from core_daemon import ui_vector
 from core_daemon.api import create_app
-from core_daemon.scene_design import camera, look, schema
+from core_daemon.scene_design import camera, look, schema, sets, sky
+from core_daemon.scene_design.color import encoded
 from core_daemon.store import Problem, Store
 from core_daemon.ui_design import look as interface
 from core_daemon.vfx.compile import compile_design
@@ -75,6 +78,17 @@ def test_interfaces_lie_over_the_picture_as_in_a_game(store, crate, page_browser
     assert err.value.status == 404
 
 
+def test_what_an_interface_is_drawn_without_is_said(store):
+    gone = "0123456789abcdef.png"
+    doc = ALL["recipes"]()
+    rows = [{"id": "menu", "projectId": ui_vector.save_document(store, doc)["projectId"], "artboardId": doc["artboards"][0]["id"], "from": 1, "to": 2, "order": 0}]
+    assert look.lacking(store, rows) == look.lacking(store, []) == []
+    doc = json.loads(json.dumps(doc).replace('"id": "photo"', f'"id": "photo", "asset": "{gone}"'))
+    rows[0]["projectId"] = ui_vector.save_document(store, doc)["projectId"]
+    said, = look.lacking(store, rows)
+    assert gone in said
+
+
 def test_a_picture_of_the_view_gets_its_interfaces_as_a_still_has_them(store, crate, page_browser):
     doc = ALL["settings"]()
     # What lies behind a screen in the interface workshop is no part of it. What shows through it is the scene, blurred.
@@ -102,3 +116,62 @@ def test_rows_without_a_file_are_left_out_with_what_they_hold(store, crate, page
     alone, both, orphan = (drawn(store, made, (20,), files, width=240)[1][0] for files in (
         {"free": packed["free"]}, {"crate": CRATE, **packed}, packed))
     assert np.abs(orphan - alone).max() < 3 and np.abs(both - alone).max() > 40
+
+
+@pytest.mark.parametrize("rough, height, side", [(.85, 3, 0), (.85, 3, 180), (.4, 30, 90)])
+def test_the_ground_goes_on_behind_its_rim(store, page_browser, rough, height, side):
+    """Where the ground of a set ends, the picture of the sky goes on with it: no step, whatever it mirrors."""
+    made = scene([], [shot(pose={"position": [0, 1.7, 0], "target": [0, 1, 10]})])
+    made["set"].update(sky={"type": "air", "sun": {"height": height, "side": side}, "haze": .3, "strength": 1}, lights=[], finish={"exposure": 13 if height > 10 else 9.5},
+                       ground={"material": {"color": "#8a8078", "rough": rough, "metal": 0}, "size": 60})
+    track, (seen,) = drawn(store, made, files={}, width=320)
+    far = np.array([[-.3, 0, d] for d in (10, 14, 18, 34, 45, 60)])  # the rim is at 30 metres
+    rows = ((1 - projected(track, 0, far)[:, 1]) / 2 * len(seen)).round().astype(int)
+    levels = seen[rows, 100:220].mean(1)
+    steps = np.abs(np.diff(levels, axis=0)).max(1)
+    assert steps[2] < 1.5 * max(steps[1], steps[3]) + 3, levels.round()
+
+
+def test_a_side_gets_the_light_of_all_that_it_faces(store, crate, page_browser):
+    """Matt sides under a dusk that is bright on one side look as they do under an even sky that sends each of them as much."""
+    cube = box([1, 1, 1], grey=.8)
+    made = scene([actor("crate", crate, y=3)], [shot(pose={"position": [2.4, 5.5, 3], "target": [0, 3.5, 0]})])
+    white, black = ({"material": {"color": color, "rough": 1, "metal": 0}, "size": 1} for color in ("#ffffff", "#000000"))
+    up, around = np.meshgrid(sky.UP, sky.ROUND, indexing="ij")
+    ways = np.stack([np.cos(up) * np.cos(around), np.sin(up), np.cos(up) * np.sin(around)])
+    pixel = np.cos(up) * (np.pi / sky.HEIGHT) * (2 * np.pi / sky.WIDTH)
+
+    def sides(**look_):
+        made["set"].update(lights=[], **look_)
+        track, (seen,) = drawn(store, made, files={"crate": cube}, width=240)
+        middles = projected(track, 0, np.array([[.5, 3.5, 0], [0, 4, 0], [0, 3.5, .5]]))
+        places = ((middles * [1, -1] + 1) / 2 * seen.shape[1::-1]).round().astype(int)
+        return np.array([seen[y - 3:y + 4, x - 3:x + 4].mean((0, 1)) for x, y in places])
+
+    for side in (30, 210):
+        dusk = {"type": "air", "sun": {"height": -4, "side": side}, "haze": .3, "strength": 1}
+        built = sets.build(store, {**made["set"], "sky": dusk, "lights": [], "ground": black})
+        light = cv2.imdecode(np.frombuffer(built.file("sky.hdr").read_bytes(), "u1"), cv2.IMREAD_UNCHANGED)[..., ::-1] * built.about["scale"]
+        even = np.einsum("aij,ijc->ac", np.maximum(ways, 0) * pixel, light) / np.pi
+        finish = {"exposure": round(float(np.log2(even.mean() * .8 / .3)), 2)}
+        seen, same = sides(sky=dusk, ground=black, finish=finish), []
+        for axis, one in enumerate(even):
+            color = "#" + bytes((encoded(one / one.max()) * 255).round().astype(int).tolist()).hex()
+            same.append(sides(sky={"type": "colors", **dict.fromkeys(("top", "horizon", "ground"), color), "strength": float(one.max())}, ground=white, finish=finish)[axis])
+        assert seen == pytest.approx(np.array(same), abs=8), side
+
+
+def test_gas_is_dark_where_the_set_keeps_the_sun_away(store, page_browser):
+    """A roof ends above the middle of a cloud."""
+    white = [[0, "#ffffff"], [1, "#ffffff"]]
+    cloud = dict(id="cloud", name="cloud", kind="volume", phase="on", marker=None, start=0, length=30, position=[0, 1.2, 0], size=[3, 2, 2],
+                 field=dict(type="ellipsoid", hollow=0), detail=0, detailScale=1, drift=[0, 0, 0], scattering=dict(color=white, density=3))
+    design = dict(version=2, design=dict(radius=2, color="#ffffff", seed=1, phases=[dict(id="on", frames=30, loop=True, repeats=1, fade=0, travel=[0, 0, 0])], markers={}), layers=[cloud])
+    grey = {"color": "#808080", "rough": 1, "metal": 0}
+    made = scene([], [shot(pose={"position": [0, 1.2, 9], "target": [0, 1.2, 0]})], items=[effect("cloud", "shield")])
+    made["set"].update(sky={"type": "colors", "top": "#ffffff", "horizon": "#ffffff", "ground": "#ffffff", "strength": 100}, ground={"material": grey, "size": 40},
+                       lights=[{"id": "noon", "type": "sun", "color": "#ffffff", "strength": 5000, "at": [0, 10, 0], "to": [0, 0, 0], "size": .1, "shadow": True}],
+                       solids=[{"solid": {"shape": "box", "size": [8, .2, 8], "edge": 0, "uneven": 0, "material": grey, "seed": 1}, "places": [{"at": [-4, 4, 0]}]}])
+    _, (seen,) = drawn(store, made, files={"cloud": compile_design(design).pack()}, width=320)
+    row = seen[90].mean(-1)
+    assert row[180:210].mean() > row[110:140].mean() + 60, row[100:220:10]

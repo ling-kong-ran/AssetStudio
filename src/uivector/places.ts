@@ -209,21 +209,21 @@ export function wordingsOf(document: UiDocument): Wording[] {
     const put = (fields: Fields): UiOperation[] => [{ on: "node", op: "set", ...homeOf(home), id: node.id, fields }];
     const own = field(node);
     const out: Wording[] = own ? [{ id: node.id, home, field: own, text: node[own]!, key: node.key, put }] : [];
-    const tables = node.type === "use" ? [node.set ?? {}] : (node.items ?? []);
-    tables.forEach((table, i) => {
+    /** What an instance says different, and what it makes an instance inside of it say. */
+    const differing = ({ type, component, set, items }: Pick<UiNode, "type" | "component" | "set" | "items">, front: string, save: Wording["put"]) => (type === "repeat" ? items! : [set ?? {}]).forEach((table, i) => {
+      const { root } = componentOf(document, component!), at = type === "repeat" ? `${front}/${i}` : front;
       for (const [name, changes] of Object.entries(table)) {
-        const here = field(changes);
-        if (!here) continue;
-        const origin = findNode(componentOf(document, node.component!).root, name)!;
-        out.push({
-          id: `${node.id}/${node.type === "repeat" ? `${i}/` : ""}${name}`, home, field: here, text: changes[here] as string, key: changes.key === null ? undefined : ((changes.key as string | undefined) ?? origin.key),
-          put: (fields) => {
-            const next = { ...table, [name]: { ...changes, ...fields } };
-            return put(node.type === "use" ? { set: next } : { items: node.items!.map((item, j) => (j === i ? next : item)) });
-          },
-        });
+        const origin = findNode(root, name)!, now = { ...origin, ...changes } as UiNode;
+        const here = ["text", "placeholder", "key"].some((one) => changes[one] !== undefined) ? field(now) : null;
+        const putHere = (fields: Fields) => {
+          const next = { ...table, [name]: { ...changes, ...fields } };
+          return save(type === "repeat" ? { items: items!.map((item, j) => (j === i ? next : item)) } : { set: next });
+        };
+        if (here) out.push({ id: `${at}/${name}`, home, field: here, text: now[here]!, key: now.key ?? undefined, put: putHere });
+        if (changes.set || changes.items) differing({ type: origin.type, component: now.component, set: changes.set as UiPatches | undefined, items: changes.items as UiPatches[] | undefined }, name === root.id ? at : `${at}/${name}`, putHere);
       }
     });
+    if (node.component) differing(node, node.id, put);
     return out;
   }));
 }

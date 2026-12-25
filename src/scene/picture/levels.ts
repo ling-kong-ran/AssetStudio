@@ -78,7 +78,8 @@ function parted(things: number[], most: number, along: (thing: number, axis: num
 
 /** Puts a part of a model where the whole of it stands. */
 function putBeside(part: THREE.Mesh, all: THREE.Mesh) {
-  Object.assign(part, { name: all.name, userData: all.userData });
+  const { name, userData, castShadow, receiveShadow } = all;
+  Object.assign(part, { name, userData, castShadow, receiveShadow });
   part.position.copy(all.position);
   part.quaternion.copy(all.quaternion);
   part.scale.copy(all.scale);
@@ -129,7 +130,8 @@ export function partCopies(all: THREE.InstancedMesh) {
         const nearest = Math.sqrt(places.reduce((least, place) => Math.min(least, place.distanceToSquared(eye)), Infinity));
         away = Math.max(lens.near, (nearest - wide * largest) * scale);
       }
-      const most = pixels ? (COVER * away) / ((pixels / 2) * camera.projectionMatrix.elements[5] * largest * scale) : 0;
+      // The cameras of a cube picture have it upside down.
+      const tall = Math.abs(camera.projectionMatrix.elements[5]), most = pixels ? (COVER * away) / ((pixels / 2) * tall * largest * scale) : 0;
       const { start, count } = levels.filter(({ cell }) => cell <= most).at(-1)!;
       geometry.setDrawRange(start, count);
     };

@@ -1,0 +1,58 @@
+{
+  "sky": {"type": "colors", "top": "#2a2f38", "horizon": "#1d2026", "ground": "#0f0f10", "strength": 40},
+  "lights": [
+    {"id": "key", "type": "area", "kelvin": 4300, "strength": 4200, "at": [-2.6, 3.8, 2.4], "to": [0, 1.2, 0], "size": 1.4, "shadow": true},
+    {"id": "left", "type": "area", "color": "#4f8dff", "strength": 2600, "at": [-3.4, 1.7, -3.2], "to": [0, 1.2, 0], "size": 1.2, "shadow": true},
+    {"id": "right", "type": "area", "color": "#ff7a3c", "strength": 2600, "at": [3.4, 1.7, -3.2], "to": [0, 1.2, 0], "size": 1.2, "shadow": true},
+    {"id": "wall", "type": "area", "color": "#7f95b8", "strength": 26000, "at": [0, 0.4, -7.5], "to": [0, 12, -9], "size": 3, "shadow": false},
+    {"id": "wall-2", "type": "area", "color": "#7f95b8", "strength": 13000, "at": [0, 0.4, 7.5], "to": [0, 12, 9], "size": 3, "shadow": false}
+  ],
+  "ground": {
+    "size": 30,
+    "material": {"color": "#26272a", "rough": 0.34, "metal": 0, "grain": {"scale": 0.7, "contrast": 0.3, "bump": 0.016, "fine": 0.8, "lumps": 0, "seed": 3}}
+  },
+  "back": {
+    "radius": 11,
+    "height": 14,
+    "bend": 0,
+    "material": {
+      "color": "#303236",
+      "rough": 0.8,
+      "metal": 0,
+      "grain": {
+        "scale": 0.3,
+        "contrast": 0.3,
+        "bump": 0.1,
+        "fine": 0.9,
+        "lumps": 0,
+        "seed": 8,
+        "pieces": {"size": [1.6, 1.6], "gap": 0.012, "shift": 0, "uneven": 0.15}
+      }
+    }
+  },
+  "finish": {"exposure": 7, "bloom": 0.35, "vignette": 0.35},
+  "solids": [
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.09, 3.4, 0.09],
+        "edge": 0.03,
+        "uneven": 0,
+        "material": {"color": "#ffffff", "rough": 0.4, "metal": 0, "glow": {"color": "#6fa4ff", "strength": 300}},
+        "seed": 1
+      },
+      "places": [{"at": [-3.6, 0, -3.4]}, {"at": [-4.4, 0, -2.6]}, {"at": [-5.2, 0, -1.8]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.09, 3.4, 0.09],
+        "edge": 0.03,
+        "uneven": 0,
+        "material": {"color": "#ffffff", "rough": 0.4, "metal": 0, "glow": {"color": "#ff8f55", "strength": 300}},
+        "seed": 1
+      },
+      "places": [{"at": [3.6, 0, -3.4]}, {"at": [4.4, 0, -2.6]}, {"at": [5.2, 0, -1.8]}]
+    }
+  ]
+}

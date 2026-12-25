@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace AssetStudio.Ui
 {
     /// <summary>
-    /// A screen in the game: fits it to the window, gives it the focus, leads keyboard and pad where the design says, shows the
+    /// A screen in the game: fits it to the window, gives it the focus, leads keyboard and pad as in the design, shows the
     /// texts in a language, and hands its elements to the game's code.
     ///
     ///     var screen = GetComponent&lt;StudioScreen&gt;();
@@ -37,7 +37,7 @@ namespace AssetStudio.Ui
         [SerializeField] bool scaled = true;
         [Tooltip("The control that has the focus when the screen opens.")]
         [SerializeField] string focus = "";
-        [Tooltip("Where keyboard and pad go instead of to the nearest control.")]
+        [Tooltip("Where keyboard and pad go instead of to the next or nearest control.")]
         [SerializeField] Link[] links = Array.Empty<Link>();
         [Tooltip("The texts in every language.")]
         [SerializeField] TextAsset texts;
@@ -176,15 +176,64 @@ namespace AssetStudio.Ui
 
         void Lead(NavigationMoveEvent move)
         {
-            if (move.target is not VisualElement from || (from is StudioSlider slider && slider.Along(move.direction) != 0)) return;
+            // What has the focus is a part inside of the control.
+            if (move.target is not VisualElement from || from.GetFirstOfType<StudioSlider>() is { } slider && slider.Along(move.direction) != 0) return;
             for (var at = from; at != null; at = at.parent)
                 if (_links.TryGetValue((at, move.direction), out var to) && to.canGrabFocus)
                 {
-                    to.Focus();
-                    move.StopPropagation();
-                    from.focusController.IgnoreEvent(move);
+                    Go(to);
                     return;
                 }
+            // With nothing ahead Unity decides: it begins again on the other side, or goes to another document.
+            if (Nearest(from, move.direction) is { } found) Go(found);
+
+            void Go(VisualElement to)
+            {
+                to.Focus();
+                move.StopPropagation();
+                from.focusController.IgnoreEvent(move);
+            }
+        }
+
+        /// <summary>
+        /// The control ahead that is near, and rather straight ahead than aside: the rule by which the workshop shows the ways of the
+        /// focus. Unity by itself would only go to what is straight ahead.
+        /// </summary>
+        VisualElement Nearest(VisualElement from, NavigationMoveEvent.Direction way)
+        {
+            var (axis, sign) = way switch
+            {
+                NavigationMoveEvent.Direction.Left => (0, -1),
+                NavigationMoveEvent.Direction.Right => (0, 1),
+                NavigationMoveEvent.Direction.Up => (1, -1),
+                NavigationMoveEvent.Direction.Down => (1, 1),
+                _ => (0, 0),
+            };
+            var controls = Controls(Root).ToList();
+            var here = controls.Find(one => one == from || one.Contains(from));
+            if (sign == 0 || here == null) return null;
+            VisualElement best = null;
+            var least = float.PositiveInfinity;
+            foreach (var one in controls)
+            {
+                var off = one.worldBound.center - here.worldBound.center;
+                var ahead = off[axis] * sign;
+                var far = ahead + 2 * Mathf.Abs(off[1 - axis]);
+                if (one != here && ahead > 0.5f && far < least) (best, least) = (one, far);
+            }
+            return best;
+        }
+
+        /// <summary>What can have the focus, without the parts of a control that have it for the whole.</summary>
+        static IEnumerable<VisualElement> Controls(VisualElement above)
+        {
+            foreach (var child in above.Children())
+            {
+                var one = child.canGrabFocus && child.tabIndex >= 0;
+                if (one) yield return child;
+                if (one && child.delegatesFocus) continue;
+                foreach (var inside in Controls(child)) yield return inside;
+            }
         }
 
         static void Reveal(FocusInEvent focused)

@@ -45,7 +45,7 @@ A scene always has at least one shot; together they cover it from frame 0 to its
   scene(action="check_shots", scene_id="<sid>")
   ```
   `set_shots` replaces all shots of the open scene. `check_shots` returns where the camera stands, the `boxes` everything takes up at `frame` in metres, and `findings`: subjects cut off, hidden or without a known size, nothing in the picture, the eye in the ground or inside something, cuts to nearly the same picture, moves that are too fast, shots that are very short. A finding names the shot and the frame; look at that frame before you decide.
-- The size of the picture is the scene's `frame` (`width`, `height`); `set` holds sky, haze, light, ground and look (`scene(action="format", params={"parts": ["set"]})`).
+- The size of the picture is the scene's `frame` (`width`, `height`); `set` holds sky, haze, light, ground, simple bodies and look. `scene(action="format", params={"parts": ["set"]})` returns its fields and, under `sets`, a line about every set that ships with the app; `params={"set": "<slug>"}` returns the values of one. They are a start: take one whose light and place come close, then change what the scene needs, or write a set of your own.
 
 ## 4. Looking at the scene (`capture_viewport`)
 - Seek and capture a local PNG screenshot:
