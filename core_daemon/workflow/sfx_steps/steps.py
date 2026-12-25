@@ -7,6 +7,7 @@ turns it into state and names the next step, and `route` only reads that name.
 
 from __future__ import annotations
 
+import hashlib
 import operator
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
@@ -266,13 +267,15 @@ def apply_confirm(state: SoundState, decision: ResumeDecision) -> dict[str, Any]
 # --------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: SoundState) -> dict[str, Any]:
     ctx = gates.context()
+    # Cut off half way it is done again, and what it had saved by then is taken over.
+    group = hashlib.sha256(f"{ctx.run_id}:{gates.task_id()}".encode()).hexdigest()[:16]
 
     def save() -> dict[str, Any]:
         records = make.save(
             ctx.store, state["design"], state.get("sources") or {}, name=state["sound"]["name"], category=state["sound"]["category"],
             prompt=state.get("request") or state["prompt"], seed=state["seed"], takes=state["kept"],
-            made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)})
-        return {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": records[0]["group"]}
+            made_by={key: state["plan"][key] for key in ("planner", "model") if state["plan"].get(key)}, group=group)
+        return {"assetId": records[0]["id"], "audioIds": [record["id"] for record in records], "group": group}
 
     return {"delivered": ctx.kept(f"save:{gates.task_id()}", save)}
 

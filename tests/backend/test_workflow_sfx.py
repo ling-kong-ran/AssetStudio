@@ -146,6 +146,27 @@ def test_a_new_sound_is_designed_looked_at_once_and_its_takes_kept(runtime, stor
     assert run["output"]["digest"]["passed"] and run["output"]["digest"]["assetId"] == rows[0]["id"]
 
 
+def test_a_delivery_that_breaks_half_way_is_finished_and_not_done_twice(runtime, store, model, monkeypatch):
+    model.answers = [PLATE, planning.KEEP]
+    add, calls = library.add_designed, []
+
+    def breaks_once(*given, **named):
+        calls.append(named["name"])
+        if len(calls) == 2:
+            raise OSError("the disk is full")
+        return add(*given, **named)
+
+    monkeypatch.setattr(library, "add_designed", breaks_once)
+    run, _ = drive(runtime, "sfx.make", {"prompt": "a tray is put down", "takes": 3, "seed": 4})
+    assert run["status"] == "failed" and library.count(store) == 1
+    runtime.recover(run["run_id"])
+    until = time.monotonic() + 60
+    while (run := runtime.records.run(run["run_id"]))["status"] != "completed" and time.monotonic() < until:
+        time.sleep(0.03)
+    rows = delivered(store, run)
+    assert len(rows) == library.count(store) == 3 and len({row["group"] for row in rows}) == 1
+
+
 def test_a_person_keeps_some_asks_for_a_change_or_for_another_chance(runtime, store, model):
     model.answers = [PLATE, planning.KEEP, PIPE]
     answers = iter([{"action": "replan"}, {"action": "revise", "note": "blown, not struck"},

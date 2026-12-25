@@ -74,9 +74,9 @@ def to_files(store: Any, design: Any, sources: dict[str, material.Source], folde
 
 
 def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source], *, name: str, category: str, prompt: str = "", seed: int = 0,
-         takes: list[int] | None = None, made_by: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+         takes: list[int] | None = None, made_by: dict[str, Any] | None = None, group: str | None = None) -> list[dict[str, Any]]:
     """The takes as entries of the library that belong together. Each carries the design, so that a later change goes on
-    from there."""
+    from there. What is saved again under the same `group` is the same entries."""
     clips = checked(design, sources, store)
     numbers = takes or [0]
     if len(set(numbers)) < len(numbers):
@@ -85,7 +85,7 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, material.Source]
     for number in numbers:
         procs.check_stop()
         rendered.append(take(design, clips, seed=seed, number=number))
-    lasting, group = material.lasting(store, material.used(design, sources)), uuid.uuid4().hex[:16]
+    lasting, group = material.lasting(store, material.used(design, sources)), group or uuid.uuid4().hex[:16]
     out = []
     for i, (number, (sound, found)) in enumerate(zip(numbers, rendered), 1):
         entry = name if len(numbers) == 1 else f"{name} #{i}"
