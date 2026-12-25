@@ -152,6 +152,11 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     // Nothing made earlier: a workshop takes up its newest work when the library arrives, and a request then edits that.
     await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
     await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { unreadable: [], items: [] } }));
+    // The interface workshop opens no document of its own: without one here, there is none to name.
+    if (domain === "ui") {
+      const made = await page.request.post("/__studio/api/ui/projects", { headers: { "X-Studio-Client": "workspace" }, data: { name: "选工作流", gameTag: "", width: 1920, height: 1080 } });
+      expect(made.ok(), await made.text()).toBe(true);
+    }
     await open(page, fake, tab);
     // The sample motion plays on its own. Drawn in software it leaves little time for input (13 s for one key press), and
     // nothing here is about it.
