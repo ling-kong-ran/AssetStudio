@@ -12,15 +12,20 @@ import math
 import re
 from typing import Any
 
+from ..const import const
 from ..formats import (EASES, SpecError, check, check_fields, choice, curve, fail, fields_in_words, flag, gradient, group,
                        integer, keys_of, noting, number, options_in_words, points, real, ref, rows, span, text, track, variant,
                        vector, words)
 
 FPS = 30
 VERSION = 2
-MAX_FRAMES = 3600  # of a phase: two minutes that are played once or repeated
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 LAYER_ID = "id of a layer of the same phase"
+
+
+def longest():
+    """Frames of a phase, which is played once or repeated."""
+    return round(FPS * const("size.effect"))
 
 
 # ------------------------------------------------------------------------------------------------ what a surface shows
@@ -313,8 +318,8 @@ KINDS = {
 COMMON = dict(
     phase=ref("phase", "id of a phase", "the phase this layer belongs to"),
     marker=ref("marker", "marker name | null", nullable=True, help="marker that `start` counts from, null counts from the first frame of the phase"),
-    start=integer(-MAX_FRAMES, MAX_FRAMES, "first frame, relative to the marker", "frames"),
-    length=integer(1, MAX_FRAMES, "frames the layer lives; curves run from 0 to 1 over it", "frames"),
+    start=integer(lambda: -longest(), longest, "first frame, relative to the marker", "frames"),
+    length=integer(1, longest, "frames the layer lives; curves run from 0 to 1 over it", "frames"),
     position=track(-200, 200, 3, "place of the layer, fixed or moving", "m"),
     rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg", optional=True),
     scale=track(0, 100, 1, "uniform scale", optional=True),
@@ -331,7 +336,7 @@ COMMON = dict(
 LISTS = ("phases", "markers", "points")  # what a design names for its layers and for the game
 SWITCHES = {"visible": True, "locked": False}
 PHASE = dict(
-    frames=integer(3, MAX_FRAMES, "length", "frames"),
+    frames=integer(3, longest, "length", "frames"),
     loop=flag("true repeats seamlessly until the game moves on, false plays once"),
     repeats=integer(1, 20, "how often the preview plays it, 1 unless it loops"),
     fade=integer(0, 60, "loop only: how long its steady layers take to appear and to go, 0 when it does not loop", "frames"),
@@ -340,8 +345,8 @@ PHASE = dict(
 # A place outside the effect: a bone, a target, the tip of something. The game moves it; the preview uses what is written here.
 POINT = dict(
     phase=ref("phase", "id of a phase", "phase in which it moves in the preview, again with every turn of a loop"),
-    start=integer(0, MAX_FRAMES, "first frame of that movement in the phase, before it the point waits where the movement begins", "frames"),
-    length=integer(1, MAX_FRAMES, "how long it moves, afterwards it stays where the movement ends", "frames"),
+    start=integer(0, longest, "first frame of that movement in the phase, before it the point waits where the movement begins", "frames"),
+    length=integer(1, longest, "how long it moves, afterwards it stays where the movement ends", "frames"),
     position=track(-200, 200, 3, "where it is, measured from the place of the effect; `travel` does not carry it along", "m"),
     turn=group(dict(
         rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg"),

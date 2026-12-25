@@ -26,13 +26,11 @@ from ..workflow import procs
 
 VERSION = 2  # part of every name: raise it when the same numbers would give another picture
 CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
-LONGEST = 256  # simulated cells along one side at most
+LONGEST = 256  # simulated cells along one side: every graphics card takes that much in a 3D texture, and some take no more
 PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a loop, which repeats the first
 RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
-PATIENCE = 600  # seconds for one simulation
-ANSWER = 60  # seconds to start a browser and look for a graphics card
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
 
 _known: dict[str, dict] = {}
@@ -194,7 +192,7 @@ def obstacle(again: bool = False) -> Problem | None:
             _card.clear()
         if not _card:
             try:
-                _card.append(_computed(lambda page: page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED), ANSWER))
+                _card.append(_computed(lambda page: page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED), "wait.page"))
             except Problem as exc:  # a browser that did not start may do so the next time
                 return exc
         return _refused(_card[0]) if _card[0] else None
@@ -207,17 +205,17 @@ def check(names, again: bool = False) -> None:
 
 
 def _refused(reason: str) -> Problem:
-    return Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=reason[:200]), code="VFX_GAS_NO_CARD")
+    return Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=reason), code="VFX_GAS_NO_CARD")
 
 
-def _computed(work, seconds: float):
+def _computed(work, limit: str):
     """`stage.computing`, whose failures say what did not work."""
     from . import stage
 
     try:
-        return stage.computing(work, seconds)
+        return stage.computing(work, limit)
     except Exception as exc:
-        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, installed_browser.BrowserMissing) else str(exc).splitlines()[0][:200]
+        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, installed_browser.BrowserMissing) else str(exc).splitlines()[0]
         raise headless.problem(exc, 502, tr("气体模拟没有完成：{reason}", reason=reason), "VFX_GAS") from exc
 
 
@@ -248,7 +246,7 @@ def simulate(run: dict) -> list[np.ndarray]:
         page.route(ORIGIN + "/picture/*", picture)
         return page.evaluate("job => StudioReview.simulate(job)", {**run, "emulated": EMULATED})
 
-    said = _computed(work, PATIENCE)
+    said = _computed(work, "wait.program")
     if said["noCard"]:
         raise _refused(said["noCard"])
     return [got[i] for i in range(physics["frames"] + physics["overlap"])]

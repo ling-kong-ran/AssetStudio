@@ -31,6 +31,7 @@ from typing import Any, Callable, Iterator
 from langgraph.types import Command
 
 from .. import agent_cli, projects
+from ..const import const
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
 from . import files, gates, procs, registry
@@ -131,14 +132,17 @@ def _elapsed(intervals: list[tuple[float, float]]) -> float:
 
 
 def workers_for(memory_gb: float | None) -> int:
-    """How many steps run at once. Each may be an agent CLI with a Blender of its own: about 2.5 GB together."""
-    return 4 if memory_gb is None else min(6, max(2, int(memory_gb / 2.5)))
+    """How many steps run at once: as many as the settings allow, fewer where the memory is small. Each may be an agent CLI with a
+    Blender of its own: about 2.5 GB together."""
+    return min(const("together.agents"), 4 if memory_gb is None else max(2, int(memory_gb / 2.5)))
 
 
 class _TakeTurns:
-    """Work queue that hands out one task per run tree in turn instead of first come, first served."""
+    """Work queue that hands out one task per run tree in turn instead of first come, first served, and never more than `most()` at
+    a time: that number may change while the work goes on."""
 
-    def __init__(self) -> None:
+    def __init__(self, most: Callable[[], int]) -> None:
+        self._most, self._at_work = most, 0
         self._ready: OrderedDict[str, deque[Callable[[], None]]] = OrderedDict()
         self._cond = threading.Condition()
         self._closed = False
@@ -146,15 +150,16 @@ class _TakeTurns:
     def put(self, tree: str, task: Callable[[], None]) -> None:
         with self._cond:
             self._ready.setdefault(tree, deque()).append(task)
-            self._cond.notify()
+            self._cond.notify_all()
 
     def get(self) -> Callable[[], None] | None:
-        """The next task, or None once the queue is closed."""
+        """The next task, or None once the queue is closed. Whoever took one says `done()` afterwards."""
         with self._cond:
-            while not self._ready and not self._closed:
+            while not self._closed and (not self._ready or self._at_work >= self._most()):
                 self._cond.wait()
             if self._closed:
                 return None
+            self._at_work += 1
             tree, tasks = next(iter(self._ready.items()))
             task = tasks.popleft()
             if tasks:
@@ -162,6 +167,11 @@ class _TakeTurns:
             else:
                 del self._ready[tree]
             return task
+
+    def done(self) -> None:
+        with self._cond:
+            self._at_work -= 1
+            self._cond.notify_all()
 
     def empty(self) -> bool:
         with self._cond:
@@ -257,8 +267,8 @@ class RunCtx:
         return self.policy()["mode"] == "auto"
 
     def parallel_capacity(self) -> int:
-        """Stable worker pool size, independent of momentary queue occupancy."""
-        return self.runtime._workers
+        """How many steps may run at once, independent of momentary queue occupancy."""
+        return self.runtime.workers()
 
     def spend(self, kind: str, amount: float) -> None:
         self.records.add_spend(self.root_run_id, self.run_id, self.node_id, kind, float(amount))
@@ -362,10 +372,10 @@ class WorkflowRuntime:
         self._flows: dict[str, tuple[tuple[Any, ...], tuple[list[Any], dict[str, int], set[str]]]] = {}
         self._graphs: dict[tuple[str, str | None, str], tuple[WorkflowDefinition, Any]] = {}
         self._listeners: set[tuple[str, asyncio.AbstractEventLoop, asyncio.Queue]] = set()
-        self._queue = _TakeTurns()
+        self._given = workers
+        self._queue = _TakeTurns(self.workers)
         self._closing = False
-        self._workers = max(1, workers or workers_for(total_memory_gb()))
-        # Started on the first task: an app that is built but never runs a workflow holds no threads.
+        # Started with the tasks: an app that is built but never runs a workflow holds no threads.
         self._threads: list[threading.Thread] = []
 
     @classmethod
@@ -456,7 +466,7 @@ class WorkflowRuntime:
             logger.exception("notification bus %s failed", method)
             run = args[0] if args and isinstance(args[0], dict) else None
             if run and run.get("run_id"):
-                self._emit(str(run["run_id"]), "log", {"text": f"notification bus {method} failed: {str(exc)[:240]}"})
+                self._emit(str(run["run_id"]), "log", {"text": f"notification bus {method} failed: {str(exc)}"})
 
     # ------------------------------------------------------------ run state
 
@@ -531,15 +541,15 @@ class WorkflowRuntime:
 
     # ------------------------------------------------------------- executor
 
+    def workers(self) -> int:
+        """How many steps may run at once. Asked for every task, so what a person changes in the settings counts from the next one on."""
+        return self._given or workers_for(total_memory_gb())
+
     def _submit(self, task: Callable[[], None], tree: str) -> None:
         with self._lock:
-            if not self._threads and not self._closing:
-                self._threads = [
-                    threading.Thread(target=self._worker, name=f"workflow-{i}", daemon=True)
-                    for i in range(self._workers)
-                ]
-                for thread in self._threads:
-                    thread.start()
+            while len(self._threads) < self.workers() and not self._closing:
+                self._threads.append(threading.Thread(target=self._worker, name=f"workflow-{len(self._threads)}", daemon=True))
+                self._threads[-1].start()
         self._queue.put(tree, task)
 
     def _worker(self) -> None:
@@ -551,6 +561,8 @@ class WorkflowRuntime:
                 task()
             except BaseException:  # the worker goes on with the next task whatever this one raised
                 logger.exception("workflow worker task failed")
+            finally:
+                self._queue.done()
 
     def _dispatch(self, run_id: str, payload: Any) -> None:
         with self._lock:
@@ -1623,7 +1635,7 @@ class WorkflowRuntime:
                         "seconds": _elapsed(stage_spans.get(stage.id, []))}
                        for stage in defn.stages],
             "nodes": nodes, "children": children,
-            "workerCapacity": self._workers,
+            "workerCapacity": self.workers(),
             # Again on reading: a request recorded before its pictures were made portable still shows them.
             "interrupts": [files.portable_request(record["payload"], folder)
                            for record in self.records.pending_interrupts(root_id)],

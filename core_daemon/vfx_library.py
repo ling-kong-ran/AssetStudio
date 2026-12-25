@@ -30,7 +30,6 @@ from .vfx.images import DATA_URL
 
 FAMILY = "vfx"
 DESIGN = "design.json"
-MAX_PAYLOAD = 24 << 20  # of an effect out of the catalog, unpacked in memory; it comes from outside
 META_KEYS = ("category", "tags", "color", "phases", "markers", "points")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
@@ -62,7 +61,7 @@ def parse_payload(data: bytes) -> dict[str, Any]:
         if data[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(data)) as packed:
                 names = packed.namelist()
-                if sum(i.file_size for i in packed.infolist()) > MAX_PAYLOAD or DESIGN not in names:
+                if DESIGN not in names:
                     raise ValueError("特效包无效")
                 graph = json.loads(packed.read(DESIGN).decode("utf-8"))
                 for key, entry in (graph.get("textures") or {}).items():
@@ -71,8 +70,6 @@ def parse_payload(data: bytes) -> dict[str, Any]:
                         raise ValueError(f"特效包缺少贴图 {name}")
                     entry["url"] = DATA_URL + base64.b64encode(packed.read(name)).decode("ascii")
         else:
-            if len(data) > MAX_PAYLOAD:
-                raise ValueError("特效包无效")
             graph = json.loads(data.decode("utf-8"))
     except (zipfile.BadZipFile, KeyError, UnicodeError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         raise ValueError("特效包无效") from exc

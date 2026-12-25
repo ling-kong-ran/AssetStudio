@@ -10,7 +10,6 @@ from ...ai import Repair
 from ...solid_surfaces import validate_palette
 from ..types import ChildSpec
 
-MAX_MODULES = 8  # agents that build one part side by side; told to the model, each may hold any number of shapes
 
 REQUEST = """You are the lead 3D modeller. Inspect concept.png. Plan the actual complete asset in world space.
 Keep total complexity appropriate for the image. Use 4 to {capacity} balanced structural modules for a complex asset.
@@ -120,8 +119,7 @@ def reference_outline(image):
 
 
 def lead_request(capacity, prior=None, outline=None):
-    n = max(4, min(MAX_MODULES, int(capacity)))
-    prompt = REQUEST.replace("{capacity}", str(n))
+    prompt = REQUEST.replace("{capacity}", str(max(4, capacity)))
     if prior:
         prompt += (
             "\nIndependent perspective estimate from straight edges (weak evidence, axes may swap). "
@@ -234,8 +232,8 @@ def member(row, group_id, palette):
 
 def _sections(raw):
     groups = raw.get("modules")
-    if not isinstance(groups, dict) or not 1 <= len(groups) <= MAX_MODULES:
-        raise ValueError(f"modules must be an object with 1 to {MAX_MODULES} keys")
+    if not isinstance(groups, dict) or not groups:
+        raise ValueError("modules must be an object with one key for every module")
     palette = validate_palette(raw.get("palette"))
     sections = {}
     for gid, group in groups.items():
@@ -301,7 +299,7 @@ def repair_rows(raw, verify, error):
             if any(host not in index or host == pid for host in hosts):
                 raise ValueError("host must be a different member ID from the inventory")
         except ValueError as exc:
-            failed[pid] = {"module": gid, "member": row, "issue": str(exc)[:300]}
+            failed[pid] = {"module": gid, "member": row, "issue": str(exc)}
     if not failed or len(failed) > min(5, len(index) // 2):
         return None
 
@@ -453,7 +451,7 @@ def _cost(row):
 
 def _balanced(groups, spec):
     """Keep logical modules intact where possible. Never separate a connected joint chain."""
-    slots = min(MAX_MODULES, max(1, int(spec.get("capacity", MAX_MODULES))))
+    slots = spec["capacity"]  # agents that build side by side
     batches = [(key, spec["titles"][key], rows) for key, rows in groups.items()]
 
     def cost(batch):

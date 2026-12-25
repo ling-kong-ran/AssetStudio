@@ -78,9 +78,9 @@ def _answer(files: dict[str, tuple[bytes, str]]):
     return route
 
 
-def computing(work: Callable[[Any], Any], seconds: float):
+def computing(work: Callable[[Any], Any], limit: str):
     """What `work(page)` returns, with the page in a browser of its own that may compute on the graphics card. The memory of the
-    card is free again afterwards, also when `seconds` have passed (TimeoutError) or the run was stopped."""
+    card is free again afterwards, also when the time of `limit` is over (TimeoutError) or the run was stopped."""
     built, browser = script(), headless.Browser("vfx-gas", launching=COMPUTE, rest=0)
 
     def run():
@@ -89,7 +89,7 @@ def computing(work: Callable[[Any], Any], seconds: float):
         finally:
             browser.close()
 
-    return browser.call(run, seconds)
+    return browser.call(run, limit)
 
 
 PAGES = {"vfx": "StudioReview", "scene": "ScenePage"}  # what the scripts of headless.py call themselves
@@ -158,7 +158,7 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
             with suppress(Exception):
                 _viewport.call(close, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
-        reason = str(exc).splitlines()[0][:180]
+        reason = str(exc).splitlines()[0]
         raise headless.problem(exc, 503, tr("画面没有渲染出来：{reason}", reason=reason), "VFX_RENDER") from exc
     finally:
         _viewport.turn.release()

@@ -12,7 +12,6 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .const import const
 from .i18n import tr
 from .store import Problem
 
@@ -762,7 +761,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
     code = f"{secrets.randbelow(10**6):06d}"
     try:
         png = _vision_sheet(pil_image, code)
-        reply = vfx_model.request(config, _VISION_PROMPT, timeout=const("wait.answer"), study_png=png, store=store)
+        reply = vfx_model.request(config, _VISION_PROMPT, study_png=png, store=store)
     except Exception as exc:
         return [], {
             "used": False,

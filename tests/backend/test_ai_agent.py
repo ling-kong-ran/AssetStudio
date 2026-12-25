@@ -16,6 +16,7 @@ from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.ai.reading import Unusable
 from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
+from limits_fixture import changed
 from workflow_fixture import wait_for
 
 pytestmark = needs_programs
@@ -288,20 +289,28 @@ def test_a_retry_is_told_what_the_session_before_did_and_only_a_retry(store, rea
     assert "Preserved work_dir" not in first and "half.py" in again and "Preserved work_dir" in again
 
 
-def test_the_limit_is_the_one_in_the_settings_unless_the_caller_has_one(store, ready, place, monkeypatch):  # noqa: F811
+def test_the_limit_is_the_one_in_the_settings_unless_the_caller_has_one(store, ready, place, tmp_path, monkeypatch):  # noqa: F811
     given = []
     run = agent.run_program.run
     monkeypatch.setattr(agent.run_program, "run", lambda *a, **options: given.append(options["timeout"]) or run(*a, **options))
-    agent.programs.save_cli_settings(store, timeout_minutes=25)
-    work(store)
-    work(store, minutes=3)
     monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda **_: True)
-    studio_agent.run_studio_agent(store, message="Make a bell.", mcp_port=4178)
-    assert given == [1500, 180, 1500]
-    monkeypatch.setenv("ASSET_STUDIO_AGENT_TIMEOUT_S", "120")
-    work(store)
-    studio_agent.run_studio_agent(store, message="Make a bell.", mcp_port=4178)
-    assert given[3:] == [120, 120]
+    for minutes in (25, 2):
+        with changed(tmp_path, wait__agent=minutes):
+            work(store)
+            work(store, minutes=3)
+            studio_agent.run_studio_agent(store, message="Make a bell.", mcp_port=4178)
+    assert given == [1500, 180, 1500, 120, 180, 120]
+
+
+def test_a_program_whose_time_is_up_says_where_the_time_can_be_changed(store, ready, tmp_path, monkeypatch):  # noqa: F811
+    """Not when the time was one of the caller, which is not in the settings."""
+    monkeypatch.setattr(agent.run_program, "run", lambda *a, **options: (None, b"", b"", True))
+    with changed(tmp_path, wait__agent=1.5), pytest.raises(Problem) as over:
+        work(store)
+    assert over.value.code == "AGENT_TIMEOUT" and "超过 1.5 分钟" in str(over.value) and "设置 → 运行限制" in str(over.value) and "Agent 程序干一次活" in str(over.value)
+    with pytest.raises(Problem) as over:
+        work(store, minutes=3)
+    assert over.value.code == "AGENT_TIMEOUT" and "超过 3 分钟" in str(over.value) and "运行限制" not in str(over.value)
 
 
 def test_stopping_it(store, ready, place):  # noqa: F811

@@ -122,7 +122,7 @@ def measure(state, image):
         ids, _ = geo.trace(np.asarray(camera["target"]), rf.camera_values(camera), ref.size)
         return observe(geo, ids, ref, frame, assembly["owners"], (state.get("modulePlan") or {}).get("palette") or {})
     except (ImportError, ArithmeticError, ValueError, TypeError, KeyError, IndexError, OSError, Problem, cv2.error) as exc:
-        reason = str(exc)[:160]
+        reason = str(exc)
         logger.warning("Local review unavailable: %s", reason)
         from .. import gates
         try:

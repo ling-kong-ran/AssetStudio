@@ -35,7 +35,7 @@ function dragged(layer: SoundLayer, design: SoundDesign, by: number, edge: boole
 
 /** The desk of the sound workshop: every layer of the design as a lane. A clip is moved to begin earlier or later and pulled
  * at its end to last longer; its shape is how loud the layer is over its length. */
-export default function LayerDesk({ design, seconds, heard, active, muted, solo, selected, playback, playing, hint, collapsed, most, onCollapse, onSelect, onLayer, onMute, onSolo, onAdd, onLaneMenu }: {
+export default function LayerDesk({ design, seconds, heard, active, muted, solo, selected, playback, playing, hint, collapsed, onCollapse, onSelect, onLayer, onMute, onSolo, onAdd, onLaneMenu }: {
   design: SoundDesign | null;
   /** Length of the time line: that of the sound, or of what still rings after it. */
   seconds: number;
@@ -49,7 +49,6 @@ export default function LayerDesk({ design, seconds, heard, active, muted, solo,
   hint: string;
   collapsed: boolean;
   /** Layers a sound can have. */
-  most: number;
   onCollapse: (next: boolean) => void;
   onSelect: (name: string) => void;
   onLayer: (index: number, layer: SoundLayer) => void;
@@ -78,7 +77,7 @@ export default function LayerDesk({ design, seconds, heard, active, muted, solo,
         <Layers className="i sm sfx-desk-ic" aria-hidden="true" />
         <span className="plate-title">{t("图层")}</span>
         <span className="plate-sub num">{active.length < layers.length ? `${active.length}/${layers.length}` : layers.length}</span>
-        <button type="button" className="btn btn-quiet has-icon" disabled={!design || layers.length >= most} title={layers.length >= most ? t("一个声音最多 {n} 层", { n: most }) : undefined} onClick={onAdd}>
+        <button type="button" className="btn btn-quiet has-icon" disabled={!design} onClick={onAdd}>
           <Plus className="i sm" />{t("加一层")}
         </button>
         <span className="sfx-desk-hint trunc" role="status" title={hint}>{hint}</span>

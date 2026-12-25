@@ -25,7 +25,6 @@ SITES: dict[str, dict[str, str]] = json.loads(
 SOURCES = ("local", "mcp", *SITES)  # what a model that is brought into the library may name as its source
 # "Signed in" counts until a session finds otherwise. Anything else is asked again after this time: the user may have signed in.
 ASK_AGAIN_S = 600.0
-JUDGE_S = 60.0
 # Signed in but nothing comes out: rest the site after this many failures in a row.
 FAILURES_TO_REST = 2
 REST_S = 6 * 3600.0  # after this time a failure, or something in the way of a session, says nothing about today
@@ -151,7 +150,7 @@ def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
         f"not tell.\n\n{json.dumps(shown, ensure_ascii=False)}"
     )
     try:
-        said = agent_cli.invoke_json(prompt, store=store, timeout=JUDGE_S, output_schema=_ANSWER)
+        said = agent_cli.invoke_json(prompt, store=store, output_schema=_ANSWER)
     except Problem as exc:
         raise _NoAnswer(str(exc)) from exc
     if set(said) != {"signedIn"} or said["signedIn"] not in (True, False, None):

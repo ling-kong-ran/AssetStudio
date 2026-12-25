@@ -18,18 +18,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import installed_browser, run_program
+from .const import const, took_too_long
 from .i18n import tr
 from .store import Passing, Problem
 from .workflow import procs
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://stage.assetstudio.invalid"
-WAIT = 90_000  # milliseconds for one answer of a page, enough for a computer without a graphics card
 SOFTWARE = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
 BUILDER = ROOT / "scripts/build-pages.mjs"
-BUILD_SECONDS = 60
 OPENS = 60  # seconds a browser may take to start and to open a page; it has 40 of them to start (`launch`)
-ANSWER = WAIT / 1000 + 10  # seconds a page may take for one answer: longer than the page allows itself, so that its own words are heard
+HEARD = 10  # seconds a page gets beyond the time it allows itself for an answer, so that its own words are heard
 NOTICES = 1.5  # seconds Playwright may take to notice that the browser is gone
 CLOSES = 10  # seconds a browser may take to end by itself
 # Script of each page and the sources it is made of. scripts/build-pages.mjs has the same names.
@@ -54,10 +53,11 @@ def script(page: str) -> Path:
         node = shutil.which("node")
         if not node:
             raise Problem(500, tr("缺少画面渲染组件"), code="RENDER_MISSING")
-        code, _, err, late = run_program.run([node, str(BUILDER), page], cwd=ROOT, timeout=BUILD_SECONDS)
+        seconds = const("wait.page")
+        code, _, err, late = run_program.run([node, str(BUILDER), page], cwd=ROOT, timeout=seconds)
         if code or late:
             said = err.decode("utf-8", errors="replace").strip()[-400:]
-            raise Problem(500, tr("画面渲染组件没有构建成功：{reason}", reason=f"{BUILD_SECONDS} s" if late else said or f"exit {code}"), code="RENDER_MISSING")
+            raise Problem(500, tr("画面渲染组件没有构建成功：{reason}", reason=f"{seconds:g} s" if late else said or f"exit {code}"), code="RENDER_MISSING")
     return target
 
 
@@ -70,7 +70,7 @@ def which() -> dict[str, Any]:
 def ask(page, code: str, argument):
     """Calls a function of the page and waits for it, but not for ever."""
     said = page.evaluate(
-        f"input=>Promise.race([({code})(input),new Promise((_,n)=>setTimeout(()=>n(new Error('No answer in time')),{WAIT}))])", argument)
+        f"input=>Promise.race([({code})(input),new Promise((_,n)=>setTimeout(()=>n(new Error('No answer in time')),{const('wait.page') * 1000}))])", argument)
     _here().next_answer()
     return said
 
@@ -95,8 +95,8 @@ class _Worker(threading.Thread):
         self.page: Any = None  # the one it opened last: a piece of work has one at a time
         self.given_up = False
         self.died = False  # the browser, or the process of its page, crashed under the last piece of work
-        self.ends: float | None = None  # when the whole piece of work has to be done
-        self.limit = (0.0, 0.0)  # when what it waits for is overdue, and how many seconds it had
+        self.ends: tuple[float, float, str] | None = None  # when the whole piece of work has to be done, as `limit`
+        self.limit: tuple[float, float, str | None] = (0.0, 0.0, None)  # when what it waits for is overdue, how many seconds it had, and which of the limits says so
 
     def run(self):
         while True:
@@ -127,12 +127,13 @@ class _Worker(threading.Thread):
 
     def next_answer(self):
         """Something came from the page: the time for what is asked next begins."""
-        self.limit = (self.ends, 0.0) if self.ends is not None else (time.monotonic() + ANSWER, ANSWER)
+        allowed = const("wait.page") + HEARD
+        self.limit = self.ends or (time.monotonic() + allowed, allowed, "wait.page")
 
     def open(self, answer: Callable[[Any], None], script: Path):
         opens = time.monotonic() + OPENS
-        if self.ends is None or opens < self.ends:
-            self.limit = opens, OPENS
+        if self.ends is None or opens < self.ends[0]:
+            self.limit = opens, OPENS, None
         # `is_connected` is what Playwright knew when it was last asked for something.
         if self.browser is None or not self.browser.is_connected() or not procs.same_process(*self.process):
             self.close()
@@ -140,7 +141,7 @@ class _Worker(threading.Thread):
         if self.browser is None:
             self._launch()
         context = self.browser.new_context(service_workers="block", accept_downloads=False)
-        context.set_default_timeout(WAIT)  # also for a screenshot, which waits until everything asked for before is drawn
+        context.set_default_timeout(const("wait.page") * 1000)  # also for a screenshot, which waits until everything asked for before is drawn
         context.route("**/*", answer)
         page = context.new_page()
         page.on("crash", self._page_crashed)
@@ -237,11 +238,11 @@ class Browser:
         """Ends the browser. Only inside of `call`; the next page has another one."""
         _here().close()
 
-    def call(self, operation: Callable[[], Any], seconds: float | None = None, *, page: Any = None):
+    def call(self, operation: Callable[[], Any], limit: str | None = None, *, page: Any = None):
         """What `operation` returns. Only with `turn` held. `page`: the one it uses, when an earlier call has opened it.
 
-        It has `seconds` for everything, or else OPENS for each page it opens and ANSWER for each answer of one (`ask`, `picture`): there
-        is always a limit, because `turn` is held meanwhile. Nothing interrupts a page at work, and a time limit of Playwright does not
+        It has the time of `limit` for everything, or else OPENS for each page it opens and `wait.page` for each answer of one (`ask`,
+        `picture`): there is always a limit, because `turn` is held meanwhile. Nothing interrupts a page at work, and a time limit of Playwright does not
         hold for `evaluate`. So a stop of the run this is called for, and the end of the time, end the process of the browser:
         `Cancelled`, or TimeoutError. Playwright does not always notice that, nor that a browser crashed: when it opens a page it waits
         for ever. Then its driver is ended as well, and its thread closes what is left."""
@@ -251,7 +252,7 @@ class Browser:
         if worker is None or not worker.is_alive():
             worker = self.worker = _Worker(self)
         began, future = time.monotonic(), Future()
-        worker.ends = None if seconds is None else began + seconds
+        worker.ends = (began + const(limit), const(limit), limit) if limit else None
         worker.next_answer()
         worker.jobs.put((future, copy_context(), operation))
         if worker.ident is None:
@@ -259,9 +260,9 @@ class Browser:
         late = ending = None
         looked = began
         while not wait([future], timeout=0.2).done:
-            now, (until, allowed) = time.monotonic(), worker.limit
+            now, (until, allowed, entry) = time.monotonic(), worker.limit
             if late is None and now >= until:
-                late = allowed or seconds
+                late = allowed, entry
             if ending is None and late is None and not procs.stopped():
                 if now - looked < 1:
                     continue
@@ -280,7 +281,8 @@ class Browser:
         failed = future.exception() if future.done() else None
         procs.check_stop()
         if late is not None:
-            raise TimeoutError(tr("超过 {seconds} 秒没有完成", seconds=f"{late:g}")) from failed
+            seconds, entry = late
+            raise TimeoutError(took_too_long(entry, seconds) if entry else tr("超过 {seconds} 秒没有完成", seconds=f"{seconds:g}")) from failed
         if ending is not None or worker.died:
             raise Crashed(tr("浏览器意外退出")) from failed
         raise failed

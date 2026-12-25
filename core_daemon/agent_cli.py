@@ -12,7 +12,7 @@ from .ai.commands import UNTRUSTED_CONTENT_NOTICE
 from .ai.events import extract_output_text
 from .ai.programs import (
     active_cli_label, codex_model, get_cli_settings, is_local_mcp_reachable, list_cli_capabilities, named_in_run, require_cli_allowed,
-    resolve_cli, save_cli_settings, turn_timeout, website_cli,
+    resolve_cli, save_cli_settings, website_cli,
 )
 from .ai.work import here
 from .i18n import tr
@@ -23,20 +23,18 @@ def invoke_json(
     prompt_text: str,
     *,
     store: Store | None = None,
-    timeout: float = 60.0,
     model: str | None = None,
     study_png: bytes | None = None,
     cli: str | None = None,
     output_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`answer.ask` for a question to the agent program whose caller checks the answer: outside a run `timeout` covers the answers that
-    are sent back too. `model` is meant for Antigravity."""
+    """`answer.ask` for a question to the agent program whose caller checks the answer. `model` is meant for Antigravity."""
     ctx = here(store)
     try:
         name, _ = resolve_cli(store, cli or ctx.program)
     except Problem as exc:
         raise Problem(503, str(exc), code=exc.code) from exc  # the program is missing, not something in the request
-    asked = answer.Program(ctx, {"study.png": study_png} if study_png is not None else {}, timeout, program=name,
+    asked = answer.Program(ctx, {"study.png": study_png} if study_png is not None else {}, program=name,
                            models={"antigravity": model} if model else None)
     try:
         return answer.settle(ctx, asked, prompt_text, dict, output_schema)[0]
@@ -48,7 +46,6 @@ def run_mcp_turn(
     store: Store,
     instruction: str,
     *,
-    timeout: float = 180.0,
     cli: str | None = None,
     scope: str = "all",
     session_id: str | None = None,
@@ -61,8 +58,8 @@ def run_mcp_turn(
     """`agent.run_agent` for work that has no `ctx` yet."""
     ctx = Outside(store, say=on_event, program=cli, **({"stopped": cancel_event.is_set} if cancel_event else {}))
     done = agent.run_agent(ctx, instruction, scope=scope, native_skills=native_skills, folder=work_dir_override,
-                           session=session_id if work_dir_override is None else None, turn=turn_id, minutes=timeout / 60)
-    return {"cli": done.by.id, "label": done.by.label, "toolLogs": done.tools[:20], "media": done.media,
+                           session=session_id if work_dir_override is None else None, turn=turn_id)
+    return {"cli": done.by.id, "label": done.by.label, "toolLogs": done.tools, "media": done.media,
             "reply": done.text or tr("已通过 {label} 执行完毕，请在工作区查看效果。", label=done.by.label)}
 
 
@@ -126,6 +123,6 @@ def workshop_turn(
     lines.append(f"- User request: {prompt or 'Inspect and process the attached file(s) using this workshop.'}")
     lines.append("Execute directly via MCP tools and reply concisely in the user's language with the outcome and any new/updated ID.")
     return run_mcp_turn(
-        store, "\n".join(lines), timeout=turn_timeout(store), cli=cli, scope=scope, work_dir_override=work_dir,
+        store, "\n".join(lines), cli=cli, scope=scope, work_dir_override=work_dir,
         turn_id=turn_id, cancel_event=cancel_event, native_skills=False, on_event=on_event,
     )

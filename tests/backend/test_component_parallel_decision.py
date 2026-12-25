@@ -27,21 +27,21 @@ def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
 
     def current(settings: dict) -> tuple:
-        return settings["componentParallelMode"], settings["componentParallelConcurrency"]
+        return settings["componentParallelMode"]
 
-    assert current(agent_cli.get_cli_settings(store)) == ("off", 3)
+    assert current(agent_cli.get_cli_settings(store)) == "off"
     headers = {"Authorization": "Bearer tok"}
     with TestClient(create_app(store, "tok")) as client:
         saved = client.put(
             "/production/agent-model/settings",
             headers=headers,
-            json={"componentParallelMode": "auto", "componentParallelConcurrency": 4},
+            json={"componentParallelMode": "auto"},
         )
-        assert saved.status_code == 200 and current(saved.json()) == ("auto", 4)
+        assert saved.status_code == 200 and current(saved.json()) == "auto"
         capabilities = client.get("/production/agent-model/capabilities", headers=headers)
-        assert capabilities.status_code == 200 and current(capabilities.json()) == ("auto", 4)
-    agent_cli.save_cli_settings(store, component_parallel_mode="off", component_parallel_concurrency=2)
-    assert current(agent_cli.get_cli_settings(store)) == ("off", 2)
+        assert capabilities.status_code == 200 and current(capabilities.json()) == "auto"
+    agent_cli.save_cli_settings(store, component_parallel_mode="off")
+    assert current(agent_cli.get_cli_settings(store)) == "off"
 
 
 def _parts(count: int, details: int = 1) -> list[dict]:
@@ -136,7 +136,7 @@ def test_launch_hands_over_to_parallel_runs_only_when_decided(
         agent_model_jobs, "run_component_parallel_job",
         lambda *a, **kw: run_parallel(*a, **{**kw, "run_post_steps": False}),
     )
-    final = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30.0)
+    final = agent_model_jobs.launch(store, job_id, cli_name="claude")
 
     assert final["parallelDecision"] == decision
     ran = sorted(e["component_id"] for e in read_trace(trace_file) if e["kind"] == "component_start")

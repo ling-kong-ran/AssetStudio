@@ -22,6 +22,7 @@ PNG = b"\x89PNG\r\n\x1a\npixels"
 @pytest.mark.parametrize("protocol", ["openai", "ollama", "anthropic", "gemini"])
 def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
     from core_daemon import vfx_model
+    from core_daemon.const import const
 
     cfg = dict(
         id="own",
@@ -34,7 +35,7 @@ def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
 
     def answer(request):
         body = json.loads(request.content)
-        assert request.extensions["timeout"]["read"] == 15 and cfg["apiKey"] not in str(request.url)
+        assert request.extensions["timeout"]["read"] == const("wait.answer") and cfg["apiKey"] not in str(request.url)
         assert base64.b64encode(PNG).decode() in json.dumps(body) and "tools" not in body
         reply = '{"ok":true}'
         if protocol == "anthropic":
@@ -44,7 +45,7 @@ def test_configured_model_receives_inline_contact_sheet(monkeypatch, protocol):
         return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": reply}}]})
 
     in_place_of_the_network(monkeypatch, answer)
-    assert vfx_model.request(cfg, "study", timeout=15, study_png=PNG) == {
+    assert vfx_model.request(cfg, "study", study_png=PNG) == {
         "ok": True
     }
 

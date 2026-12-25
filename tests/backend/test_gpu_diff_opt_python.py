@@ -63,7 +63,7 @@ def test_an_optimizer_run_gives_its_answer_or_says_why_there_is_none(tmp_path, d
     python = tmp_path / ("python.bat" if os.name == "nt" else "python")
     python.write_text(f'@"{sys.executable}" "{script}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
     python.chmod(0o755)
-    out = gpu_diff_opt.run_gpu_opt(str(python), "geometry", {"ok": True, "steps": 3}, "r1_geo", folder=tmp_path, timeout=20)
+    out = gpu_diff_opt.run_gpu_opt(str(python), "geometry", {"ok": True, "steps": 3}, "r1_geo", folder=tmp_path)
     if isinstance(answer, dict):
         assert out == answer
     else:

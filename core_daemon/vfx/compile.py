@@ -286,7 +286,7 @@ class _Build:
         design = self.design
         follow = self.path_of(layer) if layer["attached"] else None
         gen = curves.rng(design["seed"], layer["id"], "draw")
-        rows, first = particles.table(layer, sim, self.phase, gen, follow)
+        rows, first = particles.table(layer, sim, self.phase, gen, follow, held=self.blob.size)
         if follow is None:
             self.memory = max(self.memory, float(sim["life"].max()) / FPS)
         look = self.look(layer, self.phase["frames"] / FPS)
@@ -295,7 +295,7 @@ class _Build:
                   geometry=self.shape(layer["draw"]["shape"] if kind == "solid" else "quad"),
                   facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid")
         if layer.get("trail"):
-            lines, first = particles.trails(layer, sim, self.phase, gen, follow)
+            lines, first = particles.trails(layer, sim, self.phase, gen, follow, held=self.blob.size)
             self.trail(layer, lines, first, dict(look, blend="add" if look["blend"] == "lit" else look["blend"]), "camera", False)
 
     def trail(self, layer, lines, first, look, facing, body):

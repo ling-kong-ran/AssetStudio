@@ -304,8 +304,7 @@ class ParallelJob:
         (self.dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
 
     def _common(self) -> dict[str, Any]:
-        return {"job_id": self.id, "job_dir": self.dir, "manifest": self.manifest, "cli_name": "claude",
-                "component_timeout_s": 30.0}
+        return {"job_id": self.id, "job_dir": self.dir, "manifest": self.manifest, "cli_name": "claude"}
 
     def run_components(self, **kwargs: Any) -> dict[str, dict[str, Any]]:
         options = {**self._common(), "state": self.state, "run_post_steps": False, **kwargs}
@@ -319,8 +318,7 @@ class ParallelJob:
         with pytest.MonkeyPatch.context() as patch:
             started_instead(patch, "claude", self.fake)
             return component_parallel_assembly.execute_component_parallel_pipeline(
-                self.store, **self._common(), decision=self.decision, concurrency=2, assembly_timeout_s=30.0,
-                run_post_steps=False, run_assembly_agent=True, **kwargs,
+                self.store, **self._common(), decision=self.decision, run_post_steps=False, run_assembly_agent=True, **kwargs,
             )
 
     def events(self, kind: str) -> list[dict[str, Any]]:

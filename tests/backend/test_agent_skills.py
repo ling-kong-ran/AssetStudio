@@ -127,7 +127,9 @@ def test_a_chapter_comes_once_for_each_job_and_session(tmp_path, monkeypatch):
     monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("shield"))
     server = create_compact_mcp(Store(tmp_path))
     first = _call(server, "vfx", {"action": "plan", "prompt": "cyan arcane ring burst"})["skill"]
-    assert first["name"] == "assetstudio-vfx" and first["inlined"] and len(first["content"].splitlines()) <= agent_skills.MAX_INLINE_LINES
+    assert first["name"] == "assetstudio-vfx" and first["inlined"]
+    whole = agent_skills.parse_frontmatter((agent_skills.skills_root() / "assetstudio-vfx" / "SKILL.md").read_text(encoding="utf-8"))[1]
+    assert first["content"] == whole.strip(), "a chapter is never cut"
     assert _call(server, "vfx", {"action": "list_presets", "limit": 3})["skill"] == {"name": "assetstudio-vfx", "inlined": False}
     assert _call(server, "sfx", {"action": "list"})["skill"]["name"] == "assetstudio-sfx"
 

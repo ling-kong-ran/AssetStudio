@@ -16,9 +16,8 @@ from . import clips as material
 from . import finish, library, look, measure
 from .files import RATE, encode_wav
 from .render import Sound, render
-from .schema import FORMAT, LONGEST, problems
+from .schema import FORMAT, longest, problems
 
-TAKES = 8  # of one sound at most: they are all rendered and kept together
 SEED = 2 ** 31  # seeds lie below
 
 
@@ -106,7 +105,7 @@ def to_change(store: Any, ident: str) -> dict[str, Any]:
         # The number of a take is no part of what the sound is called, a name given later is.
         return {**made, "category": entry["category"], "title": made["title"] if made.get("entry") == entry["name"] else entry["name"]}
     samples = material.opened(store, clip)
-    taken, low, high = min(len(samples) / RATE, LONGEST), FORMAT["loudness"]["min"], FORMAT["loudness"]["max"]
+    taken, low, high = min(len(samples) / RATE, longest()), FORMAT["loudness"]["min"], FORMAT["loudness"]["max"]
     seconds = max(taken, FORMAT["seconds"]["min"])
     loudness = min(high, max(low, round(finish.loudness(samples[:round(taken * RATE)], RATE, entry["loop"]), 1)))
     layer = {"name": entry["name"].strip(), "gain": 0, "width": 1, "source": {"type": "clip", "clip": "current", "from": 0, "to": taken}}

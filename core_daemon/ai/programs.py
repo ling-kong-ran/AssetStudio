@@ -62,7 +62,6 @@ PROGRAMS: dict[str, Program] = {
 }
 VALID_CLIS: tuple[str, ...] = ("auto", *PROGRAMS)
 UNRESTRICTED_CLIS: tuple[str, ...] = tuple(name for name, program in PROGRAMS.items() if program.unconfined)
-DEFAULT_TIMEOUT_MINUTES = 60
 
 # What a program does not get of the daemon's environment, apart from its own key.
 _WITHHELD = frozenset({
@@ -102,8 +101,6 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
     pref = str(data.get("preferredCli") or "auto").strip().lower()
     if pref not in VALID_CLIS:
         pref = "auto"
-    timeout_m = int(data.get("timeoutMinutes") or DEFAULT_TIMEOUT_MINUTES)
-    timeout_m = max(1, min(240, timeout_m))
     custom_name = str(data.get("customCliName") or "").strip()
     custom_cmd = str(data.get("customCliCommand") or "").strip()
     custom_args = str(data.get("customCliArgs") or "").strip()
@@ -117,23 +114,13 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
     parallel_mode = str(data.get("componentParallelMode") or "off").strip().lower()
     if parallel_mode not in ("auto", "off"):
         parallel_mode = "off"
-    raw_conc = data.get("componentParallelConcurrency")
-    if raw_conc is not None:
-        try:
-            parallel_conc = max(1, min(8, int(raw_conc)))
-        except (TypeError, ValueError) as exc:
-            raise Problem(500, tr("Agent CLI 配置项 componentParallelConcurrency 无效：{val}", val=raw_conc)) from exc
-    else:
-        parallel_conc = 3
     return {
         "preferredCli": pref,
-        "timeoutMinutes": timeout_m,
         "customCliName": custom_name,
         "customCliCommand": custom_cmd,
         "customCliArgs": custom_args,
         "allowUnrestricted": allow,
         "componentParallelMode": parallel_mode,
-        "componentParallelConcurrency": parallel_conc,
     }
 
 
@@ -141,13 +128,11 @@ def save_cli_settings(
     store: Store,
     *,
     preferred_cli: str | None = None,
-    timeout_minutes: int | None = None,
     custom_cli_name: str | None = None,
     custom_cli_command: str | None = None,
     custom_cli_args: str | None = None,
     allow_unrestricted: dict[str, bool] | None = None,
     component_parallel_mode: str | None = None,
-    component_parallel_concurrency: int | None = None,
 ) -> dict[str, Any]:
     cur = damaged_files.for_saving(store, _settings_path(store), lambda: get_cli_settings(store))
     if allow_unrestricted is not None:
@@ -189,21 +174,11 @@ def save_cli_settings(
         if v == "custom" and not cur.get("customCliCommand"):
             raise Problem(422, tr("启用自定义 Agent 命令行前请先填写可执行命令"))
         cur["preferredCli"] = v
-    if timeout_minutes is not None:
-        tm = int(timeout_minutes)
-        if tm < 1 or tm > 240:
-            raise Problem(422, tr("任务超时时间需在 1 至 240 分钟之间"))
-        cur["timeoutMinutes"] = tm
     if component_parallel_mode is not None:
         pm = str(component_parallel_mode).strip().lower()
         if pm not in ("auto", "off"):
             raise Problem(422, tr("组件并行建模模式仅支持 auto 或 off"))
         cur["componentParallelMode"] = pm
-    if component_parallel_concurrency is not None:
-        pc = int(component_parallel_concurrency)
-        if pc < 1 or pc > 8:
-            raise Problem(422, tr("组件并行并发数需在 1 至 8 之间"))
-        cur["componentParallelConcurrency"] = pc
     p = _settings_path(store)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".json.tmp")
@@ -297,9 +272,7 @@ def list_cli_capabilities(store: Store | None) -> dict[str, Any]:
         "activeCli": active,
         "activeCliLabel": clis[active]["label"] if active else None,
         "customCli": {"name": settings["customCliName"], "command": command, "args": settings["customCliArgs"]},
-        "timeoutMinutes": settings["timeoutMinutes"],
         "componentParallelMode": settings["componentParallelMode"],
-        "componentParallelConcurrency": settings["componentParallelConcurrency"],
     }
 
 
@@ -411,10 +384,6 @@ def named_in_run(cli_name: str) -> dict[str, str]:
     """How the input of a run names the program that works on it. The settings file of Codex is not read, so the model it is set to goes along."""
     model = codex_model() if cli_name == "codex" else None
     return {"cli": cli_name, **({"cliModel": model} if model else {})}
-
-
-def turn_timeout(store: Store) -> float:
-    return max(30.0, float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (get_cli_settings(store)["timeoutMinutes"] * 60)))
 
 
 def _port(mcp_port: int | None) -> int:

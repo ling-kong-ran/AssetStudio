@@ -577,7 +577,7 @@ class HITLChannelBus:
                 attempt_no,
                 error_text,
             )
-            self.records.finish_dispatch(dispatch_id, "failed", error=error_text[:500])
+            self.records.finish_dispatch(dispatch_id, "failed", error=error_text)
             with self._lock:
                 if retryable and attempt_no < MAX_DISPATCH_ATTEMPTS:
                     if task.retry_entry is not None:

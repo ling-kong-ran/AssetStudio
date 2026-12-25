@@ -3,7 +3,7 @@
 Replaces template-based generation: the product validates a 4-view reference sheet, creates a
 tracked task under `<data_dir>/agent_model_jobs/<id>/job.json`, and launches the user's already
 signed-in agent CLI connected to AssetStudio's local Streamable HTTP MCP.
-At most `TOGETHER` launched modeling jobs execute at a time; additional requests queue cleanly.
+At most as many launched modeling jobs as the settings allow (`together.agents`) execute at a time; additional requests queue cleanly.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -28,11 +29,12 @@ from PIL import Image
 from . import agent_cli, agent_files, damaged_files, live_turns, projects, shared_files
 from .agent_cli import get_cli_settings, resolve_cli
 from .ai import Outside, agent
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store
 
-TOGETHER = 4  # jobs whose agent works at once; each may start Blender several times
-_TURNS = threading.BoundedSemaphore(TOGETHER)
+_TURN = threading.Condition()
+_WORKING: set[str] = set()  # the jobs whose agent works now
 _STATE_LOCK = threading.Lock()
 _LIVE: set[str] = set()
 _CANCELLED: set[str] = set()
@@ -54,11 +56,7 @@ STAGES = (
     "cancelled",
 )
 ACTIVE_STAGES = ("queued", "preparing", "launching", "modeling", "delivering")
-MAX_ROUNDS = 10
 PASS_ISO_MIN = 90.0
-# Inactivity threshold for unlinked external MCP modeling jobs (no active lock / worker).
-# Decoupled from `timeoutMinutes` (which is the 60–240 min total wall-clock cap for a live CLI turn).
-MCP_IDLE_TIMEOUT_SECONDS = 600
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +164,7 @@ def _reconcile(store: Store, job: dict[str, Any]) -> dict[str, Any]:
                     _write(store, job)
             else:
                 last_ts = float(job.get("updatedAt") or job.get("createdAt") or 0)
-                if last_ts > 0 and (time.time() - last_ts) > MCP_IDLE_TIMEOUT_SECONDS:
+                if last_ts > 0 and (time.time() - last_ts) > const("wait.outside_agent"):
                     job["stage"] = "failed"
                     job["error"] = job.get("error") or tr("外部 MCP 会话超时未更新，任务已中断")
                     job["message"] = tr("任务已中断")
@@ -258,7 +256,7 @@ def _decorate_single_asset_job(store: Store, folder: Path, raw: dict[str, Any], 
             stage = "failed" if _owning_turn_finished(store, raw.get("turnId")) else "modeling"
         else:
             mtime = float((folder / "job.json").stat().st_mtime) if (folder / "job.json").is_file() else created
-            stage = "failed" if (time.time() - mtime) > MCP_IDLE_TIMEOUT_SECONDS else "modeling"
+            stage = "failed" if (time.time() - mtime) > const("wait.outside_agent") else "modeling"
         progress = min(90, 20 + 25 * len(revs))
 
     rounds_out: list[dict[str, Any]] = []
@@ -524,7 +522,6 @@ def _pass_criteria_for_check(ref_check: dict[str, Any] | None) -> dict[str, Any]
         "isoOverallMin": PASS_ISO_MIN,
         "orthoGeometryMin": ortho_min,
         "geometryCeiling": round(ceiling, 2),
-        "maxRounds": MAX_ROUNDS,
     }
 
 
@@ -666,9 +663,25 @@ def refresh_single(store, single_id):
             _single_result(store, job)
 
 
-def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None = None) -> dict[str, Any]:
+@contextmanager
+def _turn(job_id: str) -> Iterator[None]:
+    """Waits until fewer jobs are at work than the settings allow, or this one is cancelled."""
+    from .workflow.runtime import total_memory_gb, workers_for
+
+    with _TURN:
+        while len(_WORKING) >= workers_for(total_memory_gb()) and not _is_cancelled(job_id):
+            _TURN.wait(1)  # the settings may change meanwhile
+        _WORKING.add(job_id)
+    try:
+        yield
+    finally:
+        with _TURN:
+            _WORKING.discard(job_id)
+            _TURN.notify_all()
+
+
+def launch(store: Store, job_id: str, *, cli_name: str) -> dict[str, Any]:
     """Run the external agent CLI for `job_id`, once it is its turn."""
-    eff_timeout = max(5.0, agent_cli.turn_timeout(store) if timeout_s is None else float(timeout_s))
     stopped = functools.partial(_is_cancelled, job_id)
 
     def gave_up(headline: str, error: str) -> None:
@@ -677,7 +690,7 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
             cur.update(stage="failed", error=error, message=headline)
             _write(store, cur)
 
-    with _TURNS:
+    with _turn(job_id):
         try:
             job = _read_raw(store, job_id)
             if job is None or stopped():
@@ -698,11 +711,11 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
                 _write(store, job)
                 agent.run_session(
                     Outside(store, stopped=stopped, program=cli_name), "\n".join([instruction, *projects.agent_lines(store)]), jd,
-                    scope="model_3d", native_skills=True, seconds=eff_timeout, log=log_path)
+                    scope="model_3d", native_skills=True, log=log_path)
             except Problem as exc:
                 if exc.code == "AGENT_TIMEOUT":
                     timed_out = True
-                    ended = tr("agent 运行超时"), tr("agent 超时未完成（超过 {seconds} 秒）", seconds=int(round(eff_timeout)))
+                    ended = tr("agent 运行超时"), str(exc)
                 elif exc.code == "AGENT_FAILED":
                     broke, ended = True, (tr("agent 提前退出"), str(exc))
                 elif exc.code != "TURN_CANCELLED":
@@ -733,7 +746,7 @@ def launch(store: Store, job_id: str, *, cli_name: str, timeout_s: float | None 
                 and (cur.get("parallelDecision") or {}).get("mode") == "parallel"
                 and (jd / "contracts" / "manifest.json").is_file()
             ):
-                return run_component_parallel_job(store, job_id, cli=cli_name, component_timeout_s=eff_timeout)
+                return run_component_parallel_job(store, job_id, cli=cli_name)
             if cur.get("stage") not in ("completed", "failed", "cancelled"):
                 cur["stage"] = "failed"
                 cur["message"], cur["error"] = ended
@@ -795,7 +808,6 @@ def estimate_modeling_budget(
     image_base64: str | None = None,
     asset_id: str | None = None,
     cli: str | None = None,
-    timeout_s: float = 120.0,
 ) -> dict[str, Any]:
     """Ask the user's selected local Agent CLI to dynamically evaluate a fitting low-poly triangle budget."""
     clean_prompt = str(prompt or "").strip()
@@ -840,7 +852,6 @@ def estimate_modeling_budget(
         raw = agent_cli.invoke_json(
             "\n".join(eval_lines),
             store=store,
-            timeout=timeout_s,
             study_png=study_png,
             cli=cli,
         )
@@ -889,13 +900,11 @@ def start_job(
     prompt: str = "",
     name: str | None = None,
     cli: str | None = None,
-    timeout_s: float | None = None,
     run_async: bool = True,
     component_workflow: bool = False,
     single_quality: str | None = None,
     budget: dict[str, Any] | None = None,
     parallel_mode: str | None = None,
-    parallel_concurrency: int | None = None,
     single_asset_id: str | None = None,
     component_set: dict[str, Any] | None = None,
     previous_error: str | None = None,
@@ -908,8 +917,6 @@ def start_job(
         raise Problem(422, tr("请选择一种建模流程及其质量档位"))
     if parallel_mode is not None and str(parallel_mode).strip().lower() not in ("auto", "parallel", "off"):
         raise Problem(422, tr("parallel_mode 仅支持 auto、parallel 或 off"))
-    if parallel_concurrency is not None and (type(parallel_concurrency) is not int or not 1 <= parallel_concurrency <= 8):
-        raise Problem(422, tr("parallel_concurrency 需为 1 至 8 之间的整数"))
     prompt_s = str(prompt or "").strip()
     has_img = bool(image_base64 and str(image_base64).strip()) or bool(ref_image_path)
     if component_workflow:
@@ -959,7 +966,6 @@ def start_job(
     clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("建模任务 {id}", id=job_id[-4:]))
     cli_cfg = get_cli_settings(store)
     eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
-    eff_pconc = int(parallel_concurrency) if parallel_concurrency is not None else int(cli_cfg["componentParallelConcurrency"])
     now = round(time.time(), 3)
     job: dict[str, Any] = {
         "id": job_id,
@@ -972,7 +978,6 @@ def start_job(
         "componentWorkflow": component_workflow,
         "parallelMode": eff_pmode,
         "parallelModeExplicit": parallel_mode is not None,
-        "parallelConcurrency": eff_pconc,
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
@@ -1023,7 +1028,6 @@ def start_job(
                 "store": store,
                 "job_id": job_id,
                 "cli_name": cli_name,
-                "timeout_s": timeout_s,
             },
             daemon=True,
             name=f"agent-model-{job_id}",
@@ -1031,7 +1035,7 @@ def start_job(
         t.start()
         return _decorate_job(job)
 
-    return launch(store, job_id, cli_name=cli_name, timeout_s=timeout_s)
+    return launch(store, job_id, cli_name=cli_name)
 
 
 def _refuse_running(store: Store, single_id: str) -> None:
@@ -1123,7 +1127,6 @@ def retry_job(
         single_quality=job.get("singleQuality"),
         budget=budget,
         parallel_mode=job.get("parallelMode") if job.get("parallelModeExplicit") else None,
-        parallel_concurrency=int(job["parallelConcurrency"]) if job.get("parallelConcurrency") else None,
         single_asset_id=single_id,
         component_set=component_set,
         previous_error=str(job.get("error") or "") or None if job.get("componentWorkflow") else None,
@@ -1245,7 +1248,6 @@ def task_get(store: Store, task_id: str) -> dict[str, Any]:
         "componentSetId": raw.get("componentSetId"),
         "previousError": raw.get("previousError"),
         "parallelMode": raw.get("parallelMode") or get_cli_settings(store)["componentParallelMode"],
-        "parallelConcurrency": int(raw.get("parallelConcurrency") or get_cli_settings(store)["componentParallelConcurrency"]),
         "parallelDecision": raw.get("parallelDecision"),
         "name": raw.get("name"),
         "prompt": (raw.get("input") or {}).get("prompt") or "",
@@ -1315,13 +1317,10 @@ def task_start(
     budget: dict[str, Any] | None = None,
     turn_id: str | None = None,
     parallel_mode: str | None = None,
-    parallel_concurrency: int | None = None,
 ) -> dict[str, Any]:
     """Register an agent-initiated modeling task so the UI panel shows live progress."""
     if parallel_mode is not None and str(parallel_mode).strip().lower() not in ("auto", "parallel", "off"):
         raise Problem(422, tr("parallel_mode 仅支持 auto、parallel 或 off"))
-    if parallel_concurrency is not None and (type(parallel_concurrency) is not int or not 1 <= parallel_concurrency <= 8):
-        raise Problem(422, tr("parallel_concurrency 需为 1 至 8 之间的整数"))
     src_p = Path(str(ref_image_path)).expanduser().resolve()
     if not src_p.is_file():
         raise Problem(404, tr("参考图不存在：{src_p}", src_p=src_p))
@@ -1339,7 +1338,6 @@ def task_start(
     clean_name = (str(name or "").strip() or prompt_s[:36].strip() or tr("Agent 建模 {id}", id=job_id[-4:]))
     cli_cfg = get_cli_settings(store)
     eff_pmode = str(parallel_mode).strip().lower() if parallel_mode is not None else cli_cfg["componentParallelMode"]
-    eff_pconc = int(parallel_concurrency) if parallel_concurrency is not None else int(cli_cfg["componentParallelConcurrency"])
     now = round(time.time(), 3)
     job: dict[str, Any] = {
         "id": job_id,
@@ -1351,7 +1349,6 @@ def task_start(
         "componentWorkflow": component_workflow,
         "parallelMode": eff_pmode,
         "parallelModeExplicit": parallel_mode is not None,
-        "parallelConcurrency": eff_pconc,
         "input": {
             "kind": "sheet" if is_sheet else "image",
             "prompt": (
@@ -1890,9 +1887,6 @@ def run_component_parallel_job(
     job_id: str,
     *,
     cli: str | None = None,
-    concurrency: int | None = None,
-    component_timeout_s: float | None = None,
-    assembly_timeout_s: float | None = None,
     resume: bool = False,
     run_assembly_agent: bool = True,
     run_post_steps: bool = True,
@@ -1910,10 +1904,6 @@ def run_component_parallel_job(
     jd = _job_dir(store, job_id)
     cli_name, _ = resolve_cli(store, cli or (raw.get("agent") or {}).get("cli"))
     cli_cfg = get_cli_settings(store)
-    eff_conc = int(concurrency or raw.get("parallelConcurrency") or cli_cfg["componentParallelConcurrency"])
-    default_t = agent_cli.turn_timeout(store)
-    eff_comp_t = float(component_timeout_s if component_timeout_s is not None else default_t)
-    eff_asm_t = float(assembly_timeout_s if assembly_timeout_s is not None else min(default_t, 900.0))
 
     if manifest_override is not None:
         manifest = manifest_override
@@ -1964,9 +1954,6 @@ def run_component_parallel_job(
             decision=decision,
             cli_name=cli_name,
             concept_image_path=concept_path if concept_path.is_file() else None,
-            concurrency=eff_conc,
-            component_timeout_s=eff_comp_t,
-            assembly_timeout_s=eff_asm_t,
             resume=resume,
             run_assembly_agent=run_assembly_agent,
             run_post_steps=run_post_steps,
@@ -2085,7 +2072,7 @@ def model_turn(
         "anything. Reply concisely in the user's language with the outcome and the new asset ID (if any)."
     )
     done = agent_cli.run_mcp_turn(
-        store, "\n".join(lines), timeout=agent_cli.turn_timeout(store), cli=cli, scope="model_3d",
+        store, "\n".join(lines), cli=cli, scope="model_3d",
         work_dir_override=work_dir, turn_id=turn_id, cancel_event=cancel_event, native_skills=False, on_event=on_event,
     )
     return {**done, "media": 0}  # a picture alone is no model

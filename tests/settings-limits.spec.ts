@@ -7,7 +7,7 @@ const rows = (): { id: string; name: string; limits: Row[] }[] => [
     { id: "wait.blender", name: "Blender 的一个步骤", value: 10, standard: 10, unit: "分钟", why: "Blender 卡住时不会自己退出，到时间就停下并报错。文件越大，程序会自动多等一些", whole: false, fixed: false },
     { id: "wait.answer", name: "模型回答一次", value: 7, standard: 7, unit: "分钟", why: "模型要先思考再回答；连接断了却没有报错时，靠这个时间停下来", whole: false, fixed: false }] },
   { id: "again", name: "自动重来", limits: [
-    { id: "again.answer", name: "不合格的回答退回修改", value: 2, standard: 2, unit: "次", why: "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对", whole: true, fixed: false }] },
+    { id: "again.answer", name: "不合格的回答退回修改", value: 2, standard: 2, unit: "次", why: "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对。3D 模型的部件做得不合格时也这样退回", whole: true, fixed: false }] },
   { id: "disk", name: "磁盘占用", limits: [
     { id: "disk.gas", name: "气体的模拟结果", value: 2, standard: 2, unit: "GB", why: "留着就不用重新模拟。超过时先删最久没用的，再用到时会重新算", whole: false, fixed: false }] },
   { id: "format", name: "格式和显卡的上限", limits: [

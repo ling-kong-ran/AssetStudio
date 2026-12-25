@@ -18,6 +18,7 @@ from core_daemon import agent_cli, agent_files, agent_model_jobs, live_turns, ru
 from core_daemon.ai import agent, commands, programs
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
+from limits_fixture import changed
 from other_programs import MCP_URL, command
 
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -97,7 +98,7 @@ def test_every_job_gets_the_tools_and_the_untrusted_content_notice_before_the_ta
     assert made.secret is None if cli == "codex" else made.secret.is_file()  # codex takes the server on its command line
 
 
-LONG = "carve every rune of the gate\n" * 4000  # far more than Windows takes on a command line
+LONG = "carve every rune of the gate\n" * 5000  # more than Windows takes on a command line, and Linux in one argument
 
 
 @pytest.mark.parametrize("cli", (*RESTRICTED, *UNRESTRICTED))
@@ -461,9 +462,9 @@ def test_the_settings_window_reads_and_saves_over_http(tmp_path: Path, monkeypat
     client = TestClient(create_app(Store(tmp_path / "data"), "test-token"), headers={"Authorization": "Bearer test-token"})
     caps = client.get("/production/agent-model/capabilities").json()
     assert caps["ok"] is True and caps["available"] is False and caps["componentImageAvailable"] is False and caps["componentImageError"] is None
-    saved = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "timeoutMinutes": 45})
+    saved = client.put("/production/agent-model/settings", json={"preferredCli": "codex", "componentParallelMode": "auto"})
     assert saved.status_code == 200
-    assert (saved.json()["preferredCli"], saved.json()["timeoutMinutes"]) == ("codex", 45)
+    assert (saved.json()["preferredCli"], saved.json()["componentParallelMode"]) == ("codex", "auto")
 
 
 def test_an_agent_gets_only_the_key_of_its_own_provider(monkeypatch) -> None:
@@ -503,15 +504,15 @@ def test_codex_workshop_turn_preserves_multiline_mcp_input(store: Store, tmp_pat
         return 0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False
 
     monkeypatch.setattr(run_program, "run", capture)
-    agent_cli.run_mcp_turn(store, task, scope="motion", cli="codex", timeout=901,
-                           turn_id=turn, work_dir_override=tmp_path / "job")
+    with changed(tmp_path, wait__agent=15):
+        agent_cli.run_mcp_turn(store, task, scope="motion", cli="codex", turn_id=turn, work_dir_override=tmp_path / "job")
     (cmd, opts), = calls
     prompt = opts["stdin_bytes"].decode("utf-8")
     assert prompt.startswith(agent_cli.UNTRUSTED_CONTENT_NOTICE)
     assert "studio_media" in prompt and prompt.endswith(task)
     assert cmd[-1] == "-" and not any("仅生成" in arg or "\n" in arg for arg in cmd)
-    assert "mcp_servers.assetstudio.tool_timeout_sec=901" in _values(cmd, "-c")
-    assert opts["timeout"] == 901
+    assert "mcp_servers.assetstudio.tool_timeout_sec=900" in _values(cmd, "-c")
+    assert opts["timeout"] == 900
 
 
 # --- an agent on a model website: strangers write what it reads, so it has one tool and no files --------

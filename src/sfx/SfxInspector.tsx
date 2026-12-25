@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Dices, FileText, Gauge, ListMusic, Play, RotateCcw, Save, SlidersHorizontal, Square, X } from "lucide-react";
 import { formatFixed, formatNumber, tc, tcName, useT } from "../i18n";
 import { CheckRow, Prop, Section, type useSections } from "../shell/Plate";
@@ -43,6 +44,7 @@ export default function SfxInspector({
 }) {
   const t = useT();
   const { sound, made, whole, stale, changed, refused } = desk;
+  const [asked, setAsked] = useState(FEW);
   const layer = sound?.design.layers[selected];
   const icons = [
     { id: "layer", icon: <SlidersHorizontal className="i" />, label: t("选中的图层") },
@@ -64,8 +66,8 @@ export default function SfxInspector({
   const places = refused?.places ?? {};
   // A judgement about the whole sound says nothing while layers are left out.
   const issues = whole ? (made?.issues ?? []) : [];
-  const most = format?.maxTakes ?? 0, longest = format?.fields.seconds.max ?? Infinity;
-  const rows = Math.min(most, Math.max(FEW, ...chosen.map((n) => n + 1), (sound?.take ?? 0) + 1, sections.collapsed("moreTakes") ? FEW : most));
+  const longest = format?.fields.seconds.max ?? Infinity;
+  const rows = Math.max(asked, ...chosen.map((n) => n + 1), (sound?.take ?? 0) + 1);
   const heard = made?.heard;
   const kept = !!entry && !changed && chosen.length === 1 && chosen[0] === sound?.take;
   return (
@@ -102,7 +104,7 @@ export default function SfxInspector({
                 })}
               </div>
               <div className="sfx-row-actions">
-                {rows < most && <button type="button" className="btn btn-quiet" onClick={() => sections.set("moreTakes", false)}>{t("更多")}</button>}
+                <button type="button" className="btn btn-quiet" onClick={() => setAsked(rows + FEW)}>{t("更多")}</button>
                 <button type="button" className="btn btn-quiet has-icon" disabled={!!picky} title={picky || t("一次做出 {n} 条，逐条检查，听完选出要留的", { n: FEW })} onClick={onPickRun}><Dices className="i sm" />{t("做 {n} 条来挑", { n: FEW })}</button>
               </div>
             </Section>

@@ -1054,7 +1054,7 @@ def _plan_scope(state):
 def _module_split(state, files):
     from .camera_lines import camera_prior
 
-    capacity = getattr(gates.context(), "parallel_capacity", lambda: module_plan.MAX_MODULES)()
+    capacity = gates.context().parallel_capacity()
     with Image.open(files["concept.png"]) as image:
         prior = camera_prior(image)
         outline = module_plan.reference_outline(image)
@@ -1082,7 +1082,7 @@ def _module_split(state, files):
             raise
         from . import assembly_review
         design["reviewMode"]=assembly_review.MODE
-        design["capacity"]=max(1,min(module_plan.MAX_MODULES,int(capacity)))
+        design["capacity"] = capacity
         design["conceptSha256"] = concept_sha
         if prior:
             design["cameraPrior"] = prior
@@ -1624,7 +1624,7 @@ def wait_parts(state: State) -> dict[str, Any]:
         if prior.get("backend") == "procedural":
             built[cid] = {**prior, "attempts": max(tried, prior.get("attempts", 1) + 1)}
         ctx.doubt({"componentId": cid, "nodeId": "wait_parts", "tried": tried,
-                   "what": tr("这个零件重做失败，保留了上一版：{reason}", reason=reason[:300])})
+                   "what": tr("这个零件重做失败，保留了上一版：{reason}", reason=reason)})
 
     # Pre-commit dry-run check for reworked parts against unchanged siblings.
     if state.get("rebuild") and before and built and not asked_for:

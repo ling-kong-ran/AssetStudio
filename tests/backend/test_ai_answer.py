@@ -11,6 +11,7 @@ import pytest
 
 from ai_engines import in_a_step, runs  # noqa: F401  (fixture)
 from ai_stand_ins import in_place_of_the_network, png
+from limits_fixture import changed
 from core_daemon import agent_files
 from core_daemon.ai import Outside, agent, answer, channels, chat, net, programs, reading
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
@@ -503,6 +504,20 @@ def test_no_other_function_of_an_answer_runs_once_it_is_stopped(store, provider)
         chat.converse(Outside(store, stopped=lambda: bool(carved)), "You help.", [chat.Message("user", "carve three")],
                       [chat.Tool("carve", "Carves.", {"type": "object"}, carve)])
     assert stopped.value.code == "TURN_CANCELLED" and carved == [0] and len(asked) == 1
+
+
+def test_how_often_a_turn_may_call_tools_follows_the_settings(store, provider, tmp_path):
+    """A model that asks for the same thing for ever is stopped, and the person hears where the number stands."""
+    channel(store)
+    again = {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+        {"id": "c", "type": "function", "function": {"name": "look", "arguments": "{}"}}]}}]}
+    tool = chat.Tool("look", "Looks.", {"type": "object"}, lambda given: {"ok": True})
+    asked = provider(*[again] * 25)
+    with changed(tmp_path, again__tools=3):
+        found = chat.converse(Outside(store), "You help.", [chat.Message("user", "look")], [tool])
+    assert len(asked) == len(found.tools) == 3 and "最多 3 次" in found.text and "运行限制" in found.text
+    chat.converse(Outside(store), "You help.", [chat.Message("user", "look")], [tool])
+    assert len(asked) == 3 + 20
 
 
 def test_a_conversation_with_pictures_shows_them_with_the_last_message(store, provider):

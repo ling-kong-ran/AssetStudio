@@ -85,6 +85,9 @@ class FakeCtx:
     def unattended(self) -> bool:
         return self.mode == "auto"
 
+    def parallel_capacity(self) -> int:
+        return 6
+
     def spend(self, kind: str, amount: float) -> None:
         self.spent_tokens += amount
 

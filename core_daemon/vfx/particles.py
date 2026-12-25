@@ -7,15 +7,17 @@ and the table for a frame picks each particle at its own age. A loop therefore j
 from __future__ import annotations
 
 import heapq
+import math
 
 import numpy as np
 
+from ..const import const, shown
+from ..i18n import tr
 from . import curves
 from .schema import FPS, SpecError
 
 STEPS = 4
 REST = 0.35  # m/s below which a bouncing particle stays down
-MOST = 400_000  # places in the table of a layer, one for each particle and frame. All tables of an effect are one picture, 48 bytes a place
 
 
 def _span(value, gen, n):
@@ -167,7 +169,15 @@ def slots(births, life):
     return rows, count
 
 
-def table(layer, sim, phase, gen, follow=None):
+def fits(place, shape, held=0):
+    """Raises SpecError when numbers of this shape and the `held` bytes an effect has already are more than one effect may have."""
+    needs, most = held + 4 * math.prod(shape), const("size.effect_data")
+    if needs > most:
+        raise SpecError(place, tr("粒子数据太多：到这一层要 {needs} MB，一个特效最多 {most} MB。请减少粒子数量或寿命，把这个阶段缩短，去掉拖尾，或在「设置 → 运行限制」里改大「{limit}」",
+                                  needs=math.ceil(needs / 2**20), most=round(most / 2**20), limit=shown("size.effect_data")))
+
+
+def table(layer, sim, phase, gen, follow=None, held=0):
     """Rows [frame, slot, 12]: position, age 0..1 (-1 not alive), turn, scale, lifetime in seconds. Also the frame
     the table starts at. It runs on past the end of a phase that plays once, until the last particle is gone."""
     loop, end = phase["loop"], phase["frames"]
@@ -181,9 +191,7 @@ def table(layer, sim, phase, gen, follow=None):
         row, count = slots(whole, life)
         first = int(max(0, whole.min()))
         last = int((whole + life).max() + 1)
-    if count * (last - first + 1) > MOST:
-        raise SpecError(f"layers.{layer['id']}.count",
-                        f"同时存在的粒子太多：{count} 个 × {last - first + 1} 帧 = {count * (last - first + 1)}，最多 {MOST}。请减少数量或寿命，或把这个阶段缩短")
+    fits(f"layers.{layer['id']}.count", (last - first + 1, count, 12), held)
     rows = np.zeros((last - first + 1, count, 12), "f4")
     rows[..., 3] = -1
     rows[..., 7] = 1
@@ -228,7 +236,7 @@ def table(layer, sim, phase, gen, follow=None):
     return rows, first
 
 
-def trails(layer, sim, phase, gen, follow=None, points=12):
+def trails(layer, sim, phase, gen, follow=None, points=12, held=0):
     """Ribbons over each particle's recent path: rows [frame, slot, points, 8]: position, width, share, age 0..1 (-1 not alive),
     lifetime in seconds, and how many seconds ago the effect's own place counts for this point."""
     loop, end = phase["loop"], phase["frames"]
@@ -241,9 +249,7 @@ def trails(layer, sim, phase, gen, follow=None, points=12):
     else:
         row, count = slots(whole, life)
         first, last = int(max(0, whole.min())), int((whole + life).max() + 1)
-    if count * points * (last - first + 1) > MOST:
-        raise SpecError(f"layers.{layer['id']}.trail",
-                        f"拖尾太多：{count} 条 × {points} 点 × {last - first + 1} 帧 = {count * points * (last - first + 1)}，最多 {MOST}。请减少粒子数量或寿命，把这个阶段缩短，或去掉拖尾")
+    fits(f"layers.{layer['id']}.trail", (last - first + 1, count, points, 8), held)
     rows = np.zeros((last - first + 1, count, points, 8), "f4")
     rows[..., 5] = -1
     share = np.linspace(0, 1, points)

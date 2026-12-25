@@ -301,7 +301,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     gas.check(names, again=True)
     if todo:
         pictures.need(ctx, [key for _, _, key in todo], vfx_textures.nobody_draws(len(todo)))
-    turns = threading.Semaphore(const("together.effect_pictures"))
+    turns = threading.Semaphore(const("together.pictures"))
 
     def draw(name, prompt, key):
         with turns:

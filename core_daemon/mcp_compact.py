@@ -623,7 +623,7 @@ class McpActivityLog:
             "label": label[:180],
             "durationMs": round(duration_ms, 1),
             "summary": summary[:220],
-            "error": error[:220] if error else None,
+            "error": error or None,
             "assetId": asset_id,
             "assetName": asset_name[:120] if asset_name else None,
             "targetTab": target_tab or _TOOL_TAB_MAP.get(tool),
@@ -667,7 +667,7 @@ class McpActivityLog:
                 "seq": self._seq,
                 "ts": round(time.time(), 3),
                 "stage": stage[:80],
-                "message": message[:240],
+                "message": message,
                 "progress": max(0, min(100, int(progress))) if progress is not None else None,
                 "targetTab": target_tab,
                 "assetId": asset_id,
@@ -1423,7 +1423,7 @@ def create_compact_mcp(
             asset_id = _extract_asset_id(tool_name, action, res)
             asset_name = _extract_asset_name(res)
             if turn_id:
-                detail = f" ({asset_name or asset_id})" if (asset_name or asset_id) else (f" · {err_msg[:120]}" if err_msg else "")
+                detail = f" ({asset_name or asset_id})" if (asset_name or asset_id) else (f" · {err_msg}" if err_msg else "")
                 live_turns.append_event(
                     turn_id,
                     "tool",
@@ -1476,7 +1476,7 @@ def create_compact_mcp(
                 live_turns.append_event(
                     turn_id,
                     "tool",
-                    f"{tool_name} · {action} · {str(exc)[:140]}",
+                    f"{tool_name} · {action} · {str(exc)}",
                     tool=f"{tool_name}.{action}",
                     ok=False,
                     reason=str(exc),
@@ -1509,7 +1509,7 @@ def create_compact_mcp(
                 live_turns.append_event(
                     turn_id,
                     "tool",
-                    f"{tool_name} · {action} · {str(exc)[:140]}",
+                    f"{tool_name} · {action} · {str(exc)}",
                     tool=f"{tool_name}.{action}",
                     ok=False,
                 )
@@ -1548,7 +1548,7 @@ def create_compact_mcp(
                 live_turns.append_event(
                     turn_id,
                     "tool",
-                    f"{tool_name} · {action} · {reason[:140]}",
+                    f"{tool_name} · {action} · {reason}",
                     reason=reason,
                     tool=f"{tool_name}.{action}",
                     ok=False,
@@ -2359,7 +2359,6 @@ def create_compact_mcp(
                 )
                 cur_turn_id = str((MCP_CLIENT_INFO.get() or {}).get("turnId") or "").strip() or None
                 raw_pmode = p.get("parallel_mode")
-                raw_pconc = p.get("parallel_concurrency")
                 res = await asyncio.to_thread(
                     _amj.task_start,
                     store,
@@ -2369,7 +2368,6 @@ def create_compact_mcp(
                     name=(str(p.get("name") or name or "").strip() or None),
                     turn_id=cur_turn_id,
                     parallel_mode=(str(raw_pmode).strip().lower() if raw_pmode is not None else None),
-                    parallel_concurrency=(_as_int(raw_pconc, 3, "parallel_concurrency", lo=1, hi=8) if raw_pconc is not None else None),
                 )
                 if res and res.get("taskId"):
                     from . import projects
@@ -4410,7 +4408,7 @@ def create_compact_mcp(
                                                         "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp"), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
                                                     },
                                                     f"r{r_idx}_geo",
-                                                    folder=tmp_dir, timeout=180.0,
+                                                    folder=tmp_dir,
                                                 )
                                                 if g_opt.get("ok") and verts_out_npz.is_file():
                                                     ag_meta = _invoke_runner(
@@ -4554,7 +4552,7 @@ def create_compact_mcp(
                                                     "residual_mode": (r_idx > 1),
                                                 },
                                                 f"r{r_idx}_pbr",
-                                                folder=tmp_dir, timeout=180.0,
+                                                folder=tmp_dir,
                                             )
                                             if pbr_opt.get("ok") and isinstance(pbr_opt.get("maps"), dict):
                                                 ap_meta = _invoke_runner(
@@ -6200,8 +6198,8 @@ def create_compact_mcp(
             if action in ("render", "save"):
                 _check_params(p, "design", "clips", "seed", *(("takes", "prompt") if action == "save" else ("take",)))
                 sources, numbers = sound_clips.sources_of(p.get("clips") or {}), p.get("takes", [0]) if action == "save" else [p.get("take", 0)]
-                if not isinstance(numbers, list) or not numbers or any(type(n) is not int or not 0 <= n < sound_make.TAKES for n in numbers):
-                    raise Problem(422, f"take numbers are whole numbers from 0 to {sound_make.TAKES - 1}", code="SOUND_DESIGN")
+                if not isinstance(numbers, list) or not numbers or any(type(n) is not int or n < 0 for n in numbers):
+                    raise Problem(422, "take numbers are whole numbers from 0 on", code="SOUND_DESIGN")
                 seed = p.get("seed", 0)
                 if type(seed) is not int or not 0 <= seed < sound_make.SEED:
                     raise Problem(422, f"params.seed must be a whole number from 0 to {sound_make.SEED - 1}", code="SOUND_DESIGN")

@@ -94,7 +94,7 @@ ITEMS = rows(dict(
     socketBinding=group(dict(actorId=ACTOR, boneName=BONE, mode=choice(HOLDS, "stays with the bone, or stays where the bone was at startFrame")),
                         "held by an actor. x, y, z then count from the bone, along its axes", optional=True),
     pointBindings=rows(dict(point=text(64, "an outside point of the design"), actorId=ACTOR, boneName=BONE,
-                            offset=vector(-100, 100, 3, "along the axes of the bone", "m", optional=True)), 32,
+                            offset=vector(-100, 100, 3, "along the axes of the bone", "m", optional=True)), None,
                        "actors that move the outside points of the effect", least=0, once="point", optional=True),
     triggerEvent=group(dict(actorId=ACTOR, eventName=text(None, ""), marker=text(None, "moment of the effect that meets the event, else its start", optional=True),
                             frameOffset=integer(-LONGEST, LONGEST, "", "frames", optional=True)), "the event of an actor it was timed to", optional=True),

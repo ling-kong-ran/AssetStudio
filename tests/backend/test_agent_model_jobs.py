@@ -16,6 +16,7 @@ from PIL import Image
 
 from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program, studio_agent
 from core_daemon.ai import channels, events
+from core_daemon.const import const
 from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
 
@@ -267,7 +268,7 @@ def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, m
         return job
 
     monkeypatch.setattr(agent_model_jobs, "_read_raw", deleted_after_reading)
-    result = agent_model_jobs.launch(store, job_id, cli_name="claude", timeout_s=30)
+    result = agent_model_jobs.launch(store, job_id, cli_name="claude")
     assert result == {"id": job_id, "stage": "cancelled"}
     assert not folder.exists()
 
@@ -459,8 +460,7 @@ def test_a_job_nobody_works_on_any_more_ends_as_failed(store: Store, tmp_path: P
 
     picture = tmp_path / "concept.png"
     Image.new("RGB", (512, 512), (40, 80, 130)).save(picture)
-    agent_cli.save_cli_settings(store, timeout_minutes=60)  # the idle limit is shorter than the CLI's
-    idle = time.time() - (agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS + 30)
+    idle = time.time() - (const("wait.outside_agent") + 30)
 
     # A task of the user's own agent. One picture has no four views to compare it with.
     job = agent_model_jobs.task_start(store, ref_image_path=picture, name="Fortress", component_workflow=True)["job"]
@@ -500,7 +500,7 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp
         else:
             print(json.dumps({"name": "cli_jump", "fps": 30}))
         """)
-    assert agent_cli.invoke_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
+    assert agent_cli.invoke_json("plan a jump", store=store)["name"] == "cli_jump"
 
     monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda mcp_port=None, timeout=0.25: True)
     res = studio_agent.run_studio_agent(store, message="帮我添加一个火焰特效并生成跳跃动作",

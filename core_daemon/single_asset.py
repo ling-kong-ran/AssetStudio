@@ -500,11 +500,11 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
     budget = p.get("triangle_budget", budget)
     if (
         type(seconds) is not int
-        or not 30 <= seconds <= 7200
+        or seconds < 1
         or type(budget) is not int
         or budget < 256
     ):
-        raise Problem(422, "Invalid budget. Use 30..7200 s and 256 or more triangles")
+        raise Problem(422, "Invalid budget. Use whole seconds above 0 and 256 or more triangles")
     if type(p.get("articulated", False)) is not bool or not isinstance(
         p.get("usage", ""), str
     ):

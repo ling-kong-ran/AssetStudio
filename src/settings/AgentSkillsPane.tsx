@@ -609,7 +609,6 @@ export default function AgentSkillsPane({
                         type="text"
                         className="input"
                         data-escape-scope="inline"
-                        maxLength={200}
                         value={editSituation}
                         aria-label={t("适用情境")}
                         placeholder={t("一句话说明适用情境")}
@@ -618,7 +617,6 @@ export default function AgentSkillsPane({
                       <textarea
                         className="input sw-lesson-textarea"
                         data-escape-scope="inline"
-                        maxLength={500}
                         value={editLesson}
                         aria-label={t("经验内容")}
                         placeholder={t("最多三句话说明具体经验")}

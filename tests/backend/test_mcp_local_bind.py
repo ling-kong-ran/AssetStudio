@@ -16,13 +16,13 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from limits_fixture import changed
 from mcp.server.transport_security import TransportSecuritySettings
 
 from core_daemon.__main__ import _warn_if_non_loopback
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.remote_mcp import RemoteMcpManager, build_remote_mcp_app, load_remote_config, remote_config_path, update_remote_config
+from core_daemon.remote_mcp import RemoteMcpManager, _Sessions, build_remote_mcp_app, load_remote_config, remote_config_path, update_remote_config
 from core_daemon.store import Store, read_token
 
 OFF = {"remoteEnabled": False, "lanEnabled": False, "running": False, "boundAddresses": [], "token": "", "configs": None}
@@ -112,8 +112,8 @@ def test_remote_app_serves_mcp_only_enforces_header_token_source_origin_and_limi
     compact = create_compact_mcp(store, streamable_http_path="/mcp")
 
     async def run():
-        manager = StreamableHTTPSessionManager(
-            app=compact._mcp_server, max_request_body_size=4096, max_sessions=2,
+        manager = _Sessions(
+            app=compact._mcp_server, max_request_body_size=4096,
             security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False))
         app = build_remote_mcp_app(manager.handle_request, store, bind_kind="tailscale", max_body_bytes=4096)
 
@@ -130,7 +130,9 @@ def test_remote_app_serves_mcp_only_enforces_header_token_source_origin_and_limi
                 assert (await client.get("/health")).status_code == 404
                 assert await _mcp(client, token, Origin="https://evil.example.com") == 403
                 assert await _mcp(client, token, body={"content": b"{" + b" " * 5000 + b"}"}) == 413
-                assert [await _mcp(client, token) for _ in range(2)] == [200, 503]  # two sessions at a time
+                with changed(tmp_path, together__remote=2):
+                    assert [await _mcp(client, token) for _ in range(2)] == [200, 503]  # two sessions at a time
+                assert await _mcp(client, token) == 200, "what the settings allow counts for the next one"
             # A listener on the Tailscale address still turns away callers from other networks.
             for ip in ("192.168.1.40", "8.8.8.8", "127.0.0.1"):
                 async with caller(ip) as client:

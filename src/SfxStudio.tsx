@@ -283,8 +283,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     setSelected(Math.max(0, Math.min(index, design!.layers.length - 2)));
     change({ ...design!, layers: design!.layers.filter((_, i) => i !== index) });
   };
-  const mostLayers = format?.fields.layers.most ?? 0;
-  const canAdd = !!design && design.layers.length < mostLayers;
+  const canAdd = !!design;
   const clips = sound?.clips;
   const recordings = useMemo<Recording[]>(() => {
     const own = Object.entries(clips ?? {}).flatMap(([name, source]): Recording[] => {
@@ -443,7 +442,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
 
   /* ---------- layout (SPEC §3, §7) ---------- */
   const layout = useWorkshopLayout({ drawerOpen: !!drawer, closeDrawer: () => setDrawer(null) });
-  const sections = useSections("sfx", { sound: true, source: true, moreTakes: true });
+  const sections = useSections("sfx", { sound: true, source: true });
   const [deskClosed, setDeskClosed] = useState(() => readPref(DESK_KEY) === "1");
   const deskH = Math.max(DESK_H, Math.min(DESK_MOST, layout.size.h - 460, 62 + 36 * (design?.layers.length ?? 0)));
   const collapsed = deskClosed || !sound || layout.size.h - DESK_H - 12 < 400;
@@ -558,7 +557,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
           />
 
           <LayerDesk design={design} seconds={Math.max(design?.seconds ?? 0, desk.made?.seconds ?? 0)} heard={desk.made?.heard ?? null} active={desk.active} muted={desk.muted} solo={desk.solo}
-            selected={design?.layers[selected]?.name ?? null} playback={player.playback} playing={!!playing} hint={hint} collapsed={collapsed} most={mostLayers}
+            selected={design?.layers[selected]?.name ?? null} playback={player.playback} playing={!!playing} hint={hint} collapsed={collapsed}
             onCollapse={(next) => { setDeskClosed(next); writePref(DESK_KEY, next ? "1" : "0"); }}
             onSelect={(name) => { setSelected(design!.layers.findIndex((layer) => layer.name === name)); sections.set("layer", false); }}
             onLayer={putLayer} onMute={mute} onSolo={alone} onAdd={addMenu} onLaneMenu={laneMenu} />

@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from motion_designs import design, from_clip
 
-from core_daemon import designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
+from core_daemon import const, designing, motion_doc, motion_engine, motion_layer, motion_library, motion_mocap, production
 from core_daemon.motion_design import make
 from core_daemon.motion_design import design as planning
 from core_daemon.motion_design.rig import FPS, STANDARD, Motion, read_clip, write_clip
@@ -260,7 +260,7 @@ def test_poses_set_by_hand_lie_on_the_new_design(runtime, store, model, made):
 
 @pytest.mark.parametrize("filmed", (False, True))
 def test_a_recording_longer_than_a_design_can_be_is_said_before_anyone_agrees(runtime, store, model, tmp_path, monkeypatch, filmed):
-    monkeypatch.setattr(steps, "LONGEST", 20.0)
+    monkeypatch.setitem(const.ENTRIES["size.motion"], "value", 20 / 60)
     clip = read_clip(motion_library.load_preset_glb_bytes("casual_idle_breath"))
     frames = np.minimum(np.arange(25 * FPS + 1), clip.frames - 1)
     data = write_clip(Motion({name: turn[frames] for name, turn in clip.turns.items()}, clip.hips[frames]), "long")

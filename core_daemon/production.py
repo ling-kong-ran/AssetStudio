@@ -24,6 +24,7 @@ from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, shared_files, uploads
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerValidationError,
@@ -43,7 +44,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["production"])
 
-WORKER_COUNT = 2
 JOB_ID_RE = re.compile(r"^[0-9a-fA-F]{16,64}$")
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -447,7 +447,7 @@ def _write_glb_result(result: Any, output_path: Path, error_prefix: str) -> Path
 
 
 class ProductionJobManager:
-    def __init__(self, store: Any, *, workers: int = WORKER_COUNT) -> None:
+    def __init__(self, store: Any) -> None:
         self.store = store
         self.store_root = Path(store.root).resolve()
         self.jobs_dir = self.store_root / "production" / "jobs"
@@ -455,7 +455,6 @@ class ProductionJobManager:
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self.blobs_dir.mkdir(parents=True, exist_ok=True)
 
-        self._workers_count = max(1, int(workers))
         self._instance_id = secrets.token_hex(12)
         self._lock = threading.RLock()
         self._active_ids: set[str] = set()
@@ -463,11 +462,7 @@ class ProductionJobManager:
         self._queue: queue.SimpleQueue[tuple[str, Callable[[], dict[str, Any]], str, Any]] = queue.SimpleQueue()
 
         self._reconcile_abandoned_jobs()
-        self._threads: list[threading.Thread] = []
-        for idx in range(self._workers_count):
-            t = threading.Thread(target=self._worker_loop, name=f"assetstudio-prod-worker-{idx + 1}", daemon=True)
-            t.start()
-            self._threads.append(t)
+        self._workers = 0
 
     def _job_file(self, job_id: str) -> Path:
         return self.jobs_dir / f"{job_id}.json"
@@ -538,6 +533,9 @@ class ProductionJobManager:
             self._write_job_raw(job_id, record)
             self._queue.put((job_id, fn, locale, ctx))
             self._active_ids.add(job_id)
+            if self._workers < const("together.jobs"):
+                self._workers += 1
+                threading.Thread(target=self._worker_loop, name="assetstudio-prod-worker", daemon=True).start()
         return job_id
 
     def get_status(self, job_id: str) -> dict[str, Any] | None:
@@ -585,11 +583,12 @@ class ProductionJobManager:
             self._write_job_raw(job_id, record)
 
     def _worker_loop(self) -> None:
-        while not self._stop_event.is_set():
-            try:
-                job_id, fn, locale, ctx = self._queue.get(timeout=0.5)
-            except queue.Empty:
-                continue
+        while True:
+            with self._lock:
+                if self._stop_event.is_set() or self._queue.empty() or self._workers > const("together.jobs"):
+                    self._workers -= 1
+                    return
+                job_id, fn, locale, ctx = self._queue.get()
 
             self._update_record(job_id, status="running", startedAt=_utc_now_iso())
 
@@ -2612,13 +2611,11 @@ async def generate_asset_variant_endpoint(
 
 class AgentCliSettingsRequest(RequestBody):
     preferredCli: str | None = Field(default=None, max_length=32)
-    timeoutMinutes: int | None = Field(default=None, ge=1, le=240)
     customCliName: str | None = None
     customCliCommand: str | None = None
     customCliArgs: str | None = None
     allowUnrestricted: dict[str, bool] | None = None
     componentParallelMode: Literal["auto", "off"] | None = None
-    componentParallelConcurrency: int | None = Field(default=None, ge=1, le=8)
 
 
 class AgentBudgetEstimateRequest(RequestBody):
@@ -2692,13 +2689,11 @@ async def agent_model_save_settings_endpoint(body: AgentCliSettingsRequest, requ
         agent_cli.save_cli_settings,
         _get_store(request),
         preferred_cli=body.preferredCli,
-        timeout_minutes=body.timeoutMinutes,
         custom_cli_name=body.customCliName,
         custom_cli_command=body.customCliCommand,
         custom_cli_args=body.customCliArgs,
         allow_unrestricted=body.allowUnrestricted,
         component_parallel_mode=body.componentParallelMode,
-        component_parallel_concurrency=body.componentParallelConcurrency,
     )
     return {"ok": True, **saved}
 

@@ -61,12 +61,13 @@ GPU_PYTHON_HINT = (
 
 def require_gpu_python() -> str:
     """`find_gpu_python()`, checked: passes that were asked for are refused before any work instead of left out."""
-    from .store import Problem  # the passes run in that other Python, which need not have what the daemon needs
+    from .const import const  # the passes run in that other Python, which need not have what the daemon needs
+    from .store import Problem
 
     python = find_gpu_python()
     if python is not None and python != sys.executable:
         try:
-            found = subprocess.run([python, "-c", "import torch"], capture_output=True, timeout=120).returncode == 0
+            found = subprocess.run([python, "-c", "import torch"], capture_output=True, timeout=const("wait.program")).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             found = False
         python = python if found else None
@@ -75,17 +76,23 @@ def require_gpu_python() -> str:
     return python
 
 
-def run_gpu_opt(python: str, mode: str, request: dict[str, Any], tag: str, *, folder: Path, timeout: float) -> dict[str, Any]:
+def run_gpu_opt(python: str, mode: str, request: dict[str, Any], tag: str, *, folder: Path) -> dict[str, Any]:
     """Run a mode of this module in the Python that has PyTorch. Its answer, or `ok` False and why there is none."""
     request_file, answer_file = folder / f"gpu_req_{tag}.json", folder / f"gpu_out_{tag}.json"
     request_file.write_text(json.dumps(request, ensure_ascii=False, indent=2), encoding="utf-8")
-    proc = subprocess.run(
-        [python, "-m", "core_daemon.gpu_diff_opt", mode, str(request_file), str(answer_file)],
-        cwd=str(Path(__file__).resolve().parent.parent),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    from .const import const, took_too_long
+
+    seconds = const("wait.program")
+    try:
+        proc = subprocess.run(
+            [python, "-m", "core_daemon.gpu_diff_opt", mode, str(request_file), str(answer_file)],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            capture_output=True,
+            text=True,
+            timeout=seconds,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"gpu_diff_opt({mode}): {took_too_long('wait.program', seconds)}"}
     if answer_file.is_file():
         try:
             answer = json.loads(answer_file.read_text(encoding="utf-8"))

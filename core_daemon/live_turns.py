@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import agent_files, damaged_files, turn_work
+from .const import const
 from .i18n import tr
 from .store import Problem, Store
 from .workflow.types import Cancelled
@@ -23,7 +24,6 @@ _LOCK = threading.Lock()
 _TURNS: dict[str, dict[str, Any]] = {}
 _CANCELS: dict[str, threading.Event] = {}
 _MAX_TURNS = 120
-_MAX_PERSISTED_COMPLETED = 80
 _MAX_EVENTS = 240
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -76,10 +76,8 @@ def _prune_persisted_completed(store: Store) -> None:
             continue
         if data.get("status") == "completed":
             completed.append((float(data.get("updatedAt") or data.get("startedAt") or 0.0), sub, sub.name))
-    if len(completed) <= _MAX_PERSISTED_COMPLETED:
-        return
     completed.sort(key=lambda item: item[0], reverse=True)
-    for _ts, sub, tid in completed[_MAX_PERSISTED_COMPLETED:]:
+    for _ts, sub, tid in completed[const("disk.sessions"):]:
         shutil.rmtree(sub, ignore_errors=True)
         with _LOCK:
             _TURNS.pop(tid, None)

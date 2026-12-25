@@ -21,6 +21,7 @@ from core_daemon import (
 )
 from core_daemon.ai import channels, programs
 from core_daemon.api import create_app
+from core_daemon.const import const
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import runtime
@@ -90,7 +91,7 @@ def test_a_single_asset_record_with_missing_fields_is_skipped_and_reported(tmp_p
     store = Store(tmp_path)
     bad = store.exports / "single_assets" / SINGLE / "job.json"
     _write(bad, {"id": SINGLE, "stage": "planning", "revisions": []})
-    stopped = time.time() - agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS - 30
+    stopped = time.time() - const("wait.outside_agent") - 30
     os.utime(bad, (stopped, stopped))
     assert single_review.recent(store) == [] and agent_model_jobs.list_jobs(store) == []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(bad)]
@@ -152,7 +153,7 @@ def _aside(path):
 
 SETTINGS = {
     "agent": (lambda s: programs._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
-              lambda s: agent_cli.save_cli_settings(s, timeout_minutes=30)["timeoutMinutes"] == 30),
+              lambda s: agent_cli.save_cli_settings(s, component_parallel_mode="auto")["componentParallelMode"] == "auto"),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
     "editors": (lambda s: editors._config_path(s), lambda s: editors.load_saved_editors(s),
@@ -202,9 +203,9 @@ def test_a_damaged_account_cache_still_lets_the_user_sign_in(tmp_path, monkeypat
     assert len(_aside(commercial._state_file(store))) == 1 and len(_aside(cloud_client._secret_file(store))) == 1
 
 
-def test_an_agent_setting_with_a_value_nobody_can_use_is_refused(tmp_path):
+def test_agent_settings_that_are_no_settings_are_refused(tmp_path):
     store = Store(tmp_path)
-    _write(programs._settings_path(store), {"componentParallelConcurrency": "not-an-int"})
+    _write(programs._settings_path(store), ["claude"])
     with pytest.raises(Problem) as err:
         agent_cli.get_cli_settings(store)
     assert err.value.status == 500

@@ -424,7 +424,7 @@ def _invalid_rows(recipe, first, reason):
             if unknown:
                 raise ValueError(f"undefined finishes {sorted(unknown)}")
         except (ValueError, TypeError, IndexError, OverflowError, StopIteration) as exc:
-            errors.append({"index": i, "reason": str(exc)[:220], "operation": row})
+            errors.append({"index": i, "reason": str(exc), "operation": row})
     return errors
 
 

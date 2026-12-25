@@ -4,9 +4,10 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Generic, Mapping, Protocol, Sequence, TypeVar
+from typing import Any, Callable, Generic, Iterator, Mapping, Protocol, Sequence, TypeVar
 
 from .. import agent_files
 from ..const import const
@@ -48,7 +49,7 @@ def ask(
     review: bool = False,
     agent: bool = False,
     background: str = "",
-    seconds: float = 600.0,
+    seconds: float | None = None,
 ) -> Answer[T]:
     """One JSON object as the answer, from whatever the person chose: the dialogue channel, or the agent program without one.
 
@@ -60,7 +61,7 @@ def ask(
         person named none.
     `agent`: the agent program answers even when a channel is set up, with the tools of the 3D workshop.
     `background`: what the model has to know. It stands before every question, also before the one of a `Repair`.
-    `seconds` per answer. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
+    `seconds` per answer, without them those of `wait.answer`. Outside a run they cover the answers sent back too; when they are used up, an answer that was refused is what
         it ends with.
     """
     work.require_models()
@@ -99,7 +100,7 @@ def produce(
     return Answer(value, asked.by, refused)
 
 
-def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float = 600.0,
+def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float | None = None,
              models: Mapping[str, str] | None = None, room: int = chat.ROOM) -> dict[str, Any]:
     """The JSON object that whoever answers gives, unchecked and without sending anything back. One that cannot be read is `Unreadable`,
     with the text in it; no word at all is the error of whoever was asked.
@@ -163,8 +164,8 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
         try:
             return check(reading.read(*said)), attempt
         except ValueError as exc:
-            problem = str(exc)[:2000]
-            shown = exc.shown[:2000] if isinstance(exc, reading.Unusable) else problem
+            problem = str(exc)
+            shown = exc.shown if isinstance(exc, reading.Unusable) else problem
             refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=shown),
                               code="ANSWER_REFUSED")
             ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + corrections, reason=shown))
@@ -176,21 +177,23 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
 
 
 class _Time:
-    """How long the next answer may take: in a run always the same, elsewhere what the ones before it have left."""
+    """How long the next answer may take: in a run always the same, elsewhere what the ones before it have left. Without `seconds` it is
+    the time of `wait.answer`."""
 
-    def __init__(self, ctx: Any, seconds: float):
-        self._seconds, self._shared, self._ends = seconds, not ctx.run_id, 0.0
+    def __init__(self, ctx: Any, seconds: float | None):
+        self._given, self._shared, self._ends = seconds, not ctx.run_id, 0.0
 
-    def left(self) -> float:
-        if not self._shared:
-            return self._seconds
-        if not self._ends:
-            self._ends = time.monotonic() + self._seconds
-            return self._seconds
-        left = self._ends - time.monotonic()
-        if left <= 0:
-            raise net.no_answer(TimeoutError(), "", self._seconds)
-        return left
+    @contextmanager
+    def left(self) -> Iterator[float]:
+        with net.limited("wait.answer", self._given) as seconds:
+            left = seconds
+            if self._ends:
+                left = self._ends - time.monotonic()
+                if left <= 0:
+                    raise net.no_answer(TimeoutError(), "", seconds)
+            elif self._shared:
+                self._ends = time.monotonic() + seconds
+            yield left
 
 
 # ------------------------------------------------------------------------------------------------ who is asked
@@ -203,7 +206,7 @@ def _joined(*parts: str) -> str:
 class Channel:
     """A dialogue model of a provider. `files` with a name are announced by it."""
 
-    def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float, *, room: int = chat.ROOM):
+    def __init__(self, ctx: Any, channel: Mapping[str, Any], files: Sequence[chat.File], seconds: float | None = None, *, room: int = chat.ROOM):
         self._ctx, self._channel, self._files, self._room = ctx, channel, files, room
         self._time = _Time(ctx, seconds)
         self.by = work.by_channel(channel)
@@ -214,7 +217,8 @@ class Channel:
     def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
         if schema is not None:
             text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
-        return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=self._time.left(), room=self._room)
+        with self._time.left() as seconds:
+            return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=seconds, room=self._room)
 
     def close(self) -> None:
         pass
@@ -226,7 +230,7 @@ class Program:
     tells it what to know. What it makes with tools stays in the folder of the step. Without them nothing stays: some programs take
     the question from a file, and it may hold paid content."""
 
-    def __init__(self, ctx: Any, files: Mapping[str, Path | bytes], seconds: float, *, program: str | None = None,
+    def __init__(self, ctx: Any, files: Mapping[str, Path | bytes], seconds: float | None = None, *, program: str | None = None,
                  tools: bool = False, models: Mapping[str, str] | None = None):
         self._ctx, self._time = ctx, _Time(ctx, seconds)
         self._program = program or ctx.program
@@ -259,9 +263,10 @@ class Program:
         if alone:
             folder /= "syntax"
             folder.mkdir(exist_ok=True)
-        said = sessions.run_session(
-            self._ctx, text, folder, scope="model_3d" if self._tools else None, seconds=self._time.left(), question=True, program=self._program,
-            models=self._models, schema=schema, patient=True, native_skills=self._tools and not alone and not self._ctx.run_id)
+        with self._time.left() as seconds:
+            said = sessions.run_session(
+                self._ctx, text, folder, scope="model_3d" if self._tools else None, seconds=seconds, question=True, program=self._program,
+                models=self._models, schema=schema, patient=True, native_skills=self._tools and not alone and not self._ctx.run_id)
         self.by = said.by
         if not said.text and not self._tools:  # like a channel that says nothing; with tools the task is asked for again
             raise sessions.silent(tr("本地 {label} 没有答复", label=said.by.label), said)

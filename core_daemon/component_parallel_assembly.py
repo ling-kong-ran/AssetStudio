@@ -32,11 +32,11 @@ from .component_parallel import (
     run_components_parallel,
     save_parallel_state,
 )
+from .const import const
 from .i18n import tr
 from .quality_render import load_scene, orbit_frame
 from .store import Problem, Store
 
-DEFAULT_MAX_SEND_BACKS = 2
 MAX_ALLOWED_PENETRATION_PCT = 15.0
 
 
@@ -564,10 +564,6 @@ def run_assembly_with_sendback(
     state: dict[str, Any],
     cli_name: str,
     concept_image_path: Path | None = None,
-    concurrency: int | None = None,
-    component_timeout_s: float = 900.0,
-    assembly_timeout_s: float = 600.0,
-    max_send_backs: int = DEFAULT_MAX_SEND_BACKS,
     run_assembly_agent: bool = True,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
@@ -583,7 +579,8 @@ def run_assembly_with_sendback(
     placement_overrides: dict[str, dict[str, Any]] = {}
     send_back_history: list[dict[str, Any]] = list((state.get("assembly") or {}).get("sendBacks") or [])
 
-    for round_idx in range(1, max(0, int(max_send_backs)) + 2):
+    max_send_backs = const("again.answer")
+    for round_idx in range(1, max_send_backs + 2):
         if cancel_event.is_set():
             with _STATE_LOCK:
                 state["assembly"]["state"] = "cancelled"
@@ -655,12 +652,11 @@ def run_assembly_with_sendback(
 
                 instruction = _build_assembly_instruction(manifest, iface_report, round_idx)
                 log_path = asm_export_dir / f"assembly_r{round_idx}.log"
-                failure, output_text, timed_out = _run_isolated_cli_process(
+                failure, output_text = _run_isolated_cli_process(
                     store,
                     work_dir=work_dir,
                     instruction=instruction,
                     cli_name=cli_name,
-                    timeout_s=assembly_timeout_s,
                     cancel_event=cancel_event,
                     log_path=log_path,
                 )
@@ -670,8 +666,6 @@ def run_assembly_with_sendback(
                         state["stage"] = "cancelled"
                         save_parallel_state(job_dir, state)
                     return state
-                if timed_out:
-                    raise Problem(504, tr("装配复核超时（超过 {sec} 秒）", sec=int(round(assembly_timeout_s))))
                 if failure:
                     raise Problem(502, failure)
                 # Read result BEFORE deleting scratch directory (Binding Constraint #2)
@@ -813,8 +807,6 @@ def run_assembly_with_sendback(
             manifest=manifest,
             state=state,
             cli_name=cli_name,
-            concurrency=concurrency,
-            component_timeout_s=component_timeout_s,
             only_components=list(feedback_map.keys()),
             feedback_by_component=feedback_map,
             post_steps_fn=post_steps_fn,
@@ -839,11 +831,6 @@ def execute_component_parallel_pipeline(
     decision: dict[str, Any],
     cli_name: str,
     concept_image_path: Path | None = None,
-    concurrency: int | None = None,
-    component_timeout_s: float = 900.0,
-    assembly_timeout_s: float = 600.0,
-    max_attempts: int = 3,
-    max_send_backs: int = DEFAULT_MAX_SEND_BACKS,
     resume: bool = False,
     run_assembly_agent: bool = True,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
@@ -863,8 +850,6 @@ def execute_component_parallel_pipeline(
             job_dir,
             manifest,
             decision=decision,
-            concurrency=concurrency or int((decision.get("thresholds") or {}).get("defaultConcurrency") or 3),
-            max_attempts=max_attempts,
         )
 
     run_components_parallel(
@@ -874,8 +859,6 @@ def execute_component_parallel_pipeline(
         manifest=manifest,
         state=state,
         cli_name=cli_name,
-        concurrency=concurrency,
-        component_timeout_s=component_timeout_s,
         resume=resume,
         post_steps_fn=post_steps_fn,
         run_post_steps=run_post_steps,
@@ -891,10 +874,6 @@ def execute_component_parallel_pipeline(
         state=state,
         cli_name=cli_name,
         concept_image_path=concept_image_path,
-        concurrency=concurrency,
-        component_timeout_s=component_timeout_s,
-        assembly_timeout_s=assembly_timeout_s,
-        max_send_backs=max_send_backs,
         run_assembly_agent=run_assembly_agent,
         post_steps_fn=post_steps_fn,
         run_post_steps=run_post_steps,

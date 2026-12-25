@@ -54,12 +54,12 @@ def _context(store, raw: Any, edit: bool) -> str | None:
     return library.get(store, str(ident))["id"]
 
 
-def _count(raw: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
+def _count(raw: dict[str, Any], key: str, default: int, low: int, high: int | None = None) -> int:
     value = raw.get(key)
     if value is None:
         return default
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise _fail(tr("{field} 必须是 {low} 到 {high} 的整数", field=key, low=low, high=high))
+    if type(value) is not int or value < low or high is not None and value > high:
+        raise _fail(tr("{field} 必须是 {low} 到 {high} 的整数", field=key, low=low, high=high) if high is not None else tr("{field} 必须是不小于 {low} 的整数", field=key, low=low))
     return value
 
 
@@ -84,7 +84,7 @@ def prepare(edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     data: dict[str, Any] = {
         "prompt": prompt, "name": name.strip() if name else None, "pictures": pictures, "recordings": heard,
         "referencesPath": inputs.overview(store, pictures), "context": raw.get("context"), "assetId": _context(store, raw.get("context"), edit),
-        "takes": _count(raw, "takes", TAKES, 1, make.TAKES), "seed": _count(raw, "seed", 0, 0, make.SEED - 1)}
+        "takes": _count(raw, "takes", TAKES, 1), "seed": _count(raw, "seed", 0, 0, make.SEED - 1)}
     if design is None and category is not None:
         raise _fail(tr("category 只和自带的声音方案一起写，否则由模型决定"))
     if design is not None:
@@ -115,7 +115,7 @@ def _define(ident: str, label: str, summary: str, *, edit: bool) -> WorkflowDefi
                                   enter=lambda state: "open_sources" if state.get("assetId") or state.get("recordings") else None)},
         stages=STAGES, key_stops=frozenset({"confirm"}), every_stops=frozenset({"confirm"}), needs=(("agentCli", "dialogueModel"),),
         prepare=functools.partial(prepare, edit), digest=digest,
-        options={"takes": f"How many variations of the sound to make, 1 to {make.TAKES}; {TAKES} when left out", "name": "Name of the sound in the library"})
+        options={"takes": f"How many variations of the sound to make; {TAKES} when left out", "name": "Name of the sound in the library"})
 
 
 for _definition in (

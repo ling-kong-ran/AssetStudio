@@ -310,13 +310,15 @@ def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         for k in ("selectedItemId", "selectedActorId", "selectedAudioId")
         if payload.get(k)
     }
+    sounds, older = library.described(store)
     patches = planner.plan_scene_edit(
         instruction,
         scene_summary,
         frame,
         selection_ids,
         issues=issue_list or None,
-        sounds=library.described(store),
+        sounds=sounds,
+        sounds_not_listed=older,
         store=store,
     )
     return apply_scene_frame_patches(payload, frame, patches, store=store)

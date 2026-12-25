@@ -57,7 +57,6 @@ from .state import Model3DState
 
 logger = logging.getLogger(__name__)
 
-MAX_QA_REWORK = 2
 _VALID_PACK_ENGINES = ("generic", "unreal", "unity", "godot", "blender")
 _PUBLISH_ENGINES = ("godot", "unity", "unreal", "blender")
 _PROJECT_COPY_IGNORE = (
@@ -2053,7 +2052,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
             analytic = module_lods.build(state, src_path, base_dir, src_stats["triangles"], lod_budget,
                                          ctx.check_cancelled)
         except (ValueError, KeyError, OSError, ArithmeticError) as exc:
-            raise Problem(500, tr("按参数重建 LOD 失败：{reason}", reason=str(exc)[:300]), code="WORKFLOW_LOD_FAILED") from exc
+            raise Problem(500, tr("按参数重建 LOD 失败：{reason}", reason=str(exc)), code="WORKFLOW_LOD_FAILED") from exc
     try:
         base_report = analytic or engine_lods.build_engine_lods(
             src_path, base_dir, budget=lod_budget, include_colliders=False
@@ -2149,7 +2148,7 @@ def lod(state: Model3DState) -> dict[str, Any]:
                                           analytic=(state.get("low") or {}).get("method")=="analytic")
     except (OSError,ValueError,RuntimeError,KeyError,ArithmeticError) as exc:
         # QA measures again and settles what a chain that cannot be measured means.
-        ctx.log(f"lod: visual inspection unavailable ({str(exc)[:180]})")
+        ctx.log(f"lod: visual inspection unavailable ({str(exc)})")
         lod_quality=None
 
     ctx.log(
@@ -2229,7 +2228,7 @@ def collider(state: Model3DState) -> dict[str, Any]:
         colliders_list, decomp = collider_decomp.build_model_colliders(parts_info)
     except Exception as exc:
         logger.exception("build_model_colliders failed on %s", src_path)
-        raise Problem(500, tr("碰撞体生成失败：{reason}", reason=(str(exc) or type(exc).__name__)[:300]),
+        raise Problem(500, tr("碰撞体生成失败：{reason}", reason=str(exc) or type(exc).__name__),
                       code="WORKFLOW_COLLIDER_FAILED") from exc
 
     col_path.write_text(json.dumps({"colliders": colliders_list}, ensure_ascii=False, allow_nan=False), encoding="utf-8")
@@ -2238,7 +2237,7 @@ def collider(state: Model3DState) -> dict[str, Any]:
         quality = delivery_checks.collision(ctx,src_path,colliders_list)
     except Exception as exc:  # QA checks again and settles what a check that cannot run means
         logger.warning("check_collision failed during collider node: %s", exc)
-        ctx.log(f"collider: collision quality check failed: {str(exc)[:240]}")
+        ctx.log(f"collider: collision quality check failed: {str(exc)}")
 
     return {
         "colliders": {
@@ -2371,8 +2370,8 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
             "motionStudioReady": False,
             "needsRigging": not has_skins,
             "status": "unavailable",
-            "error": str(exc)[:300],
-            "diagnostic": tr("骨架体检未运行（{reason}），请在动作工坊导入前复核绑定状态", reason=str(exc)[:180]),
+            "error": str(exc),
+            "diagnostic": tr("骨架体检未运行（{reason}），请在动作工坊导入前复核绑定状态", reason=str(exc)),
             "issues": [],
         }
 
@@ -2451,10 +2450,10 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         try:
             yield
         except Exception as exc:
-            ctx.log(f"qa: {name} could not run: {str(exc)[:240] or type(exc).__name__}")
+            ctx.log(f"qa: {name} could not run: {str(exc) or type(exc).__name__}")
             if not delivery_checks.refused(exc):
                 raise
-            left_out(name, str(exc)[:300])
+            left_out(name, str(exc))
 
     if (state.get("low") or {}).get("rejected"):
         faults.append(_fault("topology", "", tr("重拓扑未产出合格低模，保留了原模型"), "none"))
@@ -2824,7 +2823,7 @@ def judge_qa(state: Model3DState) -> ResumeDecision:
             if sharp == low.get("preserveSharp", True) and any(a.get("targetFaces") == target for a in attempts):
                 has_retopo_fix = False
 
-    if qa_round < MAX_QA_REWORK and has_retopo_fix:
+    if qa_round < int(gates.context().policy()["maxRework"]) and has_retopo_fix:
         reasons = "; ".join(f"{f.get('check')}: {f.get('what')}" for f in faults if f.get("fix") == "retopo")
         return {"action": "revise", "note": reasons}
 
@@ -3323,7 +3322,7 @@ def engine(state: Model3DState) -> dict[str, Any]:
             else:
                 missing_reasons[eng] = tr("未检测到 {engine} 编辑器", engine=eng)
         except Exception as exc:
-            missing_reasons[eng] = str(exc)[:200]
+            missing_reasons[eng] = str(exc)
 
     if not installed:
         return undone(tr("未执行引擎内验证：{detail}", detail="；".join(missing_reasons.values())),
@@ -3391,7 +3390,7 @@ def engine(state: Model3DState) -> dict[str, Any]:
             results[eng] = {
                 "verified": False,
                 "editor": exe,
-                "reason": str(exc)[:300],
+                "reason": str(exc),
             }
         finally:
             # A copy of a game project can be gigabytes; never leave one per run in the data folder.

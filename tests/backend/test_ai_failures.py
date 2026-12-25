@@ -13,6 +13,7 @@ import ai_engines as engines
 from ai_engines import runs, store  # noqa: F401
 from ai_stand_ins import BRIEF_S, PROGRAMS, Cut, Work, WAIT_S, clock, needs_programs, in_turn, only_this_computer, place, png, programs  # noqa: F401
 from core_daemon import agent_model_jobs
+from core_daemon.const import const
 from workflow_fixture import wait_for
 
 KEY = "sk-test-key"
@@ -25,8 +26,8 @@ def told(result, asked):
         return f"{result.status} {result.code or ''}".strip() + times
     if isinstance(result, BaseException):
         return type(result).__name__ + times
-    if isinstance(result, tuple):  # a part of an older 3D task: (what it broke off with, output, whether its time ran out)
-        return ("time is up" if result[2] else "failed" if result[0] else "good") + times
+    if isinstance(result, tuple):  # a part of an older 3D task: (what it broke off with, output)
+        return ("failed" if result[0] else "good") + times
     if isinstance(result, dict) and (result.get("stage") == "failed" or result.get("ok") is False):
         return "failed" + times
     return "good" + times
@@ -67,7 +68,6 @@ OUTCOMES = {
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
     "a critic":                      (*("502 CRITIC_NO_SCORE",) * 3, *("502 CRITIC_NO_SCORE x3",) * 2, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
 }
-LIMIT = 600.0  # where the caller says how long a program may take; the others keep their own
 
 
 class Asking:
@@ -84,22 +84,23 @@ class Asking:
         return folder
 
     def _part(self):
-        return engines.part_of_old_job(self.store, "do it", self._folder(), self.found[self.cli], cli=self.cli, cancel=engines.stop_event(), limit=LIMIT)
+        return engines.part_of_old_job(self.store, "do it", self._folder(), self.found[self.cli], cli=self.cli, cancel=engines.stop_event())
 
     def __call__(self, what):
         cli, store, picture = self.cli, self.store, self.tmp_path / "given.png"
         step = lambda job: lambda: engines.in_a_step(self.runs, job)  # noqa: E731
+        work, answer = const("wait.agent"), const("wait.answer")
         return {
-            "a session in a workshop": (LIMIT, lambda: engines.workshop_session(store, "do it", cli=cli, limit=LIMIT)),
-            "the assistant with a program": (LIMIT, lambda: engines.assistant_session(store, "do it", cli=cli, talk="talk", limit=LIMIT)),
-            "a session on a website": (LIMIT, step(lambda: engines.website_session("do it", self._folder(), cli=cli, limit=LIMIT))),
-            "a session that builds a model": (LIMIT, step(lambda: engines.model_session("do it", cli=cli, limit=LIMIT))),
-            "a 3D question": (LIMIT, step(lambda: engines.model_question("do it", cli=cli, limit=LIMIT))),
-            "a question to a program": (LIMIT, lambda: engines.program_question(store, "do it", cli=cli, limit=LIMIT)),
-            "a picture of a program": (600.0, step(lambda: engines.picture_of_a_program("do it", cli=cli))),
-            "an older 3D task": (LIMIT, lambda: engines.old_job(store, "do it", picture, cli=cli, limit=LIMIT)),
-            "a part of an older 3D task": (LIMIT, self._part),
-            "a critic": (120.0, lambda: engines.critic(store, picture, who=cli)),
+            "a session in a workshop": (work, lambda: engines.workshop_session(store, "do it", cli=cli)),
+            "the assistant with a program": (work, lambda: engines.assistant_session(store, "do it", cli=cli, talk="talk")),
+            "a session on a website": (600.0, step(lambda: engines.website_session("do it", self._folder(), cli=cli, limit=600.0))),
+            "a session that builds a model": (work, step(lambda: engines.model_session("do it", cli=cli))),
+            "a 3D question": (answer, step(lambda: engines.model_question("do it", cli=cli))),
+            "a question to a program": (answer, lambda: engines.program_question(store, "do it", cli=cli)),
+            "a picture of a program": (const("wait.agent_picture"), step(lambda: engines.picture_of_a_program("do it", cli=cli))),
+            "an older 3D task": (work, lambda: engines.old_job(store, "do it", picture, cli=cli)),
+            "a part of an older 3D task": (work, self._part),
+            "a critic": (answer, lambda: engines.critic(store, picture, who=cli)),
         }[what]
 
 
@@ -136,7 +137,7 @@ def test_a_program_that_fails(asking, place, what, cli):
 OVER_TIME = {
     "a session in a workshop": "504 AGENT_TIMEOUT", "the assistant with a program": "504 AGENT_TIMEOUT", "a session on a website": "504 AGENT_TIMEOUT",
     "a session that builds a model": "504 AGENT_TIMEOUT", "a 3D question": "504 AGENT_TIMEOUT", "a question to a program": "504 AGENT_TIMEOUT",
-    "a picture of a program": "504 AGENT_NO_PICTURE", "an older 3D task": "failed", "a part of an older 3D task": "time is up"}
+    "a picture of a program": "504 AGENT_NO_PICTURE", "an older 3D task": "failed", "a part of an older 3D task": "failed"}
 
 
 @needs_programs

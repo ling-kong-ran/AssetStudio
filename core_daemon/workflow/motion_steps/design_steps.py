@@ -15,7 +15,7 @@ from ... import designing, motion_doc, motion_edit, production
 from ...i18n import tr
 from ...motion_design import clips as library, design as planning, make
 from ...motion_design.rig import STANDARD
-from ...motion_design.schema import LONGEST
+from ...motion_design.schema import longest
 from ...store import Problem
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
@@ -82,9 +82,9 @@ def open_sources(state: DesignState) -> dict[str, Any]:
 
     def recorded(name: str, source: library.Source, shows: str, title: str) -> dict[str, Any]:
         clip = take(name, source, shows)
-        if facts[name]["seconds"] > LONGEST:
+        if facts[name]["seconds"] > longest():
             notice(tr("「{name}」长 {seconds} 秒，一个动作最长 {limit} 秒，只能用到其中一段。要保留全长，请先剪成几段分别修改",
-                      name=title, seconds=f"{facts[name]['seconds']:g}", limit=f"{LONGEST:g}"))
+                      name=title, seconds=f"{facts[name]['seconds']:g}", limit=f"{longest():g}"))
         return clip
 
     if ident:

@@ -28,6 +28,7 @@ from typing import Any, Callable
 from . import agent_cli, agent_files, gltf_guard
 from .ai import Outside, agent
 from .component_contracts import isolated_contract_payload
+from .const import const
 from .i18n import current_locale, tr, use_locale
 from .store import Problem, Store, file_digest, inspect_glb_meta
 
@@ -35,10 +36,6 @@ _LOG = logging.getLogger(__name__)
 
 _STATE_LOCK = threading.Lock()
 _STOPS: dict[str, threading.Event] = {}  # job_id -> set when it is cancelled
-
-DEFAULT_CONCURRENCY = 3
-MAX_CONCURRENCY = 8
-DEFAULT_MAX_ATTEMPTS = 3
 
 COMPONENT_STATES = ("queued", "modeling", "checking", "done", "retrying", "failed", "cancelled")
 
@@ -103,16 +100,19 @@ def save_parallel_state(job_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
         raise Problem(404, tr("未找到该建模任务")) from exc
 
 
+def _at_once() -> int:
+    from .workflow.runtime import total_memory_gb, workers_for
+
+    return workers_for(total_memory_gb())
+
+
 def init_parallel_state(
     job_dir: Path,
     manifest: dict[str, Any],
     *,
     decision: dict[str, Any],
-    concurrency: int = DEFAULT_CONCURRENCY,
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
 ) -> dict[str, Any]:
     now = round(time.time(), 3)
-    eff_conc = max(1, min(MAX_CONCURRENCY, int(concurrency or DEFAULT_CONCURRENCY)))
     components: dict[str, dict[str, Any]] = {}
     order: list[str] = []
     for comp in manifest.get("components") or []:
@@ -128,7 +128,6 @@ def init_parallel_state(
             "currentStep": None,
             "completedSteps": [],
             "attempts": 0,
-            "maxAttempts": max(1, int(max_attempts)),
             "assetId": None,
             "masterPath": None,
             "masterSha256": None,
@@ -146,7 +145,7 @@ def init_parallel_state(
         "componentSetId": manifest.get("componentSetId"),
         "mode": str(decision.get("mode") or "parallel"),
         "decision": dict(decision),
-        "concurrency": eff_conc,
+        "concurrency": _at_once(),
         "stage": "building",
         "runningCount": 0,
         "order": order,
@@ -320,25 +319,22 @@ def _run_isolated_cli_process(
     work_dir: Path,
     instruction: str,
     cli_name: str,
-    timeout_s: float,
     cancel_event: threading.Event,
     log_path: Path,
-) -> tuple[str | None, str, bool]:
+) -> tuple[str | None, str]:
     """One session of the agent program in the folder of its part, all it prints in `log_path`.
 
-    Returns what the turn broke off with (None when it ran to its end or was stopped), its output, and whether time ran out."""
-    failure, timed_out = None, False
+    Returns what the turn broke off with (None when it ran to its end or was stopped), and its output."""
+    failure = None
     try:
         agent.run_session(Outside(store, stopped=cancel_event.is_set, program=cli_name), instruction, work_dir, scope="model_3d",
-                          native_skills=True, seconds=max(5.0, float(timeout_s)), log=log_path)
+                          native_skills=True, log=log_path)
     except Problem as exc:
-        if exc.code == "AGENT_TIMEOUT":
-            timed_out = True
-        elif exc.code == "AGENT_FAILED":
+        if exc.code in ("AGENT_FAILED", "AGENT_TIMEOUT"):
             failure = str(exc)
         elif exc.code != "TURN_CANCELLED":
             raise
-    return failure, log_path.read_text(encoding="utf-8", errors="replace"), timed_out
+    return failure, log_path.read_text(encoding="utf-8", errors="replace")
 
 
 def _collect_component_output(
@@ -414,16 +410,15 @@ def run_single_component(
     state: dict[str, Any],
     contract: dict[str, Any],
     cli_name: str,
-    timeout_s: float,
     cancel_event: threading.Event,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
     extra_feedback: str | None = None,
 ) -> dict[str, Any]:
-    """Build and verify ONE component in isolation, retrying alone on failure up to `maxAttempts`."""
+    """Build and verify ONE component in isolation, retrying alone on failure as often as the settings let an answer be sent back."""
     cid = str(contract["id"])
     row = state["components"][cid]
-    max_attempts = max(1, int(row.get("maxAttempts") or DEFAULT_MAX_ATTEMPTS))
+    max_attempts = 1 + const("again.answer")
     feedback = extra_feedback if extra_feedback is not None else row.get("feedback")
     comp_started = row.get("startedAt") or round(time.time(), 3)
 
@@ -452,12 +447,11 @@ def run_single_component(
         instruction = build_component_instruction(contract, feedback=feedback, attempt=cur_attempt)
 
         try:
-            failure, output_text, timed_out = _run_isolated_cli_process(
+            failure, output_text = _run_isolated_cli_process(
                 store,
                 work_dir=work_dir,
                 instruction=instruction,
                 cli_name=cli_name,
-                timeout_s=timeout_s,
                 cancel_event=cancel_event,
                 log_path=log_path,
             )
@@ -465,8 +459,6 @@ def run_single_component(
                 agent_files.remove_work_dir(work_dir)
                 _update_component(job_dir, state, cid, state="cancelled", currentStep=None)
                 return state["components"][cid]
-            if timed_out:
-                raise Problem(504, tr("组件 {cid} 建模超时（超过 {sec} 秒）", cid=cid, sec=int(round(timeout_s))))
             if failure:
                 raise Problem(502, failure)
 
@@ -510,7 +502,6 @@ def run_single_component(
                     asset_id=asset_id,
                     master_path=master_path,
                     cli_name=cli_name,
-                    timeout_s=timeout_s,
                     cancel_event=cancel_event,
                 )
                 step_results.update(post.get("stepResults") or {})
@@ -641,21 +632,18 @@ def run_components_parallel(
     manifest: dict[str, Any],
     state: dict[str, Any],
     cli_name: str,
-    concurrency: int | None = None,
-    component_timeout_s: float = 900.0,
     resume: bool = False,
     only_components: list[str] | None = None,
     feedback_by_component: dict[str, str] | None = None,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
 ) -> dict[str, Any]:
-    """Run up to `concurrency` isolated component runs in parallel; queue the rest."""
+    """Run as many isolated component runs in parallel as the settings allow; queue the rest."""
     # Gate once upfront too so unrestricted CLIs fail fast before spawning threads.
     agent_cli.require_cli_allowed(store, cli_name)
     cancel_event = _register_run(job_id)
-    eff_conc = max(1, min(MAX_CONCURRENCY, int(concurrency or state.get("concurrency") or DEFAULT_CONCURRENCY)))
     with _STATE_LOCK:
-        state["concurrency"] = eff_conc
+        state["concurrency"] = _at_once()
         save_parallel_state(job_dir, state)
 
     contracts_by_id = {str(c["id"]): c for c in (manifest.get("components") or [])}
@@ -685,14 +673,13 @@ def run_components_parallel(
                 state=state,
                 contract=contracts_by_id[cid],
                 cli_name=cli_name,
-                timeout_s=component_timeout_s,
                 cancel_event=cancel_event,
                 post_steps_fn=post_steps_fn,
                 run_post_steps=run_post_steps,
                 extra_feedback=feedback_map.get(cid),
             )
 
-    with ThreadPoolExecutor(max_workers=eff_conc, thread_name_prefix=f"comp-par-{job_id[:8]}") as pool:
+    with ThreadPoolExecutor(max_workers=state["concurrency"], thread_name_prefix=f"comp-par-{job_id[:8]}") as pool:
         futures = {pool.submit(_worker, cid): cid for cid in target_ids}
         for fut in as_completed(futures):
             try:

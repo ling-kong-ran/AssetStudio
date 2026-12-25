@@ -135,7 +135,7 @@ def test_the_answer_of_a_vision_model_counts_only_with_the_code_from_the_picture
 
     def checked(proof):
         reply = {"proof": proof, "text_or_watermark": True, "several_objects": False, "view_direction": "front", "cropped": False, "heavy_shadow": False}
-        monkeypatch.setattr(vfx_model, "request", lambda cfg, prompt, *, timeout, study_png=None, store=None: reply)
+        monkeypatch.setattr(vfx_model, "request", lambda cfg, prompt, *, study_png=None, store=None: reply)
         return concept_guide.check(_clean_image(), store=store, use_vision=True)
 
     seen = checked("123456")
@@ -233,14 +233,12 @@ def test_an_agent_gets_four_drawn_candidates_a_round_and_the_person_as_many_as_t
     painter(monkeypatch, draw)
 
     with pytest.raises(Problem) as error:
-        concept_drafts.propose(store, description="crate", count=5)
+        concept_drafts.propose(store, description="crate", count=0)
     assert error.value.status == 422 and not calls
     draft = concept_drafts.propose(store, description="wooden crate")
     assert [c["source"] for c in draft["candidates"]] == ["image_channel"] and calls == ["direct"]
     assert [len(concept_drafts.another(store, draft["id"])["candidates"]) for _ in range(4)] == [2, 3, 4, 5]
-    with pytest.raises(Problem) as error:
-        concept_drafts.propose(store, draft_id=draft["id"])
-    assert (error.value.status, error.value.code) == (409, "CANDIDATE_LIMIT") and calls == ["direct"] * 5
+    assert len(concept_drafts.propose(store, draft_id=draft["id"], count=6)["candidates"]) == 11 and calls == ["direct"] * 11
 
     # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
     calls.clear()

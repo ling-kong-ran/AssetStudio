@@ -26,17 +26,17 @@ from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec
 # ------------------------------------------------------------------------------------------------ sessions of agent programs
 
 
-def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None, limit=600.0) -> str:
-    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="vfx", work_dir_override=folder, turn_id=turn, cancel_event=cancel, native_skills=False, timeout=limit)["reply"]
+def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None) -> str:
+    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="vfx", work_dir_override=folder, turn_id=turn, cancel_event=cancel, native_skills=False)["reply"]
 
 
-def assistant_session(store, text, *, cli=None, talk=None, cancel=None, limit=600.0) -> str:
-    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="all", session_id=talk, cancel_event=cancel, timeout=limit)["reply"]
+def assistant_session(store, text, *, cli=None, talk=None, cancel=None) -> str:
+    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="all", session_id=talk, cancel_event=cancel)["reply"]
 
 
-def model_session(text, *, cli=None, files={}, limit=1500.0) -> dict[str, Any]:
+def model_session(text, *, cli=None, files={}) -> dict[str, Any]:
     """In a step of a run. The program leaves output.glb and build.py."""
-    return agent_step.build_glb("part", text, cli=cli, files=files, timeout=limit)
+    return agent_step.build_glb("part", text, cli=cli, files=files)
 
 
 def website_session(text, folder, *, cli=None, limit=600.0) -> str:
@@ -44,9 +44,9 @@ def website_session(text, folder, *, cli=None, limit=600.0) -> str:
     return agent_step.run_cli(text, folder, cli=cli, scope="website", timeout=limit)
 
 
-def old_job(store, text, picture, *, cli, limit=600.0) -> dict[str, Any]:
+def old_job(store, text, picture, *, cli) -> dict[str, Any]:
     """The older kind of 3D task; it tells of a failure in what it returns."""
-    return agent_model_jobs.start_job(store, ref_image_path=picture, prompt=text, cli=cli, component_workflow=True, timeout_s=limit, run_async=False)
+    return agent_model_jobs.start_job(store, ref_image_path=picture, prompt=text, cli=cli, component_workflow=True, run_async=False)
 
 
 def stop_old_jobs(store) -> None:
@@ -54,17 +54,17 @@ def stop_old_jobs(store) -> None:
         agent_model_jobs.cancel_job(store, job["id"])
 
 
-def part_of_old_job(store, text, folder, program, *, cli, cancel, limit=600.0) -> tuple[str | None, str, bool]:
-    """(what it broke off with, what it printed, whether its time ran out)"""
-    return component_parallel._run_isolated_cli_process(store, work_dir=folder, instruction=text, cli_name=cli, timeout_s=limit, cancel_event=cancel, log_path=folder / "session.log")
+def part_of_old_job(store, text, folder, program, *, cli, cancel) -> tuple[str | None, str]:
+    """(what it broke off with, what it printed)"""
+    return component_parallel._run_isolated_cli_process(store, work_dir=folder, instruction=text, cli_name=cli, cancel_event=cancel, log_path=folder / "session.log")
 
 
 # ------------------------------------------------------------------------------------------------ questions
 
 
-def model_question(text, *, cli=None, files={}, schema=None, check=lambda answer: answer, limit=420.0) -> dict[str, Any]:
+def model_question(text, *, cli=None, files={}, schema=None, check=lambda answer: answer) -> dict[str, Any]:
     """In a step of a run."""
-    return agent_step.ask_json("question", text, cli=cli, files=files, output_schema=schema, check=check, timeout=limit)
+    return agent_step.ask_json("question", text, cli=cli, files=files, output_schema=schema, check=check)
 
 
 def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]:
@@ -76,13 +76,13 @@ def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]
         gates.reset_context(token)
 
 
-def program_question(store, text, *, cli=None, model=None, picture=None, schema=None, limit=60.0) -> dict[str, Any]:
-    return agent_cli.invoke_json(text, store=store, cli=cli, model=model, study_png=picture, output_schema=schema, timeout=limit)
+def program_question(store, text, *, cli=None, model=None, picture=None, schema=None) -> dict[str, Any]:
+    return agent_cli.invoke_json(text, store=store, cli=cli, model=model, study_png=picture, output_schema=schema)
 
 
-def question(store, text, *, picture=None, limit=60.0) -> dict[str, Any]:
+def question(store, text, *, picture=None) -> dict[str, Any]:
     """Whoever answers questions: the dialogue channel of the person, or an agent program."""
-    return vfx_model.request(vfx_model.active(store), text, study_png=picture, store=store, timeout=limit)
+    return vfx_model.request(vfx_model.active(store), text, study_png=picture, store=store)
 
 
 def conversation(store, text, *, history=None, cancel=None, attachments=None) -> str:

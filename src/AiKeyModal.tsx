@@ -176,13 +176,9 @@ export default function AiKeyModal({
     cliOrder?: string[];
     clis?: Record<string, { id?: string; label?: string; binary?: string; installed: boolean; configured?: boolean; path?: string | null; sandbox?: "restricted" | "unrestricted"; sandboxReason?: string; unrestrictedAllowed?: boolean }>;
     customCli?: { name: string; command: string; args: string };
-    timeoutMinutes?: number;
     componentParallelMode?: "auto" | "off";
-    componentParallelConcurrency?: number;
   } | null>(null);
   const [savingCli, setSavingCli] = useState(false);
-  const [timeoutMinutesInput, setTimeoutMinutesInput] = useState("60");
-  const [parallelConcurrencyInput, setParallelConcurrencyInput] = useState("3");
   const [showCustomCliForm, setShowCustomCliForm] = useState(false);
   const [customCliName, setCustomCliName] = useState("");
   const [customCliCommand, setCustomCliCommand] = useState("");
@@ -196,21 +192,13 @@ export default function AiKeyModal({
       cliOrder?: string[];
       clis?: Record<string, { id?: string; label?: string; binary?: string; installed: boolean; configured?: boolean; path?: string | null; sandbox?: "restricted" | "unrestricted"; sandboxReason?: string; unrestrictedAllowed?: boolean }>;
       customCli?: { name: string; command: string; args: string };
-      timeoutMinutes?: number;
       componentParallelMode?: "auto" | "off";
-      componentParallelConcurrency?: number;
     }>("/production/agent-model/capabilities")
       .then((res) => {
         setAgentCliCaps(res);
         setCustomCliName(res.customCli?.name ?? "");
         setCustomCliCommand(res.customCli?.command ?? "");
         setCustomCliArgs(res.customCli?.args ?? "");
-        if (typeof res.timeoutMinutes === "number" && Number.isFinite(res.timeoutMinutes)) {
-          setTimeoutMinutesInput(String(res.timeoutMinutes));
-        }
-        if (typeof res.componentParallelConcurrency === "number" && Number.isFinite(res.componentParallelConcurrency)) {
-          setParallelConcurrencyInput(String(res.componentParallelConcurrency));
-        }
         if (res.preferredCli === "custom") {
           setShowCustomCliForm(true);
         }
@@ -274,26 +262,6 @@ export default function AiKeyModal({
     }
   }
 
-  async function handleSaveTimeoutMinutes(rawVal: string) {
-    const parsed = Math.max(1, Math.min(240, Math.round(Number(rawVal) || 60)));
-    setTimeoutMinutesInput(String(parsed));
-    if (agentCliCaps?.timeoutMinutes === parsed) return;
-    setSavingCli(true);
-    try {
-      await apiJson("/production/agent-model/settings", {
-        method: "PUT",
-        body: JSON.stringify({ timeoutMinutes: parsed }),
-      });
-      loadAgentCliCaps();
-      window.dispatchEvent(new CustomEvent("studio-agent-cli-updated"));
-      setStatusMsg({ ok: true, text: t("已保存 Agent 超时时间（{minutes} 分钟）", { minutes: parsed }) });
-    } catch (err) {
-      setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setSavingCli(false);
-    }
-  }
-
   async function handleSaveParallelMode(mode: "auto" | "off") {
     if ((agentCliCaps?.componentParallelMode ?? "off") === mode) return;
     setSavingCli(true);
@@ -308,26 +276,6 @@ export default function AiKeyModal({
         ok: true,
         text: mode === "auto" ? t("组件并行建模已设为自动") : t("组件并行建模已关闭"),
       });
-    } catch (err) {
-      setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setSavingCli(false);
-    }
-  }
-
-  async function handleSaveParallelConcurrency(rawVal: string) {
-    const parsed = Math.max(1, Math.min(8, Math.round(Number(rawVal) || 3)));
-    setParallelConcurrencyInput(String(parsed));
-    if ((agentCliCaps?.componentParallelConcurrency ?? 3) === parsed) return;
-    setSavingCli(true);
-    try {
-      await apiJson("/production/agent-model/settings", {
-        method: "PUT",
-        body: JSON.stringify({ componentParallelConcurrency: parsed }),
-      });
-      loadAgentCliCaps();
-      window.dispatchEvent(new CustomEvent("studio-agent-cli-updated"));
-      setStatusMsg({ ok: true, text: t("组件并行并发数已设为 {n}", { n: parsed }) });
     } catch (err) {
       setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -715,40 +663,6 @@ export default function AiKeyModal({
                   </select>
                   <label
                     style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-2)", whiteSpace: "nowrap" }}
-                    title={t("单次 Agent 命令行最长运行时间（1–240 分钟）")}
-                  >
-                    <span>{t("超时")}</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={240}
-                      step={5}
-                      aria-label={t("Agent 超时时间（分钟）")}
-                      value={timeoutMinutesInput}
-                      disabled={savingCli}
-                      onChange={(e) => setTimeoutMinutesInput(e.target.value)}
-                      onBlur={(e) => void handleSaveTimeoutMinutes(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          void handleSaveTimeoutMinutes((e.target as HTMLInputElement).value);
-                        }
-                      }}
-                      style={{
-                        width: 56,
-                        background: "var(--bg-base)",
-                        color: "var(--text-1)",
-                        border: "1px solid var(--line-strong)",
-                        borderRadius: 6,
-                        padding: "3px 6px",
-                        fontSize: 12,
-                        textAlign: "right",
-                      }}
-                    />
-                    <span>{t("分钟")}</span>
-                  </label>
-                  <label
-                    style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-2)", whiteSpace: "nowrap" }}
                     title={t("仅适用于旧版组件任务。建模工作流自动并行，可在运行进度中查看并发上限。")}
                   >
                     <span>{t("旧版组件并行")}</span>
@@ -770,41 +684,6 @@ export default function AiKeyModal({
                       <option value="off">{t("关闭")}</option>
                     </select>
                   </label>
-                  {(agentCliCaps?.componentParallelMode ?? "off") !== "off" && (
-                    <label
-                      style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text-2)", whiteSpace: "nowrap" }}
-                      title={t("同时运行的组件建模进程上限（1–8，1 表示顺序执行）")}
-                    >
-                      <span>{t("并发上限")}</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={8}
-                        step={1}
-                        aria-label={t("组件并行并发上限")}
-                        value={parallelConcurrencyInput}
-                        disabled={savingCli}
-                        onChange={(e) => setParallelConcurrencyInput(e.target.value)}
-                        onBlur={(e) => void handleSaveParallelConcurrency(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void handleSaveParallelConcurrency((e.target as HTMLInputElement).value);
-                          }
-                        }}
-                        style={{
-                          width: 48,
-                          background: "var(--bg-base)",
-                          color: "var(--text-1)",
-                          border: "1px solid var(--line-strong)",
-                          borderRadius: 6,
-                          padding: "3px 6px",
-                          fontSize: 12,
-                          textAlign: "right",
-                        }}
-                      />
-                    </label>
-                  )}
                   <button
                     type="button"
                     className="btn btn-quiet"

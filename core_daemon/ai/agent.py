@@ -3,6 +3,7 @@ calls to have something done."""
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import threading
 import time
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .. import agent_files, live_turns, mcp_scopes, run_program
+from ..const import const
 from ..i18n import tr
 from ..store import Passing, Problem, Store
 from . import commands, events, net, programs, work
@@ -67,7 +69,7 @@ def run_session(
     folder: Path,
     *,
     scope: str | None,
-    seconds: float,
+    seconds: float | None = None,
     question: bool = False,
     documents: bool = False,
     program: str | None = None,
@@ -89,7 +91,8 @@ def run_session(
         leaves one. Codex gets no tools of ours either then: it could not keep to a `schema` with them.
     `documents`: the JSON files in `folder` belong to the request, as always with a question. Codex cannot open a file: it gets
         them in its text. Pictures in `folder` are shown to it in every session.
-    `seconds`: how long it may take. Running into it is AGENT_TIMEOUT, and the program is not started again.
+    `seconds`: how long it may take, without them as long as `wait.agent` says. Running into it is AGENT_TIMEOUT, and the program is not
+        started again.
     `program`: who is asked instead of `ctx.program` or the chosen one, such as another one than the builder for a review.
     `models`: program -> the model this caller wants of it. Without it a program takes the one of `programs.default_model`, or its own.
     `native_skills`: it can open our skills as its own. False when the instruction already holds what the work needs.
@@ -136,8 +139,8 @@ def run_session(
         schema=schema, resume=resume,
         tools=None if scope is None else programs.resolve_mcp_connection(store, scope=scope, turn_id=turn),
         read_dirs=() if scope is None else agent_files.read_dirs(store),
-        # One picture or video may take longer than the limit a program has of its own for a tool.
-        tool_seconds=max(1, int(seconds)) if turn and mcp_scopes.makes_media(scope) else None)
+        # Blender or a picture may take longer than the limit a program has of its own for a tool.
+        tool_seconds=None if scope is None else math.ceil(const("wait.agent") if seconds is None else seconds))
     feed = _Feed(ctx, turn, log, tools=scope != "website", words=scope is not None, quiet=quiet)
     env = programs.build_isolated_env(extra=command.env, cli_name=name)
 
@@ -149,7 +152,7 @@ def run_session(
         except OSError as exc:
             raise Problem(502, tr("启动本地 Agent 命令行失败，请检查环境配置"), code="AGENT_FAILED") from exc
         if ended.late:
-            raise net.TimeUp(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(left)), code="AGENT_TIMEOUT")
+            raise net.TimeUp(504, tr("本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成", cli=label, minutes=f"{left / 60:.3g}"), code="AGENT_TIMEOUT")
         if ended.failure is not None:
             told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=ended.failure)
             if events.passes(ended.failure):  # a session that has used our tools may have changed things, a question has not
@@ -158,8 +161,8 @@ def run_session(
         return ended
 
     try:
-        with work.ends_with_the_app(ctx), procs.session(folder, ctx.cancel):  # its tools end with it as well
-            ended = net.patiently(ctx, label, seconds, once) if patient else once(seconds)
+        with net.limited("wait.agent", seconds) as most, work.ends_with_the_app(ctx), procs.session(folder, ctx.cancel):  # its tools end with it as well
+            ended = net.patiently(ctx, label, most, once) if patient else once(most)
     finally:
         for ours in (command.secret, command.told):
             if ours is not None:
@@ -305,7 +308,7 @@ def run_agent(
         program. Then there is no `folder`.
     `turn`: the record a person follows (`live_turns`). On a retry a new session starts in the same folder and is told
         what the earlier one did.
-    `minutes`: default the limit in the settings. Running into it is always AGENT_TIMEOUT.
+    `minutes`: default the limit `wait.agent`. Running into it is always AGENT_TIMEOUT.
     `documents`: the JSON files in `folder` belong to the request. `quiet`: the records get which tools it uses and not what it says. Both
         as in `run_session`.
     A picture or video the agent ordered for its workshop and did not get is MEDIA_INCOMPLETE. No text and no tool call is
@@ -335,7 +338,7 @@ def run_agent(
     try:
         said = run_session(
             ctx, instruction, folder, scope=scope, native_skills=native_skills, program=program, turn=turn,
-            seconds=programs.turn_timeout(store) if minutes is None else minutes * 60, patient=bool(ctx.run_id),
+            seconds=None if minutes is None else minutes * 60, patient=bool(ctx.run_id),
             resume=talk["resumeId"] if talk and not again else None, documents=documents, quiet=quiet)
     finally:
         if own and ctx.run_id is None:

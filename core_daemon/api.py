@@ -612,7 +612,7 @@ def create_app(
         return {"jobs": recent(store, limit, project=project)}
 
     @app.post("/mcp/concepts/{job_id}/accept", dependencies=auth)
-    def concept_accept(job_id: str, revision: int = Query(ge=1, le=64)):
+    def concept_accept(job_id: str, revision: int = Query(ge=1)):
         from . import agent_model_jobs
         from .single_asset import accept
         accept(store, job_id, revision)
@@ -620,7 +620,7 @@ def create_app(
         return {"ok": True}
 
     @app.get("/mcp/concepts/{job_id}/{variant}", dependencies=auth)
-    def concept_media(job_id: str, variant: str, revision: int = Query(default=1, ge=1, le=64)):
+    def concept_media(job_id: str, variant: str, revision: int = Query(default=1, ge=1)):
         from .single_review import media
         path, mime = media(store, job_id, variant, revision)
         return FileResponse(path, media_type=mime, filename=variant if not mime.startswith("image/") else None)

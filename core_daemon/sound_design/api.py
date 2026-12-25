@@ -29,7 +29,7 @@ class RenderBody(RequestBody):
     design: dict[str, Any]
     clips: dict[str, dict[str, str]] = Field(default_factory=dict)
     seed: int = Field(default=0, ge=0, lt=make.SEED)
-    take: int = Field(default=0, ge=0, lt=make.TAKES)
+    take: int = Field(default=0, ge=0)
 
 
 class SaveBody(RequestBody):
@@ -39,7 +39,7 @@ class SaveBody(RequestBody):
     category: Category
     prompt: str = ""
     seed: int = Field(default=0, ge=0, lt=make.SEED)
-    takes: list[Annotated[int, Field(ge=0, lt=make.TAKES)]] = Field(default=[0], min_length=1, max_length=make.TAKES)
+    takes: list[Annotated[int, Field(ge=0)]] = Field(default=[0], min_length=1)
 
 
 class RenameBody(RequestBody):
@@ -53,7 +53,7 @@ class ExportBody(RequestBody):
 
 
 class SendBody(RequestBody):
-    ids: list[str] = Field(min_length=1, max_length=make.TAKES, description="The takes of one sound that come along.")
+    ids: list[str] = Field(min_length=1, description="The takes of one sound that come along.")
     projectPath: str = Field(min_length=1)
     replaces: str | None = Field(default=None, min_length=1, description="`ident` of the sound in the project whose place it takes.")
 
@@ -69,7 +69,7 @@ def create_router(store: Store) -> APIRouter:
     @router.get("/production/sfx/format")
     def sound_format() -> dict[str, Any]:
         """The definitions behind a sound design, from which the workshop builds its forms, and the sounds that ship with the app."""
-        return {**schema.tables(), "maxTakes": make.TAKES, "presets": clips.presets()}
+        return {**schema.tables(), "presets": clips.presets()}
 
     @router.post("/production/sfx/render")
     def sound_render(body: RenderBody) -> dict[str, Any]:

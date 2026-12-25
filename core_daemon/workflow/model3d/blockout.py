@@ -655,7 +655,7 @@ def blockout(state: dict[str, Any]) -> dict[str, Any]:
                 if accents:
                     result["faceEvidence"] = accents
             except (ValueError, ArithmeticError, cv2.error) as exc:
-                ctx.log(f"Unreliable local colour evidence: {str(exc)[:150]}")
+                ctx.log(f"Unreliable local colour evidence: {str(exc)}")
     passed = not issues
     result.update(glbPath=str(glb), overlayPath=str(overlay), iou=camera["iou"], passed=passed, issues=issues,
                   ambiguous=camera["ambiguous"])

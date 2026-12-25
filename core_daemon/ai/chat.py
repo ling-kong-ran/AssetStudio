@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, NamedTuple, Sequence
 from urllib.parse import urlsplit
 
+from ..const import const
 from ..i18n import tr
 from ..store import Problem
 from . import channels, net, work
@@ -19,10 +20,7 @@ from .agent import Reply
 
 # Tokens for an answer and for each turn of a conversation, where a provider wants to be told. Thinking counts too.
 ROOM, TURN_ROOM = 24_000, 16_000
-# Models think before they answer. OpenAI and Anthropic wait this long in their own clients.
-SPEAKS_S, REACHED_S = 600.0, 20.0
-ROUNDS = 4  # how often a model may ask for functions in one turn
-_REMEMBERED = 10
+REACHED_S = 20.0  # until a provider is reached at all
 
 File = tuple[str, bytes]  # its name, "" when nobody speaks of it by name
 
@@ -325,8 +323,10 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
     *before, now = messages
     said = protocol.user(_after(before, now.text), contents(("", one) for one in now.pictures))
     known, used = {tool.name: tool for tool in tools}, []
-    for _ in range(ROUNDS):
-        answer = _answer(ctx, channel, protocol, said, timeout=SPEAKS_S, connect=REACHED_S)
+    most = const("again.tools")
+    for _ in range(most):
+        with net.limited("wait.answer") as seconds:
+            answer = _answer(ctx, channel, protocol, said, timeout=seconds, connect=REACHED_S)
         if answer.end is not None:
             raise _cut_off(answer.end)
         if not answer.calls:
@@ -340,7 +340,7 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
             done.append((call, _called(ctx, known, call)))
         used += [{"tool": call.name, "ok": result.get("ok")} for call, result in done]
         said += [*answer.own, *protocol.results(done)]
-    return Reply(tr("这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=ROUNDS),
+    return Reply(tr("这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=most),
                  work.by_channel(channel), used)
 
 
@@ -348,7 +348,7 @@ def _after(before: Sequence[Message], text: str) -> str:
     """The request, after what was said before it. Earlier answers are told, not sent as turns of the model: providers want such a
     turn back with the reasoning that belongs to it, and that is not kept."""
     names = {"user": "User", "assistant": "Assistant"}
-    told = [f"{names[message.role]}: {message.text}" for message in before[-_REMEMBERED:] if message.text]
+    told = [f"{names[message.role]}: {message.text}" for message in before if message.text]
     return "\n".join(["Earlier in this conversation:", *told, "", "The user now says:", text]) if told else text
 
 

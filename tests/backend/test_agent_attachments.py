@@ -11,9 +11,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
+from limits_fixture import changed
 from core_daemon import agent_cli, agent_files, live_turns, studio_agent
 from core_daemon.ai import channels
 from core_daemon.api import create_app
+from core_daemon.const import const
 from core_daemon.store import Problem, Store
 
 
@@ -188,10 +190,18 @@ def test_a_picture_that_is_attached_again_is_sent_once(store, model):
     assert everything("openai", sent[0])[1] == [(20, 10)]
 
 
+def test_how_many_earlier_pictures_go_along_follows_the_settings(store, model, tmp_path):
+    sent = model("openai", DONE["openai"])
+    history = before(store, *(f"p{i}.png" for i in range(4)))
+    with changed(tmp_path, told__chat_pictures=2):
+        studio_agent.run_studio_agent(store, message="and now", history=history, context={"attachments": []})
+    assert len(everything("openai", sent[0])[1]) == 2
+
+
 @pytest.mark.parametrize("why", ["many", "gone", "other model"])
 def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model, client, why):
     sent = model("openai", DONE["openai"])
-    history = before(store, *(f"p{i}.png" for i in range(studio_agent._SHOWN_PICTURES)))
+    history = before(store, *(f"p{i}.png" for i in range(const("told.chat_pictures"))))
     new = []
     if why == "many":
         new = [staged(store, "new.png")]
@@ -215,7 +225,7 @@ def test_the_turn_names_the_earlier_files_that_are_not_shown_again(store, model,
     assert not note["ok"] and words in note["summary"] and all(name in note["summary"] for name in left)
     assert "p0.png" not in note["summary"] and note["summary"] in [event["text"] for event in turn["events"]]
     text, pictures = everything("openai", sent[0])
-    assert len(pictures) == studio_agent._SHOWN_PICTURES - (why == "gone")
+    assert len(pictures) == const("told.chat_pictures") - (why == "gone")
     assert "not shown now: " + ", ".join(left) in text, "the model knows as well that it does not see them"
 
 

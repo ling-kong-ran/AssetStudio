@@ -438,7 +438,7 @@ def test_the_routes_describe_render_and_save(store):
         assert not library.read(store)[0]
         saved = web.post("/production/sfx/save", json={"design": PLATE, "name": "Tray", "category": "sfx", "takes": [0, 1]}).json()["audio"]
         assert len(saved) == 2 and web.get(f"/production/sfx/{saved[0]['id']}/design").json()["design"] == PLATE
-        for path, body in (("render", {"design": changed(PLATE, "loudness", 9)}), ("render", {"design": PLATE, "take": 8}), ("render", {"design": PLATE, "x": 1}),
+        for path, body in (("render", {"design": changed(PLATE, "loudness", 9)}), ("render", {"design": PLATE, "take": -1}), ("render", {"design": PLATE, "x": 1}),
                            ("save", {"design": PLATE, "name": "Tray", "category": "music"}), ("save", {"design": PLATE, "name": " ", "category": "sfx"}),
                            ("save", {"design": PLATE, "name": "Tray", "category": "sfx", "takes": []})):
             assert web.post(f"/production/sfx/{path}", json=body).status_code == 422, (path, body)

@@ -46,7 +46,7 @@ def provider(monkeypatch):
 
 
 def ask(protocol):
-    return vfx_model.request({**CHANNEL, "protocol": protocol}, "x", timeout=5)
+    return vfx_model.request({**CHANNEL, "protocol": protocol}, "x")
 
 
 @pytest.mark.parametrize("protocol", DONE)

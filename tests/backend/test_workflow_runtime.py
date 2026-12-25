@@ -5,12 +5,14 @@ import json
 import os
 import sqlite3
 import threading
+import time
 import zlib
 
 import pytest
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 import workflow_fixture as fx
+from limits_fixture import changed
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import checkpointer, registry
@@ -130,7 +132,7 @@ def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeyp
               done(sibling, "draw", 12, 15), done(sibling, other, 14, 19)]
     monkeypatch.setattr(rt.records, "timing_events", lambda _: (4, events))
     root_info = rt.detail(root)
-    assert root_info["workerCapacity"] == rt._workers > 0
+    assert root_info["workerCapacity"] == rt.workers() > 0
     assert next(s for s in root_info["stages"] if s["id"] == node["stage"])["seconds"] == 13
     assert next(n for n in root_info["nodes"] if n["id"] == "draw")["seconds"] == 11
     assert next(n for n in rt.detail(child)["nodes"] if n["id"] == "draw")["seconds"] == 4
@@ -607,3 +609,40 @@ def test_large_repeated_evidence_round_trips_and_legacy_values_still_load():
 def test_a_small_machine_runs_fewer_steps_at_once():
     assert [workers_for(gb) for gb in (4, 8, 16, 64, None)] == [2, 3, 6, 6, 4]
     assert (total_memory_gb() or 1) > 0.5
+
+
+def test_how_many_steps_work_at_once_follows_the_settings_from_the_next_step_on(tmp_path, monkeypatch):
+    monkeypatch.setattr("core_daemon.workflow.runtime.total_memory_gb", lambda: 64.0)
+    runtime, held = WorkflowRuntime(Store(tmp_path / "store")), threading.Event()
+    lock, at_work, most = threading.Lock(), 0, 0
+
+    def step():
+        nonlocal at_work, most
+        with lock:
+            at_work, most = at_work + 1, max(most, at_work + 1)
+        held.wait(20)
+        with lock:
+            at_work -= 1
+
+    def round_of(count):
+        nonlocal most
+        held.clear()
+        most = 0
+        for number in range(count):
+            runtime._submit(step, f"run {number}")
+        wait_for(lambda: at_work == runtime.workers())
+        time.sleep(0.3)  # one too many would have started by now
+        held.set()
+        wait_for(lambda: at_work == 0 and runtime._queue.empty())
+        return most
+
+    try:
+        with changed(tmp_path, together__agents=2):
+            assert round_of(5) == 2
+        with changed(tmp_path, together__agents=4):
+            assert round_of(7) == 4
+        with changed(tmp_path, together__agents=1):
+            assert round_of(3) == 1
+    finally:
+        held.set()
+        runtime.close()

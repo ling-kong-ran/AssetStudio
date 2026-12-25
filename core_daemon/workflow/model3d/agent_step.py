@@ -43,7 +43,7 @@ def run_cli(
     *,
     cli: str | None,
     scope: str,
-    timeout: float,
+    timeout: float | None = None,
     done: threading.Event | None = None,
 ) -> str:
     """One session of the run's program in `work_dir`, its final text. One on the model starts with the guidance of its step.
@@ -69,7 +69,6 @@ def ask_json(
     *,
     files: Mapping[str, Path] = {},
     check: Callable[[dict], dict],
-    timeout: float = 420.0,
     cli: str | None = None,
     fresh_reviewer: bool = False,
     output_schema: dict[str, Any] | None = None,
@@ -94,7 +93,7 @@ def ask_json(
             try:
                 result = check(stored["value"])
             except ValueError as exc:
-                ctx.log(f"{name}: kept answer no longer passes ({str(exc)[:200]}), asking again")
+                ctx.log(f"{name}: kept answer no longer passes ({str(exc)}), asking again")
             else:
                 ctx.log(f"{name}: reusing the answer already accepted for this request")
                 return result
@@ -107,7 +106,7 @@ def ask_json(
             given.clear()
             raise
 
-    asked = answer.Program(ctx, files, timeout, tools=True, models=_models(ctx),
+    asked = answer.Program(ctx, files, tools=True, models=_models(ctx),
                            program=ctx.program or (programs.another(ctx.store, cli) if fresh_reviewer else cli))
     try:
         result, _ = answer.settle(ctx, asked, instruction, checked, output_schema,
@@ -160,7 +159,6 @@ def build_glb(
     *,
     files: Mapping[str, Path] = {},
     resume_dir: Path | None = None,
-    timeout: float = 1500.0,
     cli: str | None = None,
 ) -> dict:
     """One CLI session with the AssetStudio MCP (scope model_3d) that must leave output.glb and build.py.
@@ -193,7 +191,7 @@ def build_glb(
     )
     glb, script = work_dir / "output.glb", work_dir / "build.py"
     try:
-        run_cli(text, work_dir, cli=cli, scope="model_3d", timeout=timeout)
+        run_cli(text, work_dir, cli=cli, scope="model_3d")
     except Problem as exc:
         if exc.code != "AGENT_TIMEOUT" or not (glb.is_file() and script.is_file()):
             raise

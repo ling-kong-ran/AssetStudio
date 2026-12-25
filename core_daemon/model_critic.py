@@ -10,7 +10,6 @@ import time
 from PIL import Image, ImageDraw, ImageFont
 
 from . import planner, vfx_model
-from .const import const
 from .i18n import tr
 from .quality_render import load_scene, orbit_frame
 
@@ -114,7 +113,7 @@ def review(store, glb, concept):
     except Exception:
         return unavailable(tr("评审图渲染失败"))
     try:
-        reply = vfx_model.request(config, PROMPT, timeout=const("wait.answer"), study_png=png.getvalue(), store=store)
+        reply = vfx_model.request(config, PROMPT, study_png=png.getvalue(), store=store)
     except Exception as exc:
         return unavailable(tr("对话模型没有给出评审：{error}", error=str(exc) or type(exc).__name__))
     scores = _parse(reply, code)

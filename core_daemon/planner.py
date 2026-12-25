@@ -8,7 +8,6 @@ from typing import Any, Mapping, Sequence
 
 from .i18n import tr
 
-DEFAULT_PLANNER_TIMEOUT = 120.0
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -103,11 +102,11 @@ def plan_scene_edit(
     *,
     issues: Sequence[Mapping[str, Any]] | None = None,
     sounds: Sequence[Mapping[str, Any]] = (),
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
+    sounds_not_listed: int = 0,
     mode: str = "auto",
     store: Any = None,
 ) -> list[dict[str, Any]]:
-    """Ask the configured dialogue model to return structured scene edit patches. `sounds`: what the library has."""
+    """Ask the configured dialogue model to return structured scene edit patches. `sounds`: what the library has, without the `sounds_not_listed` older ones."""
     from . import vfx_model
     from .scene_design import schema
 
@@ -148,7 +147,8 @@ def plan_scene_edit(
         "- Only target IDs that exist in scene_summary.\n"
         "- addSound: give audioIds when sound_library has a sound that is what the request describes; of several one is played. "
         "Otherwise give request: what is heard, in the words of the instruction, so that the sound can be made later. Never both.\n"
-        + f"Sound library:\n{json.dumps([dict(one) for one in sounds], ensure_ascii=False)}\n"
+        + (f"Sound library, without {sounds_not_listed} older ones you cannot see:\n" if sounds_not_listed else "Sound library:\n")
+        + f"{json.dumps([dict(one) for one in sounds], ensure_ascii=False)}\n"
         + f"Scene summary:\n{json.dumps(dict(scene_summary), ensure_ascii=False)}\n"
         + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
         + f"Explicit selection IDs: {json.dumps(dict(selection_ids or {}), ensure_ascii=False)}\n"
@@ -156,7 +156,7 @@ def plan_scene_edit(
         + (f"User instruction: {clean_instruction}\n" if clean_instruction else "")
         + "Return strict JSON only."
     )
-    raw = vfx_model.request(config, prompt_text, timeout=timeout, store=store)
+    raw = vfx_model.request(config, prompt_text, store=store)
     if not isinstance(raw, Mapping):
         raise PlannerValidationError(tr("场景修改规划结果必须是 JSON 对象"))
     patches = raw.get("patches")

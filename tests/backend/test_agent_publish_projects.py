@@ -46,6 +46,15 @@ def test_nothing_is_approved_until_the_user_picks_a_folder(store: Store, tmp_pat
     engine_projects.require_approved(store, str(unreal / "Game.uproject"))
 
 
+def test_a_folder_stays_approved_however_many_come_after_it(store: Store, tmp_path: Path) -> None:
+    folders = [tmp_path / f"Game{n}" for n in range(70)]
+    for folder in folders:
+        folder.mkdir()
+        engine_projects.approve(store, folder)
+    engine_projects.require_approved(store, str(folders[0]))
+    assert len(engine_projects.approved(store)) == 70
+
+
 def test_other_folders_links_and_missing_paths_stay_refused(store: Store, tmp_path: Path) -> None:
     project, other = tmp_path / "MyGame", tmp_path / "Secrets"
     project.mkdir()

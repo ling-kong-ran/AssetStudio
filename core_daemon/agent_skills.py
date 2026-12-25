@@ -17,7 +17,6 @@ from .presets import store as preset_store
 from .store import Problem
 
 FAMILY = "skill"
-MAX_INLINE_LINES = 60
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 _HEADING_RE = re.compile(r"^##\s+([A-Z0-9_]+)\s*$", re.MULTILINE)
@@ -329,35 +328,6 @@ def read_skill(
     return layer["canonical"], layer["skill"], layer["chapter"], layer["content"]
 
 
-def trim_for_inline(text: str, max_lines: int = MAX_INLINE_LINES) -> str:
-    """Strip front matter and trim text cleanly to at most `max_lines` lines."""
-    _, body = parse_frontmatter(text)
-    lines = body.strip().splitlines()
-    if len(lines) <= max_lines:
-        return "\n".join(lines)
-
-    # Prefer cutting before a blank line or heading near max_lines, never inside a code fence
-    in_fence = False
-    safe_cut = 0
-    best_boundary = 0
-    for idx, line in enumerate(lines[:max_lines]):
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-            if not in_fence:
-                safe_cut = idx + 1
-            continue
-        if not in_fence:
-            safe_cut = idx + 1
-            if idx >= max_lines // 2 and (stripped == "" or stripped.startswith("## ")):
-                best_boundary = idx
-    cut = best_boundary if best_boundary >= max_lines // 2 else (safe_cut or max_lines)
-    trimmed = lines[:cut]
-    while trimmed and not trimmed[-1].strip():
-        trimmed.pop()
-    return "\n".join(trimmed)
-
-
 def extract_error_recovery(code: str, message: str = "", *, store: Any = None) -> tuple[str, str] | None:
     """Return `(ref, recovery_markdown)` for an error code from `reference-errors.md`."""
     _, _, _, raw = read_skill("assetstudio-modeling", "reference-errors", store=store, include_lessons=False)
@@ -378,7 +348,7 @@ def extract_error_recovery(code: str, message: str = "", *, store: Any = None) -
     section = sections.get(target_code)
     if not section:
         return None
-    return f"assetstudio-modeling/reference-errors#{target_code}", trim_for_inline(section, MAX_INLINE_LINES)
+    return f"assetstudio-modeling/reference-errors#{target_code}", section
 
 
 def extract_job_key(
@@ -794,15 +764,10 @@ class SkillDeliveryTracker:
 
         canon = layer["canonical"]
         if inlined:
-            trimmed = trim_for_inline(layer["baseContent"], MAX_INLINE_LINES)
-            lessons_md = skill_store.format_lessons_section(layer["lessons"], max_items=10) if layer["lessons"] else ""
-            inline_text = (trimmed + "\n" + lessons_md) if lessons_md else trimmed
-            res["skill"] = {
-                "name": canon,
-                "version": layer["version"],
-                "inlined": True,
-                "content": inline_text,
-            }
+            text = parse_frontmatter(layer["baseContent"])[1].strip()
+            if lessons := skill_store.format_lessons_section(layer["lessons"]):
+                text += "\n" + lessons
+            res["skill"] = {"name": canon, "version": layer["version"], "inlined": True, "content": text}
         else:
             res["skill"] = {"name": canon, "inlined": False}
 

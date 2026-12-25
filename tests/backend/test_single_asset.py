@@ -17,7 +17,7 @@ from playwright.sync_api import Error as BrowserError
 from test_engine_lods import _box
 from test_turnaround import _TONGUE, _drawn
 
-from core_daemon import model_critic, single_asset
+from core_daemon import const, model_critic, single_asset
 from core_daemon.ai import channels
 from core_daemon import agent_model_jobs as jobs
 from core_daemon.api import create_app
@@ -579,7 +579,7 @@ def _reviewed_job(studio, monkeypatch, tmp_path, matches, replies):
     replies = iter(replies)
     calls = []
 
-    def request(config_, instruction, *, timeout, study_png=None, store=None):
+    def request(config_, instruction, *, study_png=None, store=None):
         calls.append(study_png)
         return next(replies)
 
@@ -828,7 +828,7 @@ def test_a_drawing_without_an_answer_is_drawn_by_the_next_call(studio, monkeypat
         state = single_asset.run(store, "asset_status", key, {})
         assert len(asked) == number and state["usage"]["imageCalls"] == 0
         assert state["turnaround"]["problem"] == "四视图没有画出来：read timed out"
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     assert "read timed out" in recent(store)[0]["waitingFor"] and jobs.get_job(store, key)["error"] == recent(store)[0]["waitingFor"]
     done = single_asset.run(store, "asset_views", key, {"generate": True})
     assert done["turnaround"]["status"] == "ready" and done["usage"]["imageCalls"] == 1 and "problem" not in done["turnaround"]
@@ -854,7 +854,7 @@ def test_a_failed_redraw_leaves_the_sheet_it_should_replace_and_says_why(studio,
     single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "own.png")})
     channel(monkeypatch, [TimeoutError("read timed out")])
     _agent(monkeypatch, (_draws(store, key),))
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     task = jobs.retry_job(store, key, run_async=False)
     assert _turnaround(store, key)["status"] == "ready" and task["stage"] == "failed"
     # The person reads it wherever the job is shown, not that a program ended early.
@@ -871,7 +871,7 @@ def test_a_failed_redraw_does_not_hide_what_else_a_job_lacks(studio, monkeypatch
     preview(1)
     channel(monkeypatch, [TimeoutError("read timed out")])
     _agent(monkeypatch, (_draws(store, key),))
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     task = jobs.retry_job(store, key, run_async=False)
     lacks, redraw = task["error"].split("\n\n")
     assert task["message"] == first and redraw == "重新画四视图没有成功，仍在用之前的那组。四视图没有画出来：read timed out"
@@ -994,7 +994,7 @@ def test_a_worse_preview_does_not_hide_the_revision_that_waits_for_its_review(st
         _deliver(store, key)
     assert refused.value.extra["blockers"] == ["Open edges"]
     record.write_text(whole, "utf8")
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     assert "第 1 版" in jobs.get_job(store, key)["error"]
     _agent(monkeypatch, (lambda: _deliver(store, key, revision=1),))
     assert jobs.retry_job(store, key, run_async=False)["stage"] == "completed" and len(calls) == 2
@@ -1114,7 +1114,7 @@ def test_one_retry_draws_again_after_the_app_closed_while_it_was_drawing(studio,
     ended = subprocess.Popen([sys.executable, "-c", "pass"])
     ended.wait()
     (store.exports / "single_assets" / key / "active").write_text(str(ended.pid), "ascii")  # nobody took the lock away
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     # Drawings are missing, and somebody could draw them: that needs no decision, only a retry.
     assert recent(store)[0]["waitingFor"] is None and "任务已中断" in jobs.get_job(store, key)["error"]
     _agent(monkeypatch, (_draws(store, key),))
@@ -1136,7 +1136,7 @@ def test_the_retry_of_a_task_draws_the_sheet_that_got_no_answer(studio, monkeypa
             jobs.cancel_job(store, running["id"])
 
     _agent(monkeypatch, (draw_and_stop, draw))
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     first = jobs.retry_job(store, key, run_async=False)
     assert first["stage"] == ("cancelled" if cancelled else "failed") and len(asked) == 1 and "lostPicture" not in first
     if not cancelled:
@@ -1149,7 +1149,7 @@ def test_a_retry_repeats_only_the_missing_review(studio, monkeypatch, tmp_path):
     store, _ = studio
     preview, key, calls = _reviewed_job(studio, monkeypatch, tmp_path, (95.0,), (_score(9, proof="111111"), _score(8)))
     preview(1)
-    monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+    monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
     assert "校验码" in jobs.get_job(store, key)["error"]
     told = _agent(monkeypatch, (lambda: _deliver(store, key),))
     done = jobs.retry_job(store, key, run_async=False)
@@ -1181,7 +1181,7 @@ def test_a_second_retry_is_refused_while_an_agent_works_on_the_job(studio, monke
         assert working.wait(60) and again["id"] != first["id"]
         # The older task and the concept job itself look finished, and both belong to the job that is being worked on.
         for older in (first["id"], first["singleAssetId"]):
-            monkeypatch.setattr(jobs, "MCP_IDLE_TIMEOUT_SECONDS", -1)
+            monkeypatch.setitem(const.ENTRIES["wait.outside_agent"], "value", -1)
             assert jobs.get_job(store, older)["stage"] == "failed"
             with pytest.raises(Problem, match="仍在运行中"):
                 jobs.retry_job(store, older, run_async=False)

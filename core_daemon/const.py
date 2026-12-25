@@ -19,12 +19,12 @@ from types import SimpleNamespace
 from typing import Any
 
 from . import shared_files
-from .i18n import tc
+from .i18n import tc, tr
 
 GROUPS: dict[str, dict[str, Any]] = json.loads((Path(__file__).parent / "data" / "const.json").read_text(encoding="utf-8"))
 ENTRIES: dict[str, dict[str, Any]] = {f"{group}.{key}": entry for group, about in GROUPS.items() for key, entry in about["limits"].items()}
 _WORTH = {"MB": 1 << 20, "GB": 1 << 30, "分钟": 60}  # `const()` answers in bytes and seconds
-_WHOLE = {"次", "张", "像素"}  # there is no half of these
+_WHOLE = {"次", "张", "个", "条", "面", "像素"}  # there is no half of these
 
 _lock = threading.Lock()
 _mine: Path | None = None
@@ -108,3 +108,8 @@ def time_for(name: str, *files: Path) -> float:
 def shown(name: str) -> str:
     """What a person finds the limit under in the settings, for the message of the work that ran into it."""
     return tc(_entry(name)["name"])
+
+
+def took_too_long(name: str, seconds: float) -> str:
+    """What to say about work that was stopped after the `seconds` that the limit `name` gave it."""
+    return tr("超过 {minutes} 分钟没有完成。可以在「设置 → 运行限制」里把「{limit}」改长", minutes=f"{seconds / 60:.3g}", limit=shown(name))

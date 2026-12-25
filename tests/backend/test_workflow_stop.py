@@ -15,6 +15,7 @@ import pytest
 
 import workflow_fixture as fx
 from glb_fixture import sample_glb
+from limits_fixture import changed
 from stage_quality_helpers import write_glb_parts
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from core_daemon import (
@@ -96,14 +97,14 @@ def test_a_program_that_leaves_another_one_behind_is_done_when_it_ends_itself(tm
 
 
 def test_a_game_editor_ends_with_its_run_and_says_why_it_failed(stop, tmp_path):
-    def editor(source, timeout=30):
-        return engine_place.run([sys.executable, "-c", source], env={**os.environ, "SEEN": "in the project"}, timeout=timeout)
+    def editor(source):
+        return engine_place.run([sys.executable, "-c", source], env={**os.environ, "SEEN": "in the project"})
 
     assert editor("import os; print(os.environ['SEEN'])").strip() == "in the project"
-    for status, said, source, timeout in ((502, "no such scene", "import sys; sys.exit('no such scene')", 30),
-                                          (504, "1", "import time; time.sleep(60)", 1)):
-        with pytest.raises(Problem, match=said) as failed:
-            editor(source, timeout)
+    for status, said, source, seconds in ((502, "no such scene", "import sys; sys.exit('no such scene')", 30),
+                                          (504, "游戏引擎", "import time; time.sleep(60)", 1)):
+        with changed(tmp_path, wait__engine=seconds / 60), pytest.raises(Problem, match=said) as failed:
+            editor(source)
         assert failed.value.status == status
     with pytest.raises(Problem) as absent:
         engine_place.run([str(tmp_path / "no-editor")])

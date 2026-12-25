@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from test_engine_lods import _box
 
-from core_daemon import const, model_critic, vfx_model
+from core_daemon import model_critic, vfx_model
 from core_daemon.store import Problem
 from other_programs import installed
 
@@ -23,8 +23,8 @@ def model(tmp_path, monkeypatch):
 def _reply(monkeypatch, answer):
     seen = {}
 
-    def request(config, instruction, *, timeout, study_png=None, store=None):
-        seen.update(instruction=instruction, timeout=timeout, png=study_png)
+    def request(config, instruction, *, study_png=None, store=None):
+        seen.update(instruction=instruction, png=study_png)
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -41,8 +41,8 @@ def test_a_passing_review(model, monkeypatch):
     assert {k: got[k] for k in ("shape", "surface", "clean", "model")} == {
         "shape": 7, "surface": 6, "clean": 8, "model": "vision-x"}
     assert got["defects"] == ["handle is a flat slab, should be a round tube"]
-    # The fixed sheet goes to the model with the validated prompt and a timeout that keeps a preview responsive.
-    assert seen["timeout"] == const.const("wait.answer") and seen["instruction"] == model_critic.PROMPT
+    # The fixed sheet goes to the model with the validated prompt.
+    assert seen["instruction"] == model_critic.PROMPT
     with Image.open(io.BytesIO(seen["png"])) as sheet:
         assert sheet.format == "PNG" and sheet.size == (1600, 584)
     # A low shape score fails whatever the other scores are.

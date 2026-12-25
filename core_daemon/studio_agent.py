@@ -18,6 +18,7 @@ from PIL import Image
 
 from . import agent_files, live_turns, motion_edit, motion_library, scenes
 from .ai import Message, Outside, Tool, channels, converse
+from .const import const
 from .i18n import tr
 from .presets import library
 from .references import clean_image
@@ -268,10 +269,10 @@ def _exec_tool(
                 return {"ok": False, "error": f"invalid scope {scope!r}; allowed: all, store, motions, models, sounds"}
             out: dict[str, Any] = {}
             if scope in ("all", "store"):
-                found = store.list_assets(query=str(args.get("search") or ""))
-                out["storeAssets"] = [{"id": a["id"], "name": a["name"], "category": a.get("category")} for a in found[:_LISTED_ASSETS]]
-                if len(found) > _LISTED_ASSETS:
-                    out["storeAssetsNotListed"] = f"{len(found) - _LISTED_ASSETS} older ones; find them with `search`"
+                found, most = store.list_assets(query=str(args.get("search") or "")), const("told.listed")
+                out["storeAssets"] = [{"id": a["id"], "name": a["name"], "category": a.get("category")} for a in found[:most]]
+                if len(found) > most:
+                    out["storeAssetsNotListed"] = f"{len(found) - most} older ones; find them with `search`"
             if scope in ("all", "motions"):
                 out["motionPresets"] = [
                     {"id": m["id"], "name": m["name"], "duration": m["duration"]}
@@ -283,7 +284,9 @@ def _exec_tool(
                     for m in library.rows("model")
                 ]
             if scope in ("all", "sounds"):
-                out["sounds"] = sound_library.described(store)
+                out["sounds"], older = sound_library.described(store)
+                if older:
+                    out["soundsNotListed"] = f"{older} older ones; the user can name one of them, or see them all in the sound workshop"
             tool_logs.append({"tool": name, "ok": True, "summary": tr("查询资产目录 ({scope})", scope=scope)})
             return out
 
@@ -526,8 +529,6 @@ def _build_local_cli_assistant_prompt(
 
 # A photo as PNG is too large for some providers; above this it is sent as JPEG.
 _PNG_BYTES = 1_500_000
-_SHOWN_PICTURES = 12  # with those of earlier messages: a provider is paid for every one again in every message
-_LISTED_ASSETS = 200  # in one answer to the model, which can search for the others
 
 
 def _picture(store: Store, path: Any) -> bytes:
@@ -567,10 +568,11 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      ) -> tuple[list[str], list[bytes], list[str], list[str]]:
     """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
-    newest first, up to `_SHOWN_PICTURES`. Not those another model has answered to (`shownTo`): this one may take
+    newest first, as many as the settings allow. Not those another model has answered to (`shownTo`): this one may take
     no pictures and refuse everything said after them."""
     seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
-    room = max(0, _SHOWN_PICTURES - len(seen))
+    most = const("told.chat_pictures")
+    room = max(0, most - len(seen))
     lines: list[str] = []
     pictures: list[bytes] = []
     many: list[str] = []
@@ -603,7 +605,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                      "Pictures of earlier messages, shown to you after any above and in this order:")
     notes = []
     if many:
-        notes.append(tr("之前的图片最多带上 {n} 张，{names} 这一轮没有发送。需要的话请重新添加", n=_SHOWN_PICTURES, names=", ".join(many)))
+        notes.append(tr("之前的图片最多带上 {n} 张（可以在「设置 → 运行限制」里改），{names} 这一轮没有发送。需要的话请重新添加", n=most, names=", ".join(many)))
     if gone:
         notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
     if others:
@@ -651,7 +653,6 @@ def run_studio_agent(
             res = agent_cli.run_mcp_turn(
                 store,
                 instruction,
-                timeout=agent_cli.turn_timeout(store),
                 scope="all",
                 session_id=session_id,
                 turn_id=turn_id,
