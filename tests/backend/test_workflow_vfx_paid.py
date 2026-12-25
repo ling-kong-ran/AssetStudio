@@ -166,6 +166,7 @@ def test_changed_by_words_it_is_still_the_paid_effect(store, runtime, world, web
 def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store, runtime, world, web):
     graph = vfx_library.design("paid_dome")["graph"]
     world.graph, world.far = deepcopy(graph), [40, 30, 35]
+    world.graph["design"]["color"] = "#3366ff"
     del world.graph["textures"]["ramp"]["url"]
     world.layers = [{"seconds": 0.5, "mark": 1, "layers": {PAID: {"covers": [0.1, 0.2]}}, "unseen": []}]
     answers = iter([{"action": "review"}, {"action": "review"}, {"action": "fallback"}, {"action": "approve"}])
