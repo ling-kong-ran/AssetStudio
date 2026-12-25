@@ -50,6 +50,32 @@ def test_of_16_threads_doing_the_same_exactly_one_succeeds(rec, act):
         assert question["decision"]["actor"] == winner and question["resolved_channel"] == f"channel {winner}"
 
 
+def test_a_new_file_is_set_up_by_one_at_a_time(tmp_path, monkeypatch):
+    """SQLite refuses one of two that switch it to WAL at once ("database is locked"), however long it is ready to wait."""
+    at_once, connect = threading.Barrier(2, timeout=1), Records.connect
+    met = []
+
+    class Seen:
+        def __init__(self, db):
+            self.db = db
+
+        def execute(self, text, *more):
+            if text == "PRAGMA journal_mode=WAL":
+                try:
+                    met.append(at_once.wait())
+                except threading.BrokenBarrierError:
+                    pass
+            return self.db.execute(text, *more)
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+    monkeypatch.setattr(Records, "connect", lambda self: Seen(connect(self)))
+    with ThreadPoolExecutor(2) as pool:
+        opened = [pool.submit(Records, SimpleNamespace(root=tmp_path)) for _ in range(2)]
+        assert all(one.result() for one in opened) and met == []
+
+
 def test_runs_crud_json_decoding_filters_and_hierarchy(rec):
     given = {"policy": {"mode": "key", "stops": {}, "maxRework": 2, "spendCap": {"tokens": 50.0}},
              "input": {"prompt": "ice fortress", "views": [1, 2]}}

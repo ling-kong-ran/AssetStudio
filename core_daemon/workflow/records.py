@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -286,6 +287,9 @@ def _prepare_run_columns(
     return prepared
 
 
+_SETTING_UP = threading.Lock()
+
+
 class Records:
     """Workflow database access layer stored in `store.root / 'workflows.db'`."""
 
@@ -313,30 +317,30 @@ class Records:
                     db.rollback()
                 raise
 
-    def _ensure_schema(self) -> None:
-        # Avoid taking a write lock when another Records instance already initialized this DB.
-        if self.path.is_file():
-            with closing(self.connect()) as db:
-                mode_row = db.execute("PRAGMA journal_mode").fetchone()
-                mode = str(mode_row[0]).lower() if mode_row else ""
-                if mode == "wal":
-                    existing = {
-                        row["name"]
-                        for row in db.execute(
-                            "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')"
-                        ).fetchall()
-                    }
-                    columns = {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}
-                    if _REQUIRED_SCHEMA_OBJECTS.issubset(existing) and {"workflow_id", "package_json"} <= columns and not db.execute(
-                        "SELECT 1 FROM workflow_runs WHERE workflow_id = '' LIMIT 1"
-                    ).fetchone():
-                        return
+    def _is_set_up(self) -> bool:
+        if not self.path.is_file():
+            return False
         with closing(self.connect()) as db:
-            db.execute("PRAGMA journal_mode=WAL")
-        with self.write() as db:
-            for stmt in _SCHEMA_STATEMENTS:
-                db.execute(stmt)
-            _name_workflows(db)
+            if str(db.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
+                return False
+            existing = {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")}
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}
+            return _REQUIRED_SCHEMA_OBJECTS.issubset(existing) and {"workflow_id", "package_json"} <= columns and not db.execute(
+                "SELECT 1 FROM workflow_runs WHERE workflow_id = '' LIMIT 1").fetchone()
+
+    def _ensure_schema(self) -> None:
+        # The write lock is only taken for a file that is not set up yet.
+        if self._is_set_up():
+            return
+        with _SETTING_UP:  # of two that switch a new file to WAL at once, SQLite refuses one without letting it wait
+            if self._is_set_up():
+                return
+            with closing(self.connect()) as db:
+                db.execute("PRAGMA journal_mode=WAL")
+            with self.write() as db:
+                for stmt in _SCHEMA_STATEMENTS:
+                    db.execute(stmt)
+                _name_workflows(db)
 
     # ------------------------------------------------------------------
     # Runs

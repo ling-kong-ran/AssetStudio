@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import tracemalloc
 import wave
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -201,6 +203,28 @@ def test_who_plays_a_sound_is_known_before_it_goes(store, web):
     used = web.get(f"/production/sfx/{entry['id']}/usage").json()
     assert {row["id"] for row in used["scenes"]} == {placed["id"], ruled["id"]} and used["unreadable"] == 1
     assert [row["name"] for row in web.get(f"/production/sfx/{other['id']}/usage").json()["scenes"]] == ["By a rule"]
+
+
+def test_two_who_open_a_new_library_at_once_do_not_get_in_each_others_way(store, monkeypatch):
+    """Both have looked which columns there are before either goes on."""
+    both, connect = threading.Barrier(2, timeout=30), store.connect
+
+    class Seen:
+        def __init__(self):
+            self.db = connect()
+
+        def execute(self, text, *more):
+            rows = self.db.execute(text, *more)
+            if "table_info" in text:
+                both.wait()
+            return rows
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+    monkeypatch.setattr(store, "connect", Seen)
+    with ThreadPoolExecutor(2) as pool:
+        assert [found.result() for found in [pool.submit(library.read, store) for _ in range(2)]] == [([], [])] * 2
 
 
 def test_entries_of_older_versions_play_on_and_a_broken_one_harms_no_other(store, web):

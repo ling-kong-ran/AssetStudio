@@ -38,8 +38,22 @@ def _folder(store: Store) -> Path:
 
 
 # archetype, preset_id, layers_json, controls_json and what else render_json holds belong to entries of older versions.
+_LATER = {  # columns that a library of an older version does not have yet
+    "spectrum_json": "TEXT NOT NULL DEFAULT '[]'",
+    "preset_id": "TEXT NOT NULL DEFAULT ''",
+    "seed": "INTEGER NOT NULL DEFAULT 0",
+    "layers_json": "TEXT NOT NULL DEFAULT '[]'",
+    "controls_json": "TEXT NOT NULL DEFAULT '{}'",
+    "loop_flag": "INTEGER NOT NULL DEFAULT 0",
+    "tags_json": "TEXT NOT NULL DEFAULT '[]'",
+    "render_json": "TEXT NOT NULL DEFAULT '{}'",
+    "design_json": "TEXT NOT NULL DEFAULT ''",
+    "group_id": "TEXT NOT NULL DEFAULT ''",
+}
+
+
 def _ensure_schema(db) -> None:
-    db.execute("""
+    db.execute(f"""
         CREATE TABLE IF NOT EXISTS sfx_audio (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
@@ -51,22 +65,12 @@ def _ensure_schema(db) -> None:
             size INTEGER NOT NULL,
             waveform_json TEXT NOT NULL,
             source TEXT NOT NULL,
-            created_at REAL NOT NULL
+            created_at REAL NOT NULL,
+            {", ".join(f"{column} {kind}" for column, kind in _LATER.items())}
         )
     """)
     there = {row["name"] for row in db.execute("PRAGMA table_info(sfx_audio)").fetchall()}
-    for column, kind in (
-        ("spectrum_json", "TEXT NOT NULL DEFAULT '[]'"),
-        ("preset_id", "TEXT NOT NULL DEFAULT ''"),
-        ("seed", "INTEGER NOT NULL DEFAULT 0"),
-        ("layers_json", "TEXT NOT NULL DEFAULT '[]'"),
-        ("controls_json", "TEXT NOT NULL DEFAULT '{}'"),
-        ("loop_flag", "INTEGER NOT NULL DEFAULT 0"),
-        ("tags_json", "TEXT NOT NULL DEFAULT '[]'"),
-        ("render_json", "TEXT NOT NULL DEFAULT '{}'"),
-        ("design_json", "TEXT NOT NULL DEFAULT ''"),
-        ("group_id", "TEXT NOT NULL DEFAULT ''"),
-    ):
+    for column, kind in _LATER.items():
         if column not in there:
             db.execute(f"ALTER TABLE sfx_audio ADD COLUMN {column} {kind}")
 
