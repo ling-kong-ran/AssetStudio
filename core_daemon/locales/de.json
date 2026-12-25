@@ -584,7 +584,6 @@
   "入库": "In Bibliothek",
   "六个角度的图": "Ansichten aus sechs Winkeln",
   "六维按可用证据加权，不代表真实还原率。": "Die sechs Bewertungen werden nach verfügbaren Nachweisen gewichtet und stellen keine echte Rekonstruktionsrate dar.",
-  "共 {kinds} 种零件，{places} 处摆放": "{kinds} Teilearten, {places} Platzierungen insgesamt",
   "共 {n} 种零件": {
     "one": "{n} Teileart insgesamt",
     "other": "{n} Teilearten insgesamt"
@@ -3415,6 +3414,9 @@
   "{field} 需要是 {values} 之一": "{field} muss einer dieser Werte sein: {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "Derzeit kann niemand Texturen zeichnen. Der Entwurf entsteht wie gewohnt; braucht er gezeichnete Texturen, hält der Ablauf bei „Texturen und Gas vorbereiten“ an: {reason}",
   "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Texturen in diesem Entwurf, die ein Bildmodell zeichnen muss: {n}. Sie können derzeit nicht gezeichnet werden: {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "Alle {n} erlaubten Teilearten sind verwendet. Kleinere Elemente wurden möglicherweise mit dem Teil, an dem sie sitzen, aus einem Stück gebaut und lassen sich dann nicht einzeln bewegen. Für eine feinere Aufteilung zuerst unter Einstellungen → Grenzwerte die Obergrenze erhöhen",
+  "共 {kinds} 种零件，{places} 个": "{kinds} Teilearten, insgesamt {places} Stück",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "{count} Arten von Komponenten brauchen eine eigene Zeichnung; erlaubt sind höchstens {most}. Benachbarte feste Teile zu einer Komponente zusammenfassen und in deren details aufführen; für gleiche oder symmetrische Teile instance_of oder mirror_of verwenden. Die Obergrenze ändert der Benutzer unter Einstellungen → Grenzwerte",
   "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Zeitpunkte, die von der Referenz abweichen: {found}. Ebene für Ebene angesehen, die größten Unterschiede zuerst: {looked}",
   "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Dieser Computer braucht {seconds} s pro Bild, daher wurden nur {taken} von {total} Bildern mit dem Referenzvideo verglichen. Für mehr Bilder „{limit}“ unter Einstellungen → Grenzwerte erhöhen",
   "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Abstand zum Referenzvideo: {now} (0 ist gleich, 100 ist völlig anders)",

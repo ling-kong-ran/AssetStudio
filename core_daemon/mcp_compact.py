@@ -1273,16 +1273,21 @@ def create_compact_mcp(
     activity_log: McpActivityLog | None = None,
     streamable_http_path: str = "/mcp",
     stateless_http: bool = False,
+    serves: bool = True,
 ) -> FastMCP:
-    """Create the compact MCP server (Streamable HTTP + stdio)."""
+    """Create the compact MCP server (Streamable HTTP + stdio). `serves`: False when only its list of tools is wanted, so that the rest
+    of the process goes on with the library it has."""
+    from . import const
     from .presets import store as preset_store
     from .vfx import gas
 
     # The vfx tool opens cloud presets through the preset store, which serves one store per process: this one (as
     # create_app does for the HTTP routes), so a server built on its own never reads another store's account.
-    # Simulated gas is kept the same way.
-    preset_store.attach(store)
-    gas.attach(store.root)
+    # Simulated gas is kept the same way, and the limits are the ones of the person whose library this is.
+    if serves:
+        preset_store.attach(store)
+        gas.attach(store.root)
+        const.use(store.root)
     telemetry = activity_log or McpActivityLog()
 
     instructions = (
@@ -2012,8 +2017,8 @@ def create_compact_mcp(
 
     @server.resource("assetstudio://component-views")
     def component_view_guide() -> str:
-        from .component_sheets import GUIDE
-        return GUIDE
+        from .component_sheets import guide
+        return guide()
 
     @server.resource("assetstudio://concept-guide")
     def concept_guide_resource() -> str:
@@ -2227,7 +2232,7 @@ def create_compact_mcp(
                     ]
                 return _ok("model_3d", action, {**_paginate(presets, limit, offset), **_left_out(listed)})
             if action == "component_views":
-                from .component_sheets import component_views, GUIDE
+                from .component_sheets import component_views, guide as sheets_guide, kinds_rule
                 from . import agent_model_jobs as _amj
                 task_id = p.pop("task_id", None)
                 if task_id is not None:
@@ -2246,7 +2251,7 @@ def create_compact_mcp(
                 except (OSError, ValueError) as exc:
                     raise Problem(422, str(exc)) from exc
                 hint = {
-                    "planning": GUIDE,
+                    "planning": sheets_guide(),
                     "generating": "Keep this MCP server running. Poll component_views with job_id=data.id, retaining params.task_id on registered tasks. Review each completed sheetPath.",
                     "incomplete": "Inspect errors. Call component_views with job_id and params.components for failed items only.",
                     "review": (
@@ -2269,7 +2274,7 @@ def create_compact_mcp(
                             "restore missing units or constraints via components, or revise the inventory "
                             "with replan_reason describing the source evidence. Review all updated sheets.")
                 elif not result.get("imageRedrawAvailable") and result["stage"] in {"planning", "incomplete"}:
-                    hint = "No server image extension is configured. Configure an image API key or custom Image MCP in AI Channels, or generate isolated 2x2 component sheets with your own image tool and pass sheet_path on each component (never crops or raw source copies)."
+                    hint = "No server image extension is configured. Configure an image API key or custom Image MCP in AI Channels, or generate isolated 2x2 component sheets with your own image tool and pass sheet_path on each component (never crops or raw source copies). " + kinds_rule()
                 return _ok("model_3d", action, result, next_hint=hint)
             if action in {"concept_views", "concept_status", "concept_approve"}:
                 from . import reference_jobs

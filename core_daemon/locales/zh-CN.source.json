@@ -6168,8 +6168,8 @@
       "core_daemon/game_asset.py"
     ]
   },
-  "共 {kinds} 种零件，{places} 处摆放": {
-    "text": "共 {kinds} 种零件，{places} 处摆放",
+  "共 {kinds} 种零件，{places} 个": {
+    "text": "共 {kinds} 种零件，{places} 个",
     "params": [
       "kinds",
       "places"
@@ -18245,6 +18245,16 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": {
+    "text": "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改",
+    "params": [
+      "count",
+      "most"
+    ],
+    "files": [
+      "core_daemon/component_sheets.py"
+    ]
+  },
   "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。": {
     "text": "要在物体出现时就开始放，勾选 {setting}。自己的程序集要引用 {assembly}。",
     "params": [
@@ -21116,6 +21126,16 @@
     "text": "零件清单",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": {
+    "text": "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "需要 1 到 {most} 个字符": {

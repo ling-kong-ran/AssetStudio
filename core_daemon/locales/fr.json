@@ -599,7 +599,6 @@
   "入库": "Mise en bibliothèque",
   "六个角度的图": "Images sous six angles",
   "六维按可用证据加权，不代表真实还原率。": "Les six scores sont pondérés selon les données disponibles et ne représentent pas un taux de reconstruction réel.",
-  "共 {kinds} 种零件，{places} 处摆放": "{kinds} types de pièces au total, {places} placements",
   "共 {n} 种零件": {
     "many": "{n} types de pièces au total",
     "one": "{n} type de pièce au total",
@@ -3462,6 +3461,9 @@
   "{field} 需要是 {values} 之一": "{field} doit être l’une de ces valeurs : {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "Rien ne peut dessiner de textures pour le moment. La conception se fait normalement ; si elle demande des textures à dessiner, l’exécution s’arrête à « Préparer textures et gaz » : {reason}",
   "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Textures de cette conception à faire dessiner par un modèle d'image : {n}. Impossible de les dessiner pour le moment : {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "Les {n} types de pièces autorisés sont tous utilisés. Des éléments plus petits font peut-être corps avec la pièce qui les porte et ne peuvent alors pas bouger seuls. Pour un découpage plus fin, augmentez d'abord la limite dans Paramètres → Limites",
+  "共 {kinds} 种零件，{places} 个": "{kinds} types de pièces, {places} exemplaires au total",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "{count} types de composants demandent leur propre dessin ; {most} au maximum sont autorisés. Regroupez les parties fixes voisines en un seul composant et listez-les dans ses details, et utilisez instance_of ou mirror_of pour les pièces identiques ou symétriques. L'utilisateur modifie la limite dans Paramètres → Limites",
   "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Moments différents de la référence : {found}. Examinés calque par calque, les plus grands écarts d'abord : {looked}",
   "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Cet ordinateur met {seconds} s par image : seules {taken} images sur {total} ont été comparées à la vidéo de référence. Pour en comparer davantage, augmentez « {limit} » dans Paramètres → Limites",
   "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Écart avec la vidéo de référence : {now} (0 = identique, 100 = entièrement différent)",

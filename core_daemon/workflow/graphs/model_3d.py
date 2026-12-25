@@ -309,6 +309,7 @@ def digest(state: State) -> dict[str, Any]:
             **({"deliverySpec": spec} if spec else {}),
             "passed": passed, "summary": summary, "triangles": triangles,
             **({"qualityTarget": target} if target else {}),
+            "notices": [said] if (said := plan.limit_notice(state)) else [],
             "master": master or None, **({} if passed else {"reasons": unmet_reasons(state)})}
 
 

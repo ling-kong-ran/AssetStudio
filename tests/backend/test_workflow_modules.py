@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _workflow_model3d_helpers import FakeStore, install_cli, run_context
+from _workflow_model3d_helpers import FakeStore, allow_kinds, install_cli, run_context
 from PIL import Image
 
 from core_daemon.ai import Repair, programs
@@ -30,7 +30,7 @@ def test_sparse_reference_outline_keeps_notches_and_voids(monkeypatch):
     assert 7 <= len(result["rim"]) <= 48
     assert any(0.39 <= x <= 0.41 and 0.42 <= y <= 0.44 for x, y in result["rim"])
     assert len(result["openings"]) == 1
-    assert "notches" in module_plan.lead_request(6, None, result)
+    assert "notches" in module_plan.lead_request(6, 6, None, result)
     mask[:, 90:110] = False
     assert module_plan.reference_outline(image) is None
     assert module_plan.reference_outline(Image.new("RGB", (40, 40))) is None
@@ -103,12 +103,12 @@ def _flat():
 def test_flat_layout_preserves_inventory_boxes_and_motion():
     raw = _flat()
     data, design = module_plan.expand(module_plan.grouped(raw))
-    assert plan.check_split(data) == plan.check_split(module_plan.expand(_plan())[0])
+    assert plan.check_split(data, 6) == plan.check_split(module_plan.expand(_plan())[0], 6)
     assert design["titles"] == raw["groups"]
     pose = raw["layout"]["motor_0"]["poses"][0]
     pose[6:] = [32, -18, 5]
     data, _ = module_plan.expand(module_plan.grouped(raw))
-    p = plan.check_split(data)["parts"][2]["placements"][0]
+    p = plan.check_split(data, 6)["parts"][2]["placements"][0]
     assert [p["rotationYDeg"], p["rotationXDeg"], p["rotationZDeg"]] == [32, -18, 5]
     assert "imageBox" not in p
     raw["layout"]["motor_0"]["jointParent"] = "case"
@@ -128,8 +128,8 @@ def test_split_recovers_record_locally_and_rechecks_every_member(tmp_path, monke
     assert original != broken
     cli = install_cli(monkeypatch, [broken])
     with run_context(FakeStore(tmp_path)):
-        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image})
-    assert recovered["parts"] == plan.check_split(module_plan.expand(module_plan.grouped(raw))[0])["parts"]
+        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6)
+    assert recovered["parts"] == plan.check_split(module_plan.expand(module_plan.grouped(raw))[0], 6)["parts"]
     assert len(cli.calls) == 1
 
 
@@ -145,8 +145,8 @@ def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monke
         json.dumps(raw), json.dumps({"replacements": {row[0]: row for row in fixed}})
     ])
     with run_context(FakeStore(tmp_path)):
-        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image})
-    assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0])["parts"]
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, 6)
+    assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0], 6)["parts"]
     assert len(cli.calls) == 2
     retry = cli.calls[1]["instruction"]
     assert 'nonexistent' in retry and 'ghost' in retry and 'replacements' in retry
@@ -158,7 +158,7 @@ def test_split_partial_correction_is_id_bound_and_validates_the_combination():
     rows = raw["modules"]["housing"]["members"]
     rows[1][5][0][0] = 900
     def verify(answer):
-        return plan.check_split(module_plan.expand(answer)[0])
+        return plan.check_split(module_plan.expand(answer)[0], 6)
     retry = module_plan.repair_rows(raw, verify, "bounds")
     assert retry is not None
     fixed = _plan()["modules"]["housing"]["members"][1]
@@ -192,6 +192,39 @@ def _jobs(tmp_path, monkeypatch):
     assert len(planner.calls) == 2
     assert all(s["source"] == "module_context" and not s.get("approved") for s in state["sheets"].values())
     return state, jobs
+
+
+def test_too_many_members_take_a_new_plan_and_not_repaired_rows(tmp_path, monkeypatch):
+    allow_kinds(monkeypatch, 5)
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
+    crowded = _plan()
+    crowded["modules"]["housing"]["members"].append(["lamp", "Lamp", "Round lamp", ["glass"], "no_such_finish", [[0, 1, 1, 0.2, 0.2, 0.2, 0]]])
+    box = {"centerYUp": [0, 1.1, 0], "sizeYUp": [4, 2.2, 2], "imageBox": [0.1, 0.1, 0.8, 0.8]}
+    cli = install_cli(monkeypatch, [json.dumps(crowded), json.dumps(_plan()),
+                                    json.dumps({"details": {"case": ["a lamp on the roof"]}, "missing": {}, "boxes": {"case_1": box}})])
+    with run_context(FakeStore(tmp_path)):
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)})
+    assert "6 part types; at most 5 are allowed" in cli.calls[1]["instruction"] and "Repair the listed" not in cli.calls[1]["instruction"]
+    assert '"case_1":{"centerYUp":[0.0,1.0,0.0]' in cli.calls[2]["instruction"]
+    (case,) = update["components"]["case"]["placements"]
+    assert case["sizeYUp"] == [4, 2.2, 2] and case["imageBox"] == [0.1, 0.1, 0.8, 0.8]
+
+
+def test_a_member_without_room_goes_into_the_details_of_its_host(tmp_path, monkeypatch):
+    allow_kinds(monkeypatch, 5)  # as many as the plan has
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
+    lamp = ["lamp", "Lamp", "Round lamp", ["glass"], "skin", [[0, 1, 1, 0.2, 0.2, 0.2, 0]]]
+    cli = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {"housing": [lamp]}}),
+                                    json.dumps({"details": {"case": ["a round lamp on the front"]}, "missing": {}})])
+    with run_context(FakeStore(tmp_path)):
+        update = plan.split({"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)})
+    lead, look, refused = (call["instruction"] for call in cli.calls)
+    assert "4 to 5 balanced" in lead and "at most 5 members" in lead
+    assert "room for 0 more members" in look and "there is room for 0" in refused
+    assert len(update["order"]) == update["partLimit"] == 5
+    assert update["components"]["case"]["details"] == ["frame", "a round lamp on the front"]
 
 
 def test_mirrored_detail_repair_preserves_exterior_and_master(tmp_path):
@@ -396,7 +429,7 @@ def test_a_repair_changes_only_what_it_names():
 
 
 def test_a_revision_asks_for_patches_and_only_new_members_are_created():
-    members = {p["id"]: {"component": p} for p in plan.check_split(module_plan.expand(_plan())[0])["parts"]}
+    members = {p["id"]: {"component": p} for p in plan.check_split(module_plan.expand(_plan())[0], 6)["parts"]}
     state = {"members": members, "moduleId": "housing", "design": _plan(), "layout": {}, "camera": {}}
     old = [["box", "skin", i, 0, 0, 1, 1, 1] for i in range(4)]
     create = 'Output {"members"'

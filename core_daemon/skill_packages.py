@@ -148,7 +148,7 @@ def live_mcp_actions() -> dict[str, frozenset[str]]:
 
         with tempfile.TemporaryDirectory(prefix="as-skill-schema-") as td:
             # Every tool, also those a client only sees in a scope of its own.
-            tools = create_compact_mcp(Store(Path(td)))._tool_manager.list_tools()
+            tools = create_compact_mcp(Store(Path(td)), serves=False)._tool_manager.list_tools()
         _CACHED_VALID_ACTIONS = {
             t.name: frozenset(t.parameters["properties"]["action"]["enum"])
             for t in tools if "action" in t.parameters.get("properties", {})

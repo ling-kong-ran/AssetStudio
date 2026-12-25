@@ -599,7 +599,6 @@
   "入库": "Salvar na biblioteca",
   "六个角度的图": "Renderizações em seis ângulos",
   "六维按可用证据加权，不代表真实还原率。": "As seis pontuações são ponderadas pelas evidências disponíveis e não representam a taxa real de reconstrução.",
-  "共 {kinds} 种零件，{places} 处摆放": "{kinds} tipos de peça no total, {places} posicionamentos",
   "共 {n} 种零件": {
     "many": "{n} tipos de peça no total",
     "one": "{n} tipo de peça no total",
@@ -3462,6 +3461,9 @@
   "{field} 需要是 {values} 之一": "{field} deve ser um destes valores: {values}",
   "现在没有谁能画贴图。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步：{reason}": "No momento, nada pode desenhar texturas. O design é feito normalmente; se precisar de texturas desenhadas, o processo para em \"Preparar texturas e gás\": {reason}",
   "方案里有 {n} 张贴图要由图像模型来画，现在画不了：{reason}": "Texturas deste design que um modelo de imagem precisa desenhar: {n}. Não é possível desenhá-las agora: {reason}",
+  "零件种类用满了上限（{n} 种），更细的部分可能和所在的零件做成了一体，不能单独活动。要拆得更细，先在「设置 → 运行限制」里调高上限": "Os {n} tipos de peça permitidos foram todos usados. Elementos menores podem formar um só corpo com a peça em que estão e, nesse caso, não se movem sozinhos. Para uma divisão mais fina, aumente primeiro o limite em Configurações → Limites",
+  "共 {kinds} 种零件，{places} 个": "{kinds} tipos de peça, {places} unidades no total",
+  "要单独画图的组件有 {count} 种，最多 {most} 种。请把相邻的固定部分并进同一个组件并写进它的 details，相同或对称的件用 instance_of、mirror_of。上限由用户在「设置 → 运行限制」里改": "{count} tipos de componentes precisam de um desenho próprio; o máximo é {most}. Junte as partes fixas vizinhas em um só componente e liste-as em details, e use instance_of ou mirror_of para as iguais ou simétricas. O usuário altera o limite em Configurações → Limites",
   "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Momentos diferentes da referência: {found}. Vistos camada por camada, as maiores diferenças primeiro: {looked}",
   "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Este computador precisa de {seconds} s por quadro, por isso só {taken} de {total} quadros foram comparados com o vídeo de referência. Para comparar mais, aumente “{limit}” em Configurações → Limites",
   "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Distância até o vídeo de referência: {now} (0 é igual, 100 é totalmente diferente)",

@@ -68,13 +68,13 @@ def ask_json(
     instruction: str,
     *,
     files: Mapping[str, Path] = {},
-    check: Callable[[dict], dict],
+    check: Callable[[dict], Any],
     timeout: float = 420.0,
     cli: str | None = None,
     fresh_reviewer: bool = False,
     output_schema: dict[str, Any] | None = None,
     reuse: str | None = None,
-) -> dict:
+) -> Any:
     """A question to the agent program about `files`, with the guidance of the step and the tools of the 3D workshop.
 
     `check` validates and normalises, raising ValueError(text); the text goes back to the model, at most twice.

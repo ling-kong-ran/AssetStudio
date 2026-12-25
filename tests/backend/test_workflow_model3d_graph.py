@@ -119,7 +119,8 @@ def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, mo
 
 def test_digest():
     done = DEFN.digest({"name": "fort", "master": {"assetId": "m1"}, "low": {"triangles": 8000}})
-    assert done == {"assetId": "m1", "passed": True, "summary": "fort：8000 面", "triangles": 8000, "master": {"assetId": "m1"}}
+    assert done == {"assetId": "m1", "passed": True, "summary": "fort：8000 面", "triangles": 8000, "notices": [],
+                    "master": {"assetId": "m1"}}
     low = DEFN.digest({"name": "fort", "passed": False, "assembly": {"triangles": 5}})
     assert low["passed"] is False and low["summary"].endswith("（未达标）") and low["assetId"] is None
     assert low["reasons"] == ["没有达到质量门槛，详情见没把握清单"]
@@ -244,9 +245,9 @@ def test_live_progress_only_counts_chosen_branch(runtime, offline, concept, modu
 def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime, offline, concept, monkeypatch):
     # The real split and the real budget, which comes after the archive, around an offline assembly.
     registry.register(_with_main(offline, **{n.id: n for n in DEFN.graphs["main"].nodes if n.id in ("split", "budget")}))
-    part = {"id": "wheel", "label": "wheel", "inferred": [],
+    part = {"id": "wheel", "label": "wheel", "details": ["a tyre"], "inferred": [],
             "placements": [{"id": "wheel_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}]}
-    answers = iter([{"parts": [part], "targetLength": 2, "notes": ""}, {"missing": []}])
+    answers = iter([{"parts": [part], "targetLength": 2, "notes": ""}, [part]])  # after the checks
     monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
     run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "maxTriangles": 1000, "category": "small_prop"},
                            policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
