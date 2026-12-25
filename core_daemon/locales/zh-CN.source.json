@@ -5003,8 +5003,66 @@
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": {
+    "text": "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个",
+    "params": [
+      "found",
+      "looked"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
+    ]
+  },
   "与参考对照": {
     "text": "与参考对照",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距 {now}": {
+    "text": "与参考视频的差距 {now}",
+    "params": [
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距 {now}，上一版 {before}": {
+    "text": "与参考视频的差距 {now}，上一版 {before}",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": {
+    "text": "与参考视频的差距从 {before} 变成 {now}，没有更接近",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距从 {before} 降到 {now}": {
+    "text": "与参考视频的差距从 {before} 降到 {now}",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": {
+    "text": "与参考视频的差距是 {now}（0 是一样，100 是完全不同）",
+    "params": [
+      "now"
+    ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -6799,6 +6857,12 @@
       "core_daemon/motion_engine.py"
     ]
   },
+  "单个图层": {
+    "text": "单个图层",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "单件检查": {
     "text": "单件检查",
     "files": [
@@ -7445,6 +7509,17 @@
       "core_daemon/scene_design/camera.py"
     ]
   },
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "looked",
+      "pairs"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
+    ]
+  },
   "和工坊里不一样的地方": {
     "text": "和工坊里不一样的地方",
     "files": [
@@ -7557,6 +7632,16 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "回到第 {number} 版（差距 {distance}）": {
+    "text": "回到第 {number} 版（差距 {distance}）",
+    "params": [
+      "distance",
+      "number"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "回到重拓扑修复": {
@@ -8669,6 +8754,28 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": {
+    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近",
+    "params": [
+      "all",
+      "count",
+      "kept"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": {
+    "text": "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版",
+    "params": [
+      "all",
+      "count",
+      "kept"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": {
     "text": "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
     "params": [
@@ -9034,6 +9141,12 @@
     "text": "左视",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "差别最大的时刻": {
+    "text": "差别最大的时刻",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "已保存的 {name} 路径已失效，请重新定位或恢复自动探测": {
@@ -11941,7 +12054,8 @@
     ],
     "files": [
       "core_daemon/motion_mocap.py",
-      "core_daemon/vfx/api.py"
+      "core_daemon/vfx/api.py",
+      "core_daemon/vfx/film.py"
     ]
   },
   "无法按零件拆开原模型：{reason}": {
@@ -15274,6 +15388,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "现在这一版就是最接近参考视频的": {
+    "text": "现在这一版就是最接近参考视频的",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "生产任务 · {kind}": {
     "text": "生产任务 · {kind}",
     "params": [
@@ -16351,6 +16471,17 @@
     ],
     "files": [
       "core_daemon/character_set.py"
+    ]
+  },
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": {
+    "text": "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版",
+    "params": [
+      "best",
+      "now",
+      "number"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "第 {n} 帧": {
@@ -20079,6 +20210,18 @@
     "text": "这几张图之间的比例不一致，建议修改视图或重新生成。",
     "files": [
       "core_daemon/concept_views.py"
+    ]
+  },
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": {
+    "text": "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长",
+    "params": [
+      "limit",
+      "seconds",
+      "taken",
+      "total"
+    ],
+    "files": [
+      "core_daemon/vfx/against.py"
     ]
   },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {

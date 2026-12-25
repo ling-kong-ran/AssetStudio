@@ -3353,5 +3353,20 @@
   "候选图的数量要写成不小于 1 的整数": "The number of candidates must be a whole number of at least 1",
   "本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成": "Local {cli} CLI did not finish after {minutes} min",
   "粒子数据太多：到这一层要 {needs} MB，一个特效最多 {most} MB。请减少粒子数量或寿命，把这个阶段缩短，去掉拖尾，或在「设置 → 运行限制」里改大「{limit}」": "Too much particle data: {needs} MB up to this layer, and an effect may have {most} MB. Use fewer or shorter-lived particles, a shorter phase or no trails, or raise “{limit}” in Settings → Limits",
-  "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "This turn has used up its tool calls (at most {n}, which you can change in Settings → Limits), and the request is not finished. What is done stays; send “continue” to go on."
+  "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "This turn has used up its tool calls (at most {n}, which you can change in Settings → Limits), and the request is not finished. What is done stays; send “continue” to go on.",
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Moments that differ from the reference: {found}. Looked at layer by layer, the largest differences first: {looked}",
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "This computer needs {seconds} s per frame, so only {taken} of {total} frames were compared with the reference video. To compare more, raise “{limit}” in Settings → Limits",
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Distance to the reference video: {now} (0 is the same, 100 is entirely different)",
+  "与参考视频的差距从 {before} 降到 {now}": "The distance to the reference video went down from {before} to {now}",
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": "The distance to the reference video went from {before} to {now}: not closer",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": "Versions compared with the reference video: {count}, at distances {all}. Kept version {kept}, the closest one",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": "Versions compared with the reference video: {count}, at distances {all}. Version {kept} was confirmed",
+  "与参考视频的差距 {now}，上一版 {before}": "Distance to the reference video {now}, last version {before}",
+  "与参考视频的差距 {now}": "Distance to the reference video {now}",
+  "回到第 {number} 版（差距 {distance}）": "Go back to version {number} (distance {distance})",
+  "现在这一版就是最接近参考视频的": "This version already is the closest to the reference video",
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "Version {number} is closer to the reference video (distance {best}, this one {now}): going back to version {number}",
+  "差别最大的时刻": "Moments that differ most",
+  "单个图层": "Single layers",
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Time ran short for the comparison with the reference video. Moments compared side by side: {pairs}, layer by layer: {looked}. To look at more, raise “{limit}” in Settings → Limits"
 }

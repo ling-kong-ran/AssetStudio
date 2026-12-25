@@ -3460,5 +3460,20 @@
   "候选图的数量要写成不小于 1 的整数": "O número de candidatas precisa ser um inteiro de pelo menos 1",
   "本地 {cli} 命令行执行超过 {minutes} 分钟仍未完成": "O CLI local {cli} não concluiu em {minutes} min",
   "粒子数据太多：到这一层要 {needs} MB，一个特效最多 {most} MB。请减少粒子数量或寿命，把这个阶段缩短，去掉拖尾，或在「设置 → 运行限制」里改大「{limit}」": "Dados de partículas demais: {needs} MB até esta camada, e um efeito pode ter {most} MB. Use menos partículas ou de vida mais curta, encurte esta fase, tire os rastros ou aumente “{limit}” em Configurações → Limites",
-  "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "Este turno esgotou as chamadas de ferramentas (no máximo {n}, dá para mudar em Configurações → Limites) e o pedido não está concluído. O que já foi feito fica; envie “continue” para prosseguir."
+  "这一轮调用工具的次数用完了（最多 {n} 次，可以在「设置 → 运行限制」里改），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": "Este turno esgotou as chamadas de ferramentas (no máximo {n}, dá para mudar em Configurações → Limites) e o pedido não está concluído. O que já foi feito fica; envie “continue” para prosseguir.",
+  "与参考不同的时刻有 {found} 个，逐层看了差别最大的 {looked} 个": "Momentos diferentes da referência: {found}. Vistos camada por camada, as maiores diferenças primeiro: {looked}",
+  "这台电脑渲染一帧要 {seconds} 秒，和参考视频逐帧比较时只取 {taken} 帧（共 {total} 帧）。想多取一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Este computador precisa de {seconds} s por quadro, por isso só {taken} de {total} quadros foram comparados com o vídeo de referência. Para comparar mais, aumente “{limit}” em Configurações → Limites",
+  "与参考视频的差距是 {now}（0 是一样，100 是完全不同）": "Distância até o vídeo de referência: {now} (0 é igual, 100 é totalmente diferente)",
+  "与参考视频的差距从 {before} 降到 {now}": "A distância até o vídeo de referência caiu de {before} para {now}",
+  "与参考视频的差距从 {before} 变成 {now}，没有更接近": "A distância até o vídeo de referência foi de {before} para {now}: não ficou mais perto",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。留下第 {kept} 版，它最接近": "Versões comparadas com o vídeo de referência: {count}, a distâncias {all}. Mantida a versão {kept}, a mais próxima",
+  "对照参考视频做了 {count} 版，差距依次是 {all}。确认的是第 {kept} 版": "Versões comparadas com o vídeo de referência: {count}, a distâncias {all}. A versão {kept} foi confirmada",
+  "与参考视频的差距 {now}，上一版 {before}": "Distância até o vídeo de referência {now}, versão anterior {before}",
+  "与参考视频的差距 {now}": "Distância até o vídeo de referência {now}",
+  "回到第 {number} 版（差距 {distance}）": "Voltar à versão {number} (distância {distance})",
+  "现在这一版就是最接近参考视频的": "Esta versão já é a mais próxima do vídeo de referência",
+  "第 {number} 版离参考视频更近（差距 {best}，这一版是 {now}），回到第 {number} 版": "A versão {number} está mais próxima do vídeo de referência (distância {best}, esta {now}): voltando à versão {number}",
+  "差别最大的时刻": "Momentos com maior diferença",
+  "单个图层": "Camadas isoladas",
+  "和参考视频比较的时间不够，少看了一些：并排对照了 {pairs} 个时刻，逐层看了 {looked} 个。想多看一些，可以在「设置 → 运行限制」里把「{limit}」改长": "Faltou tempo para a comparação com o vídeo de referência. Momentos comparados lado a lado: {pairs}; camada por camada: {looked}. Para ver mais, aumente “{limit}” em Configurações → Limites"
 }

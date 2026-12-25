@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import dataclass
 
 from .. import designing, input_checks, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
-from . import gas, measure
+from . import against, gas, measure, parts
 from .compile import compile_design
 from .schema import CATEGORIES, SpecError, contract, problems
 
@@ -21,6 +22,15 @@ FIELDS = {"title", "category", "beats", "graph"}
 VIEW = {"down": (-20, 90), "width": (0.5, 200), "aim": (-5, 50)}  # how a reference video was filmed, next to `part`
 PART = 0.1  # smallest side of the part of a picture that counts
 BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg=="
+
+
+@dataclass(frozen=True)
+class Sheet:
+    """A further sheet of pictures beside the first one: the name of its file, what it shows, for the model, and its PNG."""
+
+    name: str
+    shows: str
+    png: bytes
 
 
 GUIDE = "assetstudio-vfx/design"  # the skill the design step declares (workflow/graphs/vfx.py)
@@ -53,8 +63,10 @@ def missing_textures(graph) -> dict[str, str]:
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
 
 
-def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, filmed, brief, found, measured, view):
+def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, sheets, filmed, film, brief, found, counted, view):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
+    if sheets:
+        job["morePictures"] = {one.name: one.shows for one in sheets}
     if points:
         job["requiredPoints"] = list(points)
     if markers:
@@ -65,13 +77,12 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         job.update(change=revision, currentDesign=without_pictures(previous))
         if found:
             job["measuredProblems"] = list(found)
-    if measured:
-        job["measured"] = list(measured)
+    job.update(counted)
     if view:
         job["view"] = view
     return "\n".join([
         "Design a real-time game effect. Answer with one JSON object and nothing else. Use no tools, files or commands.",
-        designing.LOOK if labels else "",
+        designing.look([*(["study.png"] if labels else []), *(one.name for one in sheets)]) if labels or sheets else "",
         guidance,
         "# Format",
         contract(),
@@ -82,20 +93,27 @@ def _instruction(guidance, prompt, *, category, color, points, markers, revision
         + ('"view": {"part": [left, top, right, bottom] of the part of the reference video that shows the wanted effect, as shares of its '
            'picture from the top left corner: [0, 0, 1, 1] unless there are borders, captions or other pictures beside it, '
            '"down": degrees the camera looks down there, "width": metres that part covers from left to right at the effect, '
-           '"aim": metres above the ground at the centre of that part}, measured on people and objects in it, '
-           if filmed else "") + '"graph": the design}',
+           '"aim": metres above the ground at the centre of that part, "quiet": a second at which the reference video shows the place with nothing '
+           'of the effect in it, null when it never does}, measured on people and objects in it, '
+           if filmed else "")
+        + (f'"closer": [[from, to], ...] the stretches of the reference video, in seconds, that you want to see picture by picture beside your design; '
+           f'{against.CLOSE} pictures are shared among them, [] leaves them to the stretches in which most changes, ' if film else "")
+        + '"graph": ' + ("the design}" if previous is None else f"{parts.FORMAT}}}"),
         "A category or mainColour that is not null is fixed by the user.",
         "requiredPoints and requiredMarkers are names the game refers to: design.points and design.markers must have them."
         if points or markers else "",
-        measure.HELP if measured else "",
+        measure.HELP if counted.get("measured") else "",
+        *(text for name, text in against.HELP.items() if counted.get(name)),
         "" if prompt else "There is no request in words: design the effect that the pictures marked REFERENCE show.",
         *designing.task(job),
     ])
 
 
-def _view(view):
-    if not isinstance(view, dict) or set(view) != {"part", *VIEW}:
-        return [SpecError("view", f"需要且只能有 part, {', '.join(VIEW)}")]
+def _view(view, film):
+    if not isinstance(view, dict) or set(view) != {"part", *VIEW, "quiet"}:
+        return [SpecError("view", f"需要且只能有 part, {', '.join(VIEW)}, quiet")]
+    if view["quiet"] is not None and (type(view["quiet"]) not in (int, float) or not 0 <= view["quiet"] <= film):
+        return [SpecError("view.quiet", f"需要 0 到 {film:g} 的秒数，没有这样的时刻时写 null")]
     part = view["part"]
     if (not isinstance(part, list) or len(part) != 4 or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in part)
             or min(part[2] - part[0], part[3] - part[1]) < PART):
@@ -104,40 +122,52 @@ def _view(view):
             if type(view[key]) not in (int, float) or not low <= view[key] <= high]
 
 
-def _answer(raw, previous, category, color, points, markers, filmed):
+def _closer(rows, film):
+    if not isinstance(rows, list) or any(not isinstance(row, list) or len(row) != 2 or any(type(v) not in (int, float) for v in row)
+                                         or not 0 <= row[0] < row[1] or row[0] > film for row in rows):
+        return [SpecError("closer", f"需要 [[开始, 结束], ...]，单位秒，开始小于结束，都在 0 到 {film:g} 之间")]
+    return []
+
+
+def _answer(raw, previous, category, color, points, markers, filmed, film):
     """The checked parts of an answer, and what is wrong with it."""
-    fields = FIELDS | {"view"} if filmed else FIELDS
+    fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if not isinstance(raw, dict) or set(raw) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
-    wrong = _view(raw["view"]) if filmed else []
+    wrong = [*(_view(raw["view"], film) if filmed else []), *(_closer(raw["closer"], film) if film else [])]
     if not isinstance(raw["title"], str) or not raw["title"].strip():
         wrong.append(SpecError("title", "需要名称"))
     if raw["category"] not in CATEGORIES or category not in (None, raw["category"]):
         wrong.append(SpecError("category", f"需要 {category or ' 或 '.join(CATEGORIES)}"))
-    graph = raw["graph"]
-    if not isinstance(graph, dict):
-        return None, [*wrong, SpecError("graph", "需要对象")]
-    graph = copy.deepcopy(graph)
+    if previous is None:
+        graph = copy.deepcopy(raw["graph"])
+        if not isinstance(graph, dict):
+            return None, [*wrong, SpecError("graph", "需要对象")]
+    else:
+        graph, misplaced = parts.put(raw["graph"], previous)
+        wrong += misplaced
+        if graph is None:
+            return None, wrong
     wrong += _textures(graph, previous)
     if previous is not None:
         wrong += _keep_locked(graph, previous)
     if color is not None and isinstance(graph.get("design"), dict) and graph["design"].get("color") != color:
         wrong.append(SpecError("design.color", f"用户指定了主色 {color}"))
     drawn = with_blanks(graph)
-    wrong += problems(drawn)
+    wrong += problems(drawn) if previous is None else [parts.named(one, graph) for one in problems(drawn)]
     notes = []
     if not wrong:
         try:
             notes = compile_design(drawn).header["notes"]
         except SpecError as exc:
-            wrong.append(exc)
+            wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
         wrong += _beats(raw["beats"], graph["design"]["phases"]) + _to_draw(graph)
         for key, wanted in (("points", points), ("markers", markers)):
             wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
     if wrong:
         return None, wrong
-    return dict(title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view")), []
+    return dict(title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view"), closer=raw.get("closer", [])), []
 
 
 def _textures(graph, previous):
@@ -217,27 +247,28 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, origin=None, pictures=(), found=(), measured=(), view=None,
-         filmed=False, invoke=None, on_call=None):
+def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, origin=None, pictures=(), found=(), sheets=(), counted=None, view=None,
+         filmed=False, film=0.0, invoke=None, on_call=None):
     """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
-    `measured` rows of `measure.picture` for moments of the reference and of the current state,
+    `sheets` further pictures (Sheet), `counted` what was counted on them: `measured`, rows of `measure.picture` for moments of the reference
+    and of the current state, `differences` and `layers` of `against.hold`. `film`: how many seconds the reference video lasts, 0 without one.
     `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
     `origin` is the paid preset that `previous` comes from.
     `on_call` hears about every request to the model before it is sent."""
-    prompt = input_checks.validate_prompt(prompt) if prompt or not pictures else ""
+    prompt = input_checks.validate_prompt(prompt) if prompt or not (pictures or sheets) else ""
     if category not in (None, *CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(CATEGORIES)))
     if previous is not None and not revision.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     guidance, trace = designing.chapter(GUIDE, store)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
-                        labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed),
-                                  study=designing.sheet(list(pictures)), origin=origin, invoke=invoke, on_call=on_call)
+                        labels=[p.label for p in pictures], sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, brief=designing.brief(store))
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film),
+                                  study=designing.sheet(list(pictures)), more={one.name: one.png for one in sheets}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     return {
         **told,
         "name": input_checks.sanitize_name(result["title"], "VFX"), "category": result["category"],
-        "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"],
+        "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"], "view": result["view"], "closer": result["closer"],
         "description": prompt, "notices": [*told["notices"], *result["notes"]],
     }

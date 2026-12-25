@@ -121,8 +121,6 @@
   "模型回答一次": "Una risposta del modello",
   "生图渠道画一张图": "Un'immagine dal canale immagini",
   "Agent 程序画一张图": "Un'immagine da un programma agente",
-  "等我们的服务器": "Attesa del nostro server",
-  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Il nostro server gestisce i crediti, le chiavi e parte dei passaggi dei workflow a pagamento. Se la rete manca o il server è occupato, l’app riprova da sola e si ferma solo allo scadere di questo tempo. Tutto ciò che è già pronto viene conservato",
   "Agent 在建模网站上做一次": "Una sessione dell'agente su un sito di modellazione",
   "从视频捕捉动作": "Motion capture da video",
   "不合格的回答退回修改": "Rinvio di risposte non valide",
@@ -202,5 +200,11 @@
   "一个模型的面数": "Facce di un modello",
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": "Durante la modellazione un milione di facce occupa circa 0,5 GB di memoria; molte di più possono esaurirla",
   "Agent 会话历史": "Cronologia sessioni Agent",
-  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Il registro e gli allegati di ogni sessione restano sul disco e aprendo l'elenco vengono letti tutti. Oltre questo numero si eliminano prima le sessioni completate più vecchie; quelle non completate restano"
+  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Il registro e gli allegati di ogni sessione restano sul disco e aprendo l'elenco vengono letti tutti. Oltre questo numero si eliminano prima le sessioni completate più vecchie; quelle non completate restano",
+  "逐帧比较特效和参考视频": "Confronto di un effetto con il video di riferimento",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Un computer senza scheda grafica impiega circa un secondo per fotogramma. Se il tempo non basta si guardano meno fotogrammi, momenti e livelli, e il registro dice che cosa è stato tralasciato",
+  "没有人确认时，对照参考视频改特效": "Correzione di un effetto sul video di riferimento senza conferma",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Ogni volta serve una domanda al modello e il rendering di un'anteprima: alcuni minuti e quota. Se non si avvicina più, si ferma prima e tiene la versione più vicina",
+  "等我们的服务器": "Attesa del nostro server",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Il nostro server gestisce i crediti, le chiavi e parte dei passaggi dei workflow a pagamento. Se la rete manca o il server è occupato, l’app riprova da sola e si ferma solo allo scadere di questo tempo. Tutto ciò che è già pronto viene conservato"
 }

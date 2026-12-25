@@ -121,8 +121,6 @@
   "模型回答一次": "Jedna odpowiedź modelu",
   "生图渠道画一张图": "Jeden obraz z kanału obrazów",
   "Agent 程序画一张图": "Jeden obraz z programu agenta",
-  "等我们的服务器": "Oczekiwanie na nasz serwer",
-  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nasz serwer obsługuje kredyty, klucze i część kroków płatnych przepływów pracy. Gdy nie ma sieci albo serwer jest zajęty, aplikacja sama próbuje ponownie i zatrzymuje się dopiero po tym czasie. Wszystko, co już powstało, zostaje zachowane",
   "Agent 在建模网站上做一次": "Jedna sesja agenta w serwisie do modelowania",
   "从视频捕捉动作": "Przechwytywanie ruchu z wideo",
   "不合格的回答退回修改": "Odsyłanie błędnej odpowiedzi",
@@ -202,5 +200,11 @@
   "一个模型的面数": "Ściany jednego modelu",
   "建模时每一百万面大约占 0.5 GB 内存，再多就可能把内存用完": "Podczas modelowania milion ścian zajmuje około 0,5 GB pamięci; znacznie więcej może ją wyczerpać",
   "Agent 会话历史": "Historia sesji Agenta",
-  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Zapis i załączniki każdej sesji zostają na dysku, a otwarcie listy odczytuje wszystkie. Powyżej tej liczby najpierw usuwane są najstarsze ukończone sesje, a nieukończone zostają"
+  "每次会话的记录和附件都留在磁盘上，打开列表时要全部读一遍。超过时先删最早做完的，没做完的不删": "Zapis i załączniki każdej sesji zostają na dysku, a otwarcie listy odczytuje wszystkie. Powyżej tej liczby najpierw usuwane są najstarsze ukończone sesje, a nieukończone zostają",
+  "逐帧比较特效和参考视频": "Porównanie efektu z filmem referencyjnym",
+  "没有显卡的电脑渲染一帧要一秒左右。时间不够时少取几帧、少看几个时刻和图层，运行日志会写明少看了什么": "Komputer bez karty graficznej potrzebuje około sekundy na klatkę. Gdy brakuje czasu, ogląda się mniej klatek, momentów i warstw, a dziennik podaje, co pominięto",
+  "没有人确认时，对照参考视频改特效": "Poprawianie efektu według filmu referencyjnego bez potwierdzenia",
+  "每次都要问一次模型、渲染一遍预览，要花几分钟和额度。没有更接近时会提前停下，留下最接近的一版": "Za każdym razem potrzebne jest pytanie do modelu i render podglądu: kilka minut i część limitu. Gdy nic się nie zbliża, kończy się wcześniej i zostaje najbliższa wersja",
+  "等我们的服务器": "Oczekiwanie na nasz serwer",
+  "付费工作流的点数、密钥和一部分步骤由我们的服务器处理。断网或服务器繁忙时会自动再试，到时间才停下，已经做好的都保留着": "Nasz serwer obsługuje kredyty, klucze i część kroków płatnych przepływów pracy. Gdy nie ma sieci albo serwer jest zajęty, aplikacja sama próbuje ponownie i zatrzymuje się dopiero po tym czasie. Wszystko, co już powstało, zostaje zachowane"
 }
