@@ -26,7 +26,8 @@ import WorkflowLayer from "./workflow/WorkflowLayer";
 import type { WorkflowRunDetail } from "./workflow/types";
 import { startStudioRun } from "./workflow/start";
 import { chosenWorkflow } from "./workflow/definitions";
-import type { GizmoTransformMode, MotionAnalysisTrajectories, PoseBoneOverride } from "./poseGizmo";
+import { PoseRigController, type GizmoTransformMode, type JointPose, type PoseGizmoOptions } from "./poseGizmo";
+import { JOINT_SLOTS, jointLabel, posedWith } from "./jointSlots";
 import {
   apiBytes,
   apiJson,
@@ -60,32 +61,17 @@ import {
   type SequenceEntry,
 } from "./motion/model";
 import MotionLibrary from "./motion/MotionLibrary";
-import { fetchPreset, openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, usePresetList } from "./presets";
+import { fetchPreset, openPlansDialog, presetErrorText, presetName, presetStateHint, promptAccountLogin, unlockPreset, usePresetList } from "./presets";
 import { ImportPane, VideoPane, type MotionDrawerId } from "./motion/MotionDrawer";
 import MotionStage, { DisplayMenu, type CameraView } from "./motion/MotionStage";
 import MotionInspector, { type InspectorTab } from "./motion/MotionInspector";
+import { TYPED_IN } from "./motion/controls";
 import CharacterSetPanel, { useCharacterSet } from "./motion/CharacterSet";
+import { momentOf, sameBody, type MotionAt, type PoseKey, type Quat, type StageBody } from "./motion/poseKeys";
+import { anglesOf, clipId, poseAt, turnedBy, usePoseKeys, type StageClip } from "./motion/usePoseKeys";
 import "./motion/motion.css";
 
-const DEFAULT_JOINTS = [
-  "Hips",
-  "Spine",
-  "Chest",
-  "Neck",
-  "Head",
-  "LeftUpperArm",
-  "LeftLowerArm",
-  "LeftHand",
-  "RightUpperArm",
-  "RightLowerArm",
-  "RightHand",
-  "LeftUpperLeg",
-  "LeftLowerLeg",
-  "LeftFoot",
-  "RightUpperLeg",
-  "RightLowerLeg",
-  "RightFoot",
-];
+const NO_KEYS: PoseKey[] = [];
 
 const DRAFT_KEY = "assetstudio.motion.draft.v1";
 type MotionDraft = {
@@ -179,18 +165,32 @@ export default function MotionStudio({
   const [showCom, setShowCom] = useState(true);
   const [showTrajectories, setShowTrajectories] = useState(true);
   const [showGhosting, setShowGhosting] = useState(false);
-  const [autoPhysics, setAutoPhysics] = useState(false);
-  const [physicsBlend, setPhysicsBlend] = useState(0.65);
-  const [selectedBoneLabel, setSelectedBoneLabel] = useState<string | null>(null);
-  const [trajectories, setTrajectories] = useState<MotionAnalysisTrajectories | null>(null);
+  /** The chosen joint, by its slot in the rig map. */
+  const [joint, setJoint] = useState<string | null>(null);
+  /** The chosen span of time, in frames. */
+  const [timeRange, setTimeRange] = useState<[number, number] | null>(null);
   const [contacts, setContacts] = useState<ContactIntervalItem[]>([]);
   const [sourceKeyframes, setSourceKeyframes] = useState<number[]>([]);
-  const [sourceJointNames, setSourceJointNames] = useState<string[]>([]);
   const [sourceNeedsRigMap, setSourceNeedsRigMap] = useState(false);
-  const [poseOverrides, setPoseOverrides] = useState<Array<PoseBoneOverride & { frame: number }>>([]);
-  const [undoStack, setUndoStack] = useState<Array<Array<PoseBoneOverride & { frame: number }>>>([]);
-  const [redoStack, setRedoStack] = useState<Array<Array<PoseBoneOverride & { frame: number }>>>([]);
-  const [poseResetToken, setPoseResetToken] = useState(0);
+  const [bodyNeedsRigMap, setBodyNeedsRigMap] = useState(false);
+
+  // What is on the stage: one motion on one body. Everything that shows, changes or saves a motion goes by these.
+  const stageClip = useMemo<StageClip>(
+    () => (previewPreset ? { presetId: previewPreset.id } : prod.selected ? { assetId: prod.selected } : { sample: "walk" }),
+    [previewPreset, prod.selected],
+  );
+  const stageAsset = previewPreset ? "" : prod.selected;
+  const body = useMemo<StageBody>(
+    () => (previewModelId && !previewPreset ? { modelId: previewModelId } : { mannequin }),
+    [previewModelId, previewPreset, mannequin],
+  );
+  const poseKeys = usePoseKeys(previewReloadSeq, prod.setError);
+  /** The keys are not part of the picture: the viewer lays them on. */
+  const [keysOn, setKeysOn] = useState(false);
+  /** The next motion on the stage is the saved version of the one there now. */
+  const saved = useRef(false);
+  const [framing, setFraming] = useState("");
+  const motionAt = useRef<MotionAt | null>(null);
 
   // Right inspector tabs: Real-Time Style | Character & Rig | Sequencer
   const [rightTab, setRightTab] = useState<InspectorTab>("style");
@@ -206,12 +206,7 @@ export default function MotionStudio({
   const [rightHandPose, setRightHandPose] = useState<string>("");
   const [antiClip, setAntiClip] = useState<boolean>(true);
 
-  // Advanced FK / Layer blend (progressive disclosure)
-  const [joint, setJoint] = useState("RightUpperArm");
-  const [editFrame, setEditFrame] = useState(15);
-  const [rotX, setRotX] = useState(0);
-  const [rotY, setRotY] = useState(0);
-  const [rotZ, setRotZ] = useState(-45);
+  // Layer blend (progressive disclosure)
   const [blendOverlayId, setBlendOverlayId] = useState("");
   const [blendMask, setBlendMask] = useState<"upper_body" | "right_arm" | "left_arm" | "full">("upper_body");
   const [blendWeight, setBlendWeight] = useState(1.0);
@@ -256,6 +251,18 @@ export default function MotionStudio({
     setWantedPreset(null);
   }, [presets, wantedPreset]);
 
+  /** Brings a built-in motion that is only online onto this computer. */
+  async function downloadPreset(preset: MotionPreset) {
+    if (preset.state !== "download" || !preset.assetId) return;
+    setFetching({ id: preset.id, fraction: 0 });
+    try {
+      await fetchPreset(preset.assetId, (fraction) => setFetching({ id: preset.id, fraction }));
+    } finally {
+      setFetching(null);
+    }
+    reloadPresets();
+  }
+
   // Catalogue presets: handle online/subscription states, unlock a credit-priced one, download if needed, then import.
   async function addPreset(preset: MotionPreset) {
     if (preset.state === "login") {
@@ -279,16 +286,10 @@ export default function MotionStudio({
         if (await unlockPreset(preset)) reloadPresets();
         return;
       }
-      if (preset.state === "download" && preset.assetId) {
-        setFetching({ id: preset.id, fraction: 0 });
-        await fetchPreset(preset.assetId, (fraction) => setFetching({ id: preset.id, fraction }));
-        reloadPresets();
-      }
+      await downloadPreset(preset);
     } catch (err) {
       prod.setError(presetErrorText(err));
       return;
-    } finally {
-      setFetching(null);
     }
     void prod.start(t("生成内置高精度动作"), "/production/motion/preset", jsonPost({ presetId: preset.id, targetModelId: null }));
   }
@@ -310,32 +311,35 @@ export default function MotionStudio({
     };
   }, []);
 
-  // Effect 1: when the selected clip / character / reload token changes, reset transient edits and load history + analysis.
+  // Effect 1: another motion on the stage, or the same one anew: the view starts over, and its history and analysis are loaded.
+  // The saved version of a motion whose keys were changed goes on where the person was.
   useEffect(() => {
     let alive = true;
     if (!prod.loaded && !prod.selected) return;
-    setScrubTime(undefined);
-    setLiveTime(0);
-    setPoseOverrides([]);
-    setUndoStack([]);
-    setRedoStack([]);
-    setPoseResetToken((t) => t + 1);
+    if (!saved.current) {
+      setScrubTime(undefined);
+      setLiveTime(0);
+      setJoint(null);
+      setTimeRange(null);
+      setFraming(clipId(stageClip));
+      if (stageAsset) {
+        setBytes(null);
+        setModelInfo(null);
+      }
+    }
+    saved.current = false;
     setStyleSpeed(1.0);
     setStyleAmplitude(1.0);
     setStyleArmSpace(0.0);
     setStylePosture(0.0);
     setSourceRootMode("in_place");
     setStyleRootMode("in_place");
-    setBytes(null);
-    setModelInfo(null);
     setRevisions([]);
-    setTrajectories(null);
     setContacts([]);
     setSourceKeyframes([]);
-    setSourceJointNames([]);
     setSourceNeedsRigMap(false);
-    if (!prod.selected) return () => { alive = false; };
-    fetchAssetHistory(prod.selected)
+    if (!stageAsset) return () => { alive = false; };
+    fetchAssetHistory(stageAsset)
       .then((res) => {
         if (alive) setRevisions(res.revisions);
       })
@@ -346,26 +350,22 @@ export default function MotionStudio({
         }
       });
     apiJson<{
-      trajectories?: MotionAnalysisTrajectories;
+      trajectories?: { hips?: Array<[number, number, number]> };
       contacts?: ContactIntervalItem[];
       keyframes?: number[];
-      joints?: Array<{ name: string; canonical?: string }>;
       frameCount?: number;
       needsRigMap: boolean;
     }>(
       "/production/motion/analyze/" +
-        encodeURIComponent(prod.selected) +
+        encodeURIComponent(stageAsset) +
         "?clipIndex=" +
         encodeURIComponent(String(clipIndex)),
     )
       .then((info) => {
         if (!alive) return;
         setSourceNeedsRigMap(info.needsRigMap);
-        setTrajectories(info.needsRigMap ? null : info.trajectories ?? null);
         setContacts(Array.isArray(info.contacts) ? info.contacts : []);
         setSourceKeyframes(Array.isArray(info.keyframes) ? info.keyframes : []);
-        const names = (info.joints ?? []).map((j) => j.name).filter(Boolean);
-        setSourceJointNames(names);
         if (info.frameCount && info.frameCount > 1) {
           setTrimStart(0);
           setTrimEnd(info.frameCount - 1);
@@ -389,7 +389,6 @@ export default function MotionStudio({
       })
       .catch((err) => {
         if (alive) {
-          setTrajectories(null);
           setContacts([]);
           setSourceKeyframes([]);
           prod.setError(messageOf(err));
@@ -398,21 +397,22 @@ export default function MotionStudio({
     return () => {
       alive = false;
     };
-  }, [prod.loaded, prod.selected, previewReloadSeq, clipIndex]);
+  }, [prod.loaded, stageClip, previewReloadSeq, clipIndex]);
+
+  const hasSliderDiff =
+    Math.abs(styleSpeed - 1) > 0.01 ||
+    Math.abs(styleAmplitude - 1) > 0.01 ||
+    Math.abs(styleArmSpace) > 0.01 ||
+    Math.abs(stylePosture) > 0.01;
+  const hasStyleChanges = hasSliderDiff || styleRootMode !== sourceRootMode;
 
   // Effect 2: live-fetch the retargeted + stylized preview GLB whenever clip, character, hand pose,
   // anti-clip, style sliders, or 根运动 (原地 / 真实位移) changes — without blanking the viewport!
   useEffect(() => {
     let alive = true;
     if (!prod.loaded && !prod.selected) return;
-    const hasSliderDiff =
-      Math.abs(styleSpeed - 1) > 0.01 ||
-      Math.abs(styleAmplitude - 1) > 0.01 ||
-      Math.abs(styleArmSpace) > 0.01 ||
-      Math.abs(stylePosture) > 0.01;
-    const hasRootDiff = styleRootMode !== sourceRootMode;
     const delayMs = hasSliderDiff ? 140 : 0;
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
       if (!alive) return;
       setPreviewLoading(true);
       const baseQuery = previewModelId
@@ -426,7 +426,7 @@ export default function MotionStudio({
         handQuery +
         "&antiClip=" +
         (antiClip ? "true" : "false");
-      if (hasSliderDiff || hasRootDiff) {
+      if (hasStyleChanges) {
         previewQuery +=
           "&speed=" + encodeURIComponent(styleSpeed.toFixed(2)) +
           "&amplitude=" + encodeURIComponent(styleAmplitude.toFixed(2)) +
@@ -434,31 +434,41 @@ export default function MotionStudio({
           "&posture=" + encodeURIComponent(stylePosture.toFixed(2)) +
           "&rootMotionMode=" + encodeURIComponent(styleRootMode);
       }
-      const previewPath = previewPreset
-        ? "/production/motion/presets/" +
-          encodeURIComponent(previewPreset.id) +
-          "/preview?mannequin=" +
-          encodeURIComponent(mannequin) +
-          handQuery +
-          "&antiClip=" +
-          (antiClip ? "true" : "false")
-        // Nothing chosen: the stage walks the bundled sample, which needs no account.
-        : "/production/motion/preview/" + (prod.selected ? encodeURIComponent(prod.selected) : "sample-walk-cycle") + previewQuery;
-      apiBytes(previewPath)
-        .then((buf) => {
-          if (alive) setBytes(buf);
-        })
-        .catch((err) => {
-          if (!alive) return;
-          if (!previewPreset && errorCode(err) === "RIG_MAP_REQUIRED" && errorPayload(err)?.assetId === prod.selected) {
-            // Not a failure: the stage says what this clip needs first and leads there.
-            setBytes(null);
-            setSourceNeedsRigMap(true);
-          } else prod.setError(messageOf(err));
-        })
-        .finally(() => {
-          if (alive) setPreviewLoading(false);
-        });
+      try {
+        // A style is worked out from the saved motion, keys and all.
+        const layered = !hasStyleChanges && (await poseKeys.layered(stageClip));
+        if (!alive) return;
+        const previewPath = previewPreset
+          ? "/production/motion/presets/" +
+            encodeURIComponent(previewPreset.id) +
+            "/preview?mannequin=" +
+            encodeURIComponent(mannequin) +
+            handQuery +
+            "&antiClip=" +
+            (antiClip ? "true" : "false")
+          // Nothing chosen: the stage walks the bundled sample, which needs no account.
+          : "/production/motion/preview/" + (prod.selected ? encodeURIComponent(prod.selected) : "sample-walk-cycle") + previewQuery +
+            (layered ? "&withoutKeys=true" : "");
+        const [buf, show] = await Promise.all([apiBytes(previewPath), poseKeys.open(stageClip, body)]);
+        if (!alive) return;
+        show();
+        setKeysOn(layered);
+        setBodyNeedsRigMap(false);
+        setBytes(buf);
+      } catch (err) {
+        if (!alive) return;
+        // A picture of another motion or body must not stay under the name of this one.
+        if (!ready) setBytes(null);
+        const unmapped = errorCode(err) === "RIG_MAP_REQUIRED" ? errorPayload(err)?.assetId : null;
+        if (unmapped && (unmapped === stageAsset || unmapped === body.modelId)) {
+          // Not a failure: the stage says what this clip or character needs first and leads there.
+          setBytes(null);
+          setSourceNeedsRigMap(unmapped === stageAsset);
+          setBodyNeedsRigMap(unmapped !== stageAsset);
+        } else prod.setError(messageOf(err));
+      } finally {
+        if (alive) setPreviewLoading(false);
+      }
     }, delayMs);
     return () => {
       alive = false;
@@ -466,11 +476,10 @@ export default function MotionStudio({
     };
   }, [
     prod.loaded,
-    prod.selected,
-    previewPreset,
-    mannequin,
-    previewModelId,
+    stageClip,
+    body,
     previewReloadSeq,
+    poseKeys.dirty && poseKeys.savedWithMore,
     leftHandPose,
     rightHandPose,
     antiClip,
@@ -489,13 +498,13 @@ export default function MotionStudio({
   useEffect(() => {
     let alive = true;
     setStageRigMap(null);
-    apiJson<{ effectiveMap: Record<string, string> }>(previewModelId
-      ? "/production/motion/rig-map/" + encodeURIComponent(previewModelId)
-      : "/production/motion/mannequins/" + mannequin + "/rig-map")
+    apiJson<{ effectiveMap: Record<string, string> }>(body.modelId
+      ? "/production/motion/rig-map/" + encodeURIComponent(body.modelId)
+      : "/production/motion/mannequins/" + body.mannequin + "/rig-map")
       .then((info) => { if (alive) setStageRigMap(info.effectiveMap); })
       .catch((err) => { if (alive) prod.setError(messageOf(err)); });
     return () => { alive = false; };
-  }, [previewModelId, mannequin, rigMapInfo]);
+  }, [body, rigMapInfo]);
 
   useEffect(() => {
     let alive = true;
@@ -527,42 +536,33 @@ export default function MotionStudio({
     };
   }, [activeRigTargetId]);
 
-  // Keyboard shortcuts: Space=Play/Pause, W=Translate, E=Rotate, Ctrl+Z=Undo, Ctrl+Y=Redo
+  // Space plays and pauses, W moves, E turns, K sets a key, Escape lets go of the joint, Ctrl+Z / Ctrl+Y undo and redo.
+  const onShortcut = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  onShortcut.current = (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest?.(TYPED_IN) || document.querySelector("[aria-modal]")) return;
+    const key = e.key.toLowerCase();
+    if (e.code === "Space") {
+      if (target?.closest?.("input")) return; // it switches a check box
+      e.preventDefault();
+      togglePlay();
+    } else if (e.ctrlKey || e.metaKey) {
+      if (key !== "z" && key !== "y") return;
+      e.preventDefault();
+      if (key === "y" || e.shiftKey) poseKeys.redo();
+      else poseKeys.undo();
+    } else if (!e.altKey) {
+      if (key === "w") setTransformMode("translate");
+      else if (key === "e") setTransformMode("rotate");
+      else if (key === "k") keyHere();
+      else if (key === "escape") setJoint(null);
+    }
+  };
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        setPlaying((p) => {
-          if (p) setScrubTime(liveTime);
-          else setScrubTime(undefined);
-          return !p;
-        });
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (undoStack.length > 0) {
-          const prev = undoStack[undoStack.length - 1];
-          setUndoStack((s) => s.slice(0, -1));
-          setRedoStack((s) => [...s, poseOverrides]);
-          setPoseOverrides(prev);
-        }
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        if (redoStack.length > 0) {
-          const next = redoStack[redoStack.length - 1];
-          setRedoStack((s) => s.slice(0, -1));
-          setUndoStack((s) => [...s, poseOverrides]);
-          setPoseOverrides(next);
-        }
-      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key.toLowerCase() === "w") setTransformMode("translate");
-        else if (e.key.toLowerCase() === "e") setTransformMode("rotate");
-      }
-    };
+    const onKeyDown = (e: KeyboardEvent) => onShortcut.current(e);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undoStack, redoStack, poseOverrides, liveTime]);
+  }, []);
 
   const allMotionAssets = useMemo(
     () => prod.assets.filter((a) => a.category === "motion_clip"),
@@ -580,13 +580,10 @@ export default function MotionStudio({
   }, [allMotionAssets, prod.selected]);
 
   const effectiveRevisions = useMemo<AssetRevision[]>(() => {
-    const group = prod.selected ? motionHistoryById.get(prod.selected) : undefined;
-    if (!group || group.length <= 1) return revisions;
-    const revByAsset = new Map(revisions.map((r) => [r.asset, r]));
-    return [...group].reverse().map((item) => {
-      const existing = revByAsset.get(item.id);
-      if (existing) return existing;
-      return {
+    const known = new Map(revisions.map((r) => [r.asset, r]));
+    for (const item of (stageAsset && motionHistoryById.get(stageAsset)) || []) {
+      if (known.has(item.id)) continue;
+      known.set(item.id, {
         id: item.revisionId || item.id,
         asset: item.id,
         parent: item.parentAssetId ?? null,
@@ -594,24 +591,125 @@ export default function MotionStudio({
         name: item.name,
         source: item.source,
         created: item.createdAt ?? 0,
-      };
-    });
-  }, [motionHistoryById, prod.selected, revisions]);
+      });
+    }
+    return [...known.values()].sort((a, b) => a.created - b.created);
+  }, [motionHistoryById, stageAsset, revisions]);
 
   const riggedModels = prod.allAssets
     .filter((a) => a.id !== prod.selected && (a.category === "rigged_char" || a.category === "character_anim"))
     .sort((a, b) => (a.category === "rigged_char" ? 0 : 1) - (b.category === "rigged_char" ? 0 : 1));
 
-  const joints = sourceJointNames.length
-    ? sourceJointNames
-    : modelInfo?.bones.length
-      ? modelInfo.bones
-      : DEFAULT_JOINTS;
   const duration = modelInfo?.clipDurations?.[clipIndex] ?? 2;
   const totalFrames = Math.max(1, Math.round(duration * 30));
   const displayTime = scrubTime !== undefined ? scrubTime : liveTime;
   const loopRange: [number, number] | null =
     trimStart > 0 || trimEnd < totalFrames ? [trimStart / 30, Math.min(duration, trimEnd / 30)] : null;
+
+  // ---------- posing ----------
+  const stage = poseKeys.stage;
+  const ready = Boolean(bytes && stage && clipId(stage.clip) === clipId(stageClip) && sameBody(stage.body, body));
+  // A motion of a single pose has no frame after the first, though the time line draws one.
+  const currentFrame = Math.min(ready ? stage!.lastFrame : totalFrames, Math.round(displayTime * 30));
+  const span = useMemo(() => ({ fps: 30, lastFrame: stage?.lastFrame ?? 0, loop: stage?.loop ?? false }), [stage]);
+  const joints = useMemo(() => {
+    const known = JOINT_SLOTS.filter((slot) => stage?.joints.includes(slot));
+    return [...known, ...(stage?.joints ?? []).filter((slot) => !known.includes(slot))];
+  }, [stage]);
+  const lockedPreset = previewPreset ? presetStateHint(previewPreset) : "";
+  /** Why the motion on the stage cannot be posed now. */
+  const poseBlocked = lockedPreset
+    ? t("这段动作现在只能看，不能修改：{reason}", { reason: lockedPreset })
+    : hasStyleChanges
+      ? t("正在预览调校，应用或复位后才能摆姿势")
+      : ready && !joints.length
+        ? t("这段动作和角色没有共同的关节，不能摆姿势")
+        : null;
+  const posable = ready && !poseBlocked && !poseKeys.saving && !poseKeys.waiting;
+  const poseOf = (slot: string) => motionAt.current && poseAt(slot, currentFrame, keysOn ? poseKeys.keys : NO_KEYS, motionAt.current, span);
+  const pose = posable && joint && !playing
+    ? poseOf(joint)
+    : null;
+  const keyedHere = poseKeys.keys.filter((key) => joint && posedWith(joint).includes(key.bone) && momentOf(key.frame, span) === momentOf(currentFrame, span));
+
+  function scrubTo(seconds: number) {
+    setPlaying(false);
+    setScrubTime(seconds);
+    setLiveTime(seconds);
+  }
+
+  function togglePlay() {
+    if (playing) scrubTo(currentFrame / 30);
+    else {
+      setScrubTime(undefined);
+      setPlaying(true);
+    }
+  }
+
+  function chooseJoint(slot: string | null) {
+    setJoint(slot);
+    if (slot && playing) scrubTo(currentFrame / 30);
+  }
+
+  function handlePoseCommit(poses: JointPose[]) {
+    scrubTo(currentFrame / 30);
+    poseKeys.set(currentFrame, poses);
+  }
+
+  /** Holds the pose the chosen joint has at this frame. Only the hips have a place of their own. */
+  function keyHere() {
+    if (!joint || !pose || keyedHere.length) return;
+    const poses = posedWith(joint).filter((slot) => joints.includes(slot)).map((slot) => ({ bone: slot, pose: poseOf(slot)! }));
+    poseKeys.set(currentFrame, poses.map(({ bone, pose: { rotation, translation } }) => ({ bone, rotation, translation: bone === "hips" ? translation : null })));
+  }
+
+  function setAngle(axis: 0 | 1 | 2, degrees: number) {
+    if (!joint || !pose) return;
+    const angles = anglesOf(pose.motion, pose.rotation);
+    angles[axis] = degrees;
+    poseKeys.set(currentFrame, [{ bone: joint, rotation: turnedBy(pose.motion, angles), translation: null }], `${joint} ${currentFrame}`);
+  }
+
+  /** Everything but saving starts from the saved motion, so changes that are not saved come first. */
+  function hasUnsaved(): boolean {
+    if (poseKeys.dirty) prod.setError(t("先应用或放弃未保存的姿态修改，再做这一步"));
+    return poseKeys.dirty;
+  }
+
+  async function saveKeys(replaceSource: boolean) {
+    const request = poseKeys.request(styleRootMode, replaceSource);
+    if (!request || !posable) return;
+    const clip = stageClip;
+    poseKeys.saves(clip, "");
+    try {
+      if (previewPreset) await downloadPreset(previewPreset);
+    } catch (err) {
+      poseKeys.saves(clip, null);
+      prod.setError(presetErrorText(err));
+      return;
+    }
+    poseKeys.saves(clip, await prod.start(poseKeys.physics.on ? t("应用关键帧与物理校正") : t("应用视口姿态修改"), ...request));
+  }
+
+  useEffect(() => {
+    if (!prod.ended) return;
+    const { id, assetId } = prod.ended, clip = poseKeys.settle(id, assetId !== null);
+    if (!clip || !assetId || clip !== clipId(stageClip)) return;
+    // Keys that change nothing give the same motion again, whose document is another one now.
+    if (clip === clipId({ assetId })) setPreviewReloadSeq((n) => n + 1);
+    else saved.current = true;
+  }, [prod.ended]);
+
+  async function restoreVersion(id: string) {
+    if (!stageAsset || hasUnsaved()) return;
+    try {
+      const { asset } = await apiJson<{ asset: ProductionAsset }>("/production/motion/versions/" + encodeURIComponent(id) + "/restore", jsonPost({ inPlaceOf: stageAsset }));
+      window.dispatchEvent(new CustomEvent("studio-assets-changed", { detail: { selectAssetId: asset.id } }));
+      prod.setNotice(t("已换回这个版本；刚才的版本留在修订历史里"));
+    } catch (err) {
+      prod.setError(messageOf(err));
+    }
+  }
 
   function handleSelectPreviewModel(modelId: string) {
     prod.setError("");
@@ -619,67 +717,11 @@ export default function MotionStudio({
     if (modelId) setRetargetModelId(modelId);
   }
 
-  function handlePoseViewportCommit(changes: PoseBoneOverride[]) {
-    setPlaying(false);
-    const frame = Math.max(0, Math.round(displayTime * 30));
-    setScrubTime(frame / 30);
-    setEditFrame(frame);
-    setUndoStack((s) => [...s.slice(-24), poseOverrides]);
-    setRedoStack([]);
-    setPoseOverrides((prev) => {
-      const next = [...prev];
-      for (const ch of changes) {
-        const idx = next.findIndex((item) => item.frame === frame && item.canonical === ch.canonical);
-        const stamped = { ...ch, frame };
-        if (idx >= 0) next[idx] = stamped;
-        else next.push(stamped);
-      }
-      return next;
-    });
-  }
-
-  function handleMoveKeyFrame(fromFrame: number, toFrame: number) {
-    setPoseOverrides((prev) =>
-      prev.map((item) => (item.frame === fromFrame ? { ...item, frame: toFrame } : item)),
-    );
-  }
-
-  function handleDeleteKeyFrame(frame: number) {
-    setUndoStack((s) => [...s.slice(-24), poseOverrides]);
-    setRedoStack([]);
-    setPoseOverrides((prev) => prev.filter((item) => item.frame !== frame));
-  }
-
-  function handleCommitMotionDoc(replaceSource: boolean) {
-    if (!prod.selected) return;
-    void prod.start(
-      autoPhysics ? t("应用关键帧与物理校正") : t("应用视口姿态修改"),
-      "/production/motion/doc/" + encodeURIComponent(prod.selected) + "/commit",
-      jsonPost({
-        assetId: prod.selected,
-        clipIndex,
-        fps: 30,
-        rootMotionMode: styleRootMode,
-        overrides: poseOverrides.map((ov) => ({
-          frame: ov.frame,
-          bone: ov.canonical || ov.bone,
-          rotation: ov.rotation,
-          translation: ov.translation ?? null,
-          ease: "smooth",
-        })),
-        contacts,
-        autoPhysics,
-        physicsBlend,
-        replaceSource,
-      }),
-    );
-  }
-
   function handleApplyStylize(replaceSource: boolean) {
-    if (!prod.selected) return;
+    if (!stageAsset || hasUnsaved()) return;
     void prod.start(
       t("应用实时动作风格与根运动调校"),
-      "/production/motion/stylize/" + encodeURIComponent(prod.selected),
+      "/production/motion/stylize/" + encodeURIComponent(stageAsset),
       jsonPost({
         speed: styleSpeed,
         amplitude: styleAmplitude,
@@ -693,10 +735,10 @@ export default function MotionStudio({
   }
 
   function handleTrimLoop(replaceSource = true) {
-    if (!prod.selected) return;
+    if (!stageAsset || hasUnsaved()) return;
     void prod.start(
       t("裁切时间区间并无缝循环"),
-      "/production/motion/trim/" + encodeURIComponent(prod.selected),
+      "/production/motion/trim/" + encodeURIComponent(stageAsset),
       jsonPost({
         startFrame: Math.max(0, Math.round(trimStart)),
         endFrame: Math.max(1, Math.round(trimEnd)),
@@ -709,36 +751,21 @@ export default function MotionStudio({
   }
 
   function handleMirrorMotion() {
-    if (!prod.selected) return;
+    if (!stageAsset || hasUnsaved()) return;
     void prod.start(
       t("一键左右对称镜像"),
-      "/production/motion/mirror/" + encodeURIComponent(prod.selected),
+      "/production/motion/mirror/" + encodeURIComponent(stageAsset),
       jsonPost({}),
     );
   }
 
-  function handleEditMotion() {
-    if (!prod.selected) return;
-    void prod.start(
-      t("逐帧关节精修"),
-      "/production/motion/edit/" + encodeURIComponent(prod.selected),
-      jsonPost({
-        joint,
-        frame: Math.max(0, Math.round(editFrame)),
-        rotation: [rotX, rotY, rotZ],
-        speed: 1,
-        clipIndex,
-      }),
-    );
-  }
-
   function handleBlendLayers() {
-    if (!prod.selected || !blendOverlayId) return;
+    if (!stageAsset || !blendOverlayId || hasUnsaved()) return;
     void prod.start(
       t("上下身分层融合"),
       "/production/motion/blend",
       jsonPost({
-        baseAssetId: prod.selected,
+        baseAssetId: stageAsset,
         overlayAssetId: blendOverlayId,
         mask: blendMask,
         weight: blendWeight,
@@ -786,10 +813,10 @@ export default function MotionStudio({
   }
 
   function handleRetarget() {
-    if (!prod.selected || !retargetModelId) return;
+    if (!stageAsset || !retargetModelId || hasUnsaved()) return;
     void prod.start(
       t("保存绑定角色成品至 3D 模型库"),
-      "/production/motion/retarget/" + encodeURIComponent(prod.selected),
+      "/production/motion/retarget/" + encodeURIComponent(stageAsset),
       jsonPost({
         modelId: retargetModelId,
         alignRestPose,
@@ -904,21 +931,14 @@ export default function MotionStudio({
     }
   }
 
-  const hasStyleChanges =
-    Math.abs(styleSpeed - 1) > 0.01 ||
-    Math.abs(styleAmplitude - 1) > 0.01 ||
-    Math.abs(styleArmSpace) > 0.01 ||
-    Math.abs(stylePosture) > 0.01 ||
-    styleRootMode !== sourceRootMode;
-
   const displayOptions: Array<{ id: string; label: string; hint: string; on: boolean; toggle: () => void }> = [
-    { id: "skeleton", label: t("骨架"), hint: t("叠加显示驱动骨骼"), on: showSkeleton, toggle: () => setShowSkeleton((v) => !v) },
+    { id: "skeleton", label: t("骨架"), hint: t("播放时也显示骨骼；暂停时一直显示"), on: showSkeleton, toggle: () => setShowSkeleton((v) => !v) },
     { id: "grid", label: t("地面网格"), hint: t("地面参考线"), on: showGroundGrid, toggle: () => setShowGroundGrid((v) => !v) },
     { id: "traj", label: t("运动轨迹"), hint: t("手、脚与重心的运动路径"), on: showTrajectories, toggle: () => setShowTrajectories((v) => !v) },
     { id: "com", label: t("重心"), hint: t("重心位置与平衡范围"), on: showCom, toggle: () => setShowCom((v) => !v) },
     { id: "ghost", label: t("前后残影"), hint: t("显示前后几帧的姿态"), on: showGhosting, toggle: () => setShowGhosting((v) => !v) },
   ];
-  const selectedAsset = allMotionAssets.find((a) => a.id === prod.selected);
+  const selectedAsset = allMotionAssets.find((a) => a.id === stageAsset);
 
   const [viewRequest, setViewRequest] = useState<{ kind: "reset"; seq: number } | null>(null);
 
@@ -1082,11 +1102,11 @@ export default function MotionStudio({
     />
   );
 
-  const currentFrame = Math.round(displayTime * 30);
   // The same object while nothing in it changes: this renders on every played frame, and the viewer sets up its handles anew
   // for a new one.
-  const poseGizmo = useMemo(() => ({
-    enabled: Boolean(prod.selected) && gizmoEnabled,
+  const poseGizmo = useMemo<PoseGizmoOptions>(() => ({
+    enabled: posable && gizmoEnabled,
+    bones: showSkeleton ? "always" : gizmoEnabled ? "paused" : "never",
     transformMode,
     lockLeftFoot,
     lockRightFoot,
@@ -1094,10 +1114,13 @@ export default function MotionStudio({
     showTrajectories,
     showGhosting,
     hideHandlesWhilePlaying,
-    trajectories,
     boneMap: stageRigMap,
-  }), [prod.selected, gizmoEnabled, transformMode, lockLeftFoot, lockRightFoot, showCom, showTrajectories, showGhosting,
-    hideHandlesWhilePlaying, trajectories, stageRigMap]);
+    joints,
+    selected: joint,
+    keys: keysOn ? poseKeys.keys : NO_KEYS,
+    ...span,
+  }), [posable, gizmoEnabled, showSkeleton, transformMode, lockLeftFoot, lockRightFoot, showCom, showTrajectories, showGhosting,
+    hideHandlesWhilePlaying, stageRigMap, joints, joint, keysOn, poseKeys.keys, span]);
   const rootLabel = styleRootMode === "in_place" ? t("原地") : t("真实位移");
   const boneCount = modelInfo?.bones.length ?? 0;
   const stageMeta = bytes ? (
@@ -1154,8 +1177,9 @@ export default function MotionStudio({
           title={previewPreset ? motionTitle(presetName(previewPreset)) : selectedAsset ? motionTitle(selectedAsset.name) : t("示例 · 自然行走循环")}
           meta={stageMeta}
           progress={previewLoading ? t("正在载入预览…") : prod.progress || undefined}
-          character={previewModelId || mannequin}
-          characters={riggedModels.map((a) => ({ value: a.id, label: motionTitle(a.name) }))}
+          character={body.modelId ?? mannequin}
+          // A built-in motion is only shown on the mannequins until it is in the library.
+          characters={previewPreset ? [] : riggedModels.map((a) => ({ value: a.id, label: motionTitle(a.name) }))}
           onCharacter={(value) => {
             if (value === "female" || value === "male") {
               setPreviewModelId("");
@@ -1178,19 +1202,20 @@ export default function MotionStudio({
               }
               return;
             }
-            setExportOpen(true);
+            if (!hasUnsaved()) setExportOpen(true);
           }}
-          exportDisabled={!prod.selected && !previewPreset}
-          onReview={prod.selected && !previewPreset ? () => {
+          exportDisabled={!stageAsset && !previewPreset}
+          onReview={stageAsset ? () => {
+            if (hasUnsaved()) return;
             // The agent made or edited the motion; the workflow takes it from here (retarget, check, export).
             chosenWorkflow("motion", "action")
-              .then((workflow) => startStudioRun(workflow, { motionId: prod.selected, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) }))
+              .then((workflow) => startStudioRun(workflow, { motionId: stageAsset, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) }))
               .catch((e) => prod.setError(e instanceof Error ? e.message : t("动作审核没有开始")));
           } : undefined}
         >
           <ModelViewer
             bytes={bytes}
-            framingGroup={`${prod.selected ?? ""}:${previewModelId || mannequin}`}
+            framingGroup={`${framing}:${body.modelId ?? mannequin}`}
             clipIndex={clipIndex}
             playing={playing}
             playbackRate={playbackRate}
@@ -1199,22 +1224,14 @@ export default function MotionStudio({
             viewRequest={viewRequest}
             time={scrubTime}
             onTimeChange={setLiveTime}
-            showSkeleton={showSkeleton}
+            showSkeleton={showSkeleton && !stageRigMap}
             showGroundGrid={showGroundGrid}
             mannequinMode="none"
             hideOverlayControls={true}
             poseGizmo={poseGizmo}
-            poseResetToken={poseResetToken}
-            onSelectBone={(info) => {
-              setSelectedBoneLabel(info?.label ?? null);
-              if (info?.bone) setJoint(info.bone);
-              if (info) {
-                setPlaying(false);
-                setScrubTime(displayTime);
-                setEditFrame(Math.round(displayTime * 30));
-              }
-            }}
-            onPoseCommit={handlePoseViewportCommit}
+            onSelectBone={chooseJoint}
+            onPoseCommit={handlePoseCommit}
+            motionAt={motionAt}
             onInfo={(info) => {
               setModelInfo(info);
               const frames = Math.max(10, Math.round((info.clipDurations?.[clipIndex] ?? 2) * 30));
@@ -1225,9 +1242,8 @@ export default function MotionStudio({
               readout: (
                 <span className="stage-chip">
                   <span className="num">{frameLabel(currentFrame)}</span> · <span className="num">{formatFixed(displayTime, 2)} s</span>
-                  {Boolean(prod.selected) && gizmoEnabled && stageRigMap && Object.keys(stageRigMap).length < 4 && (
-                    <> · {t("未配置骨架映射，姿态手柄不可用")}</>
-                  )}
+                  {gizmoEnabled && poseBlocked && <> · {poseBlocked}</>}
+                  {!poseBlocked && poseKeys.dirty && (poseKeys.savedWithMore || poseKeys.physics.on) && <> · {t("物理校正在保存时计算，画面上先不显示")}</>}
                 </span>
               ),
               buttons: (
@@ -1252,11 +1268,13 @@ export default function MotionStudio({
               ),
             } : undefined}
           />
-          {!bytes && !previewPreset && sourceNeedsRigMap && !previewLoading ? (
+          {!bytes && (sourceNeedsRigMap || bodyNeedsRigMap) && !previewLoading ? (
             <div className="empty mo-empty" role="status">
               <div className="glyph"><Bone className="i" /></div>
-              <div className="t">{t("这段动作还没有骨骼映射")}</div>
-              <div className="b">{t("先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。")}</div>
+              <div className="t">{sourceNeedsRigMap ? t("这段动作还没有骨骼映射") : t("这个角色还没有骨骼映射")}</div>
+              <div className="b">{sourceNeedsRigMap
+                ? t("先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。")
+                : t("先为角色指定骨架标准或逐根选择骨骼，动作才能套上去，关节才能摆姿势。")}</div>
               <button type="button" className="btn btn-secondary has-icon" onClick={() => setRightTab("bind")}>
                 <Bone className="i" />{t("设置骨骼映射")}
               </button>
@@ -1290,12 +1308,12 @@ export default function MotionStudio({
           disabled={prod.busy}
           context={{ targetModelId: previewModelId }}
           editContext={{
-            assetId: prod.selected,
+            assetId: stageAsset,
             assetName: selectedAsset ? motionTitle(selectedAsset.name) : undefined,
             currentFrame,
             currentTime: Number(displayTime.toFixed(3)),
             totalFrames,
-            selectedBone: selectedBoneLabel,
+            selectedBone: joint && jointLabel(joint),
           }}
           activeTarget={
             selectedAsset
@@ -1308,8 +1326,8 @@ export default function MotionStudio({
               : null
           }
           tags={
-            selectedBoneLabel
-              ? [{ key: "bone", label: selectedBoneLabel, onClear: () => setSelectedBoneLabel(null), clearLabel: t("取消骨骼焦点") }]
+            joint
+              ? [{ key: "bone", label: jointLabel(joint), onClear: () => setJoint(null), clearLabel: t("取消骨骼焦点") }]
               : []
           }
           menuGroups={[
@@ -1340,7 +1358,7 @@ export default function MotionStudio({
             setInspForced(true);
             setDrawer(null);
           }}
-          hasMotion={!!prod.selected}
+          hasMotion={!!stageAsset}
           busy={prod.busy}
           style={{
             speed: styleSpeed,
@@ -1354,18 +1372,29 @@ export default function MotionStudio({
             setPosture: setStylePosture,
             setRootMode: setStyleRootMode,
             changed: hasStyleChanges,
+            blocked: previewPreset ? t("内置动作加入动作库后才能调校") : poseKeys.dirty ? t("先应用或放弃未保存的姿态修改，再调校") : null,
             onApply: handleApplyStylize,
             onMirror: handleMirrorMotion,
           }}
           pose={{
             joint,
             joints,
-            setJoint,
-            boneLabel: selectedBoneLabel,
-            rot: [rotX, rotY, rotZ],
-            setRot: (axis, v) => (axis === 0 ? setRotX(v) : axis === 1 ? setRotY(v) : setRotZ(v)),
-            frame: editFrame,
-            onApply: handleEditMotion,
+            setJoint: chooseJoint,
+            angles: pose && anglesOf(pose.motion, pose.rotation as Quat),
+            setAngle,
+            onAngleDone: poseKeys.endStep,
+            frame: currentFrame,
+            lastFrame: totalFrames,
+            keyed: keyedHere.length > 0,
+            onKey: keyHere,
+            onRemoveKey: () => poseKeys.remove(keyedHere),
+            range: timeRange,
+            setRange: setTimeRange,
+            notes: [
+              poseBlocked,
+              poseKeys.doc?.keysInClip ? t("这段动作里已经合并了以前的姿态修改，不能再单独调整；新的关键帧叠加在它上面") : null,
+              poseKeys.absent > 0 ? t("有 {n} 个关键帧落在这个角色没有的关节上，会照样保留", { n: formatNumber(poseKeys.absent) }) : null,
+            ].filter((note): note is string => Boolean(note)),
           }}
           hands={{
             left: leftHandPose,
@@ -1382,11 +1411,12 @@ export default function MotionStudio({
             setMask: setBlendMask,
             weight: blendWeight,
             setWeight: setBlendWeight,
-            candidates: motionAssets.filter((a) => a.id !== prod.selected),
+            candidates: motionAssets.filter((a) => a.id !== stageAsset),
             onRun: handleBlendLayers,
           }}
           revisions={effectiveRevisions}
-          selected={prod.selected}
+          selected={stageAsset}
+          onRestoreRevision={(id) => void restoreVersion(id)}
           onSelectRevision={(id) => {
             setPreviewPreset(null);
             prod.setSelected(id);
@@ -1448,22 +1478,8 @@ export default function MotionStudio({
             playing={playing}
             playbackRate={playbackRate}
             onPlaybackRate={setPlaybackRate}
-            onTogglePlay={() => {
-              if (playing) {
-                setPlaying(false);
-                setScrubTime(displayTime);
-                setEditFrame(Math.round(displayTime * 30));
-              } else {
-                setScrubTime(undefined);
-                setPlaying(true);
-              }
-            }}
-            onScrub={(t) => {
-              setPlaying(false);
-              setScrubTime(t);
-              setLiveTime(t);
-              setEditFrame(Math.round(t * 30));
-            }}
+            onTogglePlay={togglePlay}
+            onScrub={scrubTo}
             trimStart={trimStart}
             trimEnd={trimEnd}
             onTrimRangeChange={(s, e) => {
@@ -1473,54 +1489,46 @@ export default function MotionStudio({
             onApplyTrim={() => handleTrimLoop(true)}
             gizmoEnabled={gizmoEnabled}
             onToggleGizmo={() => setGizmoEnabled((v) => !v)}
-            transformMode={transformMode}
+            transformMode={joint ? PoseRigController.modeFor(joint, transformMode, joints) : transformMode}
             onTransformMode={setTransformMode}
             lockLeftFoot={lockLeftFoot}
             lockRightFoot={lockRightFoot}
             onToggleLockLeft={() => setLockLeftFoot((v) => !v)}
             onToggleLockRight={() => setLockRightFoot((v) => !v)}
-            autoPhysics={autoPhysics}
-            onToggleAutoPhysics={() => setAutoPhysics((v) => !v)}
-            physicsBlend={physicsBlend}
-            onPhysicsBlend={setPhysicsBlend}
+            autoPhysics={poseKeys.physics.on}
+            onToggleAutoPhysics={() => poseKeys.setPhysics({ on: !poseKeys.physics.on })}
+            physicsBlend={poseKeys.physics.blend}
+            onPhysicsBlend={(blend) => poseKeys.setPhysics({ blend })}
             sourceKeyframes={sourceKeyframes}
-            editedKeys={poseOverrides}
-            onMoveKeyFrame={handleMoveKeyFrame}
-            onDeleteKeyFrame={handleDeleteKeyFrame}
+            keys={poseKeys.keys}
+            span={span}
+            joint={joint}
+            canEdit={posable}
+            canKey={Boolean(pose) && !keyedHere.length}
+            onKeyHere={keyHere}
+            onMoveKeys={poseKeys.move}
+            onCopyKeys={poseKeys.copy}
+            onDeleteKeys={poseKeys.remove}
+            onReach={poseKeys.reach}
+            range={timeRange}
+            onRange={setTimeRange}
             contacts={contacts}
-            selectedBoneLabel={selectedBoneLabel}
-            canUndo={undoStack.length > 0}
-            canRedo={redoStack.length > 0}
-            onUndo={() => {
-              if (undoStack.length === 0) return;
-              const prev = undoStack[undoStack.length - 1];
-              setUndoStack((s) => s.slice(0, -1));
-              setRedoStack((s) => [...s, poseOverrides]);
-              setPoseOverrides(prev);
-              setPoseResetToken((t) => t + 1);
-            }}
-            onRedo={() => {
-              if (redoStack.length === 0) return;
-              const next = redoStack[redoStack.length - 1];
-              setRedoStack((s) => s.slice(0, -1));
-              setUndoStack((s) => [...s, poseOverrides]);
-              setPoseOverrides(next);
-            }}
-            onCommit={() => handleCommitMotionDoc(true)}
-            onCommitCopy={() => handleCommitMotionDoc(false)}
-            onClearKeys={() => {
-              setPoseOverrides([]);
-              setUndoStack([]);
-              setRedoStack([]);
-              setPoseResetToken((t) => t + 1);
-            }}
-            busy={prod.busy}
+            dirty={poseKeys.dirty}
+            savesCopy={!stageAsset}
+            canUndo={poseKeys.canUndo && !poseKeys.saving}
+            canRedo={poseKeys.canRedo && !poseKeys.saving}
+            onUndo={poseKeys.undo}
+            onRedo={poseKeys.redo}
+            onCommit={() => void saveKeys(true)}
+            onCommitCopy={() => void saveKeys(false)}
+            onClearKeys={poseKeys.discard}
+            busy={prod.busy || poseKeys.saving}
           />
         </section>
 
         <StatusSlot slot="selection">
-          {selectedBoneLabel && (
-            <span>{t("已选 {name}", { name: selectedBoneLabel })} · <span className="num">{frameLabel(editFrame)}</span></span>
+          {joint && (
+            <span>{t("已选 {name}", { name: jointLabel(joint) })} · <span className="num">{frameLabel(currentFrame)}</span></span>
           )}
         </StatusSlot>
         <StatusSlot slot="counts">

@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from .. import designing, motion_doc, motion_edit, planner, production
+from .. import designing, motion_doc, motion_edit, motion_layer, planner, production
 from ..i18n import tr
 from ..store import Problem, inspect_glb_bytes_meta
 from . import clips as library
 from . import design as planning
 from . import look, measure
-from .rig import FPS, STANDARD, Motion, write_clip
+from .rig import FPS, STANDARD, Motion, read_clip, write_clip
 from .schema import problems
-from .solve import Solved, solve
+from .solve import Solved, closed_hand, solve
 
 SHOWN = 8  # pictures of a motion with fewer beats
 KIND = "motion_design"  # what made an asset that carries its design
@@ -86,9 +87,25 @@ def operation(design: dict[str, Any], sources: dict[str, library.Source], *, pro
 
 def save(store: Any, design: dict[str, Any], sources: dict[str, library.Source], *, solved: Solved, name: str, category: str | None,
          prompt: str = "", model_id: str | None = None, parent_id: str | None = None, made_by: dict[str, Any] | None = None,
-         source: str = "motion") -> dict[str, Any]:
+         source: str = "motion", keyed: motion_doc.MotionDocumentModel | None = None) -> dict[str, Any]:
     """The motion in the library, on the skeleton of `model_id` when there is one. It carries its design, so that a later
-    change goes on from there."""
+    change goes on from there. `keyed`: what a person changed by hand on the motion before, laid on this one too."""
+    def put() -> dict[str, Any]:
+        return _put(store, design, sources, solved=solved, name=name, category=category, prompt=prompt, model_id=model_id, parent_id=parent_id,
+                    made_by=made_by, source=source)
+
+    if keyed is None:
+        return put()
+
+    def document(base: dict[str, Any]) -> dict[str, Any] | None:
+        on_it, _ = motion_layer.onto(store, keyed, store.read_asset_bytes(base["id"], purpose="internal"), target_asset_id=base["id"])
+        return on_it.model_dump(exclude_unset=True) if motion_layer.adds(on_it) else None
+
+    return motion_layer.commit_on_new(store, put, document)
+
+
+def _put(store: Any, design: dict[str, Any], sources: dict[str, library.Source], *, solved: Solved, name: str, category: str | None, prompt: str,
+         model_id: str | None, parent_id: str | None, made_by: dict[str, Any] | None, source: str) -> dict[str, Any]:
     made = operation(design, sources, prompt=prompt, title=name, **({"modelId": model_id} if model_id else {}), **(made_by or {}))
     data = write_clip(solved.motion, name)
     standard, own_name = STANDARD, name
@@ -107,9 +124,21 @@ def save(store: Any, design: dict[str, Any], sources: dict[str, library.Source],
     return record
 
 
+def with_keys(store: Any, doc: motion_doc.MotionDocumentModel, solved: Solved, *, loop: bool) -> tuple[Solved, list[motion_doc.PoseKeyOverride]]:
+    """The motion with what a person changed on it by hand (`motion_layer`) laid on, and the keys it has no frame or joint for."""
+    clip = write_clip(solved.motion, "design")
+    on_it, left = motion_layer.onto(store, doc, clip, target_skeleton_standard=STANDARD)
+    if not motion_layer.adds(on_it):
+        return solved, left
+    motion = read_clip(motion_layer.bake(clip, on_it, loop=loop, skeleton_standard=STANDARD))
+    hands = {side: (middle + solved.shift, axes) for side in solved.hands for middle, axes in [closed_hand(motion, side)]}
+    return replace(solved, motion=motion, hands=hands), left
+
+
 def of_asset(store: Any, ident: str) -> dict[str, Any] | None:
-    """The design an asset was made from, with its clips; None for one that was not designed."""
-    made = store.operation(ident)
+    """The design an asset was made from, with its clips; None for one that was not designed. Pose keys lie on top of it."""
+    keyed = motion_doc.kept(store, ident)
+    made = store.operation(keyed.baseAssetId if keyed else ident)
     return made if isinstance(made, dict) and made.get("kind") == KIND else None
 
 

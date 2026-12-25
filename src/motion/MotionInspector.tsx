@@ -13,10 +13,12 @@ import {
   Users,
 } from "lucide-react";
 import { formatFixed, formatNumber, formatPercent, tc, useT } from "../i18n";
+import NumField from "../shell/NumField";
 import { CheckRow, Prop, Section, Select, useSections } from "../shell/Plate";
 import type { AssetRevision } from "../coreApi";
 import type { ProductionAsset } from "../useProduction";
-import { NumberField, RangeRow, Seg } from "./controls";
+import { jointLabel } from "../jointSlots";
+import { RangeRow, Seg } from "./controls";
 import { frameLabel, handPoseOptions, handPosePresets, motionTitle, type RigMapInfo, type SequenceEntry } from "./model";
 
 export type InspectorTab = "style" | "bind" | "sequence" | "set";
@@ -35,19 +37,30 @@ export interface StyleState {
   setPosture: (v: number) => void;
   setRootMode: (v: RootMode) => void;
   changed: boolean;
+  /** Why the sliders do nothing now. */
+  blocked: string | null;
   onApply: (replaceSource: boolean) => void;
   onMirror: () => void;
 }
 
 export interface PoseState {
-  joint: string;
+  /** Slot of the chosen joint. */
+  joint: string | null;
   joints: string[];
-  setJoint: (v: string) => void;
-  boneLabel: string | null;
-  rot: [number, number, number];
-  setRot: (axis: 0 | 1 | 2, v: number) => void;
+  setJoint: (slot: string | null) => void;
+  /** Turn of the joint against the motion, in degrees; null while it cannot be changed. */
+  angles: [number, number, number] | null;
+  setAngle: (axis: 0 | 1 | 2, degrees: number) => void;
+  onAngleDone: () => void;
   frame: number;
-  onApply: () => void;
+  lastFrame: number;
+  /** The joint has a key at this frame. */
+  keyed: boolean;
+  onKey: () => void;
+  onRemoveKey: () => void;
+  range: [number, number] | null;
+  setRange: (range: [number, number] | null) => void;
+  notes: string[];
 }
 
 export interface HandState {
@@ -126,6 +139,7 @@ export default function MotionInspector({
   revisions,
   selected,
   onSelectRevision,
+  onRestoreRevision,
   bind,
   sequence,
   characterSet,
@@ -143,6 +157,8 @@ export default function MotionInspector({
   revisions: AssetRevision[];
   selected: string | null;
   onSelectRevision: (assetId: string) => void;
+  /** Puts a version that was replaced back in the place of the selected one. */
+  onRestoreRevision: (assetId: string) => void;
   bind: BindState;
   sequence: SequenceState;
   characterSet: ReactNode;
@@ -194,20 +210,21 @@ export default function MotionInspector({
               summary={`${formatFixed(style.speed, 2)}× · ${formatPercent(Math.round(style.amplitude * 100))} · ${rootLabel}`}
               {...sec("live")}
             >
-              <p className="section-note">{t("拖动滑块即时预览，满意后再应用")}</p>
-              <RangeRow label={t("速度")} value={style.speed} min={0.5} max={2} step={0.05} neutral={1} changed={Math.abs(style.speed - 1) > 0.01}
+              <p className="section-note">{style.blocked ?? t("拖动滑块即时预览，满意后再应用")}</p>
+              <RangeRow disabled={style.blocked !== null} label={t("速度")} value={style.speed} min={0.5} max={2} step={0.05} neutral={1} changed={Math.abs(style.speed - 1) > 0.01}
                 valueText={`${formatFixed(style.speed, 2)}×`} onChange={style.setSpeed} onReset={() => style.setSpeed(1)} />
-              <RangeRow label={t("幅度")} value={style.amplitude} min={0.4} max={1.6} step={0.05} neutral={1} changed={Math.abs(style.amplitude - 1) > 0.01}
+              <RangeRow disabled={style.blocked !== null} label={t("幅度")} value={style.amplitude} min={0.4} max={1.6} step={0.05} neutral={1} changed={Math.abs(style.amplitude - 1) > 0.01}
                 valueText={formatPercent(Math.round(style.amplitude * 100))} onChange={style.setAmplitude} onReset={() => style.setAmplitude(1)} />
-              <RangeRow label={t("手臂外展")} value={style.armSpace} min={-0.3} max={1} step={0.05} neutral={0} changed={Math.abs(style.armSpace) > 0.01}
+              <RangeRow disabled={style.blocked !== null} label={t("手臂外展")} value={style.armSpace} min={-0.3} max={1} step={0.05} neutral={0} changed={Math.abs(style.armSpace) > 0.01}
                 valueText={formatPercent(Math.round(style.armSpace * 100))} onChange={style.setArmSpace} onReset={() => style.setArmSpace(0)} />
-              <RangeRow label={t("体态")} value={style.posture} min={-0.5} max={0.5} step={0.05} neutral={0} changed={Math.abs(style.posture) > 0.01}
+              <RangeRow disabled={style.blocked !== null} label={t("体态")} value={style.posture} min={-0.5} max={0.5} step={0.05} neutral={0} changed={Math.abs(style.posture) > 0.01}
                 valueText={formatNumber(Math.round(style.posture * 100), { signDisplay: "exceptZero" })} sub={[t("挺拔"), t("潜行")]}
                 onChange={style.setPosture} onReset={() => style.setPosture(0)} />
               <Prop label={t("根运动")}>
                 <Seg
                   className="shrink"
                   label={t("根运动模式")}
+                  disabled={style.blocked !== null}
                   value={style.rootMode}
                   onChange={style.setRootMode}
                   options={[
@@ -223,23 +240,40 @@ export default function MotionInspector({
               </Prop>
             </Section>
 
-            <Section id="pose" title={t("姿态")} summary={`${pose.boneLabel ?? pose.joint} · ${frameLabel(pose.frame)}`} {...sec("pose")}>
+            <Section id="pose" title={t("姿态")} summary={pose.joint ? `${jointLabel(pose.joint)} · ${frameLabel(pose.frame)}` : undefined} {...sec("pose")}>
+              {pose.notes.map((note) => <p key={note} className="section-note">{note}</p>)}
               <Prop label={t("关节")}>
-                <Select className="fill" label={t("关节")} value={pose.joint} onChange={pose.setJoint} options={pose.joints.map((j) => ({ value: j, label: j }))} />
+                <Select className="fill" label={t("关节")} value={pose.joint ?? ""} onChange={(slot) => pose.setJoint(slot || null)}
+                  options={[{ value: "", label: t("在画面上点选关节") }, ...pose.joints.map((slot) => ({ value: slot, label: jointLabel(slot) }))]} />
               </Prop>
-              <Prop label={t("旋转")}>
+              <Prop label={<span title={t("相对原动作转过的角度")}>{t("旋转")}</span>}>
                 <div className="vec fill">
                   {(["x", "y", "z"] as const).map((axis, i) => (
-                    <NumberField key={axis} axis={axis} unit="°" label={`${axis.toUpperCase()}°`} value={pose.rot[i]} onChange={(v) => pose.setRot(i as 0 | 1 | 2, v)} />
+                    <NumField key={axis} axis={axis} unit="°" digits={1} trim label={`${axis.toUpperCase()}°`} value={pose.angles?.[i] ?? 0} disabled={!pose.angles}
+                      onChange={(v) => pose.setAngle(i as 0 | 1 | 2, v)} onDone={pose.onAngleDone} />
                   ))}
                 </div>
               </Prop>
               <Prop label={t("关键帧")}>
                 <div className="mo-frame-row">
                   <span className="tag"><span className="num">{frameLabel(pose.frame)}</span></span>
-                  <button type="button" className="btn btn-secondary mo-inline-btn" disabled={!hasMotion || busy} onClick={pose.onApply}>
-                    {t("应用到第 {frame} 帧", { frame: String(pose.frame) })}
+                  <button type="button" className="btn btn-secondary mo-inline-btn" disabled={!pose.angles || busy} onClick={pose.keyed ? pose.onRemoveKey : pose.onKey}>
+                    {pose.keyed ? t("删除关键帧") : t("打关键帧")}
                   </button>
+                </div>
+              </Prop>
+              <Prop label={<span title={t("选中一段时间，用来说明要改哪一段；也可以按住 Shift 在时间轴上拖动")}>{t("时间段")}</span>}>
+                <div className="mo-frame-row">
+                  {pose.range ? (
+                    <>
+                      <NumField compact label={t("从第几帧")} value={pose.range[0]} min={0} max={pose.range[1] - 1} onChange={(v) => pose.setRange([Math.min(Math.max(0, v), pose.range![1] - 1), pose.range![1]])} />
+                      <NumField compact label={t("到第几帧")} value={pose.range[1]} min={pose.range[0] + 1} max={pose.lastFrame}
+                        onChange={(v) => pose.setRange([pose.range![0], Math.max(pose.range![0] + 1, Math.min(v, pose.lastFrame))])} />
+                      <button type="button" className="btn btn-quiet mo-inline-btn" onClick={() => pose.setRange(null)}>{t("取消")}</button>
+                    </>
+                  ) : (
+                    <button type="button" className="btn btn-quiet mo-inline-btn" disabled={pose.lastFrame < 1} onClick={() => pose.setRange([0, pose.lastFrame])}>{t("选取一段")}</button>
+                  )}
                 </div>
               </Prop>
             </Section>
@@ -280,7 +314,7 @@ export default function MotionInspector({
                   ]} />
               </Prop>
               <Prop label={t("权重")}>
-                <NumberField label={t("权重")} value={blend.weight} min={0.1} max={1} step={0.1} onChange={blend.setWeight} />
+                <NumField label={t("权重")} value={blend.weight} min={0.1} max={1} step={0.1} digits={1} onChange={blend.setWeight} />
                 <button type="button" className="btn btn-secondary mo-inline-btn" disabled={!hasMotion || !blend.overlayId || busy} onClick={blend.onRun}>
                   {t("生成融合动作")}
                 </button>
@@ -294,6 +328,15 @@ export default function MotionInspector({
                     const op = typeof rev.operation === "object" && rev.operation ? rev.operation : null;
                     const desc = op ? String(op.kind || op.type || "import") : String(rev.operation);
                     const current = rev.asset === selected;
+                    if (rev.replaced) return (
+                      <div key={rev.id} className="ver">
+                        <span className="id">{i + 1}</span>
+                        <span className="d" title={motionTitle(rev.name)}>{motionTitle(rev.name)}</span>
+                        <button type="button" className="btn btn-quiet mo-inline-btn" disabled={busy} title={t("用这个版本换下当前版本，当前版本留在这里")} onClick={() => onRestoreRevision(rev.asset)}>
+                          {t("换回")}
+                        </button>
+                      </div>
+                    );
                     return (
                       <button key={rev.id} type="button" className={"ver" + (current ? " cur" : "")} aria-current={current || undefined} onClick={() => onSelectRevision(rev.asset)}>
                         <span className="id">{i + 1}</span>
@@ -449,14 +492,14 @@ export default function MotionInspector({
                     <div className="mo-seq-fields">
                       <span className="mo-seq-field">
                         <span className="k">{t("速度")}</span>
-                        <NumberField compact label={t("速度")} value={it.speed} min={0.4} max={2.5} step={0.1} unit="×"
-                          onChange={(v) => sequence.onPatch(it.uid, { speed: v || 1 })} />
+                        <NumField compact label={t("速度")} value={it.speed} min={0.4} max={2.5} step={0.1} digits={1} unit="×"
+                          onChange={(speed) => sequence.onPatch(it.uid, { speed })} />
                       </span>
                       {idx > 0 && (
                         <span className="mo-seq-field">
                           <span className="k">{t("过渡帧")}</span>
-                          <NumberField compact label={t("过渡帧")} value={it.blendFrames} min={0} max={24} step={1}
-                            onChange={(v) => sequence.onPatch(it.uid, { blendFrames: Math.max(0, v || 0) })} />
+                          <NumField compact label={t("过渡帧")} value={it.blendFrames} min={0} max={24}
+                            onChange={(blendFrames) => sequence.onPatch(it.uid, { blendFrames })} />
                         </span>
                       )}
                     </div>
