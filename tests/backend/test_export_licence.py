@@ -54,7 +54,7 @@ def test_own_work_may_be_used_commercially_without_a_subscription(tmp_path, monk
 
 
 def test_paid_content_is_exported_for_good_and_carries_the_account_code(tmp_path, monkeypatch):
-    paid_answer(monkeypatch, accountCode="A-1")
+    paid_answer(monkeypatch, assets=[{"assetId": "paid-1", "versionId": "v1"}], accountCode="A-1")
     grant = paid_export.authorize_export(Store(tmp_path / "data"), target="glb", preset_ids=["paid-1"])
     assert grant.contains_paid and grant.manifest_fields() == {**OWN, "accountCode": "A-1"}
     dated = stamped_before(sample_glb(), licence="commercial", licenceUntil="2026-01-31", accountCode="A-0")
@@ -68,13 +68,22 @@ def test_paid_content_is_exported_for_good_and_carries_the_account_code(tmp_path
         assert grant.report_line() == "Licence: may be used in commercial projects, for good"
 
 
-@pytest.mark.parametrize("answer", [{}, {"accountCode": None}, {"accountCode": ""}, {"accountCode": "  "}, {"accountCode": 7}])
-def test_paid_content_without_an_account_code_is_not_exported(tmp_path, monkeypatch, answer):
+@pytest.mark.parametrize("answer", [*({"assets": [{"assetId": "paid-1"}], **code} for code in
+                                      ({}, {"accountCode": None}, {"accountCode": ""}, {"accountCode": "  "}, {"accountCode": 7})),
+                                    {}, {"accountCode": "A-1"}, {"assets": None, "accountCode": "A-1"}])
+def test_an_answer_without_the_paid_content_or_the_account_code_exports_nothing(tmp_path, monkeypatch, answer):
     """It would be the mark of own work."""
     paid_answer(monkeypatch, **answer)
     with pytest.raises(Problem) as refused:
         paid_export.authorize_export(Store(tmp_path / "data"), target="glb", preset_ids=["paid-1"])
     assert (refused.value.status, refused.value.code) == (502, "CLOUD_ERROR")
+
+
+def test_what_the_cloud_finds_free_by_now_is_exported_without_an_account_code(tmp_path, monkeypatch):
+    paid_answer(monkeypatch, assets=[], accountCode="A-1")
+    grant = paid_export.authorize_export(Store(tmp_path / "data"), target="glb", preset_ids=["paid-1"])
+    assert (grant.contains_paid, grant.paid_presets, grant.manifest_fields()) == (False, (), OWN)
+    assert licence_mark.read_glb_account_code(grant.stamp_glb_bytes(sample_glb())) is None
 
 
 def test_a_mark_that_says_nothing_true_cannot_be_written():
@@ -146,8 +155,7 @@ def test_a_cloud_that_cannot_be_reached_is_neither_a_free_preset_nor_a_finished_
     def unreachable(*_a, **_k):
         raise Problem(503, "cloud offline", code="CLOUD_UNREACHABLE")
 
-    monkeypatch.setattr(preset_store, "_catalog_tiers", lambda: {})
-    monkeypatch.setattr(preset_store, "remembered", lambda _family: [])
+    monkeypatch.setattr(preset_store, "_known_tiers", lambda: {})
     monkeypatch.setattr(preset_store, "get", unreachable)
     with pytest.raises(Problem) as err:
         preset_store.is_paid_preset("vfx.paid_spark")

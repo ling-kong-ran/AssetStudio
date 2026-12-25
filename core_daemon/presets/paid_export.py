@@ -188,6 +188,7 @@ def authorize_export(
     - Non-paid exports: answered without contacting the cloud.
     - Paid exports: need the cloud, an active subscription and a live grant for every item, cost nothing, and are recorded on
       the cloud. Refused with AUTH_REQUIRED, ONLINE_REQUIRED, NOT_ENTITLED or LICENCE_EXPIRED.
+    - What the export contains is what the cloud answers: an origin that is free by now makes no paid export.
     """
     clean_target = str(target or "export").strip()[:64] or "export"
     paid_refs = collect_paid_presets(store, asset_ids=asset_ids, vfx_items=vfx_items, preset_ids=preset_ids)
@@ -206,13 +207,18 @@ def authorize_export(
             ref["versionId"] = str(grant["versionId"])
 
     cloud_res = _authorize_export_cloud(paid_refs, target=clean_target)
+    paid = cloud_res.get("assets")
+    if not isinstance(paid, list):
+        raise Problem(502, tr("云端没有说明这次导出含有哪些付费内容，这次没有导出，请稍后再试"), code="CLOUD_ERROR")
+    if not paid:
+        return ExportAuthorization(contains_paid=False, paid_presets=(), target=clean_target)
     code = cloud_res.get("accountCode")
     if not isinstance(code, str) or not code.strip():
         # Without it the export would pass as own work.
         raise Problem(502, tr("云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试"), code="CLOUD_ERROR")
     return ExportAuthorization(
         contains_paid=True,
-        paid_presets=tuple(cloud_res.get("assets") or paid_refs),
+        paid_presets=tuple(paid),
         account_code=code,
         target=clean_target,
     )
