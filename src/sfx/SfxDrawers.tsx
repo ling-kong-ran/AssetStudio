@@ -73,7 +73,7 @@ export function PresetsDrawer({ presets, error, current, fetching, canAdd, onOpe
                     <Glyph category={preset.category} />
                     <span className="name">{presetName(preset)}</span>
                     {fetching?.id === preset.id ? <PresetMeter fraction={fetching.fraction} />
-                      : preset.state === "locked" && preset.access === "credits" ? <span className="meta"><PresetPrice price={preset.price} yourPrice={preset.yourPrice} /></span>
+                      : preset.state === "locked" && preset.access === "credits" ? <span className="meta"><PresetPrice price={preset.price} /></span>
                         : presetBlockLabel(preset) ? <span className="meta">{presetBlockLabel(preset)}</span> : <Length seconds={preset.seconds} loop={preset.loop} />}
                   </button>
                   {canAdd && preset.bundled && (

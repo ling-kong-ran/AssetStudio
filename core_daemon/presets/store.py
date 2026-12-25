@@ -40,6 +40,7 @@ from . import crypto as preset_crypto
 from ..i18n import tr
 from ..store import Problem, Store, default_root
 
+TIERS = ("free", "paid")
 BUNDLED = Path(__file__).resolve().parent / "bundled"
 CATALOG_TTL = 60.0
 RETRY_OFFLINE = 15.0
@@ -55,7 +56,7 @@ _net = {"online": None, "checked": 0.0}
 _fetched: dict[str, float] = {}
 _public_fetched: dict[str, float] = {}
 _unanswered: dict[tuple[str, str], float] = {}  # (catalogue, family) -> when the cloud last gave no usable answer
-# In-memory wrapped keys for paid tiers only. Never written to disk.
+# In-memory wrapped keys of paid assets only. Never written to disk.
 # Keyed by (asset_id, version_id_or_None).
 _mem_grants: dict[tuple[str, str | None], dict[str, Any]] = {}
 # Extension hook for WATERMARK.md: invoked whenever the core hands out decrypted paid bytes (viewport or export).
@@ -101,8 +102,11 @@ def _now() -> float:
     return float(clk()) if clk is not None else time.time()
 
 
-def is_paid_tier(tier: str | None) -> bool:
-    return str(tier or "free").strip().lower() != "free"
+def is_paid_tier(tier: Any) -> bool:
+    """Whether an asset of this tier has to be unlocked. Anything but the two tiers is an error, never free."""
+    if tier not in TIERS:
+        raise Problem(502, tr("素材的档位 {tier} 不认识，可用 {names}", tier=str(tier)[:40], names="、".join(TIERS)), code="CLOUD_ERROR")
+    return tier == "paid"
 
 
 def clear_grants() -> None:
@@ -245,34 +249,28 @@ def _online_required(asset_id: str) -> Problem:
 
 
 def _not_entitled(entry: dict[str, Any]) -> Problem:
-    price = int(entry.get("price") or 0)
-    your_price = int(entry["yourPrice"]) if entry.get("yourPrice") is not None else price
-    tier = entry.get("tier")
-    unlocked = bool(entry.get("unlocked"))
-    plan_free = bool(entry.get("planFree"))
+    if entry.get("access") == "per_use":
+        return Problem(403, tr("这个素材按次收费，不能一次解锁后一直使用"), code="CHARGED_PER_USE",
+                       extra={"assetId": entry.get("id"), "access": "per_use"})
+    price, unlocked = entry.get("price"), bool(entry.get("unlocked"))
     lapsed = bool(entry.get("subscriptionLapsed"))
     sub_req = bool(entry.get("subscriptionRequired")) or entry.get("access") == "plan" or lapsed
     reason = "subscription_lapsed" if lapsed else ("subscription_required" if sub_req else "credits_required")
     extra = {
         "assetId": entry.get("id"),
         "access": entry.get("access"),
-        "tier": tier,
+        "tier": entry.get("tier"),
         "price": price,
-        "yourPrice": your_price,
         "unlocked": unlocked,
         "subscriptionRequired": sub_req,
         "subscriptionLapsed": lapsed,
         "reason": reason,
     }
     if lapsed:
-        if unlocked:
-            return Problem(403, tr("商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数"), code="NOT_ENTITLED", extra=extra)
-        return Problem(403, tr("商业授权订阅已到期，续费后即可恢复使用"), code="NOT_ENTITLED", extra=extra)
+        return Problem(403, tr("商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数"), code="NOT_ENTITLED", extra=extra)
     if sub_req:
-        if tier == "credits" and not plan_free and not unlocked and your_price > 0:
-            return Problem(403, tr("需要商业授权（订阅后需 {price} 点解锁）", price=your_price), code="NOT_ENTITLED", extra=extra)
-        return Problem(403, tr("需要商业授权"), code="NOT_ENTITLED", extra=extra)
-    return Problem(403, tr("这个预设需要 {price} 点解锁", price=your_price), code="NOT_ENTITLED", extra=extra)
+        return Problem(403, tr("需要商业授权（订阅后需 {price} 点解锁）", price=price), code="NOT_ENTITLED", extra=extra)
+    return Problem(403, tr("这个预设需要 {price} 点解锁", price=price), code="NOT_ENTITLED", extra=extra)
 
 
 def _offline(asset_id: str) -> Problem:
@@ -348,23 +346,15 @@ def licence() -> dict[str, Any]:
 
 
 def _licensed(lic: dict[str, Any], entry: dict[str, Any]) -> bool:
-    """Same answer as cloud_accounts.has_asset for a published asset: free for everyone; every paid tier requires
-    an active Commercial subscription ('plan' in licence tiers), and credits without planFree additionally requires
-    an unlock."""
-    assets = lic.get("assets") if isinstance(lic.get("assets"), dict) else {}
-    tiers, unlocks = assets.get("tiers") or [], assets.get("unlocks") or []
-    tier = entry.get("tier")
-    if tier == "free":
+    """Same answer as cloud_accounts.has_asset for a published asset: a free one is for everyone, a paid one takes an
+    active subscription and an unlock, and what is charged for by use nobody has."""
+    from . import library
+
+    if not is_paid_tier(entry["tier"]):
         return True
-    if "plan" not in tiers:
-        return False
-    if tier == "plan":
-        return True
-    return tier == "credits" and (
-        bool(entry.get("planFree"))
-        or entry.get("id") in unlocks
-        or entry.get("slug") in unlocks
-    )
+    unlocks = (lic.get("assets") or {}).get("unlocks") or []
+    return bool(lic.get("commercial")) and not library.charged_per_use(entry["family"], entry["tier"]) \
+        and (entry["id"] in unlocks or entry["slug"] in unlocks)
 
 
 def paid_offered() -> bool:
@@ -464,12 +454,14 @@ def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str,
 
 
 def _catalog_tiers() -> dict[str, str]:
+    """The tiers of the last catalogue. An entry an earlier version saved with a tier that is gone says nothing: the cloud
+    is asked again."""
     cache = _read("catalog.json", {})
     out: dict[str, str] = {}
     for fam in (cache.get("families") or {}).values():
         for item in (fam or {}).get("items") or []:
-            if isinstance(item, dict) and item.get("id") and item.get("tier"):
-                out[str(item["id"])] = str(item["tier"])
+            if isinstance(item, dict) and item.get("id") and item.get("tier") in TIERS:
+                out[str(item["id"])] = item["tier"]
     return out
 
 
@@ -492,8 +484,7 @@ def _stripped_index() -> tuple[dict[str, Any], bool]:
     for aid, rec in list(raw.items()):
         if not isinstance(rec, dict):
             continue
-        tier = tiers.get(aid) or rec.get("tier")
-        if "wrappedKey" in rec and (tier is not None and is_paid_tier(tier)):
+        if "wrappedKey" in rec and (tiers.get(aid) or rec.get("tier")) != "free":
             rec.pop("wrappedKey", None)
             dirty = True
     return raw, dirty
@@ -503,25 +494,17 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
     rec = index.get(item["id"]) or {}
     cached = bool(rec) and rec.get("deviceId") == _device_id() and \
         (_root() / "blobs" / f"{rec.get('versionId')}.blob").is_file()
-    tier = str(item.get("tier") or "free")
-    paid = is_paid_tier(tier)
-    price = int(item.get("price") or 0)
-    your_price = int(item["yourPrice"]) if item.get("yourPrice") is not None else price
+    paid = item.get("tier") != "free"  # a tier this app does not know is kept closed here and refused by its readers
     unlocked = bool(item.get("unlocked"))
-    plan_free = bool(item.get("planFree"))
     sub_lapsed = bool(item.get("subscriptionLapsed"))
     sub_req = bool(item.get("subscriptionRequired"))
-    access = item.get("access", "granted")
-    if paid and local_lapsed and (access == "granted" or tier == "plan" or plan_free or unlocked):
+    access = item["access"]
+    if paid and local_lapsed and (access == "granted" or unlocked):
         sub_lapsed = True
         sub_req = True
         access = "plan"
     entry = {
         **item,
-        "tier": tier,
-        "price": price,
-        "yourPrice": your_price,
-        "planFree": plan_free,
         "access": access,
         "unlocked": unlocked,
         "subscriptionRequired": sub_req,
@@ -563,7 +546,7 @@ def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
         names = sorted(file.name for file in place.iterdir() if file.is_file() and not file.name.startswith("."))
         out[asset_id] = {
             **{k: doc[k] for k in ("slug", "family", "tier", "i18n", "meta")},
-            "id": asset_id, "bundled": True, "price": 0, "yourPrice": 0, "planFree": False, "unlocked": False,
+            "id": asset_id, "bundled": True, "price": 0, "unlocked": False,
             "subscriptionRequired": False, "subscriptionLapsed": False, "access": "granted", "state": "ready",
             "cached": True, "cachedVersion": None,
             "files": [name for name in names if name not in ("meta.json", "thumb.png")],
@@ -650,7 +633,7 @@ def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]
 
 
 def public_catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]]:
-    """Public read-only catalogue for browsing when logged out (names, thumbnails, metadata and list prices), after the
+    """Public read-only catalogue for browsing when logged out (names, thumbnails, metadata and prices), after the
     bundled presets, which need no account.
     Falls back to `remembered(family)` when offline with no public cache. Entries can be previewed in memory
     through `open_preview` via short-lived signed cloud links, while `open`, caching and export require signing
@@ -663,11 +646,8 @@ def public_catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]
     for item in items:
         if not isinstance(item, dict) or not item.get("id") or item["id"] in ours:
             continue
-        price = int(item.get("price") or 0)
         out.append({
             **item,
-            "price": price,
-            "yourPrice": price,
             "cached": False,
             "state": "login",
             "access": "login",
@@ -786,18 +766,9 @@ def _grant(asset_id: str, token: str, *, version_id: str | None = None, entry: d
         with _lock:
             _fetched.pop(family_of(asset_id), None)
         body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
-        base = entry or {}
-        raise _not_entitled({
-            "id": asset_id,
-            "tier": body.get("tier", base.get("tier")),
-            "planFree": base.get("planFree", False),
-            "access": body.get("access", base.get("access")),
-            "price": body.get("price", base.get("price")),
-            "yourPrice": body.get("yourPrice", base.get("yourPrice")),
-            "unlocked": body.get("unlocked", base.get("unlocked", False)),
-            "subscriptionRequired": body.get("subscriptionRequired", False),
-            "subscriptionLapsed": body.get("subscriptionLapsed", False),
-        })
+        told = {key: body[key] for key in ("tier", "price", "access", "unlocked", "subscriptionRequired", "subscriptionLapsed")
+                if key in body}
+        raise _not_entitled({**(entry or {}), "id": asset_id, **told})
     if resp.status_code == 410:
         # Withdrawn: the account had it, nobody gets it any more (scenes show it as taken down).
         _drop_mem_grant(asset_id)
@@ -832,7 +803,7 @@ def _live_grant(asset_id: str, *, version_id: str | None = None, entry: dict[str
         _mark(False)
         raise _online_required(asset_id) from None
     _mark(True)
-    if is_paid_tier(grant.get("tier") or (entry or {}).get("tier")):
+    if is_paid_tier(grant["tier"]):
         _put_mem_grant(asset_id, token, grant, version_id=version_id)
     return grant
 
@@ -900,8 +871,8 @@ def _cached_record(asset_id: str) -> dict[str, Any] | None:
 
 
 def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
-    """Makes the current version's encrypted blob available locally (and the wrapped key on disk for free tier only;
-    paid tiers keep their wrapped key in memory only). Returns the cache record."""
+    """Makes the current version's encrypted blob available locally (and of a free one the wrapped key on disk; of a paid
+    one it stays in memory only). Returns the cache record."""
     entry = get(asset_id)
     paid = is_paid_tier(entry.get("tier"))
     if entry.get("access") != "granted":
@@ -936,8 +907,8 @@ def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None)
             _set_progress(asset_id, state="error", code=exc.code, detail=str(exc))
             raise
         _mark(True)
-        # Paid tier: NEVER write wrappedKey to index.json.
-        record = {"assetId": asset_id, "tier": grant.get("tier") or entry.get("tier"), "versionId": grant["versionId"],
+        # Paid: NEVER write wrappedKey to index.json.
+        record = {"assetId": asset_id, "tier": grant["tier"], "versionId": grant["versionId"],
                   "version": grant["version"], "blobSha256": grant["blobSha256"], "size": int(grant["size"]),
                   "plainSha256": grant["plainSha256"], "plainSize": int(grant["plainSize"]), "meta": grant.get("meta") or {},
                   "deviceId": grant.get("deviceId") or _device_id(), "fetchedAt": _now(), "lastUsed": _now()}
@@ -1045,7 +1016,7 @@ def start_download(asset_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
     """Client-side licence check as a first gate. Never grants what the cloud refuses.
-    For paid tiers, an expired local licence (e.g. planExpiresAt passed or just renewed) defers to the live cloud
+    For a paid asset, an expired local licence (e.g. planExpiresAt passed or just renewed) defers to the live cloud
     grant so the cloud decides whether the account is currently active or lapsed (NOT_ENTITLED)."""
     try:
         lic = licence()
@@ -1062,7 +1033,7 @@ def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
 
 
 def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - the store's verb
-    """The decrypted payload, in memory. Free tier works offline when cached and licensed; every paid tier requires
+    """The decrypted payload, in memory. A free one works offline when cached and licensed; a paid one requires
     a live (or unexpired short-lived in-memory) cloud grant and never reads a key from disk."""
     ours = _bundled_payload(asset_id)
     if ours is not None:
@@ -1139,18 +1110,14 @@ def require_live_grant(
 
 
 def is_paid_preset(asset_id: str) -> bool:
-    """True when `asset_id` is known (from catalogue or remembered cache) to be a non-free cloud preset."""
+    """True when `asset_id` is a paid cloud preset, as the last catalogue says or else the cloud."""
     if not asset_id or asset_id in bundled(family_of(asset_id)):
         return False
     tiers = _catalog_tiers()
     if asset_id in tiers:
         return is_paid_tier(tiers[asset_id])
-    for item in remembered(family_of(asset_id)):
-        if item.get("id") == asset_id:
-            return is_paid_tier(item.get("tier"))
     try:
-        entry = get(asset_id)
-        return is_paid_tier(entry.get("tier"))
+        return is_paid_tier(get(asset_id)["tier"])
     except Problem as exc:
         if exc.code == "PRESET_NOT_FOUND":
             return False
@@ -1332,7 +1299,7 @@ def thumbnail(asset_id: str) -> bytes | None:
 
 
 def unlock(asset_id: str, expected: int | None = None) -> dict[str, Any]:
-    """Spends credits on a credit-priced preset through the account service (POST /cloud/account/unlock, which also
+    """Spends credits on a paid preset through the account service (POST /cloud/account/unlock, which also
     returns the new licence), then refreshes the catalogue."""
     from .. import cloud_client
 

@@ -25,6 +25,7 @@ from vfx_designs import textured
 
 TOKEN = "local-token-0123456789abcdef0123"
 PAID, FREE, OWN = ("AS_PAID_WORKFLOW_MARKER_51D7", "AS_FREE_WORKFLOW_MARKER_9A22", "AS_OWN_WORKFLOW_MARKER_7C40")
+UNLOCKED = ("vfx.paid_dome", "model.paid_model_prop", "motion.paid_motion_combo")  # the last two: test_paid_origin_kept.py
 
 
 def marked(marker: str) -> dict:
@@ -40,7 +41,7 @@ def shop(tmp_path_factory):
     made = make_cloud(tmp_path_factory.mktemp("workflow_vfx_cloud"), patch)
     stop = _serve(made)
     made.offer_subscription()
-    seed_vfx_preset(made, "paid_dome", marked(PAID), tier="plan")
+    seed_vfx_preset(made, "paid_dome", marked(PAID), tier="paid", price=10)
     seed_vfx_preset(made, "free_dome", marked(FREE), tier="free")
     try:
         yield made
@@ -51,10 +52,10 @@ def shop(tmp_path_factory):
 
 @pytest.fixture
 def store(shop, tmp_path, monkeypatch):
-    """The data folder of a subscriber; `runtime` and `world` use it too."""
+    """The data folder of a subscriber who unlocked what these tests use; `runtime` and `world` use it too."""
     monkeypatch.setenv("ASSET_STUDIO_CLOUD_URL", shop.url)
     store = Store(tmp_path / "client")
-    store.account_id = preset_account(shop, store, plan="commercial", credits=100)
+    store.account_id = preset_account(shop, store, plan="commercial", unlocks=UNLOCKED)
     preset_store.configure(store=store, root=None, client=None, cache_limit=None, pinned=True)
     preset_store.invalidate_catalog()
     yield store

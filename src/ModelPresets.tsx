@@ -7,7 +7,6 @@ import {
   fetchPreset,
   openPlansDialog,
   presetBlockLabel,
-  presetDiscounted,
   presetErrorText,
   presetName,
   presetSecondaryCreditPrice,
@@ -118,7 +117,6 @@ export default function ModelPresets({
               const secondaryPrice = presetSecondaryCreditPrice(p);
               const loading = busy === p.id;
               const isCreditLocked = p.state === "locked" && p.access === "credits";
-              const discounted = isCreditLocked && presetDiscounted(p);
               const hint = presetStateHint(p);
               return (
                 <button
@@ -129,18 +127,16 @@ export default function ModelPresets({
                   title={
                     hint
                       ? hint
-                      : discounted
-                        ? t("商业授权折扣已生效")
-                        : p.state === "download"
-                          ? t("首次使用需要下载")
-                          : undefined
+                      : p.state === "download"
+                        ? t("首次使用需要下载")
+                        : undefined
                   }
                   onClick={() => void openPreset(p)}
                 >
                   {loading && <span className="spinner sm is-spinning" aria-hidden="true" />}
                   {presetName(p)}
                   {loading && fraction !== null && <span className="n">{formatPercent(Math.round(fraction * 100))}</span>}
-                  {!loading && isCreditLocked && <PresetPrice price={p.price} yourPrice={p.yourPrice} className="n" />}
+                  {!loading && isCreditLocked && <PresetPrice price={p.price} className="n" />}
                   {!loading && !isCreditLocked && blocked && (
                     <span className="n">
                       {blocked}

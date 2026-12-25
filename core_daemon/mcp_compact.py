@@ -1417,7 +1417,7 @@ def create_compact_mcp(
             recovery = {
                 "AUTH_REQUIRED": "Sign in to an AssetStudio account and retry.",
                 "ONLINE_REQUIRED": "Paid content requires an active internet connection; reconnect and retry.",
-                "NOT_ENTITLED": "Active Commercial subscription required (plus one-time credit unlock if priced); check Plans & Credits.",
+                "NOT_ENTITLED": "A paid item takes an active Commercial subscription and a one-time unlock with credits; check Plans & Credits.",
                 "OFFLINE_NOT_CACHED": "Connect to the internet to download this free preset.",
                 "LICENCE_EXPIRED": "Reconnect and sync the account licence in Settings.",
             }.get(exc.code or "", None if exc.code else "Verify asset IDs and required parameters.")
@@ -6078,11 +6078,12 @@ def create_compact_mcp(
             _confine_run_paths(store, p)
             wait_seconds = float(p.pop("waitSeconds", 8.0))
             if action == "list_presets":
-                # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, plan,
-                # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
+                # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, or what
+                # is missing: plan the subscription, credits the unlock, login), state (ready, download, locked, offline, or
+                # login when nobody is signed in) and price.
                 all_rows = await asyncio.to_thread(library.rows, "vfx")
-                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "yourPrice",
-                        "planFree", "access", "state")
+                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "access",
+                        "state")
                 rows = [{k: r[k] for k in keys} for r in all_rows]
                 if category:
                     rows = [r for r in rows if r["category"] == category]

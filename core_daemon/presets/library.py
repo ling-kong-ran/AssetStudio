@@ -16,13 +16,16 @@ class Family:
     """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the
     module that says whether the kind is offered. `cloud`: the cloud has assets of this kind too, else all of them ship
     with the app. `thumb`: every asset of this kind has a picture. `preview`: it can be tried in a viewport, and for that
-    the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away."""
+    the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away.
+    `per_use`: a paid one is charged for each time it is used, so it cannot be unlocked for good. Nothing charges for a use
+    yet, so until something does nobody has a paid one."""
 
     module: str
     switch: str | None = None
     cloud: bool = True
     thumb: bool = True
     preview: bool = False
+    per_use: bool = False
 
     def load(self) -> ModuleType:
         return importlib.import_module(self.module)
@@ -34,9 +37,15 @@ FAMILIES = {
     "vfx": Family("core_daemon.vfx_library", preview=True),
     "sfx": Family("core_daemon.sound_design.clips", cloud=False),
     "ui": Family("core_daemon.ui_vector", cloud=False),
-    "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
+    "workflow": Family("core_daemon.workflow.packs", switch="enabled", per_use=True),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }
+
+
+def charged_per_use(family: str, tier: str) -> bool:
+    """Of the kinds only the cloud keeps, none is."""
+    kind = FAMILIES.get(family)
+    return kind is not None and kind.per_use and store.is_paid_tier(tier)
 
 
 class Unreadable(Problem):
@@ -62,6 +71,8 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
     meta, texts = entry.get("meta"), entry.get("i18n")
     if not isinstance(meta, dict) or not isinstance(texts, dict):
         raise Unreadable(entry["id"], "meta", "i18n")
+    if entry.get("tier") not in store.TIERS:
+        raise Unreadable(entry["id"], f"tier ({', '.join(store.TIERS)})")
     zh, tags = texts.get("zh-CN") or {}, list(meta.get("tags") or [])
     family = store.family_of(entry["id"])
     return {
@@ -69,8 +80,8 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
         "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
         "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
         "delisted": bool(entry.get("delisted")),
-        **{key: entry.get(key) for key in ("tier", "price", "yourPrice", "planFree", "access", "state", "unlocked",
-                                       "subscriptionRequired", "subscriptionLapsed")},
+        **{key: entry.get(key) for key in ("tier", "price", "access", "state", "unlocked", "subscriptionRequired",
+                                       "subscriptionLapsed")},
         "progress": entry.get("progress"),
         **_family(family).load().own_fields(entry),
     }

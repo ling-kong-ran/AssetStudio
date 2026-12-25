@@ -28,7 +28,6 @@ import {
   presetTagLabels,
   presetSecondaryCreditPrice,
   presetStateHint,
-  presetYourPrice,
   unlockPreset,
 } from "./presets";
 import type {
@@ -144,7 +143,7 @@ export default function AssetLibrary({
   }, [presets, t]); // t changes with the interface language
   const isPaid = (asset: Asset) => {
     const p = byAsset.get(asset.id);
-    return !!p && (p.tier !== "free" || presetYourPrice(p) > 0);
+    return p?.tier === "paid";
   };
   const activeCategory = filters.find((item) => item.label === filter)?.category ?? null;
   const { tagCounts, availableTags } = useMemo(() => {
@@ -193,7 +192,7 @@ export default function AssetLibrary({
       expired: preset.state === "expired",
       onlineRequired: preset.state === "online_required",
       unlocked: premium && preset.state !== "locked" && preset.state !== "login" && preset.state !== "expired" && preset.state !== "online_required",
-      cost: presetYourPrice(preset),
+      cost: preset.price ?? 0,
       secondaryPrice: presetSecondaryCreditPrice(preset),
       blocked: presetBlockLabel(preset),
       hint: presetStateHint(preset),

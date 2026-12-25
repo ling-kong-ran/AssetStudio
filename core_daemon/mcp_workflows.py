@@ -139,7 +139,7 @@ def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]
     return out
 
 
-PAID_FIELDS = ("tier", "price", "yourPrice", "access", "state", "fits")
+PAID_FIELDS = ("tier", "price", "access", "state", "fits")
 
 
 def paid(*, refresh: bool = False) -> list[dict[str, Any]]:
@@ -157,7 +157,9 @@ def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[st
     if row["fits"] != "ok":
         gaps.append({"needs": "update", "detail": "This workflow needs a newer AssetStudio." if row["fits"] == "client_outdated"
                      else "This workflow has not been updated for this version of AssetStudio yet."})
-    if row["access"] != "granted" or row["state"] not in ("ready", "download", "downloading"):
+    if row["access"] == "per_use":
+        gaps.append({"needs": "access", "detail": "A paid workflow is charged for by use, and nothing can charge for a use yet."})
+    elif row["access"] != "granted" or row["state"] not in ("ready", "download", "downloading"):
         gaps.append({"needs": "access", "detail": f"This account cannot use the paid workflow now ({row['state']}); the person "
                                                   "signs in, unlocks or renews it in the app."})
     return {"id": row["id"], "name": row["name"], "summary": row["description"], "version": row["version"], "default": False,

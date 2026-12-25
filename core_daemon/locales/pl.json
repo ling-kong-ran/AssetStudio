@@ -841,7 +841,6 @@
   "响应不是有效的 JSON": "Odpowiedź nie jest prawidłowym formatem JSON.",
   "响应过大，已忽略": "Odpowiedź była za duża i została zignorowana.",
   "商业授权月度点数（第 {m}/{total} 月）": "Miesięczny przydział kredytów licencji komercyjnej (miesiąc {m}/{total})",
-  "商业授权订阅已到期，续费后即可恢复使用": "Twoja subskrypcja komercyjna wygasła; odnów ją, aby przywrócić dostęp",
   "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": "Twoja subskrypcja komercyjna wygasła; odnowienie przywróci dostęp bez ponownego wydawania kredytów",
   "四格复核": "Przegląd czterech widoków",
   "四视图": "Arkusz rzutów",
@@ -3459,5 +3458,7 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "„{name}” to płatny zasób lub powstał z takiego. Każdy krok procesu modelowania 3D zostawia na komputerze niezaszyfrowane pliki modelu, więc nie można zacząć od tego modelu. Wyeksportuj go bezpośrednio albo zmień jego parametry w Warsztacie modeli 3D.",
   "特效文件已损坏或被改动，无法打开": "Plik efektu jest uszkodzony lub został zmieniony i nie można go otworzyć",
   "特效的来源不能修改：{fields}": "Nie można zmienić pochodzenia efektu: {fields}",
-  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "Chmura nie zwróciła kodu konta potrzebnego do eksportu płatnych treści. Nic nie wyeksportowano. Spróbuj ponownie później"
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "Chmura nie zwróciła kodu konta potrzebnego do eksportu płatnych treści. Nic nie wyeksportowano. Spróbuj ponownie później",
+  "素材的档位 {tier} 不认识，可用 {names}": "Nieznana kategoria zasobu {tier}. Dostępne: {names}",
+  "这个素材按次收费，不能一次解锁后一直使用": "Ten zasób jest płatny za każde użycie, więc nie można go odblokować na stałe"
 }

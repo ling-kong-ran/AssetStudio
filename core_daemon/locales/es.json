@@ -815,7 +815,6 @@
   "响应不是有效的 JSON": "La respuesta no es un JSON válido.",
   "响应过大，已忽略": "La respuesta era demasiado grande y se ignoró.",
   "商业授权月度点数（第 {m}/{total} 月）": "Asignación mensual de créditos comerciales (mes {m}/{total})",
-  "商业授权订阅已到期，续费后即可恢复使用": "Tu suscripción Comercial ha vencido; renuévala para restaurar el acceso",
   "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": "Tu suscripción Comercial ha vencido; al renovar se restaura el acceso sin volver a pagar créditos",
   "四格复核": "Revisión de cuatro vistas",
   "四视图": "Hoja de vistas",
@@ -3385,5 +3384,7 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "«{name}» es un recurso de pago o se hizo a partir de uno. Cada paso del flujo de modelado 3D deja archivos de modelo sin cifrar en el equipo, así que no puede empezar con este modelo. Expórtalo directamente o ajusta sus parámetros en el Taller de Modelos 3D.",
   "特效文件已损坏或被改动，无法打开": "El archivo del efecto está dañado o se modificó y no se puede abrir",
   "特效的来源不能修改：{fields}": "No se puede cambiar de dónde procede un efecto: {fields}",
-  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "La nube no devolvió el código de cuenta que necesita una exportación de contenido de pago. No se exportó nada. Inténtalo de nuevo más tarde"
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "La nube no devolvió el código de cuenta que necesita una exportación de contenido de pago. No se exportó nada. Inténtalo de nuevo más tarde",
+  "素材的档位 {tier} 不认识，可用 {names}": "Categoría de recurso desconocida: {tier}. Disponibles: {names}",
+  "这个素材按次收费，不能一次解锁后一直使用": "Este recurso se cobra por uso, así que no se puede desbloquear de forma permanente"
 }

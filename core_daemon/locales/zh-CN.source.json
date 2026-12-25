@@ -7248,12 +7248,6 @@
       "core_daemon/sound_design/measure.py"
     ]
   },
-  "商业授权订阅已到期，续费后即可恢复使用": {
-    "text": "商业授权订阅已到期，续费后即可恢复使用",
-    "files": [
-      "core_daemon/presets/store.py"
-    ]
-  },
   "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": {
     "text": "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数",
     "files": [
@@ -15876,6 +15870,16 @@
       "core_daemon/presets/library.py"
     ]
   },
+  "素材的档位 {tier} 不认识，可用 {names}": {
+    "text": "素材的档位 {tier} 不认识，可用 {names}",
+    "params": [
+      "names",
+      "tier"
+    ],
+    "files": [
+      "core_daemon/presets/store.py"
+    ]
+  },
   "累计完成 {n} 次图像推理，生成进程用时约 {seconds} 秒，含加载模型和重试。": {
     "text": "累计完成 {n} 次图像推理，生成进程用时约 {seconds} 秒，含加载模型和重试。",
     "params": [
@@ -19241,6 +19245,12 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
+  "这个素材按次收费，不能一次解锁后一直使用": {
+    "text": "这个素材按次收费，不能一次解锁后一直使用",
+    "files": [
+      "core_daemon/presets/store.py"
+    ]
+  },
   "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次": {
     "text": "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次",
     "files": [
@@ -20153,12 +20163,6 @@
     "text": "需要内嵌二进制缓冲区的 GLB",
     "files": [
       "core_daemon/workflow/bend.py"
-    ]
-  },
-  "需要商业授权": {
-    "text": "需要商业授权",
-    "files": [
-      "core_daemon/presets/store.py"
     ]
   },
   "需要商业授权（订阅后需 {price} 点解锁）": {

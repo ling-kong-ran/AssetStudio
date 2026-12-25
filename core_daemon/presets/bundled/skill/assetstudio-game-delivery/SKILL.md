@@ -24,4 +24,4 @@ Publishing into a project, and replacing a version that is already there, is in 
 
 The checks read the files back. They do not show how an engine plays them: report an engine as tested only when it was run. When a delivery fails, pass on its reason and do not hand over an earlier file as if it were the new one.
 
-Exports may be used commercially on every plan. A file that holds content of a subscription records its end date.
+Exports may be used commercially on every plan, for good. A file with paid content also records the code of the account that exported it.

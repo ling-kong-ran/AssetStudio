@@ -67,7 +67,7 @@ def raw(doc: dict) -> bytes:
 
 
 def entry(doc: dict, ident: str = GLOW, **over) -> dict:
-    return {"id": ident, "slug": ident.split(".")[1], "tier": "plan", "price": 0, "access": "granted", "state": "ready",
+    return {"id": ident, "slug": ident.split(".")[1], "tier": "paid", "price": 30, "access": "granted", "state": "ready",
             "meta": {"domain": "demo", "starts": "prompt", "steps": doc["steps"], "stepsVersion": doc["stepsVersion"],
                      "version": doc["version"]},
             "i18n": {"zh-CN": {"name": "辉光", "description": "发光的东西"}, "en": {"name": "Glow", "description": "Glowing"}}, **over}

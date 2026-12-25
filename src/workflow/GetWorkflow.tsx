@@ -14,7 +14,7 @@ export default function GetWorkflow({ paid, hint }: { paid: PaidWorkflow; hint: 
     setError("");
     void work().catch((err) => setError(presetErrorText(err))).finally(() => setBusy(false));
   };
-  const act = paid.fits !== "ok" ? null
+  const act = paid.fits !== "ok" || paid.access === "per_use" ? null
     : paid.access === "login" ? <button type="button" className="btn btn-primary" onClick={() => openAccountDialog()}>{t("登录")}</button>
     : paid.state === "locked" && paid.access === "credits"
       ? <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(() => unlockPreset({ ...paid, access: "credits" }))}>{t("解锁")}</button>
@@ -26,7 +26,7 @@ export default function GetWorkflow({ paid, hint }: { paid: PaidWorkflow; hint: 
   return (
     <div className="wf-get">
       <p>{hint}</p>
-      {paid.access === "credits" && <PresetPrice price={paid.price} yourPrice={paid.yourPrice} />}
+      {paid.access === "credits" && <PresetPrice price={paid.price} />}
       {act}
       {error && <p className="wf-raw-msg" role="alert">{error}</p>}
     </div>

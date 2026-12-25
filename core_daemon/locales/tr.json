@@ -789,7 +789,6 @@
   "响应不是有效的 JSON": "Yanıt geçerli bir JSON değil.",
   "响应过大，已忽略": "Yanıt çok büyük olduğundan yoksayıldı.",
   "商业授权月度点数（第 {m}/{total} 月）": "Ticari lisans aylık kredi hakkı ({m}/{total}. ay)",
-  "商业授权订阅已到期，续费后即可恢复使用": "Ticari lisans aboneliğinizin süresi doldu; erişimi geri getirmek için yenileyin",
   "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": "Ticari lisans aboneliğinizin süresi doldu; yenilediğinizde tekrar kredi harcamadan erişim geri gelir",
   "四格复核": "Dörtlü görünüm incelemesi",
   "四视图": "Dörtlü görünüm",
@@ -3311,5 +3310,7 @@
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "“{name}” ücretli bir varlıktır veya ondan yapılmıştır. 3D modelleme iş akışının her adımı bilgisayarda şifrelenmemiş model dosyaları bırakır, bu yüzden bu modelle başlayamaz. Doğrudan dışa aktarın veya parametrelerini 3D Model Atölyesi'nde ayarlayın.",
   "特效文件已损坏或被改动，无法打开": "Efekt dosyası bozuk veya değiştirilmiş, açılamıyor",
   "特效的来源不能修改：{fields}": "Bir efektin kaynağı değiştirilemez: {fields}",
-  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "Bulut, ücretli içeriğin dışa aktarılması için gereken hesap kodunu döndürmedi. Hiçbir şey dışa aktarılmadı. Lütfen daha sonra tekrar deneyin"
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "Bulut, ücretli içeriğin dışa aktarılması için gereken hesap kodunu döndürmedi. Hiçbir şey dışa aktarılmadı. Lütfen daha sonra tekrar deneyin",
+  "素材的档位 {tier} 不认识，可用 {names}": "Bilinmeyen varlık katmanı {tier}. Kullanılabilir: {names}",
+  "这个素材按次收费，不能一次解锁后一直使用": "Bu varlık her kullanımda ücretlendirilir, bu yüzden bir kez açılıp sürekli kullanılamaz"
 }

@@ -214,7 +214,7 @@ export function useStudio(options?: UseStudioOptions) {
           anchor,
           vfx: graph,
           preset: presetFields(preset),
-          originPreset: previewOnly || (preset.tier && preset.tier !== "free") ? preset.assetId : undefined,
+          originPreset: previewOnly || preset.tier === "paid" ? preset.assetId : undefined,
           previewOnly: Boolean(previewOnly),
         });
         return result.ok &&

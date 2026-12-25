@@ -8338,13 +8338,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "商业授权折扣已生效": {
-    "text": "商业授权折扣已生效",
-    "files": [
-      "src/ModelPresets.tsx",
-      "src/presets.tsx"
-    ]
-  },
   "商业授权有效期内一次性解锁并使用，续费后自动恢复，无需重复扣点。": {
     "text": "商业授权有效期内一次性解锁并使用，续费后自动恢复，无需重复扣点。",
     "files": [

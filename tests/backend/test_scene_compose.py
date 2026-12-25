@@ -344,7 +344,7 @@ def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(
     assert (stopped.value.status, stopped.value.code) == (402, "NOT_ENTITLED") and "Rain" in str(stopped.value) and len(authorized) == asked
 
 
-@pytest.mark.parametrize("tier", ["free", "pro"])
+@pytest.mark.parametrize("tier", ["free", "paid"])
 @pytest.mark.parametrize("shown", ["shield", "lightning", None])
 def test_a_scene_is_composed_from_effects_that_were_placed_as_a_preview(opened, library, authorized, sealing, monkeypatch, tier, shown):
     """`shown`: the design of the preview in the row, changed or not; an agent is not shown it."""

@@ -17,7 +17,7 @@ test("未登录：说明要登录，缩略图和名称仍可见，点用时说�
     signedIn: false,
     presets: [
       { slug: "free_shield", name: "免费护盾", state: "login" },
-      { slug: "paid_shield", name: "点数护盾", state: "login", tier: "credits", price: 10 },
+      { slug: "paid_shield", name: "点数护盾", state: "login", tier: "paid", price: 10 },
     ],
   });
   await openWorkshop(page);
@@ -55,8 +55,8 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
     presets: [
       { slug: "free_shield", name: "免费护盾", state: "download" },
       { slug: "have_shield", name: "已下载护盾", state: "ready" },
-      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 },
-      { slug: "plan_shield", name: "商业护盾", state: "locked", tier: "plan" },
+      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "paid", price: 10 },
+      { slug: "plan_shield", name: "商业护盾", state: "locked", tier: "paid", access: "plan", price: 12 },
       { slug: "far_shield", name: "离线护盾", state: "offline" },
     ],
   });
@@ -106,10 +106,10 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
   expect(errors).toEqual([]);
 });
 
-test("点数预设：先确认价格，取消不扣点；确认后按云端价格解锁，列表刷新后可放进场景", async ({ page }) => {
+test("付费预设：先确认价格，取消不扣点；确认后按云端价格解锁，列表刷新后可放进场景", async ({ page }) => {
   const catalogue = await serveCatalogue(page, {
     signedIn: true,
-    presets: [{ slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 }],
+    presets: [{ slug: "paid_shield", name: "点数护盾", state: "locked", tier: "paid", price: 10 }],
   });
   await openWorkshop(page);
   const unlock = page.getByRole("button", { name: "解锁 · 10 点" });
@@ -165,7 +165,7 @@ test("付费预设按引用到达应用：设计由应用用自己的会话取�
     signedIn: true,
     presets: [
       { slug: "free_shield", name: "免费护盾", state: "download" },
-      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 },
+      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "paid", price: 10 },
     ],
   });
   await page.route("**/preset-test", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><html></html>" }));

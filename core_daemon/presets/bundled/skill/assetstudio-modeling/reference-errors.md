@@ -17,7 +17,7 @@ This decision belongs to the user, who makes it in the desktop app. For a concep
 This cloud preset or feature requires a signed-in AssetStudio account. Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
 
 ## NOT_ENTITLED
-The current account does not have access to this paid cloud preset or paid VFX drop. Every paid tier (`plan`, `planFree`, and `credits`) requires an active Commercial subscription online; `credits` assets without `planFree` also require a credit unlock (while subscribed). Unlocks are remembered across renewal. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
+The current account does not have access to this paid cloud preset or paid VFX drop. A paid item takes an active Commercial subscription, a connection, and a one-time unlock with credits, which is possible only while subscribed. An unlock stays on the account: after a lapse it works again with the next subscription, without paying again. Do not retry the same request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
 
 ## ONLINE_REQUIRED
 Paid cloud presets and assets derived from them require an active online connection to verify entitlement and obtain a short-lived in-memory grant. They never work offline, even if encrypted cache exists locally. Do not retry in a loop. Tell the user paid content requires network access and continue once the connection is back.
@@ -55,7 +55,7 @@ The reviewer named in `params.critic_provider` gave no score. `error.details.pro
 The active MCP session is restricted to a workshop scope (`X-AssetStudio-Scope`). Only call tools allowed in the current scope, or inform the user that the task requires a tool outside this workshop's scope.
 
 ## HTTP_402
-Payment, credit balance, or Commercial plan access is required for this paid content (e.g., paid VFX drop, locked volume, or plan-tier cloud preset). Local features, engine exports, and engine publish do not require payment. Do not retry. Report the exact entitlement message to the user and continue once it is settled.
+This paid content has to be unlocked first, or the credit balance is too low to unlock it. Local features, engine exports, and engine publish do not require payment. Do not retry. Report the exact entitlement message to the user and continue once it is settled.
 
 ## HTTP_404
 The id, the name or the file does not exist.

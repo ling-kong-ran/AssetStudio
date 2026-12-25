@@ -47,7 +47,7 @@ def test_native_api_packs_a_placed_design(tmp_path, served_cloud):  # noqa: F811
     member export and nothing else gates the design."""
     store = Store(tmp_path / "client")
     own = synthetic("shield")
-    seed_vfx_preset(served_cloud, "synthetic", own["graph"], tier="plan")
+    seed_vfx_preset(served_cloud, "synthetic", own["graph"], tier="paid", price=10)
     preset = {**own, "originPreset": "vfx.synthetic"}
     native = "/production/vfx/native/godot"
     with TestClient(create_app(store, "test"), headers={"Authorization": "Bearer test"}) as client:
@@ -56,7 +56,7 @@ def test_native_api_packs_a_placed_design(tmp_path, served_cloud):  # noqa: F811
         # A cloud preset reference cannot be priced signed out, so it is not treated as free: sign in first.
         signed_out = client.post(native, json={"item": preset})
         assert signed_out.status_code == 401 and signed_out.json()["code"] == "AUTH_REQUIRED"
-        sign_in(served_cloud, store, plan="commercial", credits=500)
+        sign_in(served_cloud, store, plan="commercial", unlocks=("vfx.synthetic",))
         result = client.post(native, json={"item": preset})
         assert result.status_code == 200, result.text
         with zipfile.ZipFile(io.BytesIO(result.content)) as z:

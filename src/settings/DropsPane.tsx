@@ -8,7 +8,6 @@ import {
   presetErrorText,
   presetName,
   presetStateHint,
-  presetYourPrice,
   promptAccountLogin,
   type PresetEntry,
 } from "../presets";
@@ -27,15 +26,14 @@ interface DropRow {
   kind: DropKind;
   name: string;
   price: number;
-  yourPrice: number;
   owned: boolean;
   thumbUrl?: string;
   presetId?: string;
   preset?: PresetEntry;
 }
 
-/** An official drop: a preset with a `drop` block in its meta, sold for credits. */
-const isPaidDrop = (p: PresetEntry) => Boolean(p.drop) && p.tier === "credits" && (p.price ?? 0) > 0;
+/** An official drop: a paid preset with a `drop` block in its meta. */
+const isPaidDrop = (p: PresetEntry) => Boolean(p.drop) && p.tier === "paid";
 
 function DropThumb({ kind, src }: { kind: DropKind; src?: string }) {
   const [failed, setFailed] = useState(false);
@@ -115,7 +113,7 @@ export default function DropsPane({
       if (!row.preset?.assetId) return;
       await apiJson(
         "/production/presets/" + encodeURIComponent(row.preset.assetId) + "/unlock",
-        post({ expectedCredits: row.yourPrice }),
+        post({ expectedCredits: row.price }),
       );
       window.dispatchEvent(new CustomEvent("studio-presets-changed"));
       setConfirmKey(null);
@@ -133,7 +131,6 @@ export default function DropsPane({
     kind,
     name: presetName(p),
     price: p.price ?? 0,
-    yourPrice: presetYourPrice(p),
     owned: p.access === "granted",
     thumbUrl: p.thumb && p.assetId ? `/__studio/api/production/presets/${encodeURIComponent(p.assetId)}/thumbnail` : undefined,
     presetId: p.id,
@@ -204,7 +201,7 @@ export default function DropsPane({
                       <span className="sw-list-trail">
                         {!signedIn || row.preset?.state === "login" ? (
                           <>
-                            <PresetPrice price={row.price} yourPrice={row.yourPrice} />
+                            <PresetPrice price={row.price} />
                             <button
                               type="button"
                               className="btn btn-quiet"
@@ -244,14 +241,14 @@ export default function DropsPane({
                         ) : row.preset?.state === "locked" && row.preset.access === "plan" ? (
                           <>
                             <span className="tag" title={presetStateHint(row.preset)}>{t("需要商业授权")}</span>
-                            <PresetPrice price={row.price} yourPrice={row.yourPrice} className="preset-price-secondary" />
+                            <PresetPrice price={row.price} className="preset-price-secondary" />
                             <button type="button" className="btn btn-quiet" onClick={() => openPlansDialog()}>
                               {t("商业授权")}
                             </button>
                           </>
                         ) : confirming ? (
                           <InlineConfirm
-                            message={t("消耗 {price} 点解锁", { price: row.yourPrice })}
+                            message={t("消耗 {price} 点解锁", { price: row.price })}
                             confirmLabel={t("确认")}
                             danger={false}
                             busy={busy}
@@ -260,7 +257,7 @@ export default function DropsPane({
                           />
                         ) : (
                           <>
-                            <PresetPrice price={row.price} yourPrice={row.yourPrice} />
+                            <PresetPrice price={row.price} />
                             <button
                               type="button"
                               className="btn btn-quiet"

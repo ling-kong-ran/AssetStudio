@@ -355,7 +355,7 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
         # What is offered: not what only this account still has because it was taken off sale.
         motion_presets, model_presets, vfx_rows = ([row for row in library.rows(family) if not row["delisted"]]
                                                    for family in ("motion", "model", "vfx"))
-        catalogue_vfx = len(vfx_rows), sum(1 for r in vfx_rows if r["tier"] != "free")
+        catalogue_vfx = len(vfx_rows), sum(1 for r in vfx_rows if r["tier"] == "paid")
     # Counts of the catalogue (cloud presets, drops included), overridable by the operator.
     base_vfx_free = catalogue_vfx[0] - catalogue_vfx[1]
     base_vfx_premium = catalogue_vfx[1]

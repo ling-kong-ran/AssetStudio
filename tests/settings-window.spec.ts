@@ -243,7 +243,7 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
   await expect(ahDialog.locator('[data-turn-id="turn_bbbb2222"]')).toBeVisible();
 });
 
-test("登录后设备列表立即可见，官方上新按模型/动作/特效分组并显示会员折后价", async ({ page }) => {
+test("登录后设备列表立即可见，官方上新按模型/动作/特效分组并显示价格", async ({ page }) => {
   let signedIn = false, unlocked = false;
   let unlockBody: Record<string, unknown> | null = null;
   await serveAccount(page, () => account(signedIn, !signedIn ? 0 : unlocked ? 88 : 100));
@@ -258,31 +258,31 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   });
   // An official drop is a cloud preset with a `drop` block, in each of the three families.
   const drop = { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" };
-  // What an account with the commercial plan sees of a preset sold for credits; signed out, everything asks to log in.
-  const sold = (price: number, member: number) => ({ tier: "credits", price, yourPrice: signedIn ? member : price });
+  // Everybody sees the same price; signed out, everything asks to log in.
+  const sold = (price: number) => ({ tier: "paid", price });
   const locked = () => (signedIn ? "locked" : "login");
   const boss = () => presetRow("motion", "drop-motion-boss", "巨剑劈斩", signedIn && unlocked ? "download" : locked(), {
-    ...sold(15, 12), drop, duration: 1.5, motionCategory: null, unlocked,
+    ...sold(15), drop, duration: 1.5, motionCategory: null, unlocked,
   });
   await servePresets(page, () => ({
     signedIn,
     rows: {
-      model: [presetRow("model", "drop-model-oak", "橡木桶", locked(), { ...sold(10, 8), drop })],
+      model: [presetRow("model", "drop-model-oak", "橡木桶", locked(), { ...sold(10), drop })],
       motion: [
         boss(),
-        presetRow("motion", "drop-motion-evade", "战术翻滚", signedIn ? "download" : "login", { ...sold(10, 0), planFree: true, duration: 1.1, motionCategory: null }),
+        presetRow("motion", "drop-motion-evade", "战术翻滚", signedIn ? "download" : "login", { ...sold(10), unlocked: signedIn, duration: 1.1, motionCategory: null }),
       ],
       vfx: [
         presetRow("vfx", "free_flame", "免费特效", "download", { drop }),
-        presetRow("vfx", "meteor", "陨灭阵", locked(), { ...sold(15, 12), drop }),
-        presetRow("vfx", "plain_paid", "不是上新的付费特效", locked(), sold(10, 8)),
+        presetRow("vfx", "meteor", "陨灭阵", locked(), { ...sold(15), drop }),
+        presetRow("vfx", "plain_paid", "不是上新的付费特效", locked(), sold(10)),
       ],
     },
   }));
   await page.route(`${PRODUCTION}/presets/motion.drop-motion-boss/unlock`, (r) => {
     unlockBody = r.request().postDataJSON();
     unlocked = true;
-    return r.fulfill({ json: { ok: true, cost: 12, credits: 88, preset: boss() } });
+    return r.fulfill({ json: { ok: true, cost: 15, credits: 85, preset: boss() } });
   });
 
   await page.goto("/");
@@ -304,23 +304,21 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   await expect(page.locator(".sw-devices")).toContainText("workstation-1");
   await expect(page.locator(".sw-devices")).toContainText("本机");
 
-  // Drops pane: models, motions, effects in order; discounted price + base strikethrough + tooltip.
+  // Drops pane: models, motions, effects in order, each with its price.
   await openPane(page, "drops");
   await expect(page.locator(".sw-sec .sw-sec-title")).toHaveText(["模型", "动作", "特效"]);
   // Only paid presets with a drop block are listed: the free effect and the paid effect without one are not.
   await expect(page.locator('[data-drop-group="vfx"] .sw-drop-row')).toHaveCount(1);
   await expect(page.locator('[data-drop-group="vfx"] .sw-drop-row')).toContainText("陨灭阵");
   const motionRow = page.locator(".sw-drop-row", { hasText: "巨剑劈斩" });
-  await expect(motionRow).toContainText("12 点");
-  await expect(motionRow.locator(".preset-price-base")).toHaveText("15");
-  await expect(motionRow.locator(".preset-price")).toHaveAttribute("title", "商业授权折扣已生效");
+  await expect(motionRow.locator(".preset-price")).toHaveText("15 点");
 
-  // Unlock uses in-row confirmation (never window.confirm) and posts discounted expectedCredits.
+  // Unlock uses in-row confirmation (never window.confirm) and posts the price the person saw.
   await motionRow.getByRole("button", { name: "解锁" }).click();
-  await expect(motionRow.locator(".sw-confirm")).toContainText("12");
+  await expect(motionRow.locator(".sw-confirm")).toContainText("15");
   await motionRow.getByRole("button", { name: "确认" }).click();
   await expect(motionRow).toContainText("已解锁");
-  expect(unlockBody).toEqual({ expectedCredits: 12 });
+  expect(unlockBody).toEqual({ expectedCredits: 15 });
 
   // "Open in workshop" closes the settings window and shows this motion in the motion workshop's library.
   await motionRow.getByRole("button", { name: "在工坊中打开" }).click();
