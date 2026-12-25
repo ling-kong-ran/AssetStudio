@@ -10,11 +10,12 @@ from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
 from ai_stand_ins import in_place_of_the_network
 from core_daemon import ai, concept_guide, input_checks, model_critic, scene_director
-from core_daemon.ai import channels, net
+from core_daemon.ai import agent, channels, net
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from dialogue_channel import answers
+from other_programs import installed
 
 KEY = "sk-secret-0123456789"
 REFUSED = json.dumps({"error": {"message": f"this model does not support image input (key {KEY})"}})
@@ -80,6 +81,17 @@ def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, tmp
     assert review["available"] is False and "does not support image input" in review["reason"]
     found, vision = concept_guide._vision_check(store, Image.new("RGB", (64, 64), "white"))
     assert found == [] and vision["reason"] == "request_failed" and "does not support image input" in vision["error"]
+
+
+def test_a_concept_is_looked_at_by_a_channel_and_never_by_a_program(provider, monkeypatch, tmp_path):
+    """A program would take a session of its own for every picture; without a channel the check says that nobody has looked."""
+    store = Store(tmp_path / "library")
+    installed(monkeypatch, "claude")
+    monkeypatch.setattr(agent, "run_session", lambda *_, **__: pytest.fail("a program was started"))
+    assert ai.who(ai.Outside(store)).reviews.kind == "program"
+    assert concept_guide._vision_check(store, Image.new("RGB", (64, 64), "white")) == ([], {"used": False, "model": None, "reason": "no_vision_model"})
+    provider(400, REFUSED)
+    assert concept_guide._vision_check(set_up(store), Image.new("RGB", (64, 64), "white"))[1]["model"] == "talker"
 
 
 def test_an_edit_of_a_scene_nobody_can_read_is_an_error_of_the_edit(provider, tmp_path):

@@ -55,7 +55,7 @@ def _tool_names(client, url: str) -> list[str]:
 def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
     app = create_app(store, "tok")
-    app_url = programs.resolve_mcp_connection(store, 4178, scope="vfx")[0].replace("http://127.0.0.1:4178", "")
+    app_url = programs.resolve_mcp_connection(store, scope="vfx")[0].replace("http://127.0.0.1:4178", "")
     with TestClient(app, base_url="http://127.0.0.1:4178") as client:
         assert _tool_names(client, "/mcp") == ["workflow"]
         # Claiming to be an app run, scoped or not, without the key changes nothing.

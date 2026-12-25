@@ -319,17 +319,6 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
     return _McpStreamableASGI()
 
 
-def _tidy_agent_scratch(store: Store) -> None:
-    """Startup housekeeping for agent working directories; a failure here must never stop the app."""
-    try:
-        from . import agent_cli, agent_files
-
-        agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders() | live_turns.work_folders())
-        agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
-    except Exception:
-        pass
-
-
 def create_app(
     store: Store,
     token: str,
@@ -380,19 +369,16 @@ def create_app(
                 from .workflow import api as workflow_api
                 await asyncio.to_thread(website_task.withdraw_leftovers, store)
                 await asyncio.to_thread(workflow_api.start, store)
-                from .ai.flow import config as flow_config
-                await asyncio.to_thread(flow_config.resume_login, store)
-                # Agent working directories moved from the system temp directory into the data directory.
-                asyncio.get_running_loop().run_in_executor(None, _tidy_agent_scratch, store)
+                from . import ai
+                await asyncio.to_thread(ai.resume, store)
+                asyncio.get_running_loop().run_in_executor(None, ai.tidy, store)
             try:
                 yield
             finally:
                 if not cloud_mode:
                     from .workflow import api as workflow_api
-                    from .ai import close as close_ai
-                    from .ai.flow import config as flow_config
-                    flow_config.close(store)
-                    await asyncio.to_thread(close_ai, store)
+                    from . import ai
+                    await asyncio.to_thread(ai.close, store)
                     await asyncio.to_thread(workflow_api.stop, store)
                 if remote_mcp is not None:
                     await remote_mcp.stop()
@@ -463,8 +449,8 @@ def create_app(
     from .storage import router as storage_router
     app.include_router(storage_router, dependencies=auth)
     if not cloud_mode:
-        from .ai.flow.config import router_for as media_settings
-        app.include_router(media_settings(store), dependencies=auth)
+        from .ai.api import create_router as ai_settings
+        app.include_router(ai_settings(store), dependencies=auth)
 
     @app.exception_handler(Problem)
     async def handle_problem(request: Request, exc: Problem):

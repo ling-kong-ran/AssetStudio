@@ -132,7 +132,7 @@ def outside(store, ready, place, tmp_path):
     return {
         "a session in a workshop": lambda i: engines.workshop_session(store, f"session {i}", cli="claude", folder=tmp_path / f"work-{i}", turn=turn(store)),
         "the assistant with a program": lambda i: engines.assistant_session(store, f"talk {i}", cli="codex", talk=f"talk-{i}"),
-        "a question to a program": lambda i: engines.program_question(store, f"question {i}", cli="antigravity", model="gemini-4-neon-low"),
+        "a question to a program": lambda i: engines.program_question(store, f"question {i}", cli="antigravity"),
         "a question to the channel": lambda i: engines.question(store, f"question {i}"),
         "the assistant with the channel": lambda i: engines.conversation(store, f"talk {i}"),
         "a picture": lambda i: engines.picture(store, f"picture {i}"),

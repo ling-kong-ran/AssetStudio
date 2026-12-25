@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, agent_model_jobs, component_contracts
+from core_daemon import agent_model_jobs, component_contracts
+from core_daemon.ai import programs
 from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.store import Store
@@ -41,7 +42,7 @@ def test_parallel_settings_roundtrip(tmp_path: Path) -> None:
         assert saved.status_code == 200 and current(saved.json()) == "auto"
         capabilities = client.get("/production/agent-model/capabilities", headers=headers)
         assert capabilities.status_code == 200 and current(capabilities.json()) == "auto"
-    agent_cli.save_cli_settings(store, component_parallel_mode="off")
+    programs.save_cli_settings(store, component_parallel_mode="off")
     assert current(programs.get_cli_settings(store)) == "off"
 
 
@@ -94,7 +95,7 @@ def test_launch_hands_over_to_parallel_runs_only_when_decided(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str
 ) -> None:
     store = Store(tmp_path / "data")
-    agent_cli.save_cli_settings(store, component_parallel_mode=setting)
+    programs.save_cli_settings(store, component_parallel_mode=setting)
     installed(monkeypatch, "claude")
     job_id = agent_model_jobs.task_start(
         store,

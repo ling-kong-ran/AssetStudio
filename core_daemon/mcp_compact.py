@@ -1802,8 +1802,8 @@ def create_compact_mcp(
                 return _ok("studio_info", action, {"providers": provider_login.overview(store)},
                            next_hint="loggedIn null means not known yet. You cannot generate there: the person starts that in the 3D workshop.")
             if action == "ai_providers":
-                from .ai import channels
-                return _ok("studio_info", action, channels.list_ai_providers(store))
+                from . import ai
+                return _ok("studio_info", action, ai.list_channels(store))
             if action == "set_view":
                 cmd: dict[str, Any] = {"type": "workspace.view"}
                 if tab is not None:

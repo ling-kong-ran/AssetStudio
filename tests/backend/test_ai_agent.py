@@ -10,7 +10,7 @@ import pytest
 import ai_engines as engines
 from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, programs  # noqa: F401
-from core_daemon import agent_cli, ai, live_turns, studio_agent
+from core_daemon import ai, live_turns, studio_agent
 from core_daemon.ai import agent, net
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.ai.reading import Unusable
@@ -295,12 +295,11 @@ def test_the_limit_is_the_one_in_the_settings_unless_the_caller_has_one(store, r
     given = []
     run = agent.run_program.run
     monkeypatch.setattr(agent.run_program, "run", lambda *a, **options: given.append(options["timeout"]) or run(*a, **options))
-    monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda **_: True)
     for minutes in (25, 2):
         with changed(tmp_path, wait__agent=minutes):
             work(store)
             work(store, minutes=3)
-            studio_agent.run_studio_agent(store, message="Make a bell.", mcp_port=4178)
+            studio_agent.run_studio_agent(store, message="Make a bell.")
     assert given == [1500, 180, 1500, 120, 180, 120]
 
 

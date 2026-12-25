@@ -234,7 +234,7 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(store: Store):
         assert post("/mcp", "initialize", Origin="https://evil.example.com").status_code == 403
 
         # An agent the app started has the workshops' own tools.
-        app_url = programs.resolve_mcp_connection(store, 4178, scope="all")[0].replace("http://127.0.0.1:4178", "")
+        app_url = programs.resolve_mcp_connection(store, scope="all")[0].replace("http://127.0.0.1:4178", "")
         session, instructions = connect(app_url)
         assert "10 tools" in instructions
         assert sorted(t["name"] for t in result(post(app_url, "tools/list", session=session))["tools"]) == TOOLS

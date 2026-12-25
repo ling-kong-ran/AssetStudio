@@ -48,20 +48,9 @@ STAYS = {
     ("skill_store", "httpx"): "downloads skills",
     ("workflow/channels/webhook", "httpx"): "tells the person's own server about a run",
 }
-# These use what core_daemon.ai exports, or go. The list only gets shorter.
-REACH_INSIDE = {  # (module, the file of the package it uses)
-    ("api", "flow"),
-    ("mcp_compact", "channels"),
-    ("production", "channels"),
-    ("studio_agent", "channels"),
-    # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
-    *((module, file) for file, modules_ in {
-        "answer": ("agent_cli",),
-        "work": ("agent_cli",),
-        "agent": ("agent_cli", "api", "production"),
-        "commands": ("agent_cli",),
-        "programs": ("agent_cli", "mcp_workflows", "production", "studio_agent"),
-    }.items() for module in modules_),
+# (module, the file of the package it uses) -> why the names the package exports do not do
+REACH_INSIDE = {
+    ("api", "api"): "gives the settings pages their routes",
 }
 
 
@@ -170,8 +159,8 @@ def modules():
 
 def test_only_what_the_package_exports_is_used():
     found = {(name, used) for name, text, package in modules() for used in reached(text, package)}
-    assert found - REACH_INSIDE == set(), "use a name that core_daemon.ai exports"
-    assert REACH_INSIDE - found == set(), "no longer used: take them off the list"
+    assert found - set(REACH_INSIDE) == set(), "use a name that core_daemon.ai exports"
+    assert set(REACH_INSIDE) - found == set(), "no longer used: take them off the list"
 
 
 def test_every_way_out_of_the_daemon_is_known():

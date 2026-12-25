@@ -65,7 +65,7 @@
   color: var(--ink-muted, var(--text-2));
 }
 
-.as-byok-banner {
+.as-keys-banner {
   display: flex;
   align-items: center;
   gap: 10px;

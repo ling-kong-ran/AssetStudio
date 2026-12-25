@@ -190,9 +190,9 @@ def test_a_plain_question(store, here, place, cli):
 
 @needs_programs
 @every
-def test_a_plain_question_with_a_picture_a_form_and_a_model(store, here, place, cli):
+def test_a_plain_question_with_a_picture_and_a_form(store, here, place, cli):
     place.text = '{"parts": []}'
-    engines.program_question(store, BRIEF, cli=cli, model="gemini-4-neon-low", picture=PICTURE, schema=SCHEMA)
+    engines.program_question(store, BRIEF, cli=cli, picture=PICTURE, schema=SCHEMA)
     here(f"plain question with a picture/{cli}")
 
 

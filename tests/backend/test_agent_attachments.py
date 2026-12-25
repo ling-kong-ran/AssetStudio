@@ -12,8 +12,10 @@ from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
 from limits_fixture import changed
-from core_daemon import agent_cli, agent_files, live_turns, studio_agent
+from other_programs import installed
+from core_daemon import agent_files, ai, live_turns, studio_agent
 from core_daemon.ai import channels
+from core_daemon.ai.agent import Reply
 from core_daemon.api import create_app
 from core_daemon.const import const
 from core_daemon.store import Problem, Store
@@ -260,14 +262,13 @@ def test_a_model_that_refuses_an_earlier_picture_leaves_a_way_on(store, model, s
 
 def test_a_local_agent_is_given_the_files_of_earlier_messages_and_the_lost_ones_are_named(store, monkeypatch):
     asked = []
-    monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *_, **__: {"available": True, "activeCli": "codex"})
-    monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda **_: True)
-    monkeypatch.setattr(agent_cli, "run_mcp_turn", lambda store, instruction, **_: (
-        asked.append(instruction), {"cli": "codex", "label": "Codex", "reply": "ok", "toolLogs": [{"tool": "x", "ok": True, "summary": ""}]})[1])
+    installed(monkeypatch, "codex")
+    monkeypatch.setattr(ai, "run_agent", lambda _ctx, instruction, **_: asked.append(instruction) or Reply(
+        "ok", ai.Helper("program", "codex", "Codex"), [{"tool": "x", "ok": True, "summary": ""}]))
     stopped = before(store, "hull.glb", "lost.png", content="import these", shown=None)
     (store.exports / "agent_attachments" / "lost.png").unlink()
     new = staged(store, "new.png")
-    answer = studio_agent.run_studio_agent(store, message="try again", history=stopped, context={"attachments": [new]}, mcp_port=1)
+    answer = studio_agent.run_studio_agent(store, message="try again", history=stopped, context={"attachments": [new]})
     hull = stopped[0]["attachments"][0]["path"]
     assert asked[0].count(hull) == 1 and asked[0].count(new["path"]) == 1 and "import these" in asked[0]
     assert "not shown now: lost.png" in asked[0]

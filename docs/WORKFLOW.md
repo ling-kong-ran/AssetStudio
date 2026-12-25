@@ -13,7 +13,7 @@
 | `records.py`、`checkpointer.py` | 运行记录与 LangGraph 检查点，都在 `workflows.db` |
 | `procs.py` | 让节点调用到的代码知道自己属于哪个运行：运行停了没有、运行日志、记录启动的子进程，取消或重启时结束它们 |
 | `channels/` | 应用内、桌面通知和 Webhook |
-| `workshop_steps.py` | 各工坊共用的「Agent 制作」和「检查」节点，以及每个工坊自己的技能、检查项和输入 |
+| `workshop_steps.py`、`workshop_instructions.py` | 各工坊共用的「Agent 制作」和「检查」节点，以及每个工坊自己的技能、检查项和输入；后一个是交给 Agent 的说明 |
 | `package/`、`kinds/`、`operations/` | 工作流包：把整个工作流写成数据的格式，见下面「工作流包」；付费工作流就是签过名的工作流包 |
 | `edits.py`、`shape.py`、`bend.py` | 手工微调 |
 

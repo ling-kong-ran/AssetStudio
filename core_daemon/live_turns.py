@@ -143,7 +143,7 @@ def _sync_locked(store: Store) -> list[dict[str, Any]]:
 
 # The kinds of `retrySpec` that can go on, and from which outcomes: the general assistant's turns, and those of a
 # workflow step (its run is continued, so there is nothing to repeat once the step is done).
-RETRYABLE = {"global_assistant": ("completed", "failed", "cancelled"), "workflow": ("failed", "cancelled")}
+RETRYABLE = {"assistant": ("completed", "failed", "cancelled"), "workflow": ("failed", "cancelled")}
 
 
 def create(

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from links import link_folder
-from core_daemon import agent_cli, agent_files, live_turns
+from core_daemon import agent_files, live_turns
 from core_daemon.ai import agent
 from core_daemon.store import Store
 
@@ -45,7 +45,7 @@ def test_sessions_and_assistant_directories_are_created_in_the_data_directory(st
     assert agent_files.make_scratch_dir(store, "assetstudio_assistant_").parent == store.root / "agent_scratch"
     assert not list(fake_tmp.iterdir())  # nothing in the system temp directory
     assert (store.root / "agent_scratch").resolve() in agent_files.work_roots(store)
-    assert agent_cli.reset_session("s1") and not work.exists()
+    assert agent.reset_session("s1") and not work.exists()
 
 
 def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_tmp: Path) -> None:
@@ -107,7 +107,7 @@ def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store
         (folder / "turn.json").write_text(json.dumps(record), encoding="utf-8")
     _name_in_catalogue(store, catalogued)
 
-    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent.session_folders())
     assert report["removed"] == [unreferenced.name] and not unreferenced.exists()
     moved = {entry.split(" -> ")[0]: entry for entry in report["moved"]}
     assert set(moved) == {named.name, logged.name, catalogued.name}
@@ -116,7 +116,7 @@ def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store
         target = store.root / "agent_scratch" / f"legacy_{folder.name}"
         assert (target / "model.py").read_text(encoding="utf-8") == "print(1)" and not folder.exists()
     # The startup sweep does not touch what was moved.
-    assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 0 and target.exists()
+    assert agent_files.sweep_stale_scratch_dirs(store, agent.session_folders()) == 0 and target.exists()
 
 
 def test_a_record_that_cannot_be_read_counts_as_pointing_at_the_directory(store: Store, fake_tmp: Path, monkeypatch) -> None:
@@ -132,7 +132,7 @@ def test_a_record_that_cannot_be_read_counts_as_pointing_at_the_directory(store:
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", read)
-    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent.session_folders())
     assert report["removed"] == [] and len(report["moved"]) == 1 and not folder.exists()
 
 
@@ -144,9 +144,9 @@ def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path, monkeypa
     fresh.mkdir()
     for index, work in enumerate((in_temp, in_store)):
         monkeypatch.setitem(agent._SESSIONS, f"live-{index}", {"cli": "claude", "workDir": str(work), "resumeId": None})
-    report = agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders())
+    report = agent_files.cleanup_legacy_temp_dirs(store, agent.session_folders())
     assert len(report["kept"]) == 1 and report["removed"] == [] and in_temp.exists()
-    assert agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders()) == 1
+    assert agent_files.sweep_stale_scratch_dirs(store, agent.session_folders()) == 1
     assert not dead.exists() and fresh.exists() and in_store.exists()
 
 

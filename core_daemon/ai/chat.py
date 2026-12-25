@@ -309,14 +309,13 @@ def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[Fi
     return net.patiently(ctx, channel["name"], seconds, ask)
 
 
-def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence[Tool], *, channel: Mapping[str, Any] | None = None) -> Reply:
-    """A conversation with the dialogue channel in which the model calls our functions. For the assistant.
+def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence[Tool]) -> Reply:
+    """A conversation with the dialogue channel the person chose, in which the model calls our functions. For the assistant.
 
     The last of the `messages` is the one to answer; its pictures and those of `Message`s before it that still matter belong into it.
-    `channel`: who is asked, by a caller that has already looked; otherwise the dialogue channel the person chose.
     A call that cannot be handed to a function is told to `ctx.tool`; what a function did, its `run` knows itself.
     """
-    channel = channel or channels.get_active_llm_config(ctx.store)
+    channel = channels.get_active_llm_config(ctx.store)
     if channel is None:
         raise Problem(503, tr("还没有设置对话渠道，请在「AI 渠道」里添加"), code="CHANNEL_UNUSABLE")
     protocol = _protocol(channel, system, tools, room=TURN_ROOM)

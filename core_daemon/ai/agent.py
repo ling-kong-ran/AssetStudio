@@ -3,6 +3,7 @@ calls to have something done."""
 from __future__ import annotations
 
 import json
+import logging
 import math
 import shutil
 import threading
@@ -17,6 +18,8 @@ from ..i18n import tr
 from ..store import Passing, Problem, Store
 from . import commands, events, net, programs, work
 from .work import Helper
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -269,6 +272,11 @@ class Reply:
     tools: list[dict[str, Any]]
     media: int = 0
 
+    @property
+    def told(self) -> str:
+        """What the person reads: its last word, or that it has worked without one."""
+        return self.text or tr("已通过 {label} 执行完毕，请在工作区查看效果。", label=self.by.label)
+
 
 _ADVICE_ON_MEDIA = (
     "Use studio_media(kind='image' or 'video', prompt=...) when the user requests generated "
@@ -417,6 +425,16 @@ def session_folders() -> set[str]:
     """The folders of the conversations going on. Nobody else may clear them away."""
     with _SESSIONS_LOCK:
         return {str(Path(e["workDir"]).resolve()) for e in _SESSIONS.values()}
+
+
+def tidy(store: Store) -> None:
+    """Clear away the working folders nobody uses any more, also those that lay in the temp folder of the system once. Nothing depends
+    on it, so a failure is only written down."""
+    try:
+        agent_files.cleanup_legacy_temp_dirs(store, session_folders() | live_turns.work_folders())
+        agent_files.sweep_stale_scratch_dirs(store, session_folders())
+    except Exception:
+        logger.exception("could not clear away old working folders")
 
 
 def _conversation(store: Store, session_id: str, cli_name: str) -> dict[str, Any]:

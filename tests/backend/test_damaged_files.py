@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import (
-    agent_cli, agent_model_jobs, cloud_client, commercial, component_contracts, component_parallel, component_sheets,
+    agent_model_jobs, cloud_client, commercial, component_contracts, component_parallel, component_sheets,
     component_steps, concept_drafts, damaged_files, editor_updates, editors, engine_projects, fidelity, i18n, live_turns,
     local_secrets, model_import, production, projects, publish, remote_mcp, shared_files, single_review, skill_packages,
     skill_store, store as store_module, ui_vector,
@@ -153,7 +153,7 @@ def _aside(path):
 
 SETTINGS = {
     "agent": (lambda s: programs._settings_path(s), lambda s: programs.get_cli_settings(s),
-              lambda s: agent_cli.save_cli_settings(s, component_parallel_mode="auto")["componentParallelMode"] == "auto"),
+              lambda s: programs.save_cli_settings(s, component_parallel_mode="auto")["componentParallelMode"] == "auto"),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
     "editors": (lambda s: editors._config_path(s), lambda s: editors.load_saved_editors(s),

@@ -72,7 +72,7 @@ test("之前的图片随历史一起再发，没答成的和停下的也带，�
     const turn = { id: `t${sent.length}`, prompt: body.message, events: [], toolLogs: [] };
     if (body.message === "停下") return r.fulfill({ json: { ok: true, turn: { ...turn, status: "cancelled", reply: "" } } });
     if (body.message === "坏的") return r.fulfill({ json: { ok: true, turn: { ...turn, status: "failed", error: "没有连上", reply: "" } } });
-    const result = { ok: true, mode: "byok_llm", provider: { id: "own", name: "Own", model: "talker" }, reply: "好的", workspaceCommands: [], toolLogs: [] };
+    const result = { ok: true, mode: "channel", provider: { id: "own", name: "Own", model: "talker" }, reply: "好的", workspaceCommands: [], toolLogs: [] };
     return r.fulfill({ json: { ok: true, turn: { ...turn, status: "completed", reply: "好的", result } } });
   });
   await page.goto("/");

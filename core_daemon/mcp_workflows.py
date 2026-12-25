@@ -85,19 +85,16 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, ai, blender
+    from . import ai, blender
     from .workflow import website_steps
     from .presets import store as preset_store
 
-    checks: dict[str, dict[str, Any]] = {}
-    try:
-        name, _exe = agent_cli.resolve_cli(store)
-        checks["agentCli"] = {"ok": True, "detail": agent_cli.active_cli_label(store, name)}
-    except Problem as exc:
-        checks["agentCli"] = {"ok": False, "detail": str(exc)}
+    answering = ai.who(ai.here(store))
+    at_work = answering.agent
+    checks: dict[str, dict[str, Any]] = {
+        "agentCli": {"ok": at_work is not None, "detail": at_work.label if at_work else str(answering.missing["agent"])}}
     in_the_way = website_steps.hindrance(store)
     checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
-    answering = ai.who(ai.here(store))
     if answering.answers and answering.answers.kind == "channel":
         checks["dialogueModel"] = {"ok": True, "detail": answering.answers.model}
     else:

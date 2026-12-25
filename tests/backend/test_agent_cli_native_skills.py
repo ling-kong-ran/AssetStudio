@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, agent_files, agent_model_jobs, agent_skills, component_parallel, run_program, skill_store
-from core_daemon.ai import commands, programs
+from core_daemon import agent_files, agent_model_jobs, agent_skills, ai, component_parallel, run_program, skill_store
+from core_daemon.ai import agent, commands, programs
 from core_daemon.ai.skill_files import install_native_skills
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import store as preset_store
@@ -270,7 +270,7 @@ def test_an_edit_does_not_change_the_plugin_of_a_running_claude_session(store: S
         for path in (*plugin.iterdir(), plugin):
             os.utime(path, (1, 1))
     assert _folder(store, job) == after
-    agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
+    agent_files.sweep_stale_scratch_dirs(store, agent.session_folders())
     assert not running.exists() and after.is_dir()
 
 
@@ -394,12 +394,12 @@ def test_the_general_assistant_gets_all_skills_as_they_are_at_every_message(stor
     monkeypatch.setattr(run_program, "run", session)
     skill_store.save_override(store, SCENE, "direct-and-export", "# My shots\n")
     try:
-        agent_cli.run_mcp_turn(store, "one", session_id="sid_skills")
+        ai.run_agent(ai.Outside(store), "one", scope="all", native_skills=True, session="sid_skills")
         skill_store.save_override(store, SCENE, "direct-and-export", "# My shots, again\n")
         install_version(store, "assetstudio-joints", 2, {"SKILL.md": "---\nname: assetstudio-joints\ndescription: J.\n---\n# v2\n"})
-        agent_cli.run_mcp_turn(store, "two", session_id="sid_skills")
+        ai.run_agent(ai.Outside(store), "two", scope="all", native_skills=True, session="sid_skills")
     finally:
-        agent_cli.reset_session("sid_skills")
+        agent.reset_session("sid_skills")
     first, second = seen
     assert set(first) == set(second) == {entry["slug"] for entry in preset_store.bundled("skill").values()}
     assert first[SCENE]["direct-and-export.md"] == "# My shots\n" and second[SCENE]["direct-and-export.md"] == "# My shots, again\n"

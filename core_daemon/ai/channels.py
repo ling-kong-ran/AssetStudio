@@ -581,14 +581,13 @@ def delete_ai_provider(store: Store, provider_id: str) -> dict[str, Any]:
     return list_ai_providers(store)
 
 
-def get_active_llm_config(store: Store | None, provider_id: str | None = None) -> dict[str, Any] | None:
+def get_active_llm_config(store: Store | None) -> dict[str, Any] | None:
     """The dialogue channel the person chose, or the first one that is set up when none was chosen; None when there is none.
     One that was chosen and cannot be used is an error: nobody else answers in its place."""
     listing = list_ai_providers(store)
-    chosen_id = provider_id or listing["activeLlm"]
-    if not chosen_id:
+    if not listing["activeLlm"]:
         return None
-    chosen = next((p for p in listing["providers"] if p["capability"] == "dialogue" and p["id"] == chosen_id), None)
+    chosen = next((p for p in listing["providers"] if p["capability"] == "dialogue" and p["id"] == listing["activeLlm"]), None)
     if chosen is None:
         raise Problem(503, tr("选用的对话渠道已经不在了，请在「AI 渠道」里重新选择"), code="CHANNEL_UNUSABLE")
     return _dialogue_config(store, chosen)

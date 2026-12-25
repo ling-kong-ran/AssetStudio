@@ -7,7 +7,6 @@ import os
 import re
 import shlex
 import shutil
-import socket
 import tomllib
 import urllib.parse
 from dataclasses import dataclass
@@ -386,11 +385,7 @@ def named_in_run(cli_name: str) -> dict[str, str]:
     return {"cli": cli_name, **({"cliModel": model} if model else {})}
 
 
-def _port(mcp_port: int | None) -> int:
-    return int(mcp_port or os.getenv("ASSET_STUDIO_CORE_PORT") or 4178)
-
-
-def resolve_mcp_connection(store: Store, mcp_port: int | None = None, *, scope: str, turn_id: str | None = None) -> tuple[str, str]:
+def resolve_mcp_connection(store: Store, *, scope: str, turn_id: str | None = None) -> tuple[str, str]:
     """The address of our tools for one session, and the key to them."""
     from ..mcp_workflows import app_run_params
 
@@ -400,12 +395,5 @@ def resolve_mcp_connection(store: Store, mcp_port: int | None = None, *, scope: 
     params = {**app_run_params(), **({"scope": scope} if scope != "all" else {}), **({"turn": turn_id} if turn_id else {}),
               **projects.mcp_project_param(store)}
     # A local agent talks to the loopback listener with the local token; the remote token is for other machines.
-    return f"http://127.0.0.1:{_port(mcp_port)}/mcp?{urllib.parse.urlencode(params)}", read_token(store.root)
-
-
-def is_local_mcp_reachable(mcp_port: int | None = None, *, timeout: float = 0.25) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", _port(mcp_port)), timeout=timeout):
-            return True
-    except OSError:
-        return False
+    port = int(os.getenv("ASSET_STUDIO_CORE_PORT") or 4178)
+    return f"http://127.0.0.1:{port}/mcp?{urllib.parse.urlencode(params)}", read_token(store.root)

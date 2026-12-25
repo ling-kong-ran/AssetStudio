@@ -13,9 +13,9 @@ from typing import Any, Callable, TypedDict
 import pytest
 
 from core_daemon import (
-    agent_cli, agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
+    agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
 )
-from core_daemon.ai import channels, net, pictures, programs
+from core_daemon.ai import answer, channels, net, pictures, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import api as workflow_api
@@ -40,7 +40,8 @@ def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=No
 
 
 def assistant_session(store, text, *, cli=None, talk=None, cancel=None) -> str:
-    return agent_cli.run_mcp_turn(store, text, cli=cli, scope="all", session_id=talk, cancel_event=cancel)["reply"]
+    ctx = ai.Outside(store, program=cli, **({"stopped": cancel.is_set} if cancel else {}))
+    return ai.run_agent(ctx, text, scope="all", native_skills=True, session=talk).text
 
 
 def model_session(text, *, cli=None, files={}) -> dict[str, Any]:
@@ -83,8 +84,14 @@ def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]
     return workflow_api._propose_edits(ai.Outside(store), {"text": text}, parts, materials)
 
 
-def program_question(store, text, *, cli=None, model=None, picture=None, schema=None) -> dict[str, Any]:
-    return agent_cli.invoke_json(text, store=store, cli=cli, model=model, study_png=picture, output_schema=schema)
+def program_question(store, text, *, cli=None, picture=None, schema=None) -> dict[str, Any]:
+    """From this program, also when there is a channel."""
+    ctx = ai.Outside(store, program=cli)
+    asked = answer.Program(ctx, {"study.png": picture} if picture else {})
+    try:
+        return answer.settle(ctx, asked, text, dict, schema)[0]
+    finally:
+        asked.close()
 
 
 def question(store, text, *, picture=None) -> dict[str, Any]:
@@ -146,7 +153,7 @@ def no_channel(store, name) -> None:
 
 def programs_allowed(store, preferred=None, *, custom=None) -> None:
     """Which program the person prefers, and that the ones nobody can confine may run."""
-    agent_cli.save_cli_settings(
+    programs.save_cli_settings(
         store, **({"preferred_cli": preferred} if preferred else {}),
         **({"custom_cli_name": "Mine", "custom_cli_command": custom, "custom_cli_args": "--ask {prompt} --tools {mcp_config}"} if custom else {}),
         allow_unrestricted={name: True for name in programs.UNRESTRICTED_CLIS})

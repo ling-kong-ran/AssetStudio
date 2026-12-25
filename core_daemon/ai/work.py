@@ -53,10 +53,19 @@ def _owner(store: Any) -> str:
     return f"outside of runs: {store.root}"
 
 
+def resume(store: Any) -> None:
+    """The app has started: a sign-in to Google Flow that was under way when it closed goes on."""
+    from .flow import config as flow
+
+    flow.resume_login(store)
+
+
 def close(store: Any) -> None:
     """The app closes. The work outside of runs is given up, and its programs end now; a run does that for its own."""
     from ..workflow import procs
+    from .flow import config as flow
 
+    flow.close(store)
     if closed := _open.pop(str(store.root), None):
         closed.set()
     procs.kill_run({_owner(store)})

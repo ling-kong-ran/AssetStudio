@@ -29,7 +29,6 @@ CREATE = re.compile(
 )
 NEW = re.compile(r"(?:新建|创建|新增|新)\s*(?:项目|專案)|new project|create project", re.IGNORECASE)
 SIGN_IN = re.compile(r"^(?:sign in(?: with google)?|log in|登录|登入|使用 Google 账号登录)$", re.IGNORECASE)
-ACCOUNT = re.compile(r"Google (?:Account|账号|帳戶)|Google-Konto|Compte Google", re.IGNORECASE)
 EMAIL = re.compile(r"[\w.%+-]+@[\w.-]+\.[a-z]{2,}", re.IGNORECASE)
 
 

@@ -9575,7 +9575,7 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "已通过骨架与蒙皮体检（{kind}），可直接送入动作工坊重定向": {
@@ -9948,7 +9948,7 @@
   "当前 3D 模型文件不存在": {
     "text": "当前 3D 模型文件不存在",
     "files": [
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/workflow/workshop_instructions.py"
     ]
   },
   "当前 mediapipe 缺少 solutions.pose 接口，请确认版本为 0.10.21": {
@@ -10319,12 +10319,6 @@
     "text": "托管编辑器清单文件格式无效",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "执行出错": {
-    "text": "执行出错",
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "执行应用自带的一项操作": {

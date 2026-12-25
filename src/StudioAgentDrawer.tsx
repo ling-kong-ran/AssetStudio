@@ -45,7 +45,7 @@ export interface AgentChatMessage {
   attachments?: AgentAttachmentPayload[];
   /** Who answered, if anybody did. The files go along with the history: a model behind an API key keeps nothing it has seen. */
   shownTo?: { id: string; model: string };
-  mode?: "byok_llm" | "local_cli";
+  mode?: AgentRunResult["mode"];
   providerName?: string;
   toolLogs?: AgentToolLog[];
   canUndo?: boolean;
@@ -56,7 +56,8 @@ export interface AgentChatMessage {
 
 export interface AgentRunResult {
   ok: boolean;
-  mode: "byok_llm" | "local_cli";
+  /** Who answered: a model behind an API key, or an agent program, which changes the library itself. */
+  mode: "channel" | "program";
   provider?: { id: string; name: string; model: string } | null;
   reply: string;
   workspaceCommands: Array<Record<string, unknown>>;
@@ -187,7 +188,7 @@ export default function StudioAgentDrawer({
           : 0;
 
       if (
-        res.mode === "local_cli" ||
+        res.mode === "program" ||
         res.toolLogs?.some((tl) => tl.tool === "start_model_task" || tl.tool === "generate_motion_preset" || tl.tool === "stylize_motion")
       ) {
         window.dispatchEvent(new CustomEvent("studio-assets-changed"));
@@ -196,7 +197,7 @@ export default function StudioAgentDrawer({
       }
 
       const resolvedProviderName = res.provider
-        ? res.mode === "local_cli"
+        ? res.mode === "program"
           ? `${res.provider.name} · MCP`
           : `${res.provider.name} · ${res.provider.model}`
         : undefined;

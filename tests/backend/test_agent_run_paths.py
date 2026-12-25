@@ -138,7 +138,7 @@ def test_over_http_the_url_the_app_gives_its_cli_decides(store: Store, files) ->
         data = next((line[6:] for line in resp.text.splitlines() if line.startswith("data: ")), resp.text)
         return json.loads(json.loads(data)["result"]["content"][0]["text"])
 
-    marked, _token = programs.resolve_mcp_connection(store, 4178, scope="model_3d")
+    marked, _token = programs.resolve_mcp_connection(store, scope="model_3d")
     own = command("claude", files.mine, store=store, url=marked)[1]["ASSETSTUDIO_MCP_URL"]
     with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
         assert create(client, own, files.mine / "ref.png")["ok"]

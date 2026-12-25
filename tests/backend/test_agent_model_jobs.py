@@ -14,8 +14,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program, studio_agent
-from core_daemon.ai import channels, events
+from core_daemon import agent_model_jobs, ai, live_turns, run_program, studio_agent
+from core_daemon.ai import agent, channels, events, programs
 from core_daemon.const import const
 from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
@@ -132,8 +132,8 @@ def _use_script(store: Store, tmp_path: Path, name: str, code: str) -> None:
     """Makes a Python script the custom CLI the user has chosen and allowed."""
     script = tmp_path / f"{name}.py"
     script.write_text(textwrap.dedent(code), encoding="utf-8")
-    agent_cli.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name=name,
-                                custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')
+    programs.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name=name,
+                              custom_cli_command=sys.executable, custom_cli_args=f'"{script}" --prompt {{prompt}}')
 
 
 # --- running the CLI ---------------------------------------------------------------------
@@ -491,7 +491,7 @@ def test_a_job_nobody_works_on_any_more_ends_as_failed(store: Store, tmp_path: P
 # --- the assistant and the planner on the same CLI ---------------------------------------
 
 
-def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp_path: Path, monkeypatch) -> None:
+def test_one_agent_program_answers_questions_and_is_the_assistant(store: Store, tmp_path: Path) -> None:
     _use_script(store, tmp_path, "UniversalCLI", """\
         import json, os
         if os.environ.get("ASSETSTUDIO_MCP_URL"):
@@ -500,21 +500,25 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp
         else:
             print(json.dumps({"name": "cli_jump", "fps": 30}))
         """)
-    assert agent_cli.invoke_json("plan a jump", store=store)["name"] == "cli_jump"
+    assert ai.ask(ai.Outside(store), "plan a jump", dict).value["name"] == "cli_jump"
 
-    monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda mcp_port=None, timeout=0.25: True)
     res = studio_agent.run_studio_agent(store, message="帮我添加一个火焰特效并生成跳跃动作",
-                                        context={"workspaceSummary": {"tab": "vfx", "frame": 0, "items": []}}, mcp_port=4178)
-    assert res["ok"] is True and res["mode"] == "local_cli" and res["provider"]["name"] == "UniversalCLI"
+                                        context={"workspaceSummary": {"tab": "vfx", "frame": 0, "items": []}})
+    assert res["ok"] is True and res["mode"] == "program" and res["provider"]["name"] == "UniversalCLI"
     assert "全局 MCP" in res["reply"] and res["toolLogs"][0]["tool"] == "vfx"
 
 
 def test_the_assistant_without_a_provider_says_so(store: Store, monkeypatch) -> None:
-    monkeypatch.setattr(channels, "get_active_llm_config", lambda *a, **k: None)
-    monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": False})
+    installed(monkeypatch)
+    for ask in (studio_agent.run_studio_agent, studio_agent.start_studio_agent_turn):
+        with pytest.raises(Problem) as err:
+            ask(store, message="添加特效")
+        assert err.value.code == "AGENT_NOT_CONFIGURED"
+    # A program that is there and may not run is another matter: the person is told what to switch on.
+    installed(monkeypatch, "cursor")
     with pytest.raises(Problem) as err:
-        studio_agent.run_studio_agent(store, message="添加特效")
-    assert err.value.code == "AGENT_NOT_CONFIGURED"
+        studio_agent.start_studio_agent_turn(store, message="添加特效")
+    assert err.value.code == "AGENT_CLI_UNRESTRICTED" and live_turns.list_turns(store) == []
 
 
 def test_the_assistants_tools_refuse_missing_or_unknown_arguments(store: Store, monkeypatch) -> None:
@@ -605,15 +609,15 @@ def test_global_assistant_session_persistence_and_reset(store: Store, tmp_path: 
         """)
 
     def turn(text: str) -> str:
-        return agent_cli.run_mcp_turn(store, text, scope="all", session_id="sid_test_1")["reply"]
+        return studio_agent.run_studio_agent(store, message=text, session_id="sid_test_1")["reply"]
 
     try:
         assert turn("第一轮") == "turn=1"
         assert turn("第二轮") == "turn=2"
-        assert agent_cli.reset_session("sid_test_1") is True
+        assert agent.reset_session("sid_test_1") is True
         assert turn("清空后第一轮") == "turn=1"
     finally:
-        agent_cli.reset_session("sid_test_1")
+        agent.reset_session("sid_test_1")
 
 
 def test_antigravity_step_updates_are_read() -> None:

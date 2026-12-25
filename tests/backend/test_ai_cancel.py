@@ -350,7 +350,7 @@ def daemon(store, place, programs):
 def ordered_over_mcp(store, client, text):
     """The tool with which an agent of a workshop has a picture made."""
     turn = live_turns.create("a turn", store=store, scope="vfx", cli="claude")[0]["id"]
-    url, token = resolve_mcp_connection(store, 4178, scope="vfx", turn_id=turn)
+    url, token = resolve_mcp_connection(store, scope="vfx", turn_id=turn)
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
 
     def say(method, ident, **params):
@@ -365,7 +365,7 @@ def ordered_over_mcp(store, client, text):
 
 def talked(store, client, who, i):
     """A message to the assistant, whose answer comes in its turn."""
-    turn = client.post("/production/ai/agent/turn", json={"message": f"{who} {i}", "providerId": who}).json()["turn"]["id"]
+    turn = client.post("/production/ai/agent/turn", json={"message": f"{who} {i}"}).json()["turn"]["id"]
     wait_for(lambda: live_turns.get(turn, store=store)["status"] != "running", WAIT_S)
     return live_turns.get(turn, store=store)["reply"]
 

@@ -1,6 +1,6 @@
 """Agent programs, models and pictures, in one place. Modules outside of this package import only the names in `__all__`;
 tests/backend/test_ai_in_one_place.py lists the callers that still reach into its files."""
-from .agent import own_files, run_agent, run_session
+from .agent import own_files, run_agent, run_session, tidy
 from .answer import Patch, Repair, ask, ask_once, produce
 from .channels import list_ai_providers as list_channels
 from .chat import Message, Tool, converse
@@ -9,8 +9,8 @@ from .pictures import Look, cannot_draw, draw, drawn, film, refuse, task_for
 from .programs import list_cli_capabilities as list_programs
 from .programs import named_in_run
 from .reading import Unreadable, Unusable
-from .work import Outside, close, here, who
+from .work import Helper, Outside, close, here, resume, who
 
-__all__ = ["Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
-           "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "named_in_run", "own_files", "produce", "refuse", "run_agent",
-           "run_session", "task_for", "who"]
+__all__ = ["Helper", "Look", "Message", "Outside", "Patch", "Repair", "Tool", "Unreadable", "Unusable", "ask", "ask_once", "cannot_draw", "close", "converse",
+           "draw", "drawn", "film", "here", "limited", "list_channels", "list_programs", "named_in_run", "own_files", "produce", "refuse", "resume",
+           "run_agent", "run_session", "task_for", "tidy", "who"]

@@ -295,8 +295,7 @@ def make(state: State) -> dict[str, Any]:
             said = ai.run_agent(ctx, instruction, scope=ctx.domain, native_skills=False, folder=work_dir, turn=turn_id)
             made = shop.made(store, turn_id)
             changed = bool(made or shop.media and said.media or turn_work.of(store, turn_id, "workspace"))
-            return {"cli": said.by.id, "label": said.by.label, "toolLogs": said.tools, "media": said.media,
-                    "reply": said.text or tr("已通过 {label} 执行完毕，请在工作区查看效果。", label=said.by.label),
+            return {"cli": said.by.id, "label": said.by.label, "toolLogs": said.tools, "media": said.media, "reply": said.told,
                     "made": made, "changed": changed, "assetId": made[0] if made and shop.library else None, "createdNewAsset": bool(made)}
 
         try:

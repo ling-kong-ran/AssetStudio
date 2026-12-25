@@ -10,16 +10,17 @@ Supports:
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import threading
 from typing import Any, Callable, Sequence
 
 from PIL import Image
 
-from . import agent_files, live_turns, motion_edit, motion_library, scenes
-from .ai import Message, Outside, Tool, channels, converse
+from . import agent_files, ai, live_turns, motion_edit, motion_library, projects, scenes
 from .const import const
-from .i18n import tr
+from .i18n import current_locale, tr, use_locale
 from .presets import library
 from .references import clean_image
 from .sound_design import library as sound_library
@@ -227,8 +228,6 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
 
 
 def _system_prompt(store: Store, context: dict[str, Any]) -> str:
-    from . import projects
-
     vfx_brief = context.get("vfxCatalogBrief") or []
     vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief) if isinstance(vfx_brief, list) else ""
     # Presets this account can use right now (the cloud catalogue; logged out none).
@@ -486,12 +485,12 @@ def _exec_tool(
         return {"ok": False, "error": str(exc)}
 
 
-def _tools(store: Store, context: dict[str, Any], workspace_commands: list[dict[str, Any]], tool_logs: list[dict[str, Any]]) -> list[Tool]:
+def _tools(store: Store, context: dict[str, Any], workspace_commands: list[dict[str, Any]], tool_logs: list[dict[str, Any]]) -> list[ai.Tool]:
     """The tools of the assistant for one turn. What they did lands in the two lists."""
     def use(name: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
         return lambda args: _exec_tool(store, name, args, context, workspace_commands, tool_logs)
 
-    return [Tool(t["name"], t["description"], t["parameters"], use(t["name"])) for t in STUDIO_TOOLS]
+    return [ai.Tool(t["name"], t["description"], t["parameters"], use(t["name"])) for t in STUDIO_TOOLS]
 
 
 def _build_local_cli_assistant_prompt(
@@ -501,8 +500,6 @@ def _build_local_cli_assistant_prompt(
     context: dict[str, Any],
     earlier: Sequence[str] = (),
 ) -> str:
-    from . import projects
-
     summary = context.get("workspaceSummary") or {}
     ctx_lines = [
         "You are AssetStudio Global AI Assistant connected to local AssetStudio MCP (all domain tools available: model_3d, motion, character_assembly, vfx, sfx, ui, scene, assets, studio_info).",
@@ -542,10 +539,10 @@ def _picture(store: Store, path: Any) -> bytes:
     return packed.getvalue()
 
 
-def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[bytes]]:
+def _attached(store: Store, by: ai.Helper, attachments: Any) -> tuple[list[str], list[bytes]]:
     """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
     shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
-    if cfg is None:
+    if by.kind == "program":
         return agent_files.attachment_lines(store, attachments), []
     lines, pictures, unseen = [], [], []
     for name, _kind, path in agent_files.attachment_files(store, attachments):
@@ -558,13 +555,13 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
     if unseen:
         raise Problem(422, tr(
             "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
-            model=cfg["model"], names=", ".join(unseen)), code="ATTACHMENTS")
+            model=by.model, names=", ".join(unseen)), code="ATTACHMENTS")
     if lines:
         lines.insert(0, "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:")
     return lines, pictures
 
 
-def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dict[str, Any]], attachments: Any
+def _attached_before(store: Store, by: ai.Helper, history: list[dict[str, Any]], attachments: Any
                      ) -> tuple[list[str], list[bytes], list[str], list[str]]:
     """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
@@ -584,9 +581,9 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
             if path in seen:
                 continue
             seen.add(path)
-            if cfg is not None:
+            if by.kind == "channel":
                 shown_to = item.get("shownTo")
-                if shown_to and shown_to != {"id": cfg["id"], "model": cfg["model"]}:
+                if shown_to and shown_to != {"id": by.id, "model": by.model}:
                     others.append(name)
                     continue
                 if len(pictures) == room:
@@ -601,7 +598,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
                     unanswered.append(name)
             lines.append(f"  - {name}: {path} (came with: {str(item.get('content') or '')[:120]!r})")
     if lines:
-        lines.insert(0, "Files of earlier messages (inspect/read/import directly from disk):" if cfg is None else
+        lines.insert(0, "Files of earlier messages (inspect/read/import directly from disk):" if by.kind == "program" else
                      "Pictures of earlier messages, shown to you after any above and in this order:")
     notes = []
     if many:
@@ -609,10 +606,21 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     if gone:
         notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
     if others:
-        notes.append(tr("之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加", names=", ".join(others), model=cfg["model"]))
+        notes.append(tr("之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加", names=", ".join(others), model=by.model))
     if notes:
         lines.append("Files of earlier messages that you are not shown now: " + ", ".join(dict.fromkeys(many + gone + others)))
     return lines, pictures, notes, unanswered
+
+
+def _answering(ctx: ai.Outside) -> ai.Helper:
+    """Who answers the person: the dialogue channel, without one the agent program."""
+    try:
+        return ai.who(ctx).need("answers")
+    except Problem as exc:
+        if exc.code != "NO_AGENT_CLI":
+            raise
+        raise Problem(503, tr("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"),
+                      code="AGENT_NOT_CONFIGURED") from exc
 
 
 def run_studio_agent(
@@ -621,82 +629,59 @@ def run_studio_agent(
     message: str,
     history: list[dict[str, Any]] | None = None,
     context: dict[str, Any] | None = None,
-    provider_id: str | None = None,
-    mcp_port: int | None = None,
     session_id: str | None = None,
     turn_id: str | None = None,
-    cancel_event: Any = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
-    from . import agent_cli
-
-    ctx = context or {}
-    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
-    att_lines, pictures = _attached(store, cfg, ctx.get("attachments"))
-    clean_msg = message.strip()
-    if not clean_msg and not att_lines:
-        raise Problem(422, tr("请输入指令内容"))
-    effective_msg = clean_msg or tr("处理已附加的文件")
-
-    hist = history or []
-    workspace_commands: list[dict[str, Any]] = []
+    """The answer to one message. `mode`: "channel" when a model behind an API key gave it, "program" for an agent program."""
+    context, hist = context or {}, history or []
     tool_logs: list[dict[str, Any]] = []
-    lines_before, pictures_before, notes, unanswered = _attached_before(store, cfg, hist, ctx.get("attachments"))
-    if turn_id:
-        for note in notes:
-            live_turns.append_event(turn_id, "status", note)
-    noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
-
-    if cfg is None:
-        cli_caps = agent_cli.list_cli_capabilities(store)
-        if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
-            instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx, lines_before)
-            res = agent_cli.run_mcp_turn(
-                store,
-                instruction,
-                scope="all",
-                session_id=session_id,
-                turn_id=turn_id,
-                cancel_event=cancel_event,
-            )
-            return {
-                "ok": True,
-                "mode": "local_cli",
-                "provider": {"id": res["cli"], "name": res["label"], "model": res["cli"]},
-                "reply": res["reply"],
-                "workspaceCommands": [],
-                "toolLogs": [*noted, *res["toolLogs"]],
-            }
-
-        raise Problem(
-            503,
-            tr("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"),
-            code="AGENT_NOT_CONFIGURED",
-        )
-
-    att_lines += lines_before
-    pictures += pictures_before
-    if turn_id:
-        live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
-    llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    said = [Message(item["role"], str(item["content"])) for item in hist if item.get("role") in ("user", "assistant") and item.get("content")]
 
     def not_run(line: dict[str, Any]) -> None:
         """A call the model got wrong; what the tools did, they write down themselves."""
         if line["kind"] == "tool":
             tool_logs.append({"tool": line["tool"], "ok": line["ok"], "summary": line["text"]})
 
-    work = Outside(store, say=not_run, **({"stopped": cancel_event.is_set} if cancel_event else {}))
+    ctx = ai.Outside(store, say=not_run, **({"stopped": cancel_event.is_set} if cancel_event else {}))
+    by = _answering(ctx)
+    att_lines, pictures = _attached(store, by, context.get("attachments"))
+    clean_msg = message.strip()
+    if not clean_msg and not att_lines:
+        raise Problem(422, tr("请输入指令内容"))
+    lines_before, pictures_before, notes, unanswered = _attached_before(store, by, hist, context.get("attachments"))
+    if turn_id:
+        for note in notes:
+            live_turns.append_event(turn_id, "status", note)
+    noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
+
+    if by.kind == "program":
+        said = ai.run_agent(ctx, _build_local_cli_assistant_prompt(store, clean_msg, hist, context, lines_before),
+                            scope="all", native_skills=True, session=session_id, turn=turn_id)
+        return {
+            "ok": True,
+            "mode": by.kind,
+            "provider": {"id": said.by.id, "name": said.by.label, "model": said.by.id},
+            "reply": said.told,
+            "workspaceCommands": [],
+            "toolLogs": [*noted, *said.tools],
+        }
+
+    att_lines += lines_before
+    if turn_id:
+        live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=by.label))
+    workspace_commands: list[dict[str, Any]] = []
+    told = [ai.Message(item["role"], str(item["content"])) for item in hist if item.get("role") in ("user", "assistant") and item.get("content")]
+    now = ai.Message("user", "\n\n".join(filter(None, (clean_msg or tr("处理已附加的文件"), "\n".join(att_lines)))), (*pictures, *pictures_before))
     try:
-        answer = converse(work, _system_prompt(store, ctx), [*said, Message("user", llm_msg, tuple(pictures))],
-                          _tools(store, ctx, workspace_commands, tool_logs), channel=cfg)
-        reply = answer.text or tr("已完成操作。")
+        reply = ai.converse(ctx, _system_prompt(store, context), [*told, now],
+                            _tools(store, context, workspace_commands, tool_logs)).text or tr("已完成操作。")
     except Problem as exc:
         if exc.code == "LLM_REQUEST_REFUSED" and unanswered:
             # They may be why it was refused already the first time, and nobody can see that they went along again.
             exc = Problem(exc.status, f"{exc}\n" + tr(
                 "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。",
                 names=", ".join(unanswered)), code=exc.code)
-        elif exc.code == "LLM_REQUEST_REFUSED" and said:
+        elif exc.code == "LLM_REQUEST_REFUSED" and told:
             exc = Problem(exc.status, f"{exc}\n" + tr("整段对话每次都会发给模型。如果是内容太长它收不下，请清空对话后重新发送。"), code=exc.code)
         if exc.code == "TURN_CANCELLED" or not any(log["ok"] for log in tool_logs):
             raise exc
@@ -705,63 +690,23 @@ def run_studio_agent(
 
     return {
         "ok": True,
-        "mode": "byok_llm",
-        "provider": {"id": cfg["id"], "name": cfg["name"], "model": cfg["model"]},
+        "mode": by.kind,
+        "provider": {"id": by.id, "name": by.label, "model": by.model},
         "reply": reply,
         "workspaceCommands": workspace_commands,
         "toolLogs": [*noted, *tool_logs],
     }
 
 
-def _spawn_studio_agent_turn_worker(
-    store: Store,
-    *,
-    turn_id: str,
-    cancel_ev: Any,
-    message: str,
-    history: list[dict[str, Any]] | None,
-    context: dict[str, Any] | None,
-    provider_id: str | None,
-    mcp_port: int | None,
-    session_id: str | None,
-) -> None:
-    import threading
-    from .i18n import current_locale, use_locale
-
+def _answer_in_background(store: Store, turn_id: str, cancel_ev: threading.Event, asked: dict[str, Any]) -> None:
+    """Answer the message `asked` (of `run_studio_agent`) in a thread. What comes of it, the record of the turn tells."""
     locale = current_locale()
 
-    def _worker() -> None:
-        with use_locale(locale):
-            try:
-                res = run_studio_agent(
-                    store,
-                    message=message,
-                    history=history,
-                    context=context,
-                    provider_id=provider_id,
-                    mcp_port=mcp_port,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    cancel_event=cancel_ev,
-                )
-                live_turns.finish(
-                    turn_id,
-                    status="completed",
-                    reply=res["reply"],
-                    tool_logs=res.get("toolLogs") or [],
-                    result=res,
-                )
-            except Problem as exc:
-                status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
-                live_turns.append_event(turn_id, "error" if status == "failed" else "status", str(exc))
-                live_turns.finish(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
-            except Exception as exc:
-                msg = str(exc) or tr("执行出错")
-                live_turns.append_event(turn_id, "error", msg)
-                live_turns.finish(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
+    def work() -> None:
+        with use_locale(locale), contextlib.suppress(Problem):
+            live_turns.carry_out(turn_id, cancel_ev, lambda: run_studio_agent(store, turn_id=turn_id, cancel_event=cancel_ev, **asked))
 
-    from . import projects
-    threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"studio-agent-turn-{turn_id}").start()
+    threading.Thread(target=projects.copy_project_context(store).run, args=(work,), daemon=True, name=f"studio-agent-turn-{turn_id}").start()
 
 
 def start_studio_agent_turn(
@@ -770,79 +715,22 @@ def start_studio_agent_turn(
     message: str,
     history: list[dict[str, Any]] | None = None,
     context: dict[str, Any] | None = None,
-    provider_id: str | None = None,
-    mcp_port: int | None = None,
     session_id: str | None = None,
 ) -> dict[str, Any]:
     """Start an async Global AI Assistant turn persisted for session history and failure retry."""
-    from . import agent_cli
-
-    clean_msg = str(message or "").strip()
-    cfg = channels.get_active_llm_config(store, provider_id=provider_id)
-    if not _attached(store, cfg, (context or {}).get("attachments"))[0] and not clean_msg:
+    asked = {"message": message.strip(), "history": history or [], "context": context or {}, "session_id": session_id}
+    by = _answering(ai.Outside(store))
+    if not _attached(store, by, asked["context"].get("attachments"))[0] and not asked["message"]:
         raise Problem(422, tr("请输入指令内容"))
-    display_msg = clean_msg or tr("处理已附加的文件")
-
-    cli_caps = agent_cli.list_cli_capabilities(store) if cfg is None else {}
-    if cfg is None and not (mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port)):
-        raise Problem(
-            503,
-            tr("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"),
-            code="AGENT_NOT_CONFIGURED",
-        )
-    label = str(cfg["name"]) if cfg is not None else str(cli_caps.get("activeCliLabel") or cli_caps.get("activeCli") or "CLI")
-    cli_id = str(cfg["id"]) if cfg is not None else str(cli_caps.get("activeCli") or "cli")
-
-    retry_spec = {
-        "kind": "global_assistant",
-        "message": clean_msg,
-        "history": history or [],
-        "context": context or {},
-        "providerId": provider_id,
-        "sessionId": session_id,
-    }
-    turn_snapshot, cancel_ev = live_turns.create(
-        display_msg,
-        store=store,
-        scope="all",
-        cli=cli_id,
-        label=label,
-        meta={"sessionId": session_id},
-        retry_spec=retry_spec,
-        allocate_work_dir=False,
-    )
-    _spawn_studio_agent_turn_worker(
-        store,
-        turn_id=turn_snapshot["id"],
-        cancel_ev=cancel_ev,
-        message=clean_msg,
-        history=history,
-        context=context,
-        provider_id=provider_id,
-        mcp_port=mcp_port,
-        session_id=session_id,
-    )
-    return turn_snapshot
+    turn, cancel_ev = live_turns.create(
+        asked["message"] or tr("处理已附加的文件"), store=store, scope="all", cli=by.id, label=by.label, meta={"sessionId": session_id},
+        retry_spec={"kind": "assistant", "asked": asked}, allocate_work_dir=False)
+    _answer_in_background(store, turn["id"], cancel_ev, asked)
+    return turn
 
 
-def retry_studio_agent_turn(
-    store: Store,
-    *,
-    turn_id: str,
-    raw_ctx: dict[str, Any],
-    cancel_ev: Any,
-    mcp_port: int | None = None,
-) -> None:
+def retry_studio_agent_turn(store: Store, turn_id: str) -> dict[str, Any]:
     """Resume a failed/cancelled Global AI Assistant turn."""
-    spec = raw_ctx["retrySpec"]
-    _spawn_studio_agent_turn_worker(
-        store,
-        turn_id=turn_id,
-        cancel_ev=cancel_ev,
-        message=str(spec.get("message") or ""),
-        history=spec.get("history"),
-        context=spec.get("context"),
-        provider_id=spec.get("providerId"),
-        mcp_port=mcp_port,
-        session_id=spec.get("sessionId"),
-    )
+    turn, again, cancel_ev = live_turns.reopen(store, turn_id)
+    _answer_in_background(store, turn_id, cancel_ev, again["retrySpec"]["asked"])
+    return turn

@@ -30,7 +30,7 @@ def store(tmp_path, monkeypatch) -> Store:
 
 
 def app_url(store: Store, scope: str, work_dir: Path | None = None) -> str:
-    url = programs.resolve_mcp_connection(store, 4178, scope=scope)[0].replace("http://127.0.0.1:4178", "")
+    url = programs.resolve_mcp_connection(store, scope=scope)[0].replace("http://127.0.0.1:4178", "")
     return url + (f"&workdir={urllib.parse.quote(str(work_dir), safe='')}" if work_dir else "")
 
 

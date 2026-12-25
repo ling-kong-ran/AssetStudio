@@ -587,7 +587,7 @@ export default function AiKeyModal({
 
   const body = (
     <>
-        <div className="as-byok-banner">
+        <div className="as-keys-banner">
           <ShieldCheck size={15} />
           <span>{t("接入自有 API Key、本机模型或 MCP 扩展将直连对应服务，本地密钥经系统级加密保存。")}</span>
         </div>

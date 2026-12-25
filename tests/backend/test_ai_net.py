@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from ai_stand_ins import WAIT_S, Cut, Work, good, only_this_computer, place, png  # noqa: F401
-from core_daemon.ai import chat, net
+from core_daemon.ai import channels, chat, net
 from core_daemon.store import Passing, Problem
 from workflow_fixture import wait_for
 
@@ -20,7 +20,7 @@ class Wanted(SimpleNamespace):
     """The work a request is for, with the members of a run that the requests use."""
 
     def __init__(self, run_id=None):
-        super().__init__(run_id=run_id, stop=threading.Event(), lines=[])
+        super().__init__(run_id=run_id, store=None, stop=threading.Event(), lines=[])
 
     def check_cancelled(self):
         if self.stop.is_set():
@@ -69,11 +69,12 @@ def test_an_answer_that_is_no_json_has_no_body(ctx, place):
 
 
 @pytest.mark.parametrize("words, shown", [("the picture was refused because " + "of its size, " * 60, None), ("<p>busy</p>" * 90_000, 2001)])
-def test_a_person_reads_the_whole_reason_of_a_refusal_but_not_a_whole_web_page(ctx, place, words, shown):
+def test_a_person_reads_the_whole_reason_of_a_refusal_but_not_a_whole_web_page(ctx, place, monkeypatch, words, shown):
     place.answer = lambda call: (400, words.encode())
-    channel = {"id": "own", "baseUrl": place.at("own", "/v1"), "apiKey": KEY, "model": "talker", "protocol": "openai"}
+    channel = {"id": "own", "name": "Own", "baseUrl": place.at("own", "/v1"), "apiKey": KEY, "model": "talker", "protocol": "openai"}
+    monkeypatch.setattr(channels, "get_active_llm_config", lambda _store: channel)
     with pytest.raises(Problem) as refused:
-        chat.converse(ctx, "You help.", [chat.Message("user", "draw")], [], channel=channel)
+        chat.converse(ctx, "You help.", [chat.Message("user", "draw")], [])
     assert (words if shown is None else words[:shown - 1] + "…") in str(refused.value)
 
 

@@ -2213,44 +2213,14 @@ def download_exported_motion_file(token: str, filename: str, request: Request) -
 
 
 # ---------------------------------------------------------------------------
-# BYOK API Key Hub, Built-in Studio Agent, Commercialization & Procedural Models
+# The assistant, commercialization and procedural models
 # ---------------------------------------------------------------------------
-
-
-class AiKeyConfigRequest(RequestBody):
-    providerId: str
-    apiKey: Optional[str] = None
-    clearKey: bool = False
-    baseUrl: Optional[str] = None
-    model: Optional[str] = None
-    enabled: Optional[bool] = None
-    setActive: bool = False
-    name: Optional[str] = None
-    capability: Optional[str] = None
-    protocol: Optional[str] = None
-    cachedModels: Optional[list[str]] = None
-    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai.channels.IMAGE_SIZES, empty for the default.")
-
-
-class AiKeyTestRequest(RequestBody):
-    providerId: str
-    apiKey: Optional[str] = None
-    baseUrl: Optional[str] = None
-    protocol: Optional[str] = None
-
-
-class AiKeyModelsRequest(RequestBody):
-    providerId: Optional[str] = None
-    apiKey: Optional[str] = None
-    baseUrl: Optional[str] = None
-    protocol: Optional[str] = None
 
 
 class StudioAgentChatRequest(RequestBody):
     message: str
     history: list[dict[str, Any]] = Field(default_factory=list)
     context: dict[str, Any] = Field(default_factory=dict)
-    providerId: Optional[str] = None
     sessionId: Optional[str] = Field(default=None, max_length=80)
 
 
@@ -2259,102 +2229,14 @@ class ProceduralModelGenerateRequest(RequestBody):
     name: Optional[str] = None
 
 
-@router.get("/production/ai/keys")
-async def list_ai_keys_endpoint(request: Request) -> dict[str, Any]:
-    from .ai import channels
-
-    return await run_in_threadpool(channels.list_ai_providers, _get_store(request))
-
-
-@router.post("/production/ai/keys")
-async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) -> dict[str, Any]:
-    from .ai import channels
-
-    try:
-        return await run_in_threadpool(
-            channels.configure_ai_provider,
-            _get_store(request),
-            body.providerId,
-            api_key=body.apiKey,
-            clear_key=body.clearKey,
-            base_url=body.baseUrl,
-            model=body.model,
-            enabled=body.enabled,
-            set_active=body.setActive,
-            name=body.name,
-            capability=body.capability,
-            protocol=body.protocol,
-            cached_models=body.cachedModels,
-            image_size=body.imageSize,
-        )
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
-@router.delete("/production/ai/keys/{provider_id}")
-async def delete_ai_key_endpoint(provider_id: str, request: Request) -> dict[str, Any]:
-    from .ai import channels
-
-    try:
-        return await run_in_threadpool(channels.delete_ai_provider, _get_store(request), provider_id)
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
-@router.post("/production/ai/keys/models")
-async def fetch_ai_key_models_endpoint(body: AiKeyModelsRequest, request: Request) -> dict[str, Any]:
-    from .ai import channels
-
-    try:
-        return await run_in_threadpool(
-            channels.fetch_provider_models,
-            _get_store(request),
-            body.providerId,
-            api_key=body.apiKey,
-            base_url=body.baseUrl,
-            protocol=body.protocol,
-        )
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
-@router.post("/production/ai/keys/test")
-async def test_ai_key_endpoint(body: AiKeyTestRequest, request: Request) -> dict[str, Any]:
-    from .ai import channels
-
-    try:
-        return await run_in_threadpool(
-            channels.test_ai_provider,
-            _get_store(request),
-            body.providerId,
-            api_key=body.apiKey,
-            base_url=body.baseUrl,
-            protocol=body.protocol,
-        )
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
 @router.post("/production/ai/agent/turn")
 async def studio_agent_turn_start_endpoint(body: StudioAgentChatRequest, request: Request) -> dict[str, Any]:
     from . import studio_agent
-    from .api import _extract_port_from_host
 
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    try:
-        turn = await run_in_threadpool(
-            studio_agent.start_studio_agent_turn,
-            _get_store(request),
-            message=body.message,
-            history=body.history,
-            context=body.context,
-            provider_id=body.providerId,
-            mcp_port=req_port,
-            session_id=body.sessionId,
-        )
-        return {"ok": True, "turn": turn}
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    turn = await run_in_threadpool(
+        studio_agent.start_studio_agent_turn, _get_store(request), message=body.message, history=body.history, context=body.context,
+        session_id=body.sessionId)
+    return {"ok": True, "turn": turn}
 
 
 _IMAGE_ATT_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".tga", ".tif", ".tiff", ".exr", ".hdr"}
@@ -2473,10 +2355,8 @@ def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
 @router.post("/production/agent-cli/turns/{turn_id}/retry")
 async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
     from . import studio_agent
-    from .api import _extract_port_from_host
 
     store = _get_store(request)
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
     try:
         known = await run_in_threadpool(live_turns.get, turn_id, store=store)
         if known is None:
@@ -2485,11 +2365,7 @@ async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[
             return {"ok": True, "turn": await run_in_threadpool(_continue_run_of_turn, store, known)}
         if not known["canRetry"]:
             raise Problem(409, tr("这条会话来自旧版本或仍在运行，不能重试，请重新发送指令"))
-        turn, raw_ctx, cancel_ev = await run_in_threadpool(live_turns.reopen, store, turn_id)
-        studio_agent.retry_studio_agent_turn(
-            store, turn_id=turn_id, raw_ctx=raw_ctx, cancel_ev=cancel_ev, mcp_port=req_port,
-        )
-        return {"ok": True, "turn": turn}
+        return {"ok": True, "turn": await run_in_threadpool(studio_agent.retry_studio_agent_turn, store, turn_id)}
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
@@ -2525,14 +2401,6 @@ async def agent_cli_turn_delete_endpoint(turn_id: str, request: Request) -> dict
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return {"ok": True, "removed": removed}
-
-
-@router.delete("/production/ai/agent/session/{session_id}")
-async def reset_studio_agent_session_endpoint(session_id: str) -> dict[str, Any]:
-    from . import agent_cli
-
-    cleared = await run_in_threadpool(agent_cli.reset_session, session_id)
-    return {"ok": True, "cleared": cleared}
 
 
 @router.get("/production/commercial/status")
@@ -2609,15 +2477,6 @@ async def generate_asset_variant_endpoint(
 # Agent-driven 3D Modeling Jobs & Local CLI Launcher (M4)
 # ---------------------------------------------------------------------------
 
-class AgentCliSettingsRequest(RequestBody):
-    preferredCli: str | None = Field(default=None, max_length=32)
-    customCliName: str | None = None
-    customCliCommand: str | None = None
-    customCliArgs: str | None = None
-    allowUnrestricted: dict[str, bool] | None = None
-    componentParallelMode: Literal["auto", "off"] | None = None
-
-
 class AgentBudgetEstimateRequest(RequestBody):
     prompt: str = ""
     platform: Literal["pc", "mobile"] = "pc"
@@ -2630,13 +2489,8 @@ async def agent_model_estimate_budget_endpoint(body: AgentBudgetEstimateRequest,
     from . import agent_model_jobs
 
     return await run_in_threadpool(
-        agent_model_jobs.estimate_modeling_budget,
-        _get_store(request),
-        prompt=body.prompt,
-        platform=body.platform,
-        image_base64=body.imageBase64,
-        asset_id=body.assetId,
-    )
+        agent_model_jobs.estimate_modeling_budget, _get_store(request), prompt=body.prompt, platform=body.platform,
+        image_base64=body.imageBase64, asset_id=body.assetId)
 
 
 @router.get("/production/agent-model/capabilities")
@@ -2677,23 +2531,6 @@ async def placed_endpoint(
 
     return await run_in_threadpool(
         engine_place.deliveries, _get_store(request), kind=kind, ident=ident, target=target, project_path=projectPath)
-
-
-@router.put("/production/agent-model/settings")
-async def agent_model_save_settings_endpoint(body: AgentCliSettingsRequest, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    saved = await run_in_threadpool(
-        agent_cli.save_cli_settings,
-        _get_store(request),
-        preferred_cli=body.preferredCli,
-        custom_cli_name=body.customCliName,
-        custom_cli_command=body.customCliCommand,
-        custom_cli_args=body.customCliArgs,
-        allow_unrestricted=body.allowUnrestricted,
-        component_parallel_mode=body.componentParallelMode,
-    )
-    return {"ok": True, **saved}
 
 
 @router.get("/production/agent-model/jobs")

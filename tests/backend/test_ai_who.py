@@ -6,7 +6,7 @@ import pytest
 import ai_engines as engines
 from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import only_this_computer, place  # noqa: F401
-from core_daemon import agent_cli
+from core_daemon.ai import programs
 from core_daemon.ai.work import Helper, Outside, who
 from core_daemon.ai.flow.config import KEY
 from core_daemon.store import Problem
@@ -48,10 +48,10 @@ def test_the_program_the_person_named_or_an_error(store, monkeypatch):  # noqa: 
     found = who(Outside(store, program="codex"))
     assert found.agent is None and "Codex CLI" in str(found.missing["agent"]) and found.missing["answers"].code == "NO_AGENT_CLI"
     assert who(Outside(store, program="cursor")).missing["agent"].code == "AGENT_CLI_UNRESTRICTED"
-    agent_cli.save_cli_settings(store, preferred_cli="gemini")
+    programs.save_cli_settings(store, preferred_cli="gemini")
     assert who(Outside(store)).agent == GEMINI
     installed(monkeypatch, "claude")
-    found, listed = who(Outside(store)), agent_cli.list_cli_capabilities(store)
+    found, listed = who(Outside(store)), programs.list_cli_capabilities(store)
     assert found.agent is found.answers is None and "Gemini CLI" in str(found.missing["agent"])
     assert (listed["available"], listed["activeCli"], listed["preferredCli"]) == (False, None, "gemini")
     assert who(Outside(store, program="claude")).agent == CLAUDE

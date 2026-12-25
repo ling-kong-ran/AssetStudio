@@ -1053,7 +1053,6 @@
   "打回重画": "Reject & redraw",
   "打开 Epic Games Launcher": "Open Epic Games Launcher",
   "托管编辑器清单文件格式无效": "Managed editor manifest file has invalid format",
-  "执行出错": "Execution error",
   "批注指向了不存在的帧：{frame}": "Note refers to a non-existent frame: {frame}",
   "批注没能改掉：{note}": "Could not resolve note: {note}",
   "批量导出": "Batch export",
