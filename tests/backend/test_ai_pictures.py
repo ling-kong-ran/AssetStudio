@@ -1,0 +1,394 @@
+"""One picture, whoever draws it (core_daemon/ai/pictures.py), and the picture tool of an MCP server (core_daemon/ai/image_channels.py)."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import ai_engines as engines
+from ai_engines import runs, store  # noqa: F401
+from ai_stand_ins import WAIT_S, Work, draws, good, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
+from core_daemon import agent_cli, live_turns, media
+from core_daemon.ai import image_channels, pictures
+from core_daemon.ai.flow import provider as flow
+from core_daemon.ai.work import Outside
+from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
+from core_daemon.store import Problem
+from core_daemon.workflow import gates
+from image_channel import flow as flow_draws, step
+from workflow_fixture import wait_for
+
+
+@pytest.fixture(autouse=True)
+def no_pauses(monkeypatch):
+    for pauses in engines.PAUSES:
+        monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
+
+
+@pytest.fixture
+def painter(store, place):
+    engines.channel(store, "painter", place.at("painter", "/v1"), protocol="openai_image", capability="image", model="brush")
+    return place
+
+
+# ------------------------------------------------------------------------------------------------ in a run and outside of one
+
+
+def test_nobody_draws(store, painter, programs):
+    """Without a channel and without a program that may start."""
+    programs("cursor")
+    engines.no_channel(store, "painter")
+    for program in (None, "claude", "cursor"):
+        with pytest.raises(Problem, match="生图渠道") as nobody:
+            pictures.draw(Outside(store, program=program), "a crate", task="crate")
+        assert (nobody.value.status, nobody.value.code) == (422, "IMAGE_GEN_NOT_CONFIGURED")
+    assert not painter.calls
+
+
+@needs_programs
+def test_without_a_channel_the_program_of_the_run_draws_and_the_picture_is_kept(store, runs, painter, programs):
+    programs("claude", "codex", "gemini")
+    engines.programs_allowed(store, "claude")
+    engines.no_channel(store, "painter")
+    painter.answer = lambda call: [["leave", ["picture.png", base64.b64encode(png(48)).decode()]], ["say", "It is there."]]
+
+    def draw():
+        return engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate", check=len), cli="gemini")
+
+    made = draw()
+    assert (made.by.kind, made.by.id, made.details) == ("program", "gemini", {"provider": "Gemini CLI", "model": "Gemini CLI"})
+    assert made.checked == made.path.stat().st_size and draw() == made
+    assert [call.name for call in painter.of("program")] == ["gemini"]
+    assert pictures.draw(Outside(store), "a crate", task="crate").by.id == "claude"
+
+
+def refusing(*wrong):
+    """A check that refuses the first pictures it is shown, each with one of `wrong`."""
+    left = list(wrong)
+
+    def check(data):
+        if left:
+            raise left.pop(0)
+        return len(data)
+
+    return check
+
+
+@pytest.mark.parametrize("wrong, code", [(ValueError("two of them"), "ANSWER_REFUSED"), (Problem(422, "two of them", code="MINE"), "MINE")])
+def test_a_run_keeps_a_picture_until_it_is_refused(runs, painter, wrong, code):
+    check = refusing(wrong)
+
+    def draw(task="crate"):
+        return engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task=task, check=check))
+
+    with pytest.raises(Problem, match="two of them") as refused:
+        draw()
+    assert refused.value.code == code and len(painter.of("picture")) == 1, "it is not drawn again behind the back of the step"
+    second = draw()
+    assert len(painter.of("picture")) == 2 and second.checked == second.path.stat().st_size
+    assert (second.by.kind, second.by.id, second.by.model, second.warning) == ("channel", "painter", "brush", second.warning) and second.warning
+    assert draw() == second and len(painter.of("picture")) == 2
+    draw("another")
+    assert len(painter.of("picture")) == 3
+
+
+def test_a_kept_picture_whose_file_is_gone_is_drawn_again(runs, painter):
+    draw = lambda: engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate"))  # noqa: E731
+    draw().path.unlink()
+    assert draw().path.is_file() and len(painter.of("picture")) == 2
+
+
+def test_outside_of_a_run_every_call_draws(store, painter):
+    check = refusing(ValueError("no"))
+    with pytest.raises(Problem, match="no"):
+        pictures.draw(Outside(store), "a crate", task="crate", check=check)
+    for number in (2, 3):
+        assert pictures.draw(Outside(store), "a crate", task="crate", check=check).checked and len(painter.of("picture")) == number
+
+
+def test_a_refused_picture_of_google_flow_is_drawn_anew_as_well(runs, store, monkeypatch, tmp_path):
+    (tmp_path / "drawn.png").write_bytes(png(1024))
+    flow_, check = flow_draws(monkeypatch, store, tmp_path / "drawn.png"), refusing(ValueError("no"))
+    draw = lambda: engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate", check=check))  # noqa: E731
+    with pytest.raises(Problem, match="no"):
+        draw()
+    made = draw()
+    assert flow_.submitted == 2 and made.by.id == "google_flow" and made.details["provider"] == "google_flow"
+    assert draw() == made and flow_.submitted == 2
+
+
+@pytest.mark.parametrize("where, tries", [("a run", 7), ("elsewhere", 3)])
+def test_a_failure_that_passes_is_waited_for(store, painter, where, tries):
+    said = []
+    ctx = step(store, said.append) if where == "a run" else Outside(store, say=lambda event: said.append(event["text"]))
+    draw = lambda: pictures.draw(ctx, "a crate", task="crate")  # noqa: E731
+    painter.answer = lambda call: (503, {"error": {"message": "Overloaded"}})
+    with pytest.raises(Problem, match="Overloaded") as failed:
+        draw()
+    assert failed.value.code == "IMAGE_REFUSED" and len(painter.of("picture")) == tries and len(said) == tries - 1
+    assert "Overloaded" in said[0] and "painter" in said[0]
+    painter.calls.clear()
+    painter.answer = lambda call: (503, {"error": {"message": "Overloaded"}}) if len(painter.of("picture")) == 1 else None
+    assert draw().path.is_file() and len(painter.of("picture")) == 2
+
+
+def test_a_picture_that_cannot_be_opened_is_an_error_and_is_not_kept(runs, painter):
+    draw = lambda: engines.in_a_step(runs, lambda: pictures.draw(gates.context(), "a crate", task="crate"))  # noqa: E731
+    painter.answer = lambda call: b"not a picture"
+    with pytest.raises(Problem) as failed:
+        draw()
+    assert (failed.value.status, failed.value.code) == (502, "ANSWER_REFUSED")
+    painter.answer = lambda call: None
+    assert draw().path.is_file() and len(painter.of("picture")) == 2
+
+
+def test_an_mcp_server_is_left_when_nobody_wants_the_picture_any_more(store, place):
+    engines.channel(store, "painter", place.at("painter", "/mcp"), protocol="mcp_image", capability="image", model="draw")
+    held, stop = place.hold(), threading.Event()
+    work = Work(lambda: pictures.draw(Outside(store, stopped=stop.is_set), "a crate", task="crate"))
+    (call,) = held.wait(1)
+    stop.set()
+    assert call.gone.wait(WAIT_S)
+    assert work.result().code == "TURN_CANCELLED"
+
+
+# ------------------------------------------------------------------------------------------------ an agent program, without a channel
+
+
+@pytest.fixture
+def no_painter(store, place, programs):
+    """No image channel. Claude is the program the person has chosen, and the others are there too."""
+    programs("claude", "codex", "gemini")
+    engines.programs_allowed(store, "claude")
+    return place
+
+
+UNABLE = '{"problem": "I have no tool that makes pictures."}'
+
+
+def says_why(text, label):
+    return all(words in text for words in (label, "I have no tool that makes pictures.", "「AI 渠道」"))
+
+
+@needs_programs
+def test_a_run_tells_why_its_program_drew_nothing_and_another_one_can_go_on(runs, no_painter):
+    no_painter.answer = in_turn(UNABLE, draws)
+    run = runs.start(lambda _part: engines.picture_of_a_run("a crate", "crate"), cli="gemini")
+    wait_for(lambda: runs.status(run) == "failed", WAIT_S)
+    assert says_why(runs.error(run), "Gemini CLI") and runs.results[run] == []
+    runs.runtime.recover(run, cli="codex")
+    wait_for(lambda: runs.status(run) == "completed", WAIT_S)
+    assert len(runs.results[run]) == 1 and [call.name for call in no_painter.of("program")] == ["gemini", "codex"]
+
+
+@needs_programs
+def test_the_program_of_a_turn_draws_for_its_tool_and_the_person_reads_why_it_did_not(store, no_painter, tmp_path):
+    """One session orders the picture with our tool, and a second one of the same program draws it meanwhile."""
+    server, drawing, ordered = create_compact_mcp(store), in_turn(UNABLE, draws), []
+    turn = live_turns.create("a crate", store=store, scope="vfx", cli="gemini")[0]["id"]
+
+    def order():
+        token = MCP_CLIENT_INFO.set({"scope": "vfx", "turnId": turn, "isRemote": False})
+        try:
+            answer = asyncio.run(server.call_tool("studio_media", {"kind": "image", "prompt": "a crate"}))
+        finally:
+            MCP_CLIENT_INFO.reset(token)
+        ordered.append(json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text))
+        return "I have done what I could."
+
+    no_painter.answer = lambda call: drawing(call) if draws(call) else order()
+
+    def work():
+        return agent_cli.workshop_turn(store, prompt="a crate", turn_id=turn, scope="vfx", context={}, attachments=[], cli="gemini",
+                                       cancel_event=threading.Event(), work_dir=tmp_path / "job")
+
+    with pytest.raises(Problem) as failed:
+        work()
+    assert says_why(ordered[0]["error"]["message"], "Gemini CLI") and says_why(str(failed.value), "Gemini CLI")
+    assert work()["reply"] == "I have done what I could."
+    made = ordered[1]["data"]
+    assert made["provider"] == "Gemini CLI" and Path(made["path"]).is_file()
+    assert [call.name for call in no_painter.of("program")] == ["gemini"] * 4
+    live_turns.cancel(turn)
+
+
+# ------------------------------------------------------------------------------------------------ the same call twice
+
+
+def test_the_same_order_of_a_session_waits_for_itself_only(store, painter):
+    turn = live_turns.create("a turn", store=store, scope="vfx", cli="codex")[0]["id"]
+    held = painter.hold("a crate")
+    twice = Work(*[lambda: engines.ordered_picture(store, turn, "a crate")] * 2)
+    held.wait(1)
+    good([Work(lambda: engines.ordered_picture(store, turn, "a barrel")).result()])
+    held.release()
+    first, second = good(twice.results())
+    assert first == second and len(painter.of("picture")) == 2 and not media._ORDERS
+    live_turns.cancel(turn)
+
+
+# ------------------------------------------------------------------------------------------------ Google Flow's one browser
+
+
+def test_waiting_for_the_browser_of_google_flow_is_told_and_can_be_stopped(store, monkeypatch, tmp_path):
+    (tmp_path / "drawn.png").write_bytes(png(1024))
+    drawing, said, stop = flow_draws(monkeypatch, store, tmp_path / "drawn.png"), [], threading.Event()
+    ctx = Outside(store, stopped=stop.is_set, say=lambda event: said.append(event["text"]))
+    with flow._browser_lock:
+        work = Work(lambda: pictures.draw(ctx, "a crate", task="crate"))
+        wait_for(lambda: said, WAIT_S)
+        assert "正在排队" in said[0]
+        stop.set()
+        assert work.result().code == "TURN_CANCELLED"
+    assert len(said) == 1 and not drawing.submitted
+
+
+def test_a_video_is_not_asked_for_again_by_itself(store, monkeypatch, tmp_path):
+    from core_daemon.ai.flow import config
+    from core_daemon.workflow.records import Records
+
+    drawing = flow_draws(monkeypatch, store, tmp_path / "none.png")
+    Records(store).put_setting(config.KEY, config.Preferences(images=True, videos=True).model_dump())
+    drawing.signs_in, visits = "site_unreachable", []
+    session = flow.browser.session
+    monkeypatch.setattr(flow.browser, "session", lambda: visits.append(1) or session())
+    with pytest.raises(Problem) as failed:
+        pictures.film(Outside(store), "a jump", task="jump", seconds=4)
+    assert failed.value.code == "FLOW_SITE_UNREACHABLE" and len(visits) == 1
+    with pytest.raises(Problem):
+        pictures.draw(Outside(store), "a crate", task="crate")
+    assert len(visits) == 4, "a picture is"
+
+
+# ------------------------------------------------------------------------------------------------ the tool of an MCP server
+
+TEXT, TEXTS, WHOLE = {"type": "string"}, {"type": "array", "items": {"type": "string"}}, {"type": "integer"}
+OPTIONAL = {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}
+SIZES = {"type": "string", "enum": ["1024x1024", "2048x2048"]}
+
+
+def called(properties, required=(), files=()):
+    return image_channels._arguments(SimpleNamespace(name="draw", inputSchema={"properties": properties, "required": list(required)}),
+                                     "a crate", "2048x1024", files)
+
+
+@pytest.mark.parametrize("properties, required, given", [
+    # The only text there is, whatever it is called.
+    ({"beschreibung": TEXT}, ["beschreibung"], {"beschreibung": "a crate"}),
+    ({"q": OPTIONAL, "seed": WHOLE}, [], {"q": "a crate"}),
+    ({"scene": TEXT, "style": {"type": "string", "enum": ["ink", "oil"]}, "link": {"type": "string", "format": "uri"}}, [], {"scene": "a crate"}),
+    # A text with the form of a size is the size, whatever it is called.
+    ({"scene": TEXT, "canvas": SIZES}, ["scene"], {"scene": "a crate", "canvas": "2048x1024"}),
+    ({"scene": TEXT, "canvas": {"type": "string", "default": "1024x1024"}}, ["scene", "canvas"], {"scene": "a crate", "canvas": "2048x1024"}),
+    # Where it says too little the names of fields do.
+    ({"prompt": TEXT, "size": TEXT}, ["prompt", "size"], {"prompt": "a crate", "size": "2048x1024"}),
+    ({"prompt": TEXT, "size": TEXT}, ["size"], {"prompt": "a crate", "size": "2048x1024"}),
+    ({"prompt": TEXT, "style": TEXT}, [], {"prompt": "a crate"}),
+    ({"prompt": TEXT, "negative": TEXT}, ["prompt"], {"prompt": "a crate"}),
+    ({"prompt": TEXT, "width": WHOLE, "height": WHOLE}, ["prompt", "width", "height"], {"prompt": "a crate", "width": 2048, "height": 1024}),
+])
+def test_the_schema_of_a_tool_says_what_goes_where(properties, required, given):
+    assert called(properties, required) == given
+
+
+@pytest.mark.parametrize("properties, required, words", [
+    ({"a": TEXT, "b": TEXT}, ["a", "b"], ["draw", "a, b"]),  # nothing says which of the two it is
+    ({"seed": WHOLE}, [], ["draw", "seed"]),
+    ({"prompt": TEXT, "session": WHOLE}, ["prompt", "session"], ["draw", "session"]),  # there is nothing to put in
+    # The one text that is required need not be what to draw.
+    ({"beschreibung": TEXT, "stil": TEXT}, ["beschreibung"], ["draw", "beschreibung, stil"]),
+    ({"filename": TEXT, "prompt": OPTIONAL}, ["filename"], ["draw", "filename"]),
+    ({"model": TEXT, "text": OPTIONAL}, ["model"], ["draw", "model"]),
+])
+def test_a_tool_that_cannot_be_called_is_named_with_the_field(properties, required, words):
+    with pytest.raises(Problem) as failed:
+        called(properties, required)
+    assert failed.value.code == "IMAGE_TOOL" and all(word in str(failed.value) for word in [*words, "AI 模型与密钥"])
+
+
+def test_the_references_go_where_the_tool_takes_them(tmp_path):
+    files = [tmp_path / "one.png", tmp_path / "two.png"]
+    for file in files:
+        file.write_bytes(png())
+    paths = [str(file) for file in files]
+    assert called({"prompt": TEXT, "after": TEXTS}, ["prompt", "after"], files)["after"] == paths, "the one list of texts it requires"
+    assert called({"prompt": TEXT, "image_paths": TEXTS, "tags": TEXTS}, ["prompt"], files)["image_paths"] == paths
+    assert called({"prompt": TEXT, "image_path": OPTIONAL}, ["prompt"], files[:1])["image_path"] == paths[0]
+    assert called({"prompt": OPTIONAL, "image_path": TEXT}, ["image_path"], files[:1]) == {"prompt": "a crate", "image_path": paths[0]}
+    sent = called({"prompt": TEXT, "referenceImages": TEXTS}, ["prompt"], files)["referenceImages"]
+    assert [base64.b64decode(text) for text in sent] == [png(), png()]
+    with pytest.raises(Problem, match="不收参考图") as failed:
+        called({"prompt": TEXT, "tags": TEXTS}, ["prompt"], files)
+    assert failed.value.code == "IMAGE_TOOL"
+    for others in ({"reference_images": TEXTS}, {"image_path": OPTIONAL}):  # `tags` is required, and is not where they go
+        with pytest.raises(Problem, match="还要求填写 tags"):
+            called({"prompt": TEXT, "tags": TEXTS, **others}, ["prompt", "tags"], files)
+    with pytest.raises(Problem, match="不收参考图"):  # never over the description
+        called({"image_path": TEXT}, ["image_path"], files)
+
+
+SMALL, LARGE = png(64), png(256)
+BASE = base64.b64encode(LARGE).decode()
+
+
+def answer(*content, structured=None, wrong=False):
+    return SimpleNamespace(content=list(content), structuredContent=structured, isError=wrong)
+
+
+def says(text):
+    return SimpleNamespace(type="text", text=text)
+
+
+@pytest.mark.parametrize("given, found", [
+    (answer(SimpleNamespace(type="image", data=BASE)), LARGE),
+    (answer(SimpleNamespace(type="resource", resource=SimpleNamespace(blob=BASE))), LARGE),
+    (answer(SimpleNamespace(type="resource_link", uri="https://pictures.example.invalid/1")), "https://pictures.example.invalid/1"),
+    # What a value is counts, not what its field is called.
+    (answer(says('{"ergebnis": [{"daten": "%s"}]}' % BASE)), LARGE),
+    (answer(says(f"data:image/png;base64,{BASE}")), LARGE),
+    (answer(structured={"out": {"href": "https://pictures.example.invalid/1.png?sign=a"}}), "https://pictures.example.invalid/1.png?sign=a"),
+    # The picture itself comes before an address, and the picture before its small preview.
+    (answer(says('{"page": "https://pictures.example.invalid/1.png"}'), SimpleNamespace(type="image", data=BASE)), LARGE),
+    (answer(says('{"thumb": "%s", "full": "%s"}' % (base64.b64encode(SMALL).decode(), BASE))), LARGE),
+    # Of several addresses the one of a picture.
+    (answer(says('{"page": "https://pictures.example.invalid/view/1", "file": "https://pictures.example.invalid/1.webp"}')),
+     "https://pictures.example.invalid/1.webp"),
+])
+def test_the_picture_is_found_in_what_a_tool_answers(given, found):
+    assert image_channels._picture_in(given, "") == found
+
+
+def test_a_picture_file_of_the_server_is_read(tmp_path):
+    (tmp_path / "made.png").write_bytes(LARGE)
+    for given in (says(str(tmp_path / "made.png")), says('{"file": "%s"}' % (tmp_path / "made.png").as_posix())):
+        assert image_channels._picture_in(answer(given), "") == LARGE
+
+
+@pytest.mark.parametrize("given, words", [
+    (answer(says("done")), "未找到有效图片数据"),
+    (answer(structured={"seed": 7, "ok": True}), "未找到有效图片数据"),
+    (answer(says('["https://a.example.invalid/1.png", "https://a.example.invalid/2.png"]')), "https://a.example.invalid/2.png"),
+    (answer(says("wrong key sk-secret"), wrong=True), r"wrong key \*\*\*"),
+])
+def test_an_answer_without_one_picture_is_an_error(given, words):
+    with pytest.raises(Problem, match=words) as failed:
+        image_channels._picture_in(given, "sk-secret")
+    assert failed.value.status == 502
+
+
+def test_a_server_that_never_ends_its_answer_has_a_limit(store, place):
+    """However lively it is: a silence alone would never end the wait."""
+    began = time.monotonic()
+
+    async def talks(session):
+        await asyncio.sleep(WAIT_S)
+
+    with pytest.raises(TimeoutError):
+        image_channels._with_server(None, place.at("painter", "/mcp"), "", talks, 1.0)
+    assert time.monotonic() - began < WAIT_S / 2

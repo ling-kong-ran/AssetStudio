@@ -55,6 +55,8 @@ export interface ViewportControls {
   camera(): Pose & { fov: number };
   /** The room the posed model of an actor takes up at a frame, in the units of the model. Null while it is not there. */
   extent(actorId: string, frame: number): { min: Vec3; max: Vec3 } | null;
+  /** How high the ground of the set is there. */
+  groundAt(x: number, z: number): number;
 }
 
 /** How long a picture waits for what is still being prepared. */
@@ -151,7 +153,7 @@ export default function Viewport(props: ViewportProps) {
     look.marks.add(marks);
     const marksChanged = () => look.marksChanged() || invalidate();
     const pointing = createPointing({
-      host, canvas, view, content, gizmo, labels, onChange: invalidate,
+      host, canvas, view, content, gizmo, labels, onChange: invalidate, ground: look.ground,
       nearAnchor: (x, y) => anchor.near(latest.current.frame, x, y, view),
       onMarks: () => {
         anchor.show(latest.current.frame, latest.current.anchorEnabled, pointing.snapped, view);
@@ -175,6 +177,8 @@ export default function Viewport(props: ViewportProps) {
     requestDraw.current = invalidate;
     canvas.addEventListener("webglcontextrestored", invalidate);
     window.addEventListener("studio-presets-changed", content.retry);
+
+    const groundAt = (x: number, z: number) => look.ground(new THREE.Raycaster(new THREE.Vector3(x, 1e4, z), new THREE.Vector3(0, -1, 0)))?.y ?? 0;
 
     let lastView: ViewKind | null = null, lastReset = -1, lastFrameAll = props.frameAllKey ?? 0;
     const cameraNow = () => {
@@ -230,7 +234,8 @@ export default function Viewport(props: ViewportProps) {
       if (selected) {
         gizmo.root.position.copy(selected.at);
         gizmo.root.scale.setScalar(view.handleSize(selected.at));
-        ring.place(selected.circle.x, selected.circle.z, selected.circle.radius);
+        const { x, z, radius } = selected.circle;
+        ring.place(x, groundAt(x, z), z, radius);
       }
       anchor.show(frame, anchorEnabled, pointing.snapped, view);
       labels.placeSockets(socketMarkers ? content.sockets() : []);
@@ -310,6 +315,7 @@ export default function Viewport(props: ViewportProps) {
       controlsRef.current = {
         camera: () => ({ position: view.camera.position.toArray(), target: view.controls.target.toArray(), fov: view.opening }),
         extent: content.extent,
+        groundAt,
       };
     return () => {
       disposed = true;

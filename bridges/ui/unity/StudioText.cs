@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
 using UnityEngine.TextCore.Text;
@@ -33,13 +35,15 @@ namespace AssetStudio.Ui
         [UxmlAttribute]
         public bool upper { get => _upper; set { _upper = value; Show(); } }
 
-        /// <summary>Text that goes on after so many lines ends with "…" there. 0 for any number of lines.</summary>
+        /// <summary>Text that goes on after so many lines ends with "…" there, or gets smaller with `shrink`. 0 for any number of lines.</summary>
         [UxmlAttribute]
         public int maxLines { get => _maxLines; set { _maxLines = value; Show(); } }
 
         /// <summary>Makes the letters smaller, down to half, until the text fits.</summary>
         [UxmlAttribute]
         public bool shrink { get => _shrink; set { _shrink = value; Show(); } }
+
+        static readonly Regex Unbroken = new(@"[^\s\p{Lo}-]+-?");  // a line can end behind any letter of Chinese or Japanese
 
         bool _upper, _shrink;
         int _maxLines;
@@ -82,12 +86,14 @@ namespace AssetStudio.Ui
             if (base.text == "") return new Vector2(widthMode == MeasureMode.Exactly ? width : 0, heightMode == MeasureMode.Exactly ? height : 0);
             if (widthMode == MeasureMode.Exactly) return InLines(base.DoMeasure(width, widthMode, height, heightMode), height, heightMode);
             var most = Wraps && resolvedStyle.maxWidth.keyword != StyleKeyword.None ? resolvedStyle.maxWidth.value : float.PositiveInfinity;
-            var wide = MeasureTextSize(base.text, 0, MeasureMode.Undefined, 0, MeasureMode.Undefined, resolvedStyle.fontSize * Finer).x / Finer;
-            if (_lettering.Size > 0) wide += _lettering.Spacing * resolvedStyle.fontSize / _lettering.Size;  // behind the last letter as well
-            wide = Mathf.Clamp(wide, 0, most);
+            var wide = Mathf.Clamp(Wide(base.text, resolvedStyle.fontSize), 0, most);
             var needs = base.DoMeasure(wide, wide < most ? MeasureMode.Undefined : MeasureMode.Exactly, height, heightMode);
             return InLines(new Vector2(wide, needs.y), height, heightMode);
         }
+
+        /// <summary>The longest line, with the space that belongs to its last letter.</summary>
+        float Wide(string some, float size) => MeasureTextSize(some, 0, MeasureMode.Undefined, 0, MeasureMode.Undefined, size * Finer).x / Finer
+            + (_lettering.Size > 0 ? _lettering.Spacing * size / _lettering.Size : 0);
 
         Vector2 InLines(Vector2 needs, float height, MeasureMode heightMode)
         {
@@ -125,7 +131,7 @@ namespace AssetStudio.Ui
         {
             if (panel == null || _lettering.Size <= 0 || float.IsNaN(contentRect.width)) return;
             _room = contentRect.size;
-            if (_maxLines > 0 && _room.x > 0) Put(Cut(Shown));
+            if (_maxLines > 0 && !_shrink && _room.x > 0) Put(Cut(Shown));
             if (_shrink && _room.x > 0 && _room.y > 0) style.fontSize = _lettering.Size * Fitting(Shown);
         }
 
@@ -170,10 +176,15 @@ namespace AssetStudio.Ui
         float Fitting(string shown)
         {
             var wraps = Wraps;
+            // Unity would break a word that is too long for a line.
+            var wide = wraps ? Unbroken.Matches(shown).Select(one => Wide(one.Value, _lettering.Size)).DefaultIfEmpty().Max() : Wide(shown, _lettering.Size);
             for (var scale = 1f; scale > Smallest; scale -= Step)
             {
-                var needs = MeasureTextSize(shown, wraps ? _room.x : 0, wraps ? MeasureMode.Exactly : MeasureMode.Undefined, 0, MeasureMode.Undefined, _lettering.Size * scale);
-                if (needs.x <= _room.x + 0.5f && needs.y <= _room.y + 0.5f) return scale;
+                if (wide * scale > _room.x + 0.5f) continue;
+                var high = MeasureTextSize(shown, wraps ? _room.x : 0, wraps ? MeasureMode.Exactly : MeasureMode.Undefined, 0, MeasureMode.Undefined, _lettering.Size * scale).y;
+                var line = _lettering.Line * scale;
+                if (line > 0) high = Mathf.Round(high / line) * line;
+                if (high <= _room.y + 0.5f && (_maxLines <= 0 || high <= (_maxLines + 0.5f) * line)) return scale;
             }
             return Smallest;
         }

@@ -334,13 +334,7 @@ def test_a_child_that_cannot_open_the_package_at_its_end_fails_and_goes_on_later
 # ---------------------------------------------------------------- going back with something said
 
 def back_to(one, name, **said):
-    """As the base will do it once a route takes `said`."""
-    run = one.rt.records.run(one.run)
-    graph, config = one.rt._graph(run), one.rt._config(one.run)
-    lineage = one.rt._lineage(graph, config)
-    before = next(snap for snap in reversed(lineage) if snap.next == (name,)).values
-    values = build.reopen(public(one.package), "main", name, before, graph.get_state(config).values, said)
-    one.rt.rollback(one.run, node_id=name, values=values)
+    one.rt.rollback(one.run, node_id=name, said=said)
     one.settled()
 
 
@@ -435,7 +429,7 @@ def test_files_of_the_package_lie_open_only_while_the_step_runs(guide):
 
     def border(step):
         script, given = step.file(step.settings["script"]), step.file(step.settings["files"]["picture"])
-        seen.update(script=script, beside=sorted(path.name for path in script.parent.iterdir()), folder=step.folder, given=str(given))
+        seen.update(script=script, beside=sorted(path.name for path in script.parent.iterdir()), folder=step.folder, given=given.as_posix())
         return fx.made_up(step.result, "frame")
 
     def arrange(step):

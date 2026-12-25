@@ -134,10 +134,10 @@ namespace AssetStudio.Ui
         public StudioInput()
         {
             RegisterCallback<CustomStyleResolvedEvent>(_ => _lettering.Apply(this));
-            // It has one line, so up and down lead to other controls, also with a keyboard.
+            // It has one line, so all but left and right leads to other controls, also with a keyboard, of which the text would keep it.
             RegisterCallback<NavigationMoveEvent>(move =>
             {
-                if (move.direction is NavigationMoveEvent.Direction.Up or NavigationMoveEvent.Direction.Down) move.StopPropagation();
+                if (move.direction is not (NavigationMoveEvent.Direction.Left or NavigationMoveEvent.Direction.Right)) move.StopPropagation();
             }, TrickleDown.TrickleDown);
         }
 

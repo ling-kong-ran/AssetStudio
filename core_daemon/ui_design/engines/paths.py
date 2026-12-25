@@ -70,6 +70,35 @@ def _walk(d: str) -> Iterator[tuple[str, list[float], list[complex]]]:
         yield letter, numbers, [*passed, here]
 
 
+def spiky(node: dict[str, Any]) -> bool:
+    """Whether a line has a corner where its miter would be more than four times as long as the line is wide, so that SVG and web
+    pages cut it off."""
+    return any(abs(cmath.phase((after - at) / (before - at))) < 2 * math.asin(1 / 4)
+               for path in node["paths"] if "stroke" in path and path["stroke"].get("join", "miter") == "miter" for before, at, after in _corners(path["d"]))
+
+
+def _corners(d: str) -> Iterator[tuple[complex, complex, complex]]:
+    """Where two pieces of the path meet, with the points that tell from where the line comes and to where it goes on."""
+    here = start = 0j
+    before = first = None  # where the last piece came from, and where the first one went
+    for letter, _, passed in _walk(d):
+        if letter in "Mm":
+            here = start = passed[-1]
+            before = first = None
+            continue
+        way = [here, *passed]
+        after = next((point for point in way if point != here), None)
+        if after is not None:
+            if before is not None:
+                yield before, here, after
+            first, here = after if first is None else first, way[-1]
+            before = next(point for point in way[::-1] if point != here)
+        if letter in "Zz":
+            if before is not None:
+                yield before, start, first
+            here, before, first = start, None, None
+
+
 def long_ends(d: str, by: float) -> str:
     """The path with its open ends that much longer, straight on: a square cap for what can only end a line flat."""
     lines: list[tuple[list[str], list[complex]]] = []
@@ -150,7 +179,7 @@ def svg(node: dict[str, Any], size: tuple[float, float], ink: str | None, around
             words["fill-rule"] = "evenodd"
         if line:
             words |= {**colored("stroke", line.get("color") or ink), "stroke-width": f"{line['width']:g}"}
-            words |= {f"stroke-line{name}": line[name] for name in ("cap", "join") if name in line} | {"stroke-miterlimit": "4"}
+            words |= {f"stroke-line{name}": line[name] for name in ("cap", "join") if name in line}
         return "<path " + " ".join(f"{name}={quoteattr(value)}" for name, value in words.items()) + "/>"
 
     box = f"{-left:g} {-top:g} {width + left + right:g} {height + top + bottom:g}"

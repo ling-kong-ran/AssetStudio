@@ -7,14 +7,12 @@ Obeys all binding launch constraints:
 2. Output (`assembly_result.json` / final GLB) is collected into `<data>/exports/component_parallel`
    and the asset store BEFORE the scratch directory is deleted, and the scratch directory is
    deleted BEFORE marking assembly `done`.
-3. Every assembly run passes through `agent_cli.require_cli_allowed`, `build_mcp_command`, and
-   `build_isolated_env`.
+3. Every assembly run is a session of `ai.agent.run_session`, like that of a part.
 """
 from __future__ import annotations
 
 import json
 import shutil
-import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -565,8 +563,6 @@ def run_assembly_with_sendback(
     manifest: dict[str, Any],
     state: dict[str, Any],
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None = None,
     concept_image_path: Path | None = None,
     concurrency: int | None = None,
     component_timeout_s: float = 900.0,
@@ -575,7 +571,6 @@ def run_assembly_with_sendback(
     run_assembly_agent: bool = True,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
     name: str | None = None,
 ) -> dict[str, Any]:
     """Assemble finished components in an isolated context, check interfaces, and send back mismatches."""
@@ -662,17 +657,12 @@ def run_assembly_with_sendback(
                 log_path = asm_export_dir / f"assembly_r{round_idx}.log"
                 failure, output_text, timed_out = _run_isolated_cli_process(
                     store,
-                    job_id=job_id,
-                    proc_key=f"asm:r{round_idx}",
                     work_dir=work_dir,
                     instruction=instruction,
                     cli_name=cli_name,
-                    cli_exe=cli_exe,
-                    mcp_port=mcp_port,
                     timeout_s=assembly_timeout_s,
                     cancel_event=cancel_event,
                     log_path=log_path,
-                    build_cmd_fn=build_cmd_fn,
                 )
                 if cancel_event.is_set():
                     with _STATE_LOCK:
@@ -823,15 +813,12 @@ def run_assembly_with_sendback(
             manifest=manifest,
             state=state,
             cli_name=cli_name,
-            cli_exe=cli_exe,
-            mcp_port=mcp_port,
             concurrency=concurrency,
             component_timeout_s=component_timeout_s,
             only_components=list(feedback_map.keys()),
             feedback_by_component=feedback_map,
             post_steps_fn=post_steps_fn,
             run_post_steps=run_post_steps,
-            build_cmd_fn=build_cmd_fn,
         )
         if state.get("stage") in ("cancelled", "failed"):
             return state
@@ -851,8 +838,6 @@ def execute_component_parallel_pipeline(
     manifest: dict[str, Any],
     decision: dict[str, Any],
     cli_name: str,
-    cli_exe: str,
-    mcp_port: int | None = None,
     concept_image_path: Path | None = None,
     concurrency: int | None = None,
     component_timeout_s: float = 900.0,
@@ -863,7 +848,6 @@ def execute_component_parallel_pipeline(
     run_assembly_agent: bool = True,
     post_steps_fn: Callable[..., dict[str, Any]] | None = None,
     run_post_steps: bool = True,
-    build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
     name: str | None = None,
 ) -> dict[str, Any]:
     """Run (or resume) the full parallel component build + isolated assembly pipeline."""
@@ -890,14 +874,11 @@ def execute_component_parallel_pipeline(
         manifest=manifest,
         state=state,
         cli_name=cli_name,
-        cli_exe=cli_exe,
-        mcp_port=mcp_port,
         concurrency=concurrency,
         component_timeout_s=component_timeout_s,
         resume=resume,
         post_steps_fn=post_steps_fn,
         run_post_steps=run_post_steps,
-        build_cmd_fn=build_cmd_fn,
     )
     if state.get("stage") in ("cancelled", "failed"):
         return state
@@ -909,8 +890,6 @@ def execute_component_parallel_pipeline(
         manifest=manifest,
         state=state,
         cli_name=cli_name,
-        cli_exe=cli_exe,
-        mcp_port=mcp_port,
         concept_image_path=concept_image_path,
         concurrency=concurrency,
         component_timeout_s=component_timeout_s,
@@ -919,7 +898,6 @@ def execute_component_parallel_pipeline(
         run_assembly_agent=run_assembly_agent,
         post_steps_fn=post_steps_fn,
         run_post_steps=run_post_steps,
-        build_cmd_fn=build_cmd_fn,
         name=name,
     )
 

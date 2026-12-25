@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Vec3 } from "../../types";
 import { BEND_ORDER, lendScene } from "../../vfx/behind";
 import { readSceneLight } from "../../vfx/player";
 import { createFinish, type Area, type Lens } from "./finish";
@@ -18,8 +19,12 @@ const QUALITY = {
 export const LAYERS = 12;
 /** The layer of three.js in which effects are drawn over the finished scene. */
 const OVER = 1;
-/** Where the light that the set itself sends around is measured. */
-const MIDDLE = new THREE.Vector3(0, 1.4, 0);
+/** How often the light of the set is sent around: first what lamps light and what is seen of the sky, then that light sent on once more each time.
+ * So it is dark where neither gets in. */
+const ROUNDS = 3;
+/** Where the light that the set itself sends around is measured. A little aside, because a browser without a graphics card draws nonsense
+ * for triangles with a corner exactly beside the eye, and sets have many corners at round numbers. */
+const MIDDLE = new THREE.Vector3(0.0137, 1.4071, 0.0093);
 
 const SKY_VERTEX = `varying vec3 vWay;
 void main() {
@@ -34,6 +39,13 @@ void main() {
   vec3 light = skyAt(normalize(vWay), 0.);
   gl_FragColor = vec4(min(light, vec3(6e4)), 1.);
 }`;
+
+/** Which way a pixel of a face of a cube picture looks, for places from -1 to 1 on it. */
+const FACES: ((x: number, y: number) => Vec3)[] = [(x, y) => [1, -y, -x], (x, y) => [-1, -y, x], (x, y) => [x, 1, y], (x, y) => [x, -1, -y], (x, y) => [x, -y, 1], (x, y) => [-x, -y, -1]];
+/** What light from a direction adds to the terms that `lightOn` in surface.ts sums up: spherical harmonics up to the second degree, each
+ * times the square of its factor and what a matt surface keeps of its degree. */
+const lightTerms = ([x, y, z]: Vec3) => [1 / 4, x / 2, y / 2, z / 2, (15 / 16) * x * y, (15 / 16) * y * z, (15 / 16) * x * z, (5 / 64) * (3 * z * z - 1), (15 / 64) * (x * x - y * y)];
+const dark = () => Array.from({ length: 9 }, () => new THREE.Vector3());
 
 export interface Shot {
   width: number;
@@ -72,6 +84,7 @@ export function createPicture(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
   const uniforms: SurfaceUniforms = {
     skyPicture: { value: null }, skyLight: { value: 0 }, hazeColor: { value: new THREE.Color() }, hazeSky: { value: 0 }, hazeDensity: { value: 0 }, hazeFalloff: { value: 0 },
     cornerShade: { value: unshaded }, cornerScale: { value: 1 }, grainTurn: { value: 0 },
+    lightAround: { value: dark() },
   };
   const settings: SurfaceSettings = { ...QUALITY[first], views: 0, cascades: CASCADES };
   const dressed = new Set<THREE.Material>();
@@ -80,6 +93,7 @@ export function createPicture(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
   sky.frustumCulled = false;
   // After everything solid, so that only what is seen of it is computed.
   sky.renderOrder = 9;
+  /** Light from all around at the middle of the set, for gas. */
   const meanLight = new THREE.Color();
   // Brings the depth of the scene to the screen, for what is drawn over the picture.
   const depth = passes.make({ depthPicture: { value: null as THREE.Texture | null } }, `uniform highp sampler2D depthPicture; varying vec2 vUv;
@@ -131,30 +145,62 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
     around?.dispose();
     around = null;
     scene.environment = null;
+    uniforms.lightAround.value = dark();
     if (!set) return;
     const maker = new THREE.PMREMGenerator(renderer), others = scene.children.filter((o) => o.visible && o !== set!.model && o !== sky && o !== lamps!.group);
     const { shadowMap } = renderer, auto = shadowMap.autoUpdate;
     for (const o of others) o.visible = false;
-    const open = maker.fromEquirectangular(set.sky);
+    let light = maker.fromEquirectangular(set.sky);
     try {
-      scene.environment = open.texture;
-      scene.environmentIntensity = uniforms.skyLight.value;
+      scene.environment = light.texture;
+      scene.environmentIntensity = 0;
       dressAll();
       uniforms.cornerShade.value = unshaded;
       lamps!.fit({ eye: MIDDLE, ahead: new THREE.Vector3(0, 0, -1), focus: 0.01, half: 400, aspect: 1 }, room());
       lamps!.order(scene);
       shadowMap.autoUpdate = false;
       shadowMap.needsUpdate = true;
-      const reach = new THREE.Box3(new THREE.Vector3(...set.about.bounds[0]), new THREE.Vector3(...set.about.bounds[1])).getSize(new THREE.Vector3()).length();
-      around = maker.fromScene(scene, 0, 0.05, Math.max(100, reach * 2), { position: MIDDLE });
+      const reach = new THREE.Box3(new THREE.Vector3(...set.about.bounds[0]), new THREE.Vector3(...set.about.bounds[1])).getSize(new THREE.Vector3()).length(), far = Math.max(100, reach * 2);
+      for (let round = 0; round < ROUNDS; round++) {
+        const next = maker.fromScene(scene, 0, 0.05, far, { position: MIDDLE }), { terms } = measure(far);
+        light.dispose();
+        light = next;
+        uniforms.lightAround.value = terms;
+        scene.environment = light.texture;
+        scene.environmentIntensity = 1;
+        shadowMap.needsUpdate = false;
+      }
+      around = light;
+      meanLight.copy(measure(far).mean);
     } finally {
       shadowMap.autoUpdate = auto;
       for (const o of others) o.visible = true;
-      open.dispose();
       maker.dispose();
     }
-    scene.environment = around.texture;
-    scene.environmentIntensity = 1;
+  }
+
+  /** What arrives in the middle of the set, with the light that goes around in it by now: its mean, and as it falls on a surface. */
+  function measure(far: number) {
+    const edge = 16, faces = new THREE.WebGLCubeRenderTarget(edge, { type: THREE.FloatType }), eye = new THREE.CubeCamera(0.05, far, faces);
+    eye.position.copy(MIDDLE);
+    eye.update(renderer, scene);
+    const seen = new Float32Array(edge * edge * 4), terms = dark(), mean = new THREE.Color(0, 0, 0), light = new THREE.Vector3();
+    let all = 0;
+    for (let face = 0; face < 6; face++) {
+      renderer.readRenderTargetPixels(faces, 0, 0, edge, edge, seen, face);
+      for (let i = 0; i < edge * edge; i++) {
+        const x = (2 * ((i % edge) + 0.5)) / edge - 1, y = (2 * (Math.floor(i / edge) + 0.5)) / edge - 1, long = Math.sqrt(1 + x * x + y * y), wide = long ** -3;
+        const way = FACES[face](x, y).map((v) => v / long) as Vec3;
+        light.fromArray(seen, i * 4);
+        lightTerms(way).forEach((share, k) => terms[k].addScaledVector(light, share * wide * (2 / edge) ** 2));
+        mean.r += light.x * wide;
+        mean.g += light.y * wide;
+        mean.b += light.z * wide;
+        all += wide;
+      }
+    }
+    faces.dispose();
+    return { mean: mean.multiplyScalar(1 / all), terms };
   }
 
   function setSet(next: LoadedSet | null) {
@@ -169,7 +215,6 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
       uniforms.hazeSky.value = about.haze?.sky ? 1 : 0;
       uniforms.hazeDensity.value = about.haze?.density ?? 0;
       uniforms.hazeFalloff.value = about.haze?.falloff ?? 0;
-      meanLight.setRGB(...set.mean).multiplyScalar(shown);
     }
     light();
     surround();
@@ -259,7 +304,7 @@ void main() { gl_FragDepth = textureLod(depthPicture, vUv, 0.).r; gl_FragColor =
     const area = next.area ?? next;
     lamps?.fit({ eye: camera.position, ahead, focus: next.lens?.focus ?? 6, half, aspect: area.width / area.height }, room());
     lamps?.order(scene);
-    readSceneLight(scene, set ? meanLight : undefined);
+    readSceneLight(scene, set ? meanLight : undefined, (sun) => lamps?.shadowOf(sun) ?? null);
     draw();
   }
 

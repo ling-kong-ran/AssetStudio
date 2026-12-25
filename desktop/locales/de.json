@@ -65,6 +65,7 @@
   "文件无法读取：{file}（{error}）": "Diese Datei kann nicht gelesen werden: {file} ({error})",
   "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "Die Datei mit dem Speicherort Ihrer Bibliothek ist beschädigt. Klicken Sie auf „Bibliothek suchen…“ und wählen Sie den ursprünglichen Ordner. {error}",
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Die Datei mit der Spracheinstellung ist beschädigt. Dieses Mal wird die Systemsprache verwendet; in den Einstellungen können Sie neu wählen. Datei: {file}",
+  "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Der Asset-Dienst wurde unterbrochen, zu dieser Anfrage kam kein Ergebnis. Bitte prüfen und erneut versuchen.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} ist kein GLB-Modell und wurde nicht zur Asset-Bibliothek hinzugefügt",
   "{name} 没有下载完成": "Der Download von {name} wurde nicht abgeschlossen"
 }

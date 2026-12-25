@@ -6,6 +6,8 @@ cell ends. Lengths inside this module are in points of the texture.
 
 from __future__ import annotations
 
+import functools
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
@@ -43,7 +45,9 @@ def cell_of(material: dict[str, Any]) -> float:
 
 def cell_metres(grain: dict[str, Any]) -> float:
     """Edge of a cell: large enough for the largest spots, small enough to be sharp under the feet. What is longer than an eighth of
-    the largest cell shows only as tone over larger stretches."""
+    the largest cell shows only as tone over larger stretches. Pieces laid in rows fill it."""
+    if grain.get("pieces"):
+        return _counts(grain["pieces"])[0]
     return float(np.clip(8 * grain["scale"] * (grain.get("stretch") or 1.0), *CELL_METRES))
 
 
@@ -149,6 +153,52 @@ def clouds_small(seed: int, layer: int, size: float) -> np.ndarray:
     return grown(field, less) if less > 1 else field
 
 
+# ---------------------------------------------------------------------------------------------- pieces laid in rows
+@functools.lru_cache(maxsize=32)
+def _fitting(wide: float, high: float, shift: float) -> tuple[float, int, int]:
+    def off(across, rows):
+        """How much the pieces have to be stretched, how far the shift of the rows is from closing, and how coarse it gets."""
+        whole = rows * shift % 1
+        return abs(math.log(across * wide / (rows * high))) + 2 * min(whole, 1 - whole) + 0.05 * max(across * wide, rows * high)
+
+    fits = [(a, r) for a in range(1, 41) for r in range(1, 41) if max(a * wide, r * high) <= CELL_METRES[1] * 1.01 and (a * wide >= CELL_METRES[0] or r * high >= CELL_METRES[0])]
+    across, rows = min(fits or [(1, 1)], key=lambda n: off(*n))
+    return float(np.clip(math.sqrt(across * wide * rows * high), CELL_METRES[0] / 2, CELL_METRES[1])), across, rows
+
+
+def _counts(pieces: dict[str, Any]) -> tuple[float, int, int]:
+    """Edge of a cell, and how many pieces lie in it across and in rows. They are stretched a little to fill it."""
+    return _fitting(*pieces["size"], pieces["shift"])
+
+
+def _laid(pieces: dict[str, Any], seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Height in points, a number from 0 to 1 for each piece, and which points belong to one and not to a joint."""
+    cell, across, rows = _counts(pieces)
+    point, uneven = cell / CELL, pieces["uneven"]
+    wide, high = CELL / across, CELL / rows
+    gap = max(pieces["gap"] / point, 1.5)
+    y, x = np.indices((SIDE, SIDE), "f4")
+    worn = uneven * min(0.25 * gap + 0.012 * min(wide, high), CELL / 40)
+    if worn:
+        x, y = (at + worn * clouds_small(seed, 50 + i, max(0.35 * min(wide, high), 8)).astype("f4") for i, at in enumerate((x, y)))
+    row = np.floor(y / high)
+    aside = (row % rows * pieces["shift"] % 1) * wide
+    column = np.floor((x + aside) / wide)
+    left, top = column * wide - aside, row * high
+    # A piece that lies across the border of two cells takes its numbers from the border, where both have the same.
+    border = np.ceil(left / CELL) * CELL
+    middle = np.where((border > left) & (border < left + wide), border, left + wide / 2)
+    at = (top + high / 2).astype(int) % SIDE, middle.astype(int) % SIDE
+    own, up, lean, tip = (cells.noise(seed, 60 + i, CELL // 8, uniform=True)[at[0] // 8, at[1] // 8] for i in range(4))
+    along, down = (x - left) / wide, (y - top) / high
+    inside = np.minimum(np.minimum(along, 1 - along) * wide, np.minimum(down, 1 - down) * high) - gap / 2
+    edge = max(0.6 * gap, 2.0) * (1 + uneven)
+    whole = np.clip(inside / edge + 0.5, 0, 1)
+    whole = whole * whole * (3 - 2 * whole)
+    lies = 0.05 * uneven * min(wide, high) * ((up - 0.5) + (lean - 0.5) * (along - 0.5) + (tip - 0.5) * (down - 0.5))
+    return whole * (min(gap, 0.12 * min(wide, high) + 2) + lies), own, whole
+
+
 # ---------------------------------------------------------------------------------------------- the surface
 def mean_of(material: dict[str, Any]) -> np.ndarray:
     """rgb: share of light that a material with grain sends back on the whole. Its grain makes places lighter and darker, never all of it."""
@@ -171,6 +221,10 @@ def surface(material: dict[str, Any]) -> tuple[Surface, float]:
         height = height * (1 - lumps) + pile * lumps
         own = own * (1 - lumps) + told * lumps
     height *= grain["bump"]
+    if pieces := grain.get("pieces"):
+        laid, number, whole = _laid(pieces, seed)
+        height = height * (0.3 + 0.7 * whole) + laid
+        own = own * 0.7 + 3 * pieces["uneven"] * (number - 0.5) * whole
     color = written(material["color"]).astype("f4")
     warm = clouds_small(seed, 3, min(2 * size, LARGEST))
     sky = _open(height)

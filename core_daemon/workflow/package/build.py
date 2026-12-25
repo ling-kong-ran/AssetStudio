@@ -139,7 +139,8 @@ class _Builder:
                              hidden=True),
                    *(self._node(name, step) for step in graph["steps"])],
             output=None if name == "main" else lambda state: state["_result"],
-            parent_node=runs[0][1] if len(runs) == 1 and runs[0][0] == "main" else None)
+            parent_node=runs[0][1] if len(runs) == 1 and runs[0][0] == "main" else None,
+            reopen=lambda before, latest, step, said: reopen(self.front, name, step, before, latest, said))
 
     def _node(self, graph: str, step: Mapping[str, Any]) -> NodeSpec:
         asks = step["stop"] is not None

@@ -100,7 +100,7 @@ def digest(state: State) -> dict[str, Any]:
     made, screens = state.get("delivered") or {}, state.get("screens") or {}
     boards, project = made.get("artboardIds") or [], made.get("projectId")
     failed = [f"{name}：{what}" for name, what in steps.left(state)] if screens else []
-    said = [f"{name}：{issue}" for name, row in screens.items() for issue in (row.get("seen") or {}).get("missing", [])]
+    said = [f"{name}：{what}" for name, what in steps.open_pictures(state)] if screens else []
     summary = tr("{n} 个画板已放进工程", n=len(boards)) if boards else tr("没有画板放进工程")
     passed = bool(boards) and not failed
     return {"assetId": None, "resultId": f"{project}/{boards[0]}" if boards else None, "projectId": project, "artboardId": boards[0] if boards else None, "artboardIds": boards,

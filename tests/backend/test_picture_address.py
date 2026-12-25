@@ -10,8 +10,10 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, concept_drafts, concept_guide, live_turns, media, turnaround_draw
-from core_daemon.ai import channels, net
+from ai_stand_ins import in_place_of_the_network
+from image_channel import step
+from core_daemon import concept_drafts, concept_guide, live_turns, media, turnaround_draw
+from core_daemon.ai import Outside, channels, image_channels, net
 from core_daemon.store import Problem, Store
 
 
@@ -34,7 +36,6 @@ def store(tmp_path):
 def network(store, monkeypatch):
     """`drawn`: the pictures asked for. `host`: what the host of the pictures does, an exception, a status or None for the picture."""
     seen = SimpleNamespace(drawn=[], fetched=[], host=None)
-    real = httpx.Client
 
     def handle(request):
         if request.method == "POST":
@@ -46,7 +47,7 @@ def network(store, monkeypatch):
             raise host
         return httpx.Response(host or 200, content=b"" if host else DRAWN)
 
-    monkeypatch.setattr(httpx, "Client", lambda **options: real(transport=httpx.MockTransport(handle), **options))
+    in_place_of_the_network(monkeypatch, handle)
     monkeypatch.setattr(net, "FETCH_PAUSES", (0, 0))
     channel(store)
     return seen
@@ -82,15 +83,15 @@ def ask(request, store, concept, tmp_path, monkeypatch):
         made = concept_drafts.another(store, known[0]["id"]) if known else concept_drafts.propose(store, description="a crate", count=1)
         return concept_drafts.candidate_image_path(store, made["id"], made["candidates"][-1]["id"])[0].read_bytes()
 
-    def step(*refs):
-        with open(media.image(media._Turn(store, "turn", "digest"), "a crate", refs, "one")["path"], "rb") as made:
+    def of_a_step(*refs):
+        with open(media.image(step(store), "a crate", refs, "one")["path"], "rb") as made:
             return made.read()
 
     def workshop():
         with open(media.workshop(store, {"scope": "vfx", "turnId": "t"}, "image", "a crate")["path"], "rb") as made:
             return made.read()
 
-    return {"a step": step, "a step with a reference": lambda: step(concept), "a workshop": workshop, "four views": views,
+    return {"a step": of_a_step, "a step with a reference": lambda: of_a_step(concept), "a workshop": workshop, "four views": views,
             "a concept draft": draft, "a single picture": lambda: media.configured_image(store, "a crate")["imageBytes"],
             }[request.param]
 
@@ -129,14 +130,14 @@ def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, 
 
 
 @pytest.mark.parametrize("address", ["file:///etc/passwd", "http://pictures.example.invalid:none/1.png"])
-def test_an_answer_that_is_no_address_is_an_error(network, address):
+def test_an_answer_that_is_no_address_is_an_error(store, network, address):
     with pytest.raises(Problem, match="没有下载下来"):
-        net.fetch_picture(address)
+        net.fetch_picture(Outside(store), address)
     assert not network.fetched
 
 
 def test_a_step_that_was_cut_off_while_downloading_asks_again(store, network):
-    turn = media._Turn(store, "turn", "digest")
+    turn = step(store)
     network.host = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
         media.image(turn, "a crate", (), "one")
@@ -145,7 +146,7 @@ def test_a_step_that_was_cut_off_while_downloading_asks_again(store, network):
 
 
 def test_after_a_failed_download_the_channel_that_is_set_up_now_draws(store, network):
-    turn = media._Turn(store, "turn", "digest")
+    turn = step(store)
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem):
         media.image(turn, "a crate", (), "one")
@@ -161,13 +162,12 @@ def test_a_picture_tool_that_answers_with_an_address_is_treated_the_same(store, 
     channels.configure_ai_provider(store, "mcp_image", base_url="https://tool.example.invalid/mcp", model="draw", enabled=True)
     asked = []
 
-    def call(coroutine):
-        coroutine.close()
+    def answer(*_):
         asked.append("draw")
         block = SimpleNamespace(type="text", text='{"result": {"url": "https://pictures.example.invalid/9.png"}}')
-        return "draw", ai_keys._extract_mcp_image(SimpleNamespace(content=[block]))
+        return SimpleNamespace(isError=False, content=[block], structuredContent=None)
 
-    monkeypatch.setattr(ai_keys, "_run_coro_sync", call)
+    monkeypatch.setattr(image_channels, "_with_server", answer)
     network.host = httpx.ConnectError("no route")
     with pytest.raises(Problem, match="没有下载下来（no route）"):
         media.configured_image(store, "a crate")

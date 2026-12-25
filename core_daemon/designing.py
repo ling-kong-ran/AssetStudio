@@ -12,7 +12,9 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw
 
-from . import agent_cli, agent_skills, planner, vfx_model
+from . import agent_skills, planner, vfx_model
+from .ai import Unreadable, ask_once, who
+from .ai.work import here
 from .formats import SpecError
 from .i18n import tr
 from .store import Problem
@@ -25,7 +27,7 @@ TOKENS = 24000
 _ANSWER = "model-answer"  # what the envelope of a kept answer belongs to
 SHEET = 2048  # longest side of the sheet a model looks at
 LABEL = 22  # line above every picture
-LOOK = "Use view_file to inspect the supplied ./study.png in the current directory."  # vfx_model rewords it for channels that take pictures
+LOOK = "Look at the picture that belongs to this request first. It is the one file you may open."
 
 
 @dataclass
@@ -122,24 +124,28 @@ def chapter(name: str, store) -> tuple[str, dict[str, Any]]:
                      "digest": hashlib.sha256(content.encode()).hexdigest()}
 
 
-def channel(store) -> tuple[dict | None, str, str]:
-    """The channel that designs: its settings, None for an agent on this computer; its name; and the model."""
-    config = vfx_model.active(store)
-    cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
-    return config, cli, config["model"] if config else (vfx_model.design_model() if cli == "agy" else cli)
+def channel(store) -> tuple[str, str]:
+    """Who designs: "model" for the dialogue channel of the settings, else the agent program; and the model."""
+    if store is None:  # a design without a workspace, its answers given by the caller
+        return "antigravity", vfx_model.design_model()
+    by = who(here(store)).need("answers")
+    if by.kind == "channel":
+        return "model", by.model
+    return by.id, vfx_model.design_model() if by.id == "antigravity" else by.id
 
 
 def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
-    """An answer that is not one JSON object comes as {"unreadable": its text, "why"}."""
+    """An answer that is not one JSON object comes as {"unreadable": its text, "why": for the model, "shown": for the person}."""
     def sent(question: str) -> Any:
         try:
             answer = send(question)
-        except planner.UnreadableAnswer as exc:
-            return {"unreadable": exc.answer.encode("utf-8", "replace").decode("utf-8"), "why": str(exc)}
+        except Unreadable as exc:
+            return {name: said.encode("utf-8", "replace").decode("utf-8")
+                    for name, said in (("unreadable", exc.answer), ("why", str(exc)), ("shown", exc.shown))}
         try:
             json.dumps(answer, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:  # half of a letter, or a number without end: neither can be kept
-            return {"unreadable": json.dumps(answer), "why": str(exc)}
+            return {"unreadable": json.dumps(answer), "why": str(exc), "shown": tr("规划结果不是有效的 JSON 对象（{reason}）", reason=exc)}
         return answer
 
     return sent
@@ -155,9 +161,9 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
     from .workflow import gates, pictures
 
     ctx = gates.current()
-    config = vfx_model.active(store)
-    send = invoke or (lambda question: vfx_model.request(
-        config, question, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
+    send = invoke or (lambda question: ask_once(
+        here(store), question, files={"study.png": study} if study else {}, seconds=TIMEOUT, room=TOKENS,
+        models={"antigravity": vfx_model.design_model()}))
     send = _readable(send)
     asked = pictures.task_for(ctx, f"model:{gates.task_id()}:{hashlib.sha256(text.encode()).hexdigest()[:16]}") if ctx else ""
 
@@ -173,7 +179,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
         if on_call:
             on_call(attempt)
         raw = answered(attempt)
-        broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why"}
+        broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why", "shown"}
         result, wrong = (None, [SpecError("answer", f"不是一个完整的 JSON 对象：{raw['why']}")]) if broken else check(raw)
         if not wrong:
             return result, attempt + 1
@@ -182,13 +188,14 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
     if ctx:
         pictures.refuse(ctx, asked)
     raise planner.PlannerValidationError(
-        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS, first=str(wrong[0])),
+        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS,
+           first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))
 
 
 def told(store, trace: dict[str, Any], calls: int) -> dict[str, Any]:
     """What a run keeps of where a design came from."""
-    _, cli, model = channel(store)
+    cli, model = channel(store)
     return {"skill": trace, "notices": [tr("方案退回修改了 {n} 次才符合格式", n=calls - 1)] if calls > 1 else [], "calls": calls, "planner": cli, "model": model}
 
 

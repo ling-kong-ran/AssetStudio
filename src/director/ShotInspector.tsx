@@ -8,6 +8,7 @@ import { reframed, spansOf } from "../scene/shots";
 import type { Shot } from "../types";
 import { NumField, Prop, Section } from "./controls";
 import { fNum } from "./model";
+import SetFields from "./SetFields";
 import { useDirectorContext } from "./useDirector";
 
 const inside = (specs: SceneFields, name: string) => (specs[name] as SceneField & { type: "group" }).fields;
@@ -203,6 +204,7 @@ export function SceneInspector() {
           </Prop>
         ))}
       </Section>
+      <SetFields specs={inside(format.scene, "set")} />
       <div className="section">
         <p className="note">{t("点选角色、特效、音轨或镜头，就能修改它们。")}</p>
       </div>

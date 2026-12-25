@@ -20,7 +20,7 @@ import { PLAIN, plainLayer, soundField, soundOption } from "./sfx/labels";
 import LayerDesk from "./sfx/LayerDesk";
 import type { Recording } from "./sfx/LayerForm";
 import {
-  clipPayload, fileRoute, freeName, grouped, saveFile,
+  clipPayload, fileRoute, freeName, grouped, MADE_NAME, saveFile, shorten,
   type ClipSource, type Clips, type SfxRecord, type SoundCategory, type SoundDesign, type SoundFormat, type SoundIssue, type SoundLayer, type SoundPreset, type UnreadableSfx,
 } from "./sfx/model";
 import { DeleteDialog, DeliverDialog, RenameDialog, SaveDialog } from "./sfx/SfxDialogs";
@@ -42,7 +42,6 @@ const AUTOPLAY_KEY = "asset-studio.sfx.autoplay";
 const DESK_H = 228; // px; more layers get more, up to
 const DESK_MOST = 320;
 const PICKS = 4; // takes the workflow makes to choose from
-const NAME = 40; // characters of a layer's name
 
 const readPref = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const writePref = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
@@ -116,7 +115,8 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     void readFormat();
     void readLibrary();
     const again = () => void readLibrary();
-    const events = ["studio-audio-changed", "studio-project-changed", "studio-project-items-changed"];
+    // Another window may have saved or deleted something meanwhile.
+    const events = ["studio-audio-changed", "studio-project-changed", "studio-project-items-changed", "focus"];
     events.forEach((name) => window.addEventListener(name, again));
     return () => events.forEach((name) => window.removeEventListener(name, again));
   }, [readFormat, readLibrary]);
@@ -193,7 +193,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   // What was asked for last is what opens, in whatever order the answers come.
   const asked = useRef(0);
   const openEntry = async (item: SfxRecord, quiet = false) => {
-    if (item.id === sound?.entry && !desk.changed) return quiet ? undefined : void play({ key: `file:${item.id}`, route: fileRoute(item.id) });
+    if (item.id === desk.entry) return quiet ? undefined : void play({ key: `file:${item.id}`, route: fileRoute(item.id) });
     if (!leaves()) return;
     const mine = ++asked.current;
     try {
@@ -201,7 +201,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
       if (mine !== asked.current) return;
       playNext.current = !quiet;
       began(got.design, got.take);
-      desk.open({ name: item.name, category: got.category, prompt: got.prompt, design: got.design, clips: got.clips, seed: got.seed, take: got.take, entry: item.id, preset: null });
+      desk.open({ name: got.title, category: got.category, prompt: got.prompt, design: got.design, clips: got.clips, seed: got.seed, take: got.take, entry: item.id, preset: null });
       // The file is there already: nobody waits for it to be rendered again.
       if (!quiet) {
         playNext.current = false;
@@ -209,6 +209,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
       }
     } catch (e) {
       onError?.(t("打不开「{name}」：{reason}", { name: tcName(item.name), reason: messageOf(e) }));
+      void readLibrary();
     }
   };
   const openPreset = async (preset: SoundPreset) => {
@@ -269,14 +270,14 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   };
   const putLayer = (index: number, layer: SoundLayer) => change({ ...design!, layers: design!.layers.map((old, i) => (i === index ? layer : old)) }, withClip(layer));
   const addLayer = (layer: SoundLayer, after = design!.layers.length - 1) => {
-    const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name)) };
+    const named = { ...layer, name: freeName(layer.name, design!.layers.map((one) => one.name), format!.fields.layers.fields!.name.most!) };
     setSelected(after + 1);
     sections.set("layer", false);
     change({ ...design!, layers: [...design!.layers.slice(0, after + 1), named, ...design!.layers.slice(after + 1)] }, withClip(named));
   };
   const addRecording = (id: string, name: string, seconds: number) => {
     const length = Number(Math.min(seconds, design!.seconds).toFixed(3));
-    addLayer({ name: name.slice(0, NAME), seconds: length, gain: 0, width: 1, source: { type: "clip", clip: id, from: 0, to: length } });
+    addLayer({ name, seconds: length, gain: 0, width: 1, source: { type: "clip", clip: id, from: 0, to: length } });
   };
   const dropLayer = (index: number) => {
     setSelected(Math.max(0, Math.min(index, design!.layers.length - 2)));
@@ -304,7 +305,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
   const save = async (name: string, category: SoundCategory, then?: (saved: SfxRecord) => void) => {
     const { audio, clips } = await apiJson<{ audio: SfxRecord[]; clips: Clips }>("/production/sfx/save", saveBody(sound!, name, category, chosen));
     const first = audio[0];
-    desk.stored(first.id, first.name, category, chosen[0], clips);
+    desk.stored(first.id, name, category, chosen[0], clips);
     setChosen([chosen[0]]);
     setDialog(null);
     await readLibrary();
@@ -328,15 +329,23 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     window.dispatchEvent(new Event("studio-audio-changed"));
   };
   const remove = async (items: { id: string; name: string }[]) => {
-    for (const item of items) {
-      await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-      if (sound?.entry === item.id) {
-        stop();
-        desk.close();
+    let left = items;
+    try {
+      for (const item of items) {
+        await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" }).catch((e: Error & { status?: number }) => {
+          if (e.status !== 404) throw e; // 404: another window was quicker, it is gone as was asked for
+        });
+        left = left.slice(1);
+        if (sound?.entry === item.id) {
+          stop();
+          desk.close();
+        }
       }
+    } finally {
+      // Whatever stopped it, the dialog goes on with those that are still there.
+      setDialog(left.length ? { kind: "delete", items: left } : null);
+      window.dispatchEvent(new Event("studio-audio-changed"));
     }
-    setDialog(null);
-    window.dispatchEvent(new Event("studio-audio-changed"));
     onNotice?.(items.length > 1 ? t("已删除 {n} 条声音", { n: items.length }) : t("已删除「{name}」", { name: tcName(items[0].name) }));
   };
   const download = async (item: SfxRecord) => {
@@ -372,7 +381,7 @@ export default function SfxStudio({ onNotice, onError }: { onNotice?: (message: 
     try {
       const workflow = await chosenWorkflow("sfx", "prompt");
       // Asked for to choose from, so it stops for that even where the approval settings let a run go on by itself.
-      await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: sound!.name.slice(0, 48), category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
+      await startStudioRun(workflow, { prompt: sound!.prompt || sound!.name, name: shorten(sound!.name, MADE_NAME), category: sound!.category, design: sound!.design, takes: PICKS, seed: sound!.seed },
         undefined, true, { mode: "key" });
     } catch (e) {
       onError?.(messageOf(e));

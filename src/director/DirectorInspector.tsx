@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AudioWaveform,
   Box,
@@ -25,7 +25,7 @@ import { SceneInspector, ShotInspector } from "./ShotInspector";
 import { NumField, Prop, RangeField, Section, Switch } from "./controls";
 import { ClipOwner, CueInspector, RowSounds } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
-import type { ActorRole, PointBinding, SceneActor, SceneItem } from "../types";
+import type { ActorRole, PointBinding, SceneActor, SceneAudioClip, SceneItem } from "../types";
 import WorkflowPicker from "../workflow/WorkflowPicker";
 
 function ObjHead({ icon, tone, title, sub }: { icon: ReactNode; tone: "motion" | "vfx" | "sfx"; title: string; sub: string }) {
@@ -390,6 +390,23 @@ function VfxInspector() {
   );
 }
 
+/** The volume of a clip. A pull at it is one step to undo: it is kept when the handle rests, or when the clip is left. */
+function ClipVolume({ clip }: { clip: SceneAudioClip }) {
+  const t = useT();
+  const { studio } = useDirectorContext();
+  const [held, setHeld] = useState<number | null>(null);
+  const keep = useRef(() => {});
+  keep.current = () => { if (held !== null) studio.updateAudio(clip.id, { volume: held }); };
+  useEffect(() => {
+    if (held === null) return;
+    const timer = setTimeout(() => { keep.current(); setHeld(null); }, 300);
+    return () => clearTimeout(timer);
+  }, [held]);
+  useEffect(() => () => keep.current(), []);
+  const volume = held ?? clip.volume;
+  return <RangeField label={t("音量 ({percent})", { percent: formatPercent(volume * 100) })} value={volume} min={0} max={1.5} step={0.05} readout={formatPercent(volume * 100)} onChange={setHeld} />;
+}
+
 function AudioInspector() {
   const t = useT();
   const d = useDirectorContext();
@@ -416,8 +433,7 @@ function AudioInspector() {
       <Section id="sfx.sound" title={t("声音")} collapsed={sec("sfx.sound")} onToggle={d.toggleSection}
         summary={clip.muted ? t("已静音") : formatPercent(clip.volume * 100)}>
         <Prop label={t("音量")}>
-          <RangeField label={t("音量 ({percent})", { percent: formatPercent(clip.volume * 100) })} value={clip.volume} min={0} max={1.5} step={0.05}
-            readout={formatPercent(clip.volume * 100)} onChange={(volume) => studio.updateAudio(clip.id, { volume })} />
+          <ClipVolume key={clip.id} clip={clip} />
         </Prop>
         <Prop label={t("静音")} end>
           <Switch on={clip.muted} label={t("静音")} onChange={(muted) => studio.updateAudio(clip.id, { muted })} />

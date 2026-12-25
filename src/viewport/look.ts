@@ -21,6 +21,8 @@ export interface Look {
   marks: THREE.Object3D;
   setSize(width: number, height: number, sharp: number): void;
   setGrid(on: boolean): void;
+  /** Where a ray meets the ground, null where there is none. */
+  ground(ray: THREE.Raycaster): THREE.Vector3 | null;
   draw(sight: Sight): void;
   /** Draws only the marks again; false when that takes the whole picture. */
   marksChanged(): boolean;

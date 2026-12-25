@@ -8,7 +8,8 @@ public class AssetStudioVfxEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"Core", "CoreUObject", "Engine", "UnrealEd", "AssetStudioVfx", "AssetRegistry", "ImageWrapper", "Json", "JsonUtilities",
-			"MeshDescription", "StaticMeshDescription", "MaterialEditor", "RenderCore", "RHI"
+			"MeshDescription", "StaticMeshDescription", "MaterialEditor", "RenderCore", "RHI",
+			"AssetStudioUi", "BlueprintGraph", "ImageCore", "Kismet", "Slate", "SlateCore", "UMG", "UMGEditor"
 		});
 	}
 }

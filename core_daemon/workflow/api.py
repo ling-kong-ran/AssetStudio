@@ -22,7 +22,9 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .. import agent_cli, projects, provider_login
+from ..ai import Outside
 from ..i18n import tr
+from ..request_body import RequestBody
 from ..store import Problem
 from . import applied_edits
 from . import policy as policy_rules
@@ -49,6 +51,24 @@ CALLBACK_FIELDS = ("action", "note", "itemDecisions", "formValues", "selectedPar
 TESTABLE = ("desktop_os", "webhook")
 JsonBody = Annotated[dict[str, Any], Body()]
 LAYER_NAME = re.compile(r"layer_[0-9a-f]{16}\.png")
+
+
+class SaidOfItem(RequestBody):
+    key: str
+    note: str = ""
+
+
+class Said(RequestBody):
+    """What a person wants different when a step is done again, about all of it and about single entries of its result."""
+
+    note: str = ""
+    items: list[SaidOfItem] = []
+
+
+class GoBack(RequestBody):
+    nodeId: str | None = None
+    checkpointId: str | None = None
+    said: Said | None = None
 
 
 class Services:
@@ -154,12 +174,12 @@ def _dict_body(body: JsonBody) -> dict[str, Any]:
 
 def _definition_shape(defn) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
-    main = defn.graphs[defn.main]
     children = {}
     for child in defn.graphs.values():
         if child.parent_node:
             children.setdefault(child.parent_node, []).append(child)
     specs = {graph.name: {n.id: n for n in graph.nodes} for graph in defn.graphs.values()}
+    above = {name: graph for graph in defn.graphs.values() for name in specs[graph.name]}
     # Replace a hidden fan-out with the entry of its subgraph. The exits of the
     # subgraph connect to the node that the parent resumes at after the join.
     def destinations(graph, spec):
@@ -167,8 +187,8 @@ def _definition_shape(defn) -> dict[str, Any]:
         for target in targets:
             if not target or target == "__end__":
                 if graph.parent_node and (not spec.hidden or not spec.routes or target == "__end__"):
-                    yield from destinations(main, specs[main.name][graph.parent_node])
-            elif graph is main and target in children:
+                    yield from destinations(above[graph.parent_node], specs[above[graph.parent_node].name][graph.parent_node])
+            elif target in children:
                 for child in children[target]:
                     yield child, child.entry
             else:
@@ -397,9 +417,6 @@ def create_router(store) -> APIRouter:
 
     @router.delete("/runs/{run_id}")
     def delete_run(run_id: str):
-        run = runtime._need(run_id)
-        if run["parent_run_id"]:
-            raise Problem(409, tr("只能删除整个运行"), code="WORKFLOW_RUN_BUSY")
         runtime.delete(run_id)
         return {"ok": True}
 
@@ -429,10 +446,9 @@ def create_router(store) -> APIRouter:
         return detail(run_id)
 
     @router.post("/runs/{run_id}/rollback")
-    def rollback(run_id: str, body: JsonBody):
-        data = _dict_body(body)
-        runtime.rollback(run_id, node_id=data.get("nodeId"), checkpoint_id=data.get("checkpointId"),
-                         values=data.get("values"))
+    def rollback(run_id: str, body: GoBack):
+        runtime.rollback(run_id, node_id=body.nodeId, checkpoint_id=body.checkpointId,
+                         said=body.said.model_dump() if body.said else None)
         return detail(run_id)
 
     @router.get("/runs/{run_id}/outputs")
@@ -535,30 +551,6 @@ def _propose_edits(data: dict, nodes: set[str], materials: set[str]) -> dict:
         'Answer {"ops": [...]}; each op has id, tool (part|texture|joint), by "agent", enabled true, label, target, params.'
     )
     return agent_step.ask_json("edit_agent", instruction, check=check)
-
-
-class _LibraryEditSession:
-    """Short-lived CLI session for a library proposal, without creating a synthetic workflow run."""
-
-    def __init__(self, store, folder: Path):
-        self.store, self.folder = store, folder
-        self.cancel = threading.Event()
-
-    def new_dir(self) -> Path:
-        return self.folder
-
-    def check_cancelled(self) -> None:
-        if self.cancel.is_set():
-            raise InterruptedError()
-
-    def log(self, text: str) -> None:
-        logger.debug("Library edit: %s", text)
-
-    def tool(self, name: str, text: str, ok: bool | None) -> None:
-        logger.debug("Library edit tool %s, success=%s", name, ok)
-
-    def spend(self, kind: str, amount: float) -> None:
-        logger.debug("Library edit usage %s=%s", kind, amount)
 
 
 def _edit_routes(router: APIRouter, svc: Services) -> None:
@@ -720,12 +712,11 @@ def create_asset_router(store) -> APIRouter:
 
         with open_asset_model(asset_id) as path:
             nodes, materials = _glb_names(str(path))
-        with tempfile.TemporaryDirectory(prefix="asset-edit-", dir=store.stage) as folder:
-            token = gates.set_context(_LibraryEditSession(store, Path(folder)))
-            try:
-                return _propose_edits(_dict_body(body), nodes, materials)
-            finally:
-                gates.reset_context(token)
+        token = gates.set_context(Outside(store))
+        try:
+            return _propose_edits(_dict_body(body), nodes, materials)
+        finally:
+            gates.reset_context(token)
 
     @router.post("/assets/{asset_id}/edits/apply")
     def apply_asset_edits(asset_id: str):

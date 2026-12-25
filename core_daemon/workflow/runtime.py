@@ -21,7 +21,7 @@ import threading
 import time
 import traceback
 from collections import OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
@@ -34,7 +34,8 @@ from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
 from . import files, gates, packs, procs, registry
 from . import policy as policy_rules
-from .checkpointer import close_saver, delete_thread, open_saver
+from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
+from .records import RETURNING
 from .types import (
     LIVE_STATUSES, TERMINAL_STATUSES, Cancelled, Doubt, GraphSpec, WorkflowDefinition, WorkflowPolicy,
 )
@@ -42,6 +43,8 @@ from .types import (
 logger = logging.getLogger(__name__)
 
 RECURSION_LIMIT = 2000
+# So often an unattended run is taken up by itself at a start of the app, without a step having been finished in between.
+STARTS_IN_VAIN = 2
 RECOVERABLE = ("interrupted", "failed", "cancelled")
 NON_TERMINAL = ("queued", "running", "waiting_human", "waiting_children", "interrupted")
 _RECOVER = object()
@@ -53,6 +56,25 @@ _instances_lock = threading.Lock()
 @dataclass
 class _Job:
     payload: Any
+
+
+@dataclass
+class _Move:
+    """What one run does when it goes back, or a part below it does."""
+
+    run: dict[str, Any]
+    status: str = "queued"
+    # The checkpoints of its timeline and which of them it goes back to. None: it stays where it is.
+    lineage: list[Any] = field(default_factory=list)
+    index: int | None = None
+    # The wait there whose parts it keeps. None: it opens them anew.
+    wait: str | None = None
+    said: dict[str, Any] | None = None
+    values: dict[str, Any] | None = None
+
+    def for_records(self) -> tuple[dict[str, Any], str, float | None, str | None]:
+        since = None if self.index is None else _iso_to_epoch(self.lineage[self.index].created_at)
+        return self.run, self.status, since, self.wait
 
 
 def _memory_gb(*,available:bool) -> float | None:
@@ -183,6 +205,12 @@ class RunCtx:
         """The folder of the whole run, shared by its steps and components."""
         return Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id)
 
+    @property
+    def program(self) -> str | None:
+        """Every child, continuation and review keeps to the program the run was started with."""
+        named = (self.records.run(self.root_run_id).get("input") or {}).get("cli")
+        return None if named == "auto" else named or None
+
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
             raise Cancelled()
@@ -255,8 +283,10 @@ class RunCtx:
             except FileExistsError:
                 number += 1
 
-    def mark(self, key: str) -> None:
-        self.records.once_begin(self.run_id, key)
+    def mark(self, key: str, *, lasting: bool = False) -> None:
+        """Remember that something happened in this run. `lasting`: also when the run goes back to a step before it, for
+        something outside the run that going back does not undo."""
+        self.records.once_begin(self.run_id, key, lasting=lasting)
 
     def marked(self, key: str) -> bool:
         return self.records.once_get(self.run_id, key) is not None
@@ -274,7 +304,8 @@ class RunCtx:
         return value
 
     def kept(self, key: str, action: Callable[[], Any]) -> Any:
-        """The result of `action`, kept for this run. A try that failed or was cut off left none, so it runs again."""
+        """The result of `action`, kept until the run goes back to this step or an earlier one. A try that failed or was cut
+        off left none, so it runs again."""
         found = self.records.once_get(self.run_id, key)
         if found and found["state"] == "done":
             return found["value"]
@@ -284,10 +315,13 @@ class RunCtx:
 
 
 def _tree_control(method):
-    """Serialize control requests per tree, without holding the worker/scheduler lock."""
+    """Serialize what changes the state of a run tree, without holding the worker/scheduler lock. No step runs under it."""
     @wraps(method)
     def controlled(self, run_id, *args, **kwargs):
-        with self._controls[hash(self._root(run_id)) % len(self._controls)]:
+        root = self._root(run_id)
+        with self._lock:
+            control = self._controls.setdefault(root, threading.RLock())
+        with control:
             return method(self, run_id, *args, **kwargs)
     return controlled
 
@@ -303,7 +337,7 @@ class WorkflowRuntime:
         self.bus = bus
         self._another_backend_alive()
         self._lock = threading.RLock()
-        self._controls = [threading.RLock() for _ in range(64)]
+        self._controls: dict[str, threading.RLock] = {}
         self._active: set[str] = set()
         self._pending: dict[str, list[_Job]] = {}
         self._cancel: dict[str, threading.Event] = {}
@@ -473,11 +507,11 @@ class WorkflowRuntime:
         return found
 
     def _latest_children(self, run_id: str) -> list[dict[str, Any]]:
-        """Children of the newest generation: after a rollback an older child of the same key is superseded."""
+        """One child for every key: the newest on the timeline. One that going back has dropped shows until another is made."""
         latest: dict[tuple[str, str], dict[str, Any]] = {}
         for child in self.records.children(run_id):
             key = (child["graph"], child["child_key"])
-            if key not in latest or child["created_at"] >= latest[key]["created_at"]:
+            if key not in latest or child["parent_interrupt_id"] or not latest[key]["parent_interrupt_id"]:
                 latest[key] = child
         return list(latest.values())
 
@@ -571,9 +605,22 @@ class WorkflowRuntime:
             gates.reset_context(token)
 
     def _recovery_payload(self, graph, cfg: dict[str, Any], run: dict[str, Any]) -> Any:
+        self._arrive(run["run_id"])
         snap = graph.get_state(cfg)
         if snap.created_at is None:
             return _json_field(run, "input", {})
+        failed = next((task for task in snap.tasks if task.error is not None), None)
+        if failed and not snap.next:
+            # The step has its result, but choosing the next one failed. The choice is made again with the result it saved.
+            saved = graph.checkpointer.get_tuple(cfg).pending_writes or []
+            result = {channel: value for owner, channel, value in saved
+                      if owner == failed.id and not channel.startswith(("__", "branch:"))}
+            graph.update_state(snap.config, result, as_node=failed.name)
+            snap = graph.get_state(cfg)
+        asked = {item.id for item in snap.interrupts}
+        self.records.cancel_interrupts(run["run_id"], keep=[
+            record["interrupt_id"] for record in self.records.pending_interrupts(self._root(run["run_id"]))
+            if record["run_id"] == run["run_id"] and record["interrupt_id"].split("~")[0] in asked])
         if snap.interrupts or not (snap.next or self._unfinished(graph, cfg, snap)):
             return _RECOVER_SETTLE
         return None
@@ -583,15 +630,9 @@ class WorkflowRuntime:
         """Whether a graph with nothing next still has steps to run.
 
         An empty `next` alone does not mean the end. A step whose result was saved, but not yet the checkpoint after it
-        (the run was stopped or the process died in between), leaves it empty too, and so does a step whose route
-        failed or a graph that no longer has the step the run stands on.
+        (the run was stopped or the process died in between), leaves it empty too, and so does a graph that no longer
+        has the step the run stands on.
         """
-        failed = next((task.name for task in snap.tasks if task.error is not None), None)
-        if failed:
-            raise Problem(
-                409, tr("步骤“{node}”只完成了一部分就出错了，请回退到这一步重做", node=failed.removeprefix("gate_")),
-                code="WORKFLOW_STEP_INCOMPLETE",
-            )
         if snap.tasks:
             return True
         saved = graph.checkpointer.get_tuple(cfg)
@@ -617,6 +658,7 @@ class WorkflowRuntime:
             for answer in (value if isinstance(value, list) else [value])
         )
 
+    @_tree_control
     def _after_stop(self, run_id: str, *, closing: bool, note: str = "") -> None:
         if closing:
             return
@@ -628,6 +670,7 @@ class WorkflowRuntime:
         if run and run["parent_run_id"]:
             self._child_finished(run)
 
+    @_tree_control
     def _fail(self, run_id: str, exc: Exception, node_id: str) -> None:
         run = self._need(run_id)
         defn = registry.known(run)
@@ -650,9 +693,12 @@ class WorkflowRuntime:
     def _is_wait(item: Any) -> bool:
         return isinstance(item.value, dict) and item.value.get("wait") == "children"
 
+    @_tree_control
     def _settle(self, run_id: str, graph, cfg: dict[str, Any]) -> None:
         """Look at where the graph stopped and bring the records in line with it. Safe to repeat."""
         run = self._need(run_id)
+        if run["status"] != "running":
+            return  # stopped meanwhile
         snap = graph.get_state(cfg)
         if not snap.next and not snap.interrupts and not self._unfinished(graph, cfg, snap):
             self._complete(run, snap)
@@ -692,10 +738,10 @@ class WorkflowRuntime:
             self._bus("opened", self._need(run_id), request)
         for group in children:
             for child in group:
-                if child["status"] == "queued":
+                if child["status"] == "queued" and self._stale(child):  # one that was taken over can be at work already
                     self._dispatch(child["run_id"], _RECOVER)
-        for item in waits:
-            self._maybe_wake(self._need(run_id))
+        if waits:
+            self._maybe_wake(run_id)
 
     def _register(self, run: dict[str, Any], item: Any) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """Record a human interrupt. Returns its record and, when it is new, the request to announce."""
@@ -727,24 +773,14 @@ class WorkflowRuntime:
         defn = registry.of_run(run)
         spec = defn.graphs[run["graph"]]
         values = snap.values
-        output: dict[str, Any] = {}
-        digest: dict[str, Any] | None = None
-        digest_error: str | None = None
-        try:
-            output = spec.output(values) if spec.output else {}
-            digest = defn.digest(values) if defn.digest and run["graph"] == defn.main else None
-            if digest and digest.get("qualityTarget"):
-                target = digest["qualityTarget"]
-                elapsed = max(0.0, time.time() - run["created_at"])
-                target.update(wallSeconds=round(elapsed, 3), timeMet=elapsed < target["timeLimitSeconds"])
-                target["met"] = target["qualityMet"] and target["timeMet"]
-        except Exception as exc:
-            logger.exception("digest of run %s failed", run["run_id"])
-            digest_error = f"{type(exc).__name__}: {exc}"
-        out_payload: dict[str, Any] = {"output": output, "digest": digest}
-        if digest_error is not None:
-            out_payload["digestError"] = digest_error
-        cols: dict[str, Any] = {"output": out_payload, "current_node": None}
+        output = spec.output(values) if spec.output else {}
+        digest = defn.digest(values) if defn.digest and run["graph"] == defn.main else None
+        if digest and digest.get("qualityTarget"):
+            target = digest["qualityTarget"]
+            elapsed = max(0.0, time.time() - run["created_at"])
+            target.update(wallSeconds=round(elapsed, 3), timeMet=elapsed < target["timeLimitSeconds"])
+            target["met"] = target["qualityMet"] and target["timeMet"]
+        cols: dict[str, Any] = {"output": {"output": output, "digest": digest}, "current_node": None}
         if digest and digest.get("assetId"):
             cols["final_asset_id"] = digest["assetId"]
         if not self._set(run["run_id"], "completed", expect=["running"], error=None, **cols):
@@ -757,23 +793,28 @@ class WorkflowRuntime:
 
     # ------------------------------------------------------------- children
 
-    def _waiting_child(self, run, item, spec):
-        prior = spec.get("existingRunId")
-        if not prior:
-            return self.records.child(item.id, spec["key"])
-        child = self.records.run(prior)
-        if (not child or child["parent_run_id"] != run["run_id"] or child["graph"] != spec["graph"]
-                or child["child_key"] != spec["key"]):
-            raise ValueError("cannot attach an unrelated child to this wait")
-        return child
-
     def _open_children(self, run: dict[str, Any], item: Any) -> list[dict[str, Any]]:
-        children = []
-        for spec in item.value["children"]:
-            child = self._waiting_child(run, item, spec) or self._create_child(run, item.id, spec)
-            if not spec.get("existingRunId"):
-                children.append(child)
-        return children
+        """The parts this wait asks for: the ones it has, the ones the run brought along when it went back to it, new ones."""
+        run_id = run["run_id"]
+        opened = [self.records.child(item.id, spec["key"])
+                  or self.records.take_over(run_id, spec["graph"], spec["key"], item.id)
+                  or self._create_child(run, item.id, spec) for spec in item.value["children"]]
+        self._drop_parts([part for part in self.records.children(run_id) if self._returning(part)])
+        return opened
+
+    @staticmethod
+    def _returning(part: dict[str, Any]) -> bool:
+        """Whether the run above this part is on its way back to the wait it belongs to."""
+        return (part["parent_interrupt_id"] or "").startswith(RETURNING)
+
+    def _drop_parts(self, parts: list[dict[str, Any]]) -> None:
+        """Stop parts whose wait is no longer on the timeline of their run, and take back what they noted."""
+        for part in parts:
+            if part["status"] in NON_TERMINAL:
+                self.cancel(part["run_id"])
+            for member in self._tree(part["run_id"]):
+                self.records.forget(member["run_id"])
+            self.records.update_run(part["run_id"], parent_interrupt_id=None)
 
     def _create_child(self, parent: dict[str, Any], interrupt_id: str, spec: dict[str, Any]) -> dict[str, Any]:
         base = f"{parent['run_id']}:{spec['graph']}:{spec['key']}"
@@ -797,18 +838,14 @@ class WorkflowRuntime:
         return child
 
     def _child_finished(self, child: dict[str, Any]) -> None:
-        parent = self.records.run(child["parent_run_id"])
-        if parent is not None:
-            self._maybe_wake(parent)
+        self._maybe_wake(child["parent_run_id"])
 
-    def _required(self, spec: dict[str, Any], child: dict[str, Any]) -> bool:
-        """Whether the parent cannot go on without this child."""
-        given_up = spec.get("abandonable") and child["status"] == "cancelled" and self.records.given_up(child["run_id"])
-        return bool(spec.get("required")) and not given_up
-
-    def _maybe_wake(self, parent: dict[str, Any]) -> None:
-        """Resume a parent when every child it waits for has ended."""
-        if parent["status"] != "waiting_children":
+    @_tree_control
+    def _maybe_wake(self, run_id: str) -> None:
+        """Resume a parent when every child it waits for has ended. Under the control of the tree: a part that is sent back
+        while its results are read here must not be handed on with the old one."""
+        parent = self.records.run(run_id)
+        if parent is None or parent["status"] != "waiting_children":
             return
         graph = self._graph(parent)
         snap = graph.get_state(self._config(parent["run_id"]))
@@ -819,10 +856,10 @@ class WorkflowRuntime:
         results = []
         failed = []
         for spec in item.value["children"]:
-            child = self._waiting_child(parent, item, spec)
+            child = self.records.child(item.id, spec["key"])
             if child is None or child["status"] not in TERMINAL_STATUSES:
                 return
-            if self._required(spec, child) and child["status"] != "completed":
+            if spec.get("required") and child["status"] != "completed":
                 failed.append(child)
             output = _json_field(child, "output", {}) or {}
             results.append({
@@ -859,6 +896,7 @@ class WorkflowRuntime:
         )
         return self._begin(defn, prepared, chosen, title or defn.label, projects.resolve_write_project(self.store, project), locale or current_locale())
 
+    @_tree_control
     def start_again(self, run_id: str, cli: str | None = None) -> dict[str, Any]:
         """A new run of what this one was started with. The input is checked again as a new one is: files, the item to
         change and the project may be gone by now. `cli`: see `recover`."""
@@ -960,8 +998,10 @@ class WorkflowRuntime:
             # The question stays open for the person, who has to learn why.
             logger.exception("autopilot judge for %s failed", record["interrupt_id"])
             with use_locale(run.get("locale")):
-                ctx.doubt({"what": tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
-                                      reason=str(exc)[:240] or type(exc).__name__)})
+                what = tr("“{step}”没能自动决定，留给你确认：{reason}", step=node.label if node else record["node_id"],
+                          reason=str(exc)[:240] or type(exc).__name__)
+            self.records.note_problem(record["interrupt_id"], what)
+            ctx.doubt({"what": what})  # its event makes the page read the question again
 
     def _signal_stop(self, ids: set[str]) -> None:
         with self._lock:
@@ -995,12 +1035,17 @@ class WorkflowRuntime:
         run = self._need(run_id)
         self._need_fit(run)
         root = self._need(self._root(run_id))
+        moves = self._parents_wait_again(run) if run["status"] in RECOVERABLE or self._stale(run) else []
         given = _json_field(root, "input", {})
         if run["status"] in RECOVERABLE and (changed := _handed_over(given, cli)) != given:
             self.records.update_run(root["run_id"], input=changed)
             self._emit(run_id, "log", {"text": tr("接下来由 {label} 来做", label=agent_cli.active_cli_label(self.store, cli))})
+        if moves:
+            self._go_back(moves)
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.
         self._recover_tree(run, ("interrupted",) if run["status"] == "waiting_children" else RECOVERABLE)
+        if root["status"] == "waiting_children" and root["error"]:  # why it had not been taken up at the start
+            self.records.update_run(root["run_id"], error=None)
         return self._need(run_id)
 
     def _recover_tree(self, run: dict[str, Any], statuses: tuple[str, ...] = RECOVERABLE) -> None:
@@ -1009,15 +1054,14 @@ class WorkflowRuntime:
         # dependencies. Retrying those children would spend new requests
         # whose output cannot reach the resumed checkpoint.
         pending = {}
-        if self._latest_children(run["run_id"]):
+        if children := self.records.children(run["run_id"]):
             graph = self._graph(run)
             snapshot = graph.get_state(self._config(run["run_id"]))
-            for item in snapshot.interrupts:
-                if self._is_wait(item):
-                    for spec in item.value["children"]:
-                        child = self._waiting_child(run, item, spec)
-                        if child and (self._required(spec, child) or child["status"] not in ("failed", "cancelled")):
-                            pending[child["run_id"]] = child
+            waited = [(self.records.child(item.id, spec["key"]), spec.get("required"))
+                      for item in snapshot.interrupts if self._is_wait(item) for spec in item.value["children"]]
+            for child, required in [*waited, *((child, False) for child in children if self._returning(child))]:
+                if child and (required or child["status"] not in ("failed", "cancelled") or self._stopped_with(run, child)):
+                    pending[child["run_id"]] = child
         claimed = (run["status"] in statuses or self._stale(run)) and self._set(
             run["run_id"], "queued", expect=[run["status"]], error=None, finished_at=None)
         for child in pending.values():
@@ -1027,9 +1071,12 @@ class WorkflowRuntime:
         if claimed:
             self.records.clear_outcome_dispatches(run["run_id"])
             self._dispatch(run["run_id"], _RECOVER)
-        fresh = self.records.run(run["run_id"])
-        if fresh and fresh["status"] == "waiting_children":
-            self._maybe_wake(fresh)
+        self._maybe_wake(run["run_id"])
+
+    @staticmethod
+    def _stopped_with(run: dict[str, Any], part: dict[str, Any]) -> bool:
+        """Whether the part was stopped because the whole run was, and not before, on its own."""
+        return run["status"] == part["status"] == "cancelled" and part["finished_at"] >= run["finished_at"]
 
     def _stale(self, run: dict[str, Any]) -> bool:
         with self._lock:
@@ -1038,55 +1085,136 @@ class WorkflowRuntime:
     @_tree_control
     def rollback(
         self, run_id: str, *, node_id: str | None = None, checkpoint_id: str | None = None,
-        values: dict[str, Any] | None = None,
+        said: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Go back to a step and go on from there. `said`: see `ReopenFn`. Of a part, the runs above wait for its new result; the
+        other parts keep theirs."""
         run = self._need(run_id)
         self._need_fit(run)
-        # An executor that has set a settled status only has bookkeeping left; it never writes the graph again.
-        if run["status"] in LIVE_STATUSES or (run["status"] == "cancelled" and run_id in self._active):
+        if self._at_work(run):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
-        graph = self._graph(run)
-        cfg = self._config(run_id)
-        lineage = self._lineage(graph, cfg)
-        definition = registry.of_run(run)
-        if run["graph"] == definition.main and node_id and checkpoint_id is None:
-            for child in definition.graphs.values():
-                if child.parent_node and any(n.id == node_id for n in child.nodes):
-                    node_id = child.parent_node
-                    break
-        index = self._rollback_target(lineage, node_id, checkpoint_id)
-        target = lineage[index]
-        # Claim the parent BEFORE touching any child. A last-child completion can otherwise wake the
-        # old timeline between cancelling the child and creating the fork, even during cancel() itself.
-        if not self._set(run_id, "queued", expect=[run["status"]]):
+        lineage = self._lineage(self._graph(run), self._config(run_id))
+        index = self._rollback_target(lineage, self._own_step(run, node_id) if checkpoint_id is None else None, checkpoint_id)
+        values = self._reopened(run, lineage, index, said) if said is not None else None
+        self._go_back([_Move(run, lineage=lineage, index=index, said=said, values=values), *self._parents_wait_again(run)])
+        return self._need(run_id)
+
+    def _at_work(self, run: dict[str, Any]) -> bool:
+        """Whether a step of the run can still write. An executor that has set a settled status only has bookkeeping left."""
+        return run["status"] in LIVE_STATUSES or (run["status"] == "cancelled" and run["run_id"] in self._active)
+
+    @staticmethod
+    def _own_step(run: dict[str, Any], node_id: str | None) -> str | None:
+        """The step of this run that `node_id` belongs to: itself, or the one that waits for the parts with that step."""
+        graphs, above = registry.of_run(run).graphs, node_id
+        while above and all(node.id != above for node in graphs[run["graph"]].nodes):
+            above = next((graph.parent_node for graph in graphs.values()
+                          if graph.parent_node and any(node.id == above for node in graph.nodes)), None)
+        return above or node_id
+
+    def _parents_wait_again(self, part: dict[str, Any]) -> list[_Move]:
+        """What the runs above a part have to do to get its new result. One that still stands at its wait goes on waiting; one
+        that is past it goes back there and keeps the other parts."""
+        moves: list[_Move] = []
+        while part["parent_run_id"]:
+            run, link = self._need(part["parent_run_id"]), part["parent_interrupt_id"] or ""
+            wait, returning = link.removeprefix(RETURNING), self._returning(part)
+            if not (returning and run["status"] in LIVE_STATUSES):  # else it is on its way there
+                if self._at_work(run):
+                    raise Problem(409, tr("整个运行正在做后面的步骤，先停止它才能重做这个部分"), code="WORKFLOW_RUN_BUSY")
+                lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
+                index = self._where_waited(lineage, wait)
+                if index is None and not returning:
+                    raise Problem(409, tr("这个部分已经被后来的结果取代，不能再单独重做"), code="WORKFLOW_PART_REPLACED")
+                if returning or index == len(lineage) - 1:
+                    others = [c for c in self.records.children(run["run_id"])
+                              if c["parent_interrupt_id"] == link and c["run_id"] != part["run_id"]]
+                    if any(self._stopped_with(run, other) for other in others):
+                        break  # the person stopped all of it; this part goes on alone and is there when the rest does
+                    if run["status"] in ("failed", "cancelled") and not returning:
+                        moves.append(_Move(run, status="waiting_children"))
+                    elif run["status"] != "waiting_children":
+                        moves.append(_Move(run))  # interrupted before it had opened all its parts
+                else:
+                    moves.append(_Move(run, lineage=lineage, index=index, wait=wait))
+            part = run
+        return moves
+
+    def _where_waited(self, lineage: list[Any], wait: str) -> int | None:
+        return next((index for index, snap in enumerate(lineage) if any(item.id == wait for item in snap.interrupts)), None)
+
+    def _go_back(self, moves: list[_Move]) -> None:
+        """Carry out everything one request means, or nothing of it."""
+        if not self.records.go_back(move.for_records() for move in moves):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
+        forks: dict[str, dict[str, Any]] = {}
         try:
-            if values:
-                as_node = lineage[index - 1].next[0] if index > 0 else "__start__"
-                new_cfg = graph.update_state(target.config, values, as_node=as_node)
-            else:
-                new_cfg = graph.update_state(target.config, None, as_node="__copy__")
+            for move in moves:
+                if move.index is not None:
+                    forks[move.run["run_id"]] = self._fork(self._graph(move.run), move.lineage, move.index, move.values)
         except BaseException:
-            self._set(run_id, run["status"], expect=["queued"], finished_at=run.get("finished_at"))
-            self._maybe_wake(self._need(run_id))
+            for run_id, fork in forks.items():
+                drop_checkpoint(self.store, run_id, fork["configurable"]["checkpoint_id"])
+            self.records.stay(move.for_records() for move in moves)
             raise
-        for child in self.records.children(run_id):
-            if child["status"] in NON_TERMINAL:
-                self.cancel(child["run_id"])
+        for move in moves:
+            run_id = move.run["run_id"]
+            if move.index is not None:
+                self._went_back(move, forks[run_id])
+            self._emit(run_id, "run_status", {"status": move.status})
+            if move.status == "queued":
+                self._dispatch(run_id, _RECOVER)
+
+    def _went_back(self, move: _Move, fork: dict[str, Any]) -> None:
+        """Close what the old way left open: questions, and the parts of the waits it no longer passes."""
+        run_id, target = move.run["run_id"], move.lineage[move.index]
+        passed = {item.id for snap in move.lineage[:move.index] for item in snap.interrupts}
+        self._drop_parts([part for part in self.records.children(run_id)
+                          if part["parent_interrupt_id"] not in (None, *passed, RETURNING + (move.wait or ""))])
         self.records.cancel_interrupts(run_id)
-        redo = [name for snap in lineage[index:] for name in snap.next]
-        nodes = sorted({name.removeprefix("gate_") for name in redo})
-        self.records.clear_doubts(run_id, nodes)
         self._emit(run_id, "rollback", {
             "nodeId": target.next[0].removeprefix("gate_") if target.next else None,
             "checkpointId": target.config["configurable"]["checkpoint_id"],
-            "forkId": new_cfg["configurable"]["checkpoint_id"], "redo": nodes,
+            "forkId": fork["configurable"]["checkpoint_id"],
+            "redo": sorted({name.removeprefix("gate_") for snap in move.lineage[move.index:] for name in snap.next}),
+            **({"said": move.said} if move.said else {}),
         })
-        self.records.update_run(run_id, error=None, finished_at=None, current_node=None,
-                                output=None, final_asset_id=None)
-        self.records.clear_outcome_dispatches(run_id)
-        self._dispatch(run_id, None)
-        return self._need(run_id)
+
+    @_tree_control
+    def _arrive(self, run_id: str) -> None:
+        """Go the rest of the way back to a wait when the app died on it."""
+        run = self._need(run_id)
+        wait = next((part["parent_interrupt_id"].removeprefix(RETURNING) for part in self.records.children(run_id)
+                     if self._returning(part)), None)
+        if wait is None:
+            return
+        graph = self._graph(run)
+        lineage = self._lineage(graph, self._config(run_id))
+        index = self._where_waited(lineage, wait)
+        if index is not None:
+            self._went_back(_Move(run, lineage=lineage, index=index, wait=wait), self._fork(graph, lineage, index, None))
+
+    def _reopened(self, run: dict[str, Any], lineage: list[Any], index: int, said: dict[str, Any]) -> dict[str, Any]:
+        """What was said, as values for the state of the step. The graph names the ones it reads."""
+        spec, target = self._graph_spec(run), lineage[index]
+        if spec.reopen is None or not target.next:
+            raise Problem(422, tr("这个工作流的步骤不读取返工说明，只能原样重做"), code="WORKFLOW_SAID_UNREAD")
+        step = target.next[0].removeprefix("gate_")
+        return gates.checked(spec.reopen(target.values, lineage[-1].values, step, said), spec.state, step)
+
+    def _fork(self, graph: Any, lineage: list[Any], index: int, values: dict[str, Any] | None) -> dict[str, Any]:
+        """A new end of the timeline in front of the same step as `lineage[index]`, with `values` put into the state."""
+        target = lineage[index]
+        if values is None:
+            return graph.update_state(target.config, None, as_node="__copy__")
+        # Values are put in as a result of the step before, in front of which earlier returns with values can stand.
+        while index and not self._stepped(lineage[index - 1], lineage[index]):
+            index -= 1
+        fork = graph.update_state(target.config, values, as_node=lineage[index - 1].next[0] if index else "__start__")
+        if (ahead := graph.get_state(fork).next) != target.next:  # that step chose anew what comes next
+            drop_checkpoint(self.store, fork["configurable"]["thread_id"], fork["configurable"]["checkpoint_id"])
+            raise RuntimeError(f"with these values the run goes on at {ahead}, not at {target.next}")
+        return fork
 
     @staticmethod
     def _rollback_target(lineage: list[Any], node_id: str | None, checkpoint_id: str | None) -> int:
@@ -1115,22 +1243,26 @@ class WorkflowRuntime:
     @_tree_control
     def delete(self, run_id: str) -> None:
         """Forget a finished run tree: records and checkpoints."""
-        for run in reversed(self._tree(run_id)):
+        tree = self._tree(run_id)
+        if tree[0]["parent_run_id"]:
+            raise Problem(409, tr("只能删除整个运行"), code="WORKFLOW_RUN_BUSY")
+        for run in reversed(tree):
             # A stopped run keeps its executor until the step returns; that step still writes checkpoints and files.
             if run["status"] not in TERMINAL_STATUSES or (
                 run["status"] == "cancelled" and run["run_id"] in self._active
             ):
                 raise Problem(409, tr("运行结束后才能删除"), code="WORKFLOW_RUN_BUSY")
-        for run in self._tree(run_id):
+        for run in tree:
+            # A workflow this app no longer has cannot be told, and its runs can still be deleted.
+            if (defn := registry.known(run)) and defn.on_delete:
+                defn.on_delete(self.store, run)
+        for run in tree:
             delete_thread(self.store, run["run_id"])
             with self._lock:
                 self._flows.pop(run["run_id"], None)
-        is_root = self._root(run_id) == run_id
-        folder = self.tree_dir(run_id)
         self.records.delete_tree(run_id)
-        if is_root:
-            # Sheets, renders and part models of the tree; nothing else points at them once the records are gone.
-            shutil.rmtree(folder, ignore_errors=True)
+        # Sheets, renders and part models of the tree; nothing else points at them once the records are gone.
+        shutil.rmtree(self.tree_dir(run_id), ignore_errors=True)
 
     def _another_backend_alive(self) -> bool:
         """Whether a different backend process owns this data folder. Otherwise this one becomes the owner."""
@@ -1168,11 +1300,17 @@ class WorkflowRuntime:
         """Take up a run after a restart."""
         if run["status"] == "waiting_human":
             self._recheck_waiting(run)
-        if self._policy_of(run["run_id"])["mode"] == "auto":
+        if self._policy_of(run["run_id"])["mode"] != "auto":
+            self._wake_tree(run)
+        elif any(member["status"] == "interrupted" for member in self._latest_tree(run)) and (
+                times := self.records.starts_in_vain(run["run_id"])) > STARTS_IN_VAIN:
+            # It may be what ends the app. The person decides whether it is tried again.
+            with use_locale(run.get("locale")):
+                self.records.update_run(run["run_id"], error=tr(
+                    "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做", count=times))
+        else:
             # Only what the shutdown cut off; a run the person stopped or one that failed waits for 「恢复」.
             self._recover_tree(run, ("interrupted",))
-        else:
-            self._wake_tree(run)
 
     def _continue_paid(self, run_id: str) -> None:
         run = self._need(run_id)
@@ -1193,9 +1331,7 @@ class WorkflowRuntime:
     def _wake_tree(self, run: dict[str, Any]) -> None:
         for child in self._latest_children(run["run_id"]):
             self._wake_tree(child)
-        fresh = self.records.run(run["run_id"])
-        if fresh and fresh["status"] == "waiting_children":
-            self._maybe_wake(fresh)
+        self._maybe_wake(run["run_id"])
 
     def tree_dir(self, run_id: str) -> Path:
         """Folder of everything the run tree wrote (what `RunCtx.new_dir` hands out below)."""
@@ -1252,7 +1388,7 @@ class WorkflowRuntime:
 
     def node_outputs(self, run_id: str, node_ids: list[str]) -> dict[str, dict[str, Any]]:
         """What each step wrote the last time it finished, for the run and for every part that runs the step: the
-        state keys it changed (cut down for reading) and the pictures and models those point at."""
+        state keys it changed (cut down for reading) and the files those point at."""
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)
@@ -1267,7 +1403,7 @@ class WorkflowRuntime:
                     continue
                 lineage = self._flow(member)[0]
                 done = [(before, after) for before, after in zip(lineage, lineage[1:])
-                        if node_id in before.next and after.metadata.get("source") == "loop"]
+                        if node_id in before.next and self._stepped(before, after)]
                 if not done:
                     continue
                 for before, after in (reversed(done) if spec.evaluation else done[-1:]):
@@ -1309,11 +1445,17 @@ class WorkflowRuntime:
             self._flows[run["run_id"]] = (mark, flow)
         return flow
 
+    @staticmethod
+    def _stepped(before: Any, after: Any) -> bool:
+        """Whether `after` holds the result of the step that was next in `before`. Otherwise the run went back to that step
+        with values, which leaves it next."""
+        return after.metadata["source"] == "loop" or after.next != before.next
+
     def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
         lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
         ran: dict[str, int] = {}
         for before, after in zip(lineage, lineage[1:]):
-            if after.metadata.get("source") == "loop":
+            if self._stepped(before, after):
                 for name in before.next:
                     if not name.startswith("gate_"):
                         ran[name] = ran.get(name, 0) + 1
@@ -1322,6 +1464,8 @@ class WorkflowRuntime:
 
     @staticmethod
     def _node_state(run: dict[str, Any], node_id: str, ran: dict[str, int], ahead: set[str]) -> str:
+        if run["status"] == "failed" and not ahead and node_id == run["current_node"]:
+            return "failed"  # after its work: the choice of the next step, or what the run hands on
         if node_id in ahead:
             if run["status"] in ("queued", "running"):
                 return "running"

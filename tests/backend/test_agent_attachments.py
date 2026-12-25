@@ -3,13 +3,14 @@ import base64
 import io
 import json
 import time
-from types import SimpleNamespace
 
+import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import agent_cli, agent_files, live_turns, studio_agent
 from core_daemon.ai import channels
 from core_daemon.api import create_app
@@ -43,14 +44,12 @@ def model(store, monkeypatch):
                                       protocol=protocol, base_url="https://llm.example.invalid", model="talker", name="Own")
         answers = list(replies)
 
-        def post(url, headers, payload):
-            sent.append(json.loads(json.dumps(payload)))
-            answer = answers.pop(0)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
+        def answer(request):
+            sent.append(json.loads(request.content))
+            said = answers.pop(0)
+            return said if isinstance(said, httpx.Response) else httpx.Response(200, json=said)
 
-        monkeypatch.setattr(studio_agent, "_http_post_json", post)
+        in_place_of_the_network(monkeypatch, answer)
         return sent
 
     return use
@@ -110,7 +109,7 @@ def test_an_attached_picture_still_goes_to_a_tool(store, model, monkeypatch):
 
 
 def test_the_provider_says_that_its_model_takes_no_pictures(store, model):
-    model("openai", Problem(502, "LLM HTTP 400: this model does not support image input"))
+    model("openai", httpx.Response(400, text="this model does not support image input"))
     with pytest.raises(Problem, match="does not support image input"):
         studio_agent.run_studio_agent(store, message="x", context={"attachments": [staged(store, "box.png")]})
 
@@ -240,26 +239,9 @@ def test_a_file_the_model_cannot_open_from_a_stopped_message_of_a_local_agent_is
 
 
 @pytest.mark.parametrize("status, shown, told", [(400, None, True), (404, None, True), (429, None, False), (400, SHOWN, False)])
-def test_a_model_that_refuses_an_earlier_picture_leaves_a_way_on(store, model, monkeypatch, status, shown, told):
+def test_a_model_that_refuses_an_earlier_picture_leaves_a_way_on(store, model, status, shown, told):
     """A model that reads no pictures refuses every later message as well, and nobody sees that the picture goes along."""
-    post = studio_agent._http_post_json
-    model("openai")
-    monkeypatch.setattr(studio_agent, "_http_post_json", post)
-
-    class Client:
-        def __init__(self, **_):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def post(self, *_, **__):
-            return SimpleNamespace(status_code=status, text="no image input")
-
-    monkeypatch.setattr(studio_agent.httpx, "Client", Client)
+    model("openai", httpx.Response(status, text="no image input"))
     with pytest.raises(Problem) as refused:
         studio_agent.run_studio_agent(store, message="it is red", history=before(store, "box.png", shown=shown))
     said = str(refused.value)

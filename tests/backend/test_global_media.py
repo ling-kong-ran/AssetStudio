@@ -11,13 +11,14 @@ from fastapi.testclient import TestClient
 from core_daemon import (
     agent_cli, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
-from core_daemon.ai import channels, image_channels, net
-from core_daemon.flow_media import config, editor, provider
+from core_daemon.ai import Outside, channels, image_channels, net, programs
+from core_daemon.ai.flow import config, editor, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
 from core_daemon.workflow.motion_steps import steps
 from core_daemon.workflow.records import Records
+from other_programs import installed
 
 
 @pytest.fixture
@@ -67,11 +68,11 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
     events, calls = [], []
     monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
 
-    def fetch(store, prompt, *, seconds, task):
-        receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite",
-                                                             "16:9", "720p", seconds=seconds), task)
+    def fetch(ctx, prompt, *, seconds, task):
+        receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite",
+                                                           "16:9", "720p", seconds=seconds), task)
         calls.append((task, prompt, seconds))
-        receipt.log("probe")
+        ctx.log("probe")
         if not receipt.read():
             receipt.set(status="intent", intent=12)
             raise InterruptedError("download interrupted")
@@ -83,11 +84,10 @@ def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(st
     caller = {"turnId":"motion-a", "scope":"motion"}
     with pytest.raises(InterruptedError):
         media.workshop(store, caller, "video", "original", seconds=4)
-    assert media.active_turn.get() is None
     output = media.workshop(store, caller, "video", "original", seconds=4)
     assert calls == [(calls[0][0], "original", 4)] * 2, "Flow is asked for what it has of the same request"
     assert media.workshop(store, caller, "video", "original", seconds=4) == output and len(calls) == 2
-    assert [e[-1] for e in events] == ["probe","probe"] and media.active_turn.get() is None
+    assert [e[-1] for e in events] == ["probe","probe"]
     # Other words, another length and another turn each ask for another video, and nothing is refused.
     for turn, prompt, seconds in (("motion-a", "other words", 4), ("motion-a", "original", 8), ("motion-b", "original", 4)):
         with pytest.raises(InterruptedError):
@@ -99,8 +99,8 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     """The session of a retry is a new one. In its own words it would order both videos again."""
     submitted, found = [], []
 
-    def render(store, prompt, *, seconds, task):
-        receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
+    def render(ctx, prompt, *, seconds, task):
+        receipt = provider.Receipt(ctx, editor.MediaRequest("video", prompt, "veo-3.1-lite", "16:9", "720p", seconds=seconds), task)
         if receipt.read():
             found.append(prompt)
         else:
@@ -111,8 +111,7 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
         return SimpleNamespace(path=tmp_path / f"{len(submitted)}{len(found)}.mp4", details={"provider": "google_flow", "model": "veo-3.1-lite"})
 
     monkeypatch.setattr(provider, "video", render)
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex"))
-    monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: ("http://127.0.0.1:1/mcp", "tok"))
+    installed(monkeypatch, "codex")
     told = []
     monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
@@ -202,7 +201,7 @@ def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):
 def test_the_chosen_channel_is_used_everywhere_and_a_missing_one_is_not_replaced(store, monkeypatch):
     providers = [{"id": key, "configured": True, "enabled": True, "shortName": key, "protocol": "openai_image", "capability": "image",
                   "model": f"model-{key}", "baseUrl": "https://api.example.invalid/v1", "imageSize": ""} for key in ("one", "two")]
-    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"providers": list(providers)})
+    monkeypatch.setattr(channels, "list_ai_providers", lambda _s: {"activeLlm": None, "providers": list(providers)})
     monkeypatch.setattr(channels, "get_decrypted_key", lambda *_a: "secret-test-key")
     Records(store).put_setting(config.KEY + ".connected", True)
     app = FastAPI()
@@ -239,8 +238,9 @@ def test_the_chosen_channel_is_used_everywhere_and_a_missing_one_is_not_replaced
     (None, "agent"), ("mcp_image", "image_channel"), ("openai_image", "image_channel"), ("gemini_image", "image_channel"),
     ("google_flow", "google_flow")])
 def test_a_picture_channel_comes_before_the_agents_own_pictures(store, monkeypatch, agent_draws, protocol, channel):
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("any", "any.exe"))
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {"protocol": protocol} if protocol else None)
+    monkeypatch.setattr(programs, "resolve_cli", lambda store, cli=None: ("any", "any.exe"))
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
+        "id": "google_flow" if protocol == "google_flow" else "mine", "name": "", "model": "", "protocol": protocol} if protocol else None)
     assert media.image_route(store) == channel
 
 
@@ -249,9 +249,9 @@ def test_an_unknown_agent_or_picture_size_is_refused_before_anything_is_asked(st
     with pytest.raises(Problem) as err:
         media.image_route(store, cli="nonexistent_cli_xyz")
     assert err.value.code == "INVALID_AGENT_CLI"
-    monkeypatch.setattr(net, "post_json", lambda *_a, **_k: pytest.fail("the size is checked before the request"))
+    monkeypatch.setattr(net, "send", lambda *_a, **_k: pytest.fail("the size is checked before the request"))
     for size in ("bad_size", "abcxdef", "0x1024"):
         with pytest.raises(Problem) as err:
-            image_channels.generate_image_direct(protocol="gemini_image", base_url="https://generativelanguage.googleapis.com", api_key="fake-key",
-                                          model="gemini-2.5-flash-image", prompt="red lantern", size=size)
+            image_channels.request(Outside(store), "gemini_image", "https://generativelanguage.googleapis.com", "fake-key", "gemini-2.5-flash-image",
+                                   "red lantern", size=size)
         assert err.value.status == 422, size

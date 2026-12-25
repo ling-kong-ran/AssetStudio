@@ -25,6 +25,8 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .ai import answer, channels, chat, net
+from .ai.work import here
 from .i18n import tr
 from .store import Problem
 
@@ -1512,30 +1514,6 @@ def build_microscope_audit_sheet(
     }
 
 
-def _detect_local_http_proxy() -> str | None:
-    """Auto-detect local proxy (env or Windows Internet Settings if port is listening) for external Critic VLM calls."""
-    import os
-    import socket
-
-    for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
-        val = (os.environ.get(k) or "").strip()
-        if val:
-            return val
-    try:
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
-            srv, _ = winreg.QueryValueEx(key, "ProxyServer")
-            srv_s = str(srv or "").strip()
-            if srv_s and ":" in srv_s and "=" not in srv_s:
-                host, port_s = srv_s.rsplit(":", 1)
-                with socket.create_connection((host, int(port_s)), timeout=0.4):
-                    return f"http://{host}:{int(port_s)}"
-    except Exception:
-        pass
-    return None
-
-
 _CRITIC_PROMPT = (
     "You are an independent, ruthless AAA 3D hard-surface art director running inside AssetStudio's automated "
     "critic_audit gate. DO NOT run shell commands or modify files. Inspect the attached 4x Microscope Audit Grid "
@@ -1554,21 +1532,6 @@ _CRITIC_PROMPT = (
     '"defect": "<exact visual error in Chinese>", '
     '"geometryFix": "<exact Blender Python geometry/modifier fix in Chinese>"}]}'
 )
-
-
-def _extract_json_dict(raw_txt: str) -> dict[str, Any] | None:
-    import json
-
-    s = (raw_txt or "").strip()
-    j0 = s.find("{")
-    j1 = s.rfind("}")
-    if j0 < 0 or j1 <= j0:
-        return None
-    try:
-        obj = json.loads(s[j0 : j1 + 1])
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        return None
 
 
 def _build_local_cv_critic_report(
@@ -1783,6 +1746,28 @@ def _build_local_cv_critic_report(
     }
 
 
+def _scored(ctx: Any, asked: answer.Asked, prompt: str, mode: str, model: str) -> tuple[dict[str, Any] | None, str]:
+    """(what this reviewer says, "ok"), or (None, why it gave no score)."""
+    def check(said: dict[str, Any]) -> dict[str, Any]:
+        try:
+            float(said.get("criticScore"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError('"criticScore" must be a number from 0 to 100') from exc
+        return said
+
+    try:
+        parsed, _ = answer.settle(ctx, asked, prompt, check)
+    except Problem as exc:
+        return None, f"{' '.join(filter(None, (asked.by.label or asked.by.id, asked.by.model)))}: {exc}"
+    finally:
+        asked.close()
+    return {"criticMode": mode, "criticModel": model, "parsed": parsed}, "ok"
+
+
+def _unnamed(image_paths: list[Path]) -> list[chat.File]:
+    return chat.contents(("", path) for path in image_paths)
+
+
 def _call_byok_vlm_critic(
     image_paths: list[Path],
     *,
@@ -1791,18 +1776,14 @@ def _call_byok_vlm_critic(
 ) -> tuple[dict[str, Any] | None, str]:
     """Tier 1: the reviewer with an API key: the vision channel, else the active dialogue model, else a key from the environment.
     Only that one is asked: when it does not answer, nobody takes its place."""
-    import base64
-    import json
     import os
-    from urllib import error as url_error, request as url_request
 
     from . import model_critic
-    from .ai import channels
 
     try:
         reviewer = channels.get_reviewer_config(store)
-    except Exception as exc:
-        return None, f"byok_config_error:{type(exc).__name__}: {exc}"
+    except Problem as exc:
+        return None, f"byok_config_error: {exc}"
     if reviewer is None:
         # Direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
         env_specs = [
@@ -1816,269 +1797,60 @@ def _call_byok_vlm_critic(
                          for cid, proto, base, key, def_model in env_specs if key.strip()), None)
     if reviewer is None:
         return None, "no_byok_vision_channel_configured"
-    proto = reviewer["protocol"]
-    base_url = reviewer["baseUrl"].rstrip("/")
-    api_key = reviewer["apiKey"] or ""
-    model = critic_model or reviewer["model"]
-    asked = f"{reviewer['name']} ({model})"
-
-    b64_imgs = [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths if p.is_file()]
-    if not b64_imgs:
-        return None, "no_images"
-
-    proxy = _detect_local_http_proxy()
-    opener = url_request.build_opener(url_request.ProxyHandler({"http": proxy, "https": proxy})) if proxy else url_request.build_opener()
-
-    # No `temperature` in any of them, and no `max_tokens` for OpenAI: models that think refuse these.
-    try:
-        if proto == "gemini":
-            url = f"{base_url}/v1beta/models/{model}:generateContent"
-            parts: list[dict[str, Any]] = [{"text": _CRITIC_PROMPT}]
-            for b64 in b64_imgs:
-                parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
-            body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
-            req = url_request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, method="POST")
-            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            txt = "".join(
-                str(p.get("text") or "")
-                for p in ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts", [])
-            )
-        elif proto == "anthropic":
-            url = f"{base_url}/v1/messages"
-            content: list[dict[str, Any]] = [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}}
-                for b64 in b64_imgs
-            ]
-            content.append({"type": "text", "text": _CRITIC_PROMPT})
-            body = json.dumps({
-                "model": model,
-                "max_tokens": 16000,  # thinking counts too
-                "messages": [{"role": "user", "content": content}],
-            }).encode("utf-8")
-            req = url_request.Request(
-                url,
-                data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-api-key": api_key,
-                    "anthropic-version": "2023-06-01",
-                },
-                method="POST",
-            )
-            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            txt = "".join(str(b.get("text") or "") for b in (data.get("content") or []) if b.get("type") == "text")
-        else:
-            # OpenAI-compatible (Qwen-VL, SiliconFlow, GLM-4V, OpenRouter, Ollama /v1, OpenAI)
-            url = f"{base_url}/chat/completions"
-            content_oai: list[dict[str, Any]] = [{"type": "text", "text": _CRITIC_PROMPT}]
-            for b64 in b64_imgs:
-                content_oai.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
-            body = json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": content_oai}],
-            }).encode("utf-8")
-            headers = {"Content-Type": "application/json"}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
-            req = url_request.Request(url, data=body, headers=headers, method="POST")
-            with opener.open(req, timeout=model_critic.TIMEOUT) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            txt = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
-
-        parsed = _extract_json_dict(txt)
-        if parsed and "criticScore" in parsed:
-            return {
-                "criticMode": f"byok_{proto}",
-                "criticModel": f"{reviewer['id']}:{model}",
-                "parsed": parsed,
-            }, "ok"
-        return None, f"{asked} unparseable:{txt[:160]}"
-    except url_error.HTTPError as exc:
-        return None, f"{asked} HTTP {exc.code}:{exc.read(300).decode('utf-8', errors='replace')}"
-    except Exception as exc:
-        return None, f"{asked} {type(exc).__name__}: {exc}"
+    reviewer = {**reviewer, "model": critic_model or reviewer["model"]}
+    ctx = here(store)
+    return _scored(ctx, answer.Channel(ctx, reviewer, _unnamed(image_paths), model_critic.TIMEOUT, room=16_000), _CRITIC_PROMPT,
+                   f"byok_{reviewer['protocol']}", f"{reviewer['id']}:{reviewer['model']}")
 
 
 def _call_ollama_vlm_critic(
     image_paths: list[Path],
     *,
+    store: Any = None,
     critic_model: str | None = None,
     timeout_sec: float = 90.0,
 ) -> tuple[dict[str, Any] | None, str]:
     """Tier 2: Call 100% local, free, offline Ollama Vision model: `critic_model`, or the only one that is installed. Ollama itself
     says which models see pictures."""
-    import base64
-    import json
-    from urllib import request as url_request
+    root, ctx = "http://127.0.0.1:11434", here(store)
 
-    root = "http://127.0.0.1:11434"
-
-    def sees(model: str) -> bool:
-        asked = url_request.Request(f"{root}/api/show", data=json.dumps({"model": model}).encode(),
-                                    headers={"Content-Type": "application/json"}, method="POST")
-        with url_request.urlopen(asked, timeout=10.0) as answer:
-            return "vision" in (json.loads(answer.read().decode("utf-8")).get("capabilities") or ())
+    def told(method: str, path: str, seconds: float, **more: Any) -> dict[str, Any]:
+        reply = net.send(ctx, method, root + path, timeout=seconds, **more)
+        if not reply.ok or not isinstance(reply.body, dict):
+            raise Problem(503, f"HTTP {reply.status}: {reply.said[:160]}", code="CHANNEL_UNUSABLE")
+        return reply.body
 
     try:
-        with url_request.urlopen(f"{root}/api/tags", timeout=1.2) as r:
-            tags = json.loads(r.read().decode("utf-8"))
-        models = [str(m.get("name") or "") for m in (tags.get("models") or []) if m.get("name")]
+        models = [str(m.get("name") or "") for m in (told("GET", "/api/tags", 1.2).get("models") or []) if m.get("name")]
         if critic_model:  # Ollama takes a name without a tag for its `latest`
             models = [m for m in models if m == (critic_model if ":" in critic_model else f"{critic_model}:latest")]
             if not models:
                 return None, f"ollama_model_not_installed:{critic_model}"
-        seeing = [m for m in models if sees(m)]
-    except Exception as exc:
+        seeing = [m for m in models if "vision" in (told("POST", "/api/show", 10.0, body={"model": m}).get("capabilities") or ())]
+    except Problem as exc:
         return None, f"ollama_not_running:{exc}"
     if not seeing:
         return None, f"ollama_no_vision_model:{', '.join(models)}"
     if len(seeing) > 1:
         return None, f"ollama_several_vision_models, name one in critic_model:{', '.join(seeing)}"
-    picked = seeing[0]
-
-    b64_imgs = [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths if p.is_file()]
-    body = json.dumps({
-        "model": picked,
-        "stream": False,
-        "format": "json",
-        "messages": [{"role": "user", "content": _CRITIC_PROMPT, "images": b64_imgs}],
-        "options": {"temperature": 0.1},
-    }).encode("utf-8")
-    try:
-        req = url_request.Request(
-            f"{root}/api/chat",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with url_request.urlopen(req, timeout=timeout_sec) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        txt = str((data.get("message") or {}).get("content") or "")
-        parsed = _extract_json_dict(txt)
-        if parsed and "criticScore" in parsed:
-            return {"criticMode": "ollama_local_vlm", "criticModel": picked, "parsed": parsed}, "ok"
-        return None, f"ollama_unparseable:{txt[:160]}"
-    except Exception as exc:
-        return None, f"ollama_call_failed:{exc}"
+    channel = {"id": "ollama", "name": "Ollama", "protocol": "ollama", "baseUrl": f"{root}/v1", "model": seeing[0], "apiKey": ""}
+    return _scored(ctx, answer.Channel(ctx, channel, _unnamed(image_paths), timeout_sec), _CRITIC_PROMPT, "ollama_local_vlm", seeing[0])
 
 
-def _call_claude_cli_critic(
+def _call_program_critic(
     image_paths: list[Path],
+    program: str,
+    mode: str,
     *,
+    store: Any = None,
     critic_model: str | None = None,
     timeout_sec: float = 120.0,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Tier 3: Call local Claude Code CLI in read-only print mode (if installed & authenticated)."""
-    import os
-    import shutil
-    import subprocess
-
-    claude_bin = shutil.which("claude") or shutil.which("claude.exe") or shutil.which("claude.cmd")
-    if not claude_bin:
-        return None, "claude_cli_not_found"
-
-    img_list = "\n".join(f"- {p.resolve()}" for p in image_paths if p.is_file())
-    full_prompt = (
-        f"Use the Read tool to inspect these local PNG audit images (do NOT run bash or edit files):\n{img_list}\n\n"
-        + _CRITIC_PROMPT
-    )
-    cmd = [claude_bin, "-p", "--output-format", "text", "--allowedTools", "Read"]
-    if critic_model:
-        cmd.extend(["--model", critic_model])
-
-    env = os.environ.copy()
-    proxy = _detect_local_http_proxy()
-    if proxy:
-        env.setdefault("HTTP_PROXY", proxy)
-        env.setdefault("HTTPS_PROXY", proxy)
-
-    try:
-        proc = subprocess.run(
-            cmd,
-            input=full_prompt,
-            text=True,
-            encoding="utf-8",
-            capture_output=True,
-            timeout=timeout_sec,
-            env=env,
-        )
-        if proc.returncode != 0:
-            return None, f"claude_cli_rc{proc.returncode}:{(proc.stderr or proc.stdout or '')[:180]}"
-        parsed = _extract_json_dict(proc.stdout or "")
-        if parsed and "criticScore" in parsed:
-            return {"criticMode": "claude_cli_vlm", "criticModel": critic_model or "claude-code", "parsed": parsed}, "ok"
-        return None, f"claude_cli_unparseable:{(proc.stdout or '')[:180]}"
-    except Exception as exc:
-        return None, f"claude_cli_error:{exc}"
-
-
-def _call_codex_cli_critic(
-    image_paths: list[Path],
-    *,
-    critic_model: str = "gpt-6.2-astra",
-    timeout_sec: float = 120.0,
-) -> tuple[dict[str, Any] | None, str]:
-    """Tier 4 (Optional): Call local Codex CLI when installed and active (gracefully skipped if expired/unavailable)."""
-    import os
-    import shutil
-    import subprocess
-    import tempfile
-
-    codex_bin = shutil.which("codex") or shutil.which("codex.cmd") or shutil.which("codex.ps1")
-    if not codex_bin:
-        return None, "codex_cli_not_found"
-
-    with tempfile.TemporaryDirectory(prefix="agy_critic_") as td:
-        out_file = Path(td) / "critic_out.txt"
-        cmd = [
-            codex_bin, "exec",
-            "-m", critic_model,
-            "-s", "read-only",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "-c", 'model_reasoning_effort="low"',
-            "-c", "mcp_servers.godot-ai.enabled=false",
-            "-c", "mcp_servers.unreal_engine.enabled=false",
-            "-c", "mcp_servers.pencil.enabled=false",
-            "-c", "mcp_servers.node_repl.enabled=false",
-            "-c", "mcp_servers.assetstudio.enabled=false",
-        ]
-        for p in image_paths:
-            if p.is_file():
-                cmd.extend(["-i", str(p.resolve())])
-        cmd.extend(["-o", str(out_file), "-"])
-
-        env = os.environ.copy()
-        proxy = _detect_local_http_proxy()
-        if proxy:
-            env.setdefault("HTTP_PROXY", proxy)
-            env.setdefault("HTTPS_PROXY", proxy)
-
-        full_cmd = (
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", codex_bin, *cmd[1:]]
-            if codex_bin.lower().endswith(".ps1")
-            else cmd
-        )
-        try:
-            proc = subprocess.run(
-                full_cmd,
-                input=_CRITIC_PROMPT,
-                text=True,
-                encoding="utf-8",
-                capture_output=True,
-                timeout=timeout_sec,
-                env=env,
-            )
-            raw_txt = out_file.read_text(encoding="utf-8").strip() if out_file.is_file() else (proc.stdout or "").strip()
-            parsed = _extract_json_dict(raw_txt)
-            if parsed and "criticScore" in parsed:
-                return {"criticMode": "codex_vlm", "criticModel": critic_model, "parsed": parsed}, "ok"
-            err_tail = (proc.stderr or raw_txt or "")[-220:]
-            return None, f"codex_cli_unavailable:{err_tail}"
-        except Exception as exc:
-            return None, f"codex_cli_error:{exc}"
+    """Tiers 3 and 4: an agent program, which sees nothing but these pictures."""
+    ctx = here(store)
+    asked = answer.Program(ctx, {f"audit_{n}{path.suffix}": path for n, path in enumerate(image_paths, 1)}, timeout_sec, program=program,
+                           models={program: critic_model} if critic_model else None)
+    return _scored(ctx, asked, _CRITIC_PROMPT, mode, critic_model or program)
 
 
 CRITIC_PROVIDERS = ("local_cv", "byok", "ollama", "claude", "codex", "auto")
@@ -2140,11 +1912,11 @@ def run_adversarial_critic_audit(
         if tier == "byok":
             hit, msg = _call_byok_vlm_critic(images, store=store, critic_model=critic_model)
         elif tier == "ollama":
-            hit, msg = _call_ollama_vlm_critic(images, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
+            hit, msg = _call_ollama_vlm_critic(images, store=store, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
         elif tier == "claude":
-            hit, msg = _call_claude_cli_critic(images, critic_model=critic_model, timeout_sec=timeout_sec)
+            hit, msg = _call_program_critic(images, "claude", "claude_cli_vlm", store=store, critic_model=critic_model, timeout_sec=timeout_sec)
         else:
-            hit, msg = _call_codex_cli_critic(images, critic_model=critic_model or "gpt-6.2-astra", timeout_sec=timeout_sec)
+            hit, msg = _call_program_critic(images, "codex", "codex_vlm", store=store, critic_model=critic_model or "gpt-6.2-astra", timeout_sec=timeout_sec)
         provider_trace.append({"tier": tier, "status": msg[:200]})
         if hit is not None:
             try:

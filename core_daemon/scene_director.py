@@ -533,6 +533,8 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, all
     licence_line = export_auth.report_line()
     # Unity only imports what lies in Assets, and one project may hold several scenes.
     files_at = f"Assets/AssetStudioScenes/{name}/" if target == "unity" else ""
+    if target == "unity" and (loud := list(dict.fromkeys(cue["name"] for cue in audio if cue["volume"] > 1 and not cue["muted"]))):
+        warnings.append(tr("Unity 里声音的音量最大是 100%，这些调得更高的声音会比这里轻：{names}。", names="、".join(loud)))
     (root / files_at / "models").mkdir(parents=True)
     for index, actor in enumerate(models, 1):
         actor["bundlePath"] = f"{files_at}models/actor_{index}.glb"
@@ -541,6 +543,8 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, all
         if target == "unreal" and actor["clipName"]:
             _only_clip(output, actor["clipIndex"])
             actor["clipIndex"] = 0
+        if target == "godot":
+            output.with_name(f"{output.name}.import").write_text(scene_runtime.GODOT_MODEL_IMPORT, encoding="utf-8")
 
     waves = {ident: f"{files_at}audio/sound_{index}.wav" for index, ident in enumerate(heard, 1)}
     if unfolds:

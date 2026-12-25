@@ -10,10 +10,11 @@ import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import install_cli, run_context
+from core_daemon.ai import programs
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits
-from core_daemon.workflow.model3d import agent_step, assemble, blockout
+from core_daemon.workflow.model3d import assemble, blockout
 
 
 @pytest.fixture
@@ -255,7 +256,7 @@ def test_pivot_follows_repeated_mirrored_instances():
 
 def test_highpoly_asks_a_fresh_reviewer_and_checks_that_every_part_is_mentioned(tmp_path, store, monkeypatch):
     picked = []
-    monkeypatch.setattr(agent_step, "pick_reviewer_cli", lambda s, preferred: picked.append(preferred) or "other_cli")
+    monkeypatch.setattr(programs, "another", lambda s, preferred: picked.append(preferred) or "other_cli")
     incomplete = {**GOOD, "parts": {"wall": {"seen": 1}}}
     fake = install_cli(monkeypatch, [write_result(incomplete), write_result(GOOD)])
     with run_context(store):

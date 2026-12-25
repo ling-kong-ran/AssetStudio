@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from core_daemon import installed_browser, media
 from core_daemon.ai import channels
-from core_daemon.flow_media import browser, config, provider
+from core_daemon.ai.flow import browser, config, provider
 from core_daemon.store import Problem, Store, default_root
 
 

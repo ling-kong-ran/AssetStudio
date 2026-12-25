@@ -768,7 +768,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
             "used": False,
             "model": config.get("model"),
             "reason": "request_failed",
-            "error": str(getattr(exc, "user_message", None) or exc) or type(exc).__name__,
+            "error": str(exc) or type(exc).__name__,
             "seconds": round(time.monotonic() - start, 1),
         }
     parsed = _parse_vision_reply(reply, code)

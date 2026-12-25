@@ -235,7 +235,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
                         labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed),
                                   study=designing.sheet(list(pictures)), origin=origin, invoke=invoke, on_call=on_call)
-    _, cli, model = designing.channel(store)
+    cli, model = designing.channel(store)
     notices = list(result["notes"])
     if calls > 1:
         notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=calls - 1))

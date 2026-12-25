@@ -63,6 +63,7 @@ def gradient(help, **k):
 
 
 def group(fields, help, **k):
+    """`called`: the text for the model has only this name where the group stands; whoever writes that text explains it once."""
     return dict(type="group", fields=fields, help=help, **k)
 
 
@@ -72,8 +73,14 @@ def variant(options, help, **k):
 
 
 def rows(fields, most, help, **k):
-    """`once` is a field that no two rows may have in common."""
+    """`once` is a field that no two rows may have in common. `kinds` are the fields a row has beside these because of its `type`."""
     return dict(type="rows", fields=fields, most=most, help=help, **k)
+
+
+def fields_of(spec, row):
+    """The fields that one row of a list has."""
+    kind = row.get("type") if isinstance(row, dict) else None
+    return {**spec["fields"], **(spec.get("kinds", {}).get(kind, {}) if isinstance(kind, str) else {})}
 
 
 def points(size, least, most, lo, hi, help, unit="", **k):
@@ -153,6 +160,10 @@ def check(value, spec, path, ctx):
     elif kind == "text":
         if not isinstance(value, str) or not value.strip() or len(value) > spec["most"]:
             fail(path, tr("需要 1 到 {most} 个字符", most=spec["most"]))
+        try:
+            value.encode()
+        except UnicodeEncodeError:
+            fail(path, "有一个字符只剩一半")  # half of an emoji can neither be stored nor sent
     elif kind == "vector":
         if not isinstance(value, list) or len(value) != spec["size"]:
             fail(path, f"需要 {spec['size']} 个数字")
@@ -212,7 +223,7 @@ def check(value, spec, path, ctx):
         if not isinstance(value, list) or not least <= len(value) <= spec["most"]:
             fail(path, tr("需要 {least} 到 {most} 项", least=least, most=spec["most"]))
         for i, row in enumerate(value):
-            check_fields(row, spec["fields"], f"{path}[{i}]", ctx)
+            check_fields(row, fields_of(spec, row), f"{path}[{i}]", ctx)
         if once := spec.get("once"):
             said = [row[once] for row in value if once in row]
             for i, one in enumerate(said):
@@ -273,9 +284,12 @@ def words(spec, depth):
     if kind == "text":
         return f"text up to {spec['most']} characters{note}"
     if kind == "group":
+        if spec.get("called"):
+            return f"{spec['called']}{note}"
         return "{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + f"\n{pad}}}"
     if kind == "rows":
-        return f"list of {spec.get('least', 1)}..{spec['most']} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + f"\n{pad}}}"
+        kinds = f"\n{pad}  and by type\n" + options_in_words(spec["kinds"], depth + 2) if "kinds" in spec else ""
+        return f"list of {spec.get('least', 1)}..{spec['most']} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + kinds + f"\n{pad}}}"
     if kind == "variant":
         if spec.get("called"):
             return f"{spec['called']}{note}"

@@ -250,6 +250,12 @@ test("分配出来的音轨跟着它的角色：重新分配只换这些，改�
   run(bus, { type: "history.redo" });
   expect(clips()).toEqual([[5, undefined, false], [30, "steps", true], [50, "steps", false]]);
 
+  // All of them fall silent in one step, still belong to the row, and one step brings back what each was.
+  run(bus, { type: "audio.mute", ids: bus.getSnapshot().audioClips.map((c) => c.id), muted: true });
+  expect(clips()).toEqual([[5, undefined, true], [30, "steps", true], [50, "steps", true]]);
+  run(bus, { type: "history.undo" });
+  expect(clips()).toEqual([[5, undefined, false], [30, "steps", true], [50, "steps", false]]);
+
   // Moved by hand it belongs to the scene, and outlives the sound it came from.
   run(bus, { type: "audio.update", id: `deal-${row}-50`, patch: { startFrame: 55 } });
   run(bus, { type: "actor.update", id: row, patch: { sounds: null } });

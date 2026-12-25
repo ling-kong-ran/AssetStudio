@@ -15,7 +15,7 @@ from ..i18n import tr
 from ..store import Problem, Store
 from . import cells, grain, pictures
 from .color import encoded, written
-from .glb import Glb
+from .glb import SHINES, Glb
 
 TIMES = 8  # cells of one level along the edge of a cell of the next
 LEVELS = 3
@@ -95,7 +95,10 @@ class Skin:
     def put(self, glb: Glb, name: str, level: int, fades: bool, pictures: Level | None = None) -> int:
         """Adds the glTF material of one level, or of `pictures` made for a place."""
         made = {"name": f"{name}-{level}" + ("-rim" if fades else ""), **({"alphaMode": "BLEND"} if fades else {})}
-        metal = self.material["metal"]
+        metal, glow = self.material["metal"], self.material.get("glow")
+        if glow:
+            glb.uses(SHINES)
+            made |= {"emissiveFactor": np.round(written(glow["color"]), 6).tolist(), "extensions": {SHINES: {"emissiveStrength": glow["strength"]}}}
         if not self.levels and not pictures:
             return glb.material(**made, pbrMetallicRoughness={"baseColorFactor": [*np.round(self.mean, 6).tolist(), 1],
                                                               "metallicFactor": metal, "roughnessFactor": self.material["rough"]})
@@ -123,7 +126,7 @@ def of(store: Store, material: dict[str, Any], wanted: tuple[int, ...] = tuple(r
     return _of(store, json.dumps(material, sort_keys=True), wanted)
 
 
-@functools.lru_cache(maxsize=4)
+@functools.lru_cache(maxsize=8)
 def _of(store: Store, said: str, wanted: tuple[int, ...]) -> Skin:
     material = json.loads(said)
     if maps := material.get("maps"):
@@ -131,6 +134,12 @@ def _of(store: Store, said: str, wanted: tuple[int, ...]) -> Skin:
     if material.get("grain"):
         return _grown(material, wanted)
     return Skin(material, mean_of(store, material))
+
+
+def bare(material: dict[str, Any]) -> Skin:
+    """Without its pictures, for bodies of which only the shape is asked for: they are cut into the same cells."""
+    grown = {} if material.get("maps") else material.get("grain") or {}
+    return Skin(material, np.ones(3), grain.cell_of(material) if grown else None, change=CHANGES * grown.get("contrast", 0.0), share=(grown.get("fill") or {}).get("share", 0.0))
 
 
 def _jpeg(picture: np.ndarray, kind: str) -> bytes:

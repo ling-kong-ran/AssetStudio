@@ -1,6 +1,7 @@
 """Exercise the component reference lifecycle through the public model_3d tool."""
 
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -17,6 +19,7 @@ from PIL import Image
 from core_daemon import component_sheets
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, file_digest
+from image_channel import painter
 
 
 @pytest.fixture
@@ -211,7 +214,7 @@ def test_external_sheet_path_registers_and_audits_without_an_image_channel(call,
 
 
 def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp_path, monkeypatch):
-    from core_daemon.ai import channels, image_channels
+    from core_daemon.ai import channels
 
     store = Store(tmp_path / "catalog")
     channels.configure_ai_provider(
@@ -220,12 +223,7 @@ def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp
     assert component_sheets.resolve_image_backend(store)["source"] == "mcp_redraw"
     drawn = Path(_sheet(tmp_path / "part.png", color=(40, 140, 210))).read_bytes()
     prompts = []
-
-    def conditioned(st, prompt, refs, **_options):
-        prompts.append(prompt)
-        return {"source": "byok", "imageBytes": drawn, "model": "mcp:draw_component", "channelName": "Image MCP"}
-
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+    painter(monkeypatch, lambda prompt, refs: prompts.append(prompt) or drawn)
     job = call(ref_4view_path=whole, components=[_spec("mcp_part")])
     assert job["stage"] == "review" and job["errors"] == [] and len(prompts) == 1
     row = job["components"][0]
@@ -237,7 +235,7 @@ def test_sheets_drawn_by_a_user_configured_image_mcp_are_signed(call, whole, tmp
     assert error.value.status == 409
 
 
-@pytest.mark.parametrize("failure", [TimeoutError("read timed out"), TimeoutError()], ids=["with words", "without words"])
+@pytest.mark.parametrize("failure", [RuntimeError("the server gave up"), RuntimeError()], ids=["with words", "without words"])
 def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_channel_that_drew_it(tmp_path, monkeypatch, failure):
     from core_daemon.ai import channels, image_channels
 
@@ -250,12 +248,13 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
 
     asked = []
 
-    def conditioned(st, prompt, refs, *, size, task_id=None):
-        asked.append(len(refs))
+    def server(ctx, address, key, work, seconds):
+        asked.append(address)
         if len(asked) == 1:
             raise failure
         chosen("second_tool")  # the person picks another one while the close-up is drawn
-        return {"source": "byok", "imageBytes": closeup if len(asked) == 2 else sheet, "model": "m", "channelName": "x"}
+        data = base64.b64encode(closeup if len(asked) == 2 else sheet).decode()
+        return SimpleNamespace(isError=False, structuredContent=None, content=[SimpleNamespace(type="image", data=data)])
 
     def settled(job):
         until = time.monotonic() + 60
@@ -265,11 +264,11 @@ def test_a_sheet_without_an_answer_is_drawn_by_the_next_call_and_names_the_chann
         return job
 
     chosen("first_tool")
-    monkeypatch.setattr(image_channels, "generate_conditioned_image", conditioned)
+    monkeypatch.setattr(image_channels, "_with_server", server)
     spec = _spec("part", isolate_first=True)
     job = settled(component_sheets.component_views(store, ref_4view_path=_sheet(tmp_path / "whole.png"), target_length=2.0, components=[spec]))
     assert job["stage"] == "incomplete" and len(asked) == 1
-    assert job["errors"][0]["message"] == f"生图渠道出错（{str(failure) or 'TimeoutError'}）"
+    assert job["errors"][0]["message"] == f"生图渠道出错（{str(failure) or 'RuntimeError'}）"
     job = settled(component_sheets.component_views(store, job_id=job["id"], components=[spec]))
     row = _rows(job)["part"]
     assert len(asked) == 3 and "second_tool" in row["generation"]["model"] and "first_tool" not in row["generation"]["model"]

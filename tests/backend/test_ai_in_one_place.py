@@ -1,7 +1,7 @@
 """Agent programs, models and picture services are reached in one place, `core_daemon/ai/`.
 
-Other modules use only what the package exports. A module that starts a program or talks to a server itself stands in a
-list below; whoever adds one says there why it does not belong to the package.
+Other modules use only what the package exports. A module that starts a program or talks to a server itself stands in the
+first list below; whoever adds one says there why it does not belong to the package.
 """
 import ast
 from collections import defaultdict
@@ -49,43 +49,41 @@ STAYS = {
     ("skill_store", "httpx"): "downloads skills",
     ("workflow/channels/webhook", "httpx"): "tells the person's own server about a run",
 }
-# These move to core_daemon/ai/ or go. Both lists only get shorter.
+# These use what core_daemon.ai exports, or go. The list only gets shorter.
 REACH_INSIDE = {  # (module, the file of the package it uses)
     ("agent_model_jobs", "channels"),
-    ("ai_keys", "image_channels"),
-    ("ai_keys", "net"),
+    ("api", "flow"),
+    ("blueprint_vision", "answer"),
     ("blueprint_vision", "channels"),
+    ("blueprint_vision", "chat"),
+    ("blueprint_vision", "net"),
+    ("blueprint_vision", "work"),
     ("component_sheets", "channels"),
     ("concept_drafts", "channels"),
-    ("flow_media/config", "channels"),
+    ("designing", "work"),
     ("mcp_compact", "channels"),
-    ("media", "channels"),
-    ("media", "image_channels"),
+    ("media", "pictures"),
+    ("media", "work"),
     ("production", "channels"),
     ("studio_agent", "channels"),
-    ("studio_agent", "chat"),
     ("turnaround_draw", "channels"),
+    ("vfx_model", "answer"),
     ("vfx_model", "channels"),
-    ("vfx_model", "chat"),
-    ("vfx_model", "net"),
-}
-STILL_TO_MOVE = {
-    ("agent_cli", "core_daemon.run_program"),
-    ("agent_cli", "subprocess"),
-    ("agent_model_jobs", "core_daemon.run_program"),
-    ("agent_model_jobs", "subprocess"),
-    ("ai_keys", "httpx"),
-    ("ai_keys", "mcp.client"),
-    ("blueprint_vision", "subprocess"),
-    ("blueprint_vision", "urllib.request"),
-    ("component_parallel", "core_daemon.run_program"),
-    ("component_parallel", "subprocess"),
-    ("flow_media/browser", "playwright"),
-    ("flow_media/browser", "subprocess"),
-    ("flow_media/provider", "playwright"),
-    ("studio_agent", "httpx"),
-    ("studio_agent", "urllib.request"),
-    ("workflow/model3d/agent_step", "core_daemon.run_program"),
+    ("vfx_model", "work"),
+    ("workflow/model3d/agent_step", "answer"),
+    ("workflow/pictures", "pictures"),
+    # The older ways to start a program, and whoever calls them or looks something up through agent_cli.
+    *((module, file) for file, modules_ in {
+        "answer": ("agent_cli",),
+        "work": ("agent_cli",),
+        "agent": ("agent_cli", "agent_model_jobs", "api", "component_parallel", "production", "workflow/model3d/agent_step"),
+        "commands": ("agent_cli", "provider_login"),
+        "events": ("agent_cli", "component_parallel_assembly", "component_steps"),
+        "programs": ("agent_cli", "agent_model_jobs", "component_parallel", "component_parallel_assembly", "mcp_workflows",
+                     "model_critic", "production", "studio_agent", "workflow/graphs/model_3d",
+                     "workflow/api", "workflow/model3d/agent_step", "workflow/model3d/build", "workflow/runtime", "workflow/website_steps",
+                     "workflow/workshop_steps"),
+    }.items() for module in modules_),
 }
 
 
@@ -200,10 +198,8 @@ def test_only_what_the_package_exports_is_used():
 
 def test_every_way_out_of_the_daemon_is_known():
     found = {(name, used) for name, text, package in modules() for used in outside(text, package)}
-    known = set(STAYS) | STILL_TO_MOVE
-    assert not set(STAYS) & STILL_TO_MOVE
-    assert found - known == set(), "new ways to start a program or to reach a server"
-    assert known - found == set(), "no longer used: take them off the list"
+    assert found - set(STAYS) == set(), "new ways to start a program or to reach a server"
+    assert set(STAYS) - found == set(), "no longer used: take them off the list"
 
 
 @pytest.mark.parametrize(("source", "package", "used"), [
@@ -229,7 +225,7 @@ def test_these_ways_of_writing_it_are_seen(source, package, used):
 
 @pytest.mark.parametrize(("source", "package", "used"), [
     ("from .ai import channels", "core_daemon", {"channels"}),
-    ("from ...ai.net import post_json", "core_daemon.workflow.model3d", {"net"}),
+    ("from ...ai.net import send", "core_daemon.workflow.model3d", {"net"}),
     ("import core_daemon.ai.chat", "core_daemon", {"chat"}),
     ("def f():\n    from .. import ai as shared\n    shared.channels.x()", "core_daemon.vfx", {"channels"}),
     ("from .. import ai_keys", "core_daemon.vfx", set()),
@@ -261,7 +257,7 @@ def neighbours(tmp_path, monkeypatch):
     ("import core_daemon.tool\ncore_daemon.tool.os.system('a')", "core_daemon", {"os.system"}, set()),
     ("from .tool import subprocess as s", "core_daemon", {"subprocess"}, set()),
     ("from . import deep\ndeep.runner.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
-    ("from . import tool\ntool.net.post_json('a')", "core_daemon", set(), {"net"}),
+    ("from . import tool\ntool.net.send('a')", "core_daemon", set(), {"net"}),
     ("from .ai import net\nnet.httpx.get('a')", "core_daemon", {"httpx"}, {"net"}),
     ("from . import ai, tool\nai.ask('a')\ntool.ask('a')\ntool.play()\ntool.request()", "core_daemon", set(), set()),
     ("from .deep.circle import again", "core_daemon", set(), set()),

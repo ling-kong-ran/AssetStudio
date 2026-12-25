@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import importlib
 import io
 import json
@@ -505,14 +506,18 @@ def test_every_mode_stops_at_compose_review_and_export(library):
     assert final["output"]["digest"]["passed"] is True
 
 
-def test_a_note_on_a_frame_the_review_did_not_show_fails_with_a_clear_reason(library):
+def test_a_note_on_a_frame_the_review_did_not_show_is_asked_for_again_with_the_reason(library):
     store, model, audio = library
+    said: list[Any] = []
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
-        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}}
+        said.append(item["payload"].get("problem"))
+        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}} if count == 1 else {"action": "approve"}
 
-    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
-    assert final["status"] == "failed" and "frame_999" in (final.get("error") or "")
+    final, detail, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+    assert final["status"] == "completed", final["error"]
+    assert said[0] is None and "frame_999" in said[1] and len(said) == 2
+    assert {n["id"]: n["times"] for n in detail["nodes"]}["sample"] == 1, "nothing was drawn again for it"
 
 
 def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
@@ -577,7 +582,7 @@ def test_scene_workflow_rejects_unknown_action_and_render_failures(
 
 
 def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(library, monkeypatch):
-    from test_scene_compose import _drawn_design
+    from test_scene_compose import CHANNEL, _drawn_design
     from vfx_designs import ramp
 
     from core_daemon import media
@@ -587,7 +592,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
     store, _, _ = library
     planned, drawn, channel = [], [], [None]
     monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0])
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0])
     monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
         "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
     registry.register(DEFN)
@@ -603,7 +608,7 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
         run = finished(run_id)
         assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
-        channel[0] = {"protocol": "openai"}
+        channel[0] = CHANNEL
         runtime.recover(run_id)
         run = finished(run_id)
         assert planned == ["one", "two"] and len(drawn) == 2, run["error"]
@@ -611,8 +616,10 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         # Going back to this step is a wish for other effects, whether the request is the same or a new one.
         runtime.rollback(run_id, node_id="compose")
         assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
-        params = runtime.records.run(run_id)["input"]["composeParams"]
-        runtime.rollback(run_id, node_id="compose", values={"composeParams": {**params, "items": [{"prompt": "three"}]}})
+        params, main = runtime.records.run(run_id)["input"]["composeParams"], DEFN.graphs["main"]
+        registry.register(dataclasses.replace(DEFN, graphs={**DEFN.graphs, "main": dataclasses.replace(
+            main, reopen=lambda before, latest, step, said: {"composeParams": {**params, "items": [{"prompt": said["note"]}]}})}))
+        runtime.rollback(run_id, node_id="compose", said={"note": "three", "items": []})
         run = finished(run_id)
         assert run["status"] == "completed" and planned[4:] == ["three"], run["error"]
     finally:

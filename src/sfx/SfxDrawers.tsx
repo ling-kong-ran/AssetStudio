@@ -4,7 +4,7 @@ import { contentIncludes, formatFixed, formatNumber, tcName, useT } from "../i18
 import { PresetMeter, PresetPrice, presetBlockLabel, presetDescription, presetName, presetStateHint, presetTagLabels } from "../presets";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { PlateHead, Prop, Select } from "../shell/Plate";
-import { CATEGORIES, categoryLabel, grouped, type SfxRecord, type SoundCategory, type SoundPreset, type UnreadableSfx } from "./model";
+import { CATEGORIES, categoryLabel, ENTRY_NAME, grouped, shorten, type SfxRecord, type SoundCategory, type SoundPreset, type UnreadableSfx } from "./model";
 
 const GLYPHS = { sfx: AudioWaveform, ambient: CloudRain, voice: Bird };
 function Glyph({ category }: { category: SoundCategory }) {
@@ -114,7 +114,8 @@ export function LibraryDrawer({ items, unreadable, error, current, canAdd, onOpe
 }) {
   const t = useT();
   const showProject = useProjects().selectedProjectId === ALL_PROJECTS_ID;
-  const [open, setOpen] = useState<string[]>([]);
+  /** Groups a person has opened or closed; the one with the open sound is open by itself. */
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   const { tools, shown } = useFilter(items, (item, words) => contentIncludes(item.name, words) || contentIncludes(tcName(item.name), words) || contentIncludes(item.prompt, words));
   const row = (item: SfxRecord, takes: SfxRecord[], inner = false) => (
     <div key={item.id} className={"row sfx-lib-row" + (current === item.id ? " is-selected" : "") + (inner ? " is-take" : "")} draggable onDragStart={(e) => onDrag(e, item)} onDragEnd={onDragEnd} onContextMenu={(e) => onMenu(e, item, takes)}
@@ -149,10 +150,10 @@ export function LibraryDrawer({ items, unreadable, error, current, canAdd, onOpe
           <div className="list">
             {grouped(shown).map((takes) => {
               if (takes.length === 1) return row(takes[0], takes);
-              const key = takes[0].group, isOpen = open.includes(key) || takes.some((item) => item.id === current);
+              const key = takes[0].group, isOpen = opened[key] ?? takes.some((item) => item.id === current);
               return (
                 <div key={key} className="sfx-takes-row">
-                  <button type="button" className="row sfx-takes-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? open.filter((one) => one !== key) : [...open, key])} onContextMenu={(e) => onMenu(e, takes[0], takes)}>
+                  <button type="button" className="row sfx-takes-head" aria-expanded={isOpen} onClick={() => setOpened({ ...opened, [key]: !isOpen })} onContextMenu={(e) => onMenu(e, takes[0], takes)}>
                     <ChevronDown className={"i disc" + (isOpen ? "" : " is-closed")} aria-hidden="true" />
                     <span className="name">{common(takes.map((item) => tcName(item.name)))}</span>
                     <span className="meta">{t("{n} 条变体", { n: takes.length })}</span>
@@ -200,7 +201,7 @@ export function ImportDrawer({ busy, status, onImport, onClose }: { busy: boolea
   const [over, setOver] = useState(false);
   const take = (next: File) => {
     setFile(next);
-    setName(next.name.replace(/\.[^.]+$/, "").slice(0, 256));
+    setName(shorten(next.name.replace(/\.[^.]+$/, ""), ENTRY_NAME));
   };
   return (
     <>
@@ -228,7 +229,7 @@ export function ImportDrawer({ busy, status, onImport, onClose }: { busy: boolea
         </div>
         {file && (
           <div className="sfx-import">
-            <Prop label={t("名称")}><label className="input fill"><input type="text" aria-label={t("名称")} maxLength={256} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label></Prop>
+            <Prop label={t("名称")}><label className="input fill"><input type="text" aria-label={t("名称")} maxLength={ENTRY_NAME} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} /></label></Prop>
             <Prop label={t("种类")}><CategorySelect value={category} disabled={busy} onChange={setCategory} /></Prop>
             <button type="button" className="btn btn-primary" disabled={busy || !name.trim() || !category} title={category ? undefined : t("先选声音的种类")}
               onClick={() => void onImport({ file, name: name.trim(), category: category! }).then((done) => { if (done) { setFile(null); setCategory(null); } })}>{t("导入")}</button>

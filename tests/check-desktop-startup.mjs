@@ -125,3 +125,34 @@ test("account secrets that cannot be read stop the start, and ones that cannot b
   assert.deepEqual(reported, ["keychain locked"]);
   assert.throws(() => relay(locked), /keychain locked/);
 });
+
+test("a daemon that goes away under a request is told in words, and the next request finds the one that took its place", async () => {
+  const http = await import("node:http");
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "as-gateway-"));
+  fs.writeFileSync(path.join(data, "token"), "t");
+  require("../desktop/i18n.cjs").init({ userDataDir: data, systemLanguages: ["en-US"] });
+  // Another process runs the daemon of this library, as with two windows of the source version.
+  const serve = async (port, answer) => {
+    const server = http.createServer((req, res) => (req.url === "/assets" ? res.end("[]") : answer(req, res)));
+    await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+    server.unref();
+    return server;
+  };
+  const stop = (server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+  const first = await serve(0, (req) => req.socket.destroy()), port = first.address().port;
+  const before = process.env.ASSET_STUDIO_CORE_PORT;
+  process.env.ASSET_STUDIO_CORE_PORT = String(port);
+  try {
+    const gateway = require("../desktop/service.cjs").createGateway({ root: data, dataDir: data });
+    const request = () => gateway.request("/production/sfx/library", "GET", undefined, undefined, undefined, undefined, "en");
+    await assert.rejects(request(), /asset service stopped/i);
+    await stop(first);
+    // Nothing runs, and this folder holds no program to start: that is said, not the lost connection of before.
+    await assert.rejects(request(), /runtime/i);
+    const second = await serve(port, (_req, res) => res.end("{}"));
+    assert.equal((await request()).status, 200);
+    await stop(second);
+  } finally {
+    if (before === undefined) delete process.env.ASSET_STUDIO_CORE_PORT; else process.env.ASSET_STUDIO_CORE_PORT = before;
+  }
+});

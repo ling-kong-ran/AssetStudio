@@ -468,15 +468,15 @@ def _set(value, spec, path, ctx):
     keys_of(value, inside, (), path)
     for name, changes in value.items():
         with noting(ctx["found"]):
-            _patched(inside[name], changes, f"{path}.{name}", ctx)
+            _patched(inside[name], changes, f"{path}.{name}", ctx, inside)
 
 
 def _merged(node, changes):
     return {k: v for k, v in {**node, **changes}.items() if v is not None}
 
 
-def _patched(node, changes, path, ctx):
-    """A node of a component as one instance has it."""
+def _patched(node, changes, path, ctx, beside):
+    """A node of a component as one instance has it. `beside`: the nodes of that component by id, to which links lead that are written for an instance inside of it."""
     if not isinstance(changes, dict):
         fail(path, "需要对象")
     fixed = sorted(set(changes) & {"id", "type", "role", "component", "children"})
@@ -491,7 +491,10 @@ def _patched(node, changes, path, ctx):
             if value is None and fields[name].get("optional"):
                 continue  # this instance goes without it
             with noting(ctx["found"]):
-                check(value, fields[name], f"{path}.{name}", ctx)
+                at = {**ctx, "targets": []} if name in ("set", "items") else ctx
+                check(value, fields[name], f"{path}.{name}", at)
+                if at is not ctx:
+                    _aimed(at["targets"], beside, ctx)
     finally:
         ctx["node"] = before
     if len(ctx["found"]) == count:

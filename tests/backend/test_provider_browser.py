@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, provider_login, website_task
+from core_daemon import provider_login, website_task
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
@@ -29,7 +30,7 @@ def store(tmp_path, monkeypatch) -> Store:
 
 
 def app_url(store: Store, scope: str, work_dir: Path | None = None) -> str:
-    url = agent_cli.resolve_mcp_connection(store, 4178, scope=scope)[0].replace("http://127.0.0.1:4178", "")
+    url = programs.resolve_mcp_connection(store, 4178, scope=scope)[0].replace("http://127.0.0.1:4178", "")
     return url + (f"&workdir={urllib.parse.quote(str(work_dir), safe='')}" if work_dir else "")
 
 

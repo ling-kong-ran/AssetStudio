@@ -133,6 +133,57 @@ test("改一层能马上重新听到，存下之前音效库不变；存下的�
   }
 });
 
+test("名字很长又带表情的录音能加进声音两次；几条一起删时断了一次，剩下的再删一次就好", async ({ page, request }) => {
+  const post = (route: string, data: object) => request.post(API + route, { headers: HEADERS, data });
+  const name = `石板-${Date.now()}`, voice = `${Date.now()}`.padEnd(39, "啊") + "🥁🥁", made: string[] = [];
+  try {
+    const saved = await post("/production/sfx/save", { design: PLATE, clips: {}, seed: 3, name, category: "sfx", prompt: "", takes: [0, 1, 2] });
+    expect(saved.status(), await saved.text()).toBe(200);
+    made.push(...((await saved.json()) as { audio: { id: string }[] }).audio.map((one) => one.id));
+    const brought = await post("/production/sfx/import", { name: voice, category: "voice", audioBase64: hum().toString("base64") });
+    made.push(((await brought.json()) as { audio: { id: string } }).audio.id);
+    await begin(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "音效工坊", exact: true }).click();
+    await page.locator(".sfx-root .rail button", { hasText: "我的音效" }).click();
+    const group = page.locator(".sfx-takes-row", { hasText: name }), takes = group.locator(".is-take"), inspector = page.locator(".sfx-insp");
+    await group.locator(".sfx-takes-head").click();
+    await takes.nth(1).locator(".row-main").click();
+    // The sound is called what it was called when it was made, without the number of the take.
+    await expect(page.locator(".sfx-status").first()).toContainText(`已打开 ${name} ·`);
+    // Clicked again while another take is on the desk, the entry comes back.
+    await inspector.getByRole("button", { name: "听变体 1" }).click();
+    await takes.nth(1).locator(".row-main").click();
+    await expect(inspector.getByRole("button", { name: "听变体 2" })).toHaveAttribute("aria-pressed", "true");
+
+    const row = page.locator(`.sfx-lib-row[title^="${voice}"]`);
+    for (const count of [3, 4]) {
+      const heard = page.waitForResponse((r) => r.url().endsWith("/production/sfx/render") && r.request().postDataJSON().design.layers.length === count);
+      await row.hover();
+      await row.getByRole("button", { name: /加进当前声音/ }).click();
+      expect((await heard).status()).toBe(200);
+    }
+
+    // The second of three cannot be deleted at first.
+    let refuse = true;
+    await page.route(`**${API}/production/sfx/${made[1]}`, (r) => (refuse && r.request().method() === "DELETE" ? r.fulfill({ status: 503, json: { detail: "服务正在重启" } }) : r.fallback()));
+    await group.locator(".sfx-takes-head").click({ button: "right" });
+    await page.getByText("删除全部 3 条变体").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "删除", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("服务正在重启");
+    await expect(takes).toHaveCount(2);
+    refuse = false;
+    // Meanwhile another window has deleted the last one.
+    expect((await request.delete(`${API}/production/sfx/${made[2]}`, { headers: HEADERS })).ok()).toBe(true);
+    await dialog.getByRole("button", { name: "删除", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(group).toHaveCount(0);
+  } finally {
+    for (const id of made) await request.delete(`${API}/production/sfx/${id}`, { headers: HEADERS });
+  }
+});
+
 /* ---------- sounds of the scene ---------- */
 const sound = (id: string, name: string) => ({
   id, name, prompt: "", category: "sfx", durationSec: 0.4, sampleRate: 44100, size: 10, waveform: [0.2, 0.9, 0.4], spectrum: [], createdAt: 1, loop: false, designed: true,

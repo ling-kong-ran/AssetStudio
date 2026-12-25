@@ -14,6 +14,7 @@ from workflow_fixture import wait_for
 NORMAL = {"plan": 1, "spawn": 1, "assemble": 1, "submit": 1, "collect": 1, "grind": 1, "deliver": 1,
           "draw": 2, "check": 2, "fin": 2}
 POINTS = (*fx.HOLD_POINTS, "wake")
+RETURNS = ("claimed", "forked_1", "forked_2", "taken")
 
 
 def env_for(root: Path, **extra: str) -> dict[str, str]:
@@ -39,11 +40,13 @@ def baseline(tmp_path_factory) -> dict:
 def killed(tmp_path_factory) -> dict[str, tuple[Path, dict]]:
     """Every scenario runs in its own folder and its own processes, all at the same time to keep the suite short:
     start the driver held at the point, kill it, then let a fresh process recover."""
-    roots = {point: tmp_path_factory.mktemp(point.replace("_", "")) for point in (*POINTS, "rollback")}
+    roots = {point: tmp_path_factory.mktemp(point.replace("_", "")) for point in (*POINTS, "rollback", *RETURNS)}
     drivers = {}
     for point, root in roots.items():
         if point == "rollback":
             drivers[point] = fx.spawn_driver("rollback", root, env_for(root), "assemble")
+        elif point in RETURNS:
+            drivers[point] = fx.spawn_driver("part", root, env_for(root), point)
         else:
             drivers[point] = fx.spawn_driver("start", root, env_for(root, WF_HOLD=point))
     for point, root in roots.items():
@@ -75,10 +78,25 @@ def test_kill_at_every_node_then_recover_runs_each_node_once(killed, baseline, p
     assert unsure == ({"submit": 1} if point == "submit_accept" else {})
 
 
+@pytest.mark.parametrize("point", RETURNS)
+def test_kill_while_one_part_is_sent_back_loses_neither_the_way_nor_the_other_part(killed, baseline, point):
+    root, digest = killed[point]
+    assert digest["passed"] and [part[:2] for part in json.loads(digest["summary"])["parts"]] == [["a", "completed"], ["b", "completed"]]
+    counts = fx.counts(root / "counter.log")
+    runs = {run_id for run_id, _ in counts}
+    assert len(runs) == 3, "no part was made anew"
+    main = min(runs, key=len)
+    assert [counts[(f"{main}:part:b", node)] for node in fx.CHILD_NODES] == [1, 1, 1]
+    # Before the part itself had gone back it still has its old result, and that is what the run goes on with.
+    again = 1 if point == "claimed" else 2
+    assert [counts[(f"{main}:part:a", node)] for node in fx.CHILD_NODES] == [1, again, again]
+    assert counts[(main, "plan")] == 1 and counts[(main, "spawn")] == counts[(main, "deliver")] == 2
+
+
 def test_kill_right_after_rollback_recovers_into_the_fork_not_the_old_end(killed, baseline):
     root, digest = killed["rollback"]
     assert digest == baseline
     counts = fx.node_counts(root / "counter.log")
     assert counts["plan"] == 1 and counts["spawn"] == 1
     assert counts["assemble"] == 3 and counts["collect"] == 2 and counts["deliver"] == 2
-    assert len((root / "provider.log").read_text().splitlines()) == 1
+    assert len((root / "provider.log").read_text().splitlines()) == 2, "the step that is done again asks again"

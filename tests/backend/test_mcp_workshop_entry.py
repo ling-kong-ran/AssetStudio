@@ -16,13 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, mcp_workflows
+from core_daemon import mcp_workflows
+from core_daemon.ai import programs
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.presets import library
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import packs, registry
 
+from other_programs import installed
 from scripted_websites import websites  # noqa: F401  (fixture)
 
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -54,7 +56,7 @@ def _tool_names(client, url: str) -> list[str]:
 def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
     app = create_app(store, "tok")
-    app_url = agent_cli.resolve_mcp_connection(store, 4178, scope="vfx")[0].replace("http://127.0.0.1:4178", "")
+    app_url = programs.resolve_mcp_connection(store, 4178, scope="vfx")[0].replace("http://127.0.0.1:4178", "")
     with TestClient(app, base_url="http://127.0.0.1:4178") as client:
         assert _tool_names(client, "/mcp") == ["workflow"]
         # Claiming to be an app run, scoped or not, without the key changes nothing.
@@ -410,7 +412,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
         "input": {"cli": "codex"}, "policy": {"mode": "auto"}, "history": [{"checkpointId": "c1"}],
     }
     svc.runtime.outputs["views"] = {"label": "四视图", "items": [
-        {"title": run_id, "files": [{"src": "views/sheet.png", "name": "sheet.png", "kind": "image", "key": "sheet"},
+        {"title": run_id, "files": [{"src": "views/sheet.png", "name": "sheet.png", "kind": "picture", "key": "sheet"},
                                     {"src": None, "name": "big.glb", "kind": "model", "key": "model"}],
          "values": {"views": 4}}]}
 
@@ -426,7 +428,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     assert items[0]["picture"] == str((folder / "review" / "front.png").resolve())
     assert items[1]["picture"] is None  # a path outside the run folder is never handed out
     assert d["outputs"] == [{"step": "四视图", "part": run_id, "values": {"views": 4}, "files": [
-        {"name": "sheet.png", "kind": "image", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
+        {"name": "sheet.png", "kind": "picture", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
         {"name": "big.glb", "kind": "model", "key": "model", "path": None}]}]
     assert [line["text"] for line in d["feed"]] == ["started: 四视图", "画好了 4 张视图", "建模 failed: 轮廓不符", "手肘角度"]
     assert d["feed"][2]["failed"] is True
@@ -460,12 +462,14 @@ def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) ->
     from core_daemon import blender, vfx_model
 
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, *a, **k: (_ for _ in ()).throw(
-        Problem(422, "no CLI", code="NO_AGENT_CLI")))
+    installed(monkeypatch)
+    with pytest.raises(Problem) as nobody:
+        programs.resolve_cli(store)
+    no_program = {"ok": False, "detail": str(nobody.value)}
     monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "m-1"})
     monkeypatch.setattr(blender, "executable", lambda _store=None: tmp_path / "blender")
     checks = mcp_workflows.environment(store)
-    assert checks["agentCli"] == {"ok": False, "detail": "no CLI"}
+    assert checks["agentCli"] == no_program
     assert checks["dialogueModel"] == {"ok": True, "detail": "m-1"}
     assert checks["blender"]["ok"] is True and checks["appWindow"]["ok"] is False
     assert checks["modelWebsites"]["ok"] is False and "在线" in checks["modelWebsites"]["detail"]
@@ -474,7 +478,7 @@ def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) ->
     assert store.provider_worker()["online"] is False  # the window is not the desktop provider worker
     store.claim("desktop", consumer="provider")
     # The app is there now, a program that can work on a website is not.
-    assert mcp_workflows.environment(store)["modelWebsites"] == {"ok": False, "detail": "no CLI"}
+    assert mcp_workflows.environment(store)["modelWebsites"] == no_program
 
 
 def test_stage_attachment_matches_the_upload_route(tmp_path: Path) -> None:

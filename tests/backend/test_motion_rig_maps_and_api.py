@@ -200,20 +200,13 @@ def test_a_history_that_cannot_be_read_fails_the_curve_document(store, monkeypat
     assert not answer["ok"] and "history db error" in str(answer)
 
 
-def test_a_clip_is_only_replaced_once_its_document_has_moved(store, client, monkeypatch):
-    clip, save, saves = kept(store, lift()), motion_doc.save_doc, []
-
-    def second_fails(target, doc):
-        saves.append(doc)
-        if len(saves) > 1:
-            raise RuntimeError("doc migration failed")
-        return save(target, doc)
-
-    monkeypatch.setattr(motion_doc, "save_doc", second_fails)
+def test_a_clip_is_only_replaced_once_its_document_is_kept(store, client, monkeypatch):
+    clip = kept(store, lift())
+    monkeypatch.setattr(motion_doc, "save_doc", failing("the document cannot be written"))
     doc = client.get(f"/production/motion/doc/{clip}").json()
     doc.update(replaceSource=True, overrides=[{"frame": 0, "bone": "RightUpperArm", "rotation": [0.1305, 0, 0, 0.9914]}])
     job = job_of(client, client.post(f"/production/motion/doc/{clip}/commit", json=doc))
-    assert job["status"] == "failed" and len(saves) == 2 and store.asset(clip)["id"] == clip
+    assert job["status"] == "failed" and [row["id"] for row in store.list_assets()] == [clip]
 
 
 def test_a_result_whose_record_cannot_be_written_is_a_failure(store, client, monkeypatch):

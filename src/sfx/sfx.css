@@ -196,6 +196,7 @@
 .sfx-said ul { margin-top: var(--sp-2); padding-left: 1.2em; }
 .sfx-said.is-bad { color: var(--danger); }
 .sfx-said.is-warn { color: var(--warning); }
+.sfx-insp .sfx-said[role="note"] { margin-bottom: var(--sp-3); }
 
 /* ---------- status line ---------- */
 .sfx-status { display: inline-flex; align-items: center; gap: var(--sp-3); }

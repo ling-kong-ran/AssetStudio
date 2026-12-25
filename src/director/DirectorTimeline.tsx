@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   AudioWaveform,
   ChevronDown,
   ChevronFirst,
@@ -522,7 +523,7 @@ export default function DirectorTimeline() {
                 studio.audioClips.length > 0 && (
                   <button type="button" className="ibtn cmp" title={allMuted ? t("全部音轨取消静音") : t("全部音轨静音")}
                     aria-label={allMuted ? t("全部音轨取消静音") : t("全部音轨静音")} aria-pressed={allMuted}
-                    onClick={() => { for (const c of studio.audioClips) studio.updateAudio(c.id, { muted: !allMuted }); }}>
+                    onClick={() => studio.muteAudio(studio.audioClips, !allMuted)}>
                     {allMuted ? <VolumeX className="i sm" aria-hidden /> : <Volume2 className="i sm" aria-hidden />}
                   </button>
                 )
@@ -538,19 +539,19 @@ export default function DirectorTimeline() {
             >
               {sfx.placed.map((entry) => {
                 if (entry.kind === "clip") {
-                  const { clip, start, end, row } = entry, owner = clip.by && d.rowOf(clip.by.row);
+                  const { clip, start, end, row } = entry, owner = clip.by && d.rowOf(clip.by.row), gone = d.soundGone(clip.audioId);
                   return (
                     <div
                       key={clip.id}
-                      className={`clip sfx${d.selectedAudioId === clip.id ? " is-selected" : ""}${clip.muted ? " is-hidden" : ""}`}
+                      className={`clip sfx${d.selectedAudioId === clip.id ? " is-selected" : ""}${clip.muted ? " is-hidden" : ""}${gone ? " is-gone" : ""}`}
                       style={clipStyle(time, start, end, row, sfx.rows)}
                       onPointerDown={(e) => d.beginClipDrag(e, "audio", clip.id, clip.startFrame)}
                       onContextMenu={(e) => d.openAudioContextMenu(e, clip)}
-                      title={`${[tcName(clip.name), owner && tcName(owner.name)].filter(Boolean).join(" · ")} · F${fNum(start)}\n${owner ? t("跟着「{name}」走，单独拖动后就留在你放的地方", { name: tcName(owner.name) }) : t("按帧左右拖拽对齐声画卡点")}`}
+                      title={`${[tcName(clip.name), owner && tcName(owner.name)].filter(Boolean).join(" · ")} · F${fNum(start)}\n${gone ? t("这个声音已经不在音效库里，放不出来，也不能导出。换一个，或把它删掉。") : owner ? t("跟着「{name}」走，单独拖动后就留在你放的地方", { name: tcName(owner.name) }) : t("按帧左右拖拽对齐声画卡点")}`}
                     >
                       {sfx.rows <= 1 && <WaveSvg values={clip.waveform?.length ? clip.waveform : []} />}
                       <span className="sfx-chip-in">
-                        {owner ? <Link2 className="i" aria-hidden /> : <AudioWaveform className="i" aria-hidden />}
+                        {gone ? <AlertTriangle className="i" aria-hidden /> : owner ? <Link2 className="i" aria-hidden /> : <AudioWaveform className="i" aria-hidden />}
                         <span className="ct">{tcName(clip.name)}</span>
                       </span>
                     </div>

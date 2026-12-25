@@ -65,6 +65,7 @@
   "文件无法读取：{file}（{error}）": "Dosya okunamıyor: {file} ({error})",
   "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "Kitaplığınızın konumunu tutan dosya bozulmuş. \"Kütüphaneyi bul…\" düğmesine tıklayıp özgün klasörü seçin. {error}",
   "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Dil ayarı dosyası bozulmuş. Bu kez sistem dili kullanılıyor; Ayarlar'dan yeniden seçebilirsiniz. Dosya: {file}",
+  "资产服务中断了，没有收到这次请求的结果。请检查后重试。": "Varlık hizmeti kesildi, bu isteğin sonucu alınamadı. Kontrol edip yeniden deneyin.",
   "{name} 不是 GLB 模型，没有加入资产库": "{name} bir GLB modeli değil, varlık kütüphanesine eklenmedi",
   "{name} 没有下载完成": "{name} indirmesi tamamlanmadı"
 }

@@ -1,0 +1,35 @@
+{
+ "method": "POST",
+ "address": "/painter/v1beta/models/draw:generateContent",
+ "headers": {
+  "content-type": "application/json",
+  "x-goog-api-key": "<key>"
+ },
+ "body": {
+  "contents": [
+   {
+    "parts": [
+     {
+      "text": [
+       "Make a crate.",
+       "It is \"old\" & made of 100% oak."
+      ]
+     }
+    ]
+   }
+  ],
+  "generationConfig": {
+   "responseModalities": [
+    "IMAGE",
+    "TEXT"
+   ],
+   "imageConfig": {
+    "imageSize": "2K"
+   }
+  }
+ },
+ "limit": {
+  "connect": 300.0,
+  "read": 300.0
+ }
+}

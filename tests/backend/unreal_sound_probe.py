@@ -1,5 +1,6 @@
 """Runs in Unreal for test_sound_engines.py: writes to out.json what the MetaSounds of the project hold and what the level
-/Game/Yard plays. The first time it makes that level, with an ambient sound that plays the MetaSound ASSETSTUDIO_PLAYS."""
+/Game/Yard plays. The first time it makes that level, with an ambient sound that plays the MetaSound ASSETSTUDIO_PLAYS. As a
+developer would, it sets the pitch of the MetaSound ASSETSTUDIO_TUNES."""
 import json
 import os
 import re
@@ -24,6 +25,11 @@ else:
     levels.new_level(YARD)
     actors.spawn_actor_from_class(unreal.AmbientSound, unreal.Vector()).audio_component.set_editor_property("sound", library.load_asset(os.environ["ASSETSTUDIO_PLAYS"]))
     levels.save_current_level()
+if "ASSETSTUDIO_TUNES" in os.environ:
+    tuned = library.load_asset(os.environ["ASSETSTUDIO_TUNES"])
+    seven, _ = unreal.get_engine_subsystem(unreal.MetaSoundBuilderSubsystem).create_float_meta_sound_literal(7)
+    unreal.get_editor_subsystem(unreal.MetaSoundEditorSubsystem).find_or_begin_building(tuned)[0].set_graph_input_default("Pitch Variation", seven)
+    library.save_loaded_asset(tuned, only_if_is_dirty=False)
 sounds = {}
 for path in library.list_assets("/Game/AssetStudioAssets", recursive=True):
     sound = library.load_asset(path)

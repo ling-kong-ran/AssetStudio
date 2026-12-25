@@ -458,7 +458,7 @@ def _clean_fix(raw: Any) -> dict[str, Any]:
 
 
 def _clean_edit(raw: Any) -> dict[str, Any]:
-    """The checks of /production/motion/edit, answered as a 422 the person can read."""
+    """A change of one joint or of the speed. What is wrong with it is said as a 422 the person can read."""
     if not isinstance(raw, dict):
         raise Problem(422, tr("动作编辑参数必须是对象"), code="WORKFLOW_BAD_INPUT")
     try:

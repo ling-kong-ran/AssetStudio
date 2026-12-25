@@ -26,10 +26,10 @@ from .files import RATE
 CATEGORIES = ("sfx", "ambient", "voice")
 FORMATS = ("wav", "ogg")
 TOLD = 200  # entries a model is told of
-MOST_BYTES = 24 * 1024 * 1024  # of a file that is imported
-LONGEST = 300.0  # seconds of a sound that is imported
+SHORTEST, LONGEST = 0.001, 300.0  # seconds of a sound that is imported
+MOST_BYTES = 88 * 1024 * 1024  # of a file that is imported: LONGEST at 48 kHz, 24 bits and two channels
 AT_ONCE = 64  # entries in one export
-NAME = 64  # characters
+NAME = 64  # characters; a clip of a scene takes 80
 IDENT = re.compile(r"[0-9a-f]{12,32}")
 BARS, BANDS = 96, 32  # of the small pictures
 
@@ -189,10 +189,17 @@ def path(store: Store, ident: str) -> Path:
     return found
 
 
-def rename(store: Store, ident: str, name: str) -> dict[str, Any]:
-    clean = name.strip()[:NAME]
+def _named(name: str) -> str:
+    clean = name.strip()
     if not clean:
         raise Problem(422, tr("名称不能为空"))
+    if len(clean) > NAME:
+        raise Problem(422, tr("名称最多 {most} 个字符", most=NAME))
+    return clean
+
+
+def rename(store: Store, ident: str, name: str) -> dict[str, Any]:
+    clean = _named(name)
     get(store, ident)
     with store.write() as db:
         db.execute("UPDATE sfx_audio SET name = ? WHERE id = ?", (clean, ident))
@@ -234,19 +241,19 @@ def _write_once(target: Path, data: bytes) -> None:
 
 def _add(store: Store, wav: bytes, audio: np.ndarray, rate: int, *, name: str, prompt: str, category: str, source: str, seed: int = 0,
          loop: bool = False, tags: tuple[str, ...] = (), warnings: list[str] | None = None, made: dict[str, Any] | None = None, group: str = "") -> dict[str, Any]:
-    """The same sound made in the same way again is the same entry."""
+    """The same file under the same name again is the same entry; what was designed belongs to one `group` and never moves to another."""
     from .. import projects
 
     if category not in CATEGORIES:
         raise Problem(422, tr("音效分类只能是 {allowed}", allowed=", ".join(CATEGORIES)))
     digest = hashlib.sha256(wav)
-    digest.update(json.dumps([source, prompt, "", name], ensure_ascii=False).encode())
+    digest.update(json.dumps([source, prompt, group, name], ensure_ascii=False).encode())
     if made is not None:
         digest.update(json.dumps(made["design"], sort_keys=True).encode())
     ident = digest.hexdigest()[:16]
     _write_once(_folder(store) / f"{ident}.wav", wav)
     values = {
-        "id": ident, "name": name[:NAME], "prompt": prompt, "category": category, "archetype": "", "duration_sec": round(len(audio) / rate, 4),
+        "id": ident, "name": _named(name), "prompt": prompt, "category": category, "archetype": "", "duration_sec": round(len(audio) / rate, 4),
         "sample_rate": rate, "size": len(wav), "waveform_json": json.dumps(_waveform(audio)), "source": source, "created_at": time.time(),
         "spectrum_json": json.dumps(_spectrum(audio, rate)), "seed": seed, "loop_flag": int(loop), "tags_json": json.dumps(tags),
         "render_json": json.dumps({"warnings": warnings or []}, ensure_ascii=False),
@@ -285,16 +292,14 @@ def _heard(data: bytes) -> tuple[np.ndarray, int, bytes]:
 
 def add_file(store: Store, *, data: bytes, name: str, category: str) -> dict[str, Any]:
     """A recording or a finished sound in any format that `files.read` knows."""
-    clean = name.strip()
-    if not clean:
-        raise Problem(422, tr("名称不能为空"))
-    if not data or len(data) > MOST_BYTES:
-        raise Problem(422, tr("音效文件为空或超过 {most} MiB", most=MOST_BYTES >> 20))
+    clean = _named(name)
+    if len(data) > MOST_BYTES:
+        raise Problem(422, tr("音效文件超过 {most} MiB", most=MOST_BYTES >> 20))
     try:
         audio, rate, wav = _heard(data)
     except (ValueError, OSError) as exc:
         raise Problem(422, tr("读不出「{name}」里的声音：{reason}", name=clean, reason=exc), code="SFX_UNREADABLE") from exc
-    if not len(audio) or not np.any(audio):
+    if len(audio) < SHORTEST * rate or not np.any(audio):
         raise Problem(422, tr("「{name}」里没有声音", name=clean), code="SFX_UNREADABLE")
     if len(audio) > LONGEST * rate:
         raise Problem(422, tr("「{name}」长 {seconds} 秒，最多 {most} 秒", name=clean, seconds=round(len(audio) / rate), most=round(LONGEST)))

@@ -61,6 +61,8 @@ export function useUiDraft(
   onSaved: (reply: UiReply) => void, onError?: (message: string) => void,
   /** The format does not take these changes; they are gone. */
   onRefused?: (refusal: Refusal) => void,
+  /** The document was deleted elsewhere, and its changes with it. */
+  onGone?: (message: string) => void,
 ) {
   const [status, setStatus] = useState<"saved" | "pending" | "saving" | "error">("saved");
   const pending = useRef<Assignment[]>([]);
@@ -69,8 +71,8 @@ export function useUiDraft(
   const project = useRef<string | undefined>(undefined);
   const needsRetry = useRef(false);
   const version = useRef(0);
-  const callbacks = useRef({ onSaved, onError, onRefused });
-  callbacks.current = { onSaved, onError, onRefused };
+  const callbacks = useRef({ onSaved, onError, onRefused, onGone });
+  callbacks.current = { onSaved, onError, onRefused, onGone };
   const gesture = useRef(0);
   const together = useRef(0);
   /** What is changed from now on is a step of its own. */
@@ -132,6 +134,15 @@ export function useUiDraft(
           }
         } catch (error) {
           clearTimeout(timer.current);
+          // There is no place left to save them: kept as unsaved, they would hold up everything else the person does.
+          if (errorCode(error) === "UI_PROJECT") {
+            pending.current = [];
+            needsRetry.current = false;
+            clearFailure(projectId);
+            setStatus("saved");
+            callbacks.current.onGone?.((error as Error).message);
+            return true;
+          }
           for (const edit of pending.current) coalesce(operations, edit);
           pending.current = operations;
           needsRetry.current = true;

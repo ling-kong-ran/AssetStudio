@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from PIL import Image
@@ -156,9 +157,9 @@ class Maker:
         cut, layout, inside = node.get("clip") or node.get("scroll"), node.get("layout"), node.get("padding") or NONE4
         slanted = None in _known(node) and any(map(_is_slanted, fills))
         filled = bool(children_of(node)) or node.get("role") in ("slider", "progress", "input")
-        # A border takes space from what is inside, so it has to fit into the padding.
+        # A border takes space from what is inside and adds to the least size, so it has to fit into the padding, or into a fixed size with nothing in it.
         border = not (cut or shadows or slanted) and layout in (None, "row", "column") and node.get("role") != "progress" and (
-            not filled or all(width <= room for stroke in strokes for width, room in zip(stroke["width"], inside)))
+            not filled and None not in _known(node) or all(width <= room for stroke in strokes for width, room in zip(stroke["width"], inside)))
         painted = self.painted[node["id"]] = Painted(node, main, main, inside=inside if filled else None, blends=any(isinstance(fill, dict) for fill in fills), grouped=_is_group(node, rows))
         if shadows:
             painted.shadow = self._behind(main, node, "shadow")
@@ -251,7 +252,7 @@ class Maker:
         return {"background-color": color(CLEAR), "background-image": self.package.painted(self.package.painter.box(fill=square, size=(_ramp(fill),) * 2)), **WHOLE, "--studio-angle": number(angle)}
 
     def _stroke(self, painted, value):
-        widths, tone = (value["width"], color(value["color"])) if value else (NONE4, color(CLEAR))
+        widths, tone = (_lines(value), color(value["color"])) if value else (NONE4, color(CLEAR))
         line = {**edges("border-*-width", widths), **{f"border-{edge}-color": tone for edge in ("top", "right", "bottom", "left")}}
         if painted.line:
             return [(painted.line, "", line)]
@@ -303,13 +304,12 @@ class Maker:
     def _text(self, node, solid) -> Element:
         style = self.design.styles[node["style"]]
         overflow, lines, outline, shadow, align = (node.get(one) for one in ("overflow", "lines", "outline", "shadow", "align"))
-        counted = bool(lines) and overflow == "ellipsis"
         element = Element("studio:StudioText", self._part(node), shared=("studio-text", self.package.text_class(node["style"])), attrs={
-            "text": node["text"], **({"text-key": node["key"]} if "key" in node else {}), **({"upper": "true"} if style.upper else {}), **({"max-lines": str(lines)} if counted else {}),
+            "text": node["text"], **({"text-key": node["key"]} if "key" in node else {}), **({"upper": "true"} if style.upper else {}), **({"max-lines": str(lines)} if lines and overflow in ("ellipsis", "shrink") else {}),
             **({"shrink": "true"} if overflow == "shrink" else {}), "picking-mode": "Ignore"})
         element.put({**({"white-space": "pre-wrap"} if node.get("wrap") else {}), **({"-unity-text-align": {"center": "upper-center", "end": "upper-right"}[align]} if align in ("center", "end") else {}),
                      **({"overflow": "hidden"} if overflow else {}), **({"text-overflow": "ellipsis"} if overflow == "ellipsis" and not node.get("wrap") else {}),
-                     **({"max-height": px(lines * style.line)} if lines and not counted else {}),
+                     **({"max-height": px(lines * style.line)} if lines and overflow != "ellipsis" else {}),
                      **({"-unity-text-outline-width": px(2 * outline["width"]), "-unity-text-outline-color": color(outline["color"])} if outline else {}),
                      **({"text-shadow": f"{px(shadow['x'])} {px(shadow['y'])} 0 {color(shadow['color'])}"} if shadow else {})})
         self.painted[node["id"]] = Painted(node, element, element)
@@ -339,15 +339,16 @@ class Maker:
     def _vector(self, node, solid) -> Element:
         node |= {side: node["view"][i] for i, side in enumerate(SIDES) if node[side] == "hug"}
         element = shape = Element("ui:VisualElement", self._part(node), attrs={"picking-mode": "Ignore"}, shared=("studio-box",))
-        if any(around := _around(node)):  # what lies past the edge is a share of the size
+        if any(around := _framed(node)[0]):  # what lies past the edge is a share of the size
             shape = self._behind(element, node, "shape", style={edge: f"{number(-100 * side / node['view'][i % 2])}%" for i, (edge, side) in enumerate(zip(ENDS, around))})
         shape.put({**WHOLE, "background-size": "contain", **({"background-image": self._drawing(node, WHITE if _one_ink(node) else None)} if _one_ink(node) or "ink" not in node else {})})
         self.painted[node["id"]] = Painted(node, element, shape)
         return element
 
     def _drawing(self, node, ink) -> str:
-        around = _around(node)
-        scale = min((RAMP if node[side] == "fill" else node[side]) / view for side, view in zip(SIDES, node["view"]))
+        around, scale = _framed(node)
+        if paths.spiky(node):  # Unity does not cut off a miter
+            return self.package.painted(self.package.painter.vector({**node, **({"ink": ink} if ink else {})}, tuple(side * scale for side in node["view"]), FINE))
         size = tuple((view + around[i] + around[i + 2]) * scale for i, view in enumerate(node["view"]))
         # Unity ends lines round or flat.
         drawn = {**node, "paths": [{**one, "d": paths.long_ends(one["d"], one["stroke"]["width"] / 2)} if one.get("stroke", {}).get("cap") == "square" else one for one in node["paths"]]}
@@ -384,7 +385,7 @@ class Maker:
                                                            **({"inverted": "true"} if toward in ("left", "down") else {})})
         main.put({**(self._drawn(track) if track else {}), **_middle(track.get("size"), upright)}, TRACK)
         if "bar" in node:  # it lies on the track, and in it for Unity
-            main.put({**self._drawn(node["bar"]), **(edges("*", [-width for width in track["stroke"]["width"]]) if track.get("stroke") else {})}, BAR)
+            main.put({**self._drawn(node["bar"]), **(edges("*", [-width for width in _lines(track["stroke"])]) if track.get("stroke") else {})}, BAR)
         size = tuple(thumb[side] for side in SIDES)
         main.put({**self._drawn(thumb, size), **{side: px(value) for side, value in zip(SIDES, size)}, **_middle(size[0 if upright else 1], upright, sized=False)}, THUMB)
         if thumb.get("shadow"):
@@ -412,11 +413,16 @@ class Maker:
         """The paint of a part of a slider or progress."""
         fill, stroke = part["fill"], part.get("stroke")
         paint = self._gradient(fill, size) if isinstance(fill, dict) else {"background-color": color(fill)}
-        return {**paint, **_round(part), **({**edges("border-*-width", stroke["width"]), "border-color": color(stroke["color"])} if stroke else {})}
+        return {**paint, **_round(part), **({**edges("border-*-width", _lines(stroke)), "border-color": color(stroke["color"])} if stroke else {})}
 
 
 ANIMATED = {"background-color", TINT, "opacity", "filter", "scale", "translate", "color", *ENDS,
             *(one.replace("*", edge) for edge in ENDS for one in ("border-*-width", "border-*-color", "padding-*"))}
+
+
+def _lines(stroke) -> list[float]:
+    """The widths of a stroke. Of half a px on the screen the workshop draws nothing and Unity a whole one, unless it is a little less."""
+    return [width - 0.01 if width > 1 and width % 1 == 0.5 else width for width in stroke["width"]]
 
 
 def _round(look) -> Style:
@@ -437,10 +443,14 @@ def _middle(thick: float | None, upright: bool, sized: bool = True) -> Style:
     return {ENDS[i]: "50%", ENDS[i + 2]: "auto", f"margin-{ENDS[i]}": px(-thick / 2), **({SIDES[i]: px(thick)} if sized else {})}
 
 
-def _around(node) -> tuple[float, float, float, float]:
-    """What a vector needs around its view: nothing while it stays inside but for a hair."""
+def _framed(node) -> tuple[tuple[float, float, float, float], float]:
+    """What the drawing of a vector has around its view, and how many px a unit of the view gets. Nothing is around it while it
+    stays inside but for a hair; a painted one has whole px there."""
+    scale = min((RAMP if node[side] == "fill" else node[side]) / view for side, view in zip(SIDES, node["view"]))
     over = paths.overhang(node)
-    return over if max(over) > 0.01 * max(node["view"]) else (0, 0, 0, 0)
+    if paths.spiky(node):
+        return tuple(math.ceil(side * scale) / scale for side in over), scale
+    return over if max(over) > 0.01 * max(node["view"]) else (0, 0, 0, 0), scale
 
 
 def _known(look) -> tuple[float | None, float | None]:

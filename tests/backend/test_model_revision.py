@@ -6,7 +6,8 @@ import pytest
 from core_daemon import mesh_clearance as mc
 from core_daemon import solid_bake
 from core_daemon import solid_model as sm
-from core_daemon.workflow.model3d import agent_step, assemble
+from core_daemon.ai import Repair, reading
+from core_daemon.workflow.model3d import assemble
 from core_daemon.workflow.model3d import assembly_review as review
 
 
@@ -17,7 +18,7 @@ from core_daemon.workflow.model3d import assembly_review as review
     pytest.param('{"a":{"rows":[["a]}",[1,2]]]]},"b":{}}', {"a": {"rows": [["a]}", [1, 2]]]}, "b": {}}, id="extra close"),
 ])
 def test_answer_repair_only_touches_punctuation(broken, repaired):
-    assert agent_step._unwrap(broken) == repaired
+    assert reading.read(broken) == repaired
 
 
 @pytest.mark.parametrize("broken", [
@@ -38,7 +39,7 @@ def test_answer_repair_only_touches_punctuation(broken, repaired):
 ])
 def test_an_answer_that_needs_invented_tokens_is_refused(broken):
     with pytest.raises(ValueError):
-        agent_step._unwrap(broken)
+        reading.read(broken)
 
 
 def test_repair_only_malformed_flags_and_preserve_negative_evidence():
@@ -57,15 +58,15 @@ def test_repair_only_malformed_flags_and_preserve_negative_evidence():
         review.repair_fields(data, checks, validate)
         return review.validate(data, assemble.make_check(list(checks))(data), checks)
 
-    with pytest.raises(agent_step.RepairAnswer) as raised:
+    with pytest.raises(Repair) as raised:
         validate(raw)
     fix = raised.value
-    assert "first" not in fix.task
+    assert "first" not in fix.instruction
     with pytest.raises(ValueError):
-        fix.validate({"repair": {"second": {"features": "Y", "seen": 3}}})
+        fix.check({"repair": {"second": {"features": "Y", "seen": 3}}})
     with pytest.raises(ValueError):
-        fix.validate({"repair": {"second": {"features": "N"}}})
-    result = fix.validate(
+        fix.check({"repair": {"second": {"features": "N"}}})
+    result = fix.check(
         {"repair": {"second": {"features": "N", "issue": {"what": "missing trim", "from": "shape"}}}}
     )
     assert not result["accept"]
@@ -82,10 +83,10 @@ def test_review_requests_missing_global_judgment_without_rewriting_observations(
         "issues": [issue],
     }
     checks = {"arm": [{"id": "d1", "kind": "shape", "text": "trim"}]}
-    with pytest.raises(agent_step.RepairAnswer) as error:
+    with pytest.raises(Repair) as error:
         review.repair_fields(raw, checks, lambda x: x)
     fix = error.value
-    assert "whole-model shape" in fix.task and "trim" not in fix.task
+    assert "whole-model shape" in fix.instruction and "trim" not in fix.instruction
     for change in [
         {"score": 7, "issues": []},
         {"score": 6, "grades": {}},
@@ -93,14 +94,14 @@ def test_review_requests_missing_global_judgment_without_rewriting_observations(
         {"score": 11},
     ]:
         with pytest.raises(ValueError):
-            fix.validate(change)
-    assert fix.validate({"score": 7.2}) == {**raw, "score": 7.2}
+            fix.check(change)
+    assert fix.check({"score": 7.2}) == {**raw, "score": 7.2}
     del raw["grades"]["lighting"]
-    with pytest.raises(agent_step.RepairAnswer) as error:
+    with pytest.raises(Repair) as error:
         review.repair_fields(raw, checks, lambda x: x)
     with pytest.raises(ValueError):
-        error.value.validate({"score": 8, "grades": {"lighting": 7, "materials": 9}})
-    restored = error.value.validate({"score": 7.2, "grades": {"lighting": 6.5}})
+        error.value.check({"score": 8, "grades": {"lighting": 7, "materials": 9}})
+    restored = error.value.check({"score": 7.2, "grades": {"lighting": 6.5}})
     assert restored["grades"] == {**raw["grades"], "lighting": 6.5}
     assert restored["issues"] == [issue] and "lighting" not in raw["grades"]
 

@@ -38,25 +38,30 @@
 
 | 要做的事 | 用这个 |
 |---|---|
-| 成品素材：模型、动作、特效、音效、界面、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
+| 成品素材：模型、动作、特效、音效、界面、布景、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai/`（渠道和模型 `channels.py`、对模型服务的请求 `net.py` 和 `chat.py`、画图的渠道 `image_channels.py`）、`media.py`（图片和视频）。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/ai/`：让 Agent 程序干活用 `agent.py` 的 `run_agent`，只要一次会话用 `run_session`，看现在由谁来做用 `who`；有哪些程序、它们的设置和许可在 `programs.py`，怎样启动在 `commands.py`，怎样读它们的输出在 `events.py`；替谁干活（工作流步骤的 `ctx`，或不属于任何运行的 `Outside`）在 `work.py`；要一份能检查的 JSON 答案用 `answer.py` 的 `ask`，答案不能用时退回修改也在那里（设计另走 `core_daemon/designing.py`，它用 `ask_once` 逐次问，每次的回答自己留着），读出 JSON、改正括号和逗号在 `reading.py`；让对话渠道调用我们的函数用 `chat.py` 的 `converse`；渠道和模型 `channels.py`、对模型服务的请求 `net.py`、画图的渠道 `image_channels.py`、没有生图渠道时请选中的 Agent 程序画图的 `agent_pictures.py`、在网页上操作 Google Flow 的 `flow/`。工坊 Agent 要的图片和视频在 `core_daemon/media.py`。会启动程序或联网的模块登记在 `tests/backend/test_ai_in_one_place.py`，新增一处写明理由 |
 | 应用启动的 Agent 会话能用我们哪些 MCP 工具 | `core_daemon/mcp_scopes.py` 的 `SCOPES` |
 | 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
-| 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
+| 让图像模型画一张图、做一段视频：由谁来画（设置里的生图渠道，没有时是运行或用户选中的 Agent 程序，不论是哪一个；它能不能画，问了才知道）、没人可问时停下、服务繁忙时再问、画出来不能用时重画 | `core_daemon/ai/pictures.py` 的 `draw` 和 `film`。`media.py` 与 `workflow/pictures.py` 只剩还没改过来的调用方用的旧名字 |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
 | 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，现在只有声明，还不能执行。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
-| 场景的布景：天空、灯、地面、背景、散布的模型和雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。天空和材质用的图片由 `scene_design/pictures.py` 保存 |
+| 界面稿的格式、校验、修改、绘制、测量和引擎导出 | `core_daemon/ui_design/`：格式只在 `schema.py` 声明一次，改动都经过 `operations.py`，出图和测量用 `look.py`，引擎包用 `engines/`。画面只由 `src/uivector/ArtboardContent.tsx` 画，工坊、导演台和后台出图用的是同一份 |
+| 场景的布景：天空、灯、地面、背景、摆放和散布的物体、雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。布景里的简单形体（墙、柱、石头、树干）由 `scene_design/solids.py` 按字段算出来。随软件附带的布景（`scene_design/shipped.py`）只是这套字段的一组取值，由人或模型选用，程序里不出现它们的编号。天空和材质用的图片由 `scene_design/pictures.py` 保存 |
 | 场景的画面：布景、灯和影子、角色和特效站在哪、镜头、曝光和成像、盖在上面的界面 | `src/scene/picture/`。导演台（`src/Viewport.tsx`）、后台出的图（`core_daemon/scene_design/look.py`）和缩略图都由它画，不另写灯光和后期 |
+| 场景的镜头：每一帧相机在哪、看哪，以及镜头检查（被挡住、出画、相机或脚埋进地面、相机进到物体里） | `core_daemon/scene_design/camera.py` 的 `bake`；界面用 `src/scene/useTrack.ts`，Agent 用 `check_shots`，引擎包带的也是它算出的轨迹。要问布景在哪里挡住视线、某处地面多高，用 `scene_design/obstacles.py` 和 `sets.land_of` |
 | 动作里脚落地的时刻和轻重；把音效库的声音排到角色和特效的这些时刻上 | `core_daemon/scene_design/steps.py` 测量，`core_daemon/sound_design/deal.py` 排成时间轴上的声音 |
-| 声明一种让模型填写的设计格式，并逐字段校验 | `core_daemon/formats.py`：字段用 `number`、`choice`、`color` 等声明，`check` 校验并列出全部错误，模型看到的字段说明由同一份声明生成 |
+| 动作上手摆的姿势（关键帧）：两帧之间怎么过渡、换到别的身体上、烘进动作、存好以后还能改、原始动作被换掉以后还在 | 规则在 `core_daemon/motion_keys.py` 和 `src/motion/poseKeys.ts`，由同一张表 `tests/motion-keys.json` 测两边；其余用 `core_daemon/motion_layer.py`，界面用 `src/motion/usePoseKeys.ts` |
+| 画面上的骨骼：关节点、连线、点选；关节的名称、部位和肢体 | `src/jointMarkers.ts` 的 `JointMarkers`、`src/jointSlots.ts`。槽位和后端的骨架标准表由测试对照 |
+| 声明一种让模型填写的设计格式，并逐字段校验 | `core_daemon/formats.py`：字段用 `number`、`choice`、`color` 等声明，`check` 校验并列出全部错误，模型看到的字段说明由同一份声明生成。列表里每一行有哪些字段由它的类型决定时用 `kinds` |
 | 按格式声明显示和编辑设计的表单：数值、曲线、区间、选项、分组、列表、多选一 | `src/shell/FormatFields.tsx`；工坊只给字段名称、哪些字段能并存和自己格式独有的编辑器（`FieldForm`），可拖动的曲线在 `src/shell/CurvePlot.tsx` |
 | 让模型给出设计、把错误退回去重写、出图给它复查；一次运行里得到的回答都留着，接着跑时只问还没有的，没能用的设计重试时重新问 | `core_daemon/designing.py` |
 | 用界面同一份前端代码在后台出图、出音频或测量 | `core_daemon/headless.py` 加载 `scripts/build-pages.mjs` 打包的页面；不另写一套绘制 |
 | 把成品放进用户的游戏引擎工程：认工程、目录、记录、更新、撤销、冲突 | `core_daemon/engine_place.py`，前端用 `src/model/EngineDelivery.tsx` 的 `EngineFolder`、`DeliveryPlace` |
+| Unreal 里要写 C++ 才做得到的功能 | 只有一个插件 `bridges/vfx/unreal/`，特效播放器和界面控件各是其中一个模块，跟着特效和界面进工程。改了源码要一起用 `scripts/build_unreal_plugin.py` 重新编译 `bridges/vfx/unreal_built/` |
 | 运行一个外部程序并拿到输出：限时、取消、只留输出末尾、连子进程一起结束 | `core_daemon/run_program.py` 的 `run`；在工作流步骤里会随运行一起停，不用传停止信号；会留下别的程序的（如游戏编辑器）加 `output_to_file=True` |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`changes` 列出脚本直接修改的文件，没做成就恢复原样；崩溃时它自己再启动一次；`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
 | 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |

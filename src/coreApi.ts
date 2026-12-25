@@ -311,6 +311,8 @@ export interface AssetRevision {
   name: string;
   source: string;
   created: number;
+  /** A later version stands in its place in the library. */
+  replaced?: boolean;
 }
 export function fetchAssetHistory(assetId:string){
   return apiJson<{revisions:AssetRevision[]}>("/assets/"+encodeURIComponent(assetId)+"/history");

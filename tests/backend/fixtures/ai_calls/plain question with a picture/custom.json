@@ -1,0 +1,38 @@
+{
+ "command": [
+  "--ask",
+  [
+   "These files belong to the request. They are in the current folder <folder>, or attached: study.png",
+   "",
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
+  ],
+  "--tools",
+  ""
+ ],
+ "environment": {
+  "ASSETSTUDIO_JOB_DIR": "<folder>",
+  "ASSETSTUDIO_PROMPT_FILE": "<folder>/instruction.txt",
+  "NO_PROXY": "127.0.0.1,localhost",
+  "PYTHONUNBUFFERED": "1",
+  "no_proxy": "127.0.0.1,localhost"
+ },
+ "withheld": [
+  "AGY_PROJECT_ROOT",
+  "AGY_WORKSPACE",
+  "INIT_CWD",
+  "MESHY_API_KEY",
+  "PWD",
+  "TRIPO_API_KEY"
+ ],
+ "files": {
+  "instruction.txt": [
+   "These files belong to the request. They are in the current folder <folder>, or attached: study.png",
+   "",
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
+  ],
+  "study.png": "<picture 64x64>"
+ },
+ "limit": 60
+}

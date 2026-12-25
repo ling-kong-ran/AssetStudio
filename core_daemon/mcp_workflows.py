@@ -3,7 +3,7 @@ person sees of the runs it starts.
 
 The workshops' own tools (modelling steps, effect layers, Blender scripts, review gates) are for the agents the
 app starts itself behind those input boxes. They are recognised by `run=app` plus this process's `runKey` in
-their MCP url (`agent_cli.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
+their MCP url (`ai.programs.resolve_mcp_connection` adds both). Every other client, local, remote or stdio, gets
 only the `workflow` tool below.
 """
 
@@ -99,9 +99,12 @@ def environment(store) -> dict[str, dict[str, Any]]:
         checks["agentCli"] = {"ok": False, "detail": str(exc)}
     in_the_way = website_steps.hindrance(store)
     checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
-    model = vfx_model.active(store)
-    checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
-                               else "No dialogue model is set up in AssetStudio's AI settings."}
+    try:
+        model = vfx_model.active(store)
+        checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
+                                   else "No dialogue model is set up in AssetStudio's AI settings."}
+    except Problem as exc:
+        checks["dialogueModel"] = {"ok": False, "detail": str(exc)}
     try:
         backend, drawer = resolve_image_backend(store), media.image_route(store)
         checks["imageChannel"] = {"ok": drawer != "default", "detail": backend["model"] if backend
@@ -289,8 +292,9 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     out.update({key: digest[key] for key in ("reply", "reasons", "resultId") if digest.get(key)})
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
-        out["waitingFor"] = [{"title": (p.get("payload") or {}).get("title") or "",
-                              "summary": (p.get("payload") or {}).get("summary") or ""} for p in pending]
+        # `problem`: why the last answer could not be used, when the question is still open because of it.
+        out["waitingFor"] = [{"title": p["payload"].get("title") or "", "summary": p["payload"].get("summary") or "",
+                              **({"problem": p["payload"]["problem"]} if p["payload"].get("problem") else {})} for p in pending]
     if state == "failed" and (parts := failed_parts(svc.records, record["run_id"])):
         out["failedParts"] = parts
     if state == "interrupted":
@@ -382,7 +386,7 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
         stages.append({"label": stage["label"], "seconds": stage["seconds"], "steps": steps})
     parts = [{"title": c["title"], "status": c["status"], "step": c["currentLabel"], "error": c["error"],
               "picture": resolve(c.get("preview"))} for c in d["children"]]
-    reviews = [{"title": r.get("title") or "", "summary": r.get("summary") or "",
+    reviews = [{"title": r.get("title") or "", "summary": r.get("summary") or "", "problem": r.get("problem"),
                 "items": [{"label": item.get("label") or "", "status": item.get("status"),
                            "picture": resolve(item.get("imageUrl"))} for item in r.get("items") or []]}
                for r in d["interrupts"]]

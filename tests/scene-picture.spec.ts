@@ -76,6 +76,20 @@ test("影子的软硬由灯的大小决定，每种灯都投影", async ({ page 
   }
 });
 
+test("影子从物体贴着地面的地方开始，不留一道亮边", async ({ page }) => {
+  // A box on the floor, lit from the left. The camera looks straight down at the first centimetres beside its right side.
+  const box = { at: [-0.5, 0.5, 0] as [number, number, number], size: [1, 1, 2] as [number, number, number], albedo: 0.01 };
+  for (const light of [lamp("area", { at: [-4, 4, 0], to: [0, 0, 0], size: 0.3 }), lamp("spot", { at: [-4, 4, 0], to: [0, 0, 0], angle: 70, size: 0.05 }), sun(1000, { at: [-100, 100, 0] })]) {
+    const plain: Plain = { sky: 0, exposure: light.type === "sun" ? 7 : 0, lights: [light] };
+    const view: View = [[0.04, 2, 0], [0.04, 0, 0], (360 / Math.PI) * Math.atan(0.03 / 2)];
+    const [open, beside] = [await run(page, "still", plain, view, WIDE, HIGH), await run(page, "still", { ...plain, boxes: [box] }, view, WIDE, HIGH)];
+    // The picture is nine centimetres wide, the box ends half a centimetre from its left edge.
+    const lit = level(open, WIDE / 2, HIGH / 2), seen = Array.from({ length: WIDE - 10 }, (_, i) => level(beside, i + 8, HIGH / 2));
+    expect(lit, light.type).toBeGreaterThan(60);
+    expect(Math.max(...seen), light.type).toBeLessThan(lit * 0.25);
+  }
+});
+
 test("背着灯的一面是暗的，凹凸朝着灯也一样", async ({ page }) => {
   // Seen from the front, lit from above behind.
   for (const light of [sun(1000, { at: [0, 100, -30] }), lamp("point", { at: [0, 6, -3], strength: 20_000 })]) {

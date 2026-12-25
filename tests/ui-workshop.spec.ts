@@ -171,6 +171,8 @@ test("一份可以制作的物品清单：改一项、改组件、改状态，�
 });
 
 test("一个对话框：焦点走向、译文，以及不合格式的改动在它的字段上说明原因", async ({ page }) => {
+  // The daemon was still starting when the workshop asked for the format: the canvas shows the interface as soon as it answers.
+  await page.route("**/ui/format", (route) => route.fulfill({ status: 503, json: { detail: "starting" } }), { times: 1 });
   await open(page, DIALOGUE);
   const at = async (id: string) => find((await saved(page)).artboards[0].root, id)!;
 
@@ -213,6 +215,11 @@ test("一个对话框：焦点走向、译文，以及不合格式的改动在�
   await expect(node(page, "friend-text")).toHaveText("Un ami de passage");
   await expect.poll(async () => { const { texts, artboards } = await saved(page), key = find(artboards[0].root, "friend-text")!.key as string; return [texts.de, Object.entries(texts.fr), key]; })
     .toEqual([{ greeting: "Wer da?" }, [["friend-text", "Un ami de passage"]], "friend-text"]);
+  // What is exported is what is seen.
+  await page.getByRole("button", { name: "导出", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^SVG/ }).click();
+  await expect(page.getByRole("dialog", { name: "screen_fr.svg" }).locator("pre")).toContainText(">Un ami de passage<");
+  await page.keyboard.press("Escape");
   await page.locator(".uiv-drawer").getByRole("radio", { name: /^de/ }).click();
   await expect(node(page, "line")).toHaveText("Wer da?");
   await expect(node(page, "friend-text")).toHaveText("A friend");
@@ -228,10 +235,72 @@ test("一个对话框：焦点走向、译文，以及不合格式的改动在�
   await expect.poll(async () => (await saved(page)).colors).toEqual({ dusk: "#203040" });
   expect(await at("line")).toBeTruthy();
 
+  // A box as large as what is in it stays as large when all of it goes, and one step brings everything back.
+  const corner = { x: 4, y: 4 };
+  await node(page, "friend").click({ position: corner });
+  for (const id of ["nobody", "leave"]) await node(page, id).click({ position: corner, modifiers: ["Shift"] });
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => { const { height, children } = await at("answers"); return [height, children!.length]; }).toEqual([48, 0]);
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect.poll(async () => { const { height, children } = await at("answers"); return [height, children!.length]; }).toEqual(["hug", 3]);
+
   // Another document, put there by an agent, begins in the language it is written in and with nothing of this one selected.
-  await call(page, "/documents", { document: { ...DIALOGUE, name: "At the well" } });
+  await node(page, "line").click();
+  await page.keyboard.press("Control+c");
+  await call(page, "/documents", { document: { ...DIALOGUE, name: "At the well", texts: { de: { greeting: "Wer trinkt da?" } } } });
   await page.getByRole("button", { name: "刷新同步后端最新 MCP 修改" }).click();
   await expect(page.locator(".uiv-root").getByText("At the well", { exact: true }).first()).toBeVisible();
   await expect(node(page, "line")).toHaveText("Who goes there?");
   await expect(page.locator(".uiv-insp [data-field]")).toHaveCount(0);
+
+  // What was copied before comes with its own translation, although the key means something else here.
+  await node(page, "line").click();
+  await page.keyboard.press("Control+v");
+  await expect(node(page, "line-1")).toHaveText("Who goes there?");
+  expect([(await at("line-1")).key, (await saved(page)).texts]).toEqual(["greeting-2", { de: { greeting: "Wer trinkt da?", "greeting-2": "Wer da?" } }]);
+
+  // Copied and pasted while the change before is still being saved: it is what that change made, not what was copied before.
+  await node(page, "friend").click({ position: corner });
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/ui/operations", async (route) => { await waits; await route.continue(); }, { times: 1 });
+  await page.keyboard.press("Control+d");
+  await expect(page.locator(".uiv-work")).toHaveAttribute("inert");
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  answer();
+  await expect(node(page, "friend-2")).toBeVisible();
+
+  // It is deleted elsewhere while somebody writes in it: this is said, and the work goes on with what there is.
+  const { projectId } = await saved(page);
+  await node(page, "line").click();
+  await page.request.delete(`${API}/projects/${projectId}`, { headers: { "X-Studio-Client": "workspace" } });
+  await field(page, "text.text").getByRole("textbox").fill("Nobody reads this");
+  await expect(page.getByText(`界面稿 ${projectId} 已经不在了`)).toBeVisible();
+  await expect(page.locator(".uiv-doc-btn")).not.toContainText("At the well");
+  await expect(page.locator(".uiv-save")).toHaveText("已保存");
+});
+
+test("制作好的画板放进正在改的界面稿时，正在写字的人留在原处", async ({ page }) => {
+  await open(page, DIALOGUE);
+  await node(page, "line").click();
+  const { projectId } = await saved(page), writes = field(page, "text.text").getByRole("textbox");
+  await writes.fill("Who drinks");
+  const runs = async (route: string, data?: unknown) => {
+    const reply = await page.request.fetch(`/__studio/api/workflow/runs${route}`, { method: data ? "POST" : "GET", headers: { "X-Studio-Client": "workspace" }, data });
+    expect(reply.ok(), await reply.text()).toBe(true);
+    return (await reply.json()).run;
+  };
+  const { id } = await runs("", { workflow: "ui.make", policy: { mode: "key" }, input: { document: CRAFTING, context: { projectId } } });
+  await expect.poll(async () => (await runs(`/${id}`)).interrupts.length, { timeout: SLOW }).toBe(1);
+  await expect(page.locator(".wf-overlay")).toBeVisible({ timeout: 20_000 });
+  await writes.focus();
+  await runs(`/${id}/resume`, { interruptId: (await runs(`/${id}`)).interrupts[0].interruptId, action: "approve" });
+  await expect(page.locator(".uiv-ab-frame")).toHaveCount(2, { timeout: SLOW });
+  await page.waitForTimeout(300);
+  await expect(writes).toBeFocused();
+  await writes.press("End");
+  await page.keyboard.type(" here?");
+  await expect.poll(async () => [(await saved(page)).artboards.length, find((await saved(page)).artboards[0].root, "line")!.text]).toEqual([2, "Who drinks here?"]);
+  await page.request.delete(`/__studio/api/workflow/runs/${id}`, { headers: { "X-Studio-Client": "workspace" } });
 });

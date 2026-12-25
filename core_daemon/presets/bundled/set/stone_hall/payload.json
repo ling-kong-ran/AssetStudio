@@ -1,0 +1,442 @@
+{
+  "sky": {
+    "type": "air",
+    "sun": {"height": 34, "side": 74},
+    "haze": 0.35,
+    "strength": 1,
+    "clouds": {"cover": 0.35, "size": 2000, "height": 1500, "depth": 700, "seed": 4}
+  },
+  "lights": [],
+  "ground": {
+    "size": 60,
+    "material": {
+      "color": "#b3aa9b",
+      "rough": 0.5,
+      "metal": 0,
+      "grain": {
+        "scale": 0.4,
+        "contrast": 0.2,
+        "bump": 0.04,
+        "fine": 0.75,
+        "lumps": 0,
+        "seed": 9,
+        "fill": {"share": 0.05, "color": "#93866c", "rough": 0.95, "bump": 0.3},
+        "pieces": {"size": [1, 1], "gap": 0.014, "shift": 0.5, "uneven": 0.3}
+      }
+    }
+  },
+  "finish": {"exposure": 10.5, "bloom": 0.3, "vignette": 0.3},
+  "solids": [
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.8, 1.5, 24.6],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [7.4, 0, 0]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.8, 1.6, 24.6],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [7.4, 5.4, 0]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.8, 3.9, 2.6],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [7.4, 1.5, -8]}, {"at": [7.4, 1.5, -4]}, {"at": [7.4, 1.5, 0]}, {"at": [7.4, 1.5, 4]}, {"at": [7.4, 1.5, 8]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.8, 3.9, 1.6],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [7.4, 1.5, 11.5]}, {"at": [7.4, 1.5, -11.5]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.8, 7, 24.6],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [-7.4, 0, 0]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [14, 7, 0.8],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [0, 0, -11.9]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [5.4, 7, 0.8],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [4.3, 0, 11.9]}, {"at": [-4.3, 0, 11.9]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [3.2, 2.4, 0.8],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#9a9489",
+          "rough": 0.85,
+          "metal": 0,
+          "grain": {
+            "scale": 0.35,
+            "contrast": 0.22,
+            "bump": 0.2,
+            "fine": 0.7,
+            "lumps": 0,
+            "seed": 3,
+            "fill": {"share": 0.08, "color": "#7f7667", "rough": 0.95, "bump": 0.5},
+            "pieces": {"size": [0.8, 0.4], "gap": 0.012, "shift": 0.5, "uneven": 0.4}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [0, 4.6, 11.9]}]
+    },
+    {
+      "solid": {
+        "shape": "cylinder",
+        "size": [0.8, 5.2, 0.8],
+        "edge": 0,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1,
+        "taper": 0.12
+      },
+      "places": [
+        {"at": [-4.4, 0.35, -8]},
+        {"at": [-4.4, 0.35, -4]},
+        {"at": [-4.4, 0.35, 0]},
+        {"at": [-4.4, 0.35, 4]},
+        {"at": [-4.4, 0.35, 8]},
+        {"at": [4.4, 0.35, -8]},
+        {"at": [4.4, 0.35, -4]},
+        {"at": [4.4, 0.35, 0]},
+        {"at": [4.4, 0.35, 4]},
+        {"at": [4.4, 0.35, 8]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [1.15, 0.35, 1.15],
+        "edge": 0.05,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [
+        {"at": [-4.4, 0, -8]},
+        {"at": [-4.4, 0, -4]},
+        {"at": [-4.4, 0, 0]},
+        {"at": [-4.4, 0, 4]},
+        {"at": [-4.4, 0, 8]},
+        {"at": [4.4, 0, -8]},
+        {"at": [4.4, 0, -4]},
+        {"at": [4.4, 0, 0]},
+        {"at": [4.4, 0, 4]},
+        {"at": [4.4, 0, 8]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [1.1, 0.4, 1.1],
+        "edge": 0.05,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [
+        {"at": [-4.4, 5.55, -8]},
+        {"at": [-4.4, 5.55, -4]},
+        {"at": [-4.4, 5.55, 0]},
+        {"at": [-4.4, 5.55, 4]},
+        {"at": [-4.4, 5.55, 8]},
+        {"at": [4.4, 5.55, -8]},
+        {"at": [4.4, 5.55, -4]},
+        {"at": [4.4, 5.55, 0]},
+        {"at": [4.4, 5.55, 4]},
+        {"at": [4.4, 5.55, 8]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [14, 0.5, 0.5],
+        "edge": 0.03,
+        "uneven": 0,
+        "material": {
+          "color": "#6b4f37",
+          "rough": 0.8,
+          "metal": 0,
+          "grain": {
+            "scale": 0.05,
+            "contrast": 0.6,
+            "bump": 0.2,
+            "fine": 0.9,
+            "lumps": 0,
+            "seed": 4,
+            "stretch": 12,
+            "pieces": {"size": [1.9, 0.24], "gap": 0.012, "shift": 0.37, "uneven": 0.6}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [0, 5.95, -8]}, {"at": [0, 5.95, -4]}, {"at": [0, 5.95, 0]}, {"at": [0, 5.95, 4]}, {"at": [0, 5.95, 8]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [16.4, 0.3, 25.4],
+        "edge": 0,
+        "uneven": 0,
+        "material": {
+          "color": "#6b4f37",
+          "rough": 0.8,
+          "metal": 0,
+          "grain": {
+            "scale": 0.05,
+            "contrast": 0.6,
+            "bump": 0.2,
+            "fine": 0.9,
+            "lumps": 0,
+            "seed": 4,
+            "stretch": 12,
+            "pieces": {"size": [1.9, 0.24], "gap": 0.012, "shift": 0.37, "uneven": 0.6}
+          }
+        },
+        "seed": 1
+      },
+      "places": [{"at": [0, 6.8, 0]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [7, 0.18, 3.4],
+        "edge": 0.03,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [{"at": [0, 0, -10]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [5.4, 0.18, 2.6],
+        "edge": 0.03,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [{"at": [0, 0.18, -10.3]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [2.2, 1.0, 0.9],
+        "edge": 0.06,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [{"at": [0, 0.36, -10.4]}]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [3, 0.45, 0.5],
+        "edge": 0.04,
+        "uneven": 0,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [
+        {"at": [-6.6, 0, -2], "turn": [0, 90, 0]},
+        {"at": [-6.6, 0, 6], "turn": [0, 90, 0]},
+        {"at": [6.6, 0, -6], "turn": [0, 90, 0]},
+        {"at": [6.6, 0, 2], "turn": [0, 90, 0]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "box",
+        "size": [0.7, 0.4, 0.5],
+        "edge": 0,
+        "uneven": 0.55,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [
+        {"at": [3.3, -0.05, 3.2], "turn": [0, 20, 0]},
+        {"at": [5.3, -0.05, 1.6], "turn": [0, 70, 12]},
+        {"at": [-3.4, -0.05, -6.6], "turn": [0, 130, 0]}
+      ]
+    },
+    {
+      "solid": {
+        "shape": "cylinder",
+        "size": [0.78, 1.1, 0.78],
+        "edge": 0,
+        "uneven": 0.35,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 1
+      },
+      "places": [{"at": [3.2, 0.38, -2.3], "turn": [90, 40, 0]}]
+    }
+  ],
+  "spread": [
+    {
+      "solid": {
+        "shape": "ball",
+        "size": [1, 0.6, 0.8],
+        "edge": 0,
+        "uneven": 0.8,
+        "material": {"color": "#a39c90", "rough": 0.8, "metal": 0, "grain": {"scale": 0.5, "contrast": 0.16, "bump": 0.07, "fine": 0.75, "lumps": 0, "seed": 6}},
+        "seed": 4
+      },
+      "count": 150,
+      "area": [2.5, 9],
+      "gather": 0.8,
+      "size": [0.03, 0.14],
+      "sink": 0.25,
+      "align": false,
+      "seed": 5
+    }
+  ]
+}

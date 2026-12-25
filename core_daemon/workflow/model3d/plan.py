@@ -13,7 +13,6 @@ from typing import Any
 from PIL import Image
 
 from ... import blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
-from ...ai import agent_pictures
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
@@ -181,7 +180,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
                 "from slightly above, the whole object in frame, plain light background, even lighting, no text."
             ), [], task)
         except Problem as exc:
-            if exc.code != agent_pictures.NOT_DRAWN or ctx.unattended():
+            if exc.code != "AGENT_NO_PICTURE" or ctx.unattended():
                 raise
             why = str(exc) + "\n" + tr("也可以提供一张概念图的文件路径。")
         else:
@@ -398,9 +397,9 @@ def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
     ctx.store.asset(asset_id)
     loaded = _run_state(ctx, asset_id) or split_model_nodes(Path(ctx.store.asset_path(asset_id)), folder)
     touch_ups = loaded.pop("touchUps", [])
-    if touch_ups and ctx.records.once_get(ctx.run_id, "source-touch-ups") is None:
+    if touch_ups and not ctx.marked("source-touch-ups"):
         ctx.records.put_edits(ctx.root_run_id, touch_ups)
-        ctx.records.once_done(ctx.run_id, "source-touch-ups", len(touch_ups))
+        ctx.mark("source-touch-ups", lasting=True)  # what the person does with them from now on stays
     chosen = _selected(state, loaded["components"])
     request = str(state.get("prompt") or "").strip()
     if not request:

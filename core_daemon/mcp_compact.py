@@ -252,7 +252,7 @@ WORKSPACE_EDITS = frozenset({
     "scene.new", "scene.load", "scene.rename", "scene.update", "shots.set",
     "history.undo", "history.redo", "history.branch", "history.checkout", "history.replay",
     "vfx.create", "vfx.layer.set", "vfx.texture", "item.add", "item.update", "item.remove", "item.duplicate",
-    "actor.add", "actor.update", "actor.remove", "audio.add", "audio.update", "audio.remove", "audio.attach", "audio.deal",
+    "actor.add", "actor.update", "actor.remove", "audio.add", "audio.update", "audio.mute", "audio.remove", "audio.attach", "audio.deal",
     "audioCue.merge", "audioCue.update", "audioCue.remove", "audioCue.clear", "audioCue.fill",
 })
 
@@ -5447,7 +5447,7 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Make, import, retarget, change and export skeletal animation of humanoids, and give a humanoid a skeleton. Not for rigid hinges and wheels (model_3d joints) or a character with several clips (character_assembly).
-        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from), import_mocap, extract_video, propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc, commit_doc, analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
+        Actions: list_presets (recorded motions; category locomotion, combat or interact), generate_preset, contract (the format of a motion design and the clips it may start from), check (params.design: what is measured to be wrong, and pictures; saves nothing), design (saves params.design; name and params.category required; params.clips says where clips not in the list come from). Both with the asset_id of the motion that is changed: poses a person set on it by hand stay. import_mocap, extract_video, propose_rig (joints of a standing model; params.front is the axis its face points to), bind_rig (params.joints, skeletonStandard, front), retarget (asset_id onto target_model_id), get_rig_map, update_rig_map, diagnose_rig, repair_rig, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, edit_joint, get_doc (its pose keys, foot contacts and design), commit_doc (params.doc), analyze, audit_quality (pictures and measurements), pack_clips, export_pack.
         Skill: assetstudio-motion."""
         async def _run():
             p = dict(params or {})
@@ -5480,6 +5480,7 @@ def create_compact_mcp(
                 return _ok("motion", action, {"format": motion_schema.contract(), "aboutClips": motion_clips.HELP,
                                               "clips": await asyncio.to_thread(motion_clips.catalogue)})
             if action in ("check", "design"):
+                from . import motion_doc
                 from .motion_design import make as motion_make
                 from .planner import sanitize_name
                 _check_params(p, "design", "clips", *(["category"] if action == "design" else []))
@@ -5494,16 +5495,20 @@ def create_compact_mcp(
 
                 def _design():
                     solved, found = motion_make.checked(p.get("design"), sources, store)
-                    problems = [one.out() for one in found]
+                    said: dict[str, Any] = {"problems": [one.out() for one in found]}
+                    bare, keyed = solved, motion_doc.kept(store, asset_id) if asset_id else None
+                    if keyed is not None:
+                        solved, left = motion_make.with_keys(store, keyed, solved, loop=p["design"]["loop"])
+                        said["poseKeysLeftOut"] = [{"bone": key.bone, "frame": key.frame} for key in left]
                     if action == "design":
                         record = motion_make.save(
-                            store, p["design"], sources, solved=solved, name=title, category=p["category"], prompt=prompt or "",
-                            model_id=target_model_id, parent_id=asset_id, source="mcp")
-                        return {"asset": record, "problems": problems}
+                            store, p["design"], sources, solved=bare, name=title, category=p["category"], prompt=prompt or "",
+                            model_id=target_model_id, parent_id=asset_id, source="mcp", keyed=keyed)
+                        return {"asset": record, **said}
                     folder = Path(store.exports) / "motion_designs" / uuid.uuid4().hex[:12]
                     folder.mkdir(parents=True)
                     shown = motion_make.pictures(p["design"], solved, folder, "motion")
-                    return {"problems": problems, "sheetPath": shown["sheetPath"], "filmPath": shown["filmPath"], "seconds": shown["seconds"]}
+                    return {**said, "sheetPath": shown["sheetPath"], "filmPath": shown["filmPath"], "seconds": shown["seconds"]}
 
                 return _ok("motion", action, await asyncio.to_thread(_design))
             if action == "import_mocap":
@@ -5819,56 +5824,24 @@ def create_compact_mcp(
                     ),
                 )
             if action == "get_doc":
-                from . import motion_doc, motion_edit
+                from . import motion_layer
                 from .motion_design import make as motion_make
                 aid = _require_str(asset_id, "asset_id")
                 _check_params(p, "clipIndex")
-                clip_idx = max(0, int(p.get("clipIndex", 0)))
-                saved = motion_doc.load_doc(store, aid, clip_idx)
-                if saved is not None:
-                    res_doc: dict[str, Any] = {"doc": saved.model_dump()}
-                else:
-                    doc_model = await asyncio.to_thread(
-                        motion_edit.default_motion_document, store.asset_path(aid), aid, clip_idx, store=store
-                    )
-                    res_doc = {"doc": doc_model.model_dump()}
+                doc = await asyncio.to_thread(motion_layer.document, store, aid, max(0, int(p.get("clipIndex", 0))))
+                res_doc: dict[str, Any] = {"doc": doc.model_dump()}
                 designed = motion_make.of_asset(store, aid)
                 if designed is not None:
                     res_doc.update(design=designed["design"], clips=designed["clips"])
                 return _ok("motion", action, res_doc)
             if action == "commit_doc":
-                from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
+                from . import motion_doc, motion_layer
                 aid = _require_str(asset_id, "asset_id")
-                doc_payload = dict(p.get("doc") if isinstance(p.get("doc"), dict) else p)
-                if not isinstance(doc_payload, dict) or not doc_payload:
-                    raise Problem(422, "Provide params.doc motion document payload")
-                clip_idx = max(0, int(doc_payload.get("clipIndex", p.get("clipIndex", 0))))
-                doc_payload["assetId"] = aid
-                doc_payload["clipIndex"] = clip_idx
-
-                def _commit():
-                    src_meta = store.asset(aid)
-                    src_path = store.asset_path(aid)
-                    glb_bytes = motion_edit.apply_motion_document(src_path, doc_payload, store=store, asset_id=aid)
-                    rev = motion_doc.save_doc(store, doc_payload)
-                    tmp_dir = _make_stage_tempdir(store, "mcp_doc_")
-                    try:
-                        out_path = _write_glb_result(glb_bytes, tmp_dir / "doc_commit.glb", "关键帧文档烘焙")
-                        rec = _import_asset(
-                            store, out_path, source="mcp", parent_id=aid,
-                            category=motion_asset_category(out_path), operation={"kind": "motion_doc_commit", "parentId": aid, "revision": rev,
-                                                                                      **motion_doc.inherited_loop(store, aid)},
-                            name=name or f"{src_meta['name'].removesuffix('.glb')}_edited",
-                            skeleton_standard=src_meta.get("skeletonStandard"),
-                            motion_category=src_meta.get("motionCategory"),
-                        )
-                        motion_doc.copy_rig_profile(store, aid, rec["id"])
-                        return {"revision": rev, "asset": rec}
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("motion", action, await asyncio.to_thread(_commit))
+                _check_params(p, "doc")
+                if not isinstance(p.get("doc"), dict):
+                    raise Problem(422, "params.doc is the document that get_doc returns, with what is to change in it")
+                given = motion_doc.MotionDocumentModel.model_validate({**p["doc"], "assetId": aid})
+                return _ok("motion", action, {"asset": await asyncio.to_thread(motion_layer.commit, store, given, name=name, source="mcp")})
             if action == "edit_joint":
                 from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
@@ -6329,9 +6302,9 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Compose, direct, preview and export 3D scenes of models, characters, effects, sounds and camera shots.
+        """Compose, direct, preview and export 3D scenes of models, effects, sounds and camera shots.
         Use for saved scenes (compose/export_bundle) or the scene open in the app (staging, timeline, socket binding, capture). Not for making models, motions, effects or sounds (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG of the open view), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export_bundle (package for Unity, Godot, Unreal or Blender; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without them, if the user agreed).
+        Actions: compose (a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips, exported when asked), list_saved, get_saved (whole, with its revision), format (fields, units, limits; params.parts names some, e.g. ["shots"]; params.set: a ready set), save (params.scene, whole; with scene_id an update, which needs params.revision from get_saved), load (open a saved one in the app), delete, add_actor (params.pivot: the point of the model that stands at x, y, z), add_audio, deal_sounds (places what the rows' `sounds` ask for and names what is missing; scene_id: saved; params.scene: only answered), bind_vfx_socket (an effect to a bone), bind_vfx_points (params.pointBindings: which bones move its outside points), seek_timeline, capture_viewport (PNG), set_shots (params.shots: all of the open scene), check_shots (the camera of a saved scene or params.scene, and its faults: hidden subjects, jump cuts), ai_frame_edit (from an instruction), apply_patches ([{targetId, sound?, field, op, value}] or [{addSound: {name, frame, audioIds or request}}]), export_bundle (package for Unity, Godot, Unreal or Blender; SCENE_INCOMPLETE lists what it cannot hold: params.leaveOut with those kinds goes without them, if the user agreed).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6371,12 +6344,15 @@ def create_compact_mcp(
                 sid = _require_str(scene_id, "scene_id")
                 return _ok("scene", action, scenes.delete_scene(store, sid))
             if action == "format":
-                from .scene_design import schema as scene_schema
-                _check_params(p, "parts")
+                from .scene_design import schema as scene_schema, shipped as shipped_sets
+                _check_params(p, "set" if "set" in p else "parts")
+                if "set" in p:
+                    return _ok("scene", action, {"set": shipped_sets.values(p["set"])})
                 parts = p.get("parts") or []
                 if not isinstance(parts, list) or any(part not in scene_schema.FORMAT for part in parts):
                     raise Problem(422, f"params.parts: list of {', '.join(scene_schema.FORMAT)}")
-                return _ok("scene", action, {"format": scene_schema.contract(*parts), "blank": scene_schema.blank()})
+                return _ok("scene", action, {"format": scene_schema.contract(*parts), "blank": scene_schema.blank(),
+                                             **({"sets": shipped_sets.catalogue()} if not parts or "set" in parts else {})})
             if action == "add_actor":
                 aid = _require_str(asset_id, "asset_id")
                 _check_params(p, "role", "x", "y", "z", "rotation", "scale", "pivot", "startFrame", "speed", "loop", "clipIndex", "waitSeconds")
@@ -6411,7 +6387,7 @@ def create_compact_mcp(
                         "url": clip["url"],
                         "startFrame": int(p.get("startFrame", frame or 0)),
                         "durationSec": clip["durationSec"],
-                        "volume": float(p.get("volume", 0.85)),
+                        "volume": float(p.get("volume", 1)),
                         "muted": False,
                         "category": clip["category"],
                         "prompt": clip.get("prompt", ""),

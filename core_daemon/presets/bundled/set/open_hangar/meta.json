@@ -1,0 +1,107 @@
+{
+  "slug": "open_hangar",
+  "family": "set",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "敞门机库",
+      "description": "金属机库朝着落日敞开大门，逆光从门外涌进来，两侧是冷白灯带",
+      "tags": [
+        "室内"
+      ]
+    },
+    "zh-TW": {
+      "name": "敞門機庫",
+      "description": "金屬機庫朝著落日敞開大門，逆光從門外湧進來，兩側是冷白燈帶",
+      "tags": [
+        "室內"
+      ]
+    },
+    "en": {
+      "name": "Open hangar",
+      "description": "Metal hangar with its gate open to the setting sun, light flooding in from outside, cold white strips along both sides",
+      "tags": [
+        "Indoors"
+      ]
+    },
+    "ja": {
+      "name": "開いた格納庫",
+      "description": "夕日に向かって扉を開いた金属の格納庫。外から光があふれ込み、両側に冷たい白の光の帯",
+      "tags": [
+        "屋内"
+      ]
+    },
+    "ko": {
+      "name": "문이 열린 격납고",
+      "description": "지는 해를 향해 문을 연 금속 격납고, 밖에서 쏟아지는 빛, 양옆의 차가운 흰 띠 조명",
+      "tags": [
+        "실내"
+      ]
+    },
+    "de": {
+      "name": "Offener Hangar",
+      "description": "Metallhangar, dessen Tor zur untergehenden Sonne offen steht, Licht flutet herein, kaltweiße Leuchtbänder an beiden Seiten",
+      "tags": [
+        "Innenraum"
+      ]
+    },
+    "fr": {
+      "name": "Hangar ouvert",
+      "description": "Hangar métallique ouvert sur le soleil couchant, lumière qui entre à flots, bandes blanc froid des deux côtés",
+      "tags": [
+        "Intérieur"
+      ]
+    },
+    "es": {
+      "name": "Hangar abierto",
+      "description": "Hangar metálico abierto al sol poniente, luz que entra a raudales, tiras de blanco frío a ambos lados",
+      "tags": [
+        "Interior"
+      ]
+    },
+    "pt-BR": {
+      "name": "Hangar aberto",
+      "description": "Hangar de metal aberto para o pôr do sol, luz que inunda de fora, faixas de branco frio dos dois lados",
+      "tags": [
+        "Interior"
+      ]
+    },
+    "ru": {
+      "name": "Открытый ангар",
+      "description": "Металлический ангар с воротами, открытыми к заходящему солнцу, свет льётся снаружи, холодные белые полосы по бокам",
+      "tags": [
+        "Помещение"
+      ]
+    },
+    "it": {
+      "name": "Hangar aperto",
+      "description": "Hangar metallico aperto sul sole che tramonta, luce che entra a fiotti, strisce bianco freddo ai due lati",
+      "tags": [
+        "Interni"
+      ]
+    },
+    "tr": {
+      "name": "Açık hangar",
+      "description": "Kapısı batan güneşe açık metal hangar, dışarıdan dolan ışık, iki yanda soğuk beyaz şeritler",
+      "tags": [
+        "İç mekân"
+      ]
+    },
+    "pl": {
+      "name": "Otwarty hangar",
+      "description": "Metalowy hangar z bramą otwartą na zachodzące słońce, wlewające się światło, zimnobiałe pasy po obu stronach",
+      "tags": [
+        "Wnętrze"
+      ]
+    }
+  },
+  "meta": {
+    "tags": [
+      "室内"
+    ]
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

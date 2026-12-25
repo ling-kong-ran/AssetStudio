@@ -172,7 +172,8 @@ def _at(x, begin, size, loop):
 def _tilted(x, slope, loop):
     if not slope:
         return x
-    size = len(x) if loop else len(x) + RATE // 10
+    # What the filter puts before an attack comes round to the end: into silence that is cut off, not into the sound.
+    size = len(x) if loop else len(x) + RATE
     return np.fft.irfft(np.fft.rfft(x, size, axis=0) * tilt(size, slope)[:, None], size, axis=0)[:len(x)]
 
 

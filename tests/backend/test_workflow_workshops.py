@@ -74,7 +74,7 @@ class Agent:
         act = self.sessions[min(len(self.calls), len(self.sessions)) - 1]
         with turn_work.use(kw["turn_id"]):  # as mcp_compact does around every tool call of the turn
             reply = act(store, kw)
-        return {"cli": kw["cli"], "label": "Agent", "reply": reply, "toolLogs": [], "resumed": False}
+        return {"cli": kw["cli"], "label": "Agent", "reply": reply, "toolLogs": [], "media": 0}
 
 
 @pytest.fixture
@@ -182,7 +182,6 @@ def test_a_check_without_a_result_is_not_a_pass_and_costs_no_second_session(rt, 
 
 def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one(rt, agent, save) -> None:
     def breaks(_store, kw):
-        live_turns.set_resume_id(kw["turn_id"], "conv-7")
         (kw["work_dir_override"] / "half.txt").write_text("half")
         raise Problem(503, "断线了")
 
@@ -203,14 +202,14 @@ def test_continuing_goes_on_with_the_same_session_and_going_back_opens_a_new_one
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     first, second = agent.calls
-    assert second["turn_id"] == first["turn_id"] and second["resume_id_override"] == "conv-7"
+    assert second["turn_id"] == first["turn_id"] and second["work_dir_override"] == first["work_dir_override"]
     assert "Retry notice" in second["instruction"]
 
     rt.rollback(run["run_id"], node_id="make")
     wait_for(lambda: len(agent.calls) == 3)
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
     third = agent.calls[2]
-    assert third["turn_id"] != first["turn_id"] and third["resume_id_override"] is None
+    assert third["turn_id"] != first["turn_id"] and third["work_dir_override"] != first["work_dir_override"]
 
 
 def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_run_starts(rt, agent, save) -> None:

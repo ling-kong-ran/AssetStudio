@@ -118,7 +118,9 @@ class Browser:
             # Drawing in software needs no display, and one that is named but gone (a closed X session) breaks it.
             calm = dict(args=SOFTWARE, env={k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")})
             self.browser = self.driver.chromium.launch(**which(), headless=True, timeout=40000, **(calm if self.software else {}))
-        return self.browser.new_context(service_workers="block", accept_downloads=False)
+        context = self.browser.new_context(service_workers="block", accept_downloads=False)
+        context.set_default_timeout(WAIT)  # also for a screenshot, which waits until everything asked for before is drawn
+        return context
 
     def call(self, operation: Callable[[], Any]):
         """Only with `turn` held."""

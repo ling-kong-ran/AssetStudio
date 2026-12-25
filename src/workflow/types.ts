@@ -42,6 +42,8 @@ export interface InterruptRequest {
   kind: InterruptKind;
   title: string;
   summary: string;
+  /** Why the last answer could not be used, when the question is open again because of it. */
+  problem?: string;
   items: InterruptItem[];
   assetId: string | null;
   options: InterruptOption[];
@@ -310,6 +312,8 @@ export interface BendFix {
   previewDataUrl: string;
 }
 
+export interface OutputFile { src: string | null; name: string; kind: "picture" | "model" | "sound" | "video" | "table" | "file"; key: string }
+
 /** What a step wrote the last time it finished, for the run or one of its parts. */
 export interface NodeOutputItem {
   runId: string;
@@ -326,8 +330,8 @@ export interface NodeOutputItem {
   at: number;
   /** How often the step finished on this run (reworks count). */
   times: number;
-  /** Pictures and models the output points at; `src` is a path in the run's folder (null: a model kept elsewhere). */
-  files: Array<{ src: string | null; name: string; kind: "image" | "model"; key: string }>;
+  /** The files the output points at; `src` is a path in the run's folder (null: kept elsewhere, never of a picture). */
+  files: OutputFile[];
   /** The state keys the step changed, cut down for reading. */
   values: Record<string, unknown>;
 }

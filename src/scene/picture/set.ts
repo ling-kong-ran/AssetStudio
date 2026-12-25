@@ -23,7 +23,8 @@ export interface BuiltSet {
   lights: SetLight[];
   haze: { color: Vec3; sky: boolean; density: number; falloff: number } | null;
   finish: { exposure: number; bloom: number; vignette: number };
-  nodes: { name: string; shadow: boolean }[];
+  /** `model`: a model of the library. It shines as it does as an actor, whatever the exposure; everything else shines in cd/m2. */
+  nodes: { name: string; shadow: boolean; model?: boolean }[];
   bounds: [Vec3, Vec3];
   notes: string[];
 }
@@ -34,10 +35,13 @@ export interface LoadedSet {
   model: THREE.Group;
   /** All-round picture, ready for the graphics card, with smaller copies for blurred looks. */
   sky: THREE.DataTexture;
-  /** Mean of the sky picture over all directions. */
-  mean: Vec3;
+  /** Where a ray meets the ground first. */
+  ground(ray: THREE.Raycaster): THREE.Vector3 | null;
   dispose(): void;
 }
+
+/** What the builder calls the ground among the nodes. */
+const GROUND = "ground";
 
 /** What a surface of 1 cd/m2 becomes before the tone curve. */
 export const exposureOf = (ev: number) => 1 / (1.2 * 2 ** ev);
@@ -49,36 +53,29 @@ export async function loadSet(about: BuiltSet, glb: ArrayBuffer, hdr: ArrayBuffe
     mapping: THREE.EquirectangularReflectionMapping, colorSpace: THREE.LinearSRGBColorSpace, flipY: true, wrapS: THREE.RepeatWrapping,
     magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true,
   });
-  const mean: Vec3 = [0, 0, 0];
-  let all = 0;
-  for (let y = 4; y < picture.height; y += 8) {
-    const weight = Math.sin(((y + 0.5) / picture.height) * Math.PI);
-    for (let x = 4; x < picture.width; x += 8) {
-      for (let c = 0; c < 3; c++) mean[c] += weight * THREE.DataUtils.fromHalfFloat(picture.data[(y * picture.width + x) * 4 + c]);
-      all += weight;
-    }
+  const { scene: model } = await new GLTFLoader().parseAsync(glb, ""), meshes: THREE.Mesh[] = [], glowing = new Set<THREE.MeshStandardMaterial>();
+  const nodes = new Map(about.nodes.map((node) => [node.name, node]));
+  for (const top of model.children) {
+    const node = nodes.get(top.userData.name ?? top.name);
+    if (!node) throw new Error(`No node ${top.name} in the list of the set`);
+    top.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      meshes.push(o);
+      o.castShadow = node.shadow;
+      o.receiveShadow = true;
+      if (!node.model) for (const material of [o.material].flat()) if (material instanceof THREE.MeshStandardMaterial) glowing.add(material);
+    });
   }
-  const { scene: model } = await new GLTFLoader().parseAsync(glb, ""), meshes: THREE.Mesh[] = [];
-  model.traverse((o) => {
-    if (o instanceof THREE.Mesh) meshes.push(o);
-  });
+  for (const material of glowing) material.emissiveIntensity *= exposureOf(about.finish.exposure);
   for (const mesh of meshes) {
     if (mesh instanceof THREE.InstancedMesh) partCopies(mesh);
     else partFaces(mesh);
   }
-  const dark = new Set(about.nodes.filter((node) => !node.shadow).map((node) => node.name));
-  for (const top of model.children) {
-    const casts = !dark.has(top.userData.name ?? top.name);
-    top.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.castShadow = casts;
-      o.receiveShadow = true;
-    });
-  }
   model.updateMatrixWorld(true);
+  const ground = model.children.filter((o) => o.name === GROUND);
   return {
     about, model, sky,
-    mean: mean.map((v) => v / all) as Vec3,
+    ground: (ray) => ray.intersectObjects(ground)[0]?.point ?? null,
     dispose() {
       sky.dispose();
       disposeTree(model);

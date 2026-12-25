@@ -1,5 +1,6 @@
 """Changing one clip: a joint, the document of keys and foot contacts, trimming it to a loop, a layer on top, and the
 same over HTTP."""
+import asyncio
 import copy
 import json
 
@@ -11,6 +12,7 @@ from motion_fixtures import asset_of, sampler, track
 
 from core_daemon import motion_doc, motion_edit as edit, motion_engine, motion_library, production
 from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, inspect_glb
 
 TOKEN = "motion-test-token-0123456789abcdef"
@@ -152,10 +154,11 @@ def test_document_revisions_sparse_keys_and_ballistics(tmp_path, store):
         out = write_result(tmp_path / "compiled.glb", edit.apply_motion_document(src, document, skeleton_standard=STANDARD))
         return out, track(out, "Hips", "translation")[:, 1]
 
-    # Between two contacts the body falls as gravity has it. Moving the arm about its own axis leaves its weight in place.
+    # Between two contacts the body falls as gravity has it, in the size of the body: a figure of any size keeps the timing of a
+    # person, whose hips are 0.9 m over the feet. Moving the arm about its own axis leaves its weight in place.
     out, y = hips(payload.model_dump())
-    t = np.arange(31) / 30
-    np.testing.assert_allclose(y, .94 + 4.905*t*(1-t), atol=1e-6)
+    t, size = np.arange(31) / 30, (.94 - .05) / .9
+    np.testing.assert_allclose(y, .94 + size*4.905*t*(1-t), atol=1e-6)
     arm = track(out, "LeftUpperArm", "rotation")
     np.testing.assert_allclose(arm[15], [1, 0, 0, 0], atol=1e-6)
     assert 0 < arm[7, 0] < arm[14, 0] < 1
@@ -211,8 +214,10 @@ def test_document_endpoints_and_job_archive(tmp_path, store, client, category):
     assert compiled["category"] == category and compiled["id"] != ident
     out = edit._load_glb(store.asset_path(compiled["id"]))
     np.testing.assert_allclose(track(out, "LeftUpperArm", "rotation", 1)[15], [1, 0, 0, 0])
-    assert client.get(route + "?clipIndex=1").json()["overrides"][0]["bone"] == "LeftUpperArm"
-    assert client.get(route).json()["overrides"] == []
+    # The keys belong to the new version and lie on the clip as it was, which stays without them.
+    kept = client.get(f"/production/motion/doc/{compiled['id']}?clipIndex=1").json()
+    assert (kept["overrides"][0]["bone"], kept["baseAssetId"]) == ("LeftUpperArm", ident)
+    assert client.get(route + "?clipIndex=1").json()["overrides"] == []
 
 
 def test_edit_trim_retarget_jobs_and_versioned_preview(tmp_path, store, client, monkeypatch):
@@ -223,8 +228,9 @@ def test_edit_trim_retarget_jobs_and_versioned_preview(tmp_path, store, client, 
     mannequin.write_bytes(engine_character())
     rig_id = store.import_path(mannequin, skeleton_standard=STANDARD)["id"]
     monkeypatch.setattr(production, "find_mannequin_glb", lambda gender: mannequin)
-    edited = asset_of(client, client.post(f"/production/motion/edit/{ident}", json={
-        "joint": "LeftUpperArm", "frame": 15, "rotation": [90, 0, 0], "clipIndex": 1}))
+    answer = asyncio.run(create_compact_mcp(store).call_tool("motion", {"action": "edit_joint", "asset_id": ident, "params": {
+        "joint": "LeftUpperArm", "frame": 15, "rotation": [90, 0, 0], "clipIndex": 1}}))
+    edited = (answer[1] if isinstance(answer, tuple) else json.loads(answer[0].text))["data"]["asset"]
     out = edit._load_glb(store.asset_path(edited["id"]))
     assert out.gltf["animations"][0] == first
     assert track(out, "LeftUpperArm", "rotation", 1)[1, 0] == pytest.approx(2**-.5)

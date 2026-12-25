@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { AudioWaveform, ChevronDown, Headphones, Layers, MoveUpRight, Plus, Volume2, VolumeX, Waves, Zap } from "lucide-react";
 import { formatFixed, formatNumber, useT } from "../i18n";
 import { at, layerTone, lengthOf, type Heard, type SoundDesign, type SoundLayer } from "./model";
-import { timeStep } from "./SfxStage";
+import { timeStep, useElementSize } from "./SfxStage";
 import { usePlayback, type PlaybackStore } from "./useSfxPlayer";
 
 const GLYPHS = { motion: MoveUpRight, sfx: AudioWaveform, vfx: Zap, note: Waves };
@@ -15,6 +15,7 @@ export function LayerGlyph({ source }: { source: string }) {
 const SHORTEST = 0.005; // s
 const FLOOR = -48; // dB at the bottom of a clip
 const POINTS = 48;
+const LABEL = 48; // px a label of the ruler needs
 const tidy = (seconds: number) => Number(Math.max(0, seconds).toFixed(3));
 /** How loud a layer is over its length, as an outline; keys may lie anywhere, so theirs are drawn exactly. */
 function outline(layer: SoundLayer): string {
@@ -63,10 +64,11 @@ export default function LayerDesk({ design, seconds, heard, active, muted, solo,
   const total = Math.max(0.01, seconds);
   const tracks = useRef<HTMLDivElement>(null);
   useEffect(() => { void tracks.current?.querySelector(".is-selected .tl-head")?.scrollIntoView({ block: "nearest" }); }, [selected]);
+  const [ruler, { w }] = useElementSize<HTMLDivElement>({ w: 700, h: 24 });
   const ticks = useMemo(() => {
-    const step = timeStep(total, 700);
+    const step = timeStep(total, w, 70);
     return Array.from({ length: Math.floor(total / step + 1e-6) + 1 }, (_, i) => ({ share: (i * step) / total, label: `${formatFixed(i * step, step < 0.1 ? 2 : step < 1 ? 1 : 0)} s` }));
-  }, [total]);
+  }, [total, w]);
   return (
     <section className={"plate sfx-desk" + (collapsed ? " is-collapsed" : "")} aria-label={t("图层")}>
       <div className="tl-bar">
@@ -85,11 +87,11 @@ export default function LayerDesk({ design, seconds, heard, active, muted, solo,
         <div className="sfx-tracks" ref={tracks}>
           <div className={"sfx-tracks-in" + (layers.length < 4 ? " is-few" : "")}>
             <div className="tl-ruler sfx-corner num">{formatFixed(design.seconds, 2)} s</div>
-            <div className="tl-ruler sfx-ruler">
+            <div className="tl-ruler sfx-ruler" ref={ruler}>
               {ticks.map((tick) => (
                 <span key={tick.share}>
                   <span className="tk maj" style={{ left: `${tick.share * 100}%` }} />
-                  {tick.share < 0.95 && <span className="lb" style={{ left: `${tick.share * 100}%` }}>{tick.label}</span>}
+                  {(1 - tick.share) * w > LABEL && <span className="lb" style={{ left: `${tick.share * 100}%` }}>{tick.label}</span>}
                 </span>
               ))}
             </div>

@@ -413,6 +413,11 @@ def left(state: UiState) -> list[tuple[str, str]]:
     return out
 
 
+def open_pictures(state: UiState) -> list[tuple[str, str]]:
+    """(screen, what) of every picture that nobody made yet."""
+    return [(label, what) for name, label in _names(state).items() for what in (state["screens"].get(name, {}).get("seen") or {}).get("missing", [])]
+
+
 # --------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: UiState) -> dict[str, Any]:
     """Into the project as it is now, which a person may have worked on meanwhile."""

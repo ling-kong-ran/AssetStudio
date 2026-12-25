@@ -16,6 +16,8 @@ from fastapi.testclient import TestClient
 import workflow_fixture as fx
 from glb_fixture import sample_glb, skinned_tube
 from workflow_fixture import WebhookReceiver, wait_for
+from core_daemon.ai import agent
+from core_daemon.ai.work import Helper
 from core_daemon.api import create_app
 from core_daemon.store import Store
 from core_daemon.workflow import api as workflow_api, gates, registry
@@ -188,6 +190,12 @@ def test_cancel_recover_rollback_over_http(env):
     assert out.status_code == 200
     run_to(env, run_id)
     assert env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "nope"}).status_code == 404
+    # The state of a step is not the caller's to write, and words go only to a workflow that reads them.
+    for refused in ({"values": {"job": "x"}}, {"said": {"text": "x"}}, {"said": {"note": "x", "items": [{"key": "a", "add": 1}]}}):
+        assert env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "collect", **refused}).status_code == 422
+    out = env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "collect", "said": {"note": "x"}})
+    assert (out.status_code, out.json()["code"]) == (422, "WORKFLOW_SAID_UNREAD")
+    assert env.svc.records.run(run_id)["status"] == "completed"
     entered, release = threading.Event(), threading.Event()
     fx.hooks["deliver"] = lambda r: (entered.set(), release.wait(20))
     env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "deliver"})
@@ -404,14 +412,14 @@ def test_library_agent_proposes_without_changing_the_asset_or_saved_edits(env, m
     url = f"/assets/{asset_id}/edits"
     folders = []
 
-    def reply(instruction, work_dir, **kwargs):
+    def reply(ctx, instruction, work_dir, **kwargs):
         assert "Signal" in instruction and "Jade" in instruction and "move up" in instruction
-        assert gates.context().store is env.store
+        assert ctx.store is env.store
         folders.append(work_dir)
-        return json.dumps({"ops": [{"tool": "part", "label": "move up", "target": {"part": "Signal"},
-                                   "params": {"translate": [0, 0.2, 0]}}]})
+        return agent.Said(json.dumps({"ops": [{"tool": "part", "label": "move up", "target": {"part": "Signal"},
+                                               "params": {"translate": [0, 0.2, 0]}}]}), Helper("program", "claude", "Claude Code"))
 
-    monkeypatch.setattr(agent_step, "run_cli", reply)
+    monkeypatch.setattr(agent, "run_session", reply)
     assert env.client.post(url + "/agent", headers=H, json={"text": " "}).status_code == 422
     response = env.client.post(url + "/agent", headers=H, json={"text": "move up", "selection": ["Signal"]})
     assert response.status_code == 200, response.text

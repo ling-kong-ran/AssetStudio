@@ -227,6 +227,19 @@ def test_no_model_no_design(monkeypatch):
             design.plan(None, words)
 
 
+def test_whoever_designs_is_told_to_look_at_the_pictures_and_not_with_what():
+    """A model behind a channel has no tool to look with, and each agent program calls its own differently."""
+    drawn = io.BytesIO()
+    Image.new("RGB", (64, 64), (255, 0, 0)).save(drawn, "PNG")
+    asked = Model(answer(fixture("shield")))
+    for pictures in ([], [designing.Picture("REFERENCE 1", drawn.getvalue())]):
+        design.plan(None, "x", pictures=pictures, invoke=asked)
+    without, shown = asked.questions
+    assert designing.LOOK in shown and designing.LOOK not in without
+    assert "no tools, files or commands" in without and "no tools, files or commands" in shown
+    assert "view_file" not in shown and "study.png" not in shown and "Read tool" not in shown
+
+
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
     g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2}
     assert design.plan(None, "x", filmed=True, invoke=Model({**answer(g), "view": view}))["view"] == view

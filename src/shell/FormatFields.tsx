@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { formatNumber, t, useT } from "../i18n";
 import CurvePlot, { type CurveKey } from "./CurvePlot";
 import NumField from "./NumField";
@@ -22,9 +22,13 @@ export interface FieldSpec {
   rising?: boolean;
   most?: number;
   least?: number;
+  /** The field of a list that no two parts may have in common. */
+  once?: string;
   /** Words of a choice, or the field sets of a variant by `type`. */
   options?: string[] | Record<string, FieldSpecs>;
   fields?: FieldSpecs;
+  /** Of a list: the fields a part has beside `fields` because of its `type`. */
+  kinds?: Record<string, FieldSpecs>;
 }
 export type FieldSpecs = Record<string, FieldSpec>;
 export type FieldValues = Record<string, unknown>;
@@ -223,12 +227,15 @@ export function ColorField({ value, label, alpha, plain, onChange }: { value?: s
 }
 
 // ---------------------------------------------------------------------------------------------------- parts
+/** The fields that one part of a list has. */
+const fieldsOf = (spec: FieldSpec, row: FieldValues): FieldSpecs => ({ ...spec.fields!, ...spec.kinds?.[row.type as string] });
+
 /** Whether everything a field needs is there. */
 function whole(spec: FieldSpec, value: unknown): boolean {
   if (value === undefined) return false;
   const all = (fields: FieldSpecs, row: FieldValues) => Object.entries(fields).every(([name, inner]) => (row[name] === undefined ? inner.optional : whole(inner, row[name])));
   if (spec.type === "group") return all(spec.fields!, value as FieldValues);
-  if (spec.type === "rows") return (value as FieldValues[]).every((row) => all(spec.fields!, row));
+  if (spec.type === "rows") return (value as FieldValues[]).every((row) => all(fieldsOf(spec, row), row));
   if (spec.type === "variant") return all((spec.options as Record<string, FieldSpecs>)[(value as { type: string }).type] ?? {}, value as FieldValues);
   return true;
 }
@@ -237,12 +244,20 @@ function whole(spec: FieldSpec, value: unknown): boolean {
 function begun(form: FieldForm, owner: string, fields: FieldSpecs): FieldValues {
   return Object.fromEntries(Object.entries(fields).flatMap(([name, spec]) => {
     if (spec.optional) return [];
-    const first = started(form, owner, name, spec);
+    // A box that is not ticked says no.
+    const first = started(form, owner, name, spec) ?? (spec.type === "flag" ? false : undefined);
     return first === undefined ? [] : [[name, first]];
   }));
 }
 export function started(form: FieldForm, owner: string, name: string, spec: FieldSpec): unknown {
   return form.begin?.(owner, name, spec) ?? (spec.type === "group" ? begun(form, name, spec.fields!) : spec.type === "rows" ? [begun(form, name, spec.fields!)] : undefined);
+}
+
+/** Says what a part still needs before it is handed on. */
+function Lacks({ form, owner, fields, values }: { form: FieldForm; owner: string; fields: FieldSpecs; values: FieldValues }) {
+  const t = useT();
+  const names = Object.entries(fields).filter(([name, spec]) => !spec.optional && !whole(spec, values[name])).map(([name]) => form.label(owner, name));
+  return names.length ? <p className="ff-lacks" role="status">{t("填完才会生效，还差：{names}", { names: names.join(t("、")) })}</p> : null;
 }
 
 type Said = Record<string, string>;
@@ -262,6 +277,7 @@ function Group({ value, spec, name, form, said, onChange }: EditorProps) {
         setDraft(ready ? null : all);
         if (ready) onChange(all);
       }} />
+      <Lacks form={form} owner={name} fields={spec.fields!} values={shown} />
     </div>
   );
 }
@@ -292,6 +308,18 @@ function Rows({ value, spec, name, label, form, said, onChange }: EditorProps) {
     put(next);
     setOpen((cur) => (cur === from ? to : cur === to ? from : cur));
   };
+  /** The same once more behind it, under a name that is still free. */
+  const copy = (at: number) => {
+    const next = structuredClone(rows[at]), { once } = spec;
+    if (once && typeof next[once] === "string") {
+      const base = (next[once] as string).replace(/-\d+$/, "");
+      let n = 2;
+      while (rows.some((row) => row[once] === `${base}-${n}`)) n++;
+      next[once] = `${base}-${n}`;
+    }
+    put([...rows.slice(0, at + 1), next, ...rows.slice(at + 1)]);
+    setOpen(at + 1);
+  };
   const titled = Object.keys(spec.fields!).find((field) => ["text", "string"].includes(spec.fields![field].type));
   return (
     <div className="ff-rows">
@@ -303,16 +331,20 @@ function Rows({ value, spec, name, label, form, said, onChange }: EditorProps) {
             </button>
             <button type="button" className="ibtn cmp" disabled={!i} aria-label={t("上移第 {n} 项", { n: String(i + 1) })} onClick={() => moved(i, i - 1)}><ArrowUp className="i sm" /></button>
             <button type="button" className="ibtn cmp" disabled={i === rows.length - 1} aria-label={t("下移第 {n} 项", { n: String(i + 1) })} onClick={() => moved(i, i + 1)}><ArrowDown className="i sm" /></button>
+            <button type="button" className="ibtn cmp" disabled={rows.length >= (spec.most ?? Infinity) || !!draft} aria-label={t("复制第 {n} 项", { n: String(i + 1) })} onClick={() => copy(i)}><Copy className="i sm" /></button>
             <button type="button" className="ibtn cmp is-danger" disabled={rows.length <= (spec.least ?? 1)} aria-label={t("删除第 {n} 项", { n: String(i + 1) })}
               onClick={() => { setOpen(null); put(rows.filter((_, j) => j !== i)); }}><Trash2 className="i sm" /></button>
           </div>
-          {open === i && (
-            <FormatFields form={form} owner={name} specs={spec.fields!} values={row} said={below(said, `[${i}]`)} onChange={(field, next) => {
-              const all = { ...row, [field]: next };
+          {open === i && <>
+            <FormatFields form={form} owner={name} specs={fieldsOf(spec, row)} values={row} said={below(said, `[${i}]`)} onChange={(field, next) => {
+              const all: FieldValues = { ...row, [field]: next };
               if (next === undefined) delete all[field];
-              put(rows.map((old, j) => (j === i ? all : old)));
+              // Of another kind it keeps what both have.
+              const has = fieldsOf(spec, all);
+              put(rows.map((old, j) => (j === i ? Object.fromEntries(Object.entries(all).filter(([one]) => one in has)) : old)));
             }} />
-          )}
+            <Lacks form={form} owner={name} fields={fieldsOf(spec, row)} values={row} />
+          </>}
         </div>
       ))}
       <button type="button" className="btn btn-quiet has-icon ff-add" disabled={rows.length >= (spec.most ?? Infinity) || !!draft} onClick={() => {
@@ -345,6 +377,7 @@ function Variant({ value, spec, label, form, said, onChange }: EditorProps) {
         if (next === undefined) delete all[field];
         put(all);
       }} />}
+      {shown && <Lacks form={form} owner={shown.type as string} fields={sets[shown.type as string]} values={shown} />}
     </div>
   );
 }
@@ -366,6 +399,12 @@ const EDITORS: Record<string, FieldEditor> = {
 };
 /** They get the whole width, below their name, and show themselves what was said about their fields. */
 const PARTS = ["group", "rows", "variant"];
+
+/** What changes one field, without its name: for a panel that has its own heads. */
+export function FieldValue(props: EditorProps) {
+  const Edit = { ...EDITORS, ...props.form.editors }[props.spec.type];
+  return <Edit {...props} />;
+}
 
 /** So many fields can be added from buttons of their own, more come from a list. */
 const FEW = 4;

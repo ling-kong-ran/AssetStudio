@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from cloud_fixture import make_synthetic_model_glb, seed_presets
-from core_daemon import model_library, motion_library, planner, scenes, studio_agent, vfx_library, vfx_model
+from core_daemon import designing, model_library, motion_library, planner, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.motion_design.rig import STANDARD
 from core_daemon.scene_design import camera
@@ -131,7 +131,7 @@ def designed_motion(store, runtime, monkeypatch, workflow, context, answer):
     model = designs.Model()
     model.answers = [answer]
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "request", model)
+    monkeypatch.setattr(designing, "ask_once", model)
     registry.load_builtin()
     run, _ = designs.drive(runtime, workflow, {"prompt": "bend over", "context": context})
     return designs.delivered(store, run)
@@ -368,7 +368,7 @@ def test_the_assistant_cannot_say_it_either(store):
     commands, log = [], []
 
     def told(args):
-        return json.loads(studio_agent._called(store, "update_vfx_item", args, {}, commands, log))
+        return studio_agent._exec_tool(store, "update_vfx_item", args, {}, commands, log)
 
     refused = told({"id": "dome", "originPreset": "vfx.free_dome", "name": "mine"})
     assert refused["ok"] is False and "originPreset" in refused["error"] and commands == []

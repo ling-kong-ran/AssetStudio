@@ -78,6 +78,24 @@ def test_what_is_no_sound_or_too_much_is_refused_with_its_reason(web, monkeypatc
     assert web.get("/production/sfx/library").json() == {"items": [], "unreadable": []}
 
 
+def test_minutes_of_studio_quality_and_a_click_come_in_and_can_be_used(web):
+    long = np.zeros((95 * 48000, 2))
+    long[::7] = 0.2
+    entry = web.post("/production/sfx/import", json=sent(files.encode_wav(long, 48000))).json()["audio"]
+    assert entry["durationSec"] == 95 and entry["size"] > 24 << 20
+    click = web.post("/production/sfx/import", json=sent(files.encode_wav(tone(0.004), 44100), name="Click")).json()["audio"]
+    opened = web.get(f"/production/sfx/{click['id']}/design").json()
+    assert web.post("/production/sfx/render", json={key: opened[key] for key in ("design", "clips", "seed")}).status_code == 200
+    assert web.post("/production/scene/sounds/deal", json={"scene": scene(audioClips=[clip(click)])}).status_code == 200
+
+
+def test_a_name_is_kept_as_it_was_given_or_refused(web):
+    data, fits = files.encode_wav(tone(), 44100), "n" * 64
+    entry = web.post("/production/sfx/import", json=sent(data, name=fits)).json()["audio"]
+    assert entry["name"] == fits and web.post("/production/sfx/import", json=sent(data, name=fits + "n")).status_code == 422
+    assert web.post(f"/production/sfx/{entry['id']}/rename", json={"name": fits + "n"}).status_code == 422
+
+
 def test_an_entry_is_renamed_exported_and_deleted(web):
     first = web.post("/production/sfx/import", json=sent(files.encode_wav(tone(), 44100))).json()["audio"]
     takes = web.post("/production/sfx/save", json={"design": PLATE, "name": "Plate: big/loud", "category": "sfx", "takes": [0, 1]}).json()["audio"]

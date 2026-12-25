@@ -62,7 +62,7 @@
 2. **🏃 动作工坊**：可插拔 3D 世界坐标视频动捕（**GVHMR** + MediaPipe）、可插拔神经 T2M 适配器（`agent_ik` / `local_neural` / `cloud_api`）、透明 **Draco / Meshopt** 解压、单/双足接触 IK 与脚踝调平、双手持械武器挂点 IK 与防穿模、v2 **非类人骨架**映射（四足、翅膀、尾巴、机械臂）及滑步/穿地/角速度突跳物理体检。
 3. **🔥 特效工坊**：一份分层设计同时包含粒子、拖尾与闪电、地面图案、网格、体积烟火、灯光与震屏，并按阶段（蓄力、飞行、命中、循环）组织。只给一张参考图或一段参考视频也能开始，视频由程序拆成带时间的关键画面；火焰、爆炸和烟可以按设计里的参数在显卡上模拟出来，成品可与参考同机位逐时刻对照。编译器把设计变成数据表，工坊和引擎回放器播放结果一致。
 4. **🔊 音效工坊**：声音写成分层的方案由程序算出，可以做几条有变化的，测量响度和真峰值；能导入录音，能把脚步等声音排到场景里动作和特效的时刻上，导出 48 kHz WAV / OGG，或直接放进 Godot、Unity、Unreal 工程，成为每次随机换一条变体、音高和音量略有变化的声音。
-5. **🎨 矢量 UI 工坊**：可编辑矢量游戏界面文档与 Unity / Godot UI 资源包导出。
+5. **🎨 矢量 UI 工坊**：可编辑矢量游戏界面文档与 Unity / Godot / Unreal UI 资源包导出。
 6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、分层特效（骨骼跟随/世界脱离，随 Godot、Unity 和 Unreal 场景导出）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
 
 ---
@@ -147,7 +147,7 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 
 - **Godot 4.3–4.7+**：可运行 `project.godot`、`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点，以及带 `AnimationTree`、可直接操控的角色。
 - **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、带 `Animator Controller` 且可直接操控的角色、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
-- **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作。场景：运行 `assemble_in_unreal.py` 自动搭好关卡（角色与动作、特效的骨骼挂点和外部点、声音、相机），按 Play 播放。特效：`.studioeffect` + C++ 插件（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`），已带 Windows 上 Unreal Engine 5.8 的编译版，打开工程就能用；在 Mac、Linux 或其他引擎版本上，首次打开工程时编译，打包游戏时也要编译，需要先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。
+- **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作。场景：运行 `assemble_in_unreal.py` 自动搭好关卡（角色与动作、特效的骨骼挂点和外部点、声音、相机），按 Play 播放。界面：UMG 控件蓝图。特效：`.studioeffect`（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`）。界面和特效用同一个 C++ 插件，已带 Windows 上 Unreal Engine 5.8 的编译版，打开工程就能用；在 Mac、Linux 或其他引擎版本上，首次打开工程时编译，打包游戏时也要编译，需要先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。
 - **Blender 4.2 / 5.2**：`.blend`、`GLB`、自动蒙皮体检与场景装配脚本。
 
 ---

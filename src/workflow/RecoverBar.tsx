@@ -15,7 +15,7 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
   return (
     <GateBar tone={failed ? "bad" : undefined} mark={failed ? <CircleAlert className="i bad" /> : undefined} title={title}
       sub={<>
-        {(failed || cancelled) && run.error ? <span className="wf-raw-msg">{run.error} </span> : null}
+        {run.error ? <span className="wf-raw-msg wf-list-line">{run.error}</span> : null}
         {shown.length > 0
           ? <span className="wf-list-line">{shown.map((c) => <span key={c.id} className="wf-raw-msg">{[c.title, c.currentLabel, (failed || cancelled) && c.error].filter(Boolean).join(" · ")}</span>)}{stuck.length > shown.length && <span>{t("等 {n} 件", { n: stuck.length })}</span>}</span>
           : run.currentLabel && <span>{t("停在：{step}", { step: run.currentLabel })}</span>}

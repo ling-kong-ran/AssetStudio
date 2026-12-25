@@ -19,7 +19,7 @@ from core_daemon import (
     local_secrets, model_import, production, projects, publish, remote_mcp, shared_files, single_review, skill_packages,
     skill_store, store as store_module, ui_vector,
 )
-from core_daemon.ai import channels
+from core_daemon.ai import channels, programs
 from core_daemon.api import create_app
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
@@ -129,8 +129,8 @@ def test_ui_projects_list_survives_a_damaged_project(tmp_path):
     again = ui_vector.list_projects(store)
     assert again["projects"] == listed["projects"] != []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(ui_vector._project_path(store, "p-damaged"))]
-    with ui_vector._UI_LOCK, pytest.raises(ValueError):
-        ui_vector._load_project_locked(store, "p-damaged")
+    with pytest.raises(store_module.Problem, match="p-damaged"):
+        ui_vector.load_document(store, "p-damaged")
 
 
 def test_a_damaged_job_record_does_not_stop_new_jobs_and_is_shown_to_the_user(tmp_path):
@@ -151,7 +151,7 @@ def _aside(path):
 
 
 SETTINGS = {
-    "agent": (lambda s: agent_cli._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
+    "agent": (lambda s: programs._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
               lambda s: agent_cli.save_cli_settings(s, timeout_minutes=30)["timeoutMinutes"] == 30),
     "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
                       lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
@@ -204,7 +204,7 @@ def test_a_damaged_account_cache_still_lets_the_user_sign_in(tmp_path, monkeypat
 
 def test_an_agent_setting_with_a_value_nobody_can_use_is_refused(tmp_path):
     store = Store(tmp_path)
-    _write(agent_cli._settings_path(store), {"componentParallelConcurrency": "not-an-int"})
+    _write(programs._settings_path(store), {"componentParallelConcurrency": "not-an-int"})
     with pytest.raises(Problem) as err:
         agent_cli.get_cli_settings(store)
     assert err.value.status == 500

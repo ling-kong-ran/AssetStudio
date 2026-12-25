@@ -23,6 +23,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "0 完全规整，1 像敲下来的石块。": {
+    "text": "0 完全规整，1 像敲下来的石块。",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "0 时各层听起来差不多响。": {
     "text": "0 时各层听起来差不多响。",
     "files": [
@@ -39,6 +45,12 @@
     "text": "0 是平直的嘶声，-3 像水流，-6 是低沉的隆隆声。",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "0 是连成一片的斑块，1 是一颗挨着一颗的石子。": {
+    "text": "0 是连成一片的斑块，1 是一颗挨着一颗的石子。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "0 没有变化，1 更暖，5 刺耳。": {
@@ -918,12 +930,6 @@
       "src/model/ModelStage.tsx"
     ]
   },
-  "Unity 场景包已生成，装配步骤见导出结果。": {
-    "text": "Unity 场景包已生成，装配步骤见导出结果。",
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
   "VFX 特效": {
     "text": "VFX 特效",
     "files": [
@@ -1102,6 +1108,15 @@
     ],
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "{engine} 场景包已生成，装配步骤见导出结果。": {
+    "text": "{engine} 场景包已生成，装配步骤见导出结果。",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/director/useDirector.tsx"
     ]
   },
   "{engine} 工程": {
@@ -1794,6 +1809,16 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{n} 个文件": {
+    "text": "{n} 个文件",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
   "{n} 个来源": {
     "text": "{n} 个来源",
     "params": [
@@ -2067,6 +2092,26 @@
     "plural": true,
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "{n} 段声音": {
+    "text": "{n} 段声音",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
+  "{n} 段视频": {
+    "text": "{n} 段视频",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
     ]
   },
   "{n} 点": {
@@ -2527,6 +2572,8 @@
   "、": {
     "text": "、",
     "files": [
+      "src/DopeSheet.tsx",
+      "src/shell/FormatFields.tsx",
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
@@ -2818,6 +2865,12 @@
       "src/uivector/UiFields.tsx"
     ]
   },
+  "上一个任务还没有结束，这一步没有开始，请稍后再试": {
+    "text": "上一个任务还没有结束，这一步没有开始，请稍后再试",
+    "files": [
+      "src/useProduction.ts"
+    ]
+  },
   "上一帧": {
     "text": "上一帧",
     "files": [
@@ -2951,7 +3004,7 @@
   "上胸": {
     "text": "上胸",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "下": {
@@ -3136,6 +3189,12 @@
       "src/presets.tsx"
     ]
   },
+  "下颌": {
+    "text": "下颌",
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
   "不再使用这个工程目录": {
     "text": "不再使用这个工程目录",
     "files": [
@@ -3246,6 +3305,7 @@
   "不规则": {
     "text": "不规则",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -3339,6 +3399,12 @@
       "src/scene/framings.ts"
     ]
   },
+  "中间平地半径": {
+    "text": "中间平地半径",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "为当前场景编排一段带缓入缓出的环绕推进运镜镜头": {
     "text": "为当前场景编排一段带缓入缓出的环绕推进运镜镜头",
     "files": [
@@ -3381,6 +3447,18 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "云": {
+    "text": "云",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "云的间距": {
+    "text": "云的间距",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "云端": {
     "text": "云端",
     "files": [
@@ -3415,6 +3493,12 @@
     "text": "云絮",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "云量": {
+    "text": "云量",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "互动": {
@@ -3517,18 +3601,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "交换包 · 手动导入": {
-    "text": "交换包 · 手动导入",
-    "files": [
-      "src/director/model.ts"
-    ]
-  },
-  "交换包已生成，请手动导入模型、特效和音轨。": {
-    "text": "交换包已生成，请手动导入模型、特效和音轨。",
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
   "交给 AI": {
     "text": "交给 AI",
     "files": [
@@ -3552,7 +3624,14 @@
     "text": "亮度",
     "files": [
       "src/director/DirectorInspector.tsx",
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
+    ]
+  },
+  "亮度倍数": {
+    "text": "亮度倍数",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "人声和动物": {
@@ -3655,6 +3734,7 @@
     "text": "从",
     "files": [
       "src/scene/labels.ts",
+      "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
       "src/shell/FormatFields.tsx",
       "src/uivector/UiFields.tsx"
@@ -3793,6 +3873,12 @@
     "text": "从现成声音里选…",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "从第几帧": {
+    "text": "从第几帧",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "从视频提取动作": {
@@ -4011,6 +4097,7 @@
     "files": [
       "src/Inspector.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
       "src/uivector/labels.ts",
       "src/vfxLabels.ts"
@@ -4042,6 +4129,12 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "低处填充": {
+    "text": "低处填充",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "低角度": {
@@ -4244,6 +4337,12 @@
     "files": [
       "src/UiVectorStudio.tsx",
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "保存为当前动作的新版本；关键帧以后还能改，旧版本在修订历史里": {
+    "text": "保存为当前动作的新版本；关键帧以后还能改，旧版本在修订历史里",
+    "files": [
+      "src/DopeSheet.tsx"
     ]
   },
   "保存分类与标签": {
@@ -4766,6 +4865,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "先为角色指定骨架标准或逐根选择骨骼，动作才能套上去，关节才能摆姿势。": {
+    "text": "先为角色指定骨架标准或逐根选择骨骼，动作才能套上去，关节才能摆姿势。",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "先占个位置": {
     "text": "先占个位置",
     "files": [
@@ -4806,6 +4911,18 @@
     "text": "先审阅再导出",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "先应用或放弃未保存的姿态修改，再做这一步": {
+    "text": "先应用或放弃未保存的姿态修改，再做这一步",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
+  "先应用或放弃未保存的姿态修改，再调校": {
+    "text": "先应用或放弃未保存的姿态修改，再调校",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "先快后慢": {
@@ -4860,6 +4977,12 @@
     "text": "先点一块干净的地方取样，再涂到接缝或脏的地方。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "先点选一个关节，再打关键帧 (K)": {
+    "text": "先点选一个关节，再打关键帧 (K)",
+    "files": [
+      "src/DopeSheet.tsx"
     ]
   },
   "先点选要改的部件": {
@@ -4976,6 +5099,12 @@
     "text": "全景",
     "files": [
       "src/scene/framings.ts"
+    ]
+  },
+  "全景图片": {
+    "text": "全景图片",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "全身": {
@@ -5173,6 +5302,18 @@
     "text": "关键帧",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "关键帧影响的开始": {
+    "text": "关键帧影响的开始",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
+  "关键帧影响的结束": {
+    "text": "关键帧影响的结束",
+    "files": [
+      "src/DopeSheet.tsx"
     ]
   },
   "关键帧时间轴": {
@@ -5374,6 +5515,12 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "其他关节": {
+    "text": "其他关节",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "其他动作": {
     "text": "其他动作",
     "files": [
@@ -5449,6 +5596,12 @@
     "text": "内置动作",
     "files": [
       "src/motion/MotionLibrary.tsx"
+    ]
+  },
+  "内置动作加入动作库后才能调校": {
+    "text": "内置动作加入动作库后才能调校",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "内置资产库": {
@@ -5574,10 +5727,22 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "几何体": {
+    "text": "几何体",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "几何细节": {
     "text": "几何细节",
     "files": [
       "src/workflow/ModelQuality.tsx"
+    ]
+  },
+  "凹凸": {
+    "text": "凹凸",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": {
@@ -6025,6 +6190,12 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "删除关键帧": {
+    "text": "删除关键帧",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "删除后无法恢复。": {
     "text": "删除后无法恢复。",
     "files": [
@@ -6151,8 +6322,8 @@
       "src/FrameNotesDrawer.tsx"
     ]
   },
-  "删除第 {frame} 帧的关键帧": {
-    "text": "删除第 {frame} 帧的关键帧",
+  "删除第 {frame} 帧的关键帧 (Delete)": {
+    "text": "删除第 {frame} 帧的关键帧 (Delete)",
     "params": [
       "frame"
     ],
@@ -6312,6 +6483,7 @@
     "text": "到",
     "files": [
       "src/scene/labels.ts",
+      "src/scene/setLabels.ts",
       "src/settings/StoragePane.tsx",
       "src/shell/FormatFields.tsx",
       "src/uivector/UiFields.tsx"
@@ -6342,6 +6514,12 @@
     "text": "到最近的墙来回需要多久，每米约 3 毫秒。",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "到第几帧": {
+    "text": "到第几帧",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "到转动中心的距离": {
@@ -6522,6 +6700,12 @@
       "src/shell/FormatFields.tsx",
       "src/uivector/UiContent.tsx",
       "src/vfxFields.tsx"
+    ]
+  },
+  "加上": {
+    "text": "加上",
+    "files": [
+      "src/director/SetFields.tsx"
     ]
   },
   "加入动作拼接": {
@@ -6813,6 +6997,7 @@
   "半径": {
     "text": "半径",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -6948,6 +7133,7 @@
   "厚度": {
     "text": "厚度",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -7014,6 +7200,7 @@
       "name"
     ],
     "files": [
+      "src/director/SetFields.tsx",
       "src/shell/FormatFields.tsx",
       "src/uivector/UiFields.tsx",
       "src/vfxFields.tsx"
@@ -7170,6 +7357,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "发光面越大，阴影越柔和。": {
+    "text": "发光面越大，阴影越柔和。",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "发声": {
     "text": "发声",
     "files": [
@@ -7303,6 +7496,7 @@
       "src/SceneDialog.tsx",
       "src/model/AutoRig.tsx",
       "src/model/ConceptDraftCard.tsx",
+      "src/motion/MotionInspector.tsx",
       "src/settings/AccountPane.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/EnvironmentPane.tsx",
@@ -7375,6 +7569,7 @@
   "取消静音": {
     "text": "取消静音",
     "files": [
+      "src/commandBus.ts",
       "src/director/DirectorOutline.tsx",
       "src/director/useDirector.tsx"
     ]
@@ -7383,6 +7578,12 @@
     "text": "取消骨骼焦点",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "取背后的颜色": {
+    "text": "取背后的颜色",
+    "files": [
+      "src/scene/Fields.tsx"
     ]
   },
   "受光气体": {
@@ -7447,12 +7648,6 @@
     "text": "叠加动作",
     "files": [
       "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "叠加显示驱动骨骼": {
-    "text": "叠加显示驱动骨骼",
-    "files": [
-      "src/MotionStudio.tsx"
     ]
   },
   "叠加颜色": {
@@ -7607,6 +7802,12 @@
     "text": "只擦掉手绘和导入的部分，露出原来的贴图。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "只是自己发亮并映在别的表面上；要照亮周围，旁边再放一盏灯。": {
+    "text": "只是自己发亮并映在别的表面上；要照亮周围，旁边再放一盏灯。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "只显示一个图层": {
@@ -7846,8 +8047,27 @@
   "右手": {
     "text": "右手",
     "files": [
-      "src/motion/MotionInspector.tsx",
-      "src/poseGizmo.ts"
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "右手中指第 {n} 节": {
+    "text": "右手中指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
+  "右手小指第 {n} 节": {
+    "text": "右手小指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
     ]
   },
   "右手手势": {
@@ -7856,34 +8076,58 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "右手拇指第 {n} 节": {
+    "text": "右手拇指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
+  "右手无名指第 {n} 节": {
+    "text": "右手无名指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
   "右手腕": {
     "text": "右手腕",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
+    ]
+  },
+  "右手食指第 {n} 节": {
+    "text": "右手食指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
     ]
   },
   "右肘": {
     "text": "右肘",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "右肩": {
     "text": "右肩",
     "files": [
-      "src/model/AutoRig.tsx"
-    ]
-  },
-  "右脚": {
-    "text": "右脚",
-    "files": [
-      "src/poseGizmo.ts"
+      "src/jointSlots.ts"
     ]
   },
   "右脚掌": {
     "text": "右脚掌",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "右脚着地": {
@@ -7915,13 +8159,13 @@
   "右脚踝": {
     "text": "右脚踝",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "右膝": {
     "text": "右膝",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "右视": {
@@ -7940,7 +8184,7 @@
   "右锁骨": {
     "text": "右锁骨",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "右键套件可重命名、复制或删除": {
@@ -7964,7 +8208,7 @@
   "右髋": {
     "text": "右髋",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": {
@@ -8088,6 +8332,7 @@
       "src/director/DirectorInspector.tsx",
       "src/director/ShotInspector.tsx",
       "src/motion/CharacterSet.tsx",
+      "src/scene/setLabels.ts",
       "src/sfx/SfxDialogs.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/labels.ts",
@@ -8142,6 +8387,12 @@
     "text": "向上变淡",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "向上收窄": {
+    "text": "向上收窄",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "向下": {
@@ -8368,6 +8619,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "四周的一圈墙，只从里面看得见，也不投射阴影。": {
+    "text": "四周的一圈墙，只从里面看得见，也不投射阴影。",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "四张图由图像模型根据原图推断，用来量尺寸和投影贴图，与原图矛盾时以原图为准。": {
     "text": "四张图由图像模型根据原图推断，用来量尺寸和投影贴图，与原图矛盾时以原图为准。",
     "files": [
@@ -8429,6 +8686,12 @@
     "text": "团状",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "围墙": {
+    "text": "围墙",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "围绕当前第 {frame} 帧精修动作姿态与重心，让动作更自然有张力": {
@@ -8575,6 +8838,7 @@
   "图片": {
     "text": "图片",
     "files": [
+      "src/scene/setLabels.ts",
       "src/uivector/UiFields.tsx",
       "src/uivector/labels.ts",
       "src/uivector/parts.ts"
@@ -8620,6 +8884,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "圆柱": {
+    "text": "圆柱",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "圆滑": {
     "text": "圆滑",
     "files": [
@@ -8642,6 +8912,12 @@
     "text": "圆角",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "圆角半径": {
+    "text": "圆角半径",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "圈出问题部位": {
@@ -8917,6 +9193,13 @@
       "src/uivector/UiTexts.tsx"
     ]
   },
+  "在画面上点选关节": {
+    "text": "在画面上点选关节",
+    "files": [
+      "src/DopeSheet.tsx",
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "在线建模网站": {
     "text": "在线建模网站",
     "files": [
@@ -8979,10 +9262,28 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
+  "地平线": {
+    "text": "地平线",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "地平线以下": {
+    "text": "地平线以下",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "地编": {
     "text": "地编",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "地面": {
+    "text": "地面",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "地面 XZ": {
@@ -9234,6 +9535,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "埋入地面": {
+    "text": "埋入地面",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "基础部件": {
     "text": "基础部件",
     "files": [
@@ -9271,6 +9578,21 @@
     "text": "填写世界观、美术风格、比例基准或命名约定",
     "files": [
       "src/settings/ProjectsPane.tsx"
+    ]
+  },
+  "填完才会生效，还差：{names}": {
+    "text": "填完才会生效，还差：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/shell/FormatFields.tsx"
+    ]
+  },
+  "墙脚弧度": {
+    "text": "墙脚弧度",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "增强发力与停顿": {
@@ -9466,6 +9788,15 @@
       "src/director/ShotTrack.tsx"
     ]
   },
+  "复制到播放头 (第 {frame} 帧)": {
+    "text": "复制到播放头 (第 {frame} 帧)",
+    "params": [
+      "frame"
+    ],
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "复制图层": {
     "text": "复制图层",
     "files": [
@@ -9540,6 +9871,7 @@
     ],
     "plural": true,
     "files": [
+      "src/shell/FormatFields.tsx",
       "src/uivector/UiContent.tsx"
     ]
   },
@@ -9760,6 +10092,7 @@
   "大小": {
     "text": "大小",
     "files": [
+      "src/scene/setLabels.ts",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -9780,6 +10113,30 @@
     "files": [
       "src/director/DirectorOutline.tsx",
       "src/director/DirectorRail.tsx"
+    ]
+  },
+  "天空": {
+    "text": "天空",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "太阳": {
+    "text": "太阳",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "太阳光": {
+    "text": "太阳光",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "太阳填照度（勒克斯），其他灯填光强（坎德拉）。": {
+    "text": "太阳填照度（勒克斯），其他灯填光强（坎德拉）。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "失谐": {
@@ -9804,8 +10161,13 @@
   "头部": {
     "text": "头部",
     "files": [
-      "src/model/AutoRig.tsx",
-      "src/poseGizmo.ts"
+      "src/jointSlots.ts"
+    ]
+  },
+  "头顶": {
+    "text": "头顶",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "奔跑后叉腰": {
@@ -9963,6 +10325,12 @@
     "files": [
       "src/settings/SettingsWindow.tsx",
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "存入动作库": {
+    "text": "存入动作库",
+    "files": [
+      "src/DopeSheet.tsx"
     ]
   },
   "存在多个后继修订，请选择分支。": {
@@ -10240,6 +10608,7 @@
   "宽": {
     "text": "宽",
     "files": [
+      "src/scene/setLabels.ts",
       "src/uivector/UiFields.tsx"
     ]
   },
@@ -10952,6 +11321,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "山丘间距": {
+    "text": "山丘间距",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "峰值": {
     "text": "峰值",
     "files": [
@@ -11140,8 +11515,27 @@
   "左手": {
     "text": "左手",
     "files": [
-      "src/motion/MotionInspector.tsx",
-      "src/poseGizmo.ts"
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "左手中指第 {n} 节": {
+    "text": "左手中指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
+  "左手小指第 {n} 节": {
+    "text": "左手小指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
     ]
   },
   "左手手势": {
@@ -11150,34 +11544,58 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "左手拇指第 {n} 节": {
+    "text": "左手拇指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
+  "左手无名指第 {n} 节": {
+    "text": "左手无名指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
+    ]
+  },
   "左手腕": {
     "text": "左手腕",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
+    ]
+  },
+  "左手食指第 {n} 节": {
+    "text": "左手食指第 {n} 节",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/jointSlots.ts"
     ]
   },
   "左肘": {
     "text": "左肘",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "左肩": {
     "text": "左肩",
     "files": [
-      "src/model/AutoRig.tsx"
-    ]
-  },
-  "左脚": {
-    "text": "左脚",
-    "files": [
-      "src/poseGizmo.ts"
+      "src/jointSlots.ts"
     ]
   },
   "左脚掌": {
     "text": "左脚掌",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "左脚着地": {
@@ -11209,25 +11627,25 @@
   "左脚踝": {
     "text": "左脚踝",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "左膝": {
     "text": "左膝",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "左锁骨": {
     "text": "左锁骨",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "左髋": {
     "text": "左髋",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "已下架": {
@@ -12273,6 +12691,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "已换回这个版本；刚才的版本留在修订历史里": {
+    "text": "已换回这个版本；刚才的版本留在修订历史里",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "已撤销上一步 AI 操作": {
     "text": "已撤销上一步 AI 操作",
     "files": [
@@ -12954,7 +13378,8 @@
   "布景": {
     "text": "布景",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/DirectorInspector.tsx",
+      "src/director/SetFields.tsx"
     ]
   },
   "布景、镜头或界面还没准备好，这张图可能不是场景现在的样子": {
@@ -13233,15 +13658,6 @@
     "text": "应用到所有项目",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "应用到第 {frame} 帧": {
-    "text": "应用到第 {frame} 帧",
-    "params": [
-      "frame"
-    ],
-    "files": [
-      "src/motion/MotionInspector.tsx"
     ]
   },
   "应用实时动作风格与根运动调校": {
@@ -13550,6 +13966,12 @@
     "text": "引擎里的相机按时间轴上的镜头走，和镜头视图里看到的一样。",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "张角": {
+    "text": "张角",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "弧线": {
@@ -13882,6 +14304,7 @@
   "形状": {
     "text": "形状",
     "files": [
+      "src/scene/setLabels.ts",
       "src/sfx/labels.ts",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -14312,6 +14735,18 @@
       "src/scene/labels.ts"
     ]
   },
+  "成像": {
+    "text": "成像",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "成群": {
+    "text": "成群",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "我的作品": {
     "text": "我的作品",
     "files": [
@@ -14445,6 +14880,13 @@
     ],
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "打关键帧": {
+    "text": "打关键帧",
+    "files": [
+      "src/DopeSheet.tsx",
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "打回重做": {
@@ -14778,12 +15220,6 @@
       "src/scene/labels.ts"
     ]
   },
-  "把修改直接写入当前动作": {
-    "text": "把修改直接写入当前动作",
-    "files": [
-      "src/DopeSheet.tsx"
-    ]
-  },
   "把多段动作合成到一个角色上。交付到 Godot 或 Unity 后，打开 play 场景就能用键盘控制它。": {
     "text": "把多段动作合成到一个角色上。交付到 Godot 或 Unity 后，打开 play 场景就能用键盘控制它。",
     "files": [
@@ -14814,6 +15250,12 @@
       "src/director/model.ts"
     ]
   },
+  "把改过的动作存进动作库，内置的那段不变": {
+    "text": "把改过的动作存进动作库，内置的那段不变",
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "把特效拖到角色附近，或在特效的「挂载」里选择这个角色。": {
     "text": "把特效拖到角色附近，或在特效的「挂载」里选择这个角色。",
     "files": [
@@ -14824,6 +15266,12 @@
     "text": "把等待事件发给你自己的服务，也可以由它回传审批",
     "files": [
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "把表面切成一排排同样大小的块，例如砖、石板或木板。": {
+    "text": "把表面切成一排排同样大小的块，例如砖、石板或木板。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "把轴心移到底部中间，位置看上去不变": {
@@ -14847,6 +15295,7 @@
   "投射阴影": {
     "text": "投射阴影",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -14937,6 +15386,12 @@
     "text": "拉红框",
     "files": [
       "src/ModelViewer.tsx"
+    ]
+  },
+  "拉长": {
+    "text": "拉长",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "拍摄主体": {
@@ -15117,6 +15572,12 @@
     "text": "拷贝",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "拼块": {
+    "text": "拼块",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "拼接": {
@@ -15372,6 +15833,12 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
+  "换一张图片": {
+    "text": "换一张图片",
+    "files": [
+      "src/director/SetFields.tsx"
+    ]
+  },
   "换一批随机结果": {
     "text": "换一批随机结果",
     "files": [
@@ -15382,6 +15849,12 @@
     "text": "换一种排法",
     "files": [
       "src/director/SoundFields.tsx"
+    ]
+  },
+  "换回": {
+    "text": "换回",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "换成图片": {
@@ -15715,6 +16188,12 @@
       "src/AssetLibraryPanel.tsx"
     ]
   },
+  "摆放的几何体": {
+    "text": "摆放的几何体",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "摆正对齐": {
     "text": "摆正对齐",
     "files": [
@@ -15872,6 +16351,12 @@
     "text": "播放控制",
     "files": [
       "src/sfx/SfxStage.tsx"
+    ]
+  },
+  "播放时也显示骨骼；暂停时一直显示": {
+    "text": "播放时也显示骨骼；暂停时一直显示",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "播放时隐藏所有辅助线，暂停后恢复": {
@@ -16141,6 +16626,16 @@
       "src/uivector/labels.ts"
     ]
   },
+  "放不出声音「{name}」：{reason}": {
+    "text": "放不出声音「{name}」：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "src/App.tsx"
+    ]
+  },
   "放入 3D 舞台": {
     "text": "放入 3D 舞台",
     "files": [
@@ -16256,16 +16751,6 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
-  "放弃未保存修改 ({n} 帧)": {
-    "text": "放弃未保存修改 ({n} 帧)",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/DopeSheet.tsx"
-    ]
-  },
   "放弃未保存的姿态修改": {
     "text": "放弃未保存的姿态修改",
     "files": [
@@ -16296,11 +16781,23 @@
       "src/vfxLabels.ts"
     ]
   },
+  "散布的物体": {
+    "text": "散布的物体",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "数值": {
     "text": "数值",
     "files": [
       "src/uivector/UiFields.tsx",
       "src/uivector/UiStyles.tsx"
+    ]
+  },
+  "数值越大画面越暗：大太阳下约 15，室内约 8，夜里的街道约 0。": {
+    "text": "数值越大画面越暗：大太阳下约 15，室内约 8，夜里的街道约 0。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "数值越小，对焦以外越模糊。不设时全部清晰。": {
@@ -16318,6 +16815,7 @@
   "数量": {
     "text": "数量",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -16474,10 +16972,22 @@
       "src/uivector/parts.ts"
     ]
   },
+  "斑块大小": {
+    "text": "斑块大小",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "斜前": {
     "text": "斜前",
     "files": [
       "src/scene/framings.ts"
+    ]
+  },
+  "斜坡上的物体跟着倾斜。": {
+    "text": "斜坡上的物体跟着倾斜。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "斜视": {
@@ -16697,7 +17207,14 @@
     "text": "方位",
     "files": [
       "src/scene/framings.ts",
-      "src/scene/labels.ts"
+      "src/scene/labels.ts",
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "方块": {
+    "text": "方块",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "方头": {
@@ -16766,6 +17283,7 @@
       "src/director/DirectorInspector.tsx",
       "src/modelJoints.ts",
       "src/motion/MotionInspector.tsx",
+      "src/scene/setLabels.ts",
       "src/uivector/labels.ts",
       "src/vfxLabels.ts",
       "src/workflow/touchup/TouchUpStage.tsx"
@@ -17023,6 +17541,12 @@
     "text": "时间与位置",
     "files": [
       "src/VfxComposer.tsx"
+    ]
+  },
+  "时间段": {
+    "text": "时间段",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "时间游标": {
@@ -17473,6 +17997,18 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "暗角": {
+    "text": "暗角",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "曝光": {
+    "text": "曝光",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "曲折": {
     "text": "曲折",
     "files": [
@@ -17793,6 +18329,16 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "有 {n} 个关键帧落在这个角色没有的关节上，会照样保留": {
+    "text": "有 {n} 个关键帧落在这个角色没有的关节上，会照样保留",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "有 {n} 个场景读不出来，不知道它们用没用。": {
     "text": "有 {n} 个场景读不出来，不知道它们用没用。",
     "params": [
@@ -17822,6 +18368,16 @@
     "plural": true,
     "files": [
       "src/scene/oldScenes.ts"
+    ]
+  },
+  "有 {n} 个没保存的关键帧是在一个已经删除的角色身上摆的，不能再用，已经去掉": {
+    "text": "有 {n} 个没保存的关键帧是在一个已经删除的角色身上摆的，不能再用，已经去掉",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/motion/usePoseKeys.ts"
     ]
   },
   "有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。": {
@@ -17886,6 +18442,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "有阴影的灯太多时布景搭不出来：点光最占用，聚光最省。": {
+    "text": "有阴影的灯太多时布景搭不出来：点光最占用，聚光最省。",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "服务状态": {
     "text": "服务状态",
     "files": [
@@ -17895,6 +18457,7 @@
   "朝向": {
     "text": "朝向",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -18228,12 +18791,6 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "未配置骨架映射，姿态手柄不可用": {
-    "text": "未配置骨架映射，姿态手柄不可用",
-    "files": [
-      "src/MotionStudio.tsx"
-    ]
-  },
   "未验证": {
     "text": "未验证",
     "files": [
@@ -18463,6 +19020,12 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "材质": {
+    "text": "材质",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "材质与贴图": {
     "text": "材质与贴图",
     "files": [
@@ -18666,6 +19229,12 @@
     "text": "柱",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "柱子、墙、台阶、屋顶这类简单几何体，放在指定的位置。": {
+    "text": "柱子、墙、台阶、屋顶这类简单几何体，放在指定的位置。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "标准": {
@@ -18962,6 +19531,7 @@
   "模型": {
     "text": "模型",
     "files": [
+      "src/scene/setLabels.ts",
       "src/settings/DropsPane.tsx"
     ]
   },
@@ -19055,6 +19625,12 @@
     "text": "模型库角色",
     "files": [
       "src/motion/MotionStage.tsx"
+    ]
+  },
+  "模型或几何体，自动散布在地面上。": {
+    "text": "模型或几何体，自动散布在地面上。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "模型无法读取": {
@@ -19223,6 +19799,12 @@
     "text": "正在准备气体，第一次模拟需要几秒",
     "files": [
       "src/viewport/stageContent.ts"
+    ]
+  },
+  "正在加入图片": {
+    "text": "正在加入图片",
+    "files": [
+      "src/director/SetFields.tsx"
     ]
   },
   "正在加载 UI 矢量场景图...": {
@@ -19571,6 +20153,12 @@
       "src/useProduction.ts"
     ]
   },
+  "正在预览调校，应用或复位后才能摆姿势": {
+    "text": "正在预览调校，应用或复位后才能摆姿势",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "正在验证重启后的登录状态": {
     "text": "正在验证重启后的登录状态",
     "files": [
@@ -19673,6 +20261,12 @@
       "src/motion/model.ts"
     ]
   },
+  "每一块和旁边的差多少。": {
+    "text": "每一块和旁边的差多少。",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "每一帧都停在骨骼的位置上。": {
     "text": "每一帧都停在骨骼的位置上。",
     "files": [
@@ -19699,6 +20293,12 @@
     "text": "每个节点做完就保存结果。点一个节点，查看它保存什么、中断后从哪里接着做。",
     "files": [
       "src/workflow/WorkflowGraph.tsx"
+    ]
+  },
+  "每块边长": {
+    "text": "每块边长",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "每月点数": {
@@ -19789,6 +20389,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "每行错开": {
+    "text": "每行错开",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "每轮评分趋势": {
     "text": "每轮评分趋势",
     "files": [
@@ -19849,6 +20455,7 @@
   "没有": {
     "text": "没有",
     "files": [
+      "src/director/SetFields.tsx",
       "src/shell/FormatFields.tsx"
     ]
   },
@@ -20090,7 +20697,14 @@
   "法线": {
     "text": "法线",
     "files": [
-      "src/model/ModelInspector.tsx"
+      "src/model/ModelInspector.tsx",
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "泛光": {
+    "text": "泛光",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "泛音": {
@@ -20222,6 +20836,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "浑浊度": {
+    "text": "浑浊度",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "浓": {
     "text": "浓",
     "files": [
@@ -20231,6 +20851,7 @@
   "浓度": {
     "text": "浓度",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -20283,6 +20904,12 @@
     "text": "淡入淡出",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "深": {
+    "text": "深",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "深色": {
@@ -20630,6 +21257,12 @@
       "src/sfx/labels.ts"
     ]
   },
+  "渐变颜色": {
+    "text": "渐变颜色",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "渐快": {
     "text": "渐快",
     "files": [
@@ -20747,6 +21380,12 @@
       "src/motion/model.ts"
     ]
   },
+  "灯": {
+    "text": "灯",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "灯光": {
     "text": "灯光",
     "files": [
@@ -20790,6 +21429,12 @@
     "text": "点一条亮线，选出要改的棱角。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "点光": {
+    "text": "点光",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "点击从这里开始播放": {
@@ -20944,6 +21589,18 @@
       "src/scene/labels.ts"
     ]
   },
+  "照到多远": {
+    "text": "照到多远",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
+  "照向": {
+    "text": "照向",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "照射距离": {
     "text": "照射距离",
     "files": [
@@ -20998,6 +21655,12 @@
     "text": "物理",
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "物理校正在保存时计算，画面上先不显示": {
+    "text": "物理校正在保存时计算，画面上先不显示",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "物理校正强度": {
@@ -21298,6 +21961,12 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
+  "球": {
+    "text": "球",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "球形": {
     "text": "球形",
     "files": [
@@ -21500,6 +22169,12 @@
     "text": "用这个工作流",
     "files": [
       "src/workflow/WorkflowGraph.tsx"
+    ]
+  },
+  "用这个版本换下当前版本，当前版本留在这里": {
+    "text": "用这个版本换下当前版本，当前版本留在这里",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "用这张建模": {
@@ -21885,6 +22560,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "相对原动作转过的角度": {
+    "text": "相对原动作转过的角度",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "相机感光面的高度，不设就是 24 mm。": {
     "text": "相机感光面的高度，不设就是 24 mm。",
     "files": [
@@ -21982,6 +22663,12 @@
       "src/MotionExportModal.tsx",
       "src/MotionStudio.tsx",
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "真实大气": {
+    "text": "真实大气",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "确定": {
@@ -22117,6 +22804,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "离中心的范围": {
+    "text": "离中心的范围",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "离线": {
     "text": "离线",
     "files": [
@@ -22157,6 +22850,12 @@
     "files": [
       "src/director/ShotInspector.tsx",
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "积在低处的另一种东西，例如泥、苔藓或水。": {
+    "text": "积在低处的另一种东西，例如泥、苔藓或水。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "移到同级的最前面": {
@@ -22488,11 +23187,11 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "第 {frame} 帧 · {part}关键帧（左右拖动调帧 / 右键快捷操作）": {
-    "text": "第 {frame} 帧 · {part}关键帧（左右拖动调帧 / 右键快捷操作）",
+  "第 {frame} 帧 · {joints}（左右拖动移动，按住 Alt 拖动复制，Delete 删除）": {
+    "text": "第 {frame} 帧 · {joints}（左右拖动移动，按住 Alt 拖动复制，Delete 删除）",
     "params": [
       "frame",
-      "part"
+      "joints"
     ],
     "files": [
       "src/DopeSheet.tsx"
@@ -22699,6 +23398,7 @@
     "text": "类型",
     "files": [
       "src/Inspector.tsx",
+      "src/scene/setLabels.ts",
       "src/sfx/labels.ts",
       "src/vfxLabels.ts"
     ]
@@ -22730,6 +23430,7 @@
   "粗糙度": {
     "text": "粗糙度",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -23032,6 +23733,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "细节": {
+    "text": "细节",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "细节密度": {
     "text": "细节密度",
     "files": [
@@ -23193,6 +23900,16 @@
       "src/uivector/labels.ts"
     ]
   },
+  "给「{joint}」在第 {frame} 帧打关键帧 (K)": {
+    "text": "给「{joint}」在第 {frame} 帧打关键帧 (K)",
+    "params": [
+      "joint",
+      "frame"
+    ],
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "给动作和特效配齐声音": {
     "text": "给动作和特效配齐声音",
     "files": [
@@ -23347,6 +24064,12 @@
       "src/uivector/UiComponents.tsx"
     ]
   },
+  "缝宽": {
+    "text": "缝宽",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "缝隙宽度": {
     "text": "缝隙宽度",
     "files": [
@@ -23380,6 +24103,12 @@
     "text": "缩放时间轴",
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "缩放范围": {
+    "text": "缩放范围",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "缩放适配全部画板": {
@@ -23499,6 +24228,12 @@
       "src/uivector/labels.ts"
     ]
   },
+  "聚光": {
+    "text": "聚光",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "背后模糊": {
     "text": "背后模糊",
     "files": [
@@ -23521,8 +24256,7 @@
   "胸腔": {
     "text": "胸腔",
     "files": [
-      "src/model/AutoRig.tsx",
-      "src/poseGizmo.ts"
+      "src/jointSlots.ts"
     ]
   },
   "能量亮度 ({percent})": {
@@ -23543,7 +24277,7 @@
   "脊柱": {
     "text": "脊柱",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "脚步落地": {
@@ -23635,6 +24369,12 @@
     "text": "自动继续",
     "files": [
       "src/workflow/WorkflowGraph.tsx"
+    ]
+  },
+  "自发光": {
+    "text": "自发光",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "自定义": {
@@ -23731,6 +24471,12 @@
       "src/uivector/UiContent.tsx"
     ]
   },
+  "自带的布景": {
+    "text": "自带的布景",
+    "files": [
+      "src/director/SetFields.tsx"
+    ]
+  },
   "自然微曲": {
     "text": "自然微曲",
     "files": [
@@ -23761,6 +24507,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "自选颜色": {
+    "text": "自选颜色",
+    "files": [
+      "src/scene/Fields.tsx"
+    ]
+  },
   "至少 8 个字符": {
     "text": "至少 8 个字符",
     "files": [
@@ -23789,6 +24541,12 @@
     "text": "色标",
     "files": [
       "src/uivector/labels.ts"
+    ]
+  },
+  "色温": {
+    "text": "色温",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "节奏": {
@@ -23926,6 +24684,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "表面纹理": {
+    "text": "表面纹理",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "衬底": {
     "text": "衬底",
     "files": [
@@ -24026,6 +24790,12 @@
     "text": "覆盖",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "覆盖比例": {
+    "text": "覆盖比例",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "见启动器": {
@@ -24443,24 +25213,6 @@
       "src/settings/AccountPane.tsx"
     ]
   },
-  "设此帧为裁切入点 (In = {frame}f)": {
-    "text": "设此帧为裁切入点 (In = {frame}f)",
-    "params": [
-      "frame"
-    ],
-    "files": [
-      "src/DopeSheet.tsx"
-    ]
-  },
-  "设此帧为裁切出点 (Out = {frame}f)": {
-    "text": "设此帧为裁切出点 (Out = {frame}f)",
-    "params": [
-      "frame"
-    ],
-    "files": [
-      "src/DopeSheet.tsx"
-    ]
-  },
   "设第 {frame} 帧为裁切入点 (In)": {
     "text": "设第 {frame} 帧为裁切入点 (In)",
     "params": [
@@ -24765,6 +25517,7 @@
   "请选择": {
     "text": "请选择",
     "files": [
+      "src/director/SetFields.tsx",
       "src/model/AutoRig.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/shell/FormatFields.tsx",
@@ -25007,6 +25760,7 @@
     "text": "贴图",
     "files": [
       "src/VfxComposer.tsx",
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -25121,6 +25875,7 @@
     "text": "起伏",
     "files": [
       "src/director/SoundFields.tsx",
+      "src/scene/setLabels.ts",
       "src/sfx/labels.ts"
     ]
   },
@@ -25213,6 +25968,12 @@
     "text": "越大越窄：1 很宽，5 像喉咙，30 像口哨。",
     "files": [
       "src/sfx/labels.ts"
+    ]
+  },
+  "越大，雾越贴着地面。": {
+    "text": "越大，雾越贴着地面。",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "跑": {
@@ -25920,7 +26681,6 @@
     ],
     "plural": true,
     "files": [
-      "src/workflow/InterruptOverlay.tsx",
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
@@ -26051,6 +26811,24 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "这一帧的修改从第 {frame} 帧开始淡入，拖动调整": {
+    "text": "这一帧的修改从第 {frame} 帧开始淡入，拖动调整",
+    "params": [
+      "frame"
+    ],
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
+  "这一帧的修改到第 {frame} 帧淡出，拖动调整": {
+    "text": "这一帧的修改到第 {frame} 帧淡出，拖动调整",
+    "params": [
+      "frame"
+    ],
+    "files": [
+      "src/DopeSheet.tsx"
+    ]
+  },
   "这一步没有改动数据": {
     "text": "这一步没有改动数据",
     "files": [
@@ -26100,6 +26878,12 @@
     "text": "这个场景不是当前版本的格式。",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "这个声音已经不在音效库里，放不出来，也不能导出。换一个，或把它删掉。": {
+    "text": "这个声音已经不在音效库里，放不出来，也不能导出。换一个，或把它删掉。",
+    "files": [
+      "src/director/DirectorTimeline.tsx"
     ]
   },
   "这个声音已经在工程里，发送会更新它，对它的引用都会保留。": {
@@ -26156,6 +26940,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "这个文件读不出来": {
+    "text": "这个文件读不出来",
+    "files": [
+      "src/workflow/NodeOutputs.tsx"
+    ]
+  },
   "这个模型打不开。": {
     "text": "这个模型打不开。",
     "files": [
@@ -26196,6 +26986,12 @@
     "text": "这个界面已经在工程里，发送会更新它，对它的引用都会保留。",
     "files": [
       "src/uivector/DeliverDialog.tsx"
+    ]
+  },
+  "这个角色还没有骨骼映射": {
+    "text": "这个角色还没有骨骼映射",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "这个账号已在 {n} 台设备上登录。移除一台设备后即可在本机登录。": {
@@ -26301,6 +27097,21 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "这段动作和角色没有共同的关节，不能摆姿势": {
+    "text": "这段动作和角色没有共同的关节，不能摆姿势",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
+  "这段动作现在只能看，不能修改：{reason}": {
+    "text": "这段动作现在只能看，不能修改：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "这段动作还没有骨骼映射": {
     "text": "这段动作还没有骨骼映射",
     "files": [
@@ -26311,6 +27122,12 @@
     "text": "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "这段动作里已经合并了以前的姿态修改，不能再单独调整；新的关键帧叠加在它上面": {
+    "text": "这段动作里已经合并了以前的姿态修改，不能再单独调整；新的关键帧叠加在它上面",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "这段录音长 {whole} 秒，改动后存下的声音最长 {most} 秒，用的是它的开头。原来的录音不会变。": {
@@ -26507,6 +27324,12 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "选一个会换掉整个布景，之后每一项都能单独改。": {
+    "text": "选一个会换掉整个布景，之后每一项都能单独改。",
+    "files": [
+      "src/director/SetFields.tsx"
+    ]
+  },
   "选一个关节，红色的是弯起来会拉坏的。": {
     "text": "选一个关节，红色的是弯起来会拉坏的。",
     "files": [
@@ -26535,6 +27358,12 @@
     "text": "选中一块面板或控件，在右侧点「做成组件」。改组件时，用到它的地方一起变。",
     "files": [
       "src/uivector/UiComponents.tsx"
+    ]
+  },
+  "选中一段时间，用来说明要改哪一段；也可以按住 Shift 在时间轴上拖动": {
+    "text": "选中一段时间，用来说明要改哪一段；也可以按住 Shift 在时间轴上拖动",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "选中并检视参数": {
@@ -26575,6 +27404,12 @@
     "text": "选区合成",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "选取一段": {
+    "text": "选取一段",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "选块": {
@@ -26635,6 +27470,12 @@
     "text": "选择动作…",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "选择图片": {
+    "text": "选择图片",
+    "files": [
+      "src/director/SetFields.tsx"
     ]
   },
   "选择工作流": {
@@ -26745,12 +27586,6 @@
     "text": "逐帧修改留言",
     "files": [
       "src/FrameNotesDrawer.tsx"
-    ]
-  },
-  "逐帧关节精修": {
-    "text": "逐帧关节精修",
-    "files": [
-      "src/MotionStudio.tsx"
     ]
   },
   "逐帧批注与 AI 协作": {
@@ -27318,6 +28153,7 @@
   "金属度": {
     "text": "金属度",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -27519,6 +28355,12 @@
       "src/director/ShotTrack.tsx"
     ]
   },
+  "长": {
+    "text": "长",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "长宽比": {
     "text": "长宽比",
     "files": [
@@ -27636,6 +28478,12 @@
       "src/model/Composer.tsx"
     ]
   },
+  "陡峭": {
+    "text": "陡峭",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "随内容": {
     "text": "随内容",
     "files": [
@@ -27689,6 +28537,7 @@
   "随机种子": {
     "text": "随机种子",
     "files": [
+      "src/scene/setLabels.ts",
       "src/vfxLabels.ts"
     ]
   },
@@ -27696,6 +28545,12 @@
     "text": "随骨骼跟随",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "随高度变薄": {
+    "text": "随高度变薄",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "隐藏": {
@@ -27763,6 +28618,12 @@
     "text": "零件",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "雾气": {
+    "text": "雾气",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "需登录": {
@@ -27914,6 +28775,12 @@
       "src/App.tsx"
     ]
   },
+  "需要素材的 id": {
+    "text": "需要素材的 id",
+    "files": [
+      "src/scene/format.ts"
+    ]
+  },
   "需要联网": {
     "text": "需要联网",
     "files": [
@@ -27963,6 +28830,7 @@
     "text": "静音",
     "files": [
       "src/SfxStudio.tsx",
+      "src/commandBus.ts",
       "src/director/DirectorInspector.tsx",
       "src/director/DirectorOutline.tsx"
     ]
@@ -27992,6 +28860,12 @@
     "text": "静音，只影响试听",
     "files": [
       "src/sfx/LayerDesk.tsx"
+    ]
+  },
+  "面光": {
+    "text": "面光",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "面数预算类别": {
@@ -28261,6 +29135,12 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
+  "顺着坡度": {
+    "text": "顺着坡度",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "预演视角": {
     "text": "预演视角",
     "files": [
@@ -28340,7 +29220,7 @@
   "颈部": {
     "text": "颈部",
     "files": [
-      "src/model/AutoRig.tsx"
+      "src/jointSlots.ts"
     ]
   },
   "频率": {
@@ -28349,10 +29229,17 @@
       "src/sfx/labels.ts"
     ]
   },
+  "颗粒感": {
+    "text": "颗粒感",
+    "files": [
+      "src/scene/setLabels.ts"
+    ]
+  },
   "颜色": {
     "text": "颜色",
     "files": [
       "src/Inspector.tsx",
+      "src/scene/setLabels.ts",
       "src/uivector/UiStyles.tsx",
       "src/uivector/labels.ts",
       "src/vfxLabels.ts"
@@ -28368,6 +29255,12 @@
     "text": "颜色写成 #RRGGBB",
     "files": [
       "src/scene/format.ts"
+    ]
+  },
+  "颜色反差": {
+    "text": "颜色反差",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "颜色随": {
@@ -28475,8 +29368,7 @@
   "骨盆": {
     "text": "骨盆",
     "files": [
-      "src/model/AutoRig.tsx",
-      "src/poseGizmo.ts"
+      "src/jointSlots.ts"
     ]
   },
   "骨骼": {
@@ -28521,6 +29413,7 @@
   "高": {
     "text": "高",
     "files": [
+      "src/scene/setLabels.ts",
       "src/uivector/UiFields.tsx"
     ]
   },
@@ -28549,7 +29442,14 @@
     "text": "高度",
     "files": [
       "src/director/DirectorInspector.tsx",
+      "src/scene/setLabels.ts",
       "src/uivector/labels.ts"
+    ]
+  },
+  "高度角": {
+    "text": "高度角",
+    "files": [
+      "src/scene/setLabels.ts"
     ]
   },
   "高度（米）": {
