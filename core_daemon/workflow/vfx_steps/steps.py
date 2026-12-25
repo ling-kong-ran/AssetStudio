@@ -421,7 +421,7 @@ def apply_textures(state: dict[str, Any], decision: ResumeDecision) -> dict[str,
 # ---------------------------------------------------------------------------------------------------------- preview
 def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
-    graph = whole(state)
+    graph = planning.nameless(whole(state)) if state.get("sealed") else whole(state)
     folder = ctx.new_dir()
     evidence = review.capture(compile_design(graph, color=state["effect"]["color"]), folder, layers=_visible(graph),
                               beats=state["plan"]["beats"], films=_films(state), view=state["plan"]["view"], closer=state["plan"]["closer"],

@@ -63,6 +63,7 @@ class World:
         self.graph, self.questions, self.sheets, self.files = fixture(), [], [], []
         self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
         self.closer, self.asks, self.layers = [], [], [{"seconds": 0.5, "mark": 1, "layers": {}, "unseen": []}]
+        self.named = []  # what the preview calls the layers in the texts of its checks
         self.far, self.numbered = [30, 29.9], False  # how far every version is from the reference video; whether its number is its seed
 
     def model(self, ctx, instruction, **options):
@@ -83,6 +84,7 @@ class World:
 
     def capture(self, compiled, folder, *, layers, beats, films, view, closer, private, check_cancelled, log):
         self.captures.append(compiled)
+        self.named.append([layer["name"] for layer in layers])
         self.views.append(view)
         self.closer.append(closer)
         paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),

@@ -129,8 +129,8 @@ def _closer(rows, film):
     return []
 
 
-def _answer(raw, previous, category, color, points, markers, filmed, film):
-    """The checked parts of an answer, and what is wrong with it."""
+def _answer(raw, previous, category, color, points, markers, filmed, film, paid=False):
+    """The checked parts of an answer, and what is wrong with it. `paid`: its notes are kept as they are, so they name no layer."""
     fields = FIELDS | ({"view"} if filmed else set()) | ({"closer"} if film else set())
     if not isinstance(raw, dict) or set(raw) != fields:
         return None, [SpecError("answer", f"需要且只能有 {', '.join(sorted(fields))}")]
@@ -158,7 +158,7 @@ def _answer(raw, previous, category, color, points, markers, filmed, film):
     notes = []
     if not wrong:
         try:
-            notes = compile_design(drawn).header["notes"]
+            notes = compile_design(nameless(drawn) if paid else drawn).header["notes"]
         except SpecError as exc:
             wrong.append(exc if previous is None else parts.named(exc, graph))
     if not wrong:
@@ -207,6 +207,11 @@ def with_blanks(graph):
         out["textures"] = {name: entry if not isinstance(entry, dict) or "url" in entry else {**entry, "url": BLANK}
                            for name, entry in graph["textures"].items()}
     return out
+
+
+def nameless(graph):
+    """A design whose layers are called by their number: what is said about a paid one is kept in the clear, its layers are not."""
+    return {**graph, "layers": [{**layer, "name": f"#{number}"} for number, layer in enumerate(graph["layers"], 1)]}
 
 
 def _keep_locked(graph, previous):
@@ -263,7 +268,7 @@ def plan(store, prompt, *, category=None, color=None, points=(), markers=(), rev
     guidance, trace = designing.chapter(GUIDE, store)
     text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
                         labels=[p.label for p in pictures], sheets=sheets, filmed=filmed, film=film, found=found, counted=counted or {}, view=view, brief=designing.brief(store))
-    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film),
+    result, calls = designing.ask(store, text, lambda raw: _answer(raw, previous, category, color, points, markers, filmed, film, origin is not None),
                                   study=designing.sheet(list(pictures)), more={one.name: one.png for one in sheets}, origin=origin, invoke=invoke, on_call=on_call)
     told = designing.told(store, trace, calls)
     return {

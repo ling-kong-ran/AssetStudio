@@ -177,6 +177,9 @@ def test_held_against_a_video_a_paid_effect_gives_none_of_its_layers_away(store,
     # The model that changes the design sees its layers, the page and the files of the run do not show them.
     assert PAID in world.questions[1] and world.files[1]["alone.png"] == png(77)
     assert all("alone" not in {item["id"] for item in request["items"]} for request in asked)
+    # What the checks and the notes say about a layer is kept in the clear: it gives the number of the layer.
+    assert world.named == [[f"#{number}" for number in range(1, len(graph["layers"]) + 1)]] * 3
+    assert run["output"]["digest"]["notices"][0].startswith("#1：")
     folder = Path(state["preview"]["alonePath"]).parent
     assert png(77) not in [path.read_bytes() for path in folder.iterdir()] and leaks(store, runtime, run["run_id"], graph) == []
 
