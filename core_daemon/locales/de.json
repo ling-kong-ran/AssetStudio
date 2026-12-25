@@ -3366,5 +3366,6 @@
   "画面渲染组件没有构建成功：{reason}": "Die Komponente zum Zeichnen der Bilder konnte nicht gebaut werden: {reason}",
   "超过 {seconds} 秒没有完成": "nach {seconds} Sekunden noch nicht fertig",
   "浏览器意外退出": "Der Browser wurde unerwartet beendet",
-  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "Das Ergebnis wurde aus der Bibliothek gelöscht und nicht geprüft; wiederholen Sie „{step}“, um ein neues zu erstellen"
+  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "Das Ergebnis wurde aus der Bibliothek gelöscht und nicht geprüft; wiederholen Sie „{step}“, um ein neues zu erstellen",
+  "这次运行存下的进度读不出来：{reason}。可以从头重建": "Der gespeicherte Fortschritt dieses Durchlaufs ist nicht lesbar: {reason}. Du kannst ihn von vorn neu aufbauen"
 }

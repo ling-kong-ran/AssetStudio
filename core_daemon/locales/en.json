@@ -3306,5 +3306,6 @@
   "画面渲染组件没有构建成功：{reason}": "The component that draws the pictures could not be built: {reason}",
   "超过 {seconds} 秒没有完成": "not finished after {seconds} seconds",
   "浏览器意外退出": "The browser exited unexpectedly",
-  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "The result was deleted from the library and has not been checked; redo “{step}” to make a new one"
+  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "The result was deleted from the library and has not been checked; redo “{step}” to make a new one",
+  "这次运行存下的进度读不出来：{reason}。可以从头重建": "The saved progress of this run cannot be read: {reason}. You can rebuild it from the start"
 }

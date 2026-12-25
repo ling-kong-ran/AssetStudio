@@ -3416,5 +3416,6 @@
   "画面渲染组件没有构建成功：{reason}": "Non è stato possibile creare il componente che disegna le immagini: {reason}",
   "超过 {seconds} 秒没有完成": "non terminato dopo {seconds} secondi",
   "浏览器意外退出": "Il browser si è chiuso in modo imprevisto",
-  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "Il risultato è stato eliminato dalla libreria e non è stato controllato; ripeti «{step}» per crearne un altro"
+  "做出来的结果已经从资产库里删除，没有检查；重做「{step}」可以再做一个": "Il risultato è stato eliminato dalla libreria e non è stato controllato; ripeti «{step}» per crearne un altro",
+  "这次运行存下的进度读不出来：{reason}。可以从头重建": "I progressi salvati di questa esecuzione non sono leggibili: {reason}. Puoi rifarla dall’inizio"
 }

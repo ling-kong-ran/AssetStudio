@@ -134,6 +134,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。`interrupt()` 靠抛异常暂停，外面不能有会吞掉它的 `try`。详见 `gates.py` 开头的规则。
 - 耗时的调用用 `ctx.kept` 记下结果。做完的直接取结果；失败或做到一半进程没了就没有结果，运行继续时自动再做一次。回退到某一步时，从这一步起记下的结果和标记都作废，所以重做一定得到新的；更早的步骤记下的保留。回退撤不回来的事（例如已经写进资产库的内容）用 `ctx.mark(…, lasting=True)` 记，回退后仍然算数。`ctx.once` 只给能查出上次做成没有的步骤用。让图像模型画图用 `ai.draw`：它记下画好的图，`check` 说不能用的下次重画；没有生图渠道时由运行选定的 Agent 画，画不出来就说明原因。还没改过来的步骤用 `workflow/pictures.py` 的 `need` 和 `draw`。
 - 输入、状态、检查点和 `ctx.kept`、`ctx.records` 记下的结果都原样写进 `workflows.db`，运行文件夹里的文件也是。付费素材的内容和由它改出来的内容要先封存再交给它们，用到时在内存里打开：特效方案用 `scenes.seal_design` 和 `open_design`，整个场景用 `_protect_scene_for_storage`；请模型改这样的方案时把来源写进 `designing.ask` 的 `origin`。模型和动作用 `store.import_bytes` 入库，并写明 `parent_id` 或 `origin_presets`。
+- 步骤返回的值只能是普通数据：文字、数字、布尔、空值、列表和字典。程序自己的对象（dataclass、枚举、`Path`、集合、numpy 数组）要先换成普通数据，否则这一步当场报错：软件更新以后，这样的对象可能读不回原样。存下的进度读不出来时，运行报 `WORKFLOW_STATE_UNREADABLE`，仍然能打开、能从头重建，别的运行不受影响。
 - 停止不是失败，也不是结果：它是 `Cancelled`，属于 `BaseException`，步骤里的 `except Exception` 接不到它，被停下的步骤不留结果，继续时重做。出错或停止时都要做的收尾写在 `finally` 或 `except BaseException` 里。
 - 选下一步（`route`）、整理结果（`output`、`digest`）时出错，运行也停在那一步并显示失败，不会当作完成。接着做时用已经存下的结果再选一次、再整理一次，不重跑这一步。
 - 继续时要用的东西可能已经被用户删掉：原来的那一份没有了，就不和它比；结果本身没有了，就记为“没有检查”，告诉用户重做哪一步，运行照样走完。不能让运行每次继续都停在同一个 404 上。

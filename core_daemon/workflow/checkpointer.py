@@ -7,39 +7,75 @@ import threading
 import zlib
 from pathlib import Path
 
-from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+import ormsgpack
+from langgraph.checkpoint.serde.jsonplus import EXT_NUMPY_ARRAY, JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+
+from ..i18n import tr
+from ..store import Problem
 
 _lock = threading.Lock()
 _savers: dict[Path, tuple[SqliteSaver, sqlite3.Connection]] = {}
 
 
-class WorkflowSerializer(JsonPlusSerializer):
-    """Large graph states repeat plans and evidence on every superstep.
+# The classes in a saved state are LangGraph's own. Whatever a step returns is plain data.
+OWN = frozenset(("langgraph.types", name) for name in ("Command", "Interrupt", "Overwrite", "Send"))
 
-    Preserve LangGraph's native encoding for small or incompressible values,
-    old checkpoints, and values outside the bounded decoder's size range.
+
+def _plain(data: bytes) -> None:
+    """Refuses saved values with an object of any other class in them."""
+    others: set[str] = set()
+
+    def look(code: int, inner: bytes) -> None:  # what is raised in here loses its words
+        if code == EXT_NUMPY_ARRAY:
+            others.add("numpy.ndarray")
+            return
+        module, name = ormsgpack.unpackb(inner, ext_hook=look, option=ormsgpack.OPT_NON_STR_KEYS)[:2]
+        if (module, name) not in OWN:
+            others.add(f"{module}.{name}")
+
+    ormsgpack.unpackb(data, ext_hook=look, option=ormsgpack.OPT_NON_STR_KEYS)
+    if others:
+        raise TypeError(f"the state of a run is plain data, not {', '.join(sorted(others))}")
+
+
+class WorkflowSerializer(JsonPlusSerializer):
+    """What a run needs to go on, also after an update of the app: plain data, which reads the same in every version.
+
+    LangGraph would also write an object of any class, and give back a plain dict with a line in the log when that class is no longer
+    there. Here the step that returns one fails, and so does reading one.
+
+    Large graph states repeat plans and evidence on every superstep, so they are compressed. Small or incompressible values, and
+    values outside the bounded decoder's size range, keep LangGraph's native encoding.
     """
     _tag = "assetstudio-msgpack-z1"
     _limit = 64 * 1024 * 1024
 
     def dumps_typed(self, obj):
         kind, data = super().dumps_typed(obj)
-        if kind == "msgpack" and 65536 <= len(data) <= self._limit:
-            packed = zlib.compress(data, 1)
-            if len(packed) < len(data) * 0.85:
-                return self._tag, packed
+        if kind == "msgpack":
+            _plain(data)
+            if 65536 <= len(data) <= self._limit:
+                packed = zlib.compress(data, 1)
+                if len(packed) < len(data) * 0.85:
+                    return self._tag, packed
         return kind, data
 
     def loads_typed(self, data):
         kind, blob = data
-        if kind == self._tag:
-            stream = zlib.decompressobj()
-            payload = stream.decompress(blob, self._limit + 1)
-            if len(payload) > self._limit or not stream.eof or stream.unused_data:
-                raise ValueError("Invalid or oversized workflow checkpoint")
-            return super().loads_typed(("msgpack", payload))
-        return super().loads_typed(data)
+        try:
+            if kind == self._tag:
+                stream = zlib.decompressobj()
+                blob = stream.decompress(blob, self._limit + 1)
+                if len(blob) > self._limit or not stream.eof or stream.unused_data:
+                    raise ValueError("Invalid or oversized workflow checkpoint")
+                kind = "msgpack"
+            if kind == "msgpack":
+                _plain(blob)
+            return super().loads_typed((kind, blob))
+        except (ValueError, TypeError, NotImplementedError, zlib.error) as exc:
+            raise Problem(409, tr("这次运行存下的进度读不出来：{reason}。可以从头重建", reason=exc),
+                          code="WORKFLOW_STATE_UNREADABLE") from exc
 
 
 def db_path(store) -> Path:

@@ -579,10 +579,10 @@ def test_large_repeated_evidence_round_trips_and_legacy_values_still_load():
     for value in (b"x" * 80000, {"score": 2}, None, {"image": os.urandom(90000)}):
         assert serde.dumps_typed(value) == JsonPlusSerializer().dumps_typed(value)
     for broken in (packed[1][:-1], packed[1] + b"unexpected"):
-        with pytest.raises(ValueError):
+        with pytest.raises(Problem, match="读不出来"):
             serde.loads_typed((packed[0], broken))
     serde._limit = 120
-    with pytest.raises(ValueError):
+    with pytest.raises(Problem, match="读不出来"):
         serde.loads_typed((packed[0], zlib.compress(b"z" * 121)))
 
 

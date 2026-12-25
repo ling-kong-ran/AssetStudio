@@ -627,7 +627,7 @@ class Run:
         """What every step wrote the last time it ran, by graph, part and step."""
         found = {}
         for row in self.tree():
-            lineage, _, _ = self.runtime._read_flow(row)
+            lineage = self.runtime._read_flow(row)[0]
             for before, after in zip(lineage, lineage[1:]):
                 if before.next and before.next[0] != "__start__" and self.runtime._stepped(before, after):
                     changed = {key: value for key, value in after.values.items() if before.values.get(key) != value}
@@ -638,7 +638,7 @@ class Run:
         """(run, step) of everything that is done or waits for its parts, the first one first."""
         found = []
         for row in self.tree():
-            lineage, _, _ = self.runtime._read_flow(row)
+            lineage = self.runtime._read_flow(row)[0]
             for before, after in zip(lineage, lineage[1:]):
                 if before.next and before.next[0] != "__start__" and self.runtime._stepped(before, after):
                     found.append((after.created_at, row["run_id"], before.next[0]))

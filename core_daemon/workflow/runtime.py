@@ -1236,9 +1236,21 @@ class WorkflowRuntime:
         raise Problem(404, tr("找不到可以回退到的位置"), code="WORKFLOW_CHECKPOINT_NOT_FOUND")
 
     @staticmethod
-    def _lineage(graph, cfg: dict[str, Any]) -> list[Any]:
-        """Checkpoints of the current timeline, oldest first (a rollback leaves the old branch in the table)."""
-        snaps = list(graph.get_state_history(cfg))
+    def _lineage(graph, cfg: dict[str, Any], unread: list[Problem] | None = None) -> list[Any]:
+        """Checkpoints of the current timeline, oldest first (a rollback leaves the old branch in the table). One that cannot be read
+        is an error, or, given `unread`, goes in there: then the timeline begins after it."""
+        try:
+            snaps = list(graph.get_state_history(cfg))
+        except Problem as exc:
+            if unread is None:
+                raise
+            unread.append(exc)
+            snaps = []
+            with contextlib.suppress(Problem):  # the same again: one after the other, from the newest back to that one
+                at = graph.checkpointer.get_tuple(cfg).config
+                while at:
+                    snaps.append(graph.get_state(at))
+                    at = snaps[-1].parent_config
         if not snaps:
             return []
         by_id = {s.config["configurable"]["checkpoint_id"]: s for s in snaps}
@@ -1439,8 +1451,9 @@ class WorkflowRuntime:
                 " (SELECT COUNT(*) FROM writes WHERE thread_id=?)", (run_id, run_id),
             ).fetchone()
 
-    def _flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
-        """Checkpoints of the run's timeline, how often each node ran on it, and the nodes still ahead.
+    def _flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str], list[Problem]]:
+        """Checkpoints of the run's timeline, how often each node ran on it, the nodes still ahead, and why an older part of the
+        timeline is missing. The run can still be looked at then, and started again.
 
         Reading a history means decoding every checkpoint of it, seconds for a tree of two dozen parts; the run page
         asks every few seconds, so a history is read again only once it moved."""
@@ -1460,8 +1473,9 @@ class WorkflowRuntime:
         with values, which leaves it next."""
         return after.metadata["source"] == "loop" or after.next != before.next
 
-    def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
-        lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
+    def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str], list[Problem]]:
+        unread: list[Problem] = []
+        lineage = self._lineage(self._graph(run), self._config(run["run_id"]), unread)
         ran: dict[str, int] = {}
         for before, after in zip(lineage, lineage[1:]):
             if self._stepped(before, after):
@@ -1469,7 +1483,7 @@ class WorkflowRuntime:
                     if not name.startswith("gate_"):
                         ran[name] = ran.get(name, 0) + 1
         ahead = {name.removeprefix("gate_") for name in lineage[-1].next} if lineage else set()
-        return lineage, ran, ahead
+        return lineage, ran, ahead, unread
 
     @staticmethod
     def _node_state(run: dict[str, Any], node_id: str, ran: dict[str, int], ahead: set[str]) -> str:
@@ -1568,6 +1582,8 @@ class WorkflowRuntime:
                 "updatedAt": child["updated_at"],
                 **files.part_pictures(child.get("input"), child.get("output"), folder),
             })
+        # A run that failed over it says so itself.
+        unread = [{"what": str(exc)} for item in tree if item["status"] != "failed" for exc in flows[item["run_id"]][3]]
         output = run.get("output") or {}
         return {
             **self.summary(run, tree=tree),
@@ -1581,7 +1597,7 @@ class WorkflowRuntime:
             # Again on reading: a request recorded before its pictures were made portable still shows them.
             "interrupts": [files.portable_request(record["payload"], folder)
                            for record in self.records.pending_interrupts(root_id)],
-            "history": history, "doubts": self.records.doubts(root_id), "spent": self.records.spent(root_id),
+            "history": history, "doubts": [*self.records.doubts(root_id), *unread], "spent": self.records.spent(root_id),
             "policy": policy, "digest": output.get("digest"), "lastSeq": cursor,
         }
 

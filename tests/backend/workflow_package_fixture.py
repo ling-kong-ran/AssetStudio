@@ -22,7 +22,9 @@ FORM = {"request": "Things in a kitchen", "binding": "folded", "spoken": True}
 
 def sample() -> tuple[dict[str, Any], dict[str, bytes]]:
     """`workflow.json` as an object to change, and the other files."""
-    files = {path.relative_to(FOLDER).as_posix(): path.read_bytes() for path in sorted(FOLDER.rglob("*")) if path.is_file()}
+    # Whoever compiles all Python files of the repository leaves `__pycache__` here, which the reader would rightly refuse.
+    files = {path.relative_to(FOLDER).as_posix(): path.read_bytes() for path in sorted(FOLDER.rglob("*"))
+             if path.is_file() and path.parent.name != "__pycache__"}
     return json.loads(files.pop("workflow.json")), files
 
 

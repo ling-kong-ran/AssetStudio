@@ -19882,6 +19882,15 @@
       "core_daemon/workflow/ui_steps/steps.py"
     ]
   },
+  "这次运行存下的进度读不出来：{reason}。可以从头重建": {
+    "text": "这次运行存下的进度读不出来：{reason}。可以从头重建",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/checkpointer.py"
+    ]
+  },
   "这段动作里没有关节 {bone}，第 {frame} 帧的关键帧放不上去": {
     "text": "这段动作里没有关节 {bone}，第 {frame} 帧的关键帧放不上去",
     "params": [
