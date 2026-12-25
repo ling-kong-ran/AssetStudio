@@ -138,8 +138,8 @@ def run(
 
     `private`: what the script prints is nobody's business. It is not returned, and stands neither in the error nor in the log.
 
-    Without `timeout` it has the time of `wait.blender`. A Blender that crashed is started once more, with the whole time; only what is not in `writes` or `changes` can still
-    lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
+    Without `timeout` it has the time of `wait.blender`. A Blender that crashed is started once more, with the whole time; only
+    what is not in `writes` or `changes` can still lie there from the first start. In a workflow a stop of the run ends Blender: `workflow.types.Cancelled`.
     """
     script = Path(script).absolute()
     if not script.is_file():

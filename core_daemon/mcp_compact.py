@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 import contextvars
+import functools
 import json
 import math
 import os
@@ -38,6 +39,8 @@ from .publish import bridge_scripts
 from .sound_design import library as sound_library
 from .store import MOTION_CATEGORIES, Problem, Store
 from .ui_design import files as ui_files, look as ui_look, measure as ui_measure, operations as ui_operations, schema as ui_schema
+from .workflow import procs
+from .workflow.types import Cancelled
 
 
 SCHEMA_VERSION = "1"
@@ -264,6 +267,30 @@ def workspace_of(command: dict[str, Any]) -> str:
     kind = str(command["type"])
     staged = kind.startswith(("actor.", "audio.", "audioCue.")) or kind in {"scene.load", "scene.update", "shots.set"}
     return "scene" if staged or command.get("target") == "scene" else "vfx"
+
+
+async def run_command(store: Store, command: dict[str, Any], ident: str | None = None, wait_seconds: float = 8.0) -> dict[str, Any]:
+    """Have the app window carry out a command of a tool, and note for the turn what it did there."""
+    cid = ident or uuid.uuid4().hex
+    result = store.submit(cid, command)
+    await asyncio.to_thread(turn_work.note, store, "command", cid)
+    end = time.monotonic() + max(0.0, min(float(wait_seconds), 30.0))
+    try:
+        while result["status"] in ("queued", "dispatched") and time.monotonic() < end:
+            await asyncio.sleep(0.08)
+            result = store.job(cid)
+    except asyncio.CancelledError:
+        store.withdraw(cid, "whoever asked for it does not wait any more")
+        raise
+    # What a turn did in the open workspace: the placed effect it added or changed, or the workspace as a whole.
+    done = result.get("result") if isinstance(result.get("result"), dict) else {}
+    if done.get("ok") and str(command["type"]) in WORKSPACE_EDITS:
+        data = done.get("data") if isinstance(done.get("data"), dict) else {}
+        place = workspace_of(command)
+        if str(command["type"]) in {"item.add", "item.update", "item.duplicate"}:
+            await asyncio.to_thread(turn_work.note, store, f"{place}_item", str(data.get("id") or command.get("id") or ""))
+        await asyncio.to_thread(turn_work.note, store, "workspace", place)
+    return result
 
 
 MCP_CLIENT_INFO: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -1278,22 +1305,7 @@ def create_compact_mcp(
     skill_tracker = agent_skills.SkillDeliveryTracker(store=store)
     server._skill_tracker = skill_tracker  # type: ignore[attr-defined]
 
-    async def _run_command(command: dict[str, Any], ident: str | None = None, wait_seconds: float = 8.0) -> dict[str, Any]:
-        cid = ident or uuid.uuid4().hex
-        result = store.submit(cid, command)
-        end = time.monotonic() + max(0.0, min(float(wait_seconds), 30.0))
-        while result["status"] in ("queued", "dispatched") and time.monotonic() < end:
-            await asyncio.sleep(0.08)
-            result = store.job(cid)
-        # What a turn did in the open workspace: the placed effect it added or changed, or the workspace as a whole.
-        done = result.get("result") if isinstance(result.get("result"), dict) else {}
-        if done.get("ok") and str(command["type"]) in WORKSPACE_EDITS:
-            data = done.get("data") if isinstance(done.get("data"), dict) else {}
-            place = workspace_of(command)
-            if str(command["type"]) in {"item.add", "item.update", "item.duplicate"}:
-                await asyncio.to_thread(turn_work.note, store, f"{place}_item", str(data.get("id") or command.get("id") or ""))
-            await asyncio.to_thread(turn_work.note, store, "workspace", place)
-        return result
+    _run_command = functools.partial(run_command, store)
 
     _READ_ONLY_ACTIONS = {
         "overview", "status", "editor_updates", "providers", "ai_providers", "workspace_state",
@@ -1320,6 +1332,28 @@ def create_compact_mcp(
         """`blender.run` for an agent, which reads English whatever the language of the app."""
         with use_locale("en"):
             return blender.run(bridge_scripts() / script, args, store=store, **options)
+
+    async def _at_work(fn, turn_id: str, folder: str | None) -> Any:
+        """What one call does. It belongs to the session that asks for it and ends within a moment when that is stopped."""
+        try:
+            with turn_work.use(turn_id), procs.tool(folder):
+                res, stop = fn(), procs.stop_event()
+                if not asyncio.iscoroutine(res):
+                    return res
+                if stop is None:
+                    return await res
+                work = asyncio.ensure_future(res)
+                try:
+                    while not work.done():
+                        if stop.is_set():
+                            raise Cancelled()
+                        await asyncio.wait({work}, timeout=0.2)
+                    return work.result()
+                finally:
+                    if work.cancel():
+                        await asyncio.wait({work}, timeout=1)  # for what it still has to put away
+        except Cancelled as exc:
+            raise Problem(409, "This session was stopped, so nothing more is done for it.", code="TURN_CANCELLED") from exc
 
     async def _dispatch(tool_name: str, action: str, fn, *, skill_ctx: dict[str, Any] | None = None) -> dict[str, Any]:
         t0 = time.monotonic()
@@ -1376,10 +1410,7 @@ def create_compact_mcp(
             )
         mutating = action not in _READ_ONLY_ACTIONS
         try:
-            with turn_work.use(turn_id):
-                res = fn()
-                if asyncio.iscoroutine(res):
-                    res = await res
+            res = await _at_work(fn, turn_id, cinfo.get("workDir"))
             elapsed = (time.monotonic() - t0) * 1000.0
             ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
             sref, sinlined, sjob = skill_tracker.attach(

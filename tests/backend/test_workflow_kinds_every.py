@@ -24,11 +24,9 @@ pytestmark = [pytest.mark.blender, pytest.mark.skipif(os.name == "nt", reason="t
 FLOW = flows.FLOWS["every kind of step"]
 
 PRIVATE = "what a script says when it breaks can be text of the package, so only its step and how it ended are told"
-TOOLS = "what a tool of the agent has started does not belong to the run"
 EXPECTED = {
     **{(graph, node, what, "fail"): PRIVATE for graph, node, what in (
         ("main", "plan", "script:check_plan"), ("main", "order", "script:order"), ("page", "frame", "script:border"), ("main", "arrange", "blender:run_package_script"))},
-    ("main", "build", "agent:model_3d", "tools"): TOOLS,
 }
 
 

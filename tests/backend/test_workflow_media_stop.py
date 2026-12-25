@@ -3,6 +3,7 @@ down there says nothing about the work."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import socket
@@ -26,7 +27,7 @@ from core_daemon.scene_design import air, camera, cells, cover as cover_module, 
 from core_daemon.scene_design.cover import Cover
 from core_daemon.scene_design.glb import Glb
 from core_daemon.sound_design import clips, files, library, make
-from core_daemon.store import Problem, Store
+from core_daemon.store import Passing, Problem, Store
 from core_daemon.vfx import gas, stage
 from core_daemon.workflow import procs
 from core_daemon.workflow.records import Records
@@ -78,11 +79,12 @@ def recording(folder: Path) -> Path:
 
 
 def film(folder: Path) -> Path:
+    """Its length is read before the program is started."""
     path = folder / "clip.mp4"
-    video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 5, (64, 64))
+    written = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 64))
     for _ in range(5):
-        video.write(np.zeros((64, 64, 3), np.uint8))
-    video.release()
+        written.write(np.zeros((64, 64, 3), np.uint8))
+    written.release()
     return path
 
 
@@ -334,9 +336,10 @@ def test_the_page_says_itself_that_it_had_too_little_time(browser, monkeypatch):
     from playwright.sync_api import Error
 
     assert headless.ANSWER > headless.WAIT / 1000
+    page = browser.call(lambda: page_of(browser))  # with all the time a busy computer needs for it
     monkeypatch.setattr(headless, "WAIT", 500)
     with pytest.raises(Error, match="No answer in time"):
-        browser.call(lambda: headless.ask(page_of(browser), SILENT, None))
+        browser.call(lambda: headless.ask(page, SILENT, None), page=page)
 
 
 def test_many_answers_may_take_longer_together_than_one(browser, monkeypatch):
@@ -389,6 +392,21 @@ def test_a_browser_that_crashes_at_work_is_named_as_the_reason(browser):
     with pytest.raises(ConnectionError):
         browser.call(lambda: up.set() or page.evaluate(SILENT), page=page)
     assert browser.call(lambda: page_of(browser).evaluate("6*7")) == 42
+
+
+def test_a_page_that_crashes_is_a_crash_and_its_own_error_is_none(browser):
+    from playwright.sync_api import Error
+
+    def crash():
+        page = page_of(browser)
+        with contextlib.suppress(Error):
+            page.goto("chrome://crash")
+        page.evaluate("6*7")
+
+    with pytest.raises(headless.Crashed):
+        browser.call(crash)
+    with pytest.raises(Error, match="its own words"):
+        browser.call(lambda: page_of(browser).evaluate("() => { throw new Error('its own words') }"))
 
 
 def test_a_page_of_a_browser_that_is_gone_says_so(browser):
@@ -446,6 +464,27 @@ def test_a_simulation_has_a_time_limit_that_holds(solver, monkeypatch):
     with pytest.raises(Problem) as told:
         gas.png(solver)
     assert told.value.code == "VFX_GAS" and "3" in str(told.value) and time.monotonic() - began < SOON
+    assert not isinstance(told.value, Passing), "it would take as long again"
+
+
+def test_a_browser_that_crashes_while_it_simulates_may_not_do_so_again(solver, monkeypatch):
+    """What a step does with this: test_workflow_gates."""
+    real = headless.Browser.call
+
+    def call(browser, *given, **more):
+        def crash():
+            end = time.monotonic() + SOON
+            while not (browser.worker and browser.worker.page) and time.monotonic() < end:
+                time.sleep(0.05)
+            procs.kill_tree(*browser.worker.process)
+
+        threading.Thread(target=crash, daemon=True).start()
+        return real(browser, *given, **more)
+
+    monkeypatch.setattr(headless.Browser, "call", call)
+    with pytest.raises(Passing) as told:
+        gas.png(solver)
+    assert told.value.code == "VFX_GAS" and "退出" in str(told.value)
 
 
 def test_waiting_for_the_simulation_of_somebody_else_ends_with_the_run(run, solver):

@@ -39,7 +39,7 @@ from .. import damaged_files, shared_files
 from . import crypto as preset_crypto
 from ..const import const
 from ..i18n import tr
-from ..store import Problem, Store, default_root
+from ..store import Passing, Problem, Store, default_root
 
 TIERS = ("free", "paid")
 #: What an account lacks of an asset, "granted" when nothing. "login": the list of somebody who is not signed in.
@@ -257,8 +257,6 @@ def _mark(online: bool) -> None:
 # ---------------------------------------------------------------------------
 def _passing(status: int, text: str, code: str, asset_id: str) -> Problem:
     """A failure that goes away by itself: whoever works for a run may ask again."""
-    from ..ai.net import Passing
-
     problem = Passing(status, text, code=code)
     problem.extra["assetId"] = asset_id
     return problem

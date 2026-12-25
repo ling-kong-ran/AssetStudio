@@ -382,6 +382,18 @@ def change_document(store: Store, project_id: str, change: Callable[[dict[str, A
         return save_document(store, change(load_document(store, project_id)), make_active=False, record_undo=True)
 
 
+def take_back(store: Store, before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Puts `before` in the place of `after`, what a change made of it. False when the document is neither: somebody went on with it."""
+    def alike(one: dict[str, Any], other: dict[str, Any]) -> bool:
+        return all({**EMPTY, **one}.get(name) == {**EMPTY, **other}.get(name) for name in {*EMPTY, *one, *other} - set(KEPT))
+
+    with _UI_LOCK:
+        now = load_document(store, before["projectId"])
+        if alike(now, after):
+            save_document(store, before, make_active=False, record_undo=True)
+        return alike(now, after) or alike(now, before)
+
+
 def add_example(store: Store, example_id: str, *, project_id: str | None = None) -> dict[str, Any]:
     """The artboards of an example beside those of a project."""
     _, other = _example(example_id)

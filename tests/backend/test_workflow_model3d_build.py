@@ -610,7 +610,7 @@ def test_a_website_is_still_offered_for_a_changed_part_when_somebody_can_draw_it
 
 
 def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, sites, monkeypatch, tmp_path):
-    painter = Painter(monkeypatch, Problem(402, "quota used up"), b"no picture", png((10, 20, 30)))
+    painter = Painter(monkeypatch, Problem(402, "quota used up"), *[b"no picture"] * 4, png((10, 20, 30)))
     asked = ask(monkeypatch)
     state, ctx = {**site_state(tmp_path), "singlePath": None}, harness.ctx("picture")
     with harness.node("picture", ctx), pytest.raises(Problem, match="quota used up"):
@@ -619,7 +619,17 @@ def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, 
         build.picture(state)
     with harness.node("picture", ctx):
         assert Path(build.picture(state)["singlePath"]).is_file()
-    assert len(painter.prompts) == 3 and not asked and not sites.visits
+    assert len(painter.prompts) == 6 and not asked and not sites.visits
+
+
+def test_a_reference_that_comes_back_unchanged_is_drawn_anew(harness, monkeypatch, tmp_path):
+    state, ctx = {**site_state(tmp_path), "singlePath": None}, harness.ctx("picture")
+    crop = Path(state["component"]["cropPath"])
+    Image.new("RGBA", (64, 64), (200, 200, 210, 255)).save(crop)
+    painter = Painter(monkeypatch, crop.read_bytes(), png((10, 20, 30)))
+    with harness.node("picture", ctx):
+        drawn = Path(build.picture(state)["singlePath"])
+    assert len(painter.prompts) == 2 and Image.open(drawn).convert("RGB").getpixel((0, 0)) == (10, 20, 30)
 
 
 def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, sites, monkeypatch, tmp_path):

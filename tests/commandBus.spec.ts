@@ -182,6 +182,17 @@ test("MCP 重试幂等，提交与回执同写，损坏或占用不静默覆盖"
   expect(recovered.getSnapshot().items).toHaveLength(2);
 });
 
+test("修订记下是哪条外来命令做的，重开后还在；没有改动的命令和人自己的改动都不算在它名下",()=>{
+  const storage=new MemoryStorage(),bus=new WorkspaceBus(storage);
+  const id=(run(bus,{...placed(),requestId:"request01"}).data as {id:string}).id;
+  run(bus,{type:"item.update",id,patch:{x:3}});
+  run(bus,{type:"item.update",id,patch:{x:3},requestId:"request02"});
+  run(bus,{type:"history.undo",requestId:"request03"});
+  const by=(from:WorkspaceBus)=>from.readWorkspace().revisions.map(r=>r.requestId);
+  expect(by(bus)).toEqual([undefined,"request01",undefined]);
+  expect(by(new WorkspaceBus(storage))).toEqual(by(bus));
+});
+
 test("素材标识不在任何目录里的实例仍按自身设计载入，没有设计的命令不能新建", () => {
   const storage = new MemoryStorage(), vfx = design("melee_slash");
   const row = itemRow("own-01", {assetId:"bonfire_checkpoint", category:"环境特效", x:1, vfx});

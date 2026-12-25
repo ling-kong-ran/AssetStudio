@@ -20,6 +20,7 @@ from .tree import children_of, expand, walk
 
 SIZES, LANGUAGES = 3, 2  # further pictures of a screen for the model; the measurements see every size and language
 BESIDE = 60  # px between artboards
+Put = Callable[[Store, str, Callable[[dict[str, Any]], dict[str, Any]]], Any]  # ui_vector.change_document, or what does more around it
 
 
 # -------------------------------------------------------------------------------------------------------------- to look at
@@ -140,8 +141,9 @@ def _gone(store: Store, project_id: str) -> bool:
     return False
 
 
-def add(store: Store, drawn: dict[str, Any], *, project_id: str | None, into: str | None = None) -> dict[str, Any]:
-    """Puts the artboards into a project as one step of undo, or makes a project of them. `into`: an empty artboard that the only one of them fills."""
+def add(store: Store, drawn: dict[str, Any], *, project_id: str | None, into: str | None = None, put: Put = ui_vector.change_document) -> dict[str, Any]:
+    """Puts the artboards into a project as one step of undo, or makes a project of them. `into`: an empty artboard that the only one of them fills.
+    `put` stores the change of the project."""
     notices = []
     if project_id is not None and _gone(store, project_id):
         notices.append(tr("原来的界面稿已经不在了，结果放进了新的界面稿"))
@@ -164,14 +166,15 @@ def add(store: Store, drawn: dict[str, Any], *, project_id: str | None, into: st
         ids.extend(brought)
         return out
 
-    ui_vector.change_document(store, project_id, change)
+    put(store, project_id, change)
     return {"projectId": project_id, "artboardIds": ids, "notices": notices}
 
 
-def change(store: Store, project_id: str, board_id: str, nodes: Iterable[str], done: list[dict[str, Any]], drawn: dict[str, Any], *, origin: dict[str, Any]) -> dict[str, Any]:
+def change(store: Store, project_id: str, board_id: str, nodes: Iterable[str], done: list[dict[str, Any]], drawn: dict[str, Any], *, origin: dict[str, Any],
+           put: Put = ui_vector.change_document) -> dict[str, Any]:
     """Carries out the operations of a finished change on the project as it is now, as one step of undo. `origin` has the
     artboard they were written for, `drawn` what they made of it. What a person did meanwhile stays; where both do not go
-    together, the result is put beside as an artboard of its own; where the project is gone, into a new one."""
+    together, the result is put beside as an artboard of its own; where the project is gone, into a new one. `put` as in `add`."""
     if _gone(store, project_id):
         return add(store, drawn, project_id=project_id)
     notices, ids = [], [board_id]
@@ -200,5 +203,5 @@ def change(store: Store, project_id: str, board_id: str, nodes: Iterable[str], d
         notices.append(tr("画板在这期间改过，和这次修改对不上：结果放在了旁边，原来的画板没有动"))
         return out
 
-    ui_vector.change_document(store, project_id, lambda now: carried(now) or beside(now))
+    put(store, project_id, lambda now: carried(now) or beside(now))
     return {"projectId": project_id, "artboardIds": ids, "notices": notices}

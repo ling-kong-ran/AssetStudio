@@ -18,6 +18,7 @@ from ..i18n import tr
 from ..store import Problem
 
 T = TypeVar("T")
+Made = TypeVar("Made")
 SIZE = "2048x2048"  # what the current models of every provider draw, for a channel the person has set no size for
 
 
@@ -80,23 +81,46 @@ def draw(
 ) -> Picture[T | None]:
     """One picture, at the size set for the channel. One that has not the wanted `look` is refused like one that `check` refuses.
 
-    In a run the finished picture `task` is returned again. A picture `check` refuses (ValueError or Problem) is remembered, and the
-    next call draws a new one. Outside a run nothing is kept: every call draws; `task` only lets Google Flow find a request that was
-    sent and never fetched. The file lies in the scratch folder: copy what you keep.
+    In a run the finished picture `task` is returned again, and a picture `check` refuses (ValueError or Problem) is drawn anew,
+    `again.picture` times; then the refusal is raised, and the next call draws a new one. Outside a run nothing is kept: every call draws once,
+    and `task` only lets Google Flow find a request that was sent and never fetched. The file lies in the scratch folder: copy what you
+    keep.
     """
-    name = task_for(ctx, task)
-    made = kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name, look)
-    if check is None and look == Look():
-        return made
-    try:
+    def look_at(made: Picture[None]) -> T | None:
+        if check is None and look == Look():
+            return None
         data = made.path.read_bytes()
         look.check(data)
-        return replace(made, checked=check(data) if check else None)
-    except (ValueError, Problem) as exc:
+        return check(data) if check else None
+
+    made, checked = usable(
+        ctx, task, lambda name: kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name, look), look_at)
+    return replace(made, checked=checked)
+
+
+def usable(ctx: Any, task: str, make: Callable[[str], Made], check: Callable[[Made], T]) -> tuple[Made, T]:
+    """What `make(name)` made for `task`, and what `check` made of it. `draw` says what becomes of one that cannot be used."""
+    left = const("again.picture") if ctx.run_id else 0
+    while True:
+        name = task_for(ctx, task)
+        try:
+            made = make(name)
+        except Problem as exc:
+            if exc.code != "ANSWER_REFUSED":
+                raise
+            refused: Exception = exc
+        else:
+            try:
+                return made, check(made)
+            except (ValueError, Problem) as exc:
+                refused = exc
         refuse(ctx, name)
-        if isinstance(exc, Problem):
-            raise
-        raise Problem(502, str(exc), code="ANSWER_REFUSED") from exc
+        if not left:
+            if isinstance(refused, Problem):
+                raise refused
+            raise Problem(502, str(refused), code="ANSWER_REFUSED") from refused
+        ctx.log(tr("{reason}（重新画一张，还能重画 {n} 次）", reason=str(refused), n=left))
+        left -= 1
 
 
 def drawn(ctx: Any, task: str) -> Picture[None] | None:

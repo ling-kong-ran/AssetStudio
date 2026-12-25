@@ -139,7 +139,7 @@ def here(store: Any) -> Any:
     tools call alike and that is given only the library.
     What a tool of a session does is given up when the person stops the session. A job it started goes on when the session has ended."""
     from .. import live_turns
-    from ..workflow import gates
+    from ..workflow import gates, procs
 
     try:
         ctx = gates.context()
@@ -147,6 +147,8 @@ def here(store: Any) -> Any:
             return ctx
     except RuntimeError:
         pass
+    if stop := procs.stop_event():
+        return Outside(store, stopped=stop.is_set)
     turn = turn_work.CURRENT.get()
     return Outside(store, stopped=lambda: (live_turns.get(turn) or {}).get("status") == "cancelled") if turn else Outside(store)
 

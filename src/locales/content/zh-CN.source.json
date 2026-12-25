@@ -139,6 +139,11 @@
       "core_daemon/data/const.json limits.name"
     ]
   },
+  "不能用的图重新画": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "中道具": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -444,6 +449,11 @@
       "core_daemon/data/const.json groups.name"
     ]
   },
+  "服务繁忙、断线、浏览器崩溃，过几秒再做通常就好；还不行就停下，等你点重试": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
+    ]
+  },
   "本地无需密钥": {
     "sources": [
       "core_daemon/ai/channels.CHANNEL_TEMPLATES.placeholder",
@@ -515,6 +525,11 @@
       "core_daemon/data/const.json limits.unit"
     ]
   },
+  "步骤遇到临时故障自动再做": {
+    "sources": [
+      "core_daemon/data/const.json limits.name"
+    ]
+  },
   "武器": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -523,6 +538,11 @@
   "武器类": {
     "sources": [
       "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "每次都要花时间和生图额度；连着几张都不能用，多半要改要求才行": {
+    "sources": [
+      "core_daemon/data/const.json limits.why"
     ]
   },
   "每退一次就多问一次模型，要花时间和额度；改了几次还不对，一般再问也不会对": {

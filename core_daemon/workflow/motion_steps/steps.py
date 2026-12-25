@@ -27,7 +27,7 @@ from ... import (
     rig_linter,
 )
 from ...i18n import tr
-from ...store import Problem, ProductionError, file_digest
+from ...store import Passing, Problem, ProductionError, file_digest
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 
@@ -103,7 +103,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             try:
                 res = motion_t2m.generate_text_motion(req, provider=provider, store=store)
             except motion_t2m.T2MProviderError as exc:
-                raise Problem(exc.status_code, str(exc), code="MOTION_T2M_FAILED") from exc
+                raise (Passing if exc.passes else Problem)(exc.status_code, str(exc), code="MOTION_T2M_FAILED") from exc
             for problem in res.metadata.get("problems") or []:
                 ctx.log(problem)
             op: dict[str, Any] = res.metadata.get("operation") or {"kind": "motion_text", "prompt": prompt, "provider": res.provider}

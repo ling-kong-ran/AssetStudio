@@ -6,7 +6,8 @@ are missing.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from .. import media
@@ -29,13 +30,16 @@ def somebody_draws(ctx: Any) -> bool:
 
 def need(ctx: Any, tasks: Sequence[str], nobody: Problem) -> None:
     """Stops with `nobody` when there is nobody to ask and one of the pictures `tasks` is still missing."""
-    if any(media.made(ctx, task) is None for task in tasks) and not somebody_draws(ctx):
+    if any(media.made(ctx, pictures.task_for(ctx, task)) is None for task in tasks) and not somebody_draws(ctx):
         raise nobody
 
 
-def draw(ctx: Any, prompt: str, refs: Sequence[Any], task: str) -> dict[str, Any]:
-    """`media.image` for a step: without an image channel, the agent program this run works with is asked."""
-    return media.image(ctx, prompt, refs, task)
+def draw(ctx: Any, prompt: str, refs: Sequence[Any], task: str, check: Callable[[Path], Any] = lambda path: None) -> dict[str, Any]:
+    """`media.image` for a step: without an image channel, the agent program this run works with is asked. `checked` in the answer: what
+    `check` made of the picture. One it refuses is drawn anew, as `ai.draw` says."""
+    made, checked = pictures.usable(
+        ctx, task, lambda name: media.image(ctx, prompt, refs, name), lambda made: check(Path(made["path"])))
+    return {**made, "checked": checked}
 
 
 def warn(ctx: Any, task: str, warning: str | None, **where: Any) -> None:

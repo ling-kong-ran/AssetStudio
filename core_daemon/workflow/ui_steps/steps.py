@@ -15,7 +15,7 @@ from ... import designing, ui_vector
 from ...i18n import tr
 from ...store import Problem
 from ...ui_design import layout as planning, look, make, scope
-from .. import gates
+from .. import gates, open_work
 from ..types import InterruptRequest, ResumeDecision
 from .screen import ALWAYS, NEVER, WHEN_WRONG
 
@@ -61,6 +61,7 @@ class UiState(TypedDict, total=False):
 def read_project(state: UiState) -> dict[str, Any]:
     """What is there already: the artboard to change with its pictures, or the names and the look new screens have to fit."""
     ctx: Any = gates.context()
+    open_work.put_document_back(ctx)
     store, pictures, ident, board_id = ctx.store, state.get("pictures") or [], state.get("projectId"), state.get("artboardId")
     if given := state.get("document"):
         return {"drawn": given, "base": make.empty(), "title": state.get("name") or given["name"], "screens": {}, "files": make.usable(store, pictures, given),
@@ -425,9 +426,11 @@ def deliver(state: UiState) -> dict[str, Any]:
     project, board, only = state.get("projectId"), state.get("artboardId"), state.get("only")
 
     def put() -> dict[str, Any]:
+        open_work.put_document_back(ctx)
         if state.get("origin"):
-            return make.change(ctx.store, project, board, state.get("nodes") or [], state["screens"][board]["operations"], state["drawn"], origin=state["origin"])
-        return make.add(ctx.store, {**state["drawn"], "name": state["title"]}, project_id=project, into=only["id"] if only else None)
+            return make.change(ctx.store, project, board, state.get("nodes") or [], state["screens"][board]["operations"], state["drawn"], origin=state["origin"],
+                               put=open_work.change_document)
+        return make.add(ctx.store, {**state["drawn"], "name": state["title"]}, project_id=project, into=only["id"] if only else None, put=open_work.change_document)
 
     done = ctx.kept(f"deliver:{gates.task_id()}", put)
     for said in done["notices"]:

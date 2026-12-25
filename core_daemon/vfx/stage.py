@@ -159,7 +159,7 @@ def _opened(page_name: str, opening: dict[str, Any], effects, actors, files: dic
                 _viewport.call(close, page=page)
     except (BrowserError, installed_browser.BrowserMissing, OSError) as exc:
         reason = str(exc).splitlines()[0][:180]
-        raise Problem(503, tr("画面没有渲染出来：{reason}", reason=reason), code="VFX_RENDER") from exc
+        raise headless.problem(exc, 503, tr("画面没有渲染出来：{reason}", reason=reason), "VFX_RENDER") from exc
     finally:
         _viewport.turn.release()
 

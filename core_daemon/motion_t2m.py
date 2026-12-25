@@ -28,19 +28,20 @@ import numpy as np
 
 from . import run_program
 from .i18n import tr
-from .store import Problem, Store
+from .store import PASSING_ANSWERS, Problem, Store
 
 RootMotionMode = Literal["world", "in_place"]
 
 
 class T2MProviderError(RuntimeError):
-    """Explicit provider failure (carries HTTP status and provider id; no fallback)."""
+    """Explicit provider failure (carries HTTP status and provider id; no fallback). `passes`: asking again a little later helps."""
 
-    def __init__(self, message: str, *, provider: str, status_code: int = 503, detail: str = ""):
+    def __init__(self, message: str, *, provider: str, status_code: int = 503, detail: str = "", passes: bool = False):
         super().__init__(message)
         self.provider = provider
         self.status_code = status_code
         self.detail = detail or message
+        self.passes = passes
 
 
 @dataclass
@@ -429,6 +430,7 @@ class CloudAPIT2MAdapter:
                 provider=self.id,
                 status_code=502,
                 detail=str(exc),
+                passes=isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)),
             ) from exc
 
         if resp.status_code < 200 or resp.status_code >= 300:
@@ -436,6 +438,7 @@ class CloudAPIT2MAdapter:
                 f"Cloud T2M API returned HTTP {resp.status_code}: {resp.text[:300]}",
                 provider=self.id,
                 status_code=502 if resp.status_code >= 500 else resp.status_code,
+                passes=resp.status_code in PASSING_ANSWERS,
             )
 
         ctype = (resp.headers.get("content-type") or "").lower()
