@@ -47,7 +47,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import engine_projects, run_program
+from . import const, engine_projects, run_program
 from .i18n import tr
 from .skill_packages import app_version, parse_semver
 from .store import Problem, Store
@@ -97,15 +97,18 @@ def editor_path(kind, store):
     return resolve_editor_path(kind, store=store)
 
 
-def run(args, *, env=None, timeout=180):
-    """An editor without a window: what it printed. In a workflow a stop of the run ends it: `workflow.types.Cancelled`."""
+def run(args, *, env=None, reads=()):
+    """An editor without a window: what it printed. With big files in `reads` it may take longer. In a workflow a stop of the run
+    ends it: `workflow.types.Cancelled`."""
+    seconds = const.time_for("wait.engine", *reads)
     try:
         # A crash reporter can outlive the editor on Windows.
-        code, said, _, timed_out = run_program.run(args, cwd=Path.cwd(), env=env, timeout=timeout, output_to_file=True)
+        code, said, _, timed_out = run_program.run(args, cwd=Path.cwd(), env=env, timeout=seconds, output_to_file=True)
     except OSError as exc:
         raise Problem(503, tr("编辑器启动失败: {exc}", exc=exc)) from exc
     if timed_out:
-        raise Problem(504, tr("编辑器处理超过 {timeout} 秒，已停止。工程第一次打开时要导入全部资源，请先用编辑器打开一次，等它导入完再交付", timeout=round(timeout)))
+        raise Problem(504, tr("编辑器处理超过 {minutes} 分钟，已停止。工程第一次打开时要导入全部资源：请先用编辑器打开一次，等它导入完再交付，或在「设置 → 运行限制」里把「{limit}」改长",
+                              minutes=f"{seconds / 60:.3g}", limit=const.shown("wait.engine")))
     output = said.decode("utf-8", errors="replace")
     if code:
         raise Problem(502, tr("编辑器返回 {returncode}: {value}", returncode=code, value=output[-1600:]))
@@ -168,13 +171,13 @@ def unreal_file(root: Path, object_path: str) -> Path:
     return root / "Content" / (object_path.rpartition(".")[0][len("/Game/"):] + ".uasset")
 
 
-def run_in_unreal(editor, descriptor: Path, script: Path, env: dict[str, str], *, run=run, timeout=420) -> None:
+def run_in_unreal(editor, descriptor: Path, script: Path, env: dict[str, str], *, run=run, reads=()) -> None:
     """Runs a Python script inside the project, without a window; it gets `env` as environment variables."""
     # UE's commandlet tokenizes -script again. A constant expression also handles spaced project paths.
     launch = "__import__('runpy').run_path(__import__('os').environ['ASSETSTUDIO_UE_SCRIPT'],run_name='__main__')"
     run([editor, str(descriptor), "-run=pythonscript", "-script=" + launch, "-EnablePlugins=PythonScriptPlugin",
          "-unattended", "-nop4", "-nosplash", "-nullrhi", "-nosound"],
-        env={**os.environ, **env, "ASSETSTUDIO_UE_SCRIPT": str(script)}, timeout=timeout)
+        env={**os.environ, **env, "ASSETSTUDIO_UE_SCRIPT": str(script)}, reads=reads)
 
 
 def _game_project(store: Store, target: str, project_path) -> tuple[Path, Path | None]:

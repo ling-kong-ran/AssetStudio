@@ -153,7 +153,7 @@ def detect_face_landmarks_for_glb(
             args.append(eff_neck)
         views = work_dir / "face_cameras.json"
         blender.run(bridge_scripts() / "blender_face_views.py", args, cwd=work_dir, what=tr("面部视图"), writes=[views],
-                    timeout=150, store=store)
+                    reads=[Path(glb_path)], store=store)
         cameras = json.loads(views.read_text(encoding="utf8"))
         guide = _detect_views(work_dir, cameras)
     except Problem:

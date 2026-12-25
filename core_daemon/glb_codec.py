@@ -283,7 +283,7 @@ def _decompress_via_blender(raw: bytes, *, extensions: list[str], store: Any = N
                 cwd=src_path.parent,
                 what=tr("解压压缩的 GLB"),
                 writes=[out_path],
-                timeout=blender.time_for(src_path, base=120),
+                reads=[src_path],
                 store=store,
             )
             out_bytes = out_path.read_bytes()

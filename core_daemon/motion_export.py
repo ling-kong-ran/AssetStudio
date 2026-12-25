@@ -555,7 +555,7 @@ def export_motion_package(
                 cwd=tmp_dir,
                 what=tr("Blender FBX 导出"),
                 writes=[final_path],
-                timeout=blender.time_for(prepared_glb),
+                reads=[prepared_glb],
                 store=store,
             )
 

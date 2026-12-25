@@ -722,7 +722,6 @@ def _run_blender_high_to_low_bake(
     resolution: int,
     work_dir: Path,
     *,
-    timeout: float = 360.0,
     placement_limits: dict[str, int] | None = None,
     store: Any = None,
 ) -> dict[str, Any]:
@@ -742,7 +741,8 @@ def _run_blender_high_to_low_bake(
         cwd=work_dir,
         what=tr("高低模烘焙"),
         writes=[out_glb, meta_path],
-        timeout=blender.time_for(high_path, low_path, base=timeout),
+        limit="wait.blender_bake",
+        reads=[high_path, low_path],
         store=store,
     )
     report = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -914,7 +914,6 @@ def _run_export_roundtrip_probe(
     work_dir: Path,
     engines: list[str],
     *,
-    timeout: float = 240.0,
     store: Any = None,
 ) -> list[dict[str, Any]]:
     """Export `glb_path` in Blender and re-import it to collect inputs for `stage_quality.check_export_roundtrip`."""
@@ -939,7 +938,7 @@ def _run_export_roundtrip_probe(
             cwd=scratch,
             what=tr("导出往返"),
             writes=[out_json],
-            timeout=blender.time_for(glb_path, base=timeout),
+            reads=[glb_path],
             store=store,
         )
         data = json.loads(out_json.read_text(encoding="utf-8"))
@@ -1796,7 +1795,8 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 cwd=out_dir,
                 what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                 writes=[cand_glb],
-                timeout=blender.time_for(src_path, base=240),
+                limit="wait.blender_retopo",
+                reads=[src_path],
                 store=ctx.store,
             )
             _verify_mesh_pair(reference, cand_glb)
@@ -1826,7 +1826,7 @@ def retopo(state: Model3DState) -> dict[str, Any]:
             attempts.append({**attempt_report, "ok": True})
             break
         except Exception as exc:
-            attempts.append({"attempt": attempt, "targetFaces": cur_quads, "error": str(exc)[:300]})
+            attempts.append({"attempt": attempt, "targetFaces": cur_quads, "error": str(exc)})
             # A larger mesh cannot fix a solver timeout. Keep the validated
             # source available for inspection and fail the delivery gate.
             if isinstance(exc, blender.TimedOut):

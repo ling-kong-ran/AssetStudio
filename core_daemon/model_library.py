@@ -260,7 +260,7 @@ def _invoke_pbr_variant_blender(source_glb: Path, out_glb: Path, params: dict[st
                                      ensure_ascii=False), encoding="utf-8")
         return blender.result(blender.run(bridge_scripts() / "blender_pbr_variant.py", [config], cwd=Path(tmp),
                                           what=tr("PBR 变体生成"), writes=[out_glb],
-                                          timeout=blender.time_for(source_glb, base=180), store=store))
+                                          reads=[source_glb], store=store))
 
 
 # ---------------------------------------------------------------------------

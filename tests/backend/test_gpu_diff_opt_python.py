@@ -162,8 +162,8 @@ def test_a_loop_that_a_person_stops_keeps_the_best_state(monkeypatch, tmp_path):
         return {"criticScore": 1.0, "defects": []}
 
     monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
-    with pytest.raises(Cancelled):
-        studio.call("auto_refine_loop", script="import bpy")
+    stopped = studio.call("auto_refine_loop", script="import bpy")
+    assert not stopped["ok"] and stopped["error"]["details"]["code"] == "TURN_CANCELLED"
     assert studio.reviewed == ["scene 1", "scene 3"] and studio.blend.read_text() == "scene 1"
 
 

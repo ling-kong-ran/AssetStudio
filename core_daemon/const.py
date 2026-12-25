@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from . import shared_files
+from .i18n import tc
 
 GROUPS: dict[str, dict[str, Any]] = json.loads((Path(__file__).parent / "data" / "const.json").read_text(encoding="utf-8"))
 ENTRIES: dict[str, dict[str, Any]] = {f"{group}.{key}": entry for group, about in GROUPS.items() for key, entry in about["limits"].items()}
@@ -97,3 +98,13 @@ def const(name: str) -> int | float:
     """The limit called `group.name`: bytes, seconds, pixels or a count."""
     return _value(name) * _WORTH.get(_entry(name)["unit"], 1)
 
+
+def time_for(name: str, *files: Path) -> float:
+    """The time `name` allows, and more for work on big files: three seconds for every MB. One that is not there adds none; whoever
+    reads it says so."""
+    return const(name) + 3 * sum(Path(file).stat().st_size for file in files if Path(file).is_file()) / 2**20
+
+
+def shown(name: str) -> str:
+    """What a person finds the limit under in the settings, for the message of the work that ran into it."""
+    return tc(_entry(name)["name"])
