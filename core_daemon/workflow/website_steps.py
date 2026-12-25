@@ -14,15 +14,13 @@ import threading
 import time
 from typing import Any, Callable, TypeVar
 
-from .. import agent_cli, agent_skills, provider_login, website_task
-from ..ai import limited
+from .. import agent_skills, ai, provider_login, website_task
 from ..const import const
 from ..i18n import current_locale, tr
 from ..store import PROVIDER_SEEN_WINDOW_S, Problem
 from ..website_task import Filed, Outcome, Task
 from . import gates
-from .model3d import agent_step
-from .types import Cancelled, InterruptOption, ResumeDecision
+from .types import Cancelled, ResumeDecision
 
 SKILL = "provider-browser-3d"
 
@@ -89,18 +87,15 @@ def _app_online(store: Any, cancel: threading.Event | None) -> bool:
     return app["online"]
 
 
-def hindrance(store: Any, cli: str | None = None, *, cancel: threading.Event | None = None) -> str | None:
-    """What keeps an agent from working on any of the websites now; None when nothing does. `cli`: the program the run is set to.
+def hindrance(store: Any, program: str | None = None, *, cancel: threading.Event | None = None) -> str | None:
+    """What keeps an agent from working on any of the websites now; None when nothing does. `program`: the one the run is set to.
     `cancel`: of the run that asks, which can wait a moment."""
     if not _app_online(store, cancel):
         return tr("桌面版没有在线")
-    try:
-        agent_cli.website_cli(store, cli)
-    except Problem as exc:
-        if exc.code == "AGENT_CLI_NOT_FOR_WEBSITES" and cli and cli != "auto":
-            return tr("{why}。已经开始的运行不会换，改好后要重新开始一次", why=str(exc))
-        return str(exc)
-    return None
+    nobody = ai.who(ai.Outside(store, program=program), scope="website").missing.get("agent")
+    if nobody and nobody.code == "AGENT_CLI_NOT_FOR_WEBSITES" and program:
+        return tr("{why}。已经开始的运行不会换，改好后要重新开始一次", why=str(nobody))
+    return str(nobody) if nobody else None
 
 
 def _wall(ctx: Any, site: str) -> website_task.Wall | None:
@@ -111,7 +106,7 @@ def _wall(ctx: Any, site: str) -> website_task.Wall | None:
 
 def _not_ready(ctx: Any, site: str) -> _Question | None:
     """Why no session can start now. None when one can, or when only trying will tell."""
-    if why := hindrance(ctx.store, agent_step.run_input(ctx).get("cli"), cancel=ctx.cancel):
+    if why := hindrance(ctx.store, ctx.program, cancel=ctx.cancel):
         ctx.check_cancelled()
         return _Question("not_ready", why)
     if wall := _wall(ctx, site):
@@ -139,10 +134,10 @@ def _session(ctx: Any, task: Task) -> tuple[Outcome, bool]:
             session.outcome = Outcome("needs_person", what=wall.what, reason=wall.reason)
         else:
             skill = agent_skills.files_in_effect(ctx.store, SKILL)["SKILL.md"].decode("utf-8")
-            with limited("wait.website") as seconds:
-                said = agent_step.run_cli(
-                    INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
-                    work_dir, cli=None, scope="website", timeout=seconds, done=session.finished)
+            with ai.limited("wait.website") as seconds:
+                said = ai.run_session(
+                    ctx, INSTRUCTION.format(language=current_locale()) + "\n\n" + agent_skills.parse_frontmatter(skill)[1],
+                    work_dir, scope="website", seconds=seconds, models=ctx.models, patient=True, done=session.finished).text
             if said.strip():
                 last = tr("Agent 停了下来，最后说：{said}", said=" ".join(said.split()))
     except Cancelled:

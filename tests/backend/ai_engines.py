@@ -20,7 +20,7 @@ from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import api as workflow_api
 from core_daemon.workflow import gates, registry
-from core_daemon.workflow.model3d import agent_step, build_session
+from core_daemon.workflow.model3d import build_session
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
@@ -50,7 +50,8 @@ def model_session(text, *, cli=None, files={}) -> dict[str, Any]:
 
 def website_session(text, folder, *, cli=None, limit=600.0) -> str:
     """In a step of a run."""
-    return agent_step.run_cli(text, folder, cli=cli, scope="website", timeout=limit)
+    ctx = _step_of(cli)
+    return ai.run_session(ctx, text, folder, scope="website", seconds=limit, models=ctx.models, patient=True).text
 
 
 def old_job(store, text, picture, *, cli) -> dict[str, Any]:

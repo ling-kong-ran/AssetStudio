@@ -119,58 +119,26 @@
   "limit": 420
  },
  "codex, and a dialogue channel": {
-  "command": [
-   "exec",
-   "--skip-git-repo-check",
-   "--json",
-   "--ephemeral",
-   "--ignore-user-config",
-   "--ignore-rules",
-   "-s",
-   "read-only",
-   "--disable",
-   "shell_tool",
-   "--disable",
-   "unified_exec",
-   "--disable",
-   "hooks",
-   "--disable",
-   "plugins",
-   "--disable",
-   "apps",
-   "--disable",
-   "computer_use",
-   "--disable",
-   "browser_use",
-   "-c",
-   "web_search=\"disabled\"",
-   "-C",
-   "<folder>",
-   "--output-schema",
-   "schema.json",
-   "--output-last-message",
-   "result.json",
-   "--",
-   "-"
-  ],
-  "input": "<text>",
-  "files": {
-   "schema.json": {
-    "type": "object",
-    "properties": {
-     "signedIn": {
-      "type": [
-       "boolean",
-       "null"
-      ]
-     }
-    },
-    "required": [
-     "signedIn"
-    ],
-    "additionalProperties": false
-   }
+  "method": "POST",
+  "address": "/own/v1/messages",
+  "body": {
+   "model": "model-a",
+   "max_tokens": 24000,
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<text>"
+      }
+     ]
+    }
+   ]
   },
-  "limit": 420
+  "limit": {
+   "connect": 420,
+   "read": 420
+  }
  }
 }

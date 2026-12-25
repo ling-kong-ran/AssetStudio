@@ -12,12 +12,13 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from core_daemon import agent_cli, ai, provider_login, run_program, store as store_module, turn_work, website_task
+from core_daemon import ai, provider_login, run_program, store as store_module, turn_work, website_task
 from core_daemon.ai import agent
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
+from core_daemon.ai.work import Helper
 from core_daemon.store import Store
 from core_daemon.website_task import Outcome, Session
-from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow import gates
 
 from other_programs import installed
 from website_desktop import Desktop, Page
@@ -83,7 +84,6 @@ class Websites:
         monkeypatch.setattr(website_task, "close", closes)
         monkeypatch.setattr(website_task, "POLL_S", 0.01)
         installed(monkeypatch, "claude")
-        monkeypatch.setattr(agent_cli, "invoke_json", self._judge)
         for module in (agent, ai):
             monkeypatch.setattr(module, "run_session", self._run_session)
         monkeypatch.setattr(run_program, "run", self._run)
@@ -106,12 +106,14 @@ class Websites:
 
         return Page(session=session)
 
-    def _judge(self, prompt: str, **_options: Any) -> dict[str, Any]:
+    def _judge(self, question: str) -> agent.Said:
         """The short question of the sign-in check, about the page it was shown."""
-        (site,) = (site for site, row in provider_login.SITES.items() if row["domain"] in prompt)
-        return {"signedIn": self.signed[site]}
+        (site,) = (site for site, row in provider_login.SITES.items() if row["domain"] in question)
+        return agent.Said(json.dumps({"signedIn": self.signed[site]}), Helper("program", "claude", "Claude Code"))
 
     def _run_session(self, ctx, instruction, work_dir, *, scope, **options) -> agent.Said:
+        if options.get("schema") is provider_login._ANSWER:
+            return self._judge(instruction)
         return (self._session if scope == "website" else self.others)(ctx, instruction, work_dir, scope=scope, **options)
 
     def _run(self, argv, *, cwd=None, stdin_bytes=None, timeout=None, done_event=None, on_stdout_line=None, **options):
@@ -120,7 +122,7 @@ class Websites:
             return self._start(argv, cwd=cwd, stdin_bytes=stdin_bytes, timeout=timeout, done_event=done_event, on_stdout_line=on_stdout_line, **options)
         instruction = stdin_bytes.decode().removeprefix(UNTRUSTED_CONTENT_NOTICE + "\n\n")
         self.told.append({"instruction": instruction, "timeout": timeout})
-        visit = Visit(agent_step.gates.context().store, Path(cwd), instruction)
+        visit = Visit(gates.context().store, Path(cwd), instruction)
         self.visits.append(visit)
         lines = []
 

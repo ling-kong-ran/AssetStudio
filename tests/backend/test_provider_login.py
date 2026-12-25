@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
 import pytest
 
-from core_daemon import agent_cli, provider_login, website_task
+from core_daemon import provider_login, website_task
 from core_daemon import store as store_module
-from core_daemon.ai import commands as program_commands
+from core_daemon.ai import agent, commands as program_commands
+from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store
+from other_programs import installed
 from website_desktop import Desktop, Page, commands
 
 
@@ -20,18 +23,20 @@ class Judge:
     def __init__(self, answer):
         self.answer, self.prompts = answer, []
 
-    def __call__(self, prompt, *, store, output_schema):
+    def __call__(self, _ctx, prompt, _folder, *, scope, question, schema, **_options):
         self.prompts.append(prompt)
-        assert program_commands.codex_strict_schema(output_schema)
+        assert scope is None and question and program_commands.codex_strict_schema(schema)
         if isinstance(self.answer, Exception):
             raise self.answer
-        return self.answer if isinstance(self.answer, dict) else {"signedIn": self.answer}
+        answer = self.answer if isinstance(self.answer, dict) else {"signedIn": self.answer}
+        return agent.Said(json.dumps(answer), Helper("program", "claude", "Claude Code"))
 
 
 @pytest.fixture
 def judge(monkeypatch) -> Judge:
     judge = Judge(True)
-    monkeypatch.setattr(agent_cli, "invoke_json", judge)
+    installed(monkeypatch, "claude")
+    monkeypatch.setattr(agent, "run_session", judge)
     return judge
 
 
@@ -58,7 +63,7 @@ def test_the_agent_program_judges_what_the_page_shows(store, judge):
         assert provider_login.check(store, "meshy") is True
     assert desktop.actions() == ["session", "look"] and not any("task" in c for c in desktop.commands)
     (prompt,) = judge.prompts
-    assert agent_cli.UNTRUSTED_CONTENT_NOTICE in prompt and "Mein Konto" in prompt and "jpeg" not in prompt
+    assert program_commands.UNTRUSTED_CONTENT_NOTICE in prompt and "Mein Konto" in prompt and "jpeg" not in prompt
     assert commands(store) == []
 
 
@@ -99,7 +104,7 @@ def test_steps_that_ask_together_share_one_answer(store, judge, monkeypatch):
     assert out == [True] * 5 and desktop.actions() == ["session", "look"] and len(judge.prompts) == 1
 
 
-@pytest.mark.parametrize("failure", [Problem(504, "too slow"), Problem(502, "no JSON", code="ANSWER_REFUSED"), {"signedIn": "yes"}, {"answer": True}, {}])
+@pytest.mark.parametrize("failure", [Problem(504, "too slow"), Problem(502, "no JSON", code="ANSWER_REFUSED"), {"signedIn": "yes"}, {"signedIn": 1}, {"answer": True}, {}])
 def test_a_question_that_was_not_answered_says_nothing(store, judge, failure):
     provider_login.session_ended(store, "tripo", "model")
     judge.answer = failure

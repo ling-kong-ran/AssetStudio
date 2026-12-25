@@ -15,13 +15,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_skills, const, i18n, provider_login, website_task
+from core_daemon import agent_skills, ai, const, i18n, provider_login, website_task
 from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
 from core_daemon.workflow.graphs import website
-from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 from joint_fixtures import box, chest, write_glb
@@ -128,12 +127,9 @@ def test_what_the_form_cannot_have_is_refused_before_anything_starts(rt, sites, 
 
 
 def test_without_the_desktop_app_or_a_program_that_can_do_it_nothing_starts(rt, sites, monkeypatch) -> None:
-    def unfit(store, cli):
-        raise Problem(422, "Cursor 不能操作建模网站", code="AGENT_CLI_NOT_FOR_WEBSITES")
-
     with monkeypatch.context() as patch:
-        patch.setattr(agent_cli, "website_cli", unfit)
-        with pytest.raises(Problem, match="Cursor 不能操作建模网站"):
+        installed(patch, "cursor")
+        with pytest.raises(Problem, match="Cursor Agent 不能操作建模网站"):
             start(rt)
         # A run that is set to that program does not change with the settings, so it says that too.
         assert "重新开始一次" in website_steps.hindrance(rt.store, "cursor")
@@ -554,10 +550,10 @@ def test_the_program_gets_the_page_and_nothing_else(rt, monkeypatch, tmp_path) -
         sys.executable, "-c", """print('{"type":"result","is_error":false,"result":"done"}')"""])
     token = gates.set_context(Outside(rt.store))
     try:
-        assert agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=60) == "done"
+        assert ai.run_session(gates.context(), "go", tmp_path, scope="website", seconds=60).text == "done"
         installed(monkeypatch, "gemini")
         with pytest.raises(Problem) as unfit:
-            agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=60)
+            ai.run_session(gates.context(), "go", tmp_path, scope="website", seconds=60)
     finally:
         gates.reset_context(token)
     # With this scope `commands.build` gives it the page and nothing else.

@@ -127,7 +127,7 @@ class _NoAnswer(Exception):
 
 
 def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
-    from . import agent_cli, website_task
+    from . import ai, website_task
 
     def page(action: Any) -> dict[str, Any]:
         reply = website_task.ask(store, site, action, cancel)
@@ -144,18 +144,22 @@ def _ask(store: Any, site: str, cancel: threading.Event) -> bool | None:
         raise _NoAnswer("cancelled")
     shown = {"url": view["url"], "title": view["title"], "text": view["text"],
              "elements": [{"role": e["role"], "name": e["name"]} for e in view["elements"]]}
-    prompt = (
-        f"{agent_cli.UNTRUSTED_CONTENT_NOTICE}\n\nA browser shows this page of the website {SITES[site]['domain']}. Is the visitor signed in to an "
+    question = (
+        f"A browser shows this page of the website {SITES[site]['domain']}. Is the visitor signed in to an "
         'account there? Reply with JSON only: {"signedIn": true}, {"signedIn": false}, or {"signedIn": null} when the page does '
         f"not tell.\n\n{json.dumps(shown, ensure_ascii=False)}"
     )
     try:
-        said = agent_cli.invoke_json(prompt, store=store, output_schema=_ANSWER)
+        return ai.ask(ai.here(store), question, _signed_in, schema=_ANSWER).value
     except Problem as exc:
         raise _NoAnswer(str(exc)) from exc
-    if set(said) != {"signedIn"} or said["signedIn"] not in (True, False, None):
-        raise _NoAnswer(f"unusable reply: {said}")
-    return said["signedIn"]
+
+
+def _signed_in(answer: dict[str, Any]) -> bool | None:
+    said = answer.get("signedIn")
+    if set(answer) != {"signedIn"} or not (said is None or isinstance(said, bool)):
+        raise ValueError('answer with {"signedIn": true}, {"signedIn": false} or {"signedIn": null} and nothing else')
+    return said
 
 
 def overview(store: Any) -> list[dict[str, Any]]:

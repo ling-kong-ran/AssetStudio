@@ -19,11 +19,12 @@ from PIL import Image
 from _workflow_model3d_helpers import said
 from blender_env import has_blender
 from material_fixtures import build_fixture_part
+from other_programs import installed
 from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli, agent_files, ai, blender, material_process, provider_login, website_task
+from core_daemon import agent_files, ai, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, programs
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
@@ -749,15 +750,12 @@ def test_a_website_that_keeps_failing_is_not_offered(harness, agent, sites, tmp_
 
 
 def test_a_program_that_cannot_work_on_a_page_gets_no_website_offered_and_the_run_says_why(harness, agent, sites, monkeypatch, tmp_path):
-    def unfit(store, cli):
-        raise Problem(422, "Cursor 不能操作建模网站", code="AGENT_CLI_NOT_FOR_WEBSITES")
-
     harness.online()
-    monkeypatch.setattr(agent_cli, "website_cli", unfit)
+    installed(monkeypatch, "cursor")
     with harness.node("choose") as ctx:
         assert build.choose(part_state(tmp_path))["component"]["backendChoice"]["available"] == ["blender"]
     assert not sites.checked
-    assert any("Cursor 不能操作建模网站" in e["payload"].get("text", "") for e in harness.records.events(ctx.root_run_id))
+    assert any("Cursor Agent 不能操作建模网站" in e["payload"].get("text", "") for e in harness.records.events(ctx.root_run_id))
 
 
 def test_a_part_chosen_for_a_signed_out_website_asks_before_a_picture_is_drawn(harness, sites, monkeypatch, tmp_path):

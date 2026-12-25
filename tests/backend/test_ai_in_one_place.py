@@ -59,8 +59,8 @@ REACH_INSIDE = {  # (module, the file of the package it uses)
         "answer": ("agent_cli",),
         "work": ("agent_cli",),
         "agent": ("agent_cli", "api", "production"),
-        "commands": ("agent_cli", "provider_login"),
-        "programs": ("agent_cli", "mcp_workflows", "production", "studio_agent", "workflow/website_steps", "workflow/workshop_steps"),
+        "commands": ("agent_cli",),
+        "programs": ("agent_cli", "mcp_workflows", "production", "studio_agent", "workflow/workshop_steps"),
     }.items() for module in modules_),
 }
 
