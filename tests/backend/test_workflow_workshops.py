@@ -8,6 +8,7 @@ import dataclasses
 import functools
 import io
 import json
+import site
 import sys
 import textwrap
 import threading
@@ -795,7 +796,7 @@ def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path) -> Non
     script.write_text(textwrap.dedent(f"""\
         import json, os, sys, urllib.parse
         from pathlib import Path
-        sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
+        sys.path[:0] = {[str(Path(__file__).resolve().parents[2]), *site.getsitepackages()]!r}  # it is started outside of the venv
         from core_daemon import turn_work
         from core_daemon.store import Store
         assert os.environ["ASSETSTUDIO_MCP_SCOPE"] == "model_3d"
