@@ -131,15 +131,15 @@ def part_pictures(input: dict[str, Any] | None, output: dict[str, Any] | None, f
 
 
 # What a file can be. A step says it with `{"type": "sound", "path": "..."}`; of a plain path the ending says it.
-_ENDINGS = {
-    "picture": (".png", ".jpg", ".jpeg", ".webp"),
+ENDINGS = {
+    "picture": (".png", ".jpg", ".jpeg", ".webp", ".gif"),
     "model": (".glb", ".gltf", ".fbx", ".obj", ".blend", ".usdz"),
     "sound": (".wav", ".mp3", ".ogg", ".flac"),
     "video": (".mp4", ".webm", ".mov"),
     "table": (".csv", ".tsv"),
     "file": (),  # none of these, or one whose kind says nothing; only found when a step says it
 }
-_KIND_OF = {ending: kind for kind, endings in _ENDINGS.items() for ending in endings}
+_KIND_OF = {ending: kind for kind, endings in ENDINGS.items() for ending in endings}
 
 
 def found_files(value: Any, folder: Path) -> list[dict[str, Any]]:
@@ -169,7 +169,7 @@ def found_files(value: Any, folder: Path) -> list[dict[str, Any]]:
         if depth > 6:
             return
         if isinstance(item, dict):
-            if isinstance(kind := item.get("type"), str) and kind in _ENDINGS and isinstance(item.get("path"), str):
+            if isinstance(kind := item.get("type"), str) and kind in ENDINGS and isinstance(item.get("path"), str):
                 add(kind, item["path"], key)
             for k, v in item.items():
                 walk(v, f"{key}.{k}" if key else str(k), depth + 1)

@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import os
 import platform
+import re
 import shutil
 import sys
 import tempfile
@@ -23,19 +24,18 @@ from typing import Any, Callable, Iterator, Mapping, Sequence, TypedDict
 
 from langgraph.graph import END
 
-from ... import agent_files, references
+from ... import agent_files
 from ...i18n import current_locale, tr
 from ...store import Problem
 from .. import gates, procs
 from ..kinds.base import Product, Step
 from ..types import GraphSpec, NodeSpec, ResumeDecision, StageSpec, State, WorkflowDefinition
-from . import forms as f, types as t, values as v
+from . import forms as f, made, types as t, values as v
 from .flow import Way
 from .front import always_needed
 from .read import APP, FORMAT, Outcome, Package, read_outcome
 from .types import Faults, Types
 
-OPEN = "workflow_open"  # in the library: files of packages while a step uses them
 SILENCE = {"note": "", "items": []}
 
 
@@ -91,7 +91,9 @@ def reopen(front: Mapping[str, Any], graph: str, step: str, before: State, lates
     key = _key(step)
     keep = key in latest and (back["items"] if "items" in reads else back["note"])
     if not keep:
-        return {"back": {**back, "to": step}}
+        # An earlier round of the same run may have left one, and the step would keep what has not changed since then.
+        forgotten = {key: None, "_memory": {name: one for name, one in before.get("_memory", {}).items() if name != step}} if key in before else {}
+        return {"back": {**back, "to": step}, **forgotten}
     return {"back": {**back, "to": step}, key: latest[key],
             "_memory": {**before.get("_memory", {}), step: latest.get("_memory", {}).get(step, {})}}
 
@@ -223,7 +225,7 @@ class _Builder:
         if wrong:
             raise Problem(422, tr("表单没有填对：{fields}", fields="; ".join(f"{name}: {reason}" for name, reason in wrong)), code="WORKFLOW_FORM",
                           extra={"fields": dict(wrong)})
-        return {"input": {name: _taken_in(store, value, self.form[name].type) for name, value in values.items()}, **own}
+        return {"input": {name: made.taken_in(store, value, self.form[name].type) for name, value in values.items()}, **own}
 
     def _digest(self, state: State) -> dict[str, Any]:
         now = _now(None, "main", state, list(state))
@@ -276,7 +278,7 @@ def _now(package: Package | None, graph: str, state: State, keys: Sequence[str] 
     def text(path: str) -> str:
         return package.files[path].decode("utf-8")  # type: ignore[union-attr]
 
-    results = {name: state[_key(name)] for name in steps if _key(name) in state}
+    results = {name: state[_key(name)] for name in steps if state.get(_key(name)) is not None}
     return v.Now({"input": state["input"], "back": state.get("back", SILENCE), **results}, text, lambda texts: f.said(texts, current_locale()))
 
 
@@ -287,28 +289,32 @@ def _step(package: Package, graph: str, name: str, state: State) -> Iterator[Ste
     ctx = gates.context()
     now = _now(package, graph, state)
     spec = package.graphs[graph].steps[name]
-    result = v.settled(spec.kind.result(package.results.written(graph, name)), now)
-    unpacked = _Unpacked(Path(ctx.store.root), package)
+    written = package.results.written(graph, name)
+    result = v.settled(spec.kind.result(written), now)
+    unpacked = _Unpacked(Path(ctx.store.root), package, ctx.run_id, name)
     try:
         memory = copy.deepcopy(state.get("_memory", {}).get(name, {}))
-        yield Step(name, spec.written.value(now), result, ctx, state.get(_key(name)), memory, unpacked)
+        yield Step(name, spec.written.value(now), result, ctx, state.get(_key(name)), memory, unpacked, written.type)
     finally:
         unpacked.close()
 
 
 def _held(result: Any, step: Step) -> Any:
     """What a step gave, when it is what the package declares."""
-    if reason := t.mismatch(result, step.result):
-        raise Problem(422, tr("步骤 {step} 的结果和声明的不一致：{reason}", step=step.id, reason=reason), code="WORKFLOW_RESULT")
+    if reason := t.mismatch(result, step.result, quote=False):
+        raise made.unlike(step.id, reason)
     return result
 
 
 class _Unpacked:
-    """The files of the package a step uses, in a folder of the library that lives as long as the step. One that a crash left behind
-    goes when the next one is made."""
+    """The files of the package a step uses, in a folder of the library that lives as long as the step:
+    `<library>/workflow_open/<process>/<run>/<step>/`, and below it one for every time the step is asked. What a crash left behind goes
+    when the next one is made. It is not the folder of the run, whose files the page can fetch."""
 
-    def __init__(self, root: Path, package: Package):
-        self.root, self.package = root / OPEN, package
+    def __init__(self, root: Path, package: Package, run: str, step: str):
+        self.root, self.package = root.resolve() / agent_files.WORKFLOW_OPEN_DIR, package
+        # The name of a child run holds those of all runs above it, and Windows allows 260 characters for a whole path.
+        self.place = Path(run if re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", run) else hashlib.sha256(run.encode()).hexdigest()[:16], step)
         self._folder: Path | None = None
 
     def folder(self) -> Path:
@@ -319,8 +325,11 @@ class _Unpacked:
                 number, _, started = other.name.partition("-")
                 if other != own and not procs.same_process(int(number), float(started)):
                     shutil.rmtree(other, ignore_errors=True)
-            own.mkdir(parents=True, exist_ok=True)
-            self._folder = Path(tempfile.mkdtemp(dir=own))
+            own = own / self.place
+            while self._folder is None:
+                with contextlib.suppress(FileNotFoundError):  # `close` of another one has just taken the empty folder away
+                    own.mkdir(parents=True, exist_ok=True)
+                    self._folder = Path(tempfile.mkdtemp(dir=own))
         return self._folder
 
     def lay_out(self, path: str) -> Path:
@@ -345,27 +354,6 @@ class _Unpacked:
     def close(self) -> None:
         if self._folder is not None:
             agent_files.remove_work_dir(self._folder)
-
-
-# ---------------------------------------------------------------- files of the person
-
-def _taken_in(store: Any, value: Any, kind: t.Type) -> Any:
-    """A file that was handed in at the start is kept with the inputs of the workflows, because the one in the upload folder goes; an
-    asset has to be in the library."""
-    if value is None:
-        return None
-    if kind.kind == "array" and kind.items:
-        return [_taken_in(store, one, kind.items) for one in value]
-    if kind.format == "model-asset":
-        store.asset(value)
-    if kind.format not in t.FILES:
-        return value
-    (_, _, path), = agent_files.attachment_files(store, [value])
-    if value["type"] == "picture":
-        return {**value, "path": str(references.clean_image(store, path))}
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    target = Path(store.root) / "workflow_inputs" / "files" / f"{digest}{path.suffix.lower()}"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    references.archive_once(target, path.read_bytes())
-    return {**value, "path": str(target)}
+            with contextlib.suppress(OSError):  # somebody else is at the same run or step
+                self._folder.parent.rmdir()
+                self._folder.parent.parent.rmdir()

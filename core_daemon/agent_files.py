@@ -24,6 +24,7 @@ _LOG = logging.getLogger(__name__)
 
 SCRATCH_DIR = "agent_scratch"
 WORKFLOW_RUNS_DIR = "workflow_runs"
+WORKFLOW_OPEN_DIR = "workflow_open"  # files of workflow packages while a step uses them, and the folders of their agents
 # Prefixes of the working directories the app used to create in the system temp directory.
 LEGACY_TEMP_PREFIXES = ("assetstudio_session_", "assetstudio_assistant_", "assetstudio_cli_plan_", "assetstudio_model_turn_")
 TURN_ID = re.compile(r"^turn_[0-9a-f]{8,24}$")
@@ -79,8 +80,8 @@ def workflow_work_dir(store: Store) -> Path | None:
     if not declared:
         return None
     own = Path(str(declared)).resolve()
-    root = (store.root / WORKFLOW_RUNS_DIR).resolve()
-    return own if own != root and own.is_relative_to(root) and own.is_dir() else None
+    roots = [(store.root / name).resolve() for name in (WORKFLOW_RUNS_DIR, WORKFLOW_OPEN_DIR)]
+    return own if any(own != root and own.is_relative_to(root) for root in roots) and own.is_dir() else None
 
 
 _BUILD_LOCK = threading.RLock()
@@ -167,31 +168,29 @@ def current_work_roots(store: Store) -> list[Path]:
     """The job directory of the run making this MCP call; every job directory when the caller is not an app-started run.
 
     An app-started CLI carries its own directory in the MCP url (`workdir=`, added by `ai.commands.build`), so a
-    run can name files in its own job directory but not in another job's.
+    run can name files in its own job directory but not in another job's. What a step of a workflow package has open is for its
+    own agent alone, so it is no job directory for everybody else.
     """
     from .mcp_compact import MCP_CLIENT_INFO
 
     declared = (MCP_CLIENT_INFO.get() or {}).get("workDir")
     if declared:
         own = Path(str(declared)).resolve()
-        if any(own.is_relative_to(root) for root in work_roots(store)):
+        if any(own.is_relative_to(root) for root in (*work_roots(store), (store.root / WORKFLOW_OPEN_DIR).resolve())):
             return [own]
     return work_roots(store)
 
 
 def file_roots(store: Store, *, assets: bool = False) -> list[Path]:
     """Where a file an agent names may live: its own job directory, and with `assets` the asset store too."""
-    roots = current_work_roots(store)
-    if assets:
-        # The asset store and the folders the app's own tools write their results into.
-        roots += [
-            store.objects.resolve(), store.exports.resolve(), store.stage.resolve(),
-            *(store.root / name for name in (
-                "captures", "concept_drafts", "reference3d_jobs", "vfx_textures", "sfx_audio", "deliverables", "agent_attachments",
-            )),
-        ]
-        roots = [r.resolve() for r in roots]
-    return roots
+    return [*current_work_roots(store), *((store.objects.resolve(), *tool_dirs(store)) if assets else ())]
+
+
+def tool_dirs(store: Store) -> list[Path]:
+    """The folders the app's own tools write their results into."""
+    return [root.resolve() for root in (store.exports, store.stage, *(store.root / name for name in (
+        "captures", "concept_drafts", "reference3d_jobs", "vfx_textures", "sfx_audio", "deliverables", "agent_attachments",
+    )))]
 
 
 def read_dirs(store: Store) -> list[Path]:

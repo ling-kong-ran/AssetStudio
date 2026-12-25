@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import contextvars
 import hashlib
+import importlib
 import io
 import itertools
 import json
@@ -64,6 +66,20 @@ def until(condition: Callable[[], Any], seconds: float = 60.0, what: str = "") -
 
 # ------------------------------------------------------------------ where a step can be held
 
+PIECE: contextvars.ContextVar[object] = contextvars.ContextVar("piece", default=None)  # of a step that works on several things at once
+
+
+def _pieces(carried: Callable[..., Any]) -> Callable[..., Any]:
+    """`procs.carried`, which hands every one of them to a pool."""
+    def marked(work: Callable[..., Any]) -> Callable[..., Any]:
+        def piece(*args: Any, **options: Any) -> Any:
+            PIECE.set(object())
+            return work(*args, **options)
+
+        return carried(piece)
+
+    return marked
+
 
 @dataclass(frozen=True, order=True)
 class Place:
@@ -80,6 +96,7 @@ class Asked:
     place: Place
     question: str
     open: tuple[str, ...]
+    piece: object = field(default_factory=lambda: PIECE.get(), compare=False)
 
 
 @dataclass
@@ -90,6 +107,7 @@ class Visit:
     run_id: str
     verdict: str | None = None
     thread: int = field(default_factory=threading.get_ident)
+    piece: object = field(default_factory=lambda: PIECE.get())
 
 
 class Trap:
@@ -150,8 +168,9 @@ class Trap:
             self.changed.wait(0.05)
         here.discard(run_id)
 
-    def times(self, run_id: str, place: Place) -> int:
-        return sum((asked.run_id, asked.place) == (run_id, place) for asked in self.known)
+    def times(self, visit: Visit) -> int:
+        """How often this was asked for by now. What another piece of the step asks for side by side with it is something else."""
+        return sum((asked.run_id, asked.place) == (visit.run_id, visit.place) and asked.piece is visit.piece for asked in self.known)
 
     def answer(self, visit: Visit, verdict: str) -> None:
         with self.changed:
@@ -277,6 +296,7 @@ class World:
 
         patch.setattr(RunCtx, "enter_node", entered)
         patch.setattr(run_program, "run", self._run)
+        patch.setattr(procs, "carried", _pieces(procs.carried))
         patch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", lambda _transport, request: self._web(_transport, request))
         patch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: self._nobody("the address")(request.url))
         patch.setattr(Store, "submit", lambda store, ident, command, **k: self._command(store, ident, command, **k))
@@ -353,6 +373,12 @@ class World:
                 return self._replayed(cmd, how) if said is None else (0, said.encode(), b"", False)
 
             what, question = f"blender:{label}", ""
+        elif cmd[1:4] == ["-m", "core_daemon", "script"]:  # a script of a workflow package, which asks nobody and takes a moment
+            job = json.loads(Path(cmd[cmd.index("--job") + 1]).read_text(encoding="utf-8"))
+            what, question = f"script:{Path(job['script']).stem}", job["values"]
+
+            def work() -> tuple[int, bytes, bytes, bool]:
+                return self._program(cmd, **how)
         else:
             raise AssertionError(f"no stand-in for the program {cmd[0]}: {cmd[1:6]}")
         verdict = self._ask(what, question)
@@ -548,6 +574,8 @@ _NOISE = (
     (re.compile(r"\bglb-[0-9a-f]{64}\b"), "<asset>"),  # the name of a file is its content, where the library lies among it
     (re.compile(r"_\d{8}_\d{6}_[0-9a-f]{6}\b"), "_<time>"),
     (re.compile(r"(?<=-)[0-9a-f]{6}(?=/)"), "<id>"),
+    (re.compile(r"(?<=/workflow_open/)\d+-[\d.]+"), "<process>"),
+    (re.compile(r"(?<=[/\\])tmp\w{8}(?=[/\\])"), "<folder>"),  # as Python names one
     (re.compile(r"(?<=[/\\])\d+\b"), "#"),
 )
 _TIMES = {"at", "seconds", "createdAt", "updatedAt", "created_at", "updated_at", "elapsed", "durationMs", "timeMet", "met", "group", "folder", "cached"}
@@ -897,7 +925,7 @@ class Walk:
     def fail(self, visit: Visit, verdict: str, words: str) -> Visit:
         """Every try ends like this, until the run has given up."""
         run, place = self.run, visit.place
-        before = self.trap.times(visit.run_id, place)
+        before = self.trap.times(visit)
         self.trap.verdicts[visit.run_id, place] = verdict
         self.trap.answer(visit, verdict)
 
@@ -916,7 +944,7 @@ class Walk:
             return None
 
         became = until(settled, 90, f"{place}: nothing comes of it")
-        tries = self.trap.times(visit.run_id, place) - before + 1
+        tries = self.trap.times(visit) - before + 1
         del self.trap.verdicts[visit.run_id, place]
         error = run.row(visit.run_id)["error"] or ""
         if became == "asked":
@@ -950,7 +978,7 @@ class Walk:
 
 def wait_for_program(run: Run, place: Place) -> None:
     """Until the step really waits for the outside."""
-    if place.what.startswith(("agent", "blender")):
+    if place.what.startswith(("agent", "blender", "script")):
         until(run.runtime.records.procs, 20, f"{place}: no program was started")
     time.sleep(0.1)
 
@@ -961,11 +989,9 @@ def wait_for_program(run: Run, place: Place) -> None:
 PROCESSES = multiprocessing.get_context("spawn" if os.name == "nt" else "forkserver")
 
 
-def _life(flow_name: str, folder: Path, replays: Path, places: list[Place], passed: list[Place], run_id: str | None, link: Any) -> None:
+def _life(flows: str, flow_name: str, folder: Path, replays: Path, places: list[Place], passed: list[Place], run_id: str | None, link: Any) -> None:
     """One life of the app. It goes on with the run until that comes to a place where the app has not been killed yet."""
-    from every_step_flows import FLOWS
-
-    flow = FLOWS[flow_name]
+    flow = importlib.import_module(flows).FLOWS[flow_name]
     try:
         world = World(folder, pytest.MonkeyPatch(), replays)
         flow.answers(world)
@@ -988,19 +1014,19 @@ def _life(flow_name: str, folder: Path, replays: Path, places: list[Place], pass
         link.send(("broke", traceback.format_exc(), []))
 
 
-def killed_everywhere(flow: Flow, places: list[Place], folder: Path, replays: Path) -> tuple[Any, Counter, dict[str, int], Broken]:
+def killed_everywhere(flow: Flow, places: list[Place], folder: Path, replays: Path, flows: str = "every_step_flows") -> tuple[Any, Counter, dict[str, int], Broken]:
     """The app is killed at each of the places and started again. What the run came to, how often each step was saved, how much
-    is in the library, and what was wrong."""
+    is in the library, and what was wrong. `flows`: the module that has the flow in its `FLOWS`."""
     passed: list[Place] = []
     broken: Broken = {}
     run_id, left = None, []
     here = str(Path(__file__).parent)
     os.environ["PYTHONPATH"], before = os.pathsep.join([here, str(Path(here).parents[1])]), os.environ.get("PYTHONPATH")
-    PROCESSES.set_forkserver_preload(["every_step_flows"]) if os.name != "nt" else None
+    PROCESSES.set_forkserver_preload([flows]) if os.name != "nt" else None
     try:
         while True:
             link, other = PROCESSES.Pipe()
-            life = PROCESSES.Process(target=_life, args=(flow.name, folder, replays, places, passed, run_id, other), daemon=True)
+            life = PROCESSES.Process(target=_life, args=(flows, flow.name, folder, replays, places, passed, run_id, other), daemon=True)
             life.start()
             other.close()
             try:

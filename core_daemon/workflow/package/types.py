@@ -533,12 +533,13 @@ def ways(kind: Type, enough: int) -> int:
 
 # ---------------------------------------------------------------- real values
 
-def mismatch(value: Any, kind: Type) -> str | None:
-    """What is wrong with `value`, or None when it is of this type. Said to the program or the model that made it."""
+def mismatch(value: Any, kind: Type, *, quote: bool = True) -> str | None:
+    """What is wrong with `value`, or None when it is of this type. Said to the program or the model that made it. Without `quote` no text
+    of the value is repeated: for a reason that is kept in the records of a run."""
     todo: list[tuple[str, Any, Type]] = [("", value, kind)]
     while todo:
         at, one, want = todo.pop()
-        if reason := _wrong(one, want):
+        if reason := _wrong(one, want, quote):
             return f"{at.lstrip('.')}: {reason}" if at else reason
         if one is None:
             continue
@@ -549,7 +550,8 @@ def mismatch(value: Any, kind: Type) -> str | None:
     return None
 
 
-def _wrong(value: Any, want: Type) -> str | None:
+def _wrong(value: Any, want: Type, quote: bool) -> str | None:
+    it_is = f", it is {value!r:.60}" if quote else ""
     if want.kind == "any" or value is None and want.null:
         return None
     if value is None:
@@ -560,16 +562,16 @@ def _wrong(value: Any, want: Type) -> str | None:
         return None if good else f"must be {called(want)}: {{\"type\": \"{want.format}\", \"path\": \"...\"}}"
     python = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}[want.kind]
     if not isinstance(value, python) or isinstance(value, bool) != (want.kind == "boolean"):
-        return f"must be {called(want.but(enum=None))}, it is {value!r:.60}"
+        return f"must be {called(want.but(enum=None))}{it_is}"
     if isinstance(value, float) and not math.isfinite(value):
         return "must be a finite number"
     if want.format == "color" and not COLOUR.fullmatch(value):
-        return f"must be a colour such as #1a2b3c, it is {value!r:.60}"
+        return f"must be a colour such as #1a2b3c{it_is}"
     if want.enum is not None and not any(same(value, one) for one in want.enum):
-        return f"must be one of {listed(want.enum)}, it is {value!r:.60}"
+        return f"must be one of {listed(want.enum)}{it_is}"
     if want.kind == "object" and want.items is None and set(value) != set(want.properties):
         extra, lacking = set(value) - set(want.properties), set(want.properties) - set(value)
-        return f"must have the fields {listed(want.properties)}" + (f", without {listed(extra)}" if extra else "") \
+        return f"must have the fields {listed(want.properties)}" + (f", without {listed(extra) if quote else 'any other'}" if extra else "") \
             + (f"; it lacks {listed(lacking)}" if lacking else "")
     size = len(value) if want.kind in ("string", "array") else value
     if want.kind in _LIMITS:
@@ -580,7 +582,7 @@ def _wrong(value: Any, want: Type) -> str | None:
         seen: set[str] = set()
         for key in (one.get(want.unique) for one in value if isinstance(one, dict)):
             if isinstance(key, str) and key in seen:
-                return f"every {want.unique!r} may be there once; {key!r} is there more often"
+                return f"every {want.unique!r} may be there once" + (f"; {key!r} is there more often" if quote else "")
             seen.add(str(key))
     return None
 

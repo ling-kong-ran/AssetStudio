@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Generic, Sequence, TypeVar
@@ -10,13 +11,48 @@ from PIL import Image
 
 from . import agent_pictures, channels, image_channels, net
 from .flow import provider as flow
-from .work import Helper, by_channel, who
+from .work import Helper, Outside, by_channel, who
 from .. import references as reference_pictures
 from ..i18n import tr
 from ..store import Problem
 
 T = TypeVar("T")
 SIZE = "2048x2048"  # what the current models of every provider draw, for a channel the person has set no size for
+
+
+SHAPES = {"square": (1, 1), "wide": (3, 2), "tall": (2, 3)}  # width to height
+
+
+@dataclass(frozen=True)
+class Look:
+    """What a picture has to be beside what the prompt says. `shape`: a key of `SHAPES`, None for the one the channel gives. `clear`:
+    nothing around what it shows, the ground is transparent."""
+
+    shape: str | None = None
+    clear: bool = False
+
+    def size(self, size: str) -> str:
+        """The size of the channel in this shape, its side as the shorter one."""
+        if self.shape is None:
+            return size
+        side = min(int(one) for one in size.split("x"))
+        width, height = SHAPES[self.shape]
+        return f"{side * width // min(width, height)}x{side * height // min(width, height)}"
+
+    def told(self, prompt: str) -> str:
+        """The prompt for somebody who has only the text to go by."""
+        shape = "The picture is {} wide to {} high.".format(*SHAPES[self.shape]) if self.shape else ""
+        clear = "There is no background: everything around what it shows is transparent, in a PNG with an alpha channel." if self.clear else ""
+        return "\n\n".join(filter(None, (prompt, " ".join(filter(None, (shape, clear))))))
+
+    def check(self, data: bytes) -> None:
+        """ValueError when it came out otherwise."""
+        with Image.open(io.BytesIO(data)) as picture:
+            width, height = picture.size
+            if self.shape and abs(math.log(width / height * SHAPES[self.shape][1] / SHAPES[self.shape][0])) > 0.25:
+                raise ValueError(tr("要的是 {wanted} 的图片，画出来是 {width} × {height}", wanted=":".join(map(str, SHAPES[self.shape])), width=width, height=height))
+            if self.clear and picture.convert("RGBA").getchannel("A").getextrema()[0] > 0:
+                raise ValueError(tr("要的是背景透明的图片，画出来的没有透明的地方"))
 
 
 @dataclass(frozen=True)
@@ -39,20 +75,22 @@ class Film:
 
 
 def draw(
-    ctx: Any, prompt: str, *, task: str, references: Sequence[Path] = (), check: Callable[[bytes], T] | None = None
+    ctx: Any, prompt: str, *, task: str, references: Sequence[Path] = (), look: Look = Look(), check: Callable[[bytes], T] | None = None
 ) -> Picture[T | None]:
-    """One picture, at the size set for the channel.
+    """One picture, at the size set for the channel. One that has not the wanted `look` is refused like one that `check` refuses.
 
     In a run the finished picture `task` is returned again. A picture `check` refuses (ValueError or Problem) is remembered, and the
     next call draws a new one. Outside a run nothing is kept: every call draws; `task` only lets Google Flow find a request that was
     sent and never fetched. The file lies in the scratch folder: copy what you keep.
     """
     name = task_for(ctx, task)
-    made = kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name)
-    if check is None:
+    made = kept(ctx, name) or drawn_by(ctx, who(ctx).need("draws"), prompt, references, name, look)
+    if check is None and look == Look():
         return made
     try:
-        return replace(made, checked=check(made.path.read_bytes()))
+        data = made.path.read_bytes()
+        look.check(data)
+        return replace(made, checked=check(data) if check else None)
     except (ValueError, Problem) as exc:
         refuse(ctx, name)
         if isinstance(exc, Problem):
@@ -90,9 +128,25 @@ def kept(ctx: Any, name: str) -> Picture[None] | None:
     return Picture(**{**about, "path": Path(about["path"]), "by": Helper(**about["by"])})
 
 
-def drawn_by(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], name: str) -> Picture[None]:
+def cannot_draw(store: Any, look: Look, program: str | None = None) -> str | None:
+    """Why nobody can draw a picture that looks like this for this person, as far as it is known without asking."""
+    try:
+        by = who(Outside(store, program=program)).need("draws")
+        if by.kind == "channel":
+            _can(channels.get_active_image_config(store, by.id), look)
+    except Problem as exc:
+        return str(exc)
+    return None
+
+
+def _can(channel: dict[str, Any], look: Look) -> None:
+    if look.clear and not image_channels.can_be_clear(channel["protocol"]):
+        raise Problem(422, tr("{name} 画不出背景透明的图片。请在「设置 → AI 模型与密钥」里换一个能画的生图渠道。", name=channel["name"]), code="IMAGE_NOT_CLEAR")
+
+
+def drawn_by(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], name: str, look: Look = Look()) -> Picture[None]:
     """A new picture, from `by`. A run keeps it as `name`."""
-    made = raw(ctx, by, prompt, references, name)
+    made = raw(ctx, by, prompt, references, name, look)
     path = ctx.new_dir() / "original.png"
     path.write_bytes(made.data)
     path.write_bytes(_clean(ctx.store, path))
@@ -112,27 +166,31 @@ class Raw:
     warning: str | None = None
 
 
-def raw(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], task: str) -> Raw:
+def raw(ctx: Any, by: Helper, prompt: str, references: Sequence[Path], task: str, look: Look = Look()) -> Raw:
     """A new picture from `by`, which `who` named, as it came."""
     if by.kind == "program":  # what it draws with it does not say
-        return Raw(agent_pictures.picture(ctx, by, prompt, references), by, {"provider": by.label, "model": by.label})
-    return from_channel(ctx, channels.get_active_image_config(ctx.store, by.id), prompt, references, task)
+        return Raw(agent_pictures.picture(ctx, by, look.told(prompt), references), by, {"provider": by.label, "model": by.label})
+    return from_channel(ctx, channels.get_active_image_config(ctx.store, by.id), prompt, references, task, look)
 
 
-def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str) -> Raw:
+def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Sequence[Path], task: str, look: Look = Look()) -> Raw:
     """One picture from an image channel (`channels.get_active_image_config`)."""
-    size = channel.get("imageSize") or SIZE
+    _can(channel, look)
+    usual = channel.get("imageSize") or SIZE
+    size = look.size(usual)
     by = by_channel(channel)
     if channel["protocol"] == "google_flow":
         made = net.patiently(ctx, by.label, image_channels.SECONDS,
                              lambda _: flow.image(ctx, prompt, size=size, task=task, references=references))
         data = made.path.read_bytes()
-        return Raw(data, replace(by, model=made.details["model"]), made.details, _smaller(data, size, True))
+        return Raw(data, replace(by, model=made.details["model"]), made.details, _smaller(data, usual, True))
+    if channel["protocol"] == "mcp_image":
+        prompt = look.told(prompt)
     given = [_as_png(path) for path in references]
     try:
         drawn = net.patiently(ctx, by.label, image_channels.SECONDS, lambda seconds: image_channels.request(
             ctx, channel["protocol"], channel["baseUrl"], channel["apiKey"] or "", channel["model"], prompt, size=size, references=given,
-            seconds=seconds))
+            clear=look.clear, seconds=seconds))
     except Problem as exc:
         if exc.code == "CHANNEL_UNUSABLE":  # says which of the channels it is
             raise Problem(exc.status, tr("生图渠道出错（{reason}）", reason=str(exc)), code=exc.code) from exc
@@ -141,7 +199,7 @@ def from_channel(ctx: Any, channel: dict[str, Any], prompt: str, references: Seq
         raise Problem(exc.status, tr(
             "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}",
             size=_shown(size), reason=str(exc)), code=exc.code, extra=exc.extra) from exc
-    return Raw(drawn.data, replace(by, model=drawn.model), {"provider": by.label, "model": drawn.model}, _smaller(drawn.data, size, False))
+    return Raw(drawn.data, replace(by, model=drawn.model), {"provider": by.label, "model": drawn.model}, _smaller(drawn.data, usual, False))
 
 
 def _as_png(path: Path) -> bytes:

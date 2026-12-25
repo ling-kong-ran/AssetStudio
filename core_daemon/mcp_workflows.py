@@ -86,7 +86,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, blender, media, vfx_model
+    from . import agent_cli, ai, blender, media, vfx_model
     from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
@@ -112,6 +112,9 @@ def environment(store) -> dict[str, dict[str, Any]]:
                                   else "No image channel is set up, so the agent CLI is asked to draw. That works when it has a picture tool."}
     except Problem as exc:
         checks["imageChannel"] = {"ok": False, "detail": str(exc)}
+    for name, look in {"imageChannelShape": ai.Look(shape="wide"), "imageChannelClear": ai.Look(clear=True)}.items():
+        in_the_way = ai.cannot_draw(store, look)
+        checks[name] = {"ok": in_the_way is None, "detail": in_the_way or "As far as it is known before the picture is asked for."}
     try:
         checks["blender"] = {"ok": True, "detail": str(blender.executable(store))}
     except blender.NotInstalled as exc:

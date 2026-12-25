@@ -16,6 +16,22 @@ def check_rays():
         raise RuntimeError("Ray casting failed")
 
 
+def check_package_scripts():
+    """A script of a workflow package runs in this program itself, with every module it may import."""
+    from importlib.util import find_spec
+    from core_daemon import package_script, script_check
+
+    names = sorted(name for name in script_check.FREE | script_check.GUARDED | script_check.ALSO["python"] if find_spec(name))
+    with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
+        script = Path(tmp, "probe.py")
+        script.write_text("import importlib\nfrom PIL import Image, ImageFilter\nfrom scipy import ndimage, optimize, stats\n\n\n"
+                          "def run(values, files, out):\n    for name in values['names']:\n        importlib.import_module(name)\n"
+                          "    Image.new('RGB', (8, 8)).filter(ImageFilter.BLUR).save(out / 'made.png')\n    return len(values['names'])\n", encoding="utf-8")
+        done, out = package_script.run(script, {"names": names}, {}, folder=Path(tmp), inside="python", minutes=5, what="Script of a workflow package")
+        if done != len(names) or not (out / "made.png").is_file():
+            raise RuntimeError("Scripts of workflow packages do not run")
+
+
 def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
@@ -48,6 +64,7 @@ def check_studio_runtime():
     if not np.isfinite(ndimage.gaussian_filter(filtered, 1)).all():
         raise RuntimeError("SciPy native filters failed")
     check_rays()
+    check_package_scripts()
 
     with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
         app = create_app(Store(Path(tmp)), "local-build-probe")
