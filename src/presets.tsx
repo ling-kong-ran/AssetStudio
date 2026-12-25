@@ -32,9 +32,8 @@ export interface PresetEntry {
   thumb?: boolean;
   /** Ships with the app: usable signed out and offline. */
   bundled?: boolean;
-  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. "per_use": charged for by use,
-   * never unlocked. */
-  access?: "granted" | "login" | "plan" | "credits" | "per_use";
+  /** What is missing: "login" an account, "plan" the subscription, "credits" the unlock. */
+  access?: "granted" | "login" | "plan" | "credits";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
   drop?: Record<string, unknown> | null;
@@ -95,7 +94,6 @@ export function PresetPrice({ price, className }: { price?: number; className?: 
 
 /** Short label for a preset that cannot be used right now, or "" when it can. */
 export function presetBlockLabel(p: PresetEntry): string {
-  if (p.access === "per_use") return t("还不能使用");  // whoever is signed in, and whatever state it is in
   if (p.state === "online_required") return t("需要联网");
   if (p.state === "expired") return t("订阅已到期");
   if (p.state === "locked") return p.access === "plan" ? t("需要商业授权") : t("{price} 点", { price: p.price ?? 0 });
@@ -106,7 +104,6 @@ export function presetBlockLabel(p: PresetEntry): string {
 
 /** One-line explanation for a preset's blocked state (used in tooltips and inline hints). */
 export function presetStateHint(p: PresetEntry): string {
-  if (p.access === "per_use") return t("现在还不能使用");
   if (p.state === "online_required") return t("付费内容需要联网使用，请联网后重试");
   if (p.state === "expired") {
     return p.unlocked

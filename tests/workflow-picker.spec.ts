@@ -410,39 +410,6 @@ test("在流程图里按点解锁后就能用；客户端太旧时只说要更�
   expect(unlocks).toEqual([{ expectedCredits: 60 }]);
 });
 
-test("按次收费的付费工作流只说还不能使用：登录与否、客户端新旧都一样，不给登录、价格、解锁和更新", async ({ page }) => {
-  const fake = new Fake(STANDARD);
-  const perUse: Row = { ...PAID, access: "per_use" };
-  await open(page, fake, "特效工坊");
-  await expect(page.getByRole("textbox", { name: "特效 AI 指令栏" })).toBeVisible({ timeout: SLOW });
-  // What the daemon says of it signed in, signed out, and of one made for another version of the app.
-  for (const now of [{ state: "locked" }, { state: "login" }, { state: "locked", fits: "client_outdated" }] as Partial<Row>[]) {
-    fake.paid = [{ ...perUse, ...now }];
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-presets-changed")));
-    await openChart(page);
-    await expect(tab(page, /^像素爆炸/).locator(".tag")).toHaveText("还不能使用");
-    await tab(page, /^像素爆炸/).click();
-    const about = chart(page).locator(".wf-get");
-    await expect(about).toHaveText("现在还不能使用");
-    await expect(about.getByRole("button")).toHaveCount(0);
-    await expect(chart(page).getByRole("button", { name: "用这个工作流" })).toHaveCount(0);
-    if (process.env.PAID_SHOTS && now.state === "login") await page.screenshot({ path: `${process.env.PAID_SHOTS}/per-use-chart.png` });
-    await page.keyboard.press("Escape");
-    await expect(pick(page)).toHaveCount(0);
-  }
-  // Picked while it could be used: the picker says the same and starts nothing.
-  await page.evaluate((id) => localStorage.setItem("asset-studio.workflow.choice.vfx.prompt", id), PAID.id);
-  await page.reload();
-  const box = page.getByRole("textbox", { name: "特效 AI 指令栏" });
-  await page.getByRole("button", { name: "特效工坊", exact: true }).click();
-  await expect(page.locator(".wf-flow").getByRole("button", { name: "还不能使用", exact: true })).toBeVisible({ timeout: SLOW });
-  if (process.env.PAID_SHOTS) await page.screenshot({ path: `${process.env.PAID_SHOTS}/per-use-picker.png` });
-  await box.fill("一团水");
-  await box.press("Enter");
-  await expect(page.getByText("现在还不能使用").first()).toBeVisible();
-  expect([fake.started, fake.opened]).toEqual([[], []]);
-});
-
 test("账号的工作流读不到时工坊照常能用，流程图里说明原因；已经选了它们中的一个时不换成别的", async ({ page }) => {
   const fake = new Fake(STANDARD);
   fake.paidFails = true;

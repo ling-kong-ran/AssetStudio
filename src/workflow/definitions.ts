@@ -93,9 +93,8 @@ const asPreset = (w: PaidWorkflow): PresetEntry => ({ ...w, state: w.access === 
 
 /** Why a paid workflow cannot be used now: a word for the picker and a sentence. Null when it can. */
 export function paidBlock(w: PaidWorkflow): { label: string; hint: string } | null {
-  // No update of the app opens what nobody can use yet.
-  if (w.access !== "per_use" && w.fits === "client_outdated") return { label: t("需要更新客户端"), hint: t("这个工作流需要新版客户端，请先更新 AssetStudio") };
-  if (w.access !== "per_use" && w.fits === "pack_outdated") return { label: t("暂不可用"), hint: t("这个工作流还没有适配当前版本的客户端，暂时不能用") };
+  if (w.fits === "client_outdated") return { label: t("需要更新客户端"), hint: t("这个工作流需要新版客户端，请先更新 AssetStudio") };
+  if (w.fits === "pack_outdated") return { label: t("暂不可用"), hint: t("这个工作流还没有适配当前版本的客户端，暂时不能用") };
   const preset = asPreset(w);
   const label = presetBlockLabel(preset);
   return label ? { label, hint: presetStateHint(preset) } : null;

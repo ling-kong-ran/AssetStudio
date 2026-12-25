@@ -5346,8 +5346,6 @@
   "{n} 段视频": "{n} videos",
   "{n} 个文件": "{n} files",
   "这个文件读不出来": "This file could not be read.",
-  "还不能使用": "Not available yet",
-  "现在还不能使用": "It cannot be used yet",
   "点数用来解锁付费内容，每个素材只收一次。": "Credits unlock paid content. Each asset is charged once.",
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} asset has incomplete information and is not listed",

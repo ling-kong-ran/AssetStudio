@@ -119,16 +119,17 @@ def test_a_paid_workflow_is_charged_for_by_use_and_opens_for_nobody(cloud: Cloud
     assert preset_store._licensed({}, item("chair", "free")) is True
 
 
-def test_a_paid_workflow_says_so_to_everybody(cloud: Cloud, monkeypatch) -> None:
-    """Signed out the list says "login" of everything, and signing in would not help here."""
-    smoke, free = item("smoke", "paid", 30, family="workflow"), item("plain", "free", family="workflow")
+def test_a_paid_workflow_is_not_mentioned_while_nobody_can_get_it(cloud: Cloud, monkeypatch) -> None:
+    """Neither listed nor counted as missing, signed in or not."""
     monkeypatch.setattr(packs, "enabled", lambda: True)
     monkeypatch.setattr(library.FAMILIES["workflow"].load(), "own_fields", lambda entry: {})
-    cloud.items = [{**smoke, "access": "per_use"}, free]
-    assert [(row["id"], row["access"]) for row in library.rows("workflow")] == [("smoke", "per_use"), ("plain", "granted")]
-    monkeypatch.setattr(preset_store, "_token", lambda: None)
-    cloud.items = [smoke, free]
-    assert [(row["id"], row["access"]) for row in library.rows("workflow")] == [("smoke", "per_use"), ("plain", "login")]
+    smoke = item("smoke", "paid", 30, family="workflow", access="per_use")
+    cloud.items = [smoke, {**smoke, "id": "workflow.broken", "meta": None}, item("plain", "free", family="workflow")]
+    for token in ("t", None):
+        monkeypatch.setattr(preset_store, "_token", lambda token=token: token)
+        found = library.listing("workflow", refresh=True)
+        assert [row["id"] for row in found["presets"]] == ["plain"] and found["skipped"] == 0
+    assert [row["id"] for row in library.listing("model", refresh=True)["presets"]] == ["smoke", "plain"]  # any other kind is
 
 
 # ---------------------------------------------------------------- what the catalogue no longer lists

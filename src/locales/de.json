@@ -5409,8 +5409,6 @@
   "{n} 段视频": "{n} Videos",
   "{n} 个文件": "{n} Dateien",
   "这个文件读不出来": "Diese Datei konnte nicht gelesen werden.",
-  "还不能使用": "Noch nicht verfügbar",
-  "现在还不能使用": "Es kann noch nicht verwendet werden",
   "点数用来解锁付费内容，每个素材只收一次。": "Mit Credits schaltest du kostenpflichtige Inhalte frei. Jedes Asset wird nur einmal berechnet.",
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} Asset hat unvollständige Angaben und wird nicht aufgeführt",

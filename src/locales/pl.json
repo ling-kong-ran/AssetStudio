@@ -5536,8 +5536,6 @@
   "{n} 段视频": "Filmy: {n}",
   "{n} 个文件": "Pliki: {n}",
   "这个文件读不出来": "Nie udało się odczytać tego pliku.",
-  "还不能使用": "Jeszcze niedostępne",
-  "现在还不能使用": "Na razie nie można tego użyć",
   "点数用来解锁付费内容，每个素材只收一次。": "Kredyty służą do odblokowywania płatnych treści. Za każdy zasób są pobierane tylko raz.",
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} zasób ma niepełne informacje i nie jest wyświetlany",

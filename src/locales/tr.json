@@ -5280,8 +5280,6 @@
   "{n} 段视频": "{n} video",
   "{n} 个文件": "{n} dosya",
   "这个文件读不出来": "Bu dosya okunamadı.",
-  "还不能使用": "Henüz kullanılamıyor",
-  "现在还不能使用": "Şu anda henüz kullanılamaz",
   "点数用来解锁付费内容，每个素材只收一次。": "Krediler ücretli içeriklerin kilidini açmak içindir. Her varlık için yalnızca bir kez alınır.",
   "{n} 个素材的信息不完整，没有列出": {
     "one": "{n} varlığın bilgileri eksik, listelenmedi",

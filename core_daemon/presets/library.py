@@ -18,7 +18,7 @@ class Family:
     with the app. `thumb`: every asset of this kind has a picture. `preview`: it can be tried in a viewport, and for that
     the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away.
     `per_use`: a paid one is charged for each time it is used, so it cannot be unlocked for good. Nothing charges for a use
-    yet, so until something does nobody has a paid one."""
+    yet, so until something does nobody has a paid one and no list shows it."""
 
     module: str
     switch: str | None = None
@@ -62,8 +62,7 @@ def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def row(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry of the store as every list shows it. `name` and `description` are the Chinese texts that are stored with
-    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's; that one is
-    charged for by use holds for everybody, signed in or not. `delisted`: it is no longer offered to anybody else, this
+    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's. `delisted`: it is no longer offered to anybody else, this
     account keeps it because it may use it, or could with a subscription."""
     meta, texts = entry.get("meta"), entry.get("i18n")
     missing = [name for name, there in (("slug", bool(entry.get("slug"))), ("meta", isinstance(meta, dict)),
@@ -80,8 +79,8 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
         "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
         "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
         "delisted": bool(entry.get("delisted")),
-        **{key: entry.get(key) for key in ("tier", "price", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed")},
-        "access": "per_use" if charged_per_use(family, entry["tier"]) else entry["access"],
+        **{key: entry.get(key) for key in ("tier", "price", "access", "state", "unlocked", "subscriptionRequired",
+                                           "subscriptionLapsed")},
         "progress": entry.get("progress"),
         **_family(family).load().own_fields(entry),
     }
@@ -89,7 +88,9 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
 
 def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -> dict[str, Any]:
     """{"presets", "skipped"}: what ships with the app, then the account's catalogue, or signed out the public one.
-    `bundled_only` answers at once, without the cloud. `skipped` counts the entries this app cannot show."""
+    `bundled_only` answers at once, without the cloud. `skipped` counts the entries that cannot be read. What is
+    charged for by use is neither listed nor counted: nobody could get it. Until the operator opens subscriptions the cloud
+    names no paid asset at all, except to an account that has one."""
     kind = _family(family)
     if kind.switch and not getattr(kind.load(), kind.switch)():
         return {"presets": [], "skipped": 0}
@@ -101,6 +102,8 @@ def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -
             entries = store.public_catalog(family, refresh=refresh)
     rows, skipped = [], 0
     for entry in entries:
+        if entry.get("tier") == "paid" and charged_per_use(family, "paid"):
+            continue
         try:
             rows.append(row(entry))
         except Unreadable:

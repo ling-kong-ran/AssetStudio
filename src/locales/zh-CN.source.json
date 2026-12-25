@@ -21958,12 +21958,6 @@
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
-  "现在还不能使用": {
-    "text": "现在还不能使用",
-    "files": [
-      "src/presets.tsx"
-    ]
-  },
   "现成声音": {
     "text": "现成声音",
     "files": [
@@ -26655,12 +26649,6 @@
     "text": "返工重装中",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "还不能使用": {
-    "text": "还不能使用",
-    "files": [
-      "src/presets.tsx"
     ]
   },
   "还在准备": {
