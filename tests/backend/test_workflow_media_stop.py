@@ -12,13 +12,18 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
+from scene_fixtures import actor, scene as whole_scene, shot, walker
 from sound_designs import PLATE
 
 from core_daemon import headless, media, motion_edit, motion_library, motion_mocap, motion_t2m, run_program, scene_compose, scene_director, scenes, vfx_textures
 from core_daemon.motion_design import clips as motions, look
 from core_daemon.presets import paid_export
-from core_daemon.scene_design import camera, schema, sets, skins, terrain
+from core_daemon.scene_design import air, camera, cells, cover as cover_module, grain, relief, schema, sets, skins, sky, terrain
+from core_daemon.scene_design.cover import Cover
+from core_daemon.scene_design.glb import Glb
 from core_daemon.sound_design import clips, files, library, make
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, stage
@@ -180,6 +185,52 @@ def test_a_stop_ends_the_building_of_a_set(run, store, monkeypatch):
     with pytest.raises(Cancelled):
         sets.build(store, schema.blank()["set"])
     assert calls and not list(sets.folder(store).iterdir())
+
+
+VALLEY = {"flat": 12, "height": 60, "scale": 150, "sharp": .7, "seed": 11}
+GRAVEL = {"color": "#6b5a3f", "rough": .8, "metal": 0, "grain": {"scale": .1, "contrast": .5, "bump": .5, "fine": 1, "lumps": .7, "seed": 3}}
+SOIL = {"color": "#6b5a3f", "rough": .8, "metal": 0}
+SKY = {"type": "air", "sun": {"height": 30, "side": 150}, "haze": .3123, "strength": 1, "clouds": {"cover": .4, "size": 1800, "height": 1200, "depth": 800, "seed": 1}}
+
+
+def filmed(store):
+    """A walk through a set, seen by a camera that goes along."""
+    who = store.import_bytes(walker(), "walker")["id"]
+    camera.bake(store, whole_scene([actor("one", who)], [shot(subjects=["one"], follow="always")], frames=96))
+
+
+def ground(store):
+    skin = skins.of(store, SOIL)
+    cover = Cover(skin, relief.Relief(VALLEY, 500), terrain.cell_edge(skin, 500, True))
+    terrain.put(Glb(), "ground", cover, 500, terrain.FADES * 500, None)
+
+
+# What is long: the function that is called again and again in it, and how often it may still begin after the stop, which is once for
+# every thread that works on it and for every call between two looks at the stop.
+LONG = {
+    "hills": (relief, "_hill", 4, lambda store: relief.Relief(VALLEY, 500)),
+    "furrows": (relief, "_furrows", 4, lambda store: relief.Relief(VALLEY, 500)),
+    "what the ground sees of the sky": (cv2, "remap", 4, lambda store: relief.Relief(VALLEY, 500)),
+    "cells of the ground": (terrain, "_block", 0, ground),
+    "far ground": (cover_module, "_height", 4, lambda store: Cover(skins.of(store, GRAVEL, (0,)), relief.Relief(None, 900), 1.0).picture()),
+    "bodies of a material": (cells, "noise", 4, lambda store: grain.surface(GRAVEL)),
+    "pictures of a material": (skins, "_jpeg", 4, lambda store: [level.result() for level in skins._grown(GRAVEL, (0, 1, 2)).levels]),
+    "light of the air": (air, "_towards_sun", 1, lambda store: air._often(air.Air(.3123), (.2,) * len(air.WAVES))),
+    "sky": (air, "_from_all_sides", 4, lambda store: air._seen(.3123, 30, (.2, .2, .2))),
+    "shade of the clouds": (cv2, "warpAffine", 0, lambda store: sky.make(SKY, np.full(3, .2), store)),
+    "frames of a camera": (camera.Solver, "at", 0, filmed),
+    "poses for a camera": (camera, "_outline", 0, filmed),
+}
+
+
+@pytest.mark.parametrize("what", LONG)
+def test_long_work_on_a_set_and_its_camera_looks_at_the_stop_between_two_pieces(run, store, monkeypatch, what):
+    place, name, more, work = LONG[what]
+    calls = stops_after_one(monkeypatch, run[0], place, name)
+    with pytest.raises(Cancelled):
+        work(store)
+    time.sleep(0.3)  # what other threads would still begin
+    assert calls and len(calls) - 1 <= more
 
 
 def test_a_stop_before_a_package_counts_ends_the_export(run, store, tmp_path, monkeypatch):

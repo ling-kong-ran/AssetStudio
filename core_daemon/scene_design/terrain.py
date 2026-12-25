@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..workflow import procs
 from . import cells
 from .cover import FAR, Cover
 from .glb import Glb
@@ -88,6 +89,7 @@ def _cut(patches: list[Patch], cover: Cover, radius: float, fades: float, pictur
         shows, far = np.full(len(middle), np.inf), np.maximum(np.hypot(*middle.T), 4)
         parts = 1
         while parts < FINEST[patch.level]:
+            procs.check_stop()
             shows = np.minimum(shows, _off(patch, land, parts) / far)
             more = np.flatnonzero((shows > SHOWS) & (patch.parts <= parts))
             steps.append(np.column_stack([shows[more], np.full(len(more), which), more, np.full(len(more), 2 * parts)]))
@@ -167,6 +169,7 @@ def put(glb: Glb, name: str, cover: Cover, radius: float, fades: float, far: Fut
         away = np.hypot(*(np.maximum(np.abs(patch.corner), np.abs(patch.corner + 1)) * patch.edge).T)
         for parts in np.unique(patch.parts):
             for rim in (False, True):
+                procs.check_stop()
                 chosen = (patch.parts == parts) & ((away > fades) == rim)
                 if not chosen.any():
                     continue
@@ -175,6 +178,7 @@ def put(glb: Glb, name: str, cover: Cover, radius: float, fades: float, far: Fut
                 parts_of.setdefault((patch.level, rim), []).append(_block(edges, patch, corner, int(parts), cover, radius, fades, far))
     primitives = []
     for (level, rim), blocks in sorted(parts_of.items()):
+        procs.check_stop()
         start, faces = 0, []
         for block in blocks:
             faces.append(block["faces"] + start)

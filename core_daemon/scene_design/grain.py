@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from scipy import fft
 
+from ..workflow import procs
 from . import cells
 from .color import written
 
@@ -53,6 +54,7 @@ def cell_metres(grain: dict[str, Any]) -> float:
 
 # ---------------------------------------------------------------------------------------------- steps that go round the texture
 def _round(field: np.ndarray, reach: int, step) -> np.ndarray:
+    procs.check_stop()
     return step(cv2.copyMakeBorder(field, reach, reach, reach, reach, cv2.BORDER_WRAP))[reach:-reach, reach:-reach]
 
 
@@ -89,6 +91,7 @@ def clouds(seed: int, layer: int, sizes: list[float], shares: list[float], stret
     square = down + along
     passes = np.zeros_like(square)
     for size, share in zip(sizes, shares):
+        procs.check_stop()
         sigma = size / 4
         fall = np.exp(-2 * (np.pi * sigma) ** 2 * square)
         twice = fall * fall
@@ -247,7 +250,8 @@ def _pile(seed, size, fine, flow, tone):
     sizes, _ = octaves(size, 1, SMALLEST_BODY)
     kept = sizes[: 1 + round(fine * (len(sizes) - 1))]
     # The smallest ones close the ground.
-    made = _workers.map(lambda k: bodies(seed, 10 * (k + 1), kept[k], 1.0 if k == len(kept) - 1 else 1 - 0.65 * fine), reversed(range(len(kept))))
+    made = _workers.map(procs.carried(lambda k: bodies(seed, 10 * (k + 1), kept[k], 1.0 if k == len(kept) - 1 else 1 - 0.65 * fine)),
+                        reversed(range(len(kept))))
     for one, (rise, number) in zip(reversed(kept), made):
         rise = rise * one * (1 + 0.12 * flow)
         over = rise > height

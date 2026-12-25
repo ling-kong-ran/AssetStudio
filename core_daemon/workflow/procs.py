@@ -63,6 +63,17 @@ def check_stop() -> None:
         raise Cancelled()
 
 
+def carried(work: Callable[..., Any]) -> Callable[..., Any]:
+    """`work` for the threads of a pool: every piece belongs to the run that hands it over, and none begins once that was stopped."""
+    context = contextvars.copy_context()
+
+    def piece(*args: Any, **options: Any) -> Any:
+        check_stop()
+        return work(*args, **options)
+
+    return lambda *args, **options: context.copy().run(piece, *args, **options)
+
+
 @contextlib.contextmanager
 def turn(lock: Any) -> Iterator[None]:
     """Holds a lock that somebody else may hold for minutes. A stop ends the waiting."""

@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 from scipy import fft
 
+from ..workflow import procs
 from . import air
 
 ACROSS, LAYERS = 768, 32  # points of the block
@@ -38,13 +39,18 @@ def _block(cover: float, size: float, depth: float, seed: int) -> np.ndarray:
 
     def filtered(shape, spots, less):
         """Noise whose largest spots have this size in metres; smaller ones are `less` times as strong for each half."""
-        waves = fft.rfftn(rng.standard_normal(shape, "f4"), workers=4)
+        noise = rng.standard_normal(shape, "f4")
+        procs.check_stop()
+        waves = fft.rfftn(noise, workers=4)
         steps = (depth / LAYERS, point, point)[-len(shape):]
         axes = [fft.fftfreq(n, d) for n, d in zip(shape[:-1], steps[:-1])] + [fft.rfftfreq(shape[-1], steps[-1])]
         far = np.sqrt(sum(np.square(axis.astype("f4")).reshape([-1 if i == j else 1 for j in range(len(shape))]) for i, axis in enumerate(axes)))
+        procs.check_stop()
         slope = np.log2(1 / less) + len(shape) / 2
         gain = np.where(far * spots < 0.5, 0, np.maximum(far * spots, 1) ** -slope).astype("f4")
+        procs.check_stop()
         out = fft.irfftn(waves * gain, s=shape, workers=4)
+        procs.check_stop()
         return out / out.std()
 
     ground = filtered((ACROSS, ACROSS), size, 0.42)
@@ -52,9 +58,11 @@ def _block(cover: float, size: float, depth: float, seed: int) -> np.ndarray:
     low = np.quantile(ground[::4, ::4], 1 - cover) - 0.4 * cover**8
     rise = np.clip((ground - low) / (1.6 + 5.5 * cover**8), -1, 1.2)
     puffs = np.abs(filtered((LAYERS, ACROSS, ACROSS), size / 5, 0.55))
+    procs.check_stop()
     share = ((np.arange(LAYERS) + 0.5) / LAYERS)[:, None, None].astype("f4")
     # Flat below, heaped above: the higher, the more of the middle of a cloud is needed.
     shape = rise[None] - 0.95 * share**1.3 + 0.12 - 0.22 * (1 - puffs) * (0.5 + 0.8 * share)
+    procs.check_stop()
     foot = np.clip(share * 12, 0, 1)
     return (np.clip(shape / 0.16, 0, 1) * foot).astype("f4")
 
@@ -67,6 +75,7 @@ def _light(block: np.ndarray, point: float, step: float, height: float, side: fl
     move = np.array([[1, 0, shift * np.cos(side)], [0, 1, shift * np.sin(side)]], "f4")
     out = np.zeros_like(block)
     for layer in range(LAYERS - 2, -1, -1):
+        procs.check_stop()
         above = out[layer + 1] + block[layer + 1] * (THICK * step / np.sin(up))
         out[layer] = cv2.warpAffine(above, move, (ACROSS, ACROSS), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_WRAP)
     return out
@@ -84,6 +93,7 @@ def over(picture: np.ndarray, clouds: dict[str, Any], block: np.ndarray, *, haze
     start, through = _gap(block, point, step, base, height, middle, clouds["seed"])
     small = [np.stack([block, shade], -1)]
     while small[-1].shape[1] > 3:
+        procs.check_stop()
         small.append(np.stack([cv2.resize(layer, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA) for layer in small[-1]]))
 
     above = np.radians(height)
@@ -117,6 +127,7 @@ def over(picture: np.ndarray, clouds: dict[str, Any], block: np.ndarray, *, haze
         left = np.ones((len(rows), len(around)), "f4")
         lit, soft, high = (np.zeros_like(left) for _ in range(3))
         for layer in range(LAYERS):
+            procs.check_stop()
             dense, dark = sampled(layer, rows)
             passes = np.exp(-THICK * dense * slant[rows])
             here = left * (1 - passes)
@@ -127,7 +138,8 @@ def over(picture: np.ndarray, clouds: dict[str, Any], block: np.ndarray, *, haze
         return left, lit, soft, high
 
     with ThreadPoolExecutor(4) as pool:
-        left, lit, soft, high = map(np.concatenate, zip(*pool.map(followed, np.array_split(np.arange(len(up)), AT_ONCE))))
+        left, lit, soft, high = map(np.concatenate, zip(*pool.map(procs.carried(followed), np.array_split(np.arange(len(up)), AT_ONCE))))
+    procs.check_stop()
     shown = 1 - left
     whole = (soft + 0.35 * lit * peak)[..., None] * sun + (high[..., None] * sky + (shown - high)[..., None] * (0.35 * sky + ground)) * 0.8
     # Air between the eye and the cloud, bright with what the sky shows there.

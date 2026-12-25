@@ -12,6 +12,7 @@ import numpy as np
 from ..i18n import tr
 from ..motion_edit import _load_glb, _node_local_trs, _read_accessor, _sample_channel
 from ..store import Problem
+from ..workflow import procs
 from .schema import WHOLE
 
 ENOUGH = 4000  # points of one surface that stand for all of it
@@ -312,7 +313,10 @@ class Cast:
                 raise Problem(422, tr("「{name}」的骨骼「{bone}」不带动任何看得见的部分，镜头对不准它。", name=actor["name"], bone=bone), code="SCENE_BARE_BONE",
                               extra={"actorId": ident, "bone": bone})
             which = which[np.linspace(0, len(which) - 1, min(len(which), ENOUGH)).astype(int)]
-        out = [body.placed(clip, seconds[i:i + AT_ONCE], which) for i in range(0, len(seconds), AT_ONCE)]
+        out = []
+        for i in range(0, len(seconds), AT_ONCE):
+            procs.check_stop()
+            out.append(body.placed(clip, seconds[i:i + AT_ONCE], which))
         return self._stand(actor, np.concatenate(out))
 
     def boxes(self, frame: float) -> dict[str, dict[str, list[float]]]:

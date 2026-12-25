@@ -10,7 +10,6 @@ import shutil
 import tempfile
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -109,7 +108,7 @@ def _forget(home: Path, newest: str) -> None:
 
 def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
     with ThreadPoolExecutor(1) as pool:
-        air = pool.submit(copy_context().run, _sky, store, _said(set_["sky"]), tuple(skins.mean_of(store, set_["ground"]["material"]).tolist()))
+        air = pool.submit(procs.carried(_sky), store, _said(set_["sky"]), tuple(skins.mean_of(store, set_["ground"]["material"]).tolist()))
         glb, nodes, bounds, notes, rough = _model(store, _said({k: set_.get(k) for k in ("ground", "back", "spread", "solids")}))
         raw = air.result()
     procs.check_stop()
@@ -123,9 +122,11 @@ def _made(store: Store, set_: dict[str, Any]) -> dict[str, bytes]:
         seen = np.concatenate([seen[:sky.HALF], below.ground(seen, suns, color=color, rough=rough, metal=material["metal"], lost=raw.lost)])
     scale = _scale(seen)
     haze = _haze(set_.get("haze"), seen, lights)
+    procs.check_stop()
     if haze:
         seen = sky.through_haze(seen, None if haze["sky"] else haze["color"], haze["density"], haze["falloff"])
         haze["color"] = [float(f"{c:.5g}") for c in haze["color"] / scale]
+    procs.check_stop()
     finish = set_["finish"]
     about = dict(
         scale=scale, lights=lights, haze=haze, finish=dict(exposure=finish["exposure"], bloom=finish.get("bloom") or 0, vignette=finish.get("vignette") or 0),
@@ -162,10 +163,10 @@ def _floor(store: Store, said: str, half: float) -> tuple[Cover, Future[skins.Le
     """The ground without its mesh, and the picture of its far part. A set whose copies or wall are being tried out keeps it."""
     ground = json.loads(said)
     with ThreadPoolExecutor(1) as pool:
-        land = pool.submit(_land, _said(ground.get("relief")), half)
+        land = pool.submit(procs.carried(_land), _said(ground.get("relief")), half)
         skin = skins.of(store, ground["material"], terrain.levels_of(grain.cell_of(ground["material"]), half))
     cover = Cover(skin, land.result(), terrain.cell_edge(skin, half, bool(land.result().relief)))
-    return cover, _painter.submit(cover.picture) if cover.shows_far(half) else None
+    return cover, _painter.submit(procs.carried(cover.picture)) if cover.shows_far(half) else None
 
 
 @functools.lru_cache(maxsize=2)
@@ -176,7 +177,7 @@ def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[l
     ground, back = set_["ground"], set_["back"]
     half, relief = _half(ground, back), ground.get("relief")
     with ThreadPoolExecutor(1) as pool:
-        behind = pool.submit(copy_context().run, _skin_of_back, store, back) if back else None
+        behind = pool.submit(procs.carried(_skin_of_back), store, back) if back else None
         cover, far = _floor(store, _said(ground), half)
     if relief and relief["height"]:
         ends, reach = ENDS[0] * half, cover.land.reach(relief["scale"])
@@ -202,6 +203,9 @@ def _model(store: Store, said: str) -> tuple[bytes, list[dict[str, Any]], list[l
         notes.append(["many", dict(n=round(triangles / 1e6, 1))])
     if lost:
         notes.append(["plainer", dict(names=", ".join(sorted(lost)))])
+    for picture in (far, *cover.skin.levels):  # the ground is kept: none of its pictures may still end with this run
+        if picture:
+            picture.result()
     corners = [np.round(np.min([b[0] for b in boxes], 0), 3).tolist(), np.round(np.max([b[1] for b in boxes], 0), 3).tolist()]
     return glb.bytes(), nodes, corners, notes, cover.skin.rough_from_afar
 

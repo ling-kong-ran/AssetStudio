@@ -11,6 +11,8 @@ import functools
 
 import numpy as np
 
+from ..workflow import procs
+
 ACROSS = 4  # cells along each edge of the texture
 BORDER = 0.2  # share of a cell, on each side of a border, that depends only on the corners of that border
 
@@ -43,6 +45,7 @@ def noise(seed: int, layer: int, size: int, *, uniform: bool = False) -> np.ndar
     down, along, corner = draw(4, size, 2 * wide), draw(4, 2 * wide, size), draw(2, 2 * wide, 2 * wide)
     # Moved by `wide`, no border is cut by the edge of the array.
     for r in range(ACROSS):
+        procs.check_stop()
         for c in range(ACROSS):
             y, x, here = r * size, c * size, corners[r, c]
             rows, columns = (np.arange(y + wide, y + wide + size) % len(whole)), (np.arange(x + wide, x + wide + size) % len(whole))

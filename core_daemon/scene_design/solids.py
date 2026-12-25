@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from scipy.ndimage import map_coordinates
 
+from ..workflow import procs
 from . import cells
 from .cover import tone
 from .glb import Glb
@@ -73,6 +74,7 @@ def _thing(material: int, skin: Skin, level: int, solid: dict[str, Any], parts: 
     edge = skin.cell * TIMES**level if skin.cell else None
     sides, start = [], 0
     for which in range(len(SIDES)):
+        procs.check_stop()
         sides.append(_side(which, solid, half, edge, skin, level, parts, seed))
         sides[-1]["faces"] += start
         start += len(sides[-1]["position"])

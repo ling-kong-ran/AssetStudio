@@ -13,6 +13,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from ..workflow import procs
 from . import air, clouds, pictures
 from .color import LUMINANCE, written
 
@@ -76,7 +77,7 @@ def open_air(sky: dict[str, Any], ground: np.ndarray, store: Any) -> Sky:
     sent_back = tuple(ground.round(2).tolist())
     picture = np.zeros((HEIGHT, WIDTH, 3), "f4")
     with ThreadPoolExecutor(1) as pool:
-        block = pool.submit(clouds.block, layer) if layer else None
+        block = pool.submit(procs.carried(clouds.block), layer) if layer else None
         picture[:HALF] = air.picture(haze, height, sent_back, UP[:HALF], ROUND - np.radians(90 - side)) * sky["strength"]
     light = air.sunlight(haze, height) * sky["strength"]
     if layer:

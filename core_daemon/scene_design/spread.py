@@ -17,6 +17,7 @@ from scipy.spatial.transform import Rotation
 from ..i18n import tr
 from ..motion_edit import _read_accessor
 from ..store import Problem, Store
+from ..workflow import procs
 from ..workflow.edits import _GlbDoc, read_glb_bytes, write_glb_bytes
 from . import bounds, grain, skins, solids
 from .glb import SHINES, Glb
@@ -109,6 +110,7 @@ def _add(glb: Glb, name: str, stand: Stand, lost: set[str]) -> Copies:
             out.names.append(f"{name}-{k}-{i}")
             glb.node(out.names[-1], [glb.primitive(material, faces, **rows)], extensions={INSTANCES: instances})
         for corner in itertools.product(*zip(thing.low, thing.high)):
+            procs.check_stop()
             at = place + Rotation.from_quat(turn).apply(np.array(corner) * size[:, None])
             out.low, out.high = np.minimum(out.low, at.min(0)), np.maximum(out.high, at.max(0))
         out.triangles += thing.triangles * len(place)
@@ -136,6 +138,7 @@ def _model(glb: Glb, store: Store, asset: str, lost: set[str]) -> solids.Thing:
     foot, low, high = _foot(model)
     parts, copied = [], {}
     for primitive, position, normal, faces in _primitives(model):
+        procs.check_stop()
         rows = {"position": position - foot, "normal": normal}
         for key in ("TEXCOORD_0", "TEXCOORD_1", "COLOR_0"):
             if key in primitive["attributes"]:
@@ -258,6 +261,7 @@ def _places(row: dict[str, Any], radius: np.ndarray, rng: np.random.Generator) -
     for one in np.unique(kind):
         left, here = np.flatnonzero(kind == one), []
         for _ in range(TRIES):
+            procs.check_stop()
             far, way = np.sqrt(rng.uniform(inner**2, outer**2, len(left))), rng.uniform(0, 2 * math.pi, len(left))
             spot = np.column_stack([far * np.cos(way), far * np.sin(way)])
             at[left] = spot

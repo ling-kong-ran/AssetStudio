@@ -13,6 +13,7 @@ import numpy as np
 
 from ..i18n import tr
 from ..store import Problem, Store
+from ..workflow import procs
 from . import cells, grain, pictures
 from .color import encoded, written
 from .glb import SHINES, Glb
@@ -147,6 +148,7 @@ def _jpeg(picture: np.ndarray, kind: str) -> bytes:
     points = (np.clip(picture, 0, 1) * 255 + 0.5).astype("u1")[..., ::-1]
     room = max(ROOM[kind] * points.shape[0] * points.shape[1], 20_000)
     for quality in range(BEST, WORST - 1, -10):
+        procs.check_stop()
         done, raw = cv2.imencode(".jpg", points, [cv2.IMWRITE_JPEG_QUALITY, quality, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, sampling])
         if not done:
             raise Problem(500, tr("贴图没有写成"), code="SCENE_SET")
@@ -199,7 +201,7 @@ def _grown(material: dict[str, Any], wanted: tuple[int, ...]) -> Skin:
     for k in range(max(wanted) + 1):
         if k:
             made = _farther(made, material["grain"]["seed"] + k, change, mean)
-        levels.append(_encoders.submit(_level, made, room) if k in wanted else None)
+        levels.append(_encoders.submit(procs.carried(_level), made, room) if k in wanted else None)
     return Skin(material, mean, cell, levels=tuple(levels), change=change, uneven=uneven, open=open_, room=room, **over)
 
 
@@ -221,6 +223,7 @@ def _farther(near: grain.Surface, seed: int, change: float, mean: np.ndarray) ->
     across = len(kinds) * point
 
     def spread(field):
+        procs.check_stop()
         return np.squeeze(small(field)[kinds].swapaxes(1, 2).reshape(across, across, -1))
 
     steep = near.slope.astype("f4")
@@ -249,6 +252,6 @@ def _mapped(store: Store, material: dict[str, Any], maps: dict[str, Any]) -> Ski
     normal = fitted(pictures.stored(store, maps["normal"])) if maps.get("normal") else np.broadcast_to(np.array([0.5, 0.5, 1], "f4"), (8, 8, 3))
     change = CHANGES * material["grain"]["contrast"] if material.get("grain") else 0.0
     room = _room(shade[:: max(1, len(shade) // 256), :: max(1, len(shade) // 256)], change)
-    level = _encoders.submit(lambda: Level(_jpeg(encoded(shade * room.astype("f4")), "color"), _jpeg(normal, "normal"),
-                                           _jpeg(np.dstack([np.ones_like(rough), rough, np.ones_like(rough)]), "rough")))
+    level = _encoders.submit(procs.carried(lambda: Level(_jpeg(encoded(shade * room.astype("f4")), "color"), _jpeg(normal, "normal"),
+                                                         _jpeg(np.dstack([np.ones_like(rough), rough, np.ones_like(rough)]), "rough"))))
     return Skin(material, shade.mean((0, 1)), None, maps["tile"], (level,), change, room=room)

@@ -14,6 +14,8 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import map_coordinates, spline_filter
 
+from ..workflow import procs
+
 POINTS = 1024  # along the grid
 BEND = 2.6  # how much finer the grid is in the middle: its points lie cosh(BEND) times closer there than at the edge
 HILLS, GULLIES = 6, 6  # sizes of each, every one about half as large as the one before
@@ -133,7 +135,7 @@ class Grid:
             return [field * np.minimum(shows[r, None], shows) for field in work(x, z, *(g[r] for g in given))]
 
         made = []
-        for pieces in zip(*_workers.map(rows, np.array_split(np.arange(len(line)), 8))):
+        for pieces in zip(*_workers.map(procs.carried(rows), np.array_split(np.arange(len(line)), 8))):
             whole = np.zeros((few, few), "f4")
             whole[part, part] = np.concatenate(pieces)
             made.append(whole if few == points else finer(whole, points))
@@ -181,6 +183,7 @@ class Relief(Grid):
         wide = min(size, self.half)
         high = np.zeros((3, POINTS, POINTS), "f4")  # height, and its rise along x and z
         for k in range(HILLS):
+            procs.check_stop()
             made = self.over(size, functools.partial(_hill, size=size, seed=relief["seed"] + k, ridge=sharp * (1 if k < 2 else 0.35)), POINTS)
             if made is None:
                 break
@@ -200,6 +203,7 @@ class Relief(Grid):
 
         size = wide / 3.5
         for k in range(GULLIES if sharp else 0):
+            procs.check_stop()
             steep = np.hypot(high[1], high[2])
             made = self.over(size, functools.partial(_furrows, size=size, seed=relief["seed"] + 100 + k), POINTS, high[1], high[2])
             if made is None:
@@ -217,6 +221,7 @@ class Relief(Grid):
         def look(turn):
             top, around = np.zeros_like(high), 0
             for far in AROUND:
+                procs.check_stop()
                 far *= self.relief["scale"]
                 column, row = ((self.share(line + far * way) * points - 0.5).astype("f4") for way in (np.cos(turn), np.sin(turn)))
                 there = cv2.remap(high, np.tile(column, (points, 1)), np.repeat(row[:, None], points, 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -224,7 +229,7 @@ class Relief(Grid):
                 around = around + np.clip((there - high) / (0.25 * far), -1, 1) / len(AROUND)
             return top * top / (1 + top * top), around
 
-        hidden, around = (np.mean(part, 0) for part in zip(*_workers.map(look, np.arange(WAYS) * 2 * np.pi / WAYS)))
+        hidden, around = (np.mean(part, 0) for part in zip(*_workers.map(procs.carried(look), np.arange(WAYS) * 2 * np.pi / WAYS)))
         steep = np.hypot(np.gradient(high, line, axis=1), np.gradient(high, line, axis=0))
         return tuple(field.astype("f4") for field in (1 - hidden, around, 1 - ease((steep - LIES[0]) / (LIES[1] - LIES[0]))))
 

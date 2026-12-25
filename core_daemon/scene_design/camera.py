@@ -13,6 +13,7 @@ import numpy as np
 
 from ..i18n import tr
 from ..store import Problem
+from ..workflow import procs
 from . import obstacles
 from .bounds import PERSON, Cast
 from .schema import FRAMING, SENSOR, standards
@@ -208,7 +209,10 @@ class _Subject:
         key = tuple(height)
         if key not in self.kept:
             whole = tuple(height) == (0.0, 1.0)
-            at = [np.concatenate([_outline(p[i] if whole else _part_of(p[i], height)) for p in self.sets]) for i in range(len(self.frames))]
+            at = []
+            for i in range(len(self.frames)):
+                procs.check_stop()
+                at.append(np.concatenate([_outline(p[i] if whole else _part_of(p[i], height)) for p in self.sets]))
             middle = np.array([(p.min(0) + p.max(0)) / 2 for p in at])
             way = _evened(middle, self.step)
             self.kept[key] = way, _outline(np.concatenate([p - w for p, w in zip(at, way)]))
@@ -298,6 +302,7 @@ class Baked:
             blend = shots[i].get("blend") or 0
             still = solver.at(a) if not solver.move and (not shots[i].get("frame") or shots[i]["frame"]["follow"] == "start") else None
             for frame in range(a, b + 1):
+                procs.check_stop()
                 view = still or solver.at(frame)
                 if frame - a < blend:
                     view = mix(self.solvers[i - 1].at(frame), view, EASE["smooth"]((frame - a) / blend))
@@ -408,6 +413,7 @@ def findings(baked: Baked) -> list[Finding]:
                 say("UNDERGROUND", frame, tr("相机在地面以下（高度 {n} 米）", n=round(float(over), 2)))
                 break
         for frame in moments:
+            procs.check_stop()
             view = baked.views[frame]
             # A room is meant to be around the camera.
             inside = _Solid(cast, sorted(i for i in solid if cast.actors[i]["role"] != "environment"), frame).around(view.position)
@@ -416,6 +422,7 @@ def findings(baked: Baked) -> list[Finding]:
                 break
         for ident in sorted(solid - sunk) if stands and stands.land.relief else ():
             for frame in moments:
+                procs.check_stop()
                 deep, height = _sunk(cast, ident, frame, ground)
                 if deep > SUNK and cast.actors[ident]["role"] != "environment":
                     sunk.add(ident)
@@ -457,13 +464,18 @@ def _shown(cast, baked, solver, span, shape, solid, stands, named, say):
     lost = lambda frame: 1 - float(_in(seen(baked.views[frame], _measured(cast, solver, baked.views[frame], frame)[0], shape)).mean())
     frames = sorted({*np.linspace(a, b, min(b - a + 1, 2 + (b - a) * 4 // cast.scene["fps"])).astype(int)})
     blend = shot.get("blend") or 0
-    shares = {frame: lost(frame) for frame in frames if frame - a >= blend}
+    shares = {}
+    for frame in frames:
+        procs.check_stop()
+        if frame - a >= blend:
+            shares[frame] = lost(frame)
     if shares:
         asked = next(iter(shares.values()))
         worst = max(shares, key=shares.get)
         if shares[worst] - asked > CUT:
             say("CUT_OFF", worst, tr("主体有 {n}% 走出了画面，可以改成一直跟随，或把画面留宽一些", n=round(100 * shares[worst])))
     for frame in sorted({a + min(blend, b - a), b}):
+        procs.check_stop()
         points, own = _measured(cast, solver, baked.views[frame], frame)
         view = baked.views[frame]
         points = points[_in(seen(view, points, shape))]
@@ -485,6 +497,7 @@ def _free_side(cast, solver, others, stands, frame):
     """The nearest side from which nothing stands before the subject."""
     framing = solver.shot["frame"]
     for turn in SIDES:
+        procs.check_stop()
         side = round((framing["side"] + turn + 180) % 360 - 180)
         trial = Solver.__new__(Solver)
         trial.__dict__.update(solver.__dict__, shot={**solver.shot, "frame": {**framing, "side": side}}, move={}, lifted=None)

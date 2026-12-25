@@ -11,6 +11,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ..store import Store
+from ..workflow import procs
 from . import sets, spread
 
 STEPS = 96  # places along a look at which the ground is measured
@@ -65,6 +66,7 @@ class Obstacles:
         self.rows = []  # (looks through one thing, middle and radius of the ball around it, places, turns, sizes of its copies)
         for stand in spread.shapes(store, set_.get("spread") or [], set_.get("solids") or [], self.land):
             for k, thing in enumerate(stand.made):
+                procs.check_stop()
                 rays = Rays(np.concatenate([rows["position"][faces.reshape(-1, 3)] for _, faces, rows in thing.parts]))
                 place, turn, size = stand.of(k)
                 self.rows.append((rays, (thing.low + thing.high) / 2, float(np.linalg.norm(thing.high - thing.low)) / 2, place, Rotation.from_quat(turn), size))
@@ -93,6 +95,7 @@ class Obstacles:
             along = np.clip(to @ way.T, 0, far)
             apart = np.linalg.norm(to[:, None] - along[..., None] * way, axis=-1).min(1)
             for copy in np.flatnonzero(apart <= radius * size):
+                procs.check_stop()
                 yield rays, copy, place[copy], turn[int(copy)], size[copy]
 
     def _behind_hills(self, eye, points):

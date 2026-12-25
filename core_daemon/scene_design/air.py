@@ -16,6 +16,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import map_coordinates, spline_filter
 
+from ..workflow import procs
 from .color import LUMINANCE, XYZ_TO_RGB, observer
 
 EARTH, TOP = 6.36e6, 6.46e6  # metres from the middle of the earth
@@ -160,6 +161,7 @@ def _often(air: Air, albedo: tuple[float, ...]):
     out = np.zeros((_HEIGHTS, _SUNS, len(WAVES)), "f4")
     colour = np.asarray(albedo)
     for i, mu in enumerate(sun):
+        procs.check_stop()
         cosine = (r[:, None, None] * mu + at * (up * mu + flat * np.sqrt(1 - mu**2))[None, :, None]) / here
         columns, seen = _towards_sun(here, cosine)
         once = (arrives * air.fades(columns) * seen[..., None]).sum(2) / (4 * np.pi)
@@ -219,7 +221,7 @@ def _seen(haze: float, sun_height: float, albedo: tuple[float, float, float]) ->
 
     turn = (np.arange(TURNS) + 0.5) * np.pi / TURNS
     with ThreadPoolExecutor(4) as pool:
-        found = np.stack(list(pool.map(towards, turn)))  # [turn, part, level, rgb]
+        found = np.stack(list(pool.map(procs.carried(towards), turn)))  # [turn, part, level, rgb]
     waves = np.cos(np.outer(np.arange(TURNS), turn)) * 2 / TURNS
     waves[0] /= 2
     return CubicSpline(_LEVEL_AXIS, np.einsum("kt,tplc->lpkc", waves, found))

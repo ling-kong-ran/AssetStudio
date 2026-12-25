@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 from scipy.special import ndtr
 
+from ..workflow import procs
 from . import skins
 from .relief import POINTS, Relief, finer, rolling, waves
 
@@ -91,19 +92,25 @@ class Cover:
             return cv2.resize(field, (PICTURE, PICTURE), interpolation=cv2.INTER_LINEAR)
 
         light = large(_tone(uneven(STRETCHES, skin.seed + 40, few))) if skin.change else np.zeros((PICTURE, PICTURE), "f4")
+        procs.check_stop()
         places = {k: large(getattr(land, k)) for k in PLACES} if land.relief else {}
         grain = rng.standard_normal((PICTURE, PICTURE), "f4")
+        procs.check_stop()
         covered = None
         if skin.share:
             wanted = skin.covered(large(_tone(uneven(STRETCHES, skin.seed + 60, few))), places.get("hollow", 0.0), places.get("holds", 1.0))
             covered = _patches(wanted, large(_level(uneven(PATCHES, skin.seed + 80, POINTS)).astype("f4")) + 0.06 * grain)
+        procs.check_stop()
         color = skin.looks(light + grain if skin.change else light, covered, places.get("open", 1.0))
+        procs.check_stop()
         slope = np.zeros((PICTURE, PICTURE, 2), "f4")
         if land.relief:
             high = finer(land.high, PICTURE)
             slope = np.dstack([np.gradient(high, line, axis=1), np.gradient(high, line, axis=0)]).astype("f4")
+        procs.check_stop()
         slope += min(0.12, 0.25 * skin.uneven**0.5) * rng.standard_normal(slope.shape, "f4")
         rough = cv2.resize(skin.roughness(covered), (POINTS, POINTS), interpolation=cv2.INTER_AREA)
+        procs.check_stop()
         # What is never seen of it takes no room in the file.
         far = np.hypot(line[:, None], line)
         unseen = (far < 0.95 * FAR) | (far > 1.02 * land.half)
