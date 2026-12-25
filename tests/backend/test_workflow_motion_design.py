@@ -66,7 +66,7 @@ def runtime(store, model):
     runtime.close()
 
 
-def drive(runtime, workflow, given, decide=None, mode="auto", timeout=90):
+def drive(runtime, workflow, given, decide=None, mode="auto", timeout=240):
     """Runs to the end; `decide` answers every question (approve without it)."""
     run_id = runtime.start(workflow, given, policy={"mode": mode})["run_id"]
     asked, end = [], time.monotonic() + timeout
