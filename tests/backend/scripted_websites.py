@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from core_daemon import agent_cli, provider_login, run_program, store as store_module, turn_work, website_task
+from core_daemon import agent_cli, ai, provider_login, run_program, store as store_module, turn_work, website_task
 from core_daemon.ai import agent
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.store import Store
@@ -84,7 +84,8 @@ class Websites:
         monkeypatch.setattr(website_task, "POLL_S", 0.01)
         installed(monkeypatch, "claude")
         monkeypatch.setattr(agent_cli, "invoke_json", self._judge)
-        monkeypatch.setattr(agent, "run_session", self._run_session)
+        for module in (agent, ai):
+            monkeypatch.setattr(module, "run_session", self._run_session)
         monkeypatch.setattr(run_program, "run", self._run)
 
     def online(self, store: Store) -> None:

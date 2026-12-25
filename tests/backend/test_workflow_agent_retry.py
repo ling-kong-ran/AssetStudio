@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
-from core_daemon import run_program
+from core_daemon import ai, run_program
 from core_daemon.ai import commands, events, net
 from core_daemon.store import Problem
-from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow import gates
 from other_programs import installed
 
 BAD_GATEWAY = b'error: Eligibility check failed: Post "https://example.invalid/v1:load": Bad Gateway'
@@ -33,32 +33,30 @@ def cli(rt, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(run_program, "run", run)
 
     def call():
-        return rt.run_step(run_id, "draw", lambda: agent_step.run_cli("hi", tmp_path, cli=None, scope="model_3d", timeout=5))
+        return rt.run_step(run_id, "draw", lambda: ai.run_session(gates.context(), "hi", tmp_path, scope="model_3d", seconds=5, patient=True).text)
 
     return call, outcomes, starts
 
 
-def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, tmp_path):
+def test_a_review_is_asked_of_the_program_and_model_of_the_run_with_the_picture(rt, monkeypatch, tmp_path):
     run_id = rt.start("demo.standard", {"cli": "codex", "cliModel": "gpt-6.3-astra"})["run_id"]
     finish(rt, run_id)
-    work = tmp_path / "review"
-    work.mkdir()
-    image = work / "concept.png"
-    image.write_bytes(b"fixture")
+    (tmp_path / "given.png").write_bytes(b"fixture")
     task = '拆件复核\nCheck the gate & tower\nReturn {"parts": []}'
 
-    def run(cmd, **kwargs):
+    def run(cmd, *, cwd, **kwargs):
         assert cmd[cmd.index("--model") + 1] == "gpt-6.3-astra"
-        assert cmd[cmd.index("-i") + 1] == str(image.resolve())
+        assert cmd[cmd.index("-i") + 1] == str((cwd / "concept.png").resolve())
         assert cmd[-2:] == ["--", "-"]
         assert task not in " ".join(cmd)
-        assert kwargs["stdin_bytes"].decode("utf-8").endswith(task)
-        return 0, b"OK", b"", False
+        assert task in kwargs["stdin_bytes"].decode("utf-8")
+        return 0, b'{"parts": []}', b"", False
 
     installed(monkeypatch, "claude", "codex")
     monkeypatch.setattr(run_program, "run", run)
-    assert rt.run_step(run_id, "review", lambda: agent_step.run_cli(
-        task, work, cli="claude", scope="model_3d", timeout=5)) == "OK"
+    said = rt.run_step(run_id, "review", lambda: ai.ask(
+        gates.context(), task, dict, files={"concept.png": tmp_path / "given.png"}, review=True, agent=True))
+    assert said.value == {"parts": []} and (said.by.id, said.by.model) == ("codex", "gpt-6.3-astra")
 
 
 @pytest.mark.parametrize("answers, starts_expected, error", [

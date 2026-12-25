@@ -5,6 +5,7 @@ what comes back is text for a session, the JSON for a question, bytes or a path 
 """
 from __future__ import annotations
 
+import copy
 import threading
 from pathlib import Path
 from typing import Any, Callable, TypedDict
@@ -15,15 +16,22 @@ from core_daemon import (
     agent_cli, agent_model_jobs, ai, blueprint_vision, component_parallel, media, studio_agent,
 )
 from core_daemon.ai import channels, net, pictures, programs
-from core_daemon.ai.work import Helper, Outside
+from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import api as workflow_api
 from core_daemon.workflow import gates, registry
-from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow.model3d import agent_step, build_session
 from core_daemon.workflow.runtime import WorkflowRuntime
 from core_daemon.workflow.types import ChildSpec, GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
 # ------------------------------------------------------------------------------------------------ sessions of agent programs
+
+
+def _step_of(cli: str | None) -> Any:
+    """The step at work, of a run that was started with the program `cli`."""
+    ctx = copy.copy(gates.context())
+    ctx.__class__ = type("Step", (type(ctx),), {"program": cli} if cli else {})
+    return ctx
 
 
 def workshop_session(store, text, *, cli=None, folder=None, turn=None, cancel=None) -> str:
@@ -36,7 +44,8 @@ def assistant_session(store, text, *, cli=None, talk=None, cancel=None) -> str:
 
 def model_session(text, *, cli=None, files={}) -> dict[str, Any]:
     """In a step of a run. The program leaves output.glb and build.py."""
-    return agent_step.build_glb("part", text, cli=cli, files=files)
+    ctx = _step_of(cli)
+    return build_session.build(ctx, text, ctx.new_dir(), title="part", files=files)
 
 
 def website_session(text, folder, *, cli=None, limit=600.0) -> str:
@@ -64,16 +73,12 @@ def part_of_old_job(store, text, folder, program, *, cli, cancel) -> tuple[str |
 
 def model_question(text, *, cli=None, files={}, schema=None, check=lambda answer: answer) -> dict[str, Any]:
     """In a step of a run."""
-    return agent_step.ask_json("question", text, cli=cli, files=files, output_schema=schema, check=check)
+    return ai.ask(_step_of(cli), text, check, files=files, schema=schema, agent=True).value
 
 
 def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]:
     """Proposed for the model of a person who changes it by hand, so without a run."""
-    token = gates.set_context(Outside(store))
-    try:
-        return workflow_api._propose_edits({"text": text}, parts, materials)
-    finally:
-        gates.reset_context(token)
+    return workflow_api._propose_edits(ai.Outside(store), {"text": text}, parts, materials)
 
 
 def program_question(store, text, *, cli=None, model=None, picture=None, schema=None) -> dict[str, Any]:

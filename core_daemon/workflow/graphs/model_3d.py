@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
 
-from ... import agent_cli
+from ... import ai
 from ...i18n import tr
 from ...store import Problem
 from .. import registry
@@ -187,11 +187,11 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     data = dict(raw)
     # A paste can race the capability request when the workshop has just mounted.
     if not data.get("cli") or data.get("cli") == "auto":
-        preferred = agent_cli.get_cli_settings(store)["preferredCli"]
+        preferred = ai.list_programs(store)["preferredCli"]
         if preferred != "auto":
             data["cli"] = preferred
     if data.get("cli") == "codex" and not data.get("cliModel"):
-        data["cliModel"] = agent_cli.codex_model()
+        data.update(ai.named_in_run("codex"))
     if data.get("cliModel") is not None and (
         data.get("cli") != "codex" or not isinstance(data["cliModel"], str)
         or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", data["cliModel"])

@@ -12,12 +12,11 @@ from typing import Any, TypedDict
 import numpy as np
 from PIL import Image
 
-from ... import component_assembly, solid_surfaces, stage_quality
-from ...ai import Repair
+from ... import ai, component_assembly, solid_surfaces, stage_quality
 from ...solid_surfaces import export_glb
 from ...store import Problem
 from .. import gates, pictures
-from . import agent_step, assemble, module_lods, plan, surface
+from . import assemble, module_lods, plan, surface
 from .module_plan import compact
 
 
@@ -34,7 +33,6 @@ class ModuleState(TypedDict, total=False):
     assemblyComparison: str
     camera: dict
     platform: str
-    cli: str | None
     round: int
     drafts: dict
     best: dict
@@ -467,7 +465,7 @@ def _validate_answer(raw, state, active, previous):
         raise ValueError(f"unexpected fields in module answer: {sorted(unknown_top)}")
     made, patches = raw.get("members", {}), raw.get("patches", {})
     if not isinstance(made, dict) or not isinstance(patches, dict):
-        raise ValueError("members and patches must be maps")  # noqa: TRY004 - ask_json retries ValueError
+        raise ValueError("members and patches must be maps")  # noqa: TRY004 - `ai.ask` sends a ValueError back
 
     base_palette = solid_surfaces.validate_palette(state["design"]["palette"])
     raw_palette_patch = raw.get("palettePatch")
@@ -600,7 +598,7 @@ def _validate_answer(raw, state, active, previous):
             "Use the exact decimal indices shown. No whole members or unrelated changes. "
             + compact({"problems": failures, "finishes": list(effective_palette)})
         )
-        raise Repair(str(failures), task, restore)
+        raise ai.Repair(str(failures), task, restore)
     return output
 
 
@@ -683,14 +681,14 @@ def module_shape(state):
     if state.get("previews"):
         files["previous_preview.png"] = Path(state["previews"]["sheet"])
     asked = pictures.task_for(ctx, f"modules:{int(state.get('round') or 0)}")
-    recipes = ctx.kept(asked, lambda: agent_step.ask_json(
-        "build_module",
+    recipes = ctx.kept(asked, lambda: ai.ask(
+        ctx,
         _instructions(state, active, previous),
+        lambda data: _validate_answer(data, state, active, previous),
         files=files,
-        check=lambda data: _validate_answer(data, state, active, previous),
-        cli=state.get("cli"),
-        output_schema=_module_shape_schema(active, previous),
-    ))
+        schema=_module_shape_schema(active, previous),
+        agent=True,
+    ).value)
     try:
         built = _compile_stage(state, "shape", recipes)
     except (ValueError, Problem):
@@ -1180,7 +1178,7 @@ def _reviews(raw, lists):
     for cid, checks in lists.items():
         row = members[cid]
         if not isinstance(row, dict) or not isinstance(row.get("issues"), list):
-            raise ValueError(f"{cid}: missing review or issues")  # noqa: TRY004 - ask_json retries ValueError
+            raise ValueError(f"{cid}: missing review or issues")  # noqa: TRY004 - `ai.ask` sends a ValueError back
         verdicts = {"Y": "yes", "N": "no", "?": "unsure"}
         flags = str(row.get("features", "")).upper().replace(" ", "")
         if len(flags) != len(checks) or set(flags) - set(verdicts):

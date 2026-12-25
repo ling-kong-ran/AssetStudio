@@ -18,7 +18,7 @@ from _workflow_model3d_helpers import FakeStore, even_light, install_cli, run_co
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
 
 import other_programs
-from core_daemon import finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+from core_daemon import ai, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
 from core_daemon.ai import Repair, agent, commands
 from core_daemon.ai.work import Helper
 from core_daemon.blender import NotInstalled, TimedOut
@@ -26,7 +26,6 @@ from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
 from core_daemon.workflow.model3d import (
-    agent_step,
     assemble,
     engineering,
     game_surface,
@@ -271,8 +270,8 @@ def test_a_repair_of_an_answer_is_not_bound_to_the_schema_of_the_first(tmp_path,
         return plan._check_build_from(raw)
 
     monkeypatch.setattr(agent, "run_session", session)
-    with run_context(FakeStore(tmp_path)):
-        assert agent_step.ask_json("build_from", "pick", check=check, output_schema=CLOSED) == {"buildFrom": "mat"}
+    with run_context(FakeStore(tmp_path)) as ctx:
+        assert ai.ask(ctx, "pick", check, schema=CLOSED, agent=True).value == {"buildFrom": "mat"}
     assert seen == [CLOSED, None]
 
 

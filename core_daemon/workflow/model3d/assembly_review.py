@@ -227,7 +227,7 @@ def validate(raw, verdict, lists):
     for cid in lists:
         row = raw["parts"][cid]
         if not isinstance(row, dict):
-            raise ValueError(f"{cid}: give a score and feature flags next to seen")  # noqa: TRY004 - ask_json retries ValueError
+            raise ValueError(f"{cid}: give a score and feature flags next to seen")  # noqa: TRY004 - `ai.ask` sends a ValueError back
         local = [i for i in verdict["issues"] if i["componentId"] == cid]
         reviews[cid] = {**row, "issues": local}
         if not local:

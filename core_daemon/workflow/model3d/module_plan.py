@@ -165,7 +165,7 @@ def grouped(raw):
     options = {"mountOn", "embedIn", "inferred", "joint", "thin", "cropBox"}
     for pid, record in records.items():
         if not isinstance(record, dict) or not isinstance(record.get("group"), str):
-            raise ValueError(f"{pid}: supply an object with a group ID")  # noqa: TRY004 - ask_json retries ValueError
+            raise ValueError(f"{pid}: supply an object with a group ID")  # noqa: TRY004 - `ai.ask` sends a ValueError back
         unknown = record.keys() - options - {"group", "label", "form", "details", "finish", "poses"}
         if unknown:
             raise ValueError(f"{pid}: unrecognized member fields {sorted(unknown)}")
@@ -221,7 +221,7 @@ def member(row, group_id, palette):
     pid, label, description, details, finishes, placements = row[:6]
     opt = (row[6] or {}) if len(row) > 6 else {}
     if not isinstance(opt, dict) or not isinstance(placements, list):
-        raise ValueError(f"{pid}: options must be an object and placements an array")  # noqa: TRY004 - ask_json retries ValueError
+        raise ValueError(f"{pid}: options must be an object and placements an array")  # noqa: TRY004 - `ai.ask` sends a ValueError back
     keys = finishes.split() if isinstance(finishes, str) else finishes
     if not isinstance(keys, list) or not keys or any(not isinstance(k, str) or k not in palette for k in keys):
         raise ValueError(f"{pid}: use only declared finish ids from {list(palette)}")
@@ -344,7 +344,7 @@ def added_details(raw, parts):
     known = {p["id"] for p in parts}
     details = raw.get("details", {})
     if not isinstance(details, dict):
-        raise ValueError("details must be an object")  # noqa: TRY004 - ask_json retries ValueError
+        raise ValueError("details must be an object")  # noqa: TRY004 - `ai.ask` sends a ValueError back
     for cid, items in details.items():
         if (
             cid not in known
@@ -359,7 +359,7 @@ def detail_additions(raw, parts, plan):
     details = added_details(raw, parts)
     missing = raw.get("missing", {})
     if not isinstance(missing, dict):
-        raise ValueError("missing must be an object")  # noqa: TRY004 - ask_json retries ValueError
+        raise ValueError("missing must be an object")  # noqa: TRY004 - `ai.ask` sends a ValueError back
     rows = []
     for gid, additions in missing.items():
         if gid not in plan["titles"] or not isinstance(additions, list):
@@ -652,7 +652,6 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
                 "conceptPath": state["conceptPath"],
                 "camera": state.get("camera") or {},
                 "platform": state.get("platform") or "pc",
-                "cli": state.get("cli"),
                 "overlayPath": (state.get("blockout") or {}).get("overlayPath"),
                 **(
                     {"siblingBuilt": sibs}

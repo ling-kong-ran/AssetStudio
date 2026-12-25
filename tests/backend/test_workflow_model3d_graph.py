@@ -12,7 +12,7 @@ import pytest
 from PIL import Image
 
 import image_channel
-from _workflow_model3d_helpers import fake_sheet_png
+from _workflow_model3d_helpers import answered, fake_sheet_png
 from core_daemon.ai import channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
@@ -248,7 +248,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(runtime
     part = {"id": "wheel", "label": "wheel", "details": ["a tyre"], "inferred": [],
             "placements": [{"id": "wheel_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}]}
     answers = iter([{"parts": [part], "targetLength": 2, "notes": ""}, [part]])  # after the checks
-    monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
+    monkeypatch.setattr(plan.ai, "ask", lambda *a, **kw: answered(next(answers)))
     run_id = runtime.start(ID, {"conceptPath": concept, **RIGID, "maxTriangles": 1000, "category": "small_prop"},
                            policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
 

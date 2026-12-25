@@ -23,14 +23,14 @@ from scripted_websites import Websites, websites  # noqa: F401  (fixture)
 from stage_quality_helpers import box_part, write_glb_parts
 from workflow_fixture import wait_for
 
-from core_daemon import agent_cli, agent_files, blender, material_process, provider_login, website_task
+from core_daemon import agent_cli, agent_files, ai, blender, material_process, provider_login, website_task
 from core_daemon.ai import channels, programs
 from core_daemon.delivery_audit import audit_delivery
 from core_daemon.stage_quality import check_uvs
 from core_daemon.store import Problem, Store
 from core_daemon.website_task import Outcome
 from core_daemon.workflow import gates, registry, website_steps
-from core_daemon.workflow.model3d import agent_step, build, surface
+from core_daemon.workflow.model3d import build, surface
 from core_daemon.workflow.model3d.state import PartState
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx, WorkflowRuntime
@@ -124,7 +124,7 @@ class FakeAgent:
         call = {
             "instruction": instruction,
             "dir": work_dir,
-            "cli": program,
+            "cli": program or ctx.program,
             "files": sorted(p.name for p in work_dir.iterdir()),
         }
         self.calls.append(call)
@@ -1372,13 +1372,13 @@ def answers(detail1="yes", detail2="yes", surface_="yes", score=8.0) -> dict:
 @pytest.fixture
 def ask_spy(monkeypatch):
     seen = []
-    real = agent_step.ask_json
+    real = ai.ask
 
-    def spy(name, instruction, **kw):
+    def spy(ctx, instruction, check, **kw):
         seen.append(kw)
-        return real(name, instruction, **kw)
+        return real(ctx, instruction, check, **kw)
 
-    monkeypatch.setattr(agent_step, "ask_json", spy)
+    monkeypatch.setattr(ai, "ask", spy)
     return seen
 
 
@@ -1387,7 +1387,7 @@ def test_partreview_goes_through_a_checklist_with_a_fresh_reviewer(harness, agen
     state = reviewable(tmp_path)
     with harness.node("partreview"):
         update = surface.partreview(state)
-    assert ask_spy[0]["fresh_reviewer"] is True
+    assert ask_spy[0]["review"] is True
     call = agent.calls[0]
     listing = json.loads((call["dir"] / "checklist.json").read_text(encoding="utf-8"))["items"]
     assert [i["text"] for i in listing] == [

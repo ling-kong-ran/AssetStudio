@@ -9,12 +9,11 @@ from typing import Any
 
 from PIL import Image
 
-from ... import component_sheets, media
+from ... import ai, component_sheets, media
 from ...i18n import tr
 from ...store import Problem
 from .. import gates, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
-from . import agent_step
 from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_ref, representative, size_text
 
 CROP_MARGIN = 0.12
@@ -362,29 +361,29 @@ def verdict_of_given(answer: dict[str, Any]) -> dict[str, Any]:
 
 
 def blueprint(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
     sheet = dict(state.get("sheet") or {})
     comp = state["component"]
     details = _details(comp)
     if sheet.get("given"):
-        answer = agent_step.ask_json(
-            "blueprint_given",
+        answer = ai.ask(
+            ctx,
             GIVEN_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
                                 details="; ".join(f'"{d}"' for d in details)),
-            files={"sheet.png": Path(sheet["path"])}, check=check_given(details), cli=state.get("cli"),
-            fresh_reviewer=True,
-        )
+            check_given(details), files={"sheet.png": Path(sheet["path"])}, review=True, agent=True,
+        ).value
         return {"sheet": {**sheet, "verdict": verdict_of_given(answer)}}
     files = {"sheet.png": Path(sheet["path"])}
     if state.get("conceptPath"):
         files["concept.png"] = Path(state["conceptPath"])
     if sheet.get("cropPath"):
         files["crop.png"] = Path(sheet["cropPath"])
-    answer = agent_step.ask_json(
-        "blueprint",
+    answer = ai.ask(
+        ctx,
         BLUEPRINT_PROMPT.format(label=comp.get("label") or comp["id"], description=comp.get("description") or "",
                                 details="; ".join(f'"{d}"' for d in details)),
-        files=files, check=check_blueprint(details), cli=state.get("cli"), fresh_reviewer=True,
-    )
+        check_blueprint(details), files=files, review=True, agent=True,
+    ).value
     return {"sheet": {**sheet, "verdict": verdict_of(answer)}}
 
 
@@ -488,7 +487,7 @@ def sheet_children(state: State) -> list[ChildSpec]:
         {
             "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid, "required": True,
             "input": {"component": components[cid], "conceptPath": state.get("conceptPath"),
-                      "prompt": state.get("prompt") or "", "sheet": given, "round": 0, "cli": state.get("cli")},
+                      "prompt": state.get("prompt") or "", "sheet": given, "round": 0},
         }
         for cid in pending_sheets(state)
     ]

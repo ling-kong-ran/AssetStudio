@@ -82,6 +82,7 @@ class Outside:
     """
 
     run_id = root_run_id = node_id = None
+    models: Mapping[str, str] = {}
 
     def __init__(self, store: Any, *, stopped: Callable[[], bool] = never,
                  say: Callable[[dict[str, Any]], None] | None = None, program: str | None = None):
@@ -115,6 +116,9 @@ class Outside:
     def new_dir(self) -> Path:
         """A folder nobody keeps: whoever asked for it copies what it needs. What is left is cleared away with the other scratch folders."""
         return agent_files.make_scratch_dir(self.store, "outside_")
+
+    def guidance(self) -> str:
+        return ""
 
     # There is no run to keep something for, or to count what was used.
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from core_daemon import const
-from core_daemon.ai import agent
+from core_daemon.ai import agent, answer as answers
 from core_daemon.ai.work import Helper
 from core_daemon.motion_edit import _load_glb
 from core_daemon.workflow import gates, registry
@@ -29,7 +29,8 @@ class FakeCtx:
     """What `gates.context()` gives a node, with the effects kept for the test to look at. `receipts` gives it the real
     record of what was already done."""
 
-    def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2, receipts: bool = False):
+    def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2, receipts: bool = False,
+                 program: str | None = None):
         self.store = store
         self.run_id = self.root_run_id = "run1"
         self.run_dir = Path(store.root) / "workflow_runs" / self.run_id
@@ -38,7 +39,8 @@ class FakeCtx:
         self.project_id = None
         self.component_id = None
         self.node_id = "node"
-        self.program = None
+        self.program = program
+        self.models: dict[str, str] = {}
         self.cancel = threading.Event()
         self.mode = mode
         self.max_rework = max_rework
@@ -46,7 +48,6 @@ class FakeCtx:
         self.marks: set[str] = set()
         self.logs: list[str] = []
         self.spent_tokens = 0
-        self.done: dict[str, Any] = {}  # what `once` and `kept` have run
         self.unsure: set[str] = set()  # keys of `once` whose action was cut off by a crash
         self._counter = 0
         self.receipts = receipts
@@ -68,6 +69,8 @@ class FakeCtx:
         registry.load_builtin()
         spec = registry.get(self.workflow_id).node(self.node_id)
         return (spec.skills, spec.skills) if spec else ((), ())
+
+    guidance = RunCtx.guidance
 
     def doubt(self, doubt: dict[str, Any]) -> None:
         self.doubts.append(doubt)
@@ -111,6 +114,11 @@ class FakeCtx:
             self.done[key] = action()
         return self.done[key]
 
+    @property
+    def done(self) -> dict[str, Any]:
+        """What `once` and `kept` have run. It lives as long as the run: the next context of the same run on the same library has it too."""
+        return vars(self.store).setdefault("kept", {}).setdefault(self.run_id, {})
+
 
 @contextlib.contextmanager
 def run_context(store: Any, **kwargs: Any):
@@ -138,7 +146,7 @@ class FakeCli:
     def __call__(self, ctx: Any, instruction: str, work_dir: Path, *, program=None, scope, schema=None, **_options) -> agent.Said:
         (work_dir / "result.json").unlink(missing_ok=True)
         self.calls.append({
-            "instruction": instruction, "dir": work_dir, "cli": program, "scope": scope, "schema": schema,
+            "instruction": instruction, "dir": work_dir, "cli": program or ctx.program, "scope": scope, "schema": schema,
             "files": sorted(p.name for p in Path(work_dir).iterdir()),
         })
         if not self.replies:
@@ -151,6 +159,11 @@ def install_cli(monkeypatch: Any, replies: list[Any]) -> FakeCli:
     fake = FakeCli(replies)
     monkeypatch.setattr(agent, "run_session", fake)
     return fake
+
+
+def answered(value: Any) -> answers.Answer:
+    """What `ai.ask` returns, for a test that puts something in its place."""
+    return answers.Answer(value, Helper("program", "claude", "Claude Code"), 0)
 
 
 def answer(data: dict[str, Any]) -> str:

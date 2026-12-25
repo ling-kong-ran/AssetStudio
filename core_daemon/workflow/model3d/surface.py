@@ -14,14 +14,13 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from ... import blender, component_steps, deliver, material_process, provider_login
+from ... import ai, blender, component_steps, deliver, material_process, provider_login
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
 from ...store import Problem, file_digest
 from .. import gates
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
-from . import agent_step
 
 logger = logging.getLogger(__name__)
 
@@ -442,12 +441,7 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
                 'a matching group after edits. Omit edits if only adding surfaces. Check original '
                 'materials against the concept and feedback before retaining them.'
             )
-    recipe = agent_step.ask_json(
-        f"mat_{component_id(state)}",
-        instruction,
-        files=files,
-        check=lambda raw: _revise_recipe(raw, parts, groups),
-    )
+    recipe = ai.ask(ctx, instruction, lambda raw: _revise_recipe(raw, parts, groups), files=files, agent=True).value
     (out / "materials.json").write_text(json.dumps(recipe, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"materials": recipe, "checks": checks, "textured": {}}
 
@@ -1110,7 +1104,8 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
 def partreview(state: dict[str, Any]) -> dict[str, Any]:
     best = state["best"]
     checklist = _checklist(state)
-    out = gates.context().new_dir()
+    ctx: Any = gates.context()
+    out = ctx.new_dir()
     listing = out / "checklist.json"
     listing.write_text(
         json.dumps({"items": [{"id": c["id"], "text": c["text"]} for c in checklist]}, indent=2), encoding="utf-8"
@@ -1152,13 +1147,7 @@ def partreview(state: dict[str, Any]) -> dict[str, Any]:
             "review. Rebuilding locally cannot change the contracted box. Internal silhouette or relative "
             "feature sizes still require shape. Do not count a box conflict twice."
         )
-    review = agent_step.ask_json(
-        f"partreview_{component_id(state)}",
-        instruction,
-        files=files,
-        check=lambda raw: _check_review(raw, checklist),
-        fresh_reviewer=True,
-    )
+    review = ai.ask(ctx, instruction, lambda raw: _check_review(raw, checklist), files=files, review=True, agent=True).value
     return {"review": review}
 
 
