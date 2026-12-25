@@ -129,7 +129,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             store, state["presetId"], target_model_id=None)["asset"])
         return {"motion": _asset(made, "preset")}
     if kind == "generated_video":
-        from ... import media, motion_mocap
+        from ... import ai, motion_mocap
 
         try:  # before the video is made
             capture = motion_mocap.resolve_backend(state.get("mocapBackend") or "auto", state.get("rootMotionMode") or "auto")
@@ -142,9 +142,9 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
             else "Fixed camera, single full-body performer against a plain background. "
                  "Keep hands and feet visible throughout, no cuts. "
         )
-        result = media.video(store, prefix + state["videoPrompt"], seconds=state["seconds"], task="motion-reference")
-        clip = _from_video(ctx, {**state, "videoPath": result["path"]})
-        return {**clip, "videoPath": result["path"], "videoMedia": result["media"]}
+        filmed = ai.film(ctx, prefix + state["videoPrompt"], task="motion-reference", seconds=state["seconds"])
+        clip = _from_video(ctx, {**state, "videoPath": str(filmed.path)})
+        return {**clip, "videoPath": str(filmed.path), "videoMedia": filmed.details}
     return _from_video(ctx, state)
 
 

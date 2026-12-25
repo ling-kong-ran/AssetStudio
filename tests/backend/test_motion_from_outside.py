@@ -17,7 +17,7 @@ from motion_designs import design
 from motion_fixtures import skeleton, stamps, track
 
 from core_daemon import (
-    blender, designing, glb_codec, media, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
+    ai, blender, designing, glb_codec, motion_ai, motion_doc, motion_edit, motion_engine, motion_library, motion_mocap, motion_quality,
     motion_t2m,
 )
 from core_daemon.motion_design import design as planning
@@ -82,7 +82,7 @@ def test_a_real_path_is_captured_or_refused_before_the_capture(tmp_path, monkeyp
         monkeypatch.delenv(name, raising=False)
     light = motion_mocap.MediaPipePoseBackend.id
     monkeypatch.setattr(motion_mocap.MediaPipePoseBackend, "extract", lambda *a, **k: pytest.fail("captured"))
-    monkeypatch.setattr(media, "video", lambda *a, **k: pytest.fail("paid"))
+    monkeypatch.setattr(ai, "film", lambda *a, **k: pytest.fail("paid"))
     video = saved(tmp_path, "run.mp4", b"x")
     store, shown = Store(tmp_path / "store"), {"mannequin": "female"}
     monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))

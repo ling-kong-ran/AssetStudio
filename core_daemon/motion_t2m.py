@@ -192,11 +192,10 @@ class DesignAdapter:
     id = "design"
 
     def status(self, store: Store | None = None) -> tuple[bool, str]:
-        from . import designing, vfx_model
+        from . import ai
 
         try:
-            vfx_model.require_model()
-            designing.channel(store)
+            ai.who(ai.here(store)).need("answers")
             return True, tr("已就绪")
         except Problem as exc:
             return False, str(exc)

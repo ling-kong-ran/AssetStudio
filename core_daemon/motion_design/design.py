@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .. import designing, planner, vfx_model
+from .. import designing, planner
 from ..i18n import current_locale, tr
 from ..store import MOTION_CATEGORIES, Problem
 from . import clips as library
@@ -61,7 +61,6 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
     """`about`: what the person's words `prompt` and `change` refer to, said beside them. `clips`: id to the facts of a recorded
     clip beside those that ship with the app. `pictures`: references and drawings of the current state. `found`: what the
     measurements say about it. `looking`: the model looks at what it designed and may keep it; the result then has no design."""
-    vfx_model.require_model()
     prompt = planner.validate_prompt(prompt) if prompt or not pictures else ""
     if previous is not None and not change.strip():
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")

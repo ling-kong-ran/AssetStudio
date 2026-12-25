@@ -9,10 +9,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core_daemon import (
-    agent_cli, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
+    agent_cli, ai, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
 from core_daemon.ai import Outside, agent_pictures, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
+from core_daemon.ai.pictures import Film
+from core_daemon.ai.work import Helper
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
 from core_daemon.workflow.graphs import motion
@@ -169,10 +171,10 @@ def test_generated_video_is_forwarded_to_existing_motion_source(store, monkeypat
     ctx = SimpleNamespace(store=store)
     monkeypatch.setattr(steps, "_ctx", lambda:ctx)
     calls = []
-    def clip(store, prompt, **opts):
+    def clip(ctx, prompt, **opts):
         calls.append(opts)
-        return {"path":"reference.mp4", "media":{"credits":5}}
-    monkeypatch.setattr(media, "video", clip)
+        return Film(Path("reference.mp4"), Helper("channel", "google_flow", "Google Flow", "m"), {"credits":5})
+    monkeypatch.setattr(ai, "film", clip)
     monkeypatch.setattr(steps, "_from_video", lambda ctx,s:{"motion":{"source":s["videoPath"]}})
     monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: "blender")
     shown = {"mannequin":"female"}

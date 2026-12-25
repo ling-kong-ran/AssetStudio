@@ -90,12 +90,6 @@ def image(ctx, prompt, refs, task):
     return _as_before(pictures.drawn_by(ctx, who(ctx).need("draws"), prompt, [Path(path) for path in refs], task))
 
 
-def video(store, prompt, *, seconds=6, task=None):
-    ctx = here(store)
-    result = pictures.film(ctx, prompt, seconds=seconds, task=_task(ctx, task))
-    return {"path": str(result.path), "media": result.details}
-
-
 # ------------------------------------------------------------------------------------------------ the tool of the workshop agents
 
 _GUARD = threading.Lock()
